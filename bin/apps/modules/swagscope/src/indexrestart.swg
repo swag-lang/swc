@@ -2,20 +2,20 @@
 
 using Core, Gui
 
-const IndexRestartCommand = "scope.files.restartAsAdministrator"
-const IndexRestartArgument = "--resume-ntfs="
+const IndexRestartCommand          = "scope.files.restartAsAdministrator"
+const IndexRestartArgument         = "--resume-ntfs="
 private const IndexRestartMaxBytes = 16 * 1024 * 1024_u64
 
 struct IndexRestart
 {
-    child:      maybe [*] const void
-    ready:      maybe [*] const void
-    timer:      maybe *Timer
-    deadline:   u64
-    snapshot:   String
-    launching:  bool
-    handedOff:  bool
-    toast:      maybe *Toast
+    child:     maybe [*] const void
+    ready:     maybe [*] const void
+    timer:     maybe *Timer
+    deadline:  u64
+    snapshot:  String
+    launching: bool
+    handedOff: bool
+    toast:     maybe *Toast
 }
 
 struct IndexRestartSession
@@ -41,6 +41,7 @@ func indexRestartArgument(arguments: [..] const string)->string
     {
         return argument[IndexRestartArgument.count to]
     }
+
     return ""
 }
 
@@ -60,7 +61,7 @@ impl IndexRestartSession
 {
     func load(path: string)->IndexRestartSession fail
     {
-        let bytes = try File.readAllBytes(path, IndexRestartMaxBytes)
+        let bytes    = try File.readAllBytes(path, IndexRestartMaxBytes)
         let document = try Serialization.TagBin.decode(bytes.toSlice())
         if try document.getTypeId() != indexRestartSchema() or try document.getSchemaVersion() != 1
         {
@@ -73,7 +74,7 @@ impl IndexRestartSession
             fail Errors.InvalidFormatError{"missing restart session"}
         }
 
-        var state: IndexRestartSession
+        var state:      IndexRestartSession
         var serializer: Serialization.Serializer
         try serializer.startNamed(ref fields.value, false)
         try state.serialize(ref serializer)
@@ -84,13 +85,14 @@ impl IndexRestartSession
         {
             fail Errors.InvalidFormatError{"restart session has no window bounds"}
         }
+
         state.active = true
         return state
     }
 
     mtd save(workspace: *ViewerWorkspace, path: string) fail
     {
-        var fields: Serialization.Value
+        var fields:     Serialization.Value
         var serializer: Serialization.Serializer
         try serializer.startNamed(ref fields, true)
         try .serialize(ref serializer)
@@ -104,6 +106,7 @@ impl IndexRestartSession
         {
             fail Errors.InvalidFormatError{"restart session is too large"}
         }
+
         try Directory.create(unwrap Path.directoryName(path), recurse: true)
         defer #fail discard catch File.delete(path)
         let written = try File.writeAllBytes(path, bytes.toSlice())
@@ -132,16 +135,19 @@ impl ViewerWorkspace
 {
     mtd canRestartForNtfs()->bool
     {
-        return not .automation and not .indexRestart.launching and not .indexRestart.timer and canLaunchIndexRestart()
+        return not .automation and
+               not .indexRestart.launching and
+               not .indexRestart.timer and
+               canLaunchIndexRestart()
     }
 
     mtd captureIndexRestart(document: *ViewerWindow)->IndexRestartSession
     {
-        let surface = unwrap .surface
+        let surface    = unwrap .surface
         let fullScreen = .primary.fullScreen
-        let maximized = fullScreen ? .primary.fullScreenWasMaximized : surface.isMaximized
-        let bounds = fullScreen ? .primary.fullScreenRestorePosition :
-                     maximized ? surface.restoredPosition : surface.position
+        let maximized  = fullScreen ? .primary.fullScreenWasMaximized : surface.isMaximized
+        let bounds     = fullScreen ? .primary.fullScreenRestorePosition :
+                         maximized ? surface.restoredPosition : surface.position
         var state = IndexRestartSession{bounds: bounds, maximized: maximized, fullScreen: fullScreen,
                                         volume: deniedFileIndexVolume()}
         let query = document.lens.query()
@@ -154,26 +160,27 @@ impl ViewerWorkspace
                 state.query = query
                 let caret = document.lens.querySelection()
                 state.caretFirst = caret.first
-                state.caretLast = caret.last
-                state.page = document.fileLensSearch.pageOffset
+                state.caretLast  = caret.last
+                state.page       = document.fileLensSearch.pageOffset
                 if let entry = document.lens.chosenEntry() where entry.pathDetail and entry.arguments.count
                 {
                     let token = entry.arguments[0].toString()
                     if Utf8.startsWith(token, "--path=") and document.privacy.mayRemember(token[7 to])
                     {
-                        state.command = entry.commandId() orelse ""
+                        state.command   = entry.commandId() orelse ""
                         state.selection = token
                     }
                 }
             }
         }
+
         return state
     }
 
     mtd restoreIndexRestart()
     {
         let state = ref .indexRestartSession
-        .restored = #move state.scenes
+        .restored    = #move state.scenes
         .restoredTab = state.tab
         .scanSavedScenes()
         if .restoreScan.started
@@ -184,6 +191,7 @@ impl ViewerWorkspace
         {
             .restoreScenes()
         }
+
         if state.fullScreen
         {
             .primary.setFullScreen(true)
@@ -193,17 +201,19 @@ impl ViewerWorkspace
         {
             .surface?.showMaximized(state.bounds)
         }
+
         if not state.query.isEmpty()
         {
             let document = .activeDocument()
-            let search = ref document.fileLensSearch
-            search.restoreQuery = Lens.splitPrefix(state.query).rest
-            search.restorePage = state.page
-            search.restoreCommand = #move state.command
+            let search   = ref document.fileLensSearch
+            search.restoreQuery    = Lens.splitPrefix(state.query).rest
+            search.restorePage     = state.page
+            search.restoreCommand  = #move state.command
             search.restoreArgument = #move state.selection
             document.lens.open(state.query)
             document.lens.setQuerySelection(state.caretFirst, state.caretLast)
         }
+
         state.active = false
     }
 
@@ -214,6 +224,7 @@ impl ViewerWorkspace
         {
             return
         }
+
         .stopTimer(ref .indexRestart.timer)
         .indexRestart.clear()
         if status == .Ready
@@ -222,6 +233,7 @@ impl ViewerWorkspace
             .app().postQuitEvent()
             return
         }
+
         .activeDocument().showIndexRestartFailure("")
     }
 }
@@ -241,10 +253,11 @@ impl ViewerWindow
         {
             return
         }
+
         let workspace: *ViewerWorkspace = .workspace
         let strings = appStrings()
         let command = Commands.Binding{spec: {name: IndexRestartCommand, title: strings.lens_RestartForIndex,
-                                               description: strings.help_RestartForIndex},
+                                              description: strings.help_RestartForIndex},
                                        disabled: not workspace.canRestartForNtfs(),
                                        invoke: func|workspace|(_, arguments, _) fail
                                        {
@@ -252,6 +265,7 @@ impl ViewerWindow
                                            {
                                                fail Errors.BadParameterError{"restarting as administrator takes no arguments"}
                                            }
+
                                            let document = workspace.activeDocument()
                                            try workspace.startIndexRestart(document)
                                        }}
@@ -265,7 +279,7 @@ impl ViewerWindow
         {
             workspace.indexRestart.toast = Toast.create(workspace)
         }
+
         workspace.indexRestart.toast.show(appStrings().ui_IndexRestartFailed, detail, .Failure)
     }
-
 }

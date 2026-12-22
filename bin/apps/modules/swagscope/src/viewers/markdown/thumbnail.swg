@@ -28,7 +28,8 @@ func renderMarkdownThumbnail(source: string, maxSide: u32, colors: maybe *const 
     if colors
     {
         html += Format.toString("<style>pre,.source,code,th,tr:nth-child(even){background:#%{X06}}td,th,blockquote{border-color:#%{X06}}blockquote,.label,.caption{color:#%{X06}}</style>",
-                                colors.edit_Bk.argb & 0xFFFFFF, colors.edit_Border.argb & 0xFFFFFF,
+                                colors.edit_Bk.argb & 0xFFFFFF,
+                                colors.edit_Border.argb & 0xFFFFFF,
                                 colors.label_TextFaint.argb & 0xFFFFFF)
     }
 

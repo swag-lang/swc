@@ -112,7 +112,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
         renderer.settings.shadows.traced.distance = 0.25
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
         Swag.require(not shadowReadsHistory(ref renderer))
-        let open = try gpu.readTarget(target)
+        let open  = try gpu.readTarget(target)
         let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
         let umbra = Vector3{camera.target.x - 0.3, 0, 0}
         Swag.require(groundSample(open, viewProjection, umbra).red > groundSample(image, viewProjection, umbra).red + 0.1)
@@ -125,7 +125,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
 
         Swag.require(shadowReadsHistory(ref renderer))
         let lightNode = scene.roots.back()
-        var sun = scene.lights[scene.nodes[lightNode].light]
+        var sun       = scene.lights[scene.nodes[lightNode].light]
         sun.angularDiameter = Angle.fromDegrees(0)
         world.setLight(world.lightOf(lightNode), sun)
         try renderer.render(ref world, camera, target, {0, 0, 0, 1})
@@ -271,7 +271,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     }
 
     let pending = unwrap probe
-    renderer.settings.shadows.traced.enabled    = true
+    renderer.settings.shadows.traced.enabled     = true
     renderer.settings.globalIllumination.enabled = true
     scope
     {
@@ -302,9 +302,9 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
         defer filter.built = true
         let before = device.stats()
         renderer.deviceThread = ref executor
-        let prepare = func||(_: Threading.TaskJob) fail {}
+        let prepare   = func||(_: Threading.TaskJob) fail {}
         let completed = func||(failure: string) { Swag.require(failure == "") }
-        let request = Prism.RenderView{camera: camera, target: target, settings: renderer.settings, background: clear}
+        let request   = Prism.RenderView{camera: camera, target: target, settings: renderer.settings, background: clear}
         expect renderer.renderPrepared(ref world, prepare, request, completed)
         expect renderer.renderPrepared(ref world, prepare, request, completed)
         renderer.finishFrames()
@@ -328,8 +328,8 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
-    renderer.settings.samples                = 1
-    renderer.settings.environmentIntensity   = 0
+    renderer.settings.samples                 = 1
+    renderer.settings.environmentIntensity    = 0
     renderer.settings.solarSky.enabled        = false
     renderer.settings.screenSpace.enabled     = false
     renderer.settings.shadows.enabled         = true
@@ -401,7 +401,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     biasedSettings.shadows.slopeBias = 0
     var views: [2] Prism.RenderView = [
         {view: renderer.createView(), camera: camera, target: target, settings: renderer.settings},
-        {view: renderer.createView(), camera: camera, target: other, settings: biasedSettings}]
+        {view: renderer.createView(), camera: camera, target: other,  settings: biasedSettings}]
     for 3
     {
         expect renderer.renderViews(ref world, views)

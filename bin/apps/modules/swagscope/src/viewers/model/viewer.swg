@@ -2495,9 +2495,9 @@ impl ModelView
     {
         let elapsed = cast(f32, .animationClock.elapsedMicroseconds()) / 1000000
         .animationClock.restart()
-        let duration = .clipDurations[.player.clip]
+        let duration   = .clipDurations[.player.clip]
         let cameraClip = .selectedCamera != 0 and Slice.contains(.summary.cameras.items[.selectedCamera - 1].clips.toSlice(), .player.clip)
-        let step = cameraClip ? .cameraCadence.advance(elapsed) : elapsed
+        let step       = cameraClip ? .cameraCadence.advance(elapsed) : elapsed
         .player.advance(step, duration)
         if .selectedCamera != 0 and
            not .player.looping and

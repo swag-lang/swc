@@ -42,11 +42,12 @@
 <li><a href="#detailed-reference">Detailed reference</a></li>
 </ul>
 <details class="toc-group">
-<summary><span class="toc-label">Namespaces</span><span class="toc-count">36</span></summary>
+<summary><span class="toc-label">Namespaces</span><span class="toc-count">37</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-namespaces">All Namespaces</a></li>
 <li><a href="#namespace_Pixel">Pixel</a></li>
 <li><a href="#namespace_Pixel_Bmp">Pixel.Bmp</a></li>
+<li><a href="#namespace_Pixel_Ccitt">Pixel.Ccitt</a></li>
 <li><a href="#namespace_Pixel_Cineon">Pixel.Cineon</a></li>
 <li><a href="#namespace_Pixel_Clipper">Pixel.Clipper</a></li>
 <li><a href="#namespace_Pixel_Dpx">Pixel.Dpx</a></li>
@@ -84,13 +85,16 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">192</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">195</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Pixel_Bmp_EncodeOptions">Bmp.EncodeOptions</a></li>
 <li><a href="#Pixel_Bmp_Header">Bmp.Header</a></li>
+<li><a href="#Pixel_Ccitt_Parameters">Ccitt.Parameters</a></li>
 <li><a href="#Pixel_Cineon_EncodeOptions">Cineon.EncodeOptions</a></li>
 <li><a href="#Pixel_Clipper_CInt">Clipper.CInt</a></li>
+<li><a href="#Pixel_Clipper_ClipperPath">Clipper.ClipperPath</a></li>
+<li><a href="#Pixel_Clipper_ClipperPaths">Clipper.ClipperPaths</a></li>
 <li><a href="#Pixel_Clipper_IntPoint">Clipper.IntPoint</a></li>
 <li><a href="#Pixel_Clipper_Transform">Clipper.Transform</a></li>
 <li><a href="#Pixel_Dpx_EncodeOptions">Dpx.EncodeOptions</a></li>
@@ -282,7 +286,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Enumerations</span><span class="toc-count">67</span></summary>
+<summary><span class="toc-label">Enumerations</span><span class="toc-count">68</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-enumerations">All Enumerations</a></li>
 <li><a href="#Pixel_Clipper_ClipType">Clipper.ClipType</a></li>
@@ -346,6 +350,7 @@
 <li><a href="#Pixel_UnderlineStyle">Pixel.UnderlineStyle</a></li>
 <li><a href="#Pixel_UVMode">Pixel.UVMode</a></li>
 <li><a href="#Pixel_YuvMatrix">Pixel.YuvMatrix</a></li>
+<li><a href="#Pixel_Png_PaletteMode">Png.PaletteMode</a></li>
 <li><a href="#Pixel_Raw_PreviewFormat">Raw.PreviewFormat</a></li>
 <li><a href="#Pixel_Sgi_Storage">Sgi.Storage</a></li>
 <li><a href="#Pixel_Svg_FillRule">Svg.FillRule</a></li>
@@ -3432,7 +3437,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">2346</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">2351</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Pixel_Gif_AnimationWriter_addFrame">AnimationWriter.addFrame</a></li>
@@ -3467,6 +3472,8 @@
 <li><a href="#Pixel_Brush_setOpacity">Brush.setOpacity</a></li>
 <li><a href="#Pixel_Brush_setOpacityF32">Brush.setOpacityF32</a></li>
 <li><a href="#Pixel_Brush_setTint">Brush.setTint</a></li>
+<li><a href="#Pixel_Ccitt_decodeFax">Ccitt.decodeFax</a></li>
+<li><a href="#Pixel_Ccitt_decodeMmrRows">Ccitt.decodeMmrRows</a></li>
 <li><a href="#Pixel_Color_add">Color.add</a></li>
 <li><a href="#Pixel_Color_adjustBrightness">Color.adjustBrightness</a></li>
 <li><a href="#Pixel_Color_adjustSaturation">Color.adjustSaturation</a></li>
@@ -3515,6 +3522,7 @@
 <li><a href="#Pixel_CompressedTextureSource_data">CompressedTextureSource.data</a></li>
 <li><a href="#Pixel_CompressedTextureSource_decode">CompressedTextureSource.decode</a></li>
 <li><a href="#Pixel_CompressedTextureSource_encode">CompressedTextureSource.encode</a></li>
+<li><a href="#Pixel_CompressedTextureSource_encodeBc1">CompressedTextureSource.encodeBc1</a></li>
 <li><a href="#Pixel_CompressedTextureSource_encodeNormalPlanes">CompressedTextureSource.encodeNormalPlanes</a></li>
 <li><a href="#Pixel_CompressedTextureSource_isTopDown">CompressedTextureSource.isTopDown</a></li>
 <li><a href="#Pixel_CompressedTextureSource_turnTopDown">CompressedTextureSource.turnTopDown</a></li>
@@ -5746,6 +5754,8 @@
 <li><a href="#Pixel_TextEffect_shadowParams">TextEffect.shadowParams</a></li>
 <li><a href="#Pixel_Texture_byteCount">Texture.byteCount</a></li>
 <li><a href="#Pixel_Texture_isValid">Texture.isValid</a></li>
+<li><a href="#Pixel_Clipper_Transform_addPath">Transform.addPath</a></li>
+<li><a href="#Pixel_Clipper_Transform_execute">Transform.execute</a></li>
 <li><a href="#Pixel_Clipper_Transform_opDrop">Transform.opDrop</a></li>
 <li><a href="#Pixel_TypeFace_buildGlyphOutline">TypeFace.buildGlyphOutline</a></li>
 <li><a href="#Pixel_TypeFace_buildRuneOutline">TypeFace.buildRuneOutline</a></li>
@@ -5857,7 +5867,8 @@ image.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 <p><a href="#Pixel_Image">Pixel.Image</a> is the center of the CPU image API. It owns its storage and carries the geometry and <a href="#Pixel_PixelFormat">Pixel.PixelFormat</a> needed to interpret every row.</p>
 <h3 id="guide_Images_and_codecs_Load__transform__save">Load, transform, save</h3>
 <p>The filename extension selects the decoder or encoder. Built-in decoding covers BMP, DDS, EXR, GIF, ICO, JPEG, KTX2, PNG, PSD, QOI, TGA, TIFF, WebP, and camera RAW previews. PSD and camera RAW have no built-in encoders. Image codecs are implemented in Swag. External codecs serve as test and benchmark references. The lossless WebP encoder accepts Gray8 and GrayAlpha8 directly, including exact alpha. <a href="#Pixel_Webp_EncodeOptions">Pixel.Webp.EncodeOptions</a> also selects lossy VP8 for RGB8, BGR8, RGBA8, BGRA8, Gray8, and GrayAlpha8, with 4:2:0 chroma and quality from 0 to 100. VP8 output stores the alpha samples exactly. The default writes lossless VP8L. In lossless mode, <span class="code-inline">compactLossless</span> can select an adaptive packet for RGB8 or BGR8 images of at least 262,144 pixels. It selects the packet only when it reduces the file size. Encoding takes longer, and decoding time depends on how well the adaptive codes match the image. Still WebP encoding also copies the first <span class="code-inline">ICC</span>, <span class="code-inline">Exif</span>, and <span class="code-inline">XMP</span> metadata records into their RIFF chunks; other metadata records are ignored. ICC precedes the image chunks, while <span class="code-inline">Exif</span> and <span class="code-inline">XMP</span> follow them. In lossy mode, <span class="code-inline">compactLossy</span> evaluates a second coefficient-probability model and keeps its VP8 stream only when the complete file is smaller. It costs an extra encode pass and preserves the same decoded pixels. <span class="code-inline">adaptiveLossyPrediction</span> compares all ten VP8 predictors for 4×4 luma blocks and keeps its VP8 stream only when the complete file is smaller. It can take several times as long to encode, and the selected stream can decode to different pixels than default VP8 encoding.</p>
-<p>The BMP decoder also accepts packed <span class="code-inline">.dib</span> bitmaps. The JPEG decoder accepts <span class="code-inline">.jpe</span>, <span class="code-inline">.jfif</span>, <span class="code-inline">.jif</span>, <span class="code-inline">.jfi</span>, and <span class="code-inline">.jps</span> in addition to <span class="code-inline">.jpg</span> and <span class="code-inline">.jpeg</span>. A <span class="code-inline">.jps</span> file loads as one stored JPEG image with its stereo layout intact. The TGA decoder also accepts <span class="code-inline">.icb</span>, <span class="code-inline">.vda</span>, and <span class="code-inline">.vst</span>. <a href="#Pixel_Jpg_EncodeOptions">Pixel.Jpg.EncodeOptions</a> writes 8-bit grayscale and RGB JPEG. Set <span class="code-inline">progressive</span> to write the DC scan first and one AC scan per component. RGB encoding supports 4:4:4, 4:2:2, and 4:2:0 sampling. Wireless Bitmap files (<span class="code-inline">.wbmp</span> and <span class="code-inline">.wbm</span>) decode type 0 monochrome pixels into Gray8. X Bitmap (<span class="code-inline">.xbm</span>) accepts LSB-first byte arrays and older 16-bit word arrays. Netpbm decoding covers PBM, PGM, PPM, PAM and PFM, including 16-bit integer samples, alpha in PAM and linear floating-point samples in PFM. <a href="#Pixel_Pfm_EncodeOptions">Pixel.Pfm.EncodeOptions</a> writes GrayF32 and RGBF32 in either byte order. PFM output preserves the stored floating-point bits. PBM, PGM and PPM export binary bitmap, grayscale and RGB. PAM also writes alpha, and <span class="code-inline">.pnm</span> selects grayscale or RGB according to the source image. PCX reads monochrome, indexed, grayscale and three-plane RGB images. The writer uses RLE for RGB8, BGR8, and Gray8. <a href="#Pixel_Pcx_EncodeOptions_monochrome">Pixel.Pcx.EncodeOptions.monochrome</a> stores black and white Gray8 samples as one bit each, with a set bit representing white as in FFmpeg. ImageMagick 7.1.1 uses the opposite polarity for one-bit PCX. Sun Rasterfile (<span class="code-inline">.ras</span>, <span class="code-inline">.sun</span>, <span class="code-inline">.sunras</span>) supports monochrome, indexed, grayscale and true-color images with raw or byte-run storage. Radiance (<span class="code-inline">.hdr</span>, <span class="code-inline">.rgbe</span>) decodes RGBE into linear RGBF32. DPX (<span class="code-inline">.dpx</span>) opens uncompressed single-element grayscale, RGB, RGBA and ABGR in either byte order. The decoder supports bilevel grayscale, 8/10/12/16-bit integer samples, IEEE 32-bit float samples, and the stored orientation. <a href="#Pixel_Dpx_EncodeOptions">Pixel.Dpx.EncodeOptions</a> selects 8-, 10-, 12-, or 16-bit integer output, byte order, and the 10/12-bit packing. Cineon 4.5 (<span class="code-inline">.cin</span>) decodes unsigned interleaved grayscale and RGB films in both byte orders at 8, 10, 12, and 16 bits, with their stored orientation. Its output preserves the printing-density codes for subsequent color conversion. <a href="#Pixel_Cineon_EncodeOptions">Pixel.Cineon.EncodeOptions</a> writes 8-, 10-, 12-, or 16-bit grayscale or RGB. The encoder can select byte order and dense packing for 10- or 12-bit samples. SGI (<span class="code-inline">.sgi</span>, <span class="code-inline">.rgb</span>, <span class="code-inline">.rgba</span>, <span class="code-inline">.bw</span>) reads and writes 8- and 16-bit grayscale, RGB, and RGBA. <a href="#Pixel_Sgi_EncodeOptions">Pixel.Sgi.EncodeOptions</a> selects verbatim channel planes or RLE scanlines. X Window Dump (<span class="code-inline">.xwd</span>) opens indexed and packed true-color ZPixmap data. Wavefront RLA (<span class="code-inline">.rla</span>) imports the active window from Wavefront rendered images, with grayscale or RGB color and an optional matte. It preserves up to 16 bits of unsigned integer precision and accepts little-endian 32-bit floating samples written by IMGLIB and OpenImageIO. The decoder reads the first image and skips auxiliary channels. Field-rendered images are unsupported. FITS (<span class="code-inline">.fits</span>, <span class="code-inline">.fts</span>, <span class="code-inline">.fit</span>, <span class="code-inline">.fz</span>) opens grayscale primary images, IMAGE extensions, and tile-compressed image tables. It applies the stored scale and zero offset. Three-plane primary images use the planar RGB convention. IMAGE extensions declare that convention with <span class="code-inline">CTYPE3='RGB'</span>. The reader supports Rice integer, PLIO_1 mask, HCOMPRESS_1 with optional smoothing, and lossless GZIP_1 or GZIP_2 tiles. Quantized floating-point tiles support native FITS scales and offsets, both subtractive dithering modes, and lossless GZIP fallback tiles. An image reader browses compatible image HDUs as pages in file order and displays their extension names and versions. The <span class="code-inline">.fits</span>, <span class="code-inline">.fit</span>, and <span class="code-inline">.fts</span> writers store a primary grayscale or RGB image as 8-bit integers, unsigned 16-bit integers, or 32-bit floating-point samples. The <span class="code-inline">.fz</span> writer uses Rice for integers and lossless GZIP_1 for floating-point samples. Pass <a href="#Pixel_Fits_EncodeOptions">Pixel.Fits.EncodeOptions</a> to select a compression method and the number of rows per tile. The writer supports RICE_1, PLIO_1 and HCOMPRESS_1 for integers, and lossless GZIP_1 or GZIP_2 for integers and floating-point samples. PLIO_1 stores unsigned grayscale or RGB masks in lossless runs. HCOMPRESS_1 uses integer tiles of at least four columns and four rows. MNG (<span class="code-inline">.mng</span>) opens full-canvas PNG and JNG frames and simple MNG-LC animation with framing delays, alpha and loops. JNG (<span class="code-inline">.jng</span>) opens sequential or progressive 8-bit JPEG color with PNG or JPEG alpha. Dual-precision JNG uses its 8-bit JPEG stream. X PixMap (<span class="code-inline">.xpm</span>, <span class="code-inline">.picon</span>) decodes XPM3 C arrays and XPM2 text with X11 colors and transparent pixels. Brother PES and PEC (<span class="code-inline">.pes</span>, <span class="code-inline">.pec</span>) rasterize the stitch paths as a transparent RGBA8 preview using the built-in or stored thread colors. Macintosh PICT (<span class="code-inline">.pict</span>, <span class="code-inline">.pct</span>) opens version 2 RGB and RGBA pictures with one full-frame component PackBits raster. WordPerfect Graphics (<span class="code-inline">.wpg</span>) opens the first raster in WPG1 and WPG2 files. GIMP XCF (<span class="code-inline">.xcf</span>) renders visible 8-bit RGB, grayscale, and indexed layers in versions 0 through 23. Version 12 or later can also render RGB and grayscale with unsigned 16-bit or 32-bit samples and 16-bit or 32-bit floating-point samples. Floating-point output is linear RGBA and preserves extended RGB values. The decoder applies nested groups, masks, normal pass-through, offsets, opacity, supported blend modes, and Source Clip or Intersection compositing. Pass-through groups support opacity, masks, and clipping, and isolated groups support the same separable RGB blend modes as layers. Layer and group projection also includes HSV, HSL, luminance, CIE LCH, Color Erase, Erase, Merge, and Split. Older projects also support the legacy HSV and HSL component modes. Dissolve uses a deterministic pattern at the layer's canvas position. Floating selections render on their associated raster layer or mask before compositing. Both layer and group masks can receive a floating selection. Non-destructive filters must be inactive. Seattle FilmWorks (<span class="code-inline">.sfw</span>) reads SFW94A JPEG pictures in their display orientation. Kodak Photo CD (<span class="code-inline">.pcd</span>) opens the Base image with its stored rotation and converts PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base or browse Photo CD Overview album pages. JPEG 2000 (<span class="code-inline">.jp2</span>, <span class="code-inline">.j2k</span>, <span class="code-inline">.j2c</span>, <span class="code-inline">.jpc</span>) decodes gray and RGB images up to 16 bits per component, with explicitly defined straight alpha. JP2 also decodes enumerated sYCC with per-component precision and 4:4:4, 4:2:2, or 4:2:0 sampling. JP2 palettes can expand indexed components to gray or RGB and combine them with straight alpha. It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 packet orders and changes of packet progression, multiple quality layers, multiple tile parts, and main-header maximum-shift regions of interest. <a href="#Pixel_Jp2_loadPreview">Pixel.Jp2.loadPreview</a> can decode a reduced resolution for a thumbnail or an initial preview. <a href="#Pixel_Jp2_decodeIndependentComponents">Pixel.Jp2.decodeIndependentComponents</a> returns one to five independent 8-bit components from a raw codestream, including full-sampling data. <a href="#Pixel_Jp2_decodeSubsampledComponents">Pixel.Jp2.decodeSubsampledComponents</a> returns the same component layout when the raw codestream uses subsampling. Both leave color interpretation to the caller. <a href="#Pixel_Jp2_EncodeOptions">Pixel.Jp2.EncodeOptions</a> writes 8- or 16-bit grayscale and RGB as <span class="code-inline">.jp2</span>, <span class="code-inline">.j2k</span>, <span class="code-inline">.j2c</span>, or <span class="code-inline">.jpc</span>. The default lossless compression uses the reversible 5/3 transform and can include straight alpha in <span class="code-inline">.jp2</span>. Lossy grayscale and RGB use the 9/7 transform with a quality setting from 1 to 100. A lossy <span class="code-inline">.jp2</span> can keep its straight alpha component exact with the 5/3 transform. Both modes expose square tile size and maximum decomposition levels. JPEG XL (<span class="code-inline">.jxl</span>) opens modular grayscale and RGB still pictures with unsigned samples up to 16 bits and optional alpha. It reads bare codestreams and boxed files with complete or numbered partial codestreams. The supported color signaling covers D65 grayscale, sRGB primaries, explicit gamma and embedded ICC profiles. Container EXIF, gamma and ICC profile bytes are available in image metadata and can be written back. The reader applies the codestream orientation to the raster and reports upright dimensions when probing. The writer carries a recognized EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlpha, RGB, or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images with a shared reversible palette. The reader handles reversible color transforms combined with one explicit palette. Single-group integer modular streams can use a final squeeze transform after reversible color transforms. The reader handles local prediction trees and implicit and predicted palettes in one group. VarDCT, floating-point samples, multi-group squeeze, global predicted palettes and animation require additional codec support. JPEG XR (<span class="code-inline">.jxr</span>, <span class="code-inline">.wdp</span>, <span class="code-inline">.hdp</span>) opens bilevel, grayscale, and RGB images, including 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage. CMYK and CMYKA render to RGB or RGBA. Images with additional independent components display their available grayscale or first three color components. Packed RGB555 and RGB565 expand to RGB8, while RGB101010 expands to RGB16. Fixed-point and RGBE pictures convert to floating-point output. Windows Imaging Component layouts include premultiplied RGBA8 and RGB with a padding sample in the integer and floating layouts. The JPEG XR writer accepts unsigned 8- and 16-bit Gray, RGB, or RGBA, including BGR8 and BGRA8, and Gray, RGB, or RGBA in half- or full-float storage. Full floats use the JPEG XR representation with 13 fraction bits. Half-float negative zero is stored as zero. Large images use independent tiles, and RGBA stores a separate alpha plane. The writer also accepts GrayAlpha integer and floating samples, with alpha stored in the same codestream or as a separate plane. <a href="#Pixel_Jxr_EncodeOptions">Pixel.Jxr.EncodeOptions</a> controls color quantization, overlap, bilevel Gray8, and integer RGB/RGBA 4:2:2 or 4:2:0 sampling. Its <span class="code-inline">frequency</span> flag groups packets by band. <span class="code-inline">trimFlexbits</span> from 1 to 15 reduces the precision of high-frequency color coefficients. Band selection can write DC, low frequency, and high frequency independently of the optional refinement bits. Alpha stays exact. The <span class="code-inline">packing</span> option writes RGB555, RGB565, or RGB101010 from unsigned RGB samples, or RGBE from RGBF32. The <span class="code-inline">fixedPoint</span> option writes signed 16- or 32-bit fixed-point samples from floating-point input. The default writes lossless spatial tiles. The reader and writer preserve ICC and XMP image metadata.</p>
+<p>The TIFF decoder reads strips, tiles and separate planes in classic TIFF and BigTIFF. It accepts bilevel to 16-bit unsigned integers and 16-, 32- and 64-bit floating point samples, in grayscale, palette, RGB, CMYK, YCbCr and Lab. Blocks can use CCITT fax, LZW, PackBits, Deflate, LZMA, Zstandard, JPEG, JPEG 2000 or WebP compression. Signed and 32-bit integer samples are not supported. The TIFF encoder writes every packed <a href="#Pixel_PixelFormat">Pixel.PixelFormat</a> at its own depth, with the first <span class="code-inline">ICC</span> metadata record. <a href="#Pixel_Tiff_EncodeOptions">Pixel.Tiff.EncodeOptions</a> selects no compression, PackBits, LZW or Deflate.</p>
+<p>The BMP decoder also accepts packed <span class="code-inline">.dib</span> bitmaps. The JPEG decoder accepts <span class="code-inline">.jpe</span>, <span class="code-inline">.jfif</span>, <span class="code-inline">.jif</span>, <span class="code-inline">.jfi</span>, and <span class="code-inline">.jps</span> in addition to <span class="code-inline">.jpg</span> and <span class="code-inline">.jpeg</span>. A <span class="code-inline">.jps</span> file loads as one stored JPEG image with its stereo layout intact. The TGA decoder also accepts <span class="code-inline">.icb</span>, <span class="code-inline">.vda</span>, and <span class="code-inline">.vst</span>. <a href="#Pixel_Jpg_EncodeOptions">Pixel.Jpg.EncodeOptions</a> writes 8-bit grayscale and RGB JPEG. Set <span class="code-inline">progressive</span> to write the DC scan first and one AC scan per component. RGB encoding supports 4:4:4, 4:2:2, and 4:2:0 sampling. Wireless Bitmap files (<span class="code-inline">.wbmp</span> and <span class="code-inline">.wbm</span>) decode type 0 monochrome pixels into Gray8. X Bitmap (<span class="code-inline">.xbm</span>) accepts LSB-first byte arrays and older 16-bit word arrays. Netpbm decoding covers PBM, PGM, PPM, PAM and PFM, including 16-bit integer samples, alpha in PAM and linear floating-point samples in PFM. <a href="#Pixel_Pfm_EncodeOptions">Pixel.Pfm.EncodeOptions</a> writes GrayF32 and RGBF32 in either byte order. PFM output preserves the stored floating-point bits. PBM, PGM and PPM export binary bitmap, grayscale and RGB. PAM also writes alpha, and <span class="code-inline">.pnm</span> selects grayscale or RGB according to the source image. PCX reads monochrome, indexed, grayscale and three-plane RGB images. The writer uses RLE for RGB8, BGR8, and Gray8. <a href="#Pixel_Pcx_EncodeOptions_monochrome">Pixel.Pcx.EncodeOptions.monochrome</a> stores black and white Gray8 samples as one bit each, with a set bit representing white as in FFmpeg. ImageMagick 7.1.1 uses the opposite polarity for one-bit PCX. Sun Rasterfile (<span class="code-inline">.ras</span>, <span class="code-inline">.sun</span>, <span class="code-inline">.sunras</span>) supports monochrome, indexed, grayscale and true-color images with raw or byte-run storage. Radiance (<span class="code-inline">.hdr</span>, <span class="code-inline">.rgbe</span>) decodes RGBE into linear RGBF32. DPX (<span class="code-inline">.dpx</span>) opens uncompressed single-element grayscale, RGB, RGBA and ABGR in either byte order. The decoder supports bilevel grayscale, 8/10/12/16-bit integer samples, IEEE 32-bit float samples, and the stored orientation. <a href="#Pixel_Dpx_EncodeOptions">Pixel.Dpx.EncodeOptions</a> selects 8-, 10-, 12-, or 16-bit integer output, byte order, and the 10/12-bit packing. Cineon 4.5 (<span class="code-inline">.cin</span>) decodes unsigned interleaved grayscale and RGB films in both byte orders at 8, 10, 12, and 16 bits, with their stored orientation. Its output preserves the printing-density codes for subsequent color conversion. <a href="#Pixel_Cineon_EncodeOptions">Pixel.Cineon.EncodeOptions</a> writes 8-, 10-, 12-, or 16-bit grayscale or RGB. The encoder can select byte order and dense packing for 10- or 12-bit samples. SGI (<span class="code-inline">.sgi</span>, <span class="code-inline">.rgb</span>, <span class="code-inline">.rgba</span>, <span class="code-inline">.bw</span>) reads and writes 8- and 16-bit grayscale, RGB, and RGBA. <a href="#Pixel_Sgi_EncodeOptions">Pixel.Sgi.EncodeOptions</a> selects verbatim channel planes or RLE scanlines. X Window Dump (<span class="code-inline">.xwd</span>) opens indexed and packed true-color ZPixmap data. Wavefront RLA (<span class="code-inline">.rla</span>) imports the active window from Wavefront rendered images, with grayscale or RGB color and an optional matte. It preserves up to 16 bits of unsigned integer precision and accepts little-endian 32-bit floating samples written by IMGLIB and OpenImageIO. The decoder reads the first image and skips auxiliary channels. Field-rendered images are unsupported. FITS (<span class="code-inline">.fits</span>, <span class="code-inline">.fts</span>, <span class="code-inline">.fit</span>, <span class="code-inline">.fz</span>) opens grayscale primary images, IMAGE extensions, and tile-compressed image tables. It applies the stored scale and zero offset. Three-plane primary images use the planar RGB convention. IMAGE extensions declare that convention with <span class="code-inline">CTYPE3='RGB'</span>. The reader supports Rice integer, PLIO_1 mask, HCOMPRESS_1 with optional smoothing, and lossless GZIP_1 or GZIP_2 tiles. Quantized floating-point tiles support native FITS scales and offsets, both subtractive dithering modes, and lossless GZIP fallback tiles. An image reader browses compatible image HDUs as pages in file order and displays their extension names and versions. The <span class="code-inline">.fits</span>, <span class="code-inline">.fit</span>, and <span class="code-inline">.fts</span> writers store a primary grayscale or RGB image as 8-bit integers, unsigned 16-bit integers, or 32-bit floating-point samples. The <span class="code-inline">.fz</span> writer uses Rice for integers and lossless GZIP_1 for floating-point samples. Pass <a href="#Pixel_Fits_EncodeOptions">Pixel.Fits.EncodeOptions</a> to select a compression method and the number of rows per tile. The writer supports RICE_1, PLIO_1 and HCOMPRESS_1 for integers, and lossless GZIP_1 or GZIP_2 for integers and floating-point samples. PLIO_1 stores unsigned grayscale or RGB masks in lossless runs. HCOMPRESS_1 uses integer tiles of at least four columns and four rows. MNG (<span class="code-inline">.mng</span>) opens full-canvas PNG and JNG frames and simple MNG-LC animation with framing delays, alpha and loops. JNG (<span class="code-inline">.jng</span>) opens sequential or progressive 8-bit JPEG color with PNG or JPEG alpha. Dual-precision JNG uses its 8-bit JPEG stream. X PixMap (<span class="code-inline">.xpm</span>, <span class="code-inline">.picon</span>) decodes XPM3 C arrays and XPM2 text with X11 colors and transparent pixels. Brother PES and PEC (<span class="code-inline">.pes</span>, <span class="code-inline">.pec</span>) rasterize the stitch paths as a transparent RGBA8 preview using the built-in or stored thread colors. Macintosh PICT (<span class="code-inline">.pict</span>, <span class="code-inline">.pct</span>) opens version 2 RGB and RGBA pictures with one full-frame component PackBits raster. WordPerfect Graphics (<span class="code-inline">.wpg</span>) opens the first raster in WPG1 and WPG2 files. GIMP XCF (<span class="code-inline">.xcf</span>) renders visible 8-bit RGB, grayscale, and indexed layers in versions 0 through 23. Version 12 or later can also render RGB and grayscale with unsigned 16-bit or 32-bit samples and 16-bit or 32-bit floating-point samples. Floating-point output is linear RGBA and preserves extended RGB values. The decoder applies nested groups, masks, normal pass-through, offsets, opacity, supported blend modes, and Source Clip or Intersection compositing. Pass-through groups support opacity, masks, and clipping, and isolated groups support the same separable RGB blend modes as layers. Layer and group projection also includes HSV, HSL, luminance, CIE LCH, Color Erase, Erase, Merge, and Split. Older projects also support the legacy HSV and HSL component modes. Dissolve uses a deterministic pattern at the layer's canvas position. Floating selections render on their associated raster layer or mask before compositing. Both layer and group masks can receive a floating selection. Non-destructive filters must be inactive. Seattle FilmWorks (<span class="code-inline">.sfw</span>) reads SFW94A JPEG pictures in their display orientation. Kodak Photo CD (<span class="code-inline">.pcd</span>) opens the Base image with its stored rotation and converts PhotoYCC into RGB8. An image reader can select Image Pac resolutions through 16Base or browse Photo CD Overview album pages. JPEG 2000 (<span class="code-inline">.jp2</span>, <span class="code-inline">.j2k</span>, <span class="code-inline">.j2c</span>, <span class="code-inline">.jpc</span>) decodes gray and RGB images up to 16 bits per component, with explicitly defined straight alpha. JP2 also decodes enumerated sYCC with per-component precision and 4:4:4, 4:2:2, or 4:2:0 sampling. JP2 palettes can expand indexed components to gray or RGB and combine them with straight alpha. It supports reversible 5/3 and irreversible 9/7 transforms, all five Part 1 packet orders and changes of packet progression, multiple quality layers, multiple tile parts, and main-header maximum-shift regions of interest. <a href="#Pixel_Jp2_loadPreview">Pixel.Jp2.loadPreview</a> can decode a reduced resolution for a thumbnail or an initial preview. <a href="#Pixel_Jp2_decodeIndependentComponents">Pixel.Jp2.decodeIndependentComponents</a> returns one to five independent 8-bit components from a raw codestream, including full-sampling data. <a href="#Pixel_Jp2_decodeSubsampledComponents">Pixel.Jp2.decodeSubsampledComponents</a> returns the same component layout when the raw codestream uses subsampling. Both leave color interpretation to the caller. <a href="#Pixel_Jp2_EncodeOptions">Pixel.Jp2.EncodeOptions</a> writes 8- or 16-bit grayscale and RGB as <span class="code-inline">.jp2</span>, <span class="code-inline">.j2k</span>, <span class="code-inline">.j2c</span>, or <span class="code-inline">.jpc</span>. The default lossless compression uses the reversible 5/3 transform and can include straight alpha in <span class="code-inline">.jp2</span>. Lossy grayscale and RGB use the 9/7 transform with a quality setting from 1 to 100. A lossy <span class="code-inline">.jp2</span> can keep its straight alpha component exact with the 5/3 transform. Both modes expose square tile size and maximum decomposition levels. JPEG XL (<span class="code-inline">.jxl</span>) opens lossy and lossless grayscale and RGB pictures with optional alpha, as bare codestreams or boxed files with complete or numbered partial codestreams. Integer samples up to 8 bits decode to 8-bit storage and deeper ones to 16-bit storage; half and float samples keep their type. The reader applies layers, patches, splines, synthetic noise, upsampling, and spot colors, and it opens JPEG files repacked without loss. Pictures stored in the internal perceptual color space convert to sRGB primaries, and other pictures must use sRGB primaries, D65 grayscale, or an embedded ICC profile. <a href="#Pixel_ImageReader">Pixel.ImageReader</a> reads animations with their durations and loop count, and each frame arrives composed on the full canvas. Container EXIF, gamma and ICC profile bytes are available in image metadata and can be written back. The reader applies the codestream orientation to the raster and reports upright dimensions when probing. The writer carries a recognized EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlpha, RGB, or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images with a shared reversible palette. Perceptual quantizer and hybrid log-gamma transfers, CMYK pictures, lossless float samples with a full mantissa, and lossy or animated writing require additional codec support. JPEG XR (<span class="code-inline">.jxr</span>, <span class="code-inline">.wdp</span>, <span class="code-inline">.hdp</span>) opens bilevel, grayscale, and RGB images, including 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage. CMYK and CMYKA render to RGB or RGBA. Images with additional independent components display their available grayscale or first three color components. Packed RGB555 and RGB565 expand to RGB8, while RGB101010 expands to RGB16. Fixed-point and RGBE pictures convert to floating-point output. Windows Imaging Component layouts include premultiplied RGBA8 and RGB with a padding sample in the integer and floating layouts. The JPEG XR writer accepts unsigned 8- and 16-bit Gray, RGB, or RGBA, including BGR8 and BGRA8, and Gray, RGB, or RGBA in half- or full-float storage. Full floats use the JPEG XR representation with 13 fraction bits. Half-float negative zero is stored as zero. Large images use independent tiles, and RGBA stores a separate alpha plane. The writer also accepts GrayAlpha integer and floating samples, with alpha stored in the same codestream or as a separate plane. <a href="#Pixel_Jxr_EncodeOptions">Pixel.Jxr.EncodeOptions</a> controls color quantization, overlap, bilevel Gray8, and integer RGB/RGBA 4:2:2 or 4:2:0 sampling. Its <span class="code-inline">frequency</span> flag groups packets by band. <span class="code-inline">trimFlexbits</span> from 1 to 15 reduces the precision of high-frequency color coefficients. Band selection can write DC, low frequency, and high frequency independently of the optional refinement bits. Alpha stays exact. The <span class="code-inline">packing</span> option writes RGB555, RGB565, or RGB101010 from unsigned RGB samples, or RGBE from RGBF32. The <span class="code-inline">fixedPoint</span> option writes signed 16- or 32-bit fixed-point samples from floating-point input. The default writes lossless spatial tiles. The reader and writer preserve ICC and XMP image metadata.</p>
 <p>For <span class="code-inline">.crw</span>, <span class="code-inline">.cr2</span>, <span class="code-inline">.cr3</span>, <span class="code-inline">.nef</span>, <span class="code-inline">.nrw</span>, <span class="code-inline">.arw</span>, <span class="code-inline">.srf</span>, <span class="code-inline">.sr2</span>, <span class="code-inline">.raf</span>, <span class="code-inline">.pef</span>, <span class="code-inline">.erf</span>, <span class="code-inline">.orf</span>, <span class="code-inline">.rw2</span>, <span class="code-inline">.rwl</span>, <span class="code-inline">.srw</span>, <span class="code-inline">.mrw</span>, <span class="code-inline">.x3f</span>, <span class="code-inline">.3fr</span>, <span class="code-inline">.fff</span>, <span class="code-inline">.iiq</span>, <span class="code-inline">.dcr</span>, <span class="code-inline">.kdc</span>, and <span class="code-inline">.dng</span>, <a href="#Pixel_Image_load">Pixel.Image.load</a> loads supported embedded previews in their stored orientation, preferring the largest JPEG. Leica RWL uses the same TIFF-derived preview layout as Panasonic RW2. Epson ERF opens its MakerNote JPEG and uncompressed RGB thumbnail. Nikon NEF and NRW can select reduced uncompressed RGB thumbnails for smaller preview requests. COOLPIX P7100 NRW also opens its JPEGs with camera-specific trailing data. Fujifilm XF10 RAF can develop a calibrated half-resolution Bayer preview when its embedded JPEG is unavailable. A reduced preview can read only the required samples. Legacy Olympus ORF develops a calibrated half-resolution preview when the camera shares only a small thumbnail and the reader asks for a larger picture. <a href="#Pixel_Raw_loadNikonSensor">Pixel.Raw.loadNikonSensor</a> reads the original Bayer samples of supported packed, Huffman-coded and High Efficiency Nikon NEF profiles, as well as packed P1000 and P7100 NRW, with their CFA pattern and orientation. Nikon Z6III High Efficiency SDR, D6 packed 12/14-bit NEF, Z6 14-bit lossy NEF, and COOLPIX P1000 NRW can develop a Bayer preview when their embedded previews are absent and the camera calibration is available. Nikon D4S sRGB small NEF can develop the packed YCbCr image at its stored dimensions. <a href="#Pixel_Raw_loadEpsonSensor">Pixel.Raw.loadEpsonSensor</a> reads the original Bayer samples of supported Epson R-D1 ERF files. The R-D1 can also develop a calibrated half-resolution preview when its embedded previews are unavailable. <a href="#Pixel_Raw_loadSonySensor">Pixel.Raw.loadSonySensor</a> reads the original camera-linearized Bayer samples of 14-bit Sony ARW2 files with their CFA pattern and orientation. It supports a single packed strip with complete 32-sample groups. It also reconstructs four-component lossless JPEG Bayer tiles in Sony ARW files. The same API reads uncompressed 14-bit Sony Bayer strips directly. Sony DSLR-A330 ARW supplies the original 12-bit samples from its column-predicted sensor strip. Sony DSC-R1 SR2 supplies 14-bit uncompressed sensor words and its GRBG CFA. Sony DSC-F828 SRF supplies 14-bit sensor words and the camera’s four-color RGBE CFA. Sony α7 III ARW can develop a calibrated half-resolution preview when its embedded previews are unavailable. A reduced preview can read only the required sensor rows. Sony ZV-E1 develops a calibrated half-resolution preview from its lossless Bayer tiles. Sony α7R III develops a half-resolution preview directly from its uncompressed 14-bit Bayer strip using its recorded crop and calibration. Sony DSLR-A330 develops a calibrated half-resolution preview from its column-predicted sensor with its recorded white balance and a crop from its camera profile. Sony α7S ARW2 and DSC-R1 SR2 develop calibrated previews using their recorded white balance and sensor levels. Their active sensor margins come from their camera profiles. DNG also supports reduced uncompressed 8-bit sRGB previews in TIFF strips. Hasselblad 3FR and FFF and Phase One IIQ support stored 8-bit TIFF RGB previews with the camera's rendered colors. Kodak DCR supports 16-bit RGB thumbnails and Kodak 65000 RGB and YCbCr previews. Odd YCbCr image dimensions are rounded up to retain complete chroma cells. Kodak KDC supports standard embedded JPEGs and reduced uncompressed RGB8 previews. <a href="#Pixel_Raw_loadPreview">Pixel.Raw.loadPreview</a> reports the preview's origin, orientation, and encoded size, and can request a smaller preview for a thumbnail. For supported JPEG layouts, <span class="code-inline">rasterSide</span> can also reduce the decoded raster size. The loader uses the container's directory offsets to access the preview directly. It also recognizes JPEG previews in supported Nikon, Olympus, Pentax, Samsung, and Sigma maker notes and in Ricoh DNG private data. Nikon Scan NEFs can reference the stored JPEG from outside the declared maker note. <a href="#Pixel_Raw_loadPentaxSensor">Pixel.Raw.loadPentaxSensor</a> reads the original Huffman-coded 12-bit K10D and 14-bit K-5 Bayer mosaics. The K10D and K-5 develop calibrated half-resolution previews when their stored previews are unavailable. <a href="#Pixel_Raw_loadCanonSensor">Pixel.Raw.loadCanonSensor</a> reads the original 12- or 14-bit Bayer mosaic and CFA from supported Canon CR2 lossless JPEG strips, including multi-slice sensor layouts. EOS 350D, 5D Mark II, 5D Mark IV and 5DS can develop calibrated half-resolution previews when their stored previews are unavailable. Canon EOS 40D sRAW can develop a calibrated color preview at its stored dimensions.</p>
 <p>A DNG without a stored preview can supply a half-resolution sRGB image from calibrated 2×2 Bayer data. The sensor path accepts uncompressed 8- to 16-bit samples or independent lossless JPEG images in strips or tiles, up to 16,384 blocks. Lossless JPEG supports one or two interleaved components and row-aligned restart intervals. The sensor path uses an in-file camera neutral and a color or forward matrix profile. Paired profiles can use Standard A, D50, and D65 calibration illuminants. Any camera calibration matrix must be the identity, and the crop must have even dimensions. The preview supports linear embedded hue/saturation maps and SDR tone curves. It applies WarpRectilinear and GainMap from the post-demosaic operation list in file order on the preview raster. Required operations from other stages and other required operation types are reported as unsupported. The preview reader also supports the companded RGB LinearRaw layout used by Apple ProRAW. It accepts 12-bit, three-component lossless JPEG tiles using predictor seven without restart intervals or point transforms. It applies the linearization table, camera white balance, version-one profile gain table and SDR tone curve to the center sample of each 2×2 region. This path accepts even dimensions and requires the complete image area without crop or opcodes.</p>
 <p>The result is identified as <span class="code-inline">Pixel.Raw.PreviewFormat.Developed</span>. A nonzero <span class="code-inline">rasterSide</span> can request a smaller image directly from supported Bayer or LinearRaw data. Use <a href="#Pixel_Raw_loadPreviewWithProgress">Pixel.Raw.loadPreviewWithProgress</a> to receive a smaller developed Bayer image before the full preview. Both Bayer images reuse the decoded sensor samples.</p>
@@ -5885,7 +5896,7 @@ image.<span class="SFct">resize</span>(<span class="SNum">256</span>, <span clas
 <tr><td>GIF</td><td>Animation frames, with palettes, transparency, delays, disposal, and loops</td></tr>
 <tr><td>PNG/APNG</td><td>Animation frames, including partial rectangles, alpha blending, and restore-previous disposal</td></tr>
 <tr><td>WebP</td><td>VP8 and VP8L animation frames, alpha, frame rectangles, durations, and loops</td></tr>
-<tr><td>TIFF</td><td>Pages in the linked directory chain, using the supported strip encodings</td></tr>
+<tr><td>TIFF</td><td>Pages in the linked directory chain of classic TIFF and BigTIFF files</td></tr>
 <tr><td>ICO/CUR</td><td>Every PNG or supported DIB entry; the largest entry is the representative</td></tr>
 <tr><td>DDS/KTX2</td><td>Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats</td></tr>
 <tr><td>OpenEXR</td><td>Scanline parts with supported RGB(A)/Y half/float channels and compression</td></tr>
@@ -5924,8 +5935,9 @@ image.<span class="SFct">resize</span>(<span class="SNum">256</span>, <span clas
 </div>
 <h3 id="guide_Images_and_codecs_Codec_precision">Codec precision</h3>
 <p>PNG preserves 8- and 16-bit grayscale or RGB samples with optional alpha. EXR preserves half- and full-float Y, YA, RGB, and RGBA scanlines. DDS and KTX2 preserve their supported uncompressed integer and floating layouts; their decoders also read BC1 through BC5 and BC7 block-compressed textures, and KTX2 also reads ETC2 RGB8/RGBA8 and ASTC 4x4 LDR blocks. Other general-purpose codecs convert to the nearest supported 8-bit RGB/RGBA representation.</p>
-<p>The PSD decoder imports the flattened composite from PSD version 1 RGB or grayscale files with 8- or 16-bit raw or PackBits channel data, and <a href="#Pixel_ImageReader">Pixel.ImageReader</a> also indexes their raster layers. An optional alpha channel is retained. PSB files and indexed, CMYK, or Lab color modes are rejected instead of being misinterpreted; layer effects and masks are not rendered.</p>
+<p>The PSD decoder imports the flattened composite of PSD and PSB files, and <a href="#Pixel_ImageReader">Pixel.ImageReader</a> also indexes their raster layers. It reads bitmap, grayscale, duotone, indexed, RGB, CMYK and Lab documents in raw, PackBits or ZIP form. Grayscale and RGB keep 8-, 16- and 32-bit samples. CMYK converts without its embedded profile, and duotone shows its gray plane. An optional alpha channel is retained. Multichannel documents are rejected; layer effects and masks are not rendered.</p>
 <h3 id="guide_Images_and_codecs_Encoding_options">Encoding options</h3>
+<p><a href="#Pixel_Png_EncodeOptions">Pixel.Png.EncodeOptions</a> can store a PNG with a palette of up to 256 colors. <a href="#Pixel_Png_PaletteMode">Pixel.Png.PaletteMode</a> selects the policy. <span class="code-inline">Exact</span> keeps every color and falls back to true color when the image has too many. <span class="code-inline">Quantized</span> approximates the image with the requested number of colors, including translucent ones, and spreads the error unless dithering is off. The encoder picks indexes of 1, 2, 4, or 8 bits.</p>
 <p>Save with the <span class="code-inline">.jng</span> extension to write eight-bit JPEG color or grayscale with lossless Deflate alpha when present. <a href="#Pixel_Jng_EncodeOptions">Pixel.Jng.EncodeOptions</a> controls color quality and sampling independently from alpha compression.</p>
 <p>Pass the encoder-specific options value as the second argument of <a href="#Pixel_Image_save">Pixel.Image.save</a>. A null option value selects the encoder defaults. Decode limits and requested output behavior belong in <a href="#Pixel_DecodeOptions">Pixel.DecodeOptions</a> when loading untrusted or unusually large files.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">try</span> image.<span class="SFct">save</span>(<span class="SStr">"photo.jpg"</span>, <span class="SCst"><a href="#namespace_Pixel_Jpg">Jpg</a></span>.<span class="SCst">EncodeOptions</span>{quality: <span class="SNum">80</span>, chroma: .<span class="SCst">Yuv420</span>})</span></div>
@@ -6150,6 +6162,8 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <p>Format: Windows Bitmap (BMP/DIB) decoder component. Supported: Windows and OS/2 headers; 1-, 4-, 8-, 16-, 24-, and 32-bit pixels; palettes, RGB, bitfields, RLE4, RLE8, and either row direction. Not supported: JPEG/PNG-compressed BMP payloads and other compression modes. Role: This file owns palette, packed-index, direct-color, and bitfield row expansion.</p>
 <h3 id="file_src_image_decode_bmp_rle_swg"><code>src/image/decode/bmp/rle.swg</code></h3>
 <p>Format: Windows Bitmap (BMP/DIB) decoder component. Supported: Windows and OS/2 headers; 1-, 4-, 8-, 16-, 24-, and 32-bit pixels; palettes, RGB, bitfields, RLE4, RLE8, and either row direction. Not supported: JPEG/PNG-compressed BMP payloads and other compression modes. Role: This file owns RLE4 and RLE8 command decoding.</p>
+<h3 id="file_src_image_decode_ccitt_ccitt_swg"><code>src/image/decode/ccitt/ccitt.swg</code></h3>
+<p>Format: CCITT Group 3 (T.4) and Group 4 (T.6) facsimile codes. Supported: One-dimensional, two-dimensional and mixed lines, optional byte alignment, and JBIG2 MMR regions. Not supported: The uncompressed extension mode. Role: This file decodes the bilevel rows shared by TIFF pages, PDF streams and JBIG2 regions.</p>
 <h3 id="file_src_image_decode_cineon_cineon_swg"><code>src/image/decode/cineon/cineon.swg</code></h3>
 <p>Format: Kodak Cineon 4.5 film images. Supported: Unsigned, pixel-interleaved grayscale and RGB at 8, 10, 12 and 16 bits. Sample codes are scaled to the output precision without a display transfer function.</p>
 <h3 id="file_src_image_decode_dds_dds_swg"><code>src/image/decode/dds/dds.swg</code></h3>
@@ -6250,22 +6264,50 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <p>Format: Joint Photographic Experts Group (JPEG) decoder component. Supported: Baseline and progressive Huffman-coded grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images. Not supported: Arithmetic coding, lossless JPEG, and unsupported chroma sampling layouts. Role: This file owns inverse DCT and sample reconstruction.</p>
 <h3 id="file_src_image_decode_jxl_ans_swg"><code>src/image/decode/jxl/ans.swg</code></h3>
 <p>Format: JPEG XL asymmetric numeral system tables. Role: Reconstructs normalized histograms and advances a bounded 32-bit entropy state.</p>
+<h3 id="file_src_image_decode_jxl_blend_swg"><code>src/image/decode/jxl/blend.swg</code></h3>
+<p>Format: JPEG XL layers and patches. Role: Combines frames and reference rectangles with the declared blend rules.</p>
 <h3 id="file_src_image_decode_jxl_container_swg"><code>src/image/decode/jxl/container.swg</code></h3>
 <p>Format: JPEG XL file containers (ISO/IEC 18181-2). Role: Locates a complete codestream or joins its numbered partial boxes.</p>
 <h3 id="file_src_image_decode_jxl_entropy_swg"><code>src/image/decode/jxl/entropy.swg</code></h3>
 <p>Format: JPEG XL modular prediction trees and residual streams. Role: Reads prefix-coded contexts and reconstructs bounded residual runs.</p>
+<h3 id="file_src_image_decode_jxl_filter_swg"><code>src/image/decode/jxl/filter.swg</code></h3>
+<p>Format: JPEG XL reconstruction filters. Role: Applies the smoothing kernel, the edge-preserving filter, and chroma upsampling.</p>
+<h3 id="file_src_image_decode_jxl_frame_swg"><code>src/image/decode/jxl/frame.swg</code></h3>
+<p>Format: JPEG XL frames. Role: Reads the sections of one frame and runs its reconstruction stages.</p>
+<h3 id="file_src_image_decode_jxl_header_swg"><code>src/image/decode/jxl/header.swg</code></h3>
+<p>Format: JPEG XL image and frame headers. Role: Reads every declared field and derives the block and group layout of a frame.</p>
 <h3 id="file_src_image_decode_jxl_icc_swg"><code>src/image/decode/jxl/icc.swg</code></h3>
 <p>Format: JPEG XL embedded ICC profile compression. Role: Expands a profile from its byte contexts, command stream, and predicted data.</p>
 <h3 id="file_src_image_decode_jxl_jxl_swg"><code>src/image/decode/jxl/jxl.swg</code></h3>
-<p>Format: JPEG XL codestreams and ISO/IEC 18181-2 containers. Role: Reads modular grayscale and RGB still pictures and their frame directory.</p>
+<p>Format: JPEG XL codestreams and ISO/IEC 18181-2 containers. Role: Reads the bitstream, decodes frames in order, and exposes the displayed pictures.</p>
+<h3 id="file_src_image_decode_jxl_matrices_swg"><code>src/image/decode/jxl/matrices.swg</code></h3>
+<p>Format: JPEG XL dequantization matrices. Role: Reads or derives the frequency weights of every transform size.</p>
 <h3 id="file_src_image_decode_jxl_modular_swg"><code>src/image/decode/jxl/modular.swg</code></h3>
-<p>Format: JPEG XL modular reversible color and explicit palette transforms. Role: Reads transform parameters and reconstructs display samples from modular planes.</p>
+<p>Format: JPEG XL modular reversible color and explicit palette transforms. Role: Selects prediction trees, reconstructs integer planes, and reverses the component transform.</p>
+<h3 id="file_src_image_decode_jxl_noise_swg"><code>src/image/decode/jxl/noise.swg</code></h3>
+<p>Format: JPEG XL synthetic noise. Role: Regenerates the photon noise described by a frame.</p>
+<h3 id="file_src_image_decode_jxl_output_swg"><code>src/image/decode/jxl/output.swg</code></h3>
+<p>Format: JPEG XL decoded pictures. Role: Converts reconstructed planes to display colors and stores them in an image.</p>
 <h3 id="file_src_image_decode_jxl_palette_swg"><code>src/image/decode/jxl/palette.swg</code></h3>
 <p>Format: JPEG XL modular implicit and predicted palettes. Role: Reconstructs entries outside the stored table and applies sample deltas.</p>
+<h3 id="file_src_image_decode_jxl_planes_swg"><code>src/image/decode/jxl/planes.swg</code></h3>
+<p>Format: JPEG XL modular images. Role: Reads any arrangement of integer planes and reverses its declared transforms.</p>
 <h3 id="file_src_image_decode_jxl_prefix_swg"><code>src/image/decode/jxl/prefix.swg</code></h3>
 <p>Format: JPEG XL modular prefix tables and hybrid unsigned integers. Role: Builds bounded canonical lookup tables from the serialized code lengths.</p>
+<h3 id="file_src_image_decode_jxl_raster_swg"><code>src/image/decode/jxl/raster.swg</code></h3>
+<p>Format: JPEG XL floating-point planes. Role: Stores reconstructed components and serves mirrored rows to the neighborhood filters.</p>
+<h3 id="file_src_image_decode_jxl_splines_swg"><code>src/image/decode/jxl/splines.swg</code></h3>
+<p>Format: JPEG XL splines. Role: Reads the curves of a frame and draws their Gaussian strokes over its color planes.</p>
 <h3 id="file_src_image_decode_jxl_squeeze_swg"><code>src/image/decode/jxl/squeeze.swg</code></h3>
 <p>Format: JPEG XL modular squeeze transform. Role: Restores integer component planes from their averages and residuals.</p>
+<h3 id="file_src_image_decode_jxl_transform_swg"><code>src/image/decode/jxl/transform.swg</code></h3>
+<p>Format: JPEG XL variable-size inverse transforms. Role: Turns dequantized coefficients of every block shape into samples.</p>
+<h3 id="file_src_image_decode_jxl_upsampling_swg"><code>src/image/decode/jxl/upsampling.swg</code></h3>
+<p>Format: JPEG XL upsampling. Role: Enlarges planes with the predefined or transmitted interpolation kernels.</p>
+<h3 id="file_src_image_decode_jxl_varblock_swg"><code>src/image/decode/jxl/varblock.swg</code></h3>
+<p>Format: JPEG XL variable-size transform blocks. Role: Describes every block shape and derives its coefficient orders.</p>
+<h3 id="file_src_image_decode_jxl_vardct_swg"><code>src/image/decode/jxl/vardct.swg</code></h3>
+<p>Format: JPEG XL variable-size block frames. Role: Reads low frequencies, block layouts, and coefficients, then reconstructs the color planes.</p>
 <h3 id="file_src_image_decode_jxl_weighted_swg"><code>src/image/decode/jxl/weighted.swg</code></h3>
 <p>Format: JPEG XL modular weighted prediction and error context. Role: Reconstructs predictor state using the two most recent rows of errors.</p>
 <h3 id="file_src_image_decode_jxr_container_swg"><code>src/image/decode/jxr/container.swg</code></h3>
@@ -6329,11 +6371,21 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <p>Format: Portable Network Graphics (PNG) decoder component. Supported: Standard grayscale, true-color, indexed, grayscale-alpha, and true-color-alpha images, including Adam7 and supported metadata. Apple CgBI 8-bit BGR and BGRA stills also decode. Not supported: Unknown critical chunks and images requiring more than 2 GiB of decoded storage. Role: This file owns PNG chunk parsing, validation, and top-level decoding.</p>
 <h3 id="file_src_image_decode_pnm_pnm_swg"><code>src/image/decode/pnm/pnm.swg</code></h3>
 <p>Format: Netpbm portable anymap decoder. Supported: Plain and raw PBM, PGM, and PPM (P1–P6), visual PAM, and bottom-up PFM. Not supported: Nonvisual PAM tuple types or multiple images per decode. Role: Validates the header and converts the first raster into packed image storage.</p>
+<h3 id="file_src_image_decode_psd_layers_swg"><code>src/image/decode/psd/layers.swg</code></h3>
+<p>Format: Adobe Photoshop document decoder. Supported: PSD and PSB files in bitmap, grayscale, duotone, indexed, RGB, CMYK and CIE L<i>a</i>b* color,</p>
+<div class="code-block"><span class="SCde">       at 1, 8, 16 or 32 bits, with raw, PackBits, ZIP or predicted ZIP channels.
+       The merged composite and every raster layer decode independently, with optional alpha.</span></div>
+<p>Not supported: Multichannel color, layer masks, layer effects, blend modes, and embedded CMYK profiles. Role: This file indexes and decodes raster layers.</p>
+<h3 id="file_src_image_decode_psd_planes_swg"><code>src/image/decode/psd/planes.swg</code></h3>
+<p>Format: Adobe Photoshop document decoder. Supported: PSD and PSB files in bitmap, grayscale, duotone, indexed, RGB, CMYK and CIE L<i>a</i>b* color,</p>
+<div class="code-block"><span class="SCde">       at 1, 8, 16 or 32 bits, with raw, PackBits, ZIP or predicted ZIP channels.
+       The merged composite and every raster layer decode independently, with optional alpha.</span></div>
+<p>Not supported: Multichannel color, layer masks, layer effects, blend modes, and embedded CMYK profiles. Role: This file turns the separate channel planes of a composite or a layer into decoded rows.</p>
 <h3 id="file_src_image_decode_psd_psd_swg"><code>src/image/decode/psd/psd.swg</code></h3>
-<p>Format: Adobe Photoshop document decoder. Supported: PSD version 1 composites in RGB or grayscale at 8, 16, or 32 bits, with raw</p>
-<div class="code-block"><span class="SCde">       or PackBits channel data and optional alpha. Restores marked 8-bit RGB composite transparency.
-       Raster layers support 8 and 16 bits.</span></div>
-<p>Not supported: PSB, indexed/CMYK/Lab color, floating-point layers, layer effects, spot channels, or ZIP composites. Role: This file imports the flattened composite that image viewers conventionally display.</p>
+<p>Format: Adobe Photoshop document decoder. Supported: PSD and PSB files in bitmap, grayscale, duotone, indexed, RGB, CMYK and CIE L<i>a</i>b* color,</p>
+<div class="code-block"><span class="SCde">       at 1, 8, 16 or 32 bits, with raw, PackBits, ZIP or predicted ZIP channels.
+       The merged composite and every raster layer decode independently, with optional alpha.</span></div>
+<p>Not supported: Multichannel color, layer masks, layer effects, blend modes, and embedded CMYK profiles. Role: This file reads the document header, the merged composite, and the indexed images.</p>
 <h3 id="file_src_image_decode_qoi_qoi_swg"><code>src/image/decode/qoi/qoi.swg</code></h3>
 <p>Format: Quite OK Image decoder. Supported: QOI RGB and RGBA images in either declared color space. Not supported: Concatenated images or bytes after the required end marker. Role: This file owns QOI header validation and chunk reconstruction.</p>
 <h3 id="file_src_image_decode_ras_ras_swg"><code>src/image/decode/ras/ras.swg</code></h3>
@@ -6469,10 +6521,18 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <p>Role: This file turns independently stored 4x4 GPU blocks into packed raster samples.</p>
 <h3 id="file_src_image_decode_tga_tga_swg"><code>src/image/decode/tga/tga.swg</code></h3>
 <p>Format: Truevision TGA decoder component. Supported: Mapped, grayscale, and true-color images; raw or RLE packets; 8-, 15-, 16-, 24-, and 32-bit layouts; all image origins. Not supported: Huffman/delta-compressed TGA 2.0 images and unsupported palette or pixel depths. Role: This file owns TGA header parsing, packet traversal, and top-level decoding.</p>
+<h3 id="file_src_image_decode_tiff_blocks_swg"><code>src/image/decode/tiff/blocks.swg</code></h3>
+<p>Format: Tagged Image File Format (TIFF) decoder component. Supported: Strips and tiles, interleaved or separate planes, and raw, CCITT, LZW, PackBits, Deflate, LZMA, Zstandard, JPEG, JPEG 2000 and WebP blocks. Role: This file locates and decompresses blocks, then writes their visible rows or a requested region.</p>
+<h3 id="file_src_image_decode_tiff_directory_swg"><code>src/image/decode/tiff/directory.swg</code></h3>
+<p>Format: Tagged Image File Format (TIFF) decoder component. Supported: Classic and BigTIFF headers, directory chains, and integer, rational and floating-point fields in both byte orders. Role: This file owns the file layout, the directory index and checked field access.</p>
 <h3 id="file_src_image_decode_tiff_lzw_swg"><code>src/image/decode/tiff/lzw.swg</code></h3>
-<p>Format: Tagged Image File Format (TIFF) decoder component. Supported: 8-bit chunky grayscale, palette, RGB, and RGBA strips using no compression, PackBits, or LZW with predictors. Not supported: Planar samples, tiled images, JPEG/Deflate compression, and sample depths other than 8-bit. Role: This file owns TIFF LZW dictionary decoding.</p>
+<p>Format: Tagged Image File Format (TIFF) decoder component. Supported: Compression 5 blocks, whatever their sample type, layout, and predictor. Not supported: Other TIFF compression codes. Role: This file owns TIFF LZW dictionary decoding.</p>
+<h3 id="file_src_image_decode_tiff_packbits_swg"><code>src/image/decode/tiff/packbits.swg</code></h3>
+<p>Format: Tagged Image File Format (TIFF) decoder component. Supported: PackBits literal and repeat packets, including direct bottom-up output. Role: This file owns PackBits block expansion.</p>
+<h3 id="file_src_image_decode_tiff_samples_swg"><code>src/image/decode/tiff/samples.swg</code></h3>
+<p>Format: Tagged Image File Format (TIFF) decoder component. Supported: Unsigned samples from 1 to 16 bits, 16-, 32- and 64-bit floating-point samples, and every TIFF predictor. Supported colors: Grayscale, palette, RGB, CMYK, CIE L<i>a</i>b<i> and ICC L</i>a<i>b</i>, with an optional alpha channel. Role: This file converts one row of stored samples to the pixels of the decoded image.</p>
 <h3 id="file_src_image_decode_tiff_tiff_swg"><code>src/image/decode/tiff/tiff.swg</code></h3>
-<p>Format: Tagged Image File Format (TIFF) decoder component. Supported: 8-bit chunky grayscale, grayscale-alpha, palette, RGB, and RGBA strips and tiles using no compression, PackBits, or LZW with predictors. Not supported: Planar samples, regional tile reads, JPEG/Deflate compression, and sample depths other than 8-bit. Role: This file owns IFD and block parsing, sample expansion, and top-level decoding.</p>
+<p>Format: Tagged Image File Format (TIFF) decoder component. Supported: Classic and BigTIFF pages in either byte order, stored in strips or tiles with interleaved or separate planes. Supported colors: Bilevel, grayscale, palette, RGB, CMYK, YCbCr, CIE L<i>a</i>b<i> and ICC L</i>a<i>b</i>, with an optional alpha channel. Supported samples: Unsigned integers from 1 to 16 bits and 16-, 32- or 64-bit floating point. Supported compression: None, CCITT RLE, Group 3 and Group 4, LZW, PackBits, Deflate, LZMA, Zstandard, JPEG, JPEG 2000 and WebP. Not supported: Signed or 32-bit integer samples, LogLuv, ThunderScan, NeXT, LERC, and JPEG tables split across old-style JPEG tags. Role: This file selects the layout of a page and owns top-level decoding.</p>
 <h3 id="file_src_image_decode_wbmp_wbmp_swg"><code>src/image/decode/wbmp/wbmp.swg</code></h3>
 <p>Format: WAP Wireless Bitmap. Supported: Type 0 uncompressed monochrome images with byte-aligned rows. Role: Validates the header and expands packed pixels into Gray8 storage.</p>
 <h3 id="file_src_image_decode_webp_lossless_swg"><code>src/image/decode/webp/lossless.swg</code></h3>
@@ -6597,10 +6657,12 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <p>Format: PNG-style chunk framing shared by PNG, MNG, and JNG. Role: Writes a big-endian size, chunk type and payload, and the CRC over the type and payload.</p>
 <h3 id="file_src_image_encode_png_filter_swg"><code>src/image/encode/png/filter.swg</code></h3>
 <p>Format: Portable Network Graphics (PNG) encoder component. Supported: 8-bit grayscale and RGB/BGR images with optional alpha, PNG filters, Deflate compression, and optional Adam7 interlacing. Not supported: APNG animation, palette generation, and non-8-bit output. Role: This file owns PNG encoder filter selection.</p>
+<h3 id="file_src_image_encode_png_palette_swg"><code>src/image/encode/png/palette.swg</code></h3>
+<p>Format: Portable Network Graphics (PNG) encoder component. Supported: Exact and quantized palettes of up to 256 colors with alpha. Role: Chooses the colors of an indexed image and maps every pixel to one of them.</p>
 <h3 id="file_src_image_encode_png_png_swg"><code>src/image/encode/png/png.swg</code></h3>
-<p>Format: Portable Network Graphics (PNG) encoder component. Supported: 8-bit grayscale and 8- or 16-bit RGB/BGR images with optional alpha, PNG filters, Deflate compression, and optional Adam7 interlacing. Not supported: Palette generation. Role: This file owns PNG chunk emission, validation, and top-level encoding.</p>
+<p>Format: Portable Network Graphics (PNG) encoder component. Supported: 8-bit grayscale and 8- or 16-bit RGB/BGR images with optional alpha, exact and quantized palettes, PNG filters, Deflate compression, and optional Adam7 interlacing. Role: This file owns PNG chunk emission, validation, and top-level encoding.</p>
 <h3 id="file_src_image_encode_png_scanline_swg"><code>src/image/encode/png/scanline.swg</code></h3>
-<p>Format: Portable Network Graphics (PNG) encoder component. Supported: 8- or 16-bit grayscale and RGB images with optional alpha, PNG filters, Deflate compression, and optional Adam7 interlacing. Not supported: APNG animation and palette generation. Role: This file owns PNG scanline packing and Adam7 pass traversal.</p>
+<p>Format: Portable Network Graphics (PNG) encoder component. Supported: 8- or 16-bit grayscale and RGB images with optional alpha, packed palette indexes, PNG filters, Deflate compression, and optional Adam7 interlacing. Not supported: APNG animation. Role: This file owns PNG scanline packing and Adam7 pass traversal.</p>
 <h3 id="file_src_image_encode_pnm_pnmwriter_swg"><code>src/image/encode/pnm/pnmwriter.swg</code></h3>
 <p>Format: Binary Netpbm portable anymap. Supported: PBM, PGM, PPM and visual PAM from unsigned integer pixels. Role: Writes big-endian samples or packed bilevel data in top-down row order.</p>
 <h3 id="file_src_image_encode_qoi_qoi_swg"><code>src/image/encode/qoi/qoi.swg</code></h3>
@@ -6618,9 +6680,9 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <h3 id="file_src_image_encode_tga_tga_swg"><code>src/image/encode/tga/tga.swg</code></h3>
 <p>Format: Truevision TGA encoder component. Supported: Raw or RLE grayscale 8-bit and true-color 24- and 32-bit output from 8-bit images. Not supported: Mapped, color-corrected, and non-true-color output. Role: This file owns TGA header emission, packet writing, and top-level encoding.</p>
 <h3 id="file_src_image_encode_tiff_lzw_swg"><code>src/image/encode/tiff/lzw.swg</code></h3>
-<p>Format: Tagged Image File Format (TIFF) encoder component. Supported: Little-endian baseline 8-bit grayscale, RGB, and RGBA in one strip using no compression, PackBits, or LZW. Not supported: Big-endian, planar, tiled, multi-page, JPEG/Deflate, and non-8-bit output. Role: This file owns TIFF LZW dictionary encoding.</p>
+<p>Format: Tagged Image File Format (TIFF) encoder component. Supported: Little-endian grayscale and RGB with optional alpha, as 8- or 16-bit integers and 16- or 32-bit floating point. Supported compression: None, PackBits, LZW and Deflate, in one strip. Supported metadata: ICC profiles. Not supported: Big-endian, planar, tiled, multi-page, BigTIFF, and JPEG output. Role: This file owns TIFF LZW dictionary encoding and the sample predictors.</p>
 <h3 id="file_src_image_encode_tiff_tiff_swg"><code>src/image/encode/tiff/tiff.swg</code></h3>
-<p>Format: Tagged Image File Format (TIFF) encoder component. Supported: Little-endian baseline 8-bit grayscale, RGB, and RGBA in one strip using no compression, PackBits, or LZW. Not supported: Big-endian, planar, tiled, multi-page, JPEG/Deflate, and non-8-bit output. Role: This file owns IFD and strip emission, sample packing, and top-level encoding.</p>
+<p>Format: Tagged Image File Format (TIFF) encoder component. Supported: Little-endian grayscale and RGB with optional alpha, as 8- or 16-bit integers and 16- or 32-bit floating point. Supported compression: None, PackBits, LZW and Deflate, in one strip. Supported metadata: ICC profiles. Not supported: Big-endian, planar, tiled, multi-page, BigTIFF, and JPEG output. Role: This file owns IFD and strip emission, sample packing, and top-level encoding.</p>
 <h3 id="file_src_image_encode_wbmp_wbmp_swg"><code>src/image/encode/wbmp/wbmp.swg</code></h3>
 <p>Format: WAP Wireless Bitmap encoder. Supported: Type 0 monochrome output from Gray8 images. Role: Writes the WBMP header and row-aligned packed pixels.</p>
 <h3 id="file_src_image_encode_webp_animation_swg"><code>src/image/encode/webp/animation.swg</code></h3>
@@ -6647,6 +6709,7 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <tbody>
 <tr><td class="code-type"><a href="#namespace_Pixel">Pixel</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Bmp">Pixel.Bmp</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Pixel_Ccitt">Pixel.Ccitt</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Cineon">Pixel.Cineon</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Clipper">Pixel.Clipper</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Dpx">Pixel.Dpx</a></td></tr>
@@ -6691,9 +6754,15 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Bmp_Header">Bmp.Header</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Represents the Windows <span class="code-inline">BITMAPINFOHEADER</span> binary layout.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Pixel_Ccitt_Parameters">Ccitt.Parameters</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes how the lines of a facsimile stream are coded.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_Cineon_EncodeOptions">Cineon.EncodeOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Controls the precision and byte order of a Cineon film frame.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Clipper_CInt">Clipper.CInt</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Signed integer coordinate used by clipping operations.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Clipper_ClipperPath">Clipper.ClipperPath</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>One closed contour, as a sequence of vertices.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Clipper_ClipperPaths">Clipper.ClipperPaths</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>The contours of a polygon, outlines and holes alike.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Clipper_IntPoint">Clipper.IntPoint</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Stores one integer clipping coordinate.</p>
 </td></tr>
@@ -6975,7 +7044,7 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Png_AnimationWriter">Png.AnimationWriter</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Writes an animated PNG frame by frame.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_Png_EncodeOptions">Png.EncodeOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Configures PNG filtering, Deflate behavior, and Adam7 interlacing.</p>
+<tr><td class="code-type"><a href="#Pixel_Png_EncodeOptions">Png.EncodeOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Configures PNG filtering, Deflate behavior, Adam7 interlacing, and palettes.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Poly2Tri_Result">Poly2Tri.Result</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns the triangle vertices produced by one tessellation.</p>
 </td></tr>
@@ -7153,6 +7222,8 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <tr><td class="code-type"><a href="#Pixel_UVMode">Pixel.UVMode</a></td><td><p>Selects how source texture coordinates cover a destination shape.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_YuvMatrix">Pixel.YuvMatrix</a></td><td><p>Selects the matrix that converts luma and chroma samples to RGB.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Png_PaletteMode">Png.PaletteMode</a></td><td><p>Selects how the encoder uses a palette.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Raw_PreviewFormat">Raw.PreviewFormat</a></td><td><p>Describes where a decoded camera RAW preview gets its pixels.</p>
 </td></tr>
@@ -10388,6 +10459,10 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Brush_setTint">Brush.setTint</a></td><td><p>Sets the tint, the color that multiplies what textures, hatches, and gradients paint.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Pixel_Ccitt_decodeFax">Ccitt.decodeFax</a></td><td><p>Decodes a facsimile stream into packed one-bit samples.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Ccitt_decodeMmrRows">Ccitt.decodeMmrRows</a></td><td><p>Decodes the exact number of MMR rows a JBIG2 region declares. Each set bit is a black sample.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_Color_add">Color.add</a></td><td><p>Returns the component-wise sum of two colors, saturated at 255.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Color_adjustBrightness">Color.adjustBrightness</a></td><td><p>Returns the color with <span class="code-inline">factor</span> added to its HSL lightness, keeping alpha.</p>
@@ -10483,6 +10558,8 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_decode">CompressedTextureSource.decode</a></td><td><p>Decodes the owned blocks into an RGBA8 image, or an RGBF16 image for BC6H.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_encode">CompressedTextureSource.encode</a></td><td><p>Encodes <span class="code-inline">image</span> as GPU blocks of <span class="code-inline">format</span>, the first row of blocks at the top of the image,</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_encodeBc1">CompressedTextureSource.encodeBc1</a></td><td><p>Encodes opaque BC1 and measures its RGB error in 8-bit channel codes.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_encodeNormalPlanes">CompressedTextureSource.encodeNormalPlanes</a></td><td><p>Encodes the red and green channels of <span class="code-inline">image</span> as a BC5 plane followed by a BC4 plane</p>
 </td></tr>
@@ -13288,6 +13365,10 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Texture_isValid">Texture.isValid</a></td><td><p>Reports whether the handle is present and its renderer resource generation is still current.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Pixel_Clipper_Transform_addPath">Transform.addPath</a></td><td><p>Adds one closed contour to the subject or to the clipping set.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Clipper_Transform_execute">Transform.execute</a></td><td><p>Runs one boolean operation over the paths added so far and replaces <span class="code-inline">solution</span> with its contours.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_Clipper_Transform_opDrop">Transform.opDrop</a></td><td><p>Releases edge and record storage owned by the transform.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_TypeFace_buildGlyphOutline">TypeFace.buildGlyphOutline</a></td><td><p>Builds an owned outline for a glyph index at the requested size.</p>
@@ -13371,6 +13452,7 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <thead><tr><th>Namespace</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#namespace_Pixel_Bmp">Pixel.Bmp</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Pixel_Ccitt">Pixel.Ccitt</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Cineon">Pixel.Cineon</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Clipper">Pixel.Clipper</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Pixel_Dpx">Pixel.Dpx</a></td></tr>
@@ -13769,6 +13851,28 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 </table>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-namespace"><span id="namespace_Pixel_Ccitt" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Pixel.Ccitt</span> <a class="api-item-permalink" href="#namespace_Pixel_Ccitt" aria-label="Permalink">#</a></span></div>
+<p>Public API declared directly in <span class="code-inline">Pixel.Ccitt</span>.</p>
+<h3 id="namespace_Pixel_Ccitt_types">Types</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Kind</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Pixel_Ccitt_Parameters">Ccitt.Parameters</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes how the lines of a facsimile stream are coded.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="namespace_Pixel_Ccitt_functions">Functions</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Pixel_Ccitt_decodeFax">Ccitt.decodeFax</a></td><td><p>Decodes a facsimile stream into packed one-bit samples.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Ccitt_decodeMmrRows">Ccitt.decodeMmrRows</a></td><td><p>Decodes the exact number of MMR rows a JBIG2 region declares. Each set bit is a black sample.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-namespace"><span id="namespace_Pixel_Cineon" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Pixel.Cineon</span> <a class="api-item-permalink" href="#namespace_Pixel_Cineon" aria-label="Permalink">#</a></span></div>
 <p>Public API declared directly in <span class="code-inline">Pixel.Cineon</span>.</p>
 <h3 id="namespace_Pixel_Cineon_types">Types</h3>
@@ -13788,6 +13892,10 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <thead><tr><th>Name</th><th>Kind</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#Pixel_Clipper_CInt">Clipper.CInt</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Signed integer coordinate used by clipping operations.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Clipper_ClipperPath">Clipper.ClipperPath</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>One closed contour, as a sequence of vertices.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Clipper_ClipperPaths">Clipper.ClipperPaths</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>The contours of a polygon, outlines and holes alike.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Clipper_IntPoint">Clipper.IntPoint</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Stores one integer clipping coordinate.</p>
 </td></tr>
@@ -19100,7 +19208,15 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_Png_AnimationWriter">Png.AnimationWriter</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Writes an animated PNG frame by frame.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Pixel_Png_EncodeOptions">Png.EncodeOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Configures PNG filtering, Deflate behavior, and Adam7 interlacing.</p>
+<tr><td class="code-type"><a href="#Pixel_Png_EncodeOptions">Png.EncodeOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Configures PNG filtering, Deflate behavior, Adam7 interlacing, and palettes.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="namespace_Pixel_Png_enumerations">Enumerations</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Pixel_Png_PaletteMode">Png.PaletteMode</a></td><td><p>Selects how the encoder uses a palette.</p>
 </td></tr>
 </tbody>
 </table>
@@ -19449,6 +19565,27 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Pixel_Ccitt_Parameters" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Ccitt.Parameters</span> <a class="api-item-permalink" href="#Pixel_Ccitt_Parameters" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/ccitt/ccitt.swg#L14">src</a></div>
+<p>Describes how the lines of a facsimile stream are coded.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Parameters</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Pixel_Ccitt_Parameters_blackIs1" class="code-type">blackIs1</td><td class="code-type">bool</td><td><p>Write black pixels as set bits; by default they are clear.</p>
+</td></tr>
+<tr><td id="Pixel_Ccitt_Parameters_byteAlign" class="code-type">byteAlign</td><td class="code-type">bool</td><td><p>Every coded line starts on a byte boundary.</p>
+</td></tr>
+<tr><td id="Pixel_Ccitt_Parameters_columns" class="code-type">columns</td><td class="code-type">s64</td><td><p>Pixels in every line.</p>
+</td></tr>
+<tr><td id="Pixel_Ccitt_Parameters_k" class="code-type">k</td><td class="code-type">s64</td><td><p>Negative for Group 4, zero for one-dimensional Group 3, positive for mixed Group 3.</p>
+</td></tr>
+<tr><td id="Pixel_Ccitt_Parameters_rows" class="code-type">rows</td><td class="code-type">s64</td><td><p>Lines to return; zero reads until the end of the data.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Pixel_Cineon_EncodeOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Cineon.EncodeOptions</span> <a class="api-item-permalink" href="#Pixel_Cineon_EncodeOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/cineon/cineonwriter.swg#L11">src</a></div>
 <p>Controls the precision and byte order of a Cineon film frame. Input sample codes are preserved up to quantization at the selected depth.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">EncodeOptions</span></span></div>
@@ -19472,7 +19609,17 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <section class="api-symbol">
 <div class="api-item api-item-alias"><span id="Pixel_Clipper_CInt" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Clipper.CInt</span> <a class="api-item-permalink" href="#Pixel_Clipper_CInt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/poly/clipper.swg#L19">src</a></div>
 <p>Signed integer coordinate used by clipping operations.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">CInt</span>  = <span class="STpe">s64</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">CInt</span>         = <span class="STpe">s64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-alias"><span id="Pixel_Clipper_ClipperPath" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Clipper.ClipperPath</span> <a class="api-item-permalink" href="#Pixel_Clipper_ClipperPath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/poly/clipper.swg#L20">src</a></div>
+<p>One closed contour, as a sequence of vertices.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">ClipperPath</span>  = <span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Pixel_Clipper_IntPoint">IntPoint</a></span>}</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-alias"><span id="Pixel_Clipper_ClipperPaths" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Clipper.ClipperPaths</span> <a class="api-item-permalink" href="#Pixel_Clipper_ClipperPaths" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/poly/clipper.swg#L21">src</a></div>
+<p>The contours of a polygon, outlines and holes alike.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">ClipperPaths</span> = <span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Pixel_Clipper_ClipperPath">ClipperPath</a></span>}</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Pixel_Clipper_IntPoint" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Clipper.IntPoint</span> <a class="api-item-permalink" href="#Pixel_Clipper_IntPoint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/poly/clipper.swg#L77">src</a></div>
@@ -19494,16 +19641,16 @@ material.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, <
 <p>Performs integer polygon clipping and Boolean operations.</p>
 <p>Add subject and clip paths with <span class="code-inline">addPath</span>, then call <span class="code-inline">execute</span>. The structure is opaque because its edge graph and scanline state are implementation details.</p>
 <h2 id="Pixel_Clipper_Transform_0_Example">Example</h2>
-<div class="code-block"><span class="SCde"><span class="SKwd">var</span> subject: <span class="SCst"><a href="#namespace_Pixel_Clipper">Clipper</a></span>.<span class="SCst">ClipperPath</span>
+<div class="code-block"><span class="SCde"><span class="SKwd">var</span> subject: <span class="SCst"><a href="#namespace_Pixel_Clipper">Clipper</a></span>.<span class="SCst"><a href="#Pixel_Clipper_ClipperPath">ClipperPath</a></span>
 subject.<span class="SFct">add</span>({x: <span class="SNum">0</span>, y: <span class="SNum">0</span>})
 subject.<span class="SFct">add</span>({x: <span class="SNum">100</span>, y: <span class="SNum">0</span>})
 subject.<span class="SFct">add</span>({x: <span class="SNum">100</span>, y: <span class="SNum">80</span>})
 subject.<span class="SFct">add</span>({x: <span class="SNum">0</span>, y: <span class="SNum">80</span>})
 
 <span class="SKwd">var</span> transform: <span class="SCst"><a href="#namespace_Pixel_Clipper">Clipper</a></span>.<span class="SCst"><a href="#Pixel_Clipper_Transform">Transform</a></span>
-transform.<span class="SFct">addPath</span>(&amp;subject, .<span class="SCst"><a href="#Pixel_Clipper_PolyType_Subject">Subject</a></span>)
-<span class="SKwd">var</span> solution: <span class="SCst"><a href="#namespace_Pixel_Clipper">Clipper</a></span>.<span class="SCst">ClipperPaths</span>
-transform.<span class="SFct">execute</span>(.<span class="SCst"><a href="#Pixel_Clipper_ClipType_Union">Union</a></span>, &amp;solution, .<span class="SCst">NonZero</span>, .<span class="SCst">NonZero</span>)</span></div>
+transform.<span class="SFct">addPath</span>(<span class="SKwd">ref</span> subject, .<span class="SCst"><a href="#Pixel_Clipper_PolyType_Subject">Subject</a></span>)
+<span class="SKwd">var</span> solution: <span class="SCst"><a href="#namespace_Pixel_Clipper">Clipper</a></span>.<span class="SCst"><a href="#Pixel_Clipper_ClipperPaths">ClipperPaths</a></span>
+transform.<span class="SFct">execute</span>(.<span class="SCst"><a href="#Pixel_Clipper_ClipType_Union">Union</a></span>, <span class="SKwd">ref</span> solution, .<span class="SCst">NonZero</span>, .<span class="SCst">NonZero</span>)</span></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Opaque">Opaque</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">Transform</span></span></div>
 </section>
@@ -19511,6 +19658,10 @@ transform.<span class="SFct">execute</span>(.<span class="SCst"><a href="#Pixel_
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td class="code-type"><a href="#Pixel_Clipper_Transform_addPath">addPath</a></td><td><p>Adds one closed contour to the subject or to the clipping set.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Pixel_Clipper_Transform_execute">execute</a></td><td><p>Runs one boolean operation over the paths added so far and replaces <span class="code-inline">solution</span> with its contours.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_Clipper_Transform_opDrop">opDrop</a></td><td><p>Releases edge and record storage owned by the transform.</p>
 </td></tr>
 </tbody>
@@ -20462,6 +20613,8 @@ brush.<span class="SFct">addGradientStop</span>(<span class="SNum">0.5</span>, <
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_encode">encode</a></td><td><p>Encodes <span class="code-inline">image</span> as GPU blocks of <span class="code-inline">format</span>, the first row of blocks at the top of the image,</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_encodeBc1">encodeBc1</a></td><td><p>Encodes opaque BC1 and measures its RGB error in 8-bit channel codes.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_encodeNormalPlanes">encodeNormalPlanes</a></td><td><p>Encodes the red and green channels of <span class="code-inline">image</span> as a BC5 plane followed by a BC4 plane</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Pixel_CompressedTextureSource_isTopDown">isTopDown</a></td><td><p>Reports whether the first row of blocks holds the top of the image, as GPU APIs that place</p>
@@ -20473,7 +20626,7 @@ brush.<span class="SFct">addGradientStop</span>(<span class="SNum">0.5</span>, <
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Pixel_DecodeOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pixel.DecodeOptions</span> <a class="api-item-permalink" href="#Pixel_DecodeOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L195">src</a></div>
+<div class="api-item api-item-struct"><span id="Pixel_DecodeOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Pixel.DecodeOptions</span> <a class="api-item-permalink" href="#Pixel_DecodeOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L197">src</a></div>
 <p>Controls which parts of an encoded image are materialized.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">DecodeOptions</span></span></div>
 </section>
@@ -20589,7 +20742,7 @@ brush.<span class="SFct">addGradientStop</span>(<span class="SNum">0.5</span>, <
 <p>A fill caches its triangulation inside the contours it fills, so the frame that first draws a shape pays for it and the frames after it do not. That is what makes drawing an unchanged document cheap — and what makes the first frame at a new scale expensive, because flattening the geometry finer replaces the contours every cached tessellation was keyed on. A consumer that knows ahead of the frame what it is about to draw, and at what scale — a document viewer that has just decoded a page, or one whose window has just been resized — can pay that here instead, and on whatever thread it likes: nothing below reads a painter, a renderer, or any state shared between them.</p>
 <p>The preparer owns the workspaces the build needs, so preparing a page's worth of shapes allocates once rather than once per shape. One preparer serves one thread, and the geometry it is given must not be drawn while it is preparing it. No borrowed path is retained afterward.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> preparer: <span class="SCst"><a href="#Pixel_FillPreparer">FillPreparer</a></span>
-<span class="SLgc">for</span> shape <span class="SLgc">in</span> page
+<span class="SLgc">for</span> <span class="SKwd">ref</span> shape <span class="SLgc">in</span> page
 {
     preparer.<span class="SFct">prepare</span>(shape, scale, .<span class="SCst">NonZero</span>)
 }</span></div>
@@ -20910,7 +21063,7 @@ painter.<span class="SFct">drawString</span>(<span class="SNum">20</span>, <span
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-interface"><span id="Pixel_IImageDecoder" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Pixel.IImageDecoder</span> <a class="api-item-permalink" href="#Pixel_IImageDecoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L296">src</a></div>
+<div class="api-item api-item-interface"><span id="Pixel_IImageDecoder" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Pixel.IImageDecoder</span> <a class="api-item-permalink" href="#Pixel_IImageDecoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L298">src</a></div>
 <p>Defines a registered image decoder for encoded bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">interface</span> <span class="SCst">IImageDecoder</span></span></div>
 </section>
@@ -21204,7 +21357,7 @@ path.<span class="SFct">start</span>(<span class="SNum">32</span>, <span class="
 path.<span class="SFct">lineTo</span>(<span class="SNum">224</span>, <span class="SNum">32</span>)
 path.<span class="SFct">lineTo</span>(<span class="SNum">128</span>, <span class="SNum">224</span>)
 path.<span class="SFct">close</span>()
-canvas.painter.<span class="SFct">fillPath</span>(&amp;path, <span class="SCst"><a href="#Pixel_Color">Color</a></span>.<span class="SFct">fromRgb</span>(<span class="SNum">247</span>, <span class="SNum">249</span>, <span class="SNum">0</span>))
+canvas.painter.<span class="SFct">fillPath</span>(<span class="SKwd">ref</span> path, <span class="SCst"><a href="#Pixel_Color">Color</a></span>.<span class="SFct">fromRgb</span>(<span class="SNum">247</span>, <span class="SNum">249</span>, <span class="SNum">0</span>))
 
 <span class="SKwd">var</span> image = <span class="SKwd">try</span> canvas.<span class="SFct">toImage</span>()
 <span class="SKwd">try</span> image.<span class="SFct">save</span>(<span class="SStr">"triangle.png"</span>)</span></div>
@@ -21896,7 +22049,7 @@ path.<span class="SFct">close</span>()</span></div>
 <p>Parse expressions once when they are drawn repeatedly:</p>
 <h2 id="Pixel_MathExpression_0_Example">Example</h2>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> expression = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Pixel">Pixel</a></span>.<span class="SCst"><a href="#Pixel_MathExpression">MathExpression</a></span>.<span class="SFct">parse</span>(<span class="SItr">#raw</span> <span class="SStr">"\frac{x_i^2}{\sqrt{1+x}}"</span>)
-<span class="SKwd">let</span> metrics = painter.<span class="SFct">drawMath</span>(<span class="SNum">20</span>, <span class="SNum">30</span>, &amp;expression, font, <span class="SCst"><a href="#namespace_Pixel">Pixel</a></span>.<span class="SCst"><a href="#Pixel_Argb">Argb</a></span>.<span class="SCst"><a href="#Pixel_Argb_MidnightBlue">MidnightBlue</a></span>)</span></div>
+<span class="SKwd">let</span> metrics = painter.<span class="SFct">drawMath</span>(<span class="SNum">20</span>, <span class="SNum">30</span>, <span class="SKwd">ref</span> expression, font, <span class="SCst"><a href="#namespace_Pixel">Pixel</a></span>.<span class="SCst"><a href="#Pixel_Argb">Argb</a></span>.<span class="SCst"><a href="#Pixel_Argb_MidnightBlue">MidnightBlue</a></span>)</span></div>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Opaque">Opaque</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">MathExpression</span></span></div>
 </section>
@@ -22620,11 +22773,11 @@ painter.<span class="SFct">end</span>()</span></div>
 <p>Call <span class="code-inline">start</span> before creating contexts, and access the borrowed backend only through this adapter until <span class="code-inline">close</span>. The backend and this nonmoving adapter must outlive their contexts. Drawing and resource operations are synchronous: painter commands, fonts, and image data are never retained after those calls. Only <span class="code-inline">end</span> returns before the backend has finished. Before recording another frame, poll <span class="code-inline">isReady</span> and coalesce invalidations while it is false. Other operations wait for the pending presentation; destruction therefore drains it too. The backend's <span class="code-inline">end</span> must not access its font cache, which the caller may use while presenting. Fallible backend calls report <a href="#Pixel_RenderThreadError">Pixel.RenderThreadError</a>, with an owned message transferred to the caller's error storage instead of exposing the backend's thread-local error object.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> backend: <span class="SCst"><a href="#Pixel_RenderCpu">RenderCpu</a></span>
 <span class="SKwd">var</span> worker: <span class="SCst"><a href="#Pixel_RenderThread">RenderThread</a></span>
-worker.<span class="SFct">start</span>(&amp;backend)
+worker.<span class="SFct">start</span>(<span class="SKwd">ref</span> backend)
 <span class="SLgc">defer</span> worker.<span class="SFct">close</span>()
-<span class="SKwd">let</span> renderer: <span class="SCst"><a href="#Pixel_IRenderer">IRenderer</a></span> = &amp;worker
+<span class="SKwd">let</span> renderer: <span class="SCst"><a href="#Pixel_IRenderer">IRenderer</a></span> = <span class="SKwd">ref</span> worker
 <span class="SKwd">var</span> context = <span class="SKwd">try</span> renderer.<span class="SFct">createContext</span>(<span class="SKwd">null</span>, <span class="SNum">32</span>, <span class="SNum">32</span>)
-<span class="SLgc">defer</span> renderer.<span class="SFct">deleteContext</span>(&amp;context)
+<span class="SLgc">defer</span> renderer.<span class="SFct">deleteContext</span>(<span class="SKwd">ref</span> context)
 renderer.<span class="SFct">init</span>()
 renderer.<span class="SFct">begin</span>(context)
 renderer.<span class="SFct">end</span>()
@@ -23563,8 +23716,9 @@ frame.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Pixel_Png_EncodeOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Png.EncodeOptions</span> <a class="api-item-permalink" href="#Pixel_Png_EncodeOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/png.swg#L412">src</a></div>
-<p>Configures PNG filtering, Deflate behavior, and Adam7 interlacing.</p>
+<div class="api-item api-item-struct"><span id="Pixel_Png_EncodeOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Png.EncodeOptions</span> <a class="api-item-permalink" href="#Pixel_Png_EncodeOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/png.swg#L451">src</a></div>
+<p>Configures PNG filtering, Deflate behavior, Adam7 interlacing, and palettes.</p>
+<p>The palette settings apply to still images. Animations always store true color.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">EncodeOptions</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -23573,9 +23727,15 @@ frame.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 <tbody>
 <tr><td id="Pixel_Png_EncodeOptions_compressionLevel" class="code-type">compressionLevel</td><td class="code-type">Deflate.CompressionLevel</td><td><p>Deflate compression level.</p>
 </td></tr>
+<tr><td id="Pixel_Png_EncodeOptions_dithering" class="code-type">dithering</td><td class="code-type">bool</td><td><p>Spread the error of a quantized palette over the neighboring pixels.</p>
+</td></tr>
 <tr><td id="Pixel_Png_EncodeOptions_filtering" class="code-type">filtering</td><td class="code-type">bool</td><td><p>Select adaptive PNG scanline filters.</p>
 </td></tr>
 <tr><td id="Pixel_Png_EncodeOptions_interlace" class="code-type">interlace</td><td class="code-type">bool</td><td><p>Encode seven-pass Adam7 interlacing.</p>
+</td></tr>
+<tr><td id="Pixel_Png_EncodeOptions_palette" class="code-type">palette</td><td class="code-type"><a href="#Pixel_Png_PaletteMode">Pixel.Png.PaletteMode</a></td><td><p>Use of a color palette.</p>
+</td></tr>
+<tr><td id="Pixel_Png_EncodeOptions_paletteColors" class="code-type">paletteColors</td><td class="code-type">u32</td><td><p>Largest number of palette colors, from 2 to 256.</p>
 </td></tr>
 </tbody>
 </table>
@@ -24062,7 +24222,7 @@ doc.<span class="SFct">addPath</span>(path, <span class="SCst"><a href="#Pixel_C
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Pixel_Tiff_EncodeOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Tiff.EncodeOptions</span> <a class="api-item-permalink" href="#Pixel_Tiff_EncodeOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/tiff/tiff.swg#L22">src</a></div>
+<div class="api-item api-item-struct"><span id="Pixel_Tiff_EncodeOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Tiff.EncodeOptions</span> <a class="api-item-permalink" href="#Pixel_Tiff_EncodeOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/tiff/tiff.swg#L25">src</a></div>
 <p>Configures TIFF strip compression.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">EncodeOptions</span></span></div>
 </section>
@@ -25052,7 +25212,7 @@ frame.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Pixel_CompressedTextureTarget" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Pixel.CompressedTextureTarget</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L187">src</a></div>
+<div class="api-item api-item-enum"><span id="Pixel_CompressedTextureTarget" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Pixel.CompressedTextureTarget</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L189">src</a></div>
 <p>Selects the block format that universal textures, KTX2 BasisLZ and UASTC, transcode to.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">CompressedTextureTarget</span></span></div>
 </section>
@@ -25747,6 +25907,23 @@ frame.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Pixel_Png_PaletteMode" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Png.PaletteMode</span> <a class="api-item-permalink" href="#Pixel_Png_PaletteMode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/palette.swg#L12">src</a></div>
+<p>Selects how the encoder uses a palette.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">PaletteMode</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Pixel_Png_PaletteMode_Exact" class="code-type">Exact</td><td><p>Write a palette when the image has few enough colors to keep all of them.</p>
+</td></tr>
+<tr><td id="Pixel_Png_PaletteMode_None" class="code-type">None</td><td><p>Write the samples of the image.</p>
+</td></tr>
+<tr><td id="Pixel_Png_PaletteMode_Quantized" class="code-type">Quantized</td><td><p>Always write a palette, approximating the image when it has too many colors.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
 <div class="api-item api-item-enum"><span id="Pixel_Raw_PreviewFormat" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Raw.PreviewFormat</span> <a class="api-item-permalink" href="#Pixel_Raw_PreviewFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/raw/raw.swg#L13">src</a></div>
 <p>Describes where a decoded camera RAW preview gets its pixels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">PreviewFormat</span></span></div>
@@ -25814,7 +25991,7 @@ frame.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Pixel_Tiff_Compression" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Tiff.Compression</span> <a class="api-item-permalink" href="#Pixel_Tiff_Compression" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/tiff/tiff.swg#L14">src</a></div>
+<div class="api-item api-item-enum"><span id="Pixel_Tiff_Compression" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Tiff.Compression</span> <a class="api-item-permalink" href="#Pixel_Tiff_Compression" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/tiff/tiff.swg#L16">src</a></div>
 <p>Selects the strip compression used by the TIFF encoder.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Compression</span></span></div>
 </section>
@@ -25822,7 +25999,9 @@ frame.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Pixel_Tiff_Compression_Lzw" class="code-type">Lzw</td><td><p>Use TIFF LZW compression with horizontal differencing.</p>
+<tr><td id="Pixel_Tiff_Compression_Deflate" class="code-type">Deflate</td><td><p>Use Deflate compression with a predictor suited to the samples.</p>
+</td></tr>
+<tr><td id="Pixel_Tiff_Compression_Lzw" class="code-type">Lzw</td><td><p>Use TIFF LZW compression with a predictor suited to the samples.</p>
 </td></tr>
 <tr><td id="Pixel_Tiff_Compression_None" class="code-type">None</td><td><p>Store uncompressed pixel bytes.</p>
 </td></tr>
@@ -38294,7 +38473,7 @@ frame.<span class="SFct">fill</span>(<span class="SCst"><a href="#Pixel_Color">C
 <p>Filters the backdrop under <span class="code-inline">rect</span>, in translated painter coordinates.</p>
 <p>Scale and rotation of the painter transform are not supported. The caller must repaint the sampled background each frame; repeatedly filtering an old frame accumulates blur. Sampling extends beyond <span class="code-inline">rect</span> and clamps at the target edge. The current clipping region limits the final composite only. Empty rectangles and zero opacity do no work. Drawing state is restored, with the default built-in shader selected afterward. Numeric inputs must be finite. Tinting and saturation operate on display RGB, without a gamma conversion.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> glass = <span class="SCst"><a href="#Pixel_BackdropEffect">BackdropEffect</a></span>{radius: <span class="SNum">16</span>, saturation: <span class="SNum">0.85</span>}
-glass.<span class="SFct">draw</span>(&amp;painter, panelRect)
+glass.<span class="SFct">draw</span>(<span class="SKwd">ref</span> painter, panelRect)
 <span class="SCmt">// Draw the foreground after the material so it stays sharp.</span></span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">draw</span>(painter: *<span class="SCst"><a href="#Pixel_Painter">Painter</a></span>, rect: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
 </section>
@@ -38399,6 +38578,18 @@ glass.<span class="SFct">draw</span>(&amp;painter, panelRect)
 <div class="api-item api-item-func"><span id="Pixel_Brush_setTint" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Brush.setTint</span> <a class="api-item-permalink" href="#Pixel_Brush_setTint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/brush.swg#L185">src</a></div>
 <p>Sets the tint, the color that multiplies what textures, hatches, and gradients paint.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setTint</span>(color: <span class="SCst"><a href="#Pixel_Color">Color</a></span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_Ccitt_decodeFax" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ccitt.decodeFax</span> <a class="api-item-permalink" href="#Pixel_Ccitt_decodeFax" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/ccitt/ccitt.swg#L387">src</a></div>
+<p>Decodes a facsimile stream into packed one-bit samples.</p>
+<p>Each line holds <span class="code-inline">columns</span> samples, most significant bit first, and starts on a byte boundary. <span class="code-inline">blackIs1</span> chooses the sample value black takes. A stream ending before the declared row count is completed with white lines. Undefined codes and invalid widths fail with <a href="std.core.html#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodeFax</span>(data: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, params: <span class="SCst"><a href="#Pixel_Ccitt_Parameters">Parameters</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_Ccitt_decodeMmrRows" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Ccitt.decodeMmrRows</span> <a class="api-item-permalink" href="#Pixel_Ccitt_decodeMmrRows" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/ccitt/ccitt.swg#L490">src</a></div>
+<p>Decodes the exact number of MMR rows a JBIG2 region declares. Each set bit is a black sample.</p>
+<p>Halftone planes share one stream and end with two EOL codes. Pass <span class="code-inline">planeBytes</span> to check that marker and receive the encoded size of the plane. Truncated rows fail with <a href="std.core.html#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodeMmrRows</span>(data: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, width, height: <span class="STpe">u32</span>, planeBytes: <span class="SKwd">maybe</span> *<span class="STpe">u64</span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_Color_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Color.add</span> <a class="api-item-permalink" href="#Pixel_Color_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/color.swg#L647">src</a></div>
@@ -38705,7 +38896,7 @@ glass.<span class="SFct">draw</span>(&amp;painter, panelRect)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">data</span>()-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.decode</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L341">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.decode</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L369">src</a></div>
 <p>Decodes the owned blocks into an RGBA8 image, or an RGBF16 image for BC6H.</p>
 <p>BC4 replicates its unsigned red-channel samples to RGB and sets alpha to 255. BC5 preserves unsigned red and green samples, sets blue to 0, and sets alpha to 255. BC6H decodes its HDR color samples to RGB half floats; unsigned blocks have no negative values. BC7 decodes its mode-coded color and alpha samples to RGBA. ASTC4x4 decodes LDR blocks as the LDR profile defines for UNORM8 output, ignoring an sRGB label. Illegal blocks, HDR endpoint modes, and HDR void-extent blocks decode to opaque magenta. ETC2RGB decodes the ETC1, T, H, and planar modes with alpha 255. ETC2RGBA adds the samples of its EAC alpha block.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">decode</span>()-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
@@ -38717,7 +38908,13 @@ glass.<span class="SFct">draw</span>(&amp;painter, panelRect)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encode</span>(image: <span class="SCst"><a href="#Pixel_Image">Image</a></span>, format: <span class="SCst"><a href="#Pixel_CompressedTextureFormat">CompressedTextureFormat</a></span>)-&gt;<span class="SCst"><a href="#Pixel_CompressedTextureSource">CompressedTextureSource</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_encodeNormalPlanes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.encodeNormalPlanes</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_encodeNormalPlanes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L301">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_encodeBc1" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.encodeBc1</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_encodeBc1" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L279">src</a></div>
+<p>Encodes opaque BC1 and measures its RGB error in 8-bit channel codes.</p>
+<p>Returns the same owned blocks as <a href="#Pixel_CompressedTextureSource_encode">CompressedTextureSource.encode</a> with BC1. The metrics are the largest absolute channel error and the sum of squared RGB channel errors between the source converted to RGBA8 and the encoded colors. Alpha and any texels replicated to fill edge blocks are excluded. An empty image fails with <a href="std.core.html#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeBc1</span>(image: <span class="SCst"><a href="#Pixel_Image">Image</a></span>)-&gt;{texture: <span class="SCst"><a href="#Pixel_CompressedTextureSource">CompressedTextureSource</a></span>, maxChannelError: <span class="STpe">u8</span>, squaredError: <span class="STpe">u64</span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_encodeNormalPlanes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.encodeNormalPlanes</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_encodeNormalPlanes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L323">src</a></div>
 <p>Encodes the red and green channels of <span class="code-inline">image</span> as a BC5 plane followed by a BC4 plane of blue samples. Both planes start at the top row of blocks and repeat edge texels to fill partial blocks. The first two thirds of the returned bytes hold BC5. Converts to RGBA8 if needed and ignores alpha. An empty image fails with <a href="std.core.html#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeNormalPlanes</span>(image: <span class="SCst"><a href="#Pixel_Image">Image</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
@@ -38732,7 +38929,7 @@ glass.<span class="SFct">draw</span>(&amp;painter, panelRect)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">turnTopDown</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_upload" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.upload</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_upload" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L385">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_CompressedTextureSource_upload" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CompressedTextureSource.upload</span> <a class="api-item-permalink" href="#Pixel_CompressedTextureSource_upload" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/compressedtexture.swg#L413">src</a></div>
 <p>Creates a renderer-owned texture, uploading the blocks directly when the backend supports their format.</p>
 <p>Backends without the optional compressed-texture capability decode the blocks to an image and use <a href="#Pixel_IRenderer_addImage">Pixel.IRenderer.addImage</a>. The OpenGL renderer uploads BC1 to BC7 blocks directly, top-down or bottom-up, where the driver supports them; a BC6H texture reads as RGB half floats. ASTC, ETC2, sRGB-labelled, premultiplied, and opaque RGB BC1 sources use the fallback to preserve the current <a href="#Pixel_Texture">Pixel.Texture</a> sampling and alpha contract. The returned texture belongs to <span class="code-inline">renderer</span>; this source remains owned by the caller.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">upload</span>(renderer: <span class="SCst"><a href="#Pixel_IRenderer">IRenderer</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Texture">Texture</a></span> <span class="SKwd">fail</span></span></div>
@@ -38769,13 +38966,13 @@ glass.<span class="SFct">draw</span>(&amp;painter, panelRect)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">swapBuffers</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_DecodeOptions_checkImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DecodeOptions.checkImage</span> <a class="api-item-permalink" href="#Pixel_DecodeOptions_checkImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L230">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_DecodeOptions_checkImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DecodeOptions.checkImage</span> <a class="api-item-permalink" href="#Pixel_DecodeOptions_checkImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L232">src</a></div>
 <p>Rejects nonpositive dimensions and geometry beyond the configured decoded image limits.</p>
 <p>Call this before allocating pixels in an <a href="#Pixel_IImageDecoder">Pixel.IImageDecoder</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">checkImage</span>(width, height: <span class="STpe">s32</span>, format: <span class="SCst"><a href="#Pixel_PixelFormat">PixelFormat</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_DecodeOptions_checkRetainedBytes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DecodeOptions.checkRetainedBytes</span> <a class="api-item-permalink" href="#Pixel_DecodeOptions_checkRetainedBytes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L276">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_DecodeOptions_checkRetainedBytes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DecodeOptions.checkRetainedBytes</span> <a class="api-item-permalink" href="#Pixel_DecodeOptions_checkRetainedBytes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L278">src</a></div>
 <p>Checks whether retained storage plus a pending allocation fits this decode option's total budget.</p>
 <p>Pass estimates in bytes. Zero for <a href="#Pixel_DecodeOptions_maxRetainedBytes">Pixel.DecodeOptions.maxRetainedBytes</a> removes the limit.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">checkRetainedBytes</span>(retainedBytes, additionalBytes: <span class="STpe">u64</span>) <span class="SKwd">fail</span></span></div>
@@ -39163,11 +39360,13 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">createTypeFace</span>(fontFamily: <span class="SCst"><a href="#Pixel_SystemFontFamilyInfo">SystemFontFamilyInfo</a></span>, style: <span class="SCst"><a href="#Pixel_FontFamilyStyle">FontFamilyStyle</a></span>)-&gt;<span class="SKwd">maybe</span> *<span class="SCst"><a href="#Pixel_TypeFace">TypeFace</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_FontFamily_enumerateSystemFontNames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontFamily.enumerateSystemFontNames</span> <a class="api-item-permalink" href="#Pixel_FontFamily_enumerateSystemFontNames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.system.swg#L92">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_FontFamily_enumerateSystemFontNames" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FontFamily.enumerateSystemFontNames</span> <a class="api-item-permalink" href="#Pixel_FontFamily_enumerateSystemFontNames" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/text/fontfamily.system.swg#L94">src</a></div>
 <p>Returns owned installed-family names without native font descriptors.</p>
 <p>Available on Windows and Linux. Names are sorted by their UTF-8 bytes, preserving the order used by the Windows family enumeration. The array and strings belong to the caller; an empty array means no installed families were discovered. Linux uses the process's cached font catalog, including its typographic family names. Without <a href="#Pixel_FontFamily_hasSystemFontAccess">Pixel.FontFamily.hasSystemFontAccess</a> the array is empty.</p>
-<div class="code-block"><span class="SCde"><span class="SLgc">for</span> name <span class="SLgc">in</span> <span class="SCst"><a href="#namespace_Pixel">Pixel</a></span>.<span class="SCst"><a href="#Pixel_FontFamily">FontFamily</a></span>.<span class="SFct">enumerateSystemFontNames</span>() { }
-    <span class="SNsp">Swag</span>.<span class="SFct">print</span>(name.<span class="SFct">toString</span>(), <span class="SStr">"\n"</span>)</span></div>
+<div class="code-block"><span class="SCde"><span class="SLgc">for</span> name <span class="SLgc">in</span> <span class="SCst"><a href="#namespace_Pixel">Pixel</a></span>.<span class="SCst"><a href="#Pixel_FontFamily">FontFamily</a></span>.<span class="SFct">enumerateSystemFontNames</span>()
+{
+    <span class="SNsp">Swag</span>.<span class="SFct">print</span>(name.<span class="SFct">toString</span>(), <span class="SStr">"\n"</span>)
+}</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">enumerateSystemFontNames</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="std.core.html#Core_String">String</a></span>}</span></div>
 </section>
 <section class="api-symbol">
@@ -39247,13 +39446,13 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addCompressedImage</span>(source: *<span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_CompressedTextureSource">CompressedTextureSource</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Texture">Texture</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_IImageDecoder_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IImageDecoder.decode</span> <a class="api-item-permalink" href="#Pixel_IImageDecoder_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L308">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_IImageDecoder_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IImageDecoder.decode</span> <a class="api-item-permalink" href="#Pixel_IImageDecoder_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L310">src</a></div>
 <p>Decodes one complete encoded buffer according to <span class="code-inline">opt</span>.</p>
 <p>Fails when the data is malformed, truncated, or uses unsupported features.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">decode</span>(buf: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, opt: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_IImageDecoder_format" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IImageDecoder.format</span> <a class="api-item-permalink" href="#Pixel_IImageDecoder_format" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L303">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_IImageDecoder_format" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IImageDecoder.format</span> <a class="api-item-permalink" href="#Pixel_IImageDecoder_format" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L305">src</a></div>
 <p>Describes the format this decoder reads.</p>
 <p>The registry stores the result once, at registration, and derives extension matching from it. It is called on a decoder with no instance behind it, so it must return a constant and must not read the decoder's own state.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">format</span>()-&gt;<span class="SCst"><a href="#Pixel_ImageFormat">ImageFormat</a></span></span></div>
@@ -39297,7 +39496,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">aspectRatio</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_canLoad" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.canLoad</span> <a class="api-item-permalink" href="#Pixel_Image_canLoad" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L652">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_canLoad" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.canLoad</span> <a class="api-item-permalink" href="#Pixel_Image_canLoad" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L654">src</a></div>
 <p>Returns whether a registered decoder claims the extension of <span class="code-inline">fileName</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">canLoad</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -39342,7 +39541,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">convertedTo</span>(newPf: <span class="SCst"><a href="#Pixel_PixelFormat">PixelFormat</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_convertIccToSrgb" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.convertIccToSrgb</span> <a class="api-item-permalink" href="#Pixel_Image_convertIccToSrgb" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/icc.swg#L396">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_convertIccToSrgb" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.convertIccToSrgb</span> <a class="api-item-permalink" href="#Pixel_Image_convertIccToSrgb" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/icc.swg#L435">src</a></div>
 <p>Converts an image with one supported ICC profile to sRGB in place.</p>
 <p>Supported profiles are version 2 or 4 RGB or grayscale profiles with XYZ connection space, an RGB matrix and simple power tone curves, or a D50 gray profile with a simple power curve. ICC lookup tables and sampled curves are unsupported. JPEG APP2 segments are reassembled from their sequence headers. The conversion preserves pixel format, alpha, and non-ICC metadata, then removes the consumed ICC record because the pixels are sRGB. Fails when no single profile is present, the profile is malformed or unsupported, or its color space does not match the image's integer RGB or grayscale format.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">convertIccToSrgb</span>() <span class="SKwd">fail</span></span></div>
@@ -39389,13 +39588,13 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">cropped</span>(cropRect: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_decodableFormats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.decodableFormats</span> <a class="api-item-permalink" href="#Pixel_Image_decodableFormats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L634">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_decodableFormats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.decodableFormats</span> <a class="api-item-permalink" href="#Pixel_Image_decodableFormats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L636">src</a></div>
 <p>Returns the format read by each registered decoder, in registration order.</p>
 <p>The result is owned by the caller and is a snapshot: registering another decoder afterwards does not change it. Use it to build the format list of an open dialog.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodableFormats</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Pixel_ImageFormat">ImageFormat</a></span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.decode</span> <a class="api-item-permalink" href="#Pixel_Image_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L681">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.decode</span> <a class="api-item-permalink" href="#Pixel_Image_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L683">src</a></div>
 <p>Decodes an encoded buffer with the decoder selected by its content, using <span class="code-inline">fileName</span> as a hint.</p>
 <p>No file is opened. A unique registered signature takes precedence over the extension; the extension breaks ties and remains the fallback for formats without a distinctive signature. <span class="code-inline">options</span> bounds the input and decoded image. Fails when <span class="code-inline">bytes</span> is null, no decoder accepts the content or extension, the signature is ambiguous, a limit is exceeded, or data is invalid.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decode</span>(fileName: <span class="STpe">string</span>, bytes: <span class="SKwd">maybe</span> [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
@@ -39502,7 +39701,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">from</span>(hbitmap: <span class="SCst"><a href="std.win32.html#Win32_HBITMAP">HBITMAP</a></span>)-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_fromDataUri" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.fromDataUri</span> <a class="api-item-permalink" href="#Pixel_Image_fromDataUri" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L726">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_fromDataUri" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.fromDataUri</span> <a class="api-item-permalink" href="#Pixel_Image_fromDataUri" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L728">src</a></div>
 <p>Decodes an image carried inline in a <span class="code-inline">data:</span> URI.</p>
 <p>This is how HTML and SVG documents embed a picture in their own source. Only the base64 form is read: <span class="code-inline">data:image/png;base64,...</span>. The media type is an extension hint; a unique registered signature takes precedence. The payload is decoded with <a href="std.core.html#Core_Base64_decode">Core.Base64.decode</a>. A reference that is not an image data URI or names a media type with no matching decoder reports <span class="code-inline">UnsupportedFormatError</span>; malformed data reports the codec's own failure.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fromDataUri</span>(uri: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
@@ -39560,19 +39759,19 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">lightness</span>(factor: <span class="STpe">f32</span> = <span class="SNum">0.5</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.load</span> <a class="api-item-permalink" href="#Pixel_Image_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L707">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.load</span> <a class="api-item-permalink" href="#Pixel_Image_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L709">src</a></div>
 <p>Loads and decodes an image file, selecting the decoder by its content and extension hint.</p>
 <p><span class="code-inline">options</span> bounds the file size and the decoded image. File access errors and decoding failures are reported through <span class="code-inline">fail</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Propagate">Propagate</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">load</span>(fileName: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_mirror" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.mirror</span> <a class="api-item-permalink" href="#Pixel_Image_mirror" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/mirror.swg#L42">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_mirror" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.mirror</span> <a class="api-item-permalink" href="#Pixel_Image_mirror" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/mirror.swg#L46">src</a></div>
 <p>Mirrors the image left to right, in place.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">mirror</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_mirrored" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.mirrored</span> <a class="api-item-permalink" href="#Pixel_Image_mirrored" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/mirror.swg#L51">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_mirrored" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.mirrored</span> <a class="api-item-permalink" href="#Pixel_Image_mirrored" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/transform/mirror.swg#L55">src</a></div>
 <p>Returns a left-to-right mirrored copy of the image.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">mirrored</span>()-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span></span></div>
 </section>
@@ -39623,7 +39822,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">pixelColor</span>(pixX, pixY: <span class="STpe">s32</span>)-&gt;<span class="SCst"><a href="#Pixel_Color">Color</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_registerDecoder" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.registerDecoder</span> <a class="api-item-permalink" href="#Pixel_Image_registerDecoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L614">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_registerDecoder" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.registerDecoder</span> <a class="api-item-permalink" href="#Pixel_Image_registerDecoder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L616">src</a></div>
 <p>Registers a decoder type unless it is already present.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> registerDecoder!{<span class="SCst">T</span>}()</span></div>
 <p>Registers a decoder described by reflection, unless that type is already registered.</p>
@@ -39715,7 +39914,7 @@ cache.<span class="SFct">setFallbackTypeFaces</span>([symbols], <span class="SKw
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">toHicon</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_HICON">HICON</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Image_tryDetectFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.tryDetectFormat</span> <a class="api-item-permalink" href="#Pixel_Image_tryDetectFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L659">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Image_tryDetectFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Image.tryDetectFormat</span> <a class="api-item-permalink" href="#Pixel_Image_tryDetectFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/decode/decode.swg#L661">src</a></div>
 <p>Identifies the image format from the first 4 KiB of <span class="code-inline">bytes</span> using registered signatures.</p>
 <p>Returns false when the prefix is empty, insufficient, or matches several formats. On success, <span class="code-inline">format</span> receives the codec's static metadata when provided. On failure it is left untouched. The probe opens no file and does not validate or decode the image payload.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">tryDetectFormat</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, format: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Pixel_ImageFormat">ImageFormat</a></span> = <span class="SKwd">null</span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -40418,17 +40617,19 @@ canvas.painter.<span class="SFct">drawString</span>(<span class="SNum">8</span>,
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clear</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.close</span> <a class="api-item-permalink" href="#Pixel_LinePath_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L462">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.close</span> <a class="api-item-permalink" href="#Pixel_LinePath_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L464">src</a></div>
 <p>Closes the contour, joining the last point to the first when they differ.</p>
 <p>The closing segment is a curve when the last segment is one, and a line otherwise. An empty or already closed path is left unchanged.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_controlBounds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.controlBounds</span> <a class="api-item-permalink" href="#Pixel_LinePath_controlBounds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L411">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_controlBounds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.controlBounds</span> <a class="api-item-permalink" href="#Pixel_LinePath_controlBounds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L413">src</a></div>
 <p>Returns the rectangle enclosing every point that defines this path.</p>
 <p>A Bézier is contained by its control polygon and an arc by its centre and radii, so this answers without flattening anything: it works on a path still being built, and costs one pass over the segments. The result can be wider than the ink the path finally lays down, and is never narrower — which is what makes it safe to reject work against, and unsuitable for measuring a drawing.</p>
-<div class="code-block"><span class="SCde"><span class="SLgc">if</span> <span class="SLgc">not</span> path.<span class="SFct">controlBounds</span>().<span class="SFct">intersects</span>(dirtyRect) { }
-    <span class="SLgc">return</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SLgc">if</span> <span class="SLgc">not</span> path.<span class="SFct">controlBounds</span>().<span class="SFct">intersects</span>(dirtyRect)
+{
+    <span class="SLgc">return</span>
+}</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">controlBounds</span>()-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -40437,13 +40638,13 @@ canvas.painter.<span class="SFct">drawString</span>(<span class="SNum">8</span>,
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">curveTo</span>(x, y: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_flatten" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.flatten</span> <a class="api-item-permalink" href="#Pixel_LinePath_flatten" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L775">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_flatten" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.flatten</span> <a class="api-item-permalink" href="#Pixel_LinePath_flatten" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L777">src</a></div>
 <p>Flattens the segments of the path into its cached polygon.</p>
 <p><span class="code-inline">scale</span> is the number of device pixels one path unit covers when the result is drawn: the flattening tolerance is expressed in path units, so a curve zoomed by a transform needs proportionally more segments to look as smooth on screen as it does at scale one. The cache keeps the finest flattening produced so far, whichever combination of quality and scale asked for it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">flatten</span>(quality = <span class="SCst"><a href="#Pixel_PaintQuality">PaintQuality</a></span>.<span class="SCst"><a href="#Pixel_PaintQuality_Normal">Normal</a></span>, scale = <span class="SNum">1.0_</span><span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_flattenedPolygon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.flattenedPolygon</span> <a class="api-item-permalink" href="#Pixel_LinePath_flattenedPolygon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L749">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_flattenedPolygon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.flattenedPolygon</span> <a class="api-item-permalink" href="#Pixel_LinePath_flattenedPolygon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L751">src</a></div>
 <p>Flattens the path as needed and returns its mutable cached contour.</p>
 <p>Mutating the returned points changes only the cache. Call <a href="#Pixel_LinePath_recomputeFlattenedPolygon">Pixel.LinePath.recomputeFlattenedPolygon</a> after geometric edits; a later path edit may replace the contour completely.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">flattenedPolygon</span>(quality = <span class="SCst"><a href="#Pixel_PaintQuality">PaintQuality</a></span>.<span class="SCst"><a href="#Pixel_PaintQuality_Normal">Normal</a></span>)-&gt;*<span class="SCst"><a href="#Pixel_Polygon">Polygon</a></span></span></div>
@@ -40471,53 +40672,53 @@ canvas.painter.<span class="SFct">drawString</span>(<span class="SNum">8</span>,
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opPostCopy</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_recomputeFlattenedPolygon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.recomputeFlattenedPolygon</span> <a class="api-item-permalink" href="#Pixel_LinePath_recomputeFlattenedPolygon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L756">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_recomputeFlattenedPolygon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.recomputeFlattenedPolygon</span> <a class="api-item-permalink" href="#Pixel_LinePath_recomputeFlattenedPolygon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L758">src</a></div>
 <p>Refreshes bounds and polygon properties after editing the flattened contour.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">recomputeFlattenedPolygon</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_setArc" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setArc</span> <a class="api-item-permalink" href="#Pixel_LinePath_setArc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L715">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_setArc" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setArc</span> <a class="api-item-permalink" href="#Pixel_LinePath_setArc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L717">src</a></div>
 <p>Replaces the path with an open circular arc from <span class="code-inline">startAngle</span> to <span class="code-inline">endAngle</span>.</p>
 <p>Angles run clockwise from the top of the circle. <span class="code-inline">endAngle</span> must be greater than <span class="code-inline">startAngle</span>, and the span cannot exceed one turn; the start direction is normalized so the span is preserved when it crosses zero. The center and radius are rounded to whole pixels. The path is left unchanged when the two angles are equal.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setArc</span>(centerX, centerY: <span class="STpe">f32</span>, radius: <span class="STpe">f32</span>, startAngle, endAngle: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Angle">Angle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_setCircle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setCircle</span> <a class="api-item-permalink" href="#Pixel_LinePath_setCircle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L700">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_setCircle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setCircle</span> <a class="api-item-permalink" href="#Pixel_LinePath_setCircle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L702">src</a></div>
 <p>Replaces the path with a closed circle snapped to the pixel grid.</p>
 <p>The center is rounded to whole pixels and the radius to half pixels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setCircle</span>(centerX, centerY: <span class="STpe">f32</span>, radius: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_setEllipse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setEllipse</span> <a class="api-item-permalink" href="#Pixel_LinePath_setEllipse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L687">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_setEllipse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setEllipse</span> <a class="api-item-permalink" href="#Pixel_LinePath_setEllipse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L689">src</a></div>
 <p>Replaces the path with a closed ellipse snapped to the pixel grid.</p>
 <p>The center is rounded to whole pixels and the radii to half pixels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setEllipse</span>(centerX, centerY: <span class="STpe">f32</span>, radiusX, radiusY: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_setEllipseRaw" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setEllipseRaw</span> <a class="api-item-permalink" href="#Pixel_LinePath_setEllipseRaw" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L667">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_setEllipseRaw" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setEllipseRaw</span> <a class="api-item-permalink" href="#Pixel_LinePath_setEllipseRaw" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L669">src</a></div>
 <p>Replaces the path with a closed ellipse at exact coordinates.</p>
 <p>Unlike <a href="#Pixel_LinePath_setEllipse">Pixel.LinePath.setEllipse</a>, the center and radii are not snapped to the pixel grid.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setEllipseRaw</span>(cX, cY: <span class="STpe">f32</span>, rX, rY: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_setRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setRect</span> <a class="api-item-permalink" href="#Pixel_LinePath_setRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L563">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_setRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setRect</span> <a class="api-item-permalink" href="#Pixel_LinePath_setRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L565">src</a></div>
 <p>Replaces the path with a closed rectangle whose position and size are rounded to whole pixels.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setRect</span>(left, top, width, height: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_setRectRaw" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setRectRaw</span> <a class="api-item-permalink" href="#Pixel_LinePath_setRectRaw" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L542">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_setRectRaw" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setRectRaw</span> <a class="api-item-permalink" href="#Pixel_LinePath_setRectRaw" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L544">src</a></div>
 <p>Replaces the path with a closed rectangle at exact coordinates.</p>
 <p>Unlike <a href="#Pixel_LinePath_setRect">Pixel.LinePath.setRect</a>, nothing is snapped to the pixel grid: authored fractional geometry, such as a parsed vector document, stays untouched.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setRectRaw</span>(l, t, w, h: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_setRoundRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setRoundRect</span> <a class="api-item-permalink" href="#Pixel_LinePath_setRoundRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L654">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_setRoundRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setRoundRect</span> <a class="api-item-permalink" href="#Pixel_LinePath_setRoundRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L656">src</a></div>
 <p>Replaces the path with a closed rectangle with elliptical corners, rounded to whole pixels.</p>
 <p>The position, size, and radii are rounded; see <a href="#Pixel_LinePath_setRoundRectRaw">Pixel.LinePath.setRoundRectRaw</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setRoundRect</span>(left, top, width, height: <span class="STpe">f32</span>, radiusX, radiusY: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_LinePath_setRoundRectRaw" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setRoundRectRaw</span> <a class="api-item-permalink" href="#Pixel_LinePath_setRoundRectRaw" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L577">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_LinePath_setRoundRectRaw" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">LinePath.setRoundRectRaw</span> <a class="api-item-permalink" href="#Pixel_LinePath_setRoundRectRaw" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/types/linepath.swg#L579">src</a></div>
 <p>Replaces the path with a closed rectangle with elliptical corners, at exact coordinates.</p>
 <p>Unlike <a href="#Pixel_LinePath_setRoundRect">Pixel.LinePath.setRoundRect</a>, nothing is snapped to the pixel grid; the radii are clamped to half the dimensions, so a full radius produces a capsule.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setRoundRectRaw</span>(l, t, w, h: <span class="STpe">f32</span>, radiusX, radiusY: <span class="STpe">f32</span>)</span></div>
@@ -40573,7 +40774,7 @@ canvas.painter.<span class="SFct">drawString</span>(<span class="SNum">8</span>,
 <p><span class="code-inline">rule</span> says which regions of this list count as interior and <span class="code-inline">clipRule</span> says the same for <span class="code-inline">clip</span>, so a ring authored under the alternating rule clips as a ring. Both lists must be flattened first, the way <a href="#Pixel_LinePathList_clean">Pixel.LinePathList.clean</a> requires, and the result is normalized the same way: outer contours clockwise, each followed by its own holes. A clip that shares no region with the list leaves it empty.</p>
 <div class="code-block"><span class="SCde">shape.<span class="SFct">flatten</span>(.<span class="SCst"><a href="#Pixel_PaintQuality_High">High</a></span>)
 frame.<span class="SFct">flatten</span>(.<span class="SCst"><a href="#Pixel_PaintQuality_High">High</a></span>)
-shape.<span class="SFct">intersect</span>(&amp;frame)</span></div>
+shape.<span class="SFct">intersect</span>(<span class="SKwd">ref</span> frame)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">intersect</span>(clip: *<span class="SCst"><a href="#Pixel_LinePathList">LinePathList</a></span>, rule = <span class="SCst"><a href="#namespace_Pixel_Clipper">Clipper</a></span>.<span class="SCst"><a href="#Pixel_Clipper_PolyFillType">PolyFillType</a></span>.<span class="SCst"><a href="#Pixel_Clipper_PolyFillType_NonZero">NonZero</a></span>, clipRule = <span class="SCst"><a href="#namespace_Pixel_Clipper">Clipper</a></span>.<span class="SCst"><a href="#Pixel_Clipper_PolyFillType">PolyFillType</a></span>.<span class="SCst"><a href="#Pixel_Clipper_PolyFillType_NonZero">NonZero</a></span>)</span></div>
 </section>
 <section class="api-symbol">
@@ -47590,7 +47791,7 @@ shape.<span class="SFct">intersect</span>(&amp;frame)</span></div>
 <p>Fills a list of paths under an explicitly named fill rule.</p>
 <p>The plain <a href="#Pixel_Painter_fillPath">Pixel.Painter.fillPath</a> reads the winding <i>direction</i> of each contour: a clockwise one adds ink and an anticlockwise one takes it away. That is a convenient convention for geometry authored for it, but it is not what a vector document format means. PDF and SVG state a rule over the winding <i>count</i>, and under it a glyph drawn as outlines fills correctly whichever direction its contours happen to run — which is exactly the case the direction convention gets wrong, filling in the counter of every letter whose outer contour runs the unexpected way.</p>
 <p>The geometry is normalized under <span class="code-inline">rule</span> before it is filled, so the result is the region the rule defines rather than the one the directions suggest.</p>
-<div class="code-block"><span class="SCde">painter.<span class="SFct">fillPath</span>(&amp;glyph, brush, .<span class="SCst">NonZero</span>)</span></div>
+<div class="code-block"><span class="SCde">painter.<span class="SFct">fillPath</span>(<span class="SKwd">ref</span> glyph, brush, .<span class="SCst">NonZero</span>)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">fillPath</span>(pathList: *<span class="SCst"><a href="#Pixel_LinePathList">LinePathList</a></span>, brush: <span class="SCst"><a href="#Pixel_Brush">Brush</a></span>, rule: <span class="SCst"><a href="#Pixel_PathFillRule">PathFillRule</a></span>)</span></div>
 <p>Fills a list of paths under an explicitly named fill rule with a solid color.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">fillPath</span>(pathList: *<span class="SCst"><a href="#Pixel_LinePathList">LinePathList</a></span>, color: <span class="SCst"><a href="#Pixel_Color">Color</a></span>, rule: <span class="SCst"><a href="#Pixel_PathFillRule">PathFillRule</a></span>)</span></div>
@@ -48101,13 +48302,13 @@ painter.<span class="SFct">resetClippingRegion</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decode</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, options: <span class="SCst"><a href="#Pixel_DecodeOptions">DecodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Png_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Png.encode</span> <a class="api-item-permalink" href="#Pixel_Png_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/png.swg#L426">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Png_encode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Png.encode</span> <a class="api-item-permalink" href="#Pixel_Png_encode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/png.swg#L468">src</a></div>
 <p>Encodes an image as PNG and returns an owned, segmented <a href="std.core.html#Core_ConcatBuffer">Core.ConcatBuffer</a>.</p>
 <p>Premultiplied images are converted to straight alpha. Invalid images and PNG encoding errors are reported through <span class="code-inline">fail</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encode</span>(image: <span class="SCst"><a href="#Pixel_Image">Image</a></span>, options: <span class="SCst"><a href="#Pixel_Png_EncodeOptions">EncodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="std.core.html#Core_ConcatBuffer">ConcatBuffer</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Pixel_Png_encodeToBytes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Png.encodeToBytes</span> <a class="api-item-permalink" href="#Pixel_Png_encodeToBytes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/png.swg#L432">src</a></div>
+<div class="api-item api-item-func"><span id="Pixel_Png_encodeToBytes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Png.encodeToBytes</span> <a class="api-item-permalink" href="#Pixel_Png_encodeToBytes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/image/encode/png/png.swg#L474">src</a></div>
 <p>Encodes an image as PNG and returns the encoded bytes in one owned block.</p>
 <p>Uses the same alpha conversion and error behavior as <a href="#Pixel_Png_encode">Pixel.Png.encode</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeToBytes</span>(image: <span class="SCst"><a href="#Pixel_Image">Image</a></span>, options: <span class="SCst"><a href="#Pixel_Png_EncodeOptions">EncodeOptions</a></span> = {})-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
@@ -48695,7 +48896,7 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 <p>Pixels are grouped by color; each group's coverage is contour-traced with sub-pixel precision on the antialiased alpha boundary, simplified, and written as one filled shape per color, in back-to-front coverage order. The result is faithful for the flat-color art this is meant for — icon glyphs, UI masks — and approximate for photographs, which have no flat regions to trace. Sampling uses the image's logical top-left pixels and straight-alpha colors, regardless of its packed format or stored alpha association.</p>
 <h2 id="Pixel_Svg_trace_0_Example">Example</h2>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> image = <span class="SKwd">try</span> <span class="SCst"><a href="#Pixel_Image">Image</a></span>.<span class="SFct">load</span>(<span class="SStr">"icon.png"</span>)
-<span class="SKwd">let</span> doc   = <span class="SCst"><a href="#namespace_Pixel_Svg">Svg</a></span>.<span class="SFct">trace</span>(&amp;image)
+<span class="SKwd">let</span> doc   = <span class="SCst"><a href="#namespace_Pixel_Svg">Svg</a></span>.<span class="SFct">trace</span>(<span class="SKwd">ref</span> image)
 <span class="SKwd">try</span> doc.<span class="SFct">save</span>(<span class="SStr">"icon.svg"</span>)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">trace</span>(image: *<span class="SKwd">const</span> <span class="SCst"><a href="#Pixel_Image">Image</a></span>, options: <span class="SCst"><a href="#Pixel_Svg_TraceOptions">TraceOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Pixel_Svg_Document">Document</a></span></span></div>
 </section>
@@ -48836,6 +49037,18 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 <p>Reports whether the handle is present and its renderer resource generation is still current.</p>
 <p>This does not detect removal through another copy of the value. Discard every copy after removing the texture or resetting its renderer. An owner that keeps the source can upload it again after a reset makes this answer <span class="code-inline">false</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isValid</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_Clipper_Transform_addPath" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Transform.addPath</span> <a class="api-item-permalink" href="#Pixel_Clipper_Transform_addPath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/poly/clipper.swg#L363">src</a></div>
+<p>Adds one closed contour to the subject or to the clipping set.</p>
+<p>A contour left with fewer than three distinct corners, once repeated and collinear vertices are dropped, encloses nothing and is ignored. The vertices are copied: <span class="code-inline">pg</span> can change afterwards.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addPath</span>(pg: *<span class="SCst"><a href="#Pixel_Clipper_ClipperPath">ClipperPath</a></span>, polyType: <span class="SCst"><a href="#Pixel_Clipper_PolyType">PolyType</a></span>)</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Pixel_Clipper_Transform_execute" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Transform.execute</span> <a class="api-item-permalink" href="#Pixel_Clipper_Transform_execute" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/poly/clipper.swg#L343">src</a></div>
+<p>Runs one boolean operation over the paths added so far and replaces <span class="code-inline">solution</span> with its contours.</p>
+<p>A sweep that cannot order the intersections of one scanbeam is abandoned and the solution comes back empty, which is what the reference library reports as a failed operation. That needs three or more edges meeting so closely that no adjacent pair remains, and nothing has yet produced one; the alternative — finishing the sweep on a beam that was never applied — would hand back geometry no caller could tell apart from a good result.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">execute</span>(clipT: <span class="SCst"><a href="#Pixel_Clipper_ClipType">ClipType</a></span>, solution: *<span class="SCst"><a href="#Pixel_Clipper_ClipperPaths">ClipperPaths</a></span>, subjFillT, clipFillT: <span class="SCst"><a href="#Pixel_Clipper_PolyFillType">PolyFillType</a></span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Pixel_Clipper_Transform_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Transform.opDrop</span> <a class="api-item-permalink" href="#Pixel_Clipper_Transform_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/pixel/src/poly/clipper.swg#L263">src</a></div>
@@ -49041,7 +49254,7 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1196</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1197</div>
 </footer>
 </section>
 </main>
@@ -49299,6 +49512,7 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 ([
 "n|Pixel|namespace_Pixel|",
 "n|Pixel.Bmp|namespace_Pixel_Bmp|",
+"n|Pixel.Ccitt|namespace_Pixel_Ccitt|",
 "n|Pixel.Cineon|namespace_Pixel_Cineon|",
 "n|Pixel.Clipper|namespace_Pixel_Clipper|",
 "n|Pixel.Dpx|namespace_Pixel_Dpx|",
@@ -49522,6 +49736,12 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "v|Pixel.Bmp.Header.biWidth|Pixel_Bmp_Header_biWidth|Bitmap width in pixels.",
 "v|Pixel.Bmp.Header.biXPelsPerMeter|Pixel_Bmp_Header_biXPelsPerMeter|Preferred horizontal resolution in pixels per meter.",
 "v|Pixel.Bmp.Header.biYPelsPerMeter|Pixel_Bmp_Header_biYPelsPerMeter|Preferred vertical resolution in pixels per meter.",
+"s|Pixel.Ccitt.Parameters|Pixel_Ccitt_Parameters|Describes how the lines of a facsimile stream are coded.",
+"v|Pixel.Ccitt.Parameters.blackIs1|Pixel_Ccitt_Parameters_blackIs1|Write black pixels as set bits; by default they are clear.",
+"v|Pixel.Ccitt.Parameters.byteAlign|Pixel_Ccitt_Parameters_byteAlign|Every coded line starts on a byte boundary.",
+"v|Pixel.Ccitt.Parameters.columns|Pixel_Ccitt_Parameters_columns|Pixels in every line.",
+"v|Pixel.Ccitt.Parameters.k|Pixel_Ccitt_Parameters_k|Negative for Group 4, zero for one-dimensional Group 3, positive for mixed Group 3.",
+"v|Pixel.Ccitt.Parameters.rows|Pixel_Ccitt_Parameters_rows|Lines to return; zero reads until the end of the data.",
 "s|Pixel.Exr.Window|Pixel_Exr_Window|The inclusive bounds of an OpenEXR window in top-left file coordinates.",
 "v|Pixel.Exr.Window.xMax|Pixel_Exr_Window_xMax|Coordinate of the lower-right pixel.",
 "v|Pixel.Exr.Window.xMin|Pixel_Exr_Window_xMin|Coordinate of the upper-left pixel.",
@@ -49647,10 +49867,13 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "v|Pixel.Png.AnimationOptions.pixelFormat|Pixel_Png_AnimationOptions_pixelFormat|Canvas sample format, either RGBA8 or RGBA16.",
 "v|Pixel.Png.AnimationOptions.png|Pixel_Png_AnimationOptions_png|Filtering, compression, and interlacing used for every frame.",
 "s|Pixel.Png.AnimationWriter|Pixel_Png_AnimationWriter|Writes an animated PNG frame by frame.",
-"s|Pixel.Png.EncodeOptions|Pixel_Png_EncodeOptions|Configures PNG filtering, Deflate behavior, and Adam7 interlacing.",
+"s|Pixel.Png.EncodeOptions|Pixel_Png_EncodeOptions|Configures PNG filtering, Deflate behavior, Adam7 interlacing, and palettes.",
 "v|Pixel.Png.EncodeOptions.compressionLevel|Pixel_Png_EncodeOptions_compressionLevel|Deflate compression level.",
+"v|Pixel.Png.EncodeOptions.dithering|Pixel_Png_EncodeOptions_dithering|Spread the error of a quantized palette over the neighboring pixels.",
 "v|Pixel.Png.EncodeOptions.filtering|Pixel_Png_EncodeOptions_filtering|Select adaptive PNG scanline filters.",
 "v|Pixel.Png.EncodeOptions.interlace|Pixel_Png_EncodeOptions_interlace|Encode seven-pass Adam7 interlacing.",
+"v|Pixel.Png.EncodeOptions.palette|Pixel_Png_EncodeOptions_palette|Use of a color palette.",
+"v|Pixel.Png.EncodeOptions.paletteColors|Pixel_Png_EncodeOptions_paletteColors|Largest number of palette colors, from 2 to 256.",
 "s|Pixel.Ras.EncodeOptions|Pixel_Ras_EncodeOptions|Selects optional Sun Rasterfile encoder features.",
 "v|Pixel.Ras.EncodeOptions.rle|Pixel_Ras_EncodeOptions_rle|Byte-run encoding is not currently supported.",
 "s|Pixel.Sgi.EncodeOptions|Pixel_Sgi_EncodeOptions|Configures SGI storage for 8- or 16-bit grayscale, RGB, or RGBA images.",
@@ -50241,11 +50464,16 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "k|Pixel.Jxr.Subbands.DcOnly|Pixel_Jxr_Subbands_DcOnly|",
 "k|Pixel.Jxr.Subbands.WithoutFlexbits|Pixel_Jxr_Subbands_WithoutFlexbits|",
 "k|Pixel.Jxr.Subbands.WithoutHighpass|Pixel_Jxr_Subbands_WithoutHighpass|",
+"e|Pixel.Png.PaletteMode|Pixel_Png_PaletteMode|Selects how the encoder uses a palette.",
+"k|Pixel.Png.PaletteMode.Exact|Pixel_Png_PaletteMode_Exact|Write a palette when the image has few enough colors to keep all of them.",
+"k|Pixel.Png.PaletteMode.None|Pixel_Png_PaletteMode_None|Write the samples of the image.",
+"k|Pixel.Png.PaletteMode.Quantized|Pixel_Png_PaletteMode_Quantized|Always write a palette, approximating the image when it has too many colors.",
 "e|Pixel.Sgi.Storage|Pixel_Sgi_Storage|Selects how an SGI image stores its channel planes.",
 "k|Pixel.Sgi.Storage.Raw|Pixel_Sgi_Storage_Raw|Stores each channel plane verbatim.",
 "k|Pixel.Sgi.Storage.Rle|Pixel_Sgi_Storage_Rle|Encodes each channel scanline with run-length packets.",
 "e|Pixel.Tiff.Compression|Pixel_Tiff_Compression|Selects the strip compression used by the TIFF encoder.",
-"k|Pixel.Tiff.Compression.Lzw|Pixel_Tiff_Compression_Lzw|Use TIFF LZW compression with horizontal differencing.",
+"k|Pixel.Tiff.Compression.Deflate|Pixel_Tiff_Compression_Deflate|Use Deflate compression with a predictor suited to the samples.",
+"k|Pixel.Tiff.Compression.Lzw|Pixel_Tiff_Compression_Lzw|Use TIFF LZW compression with a predictor suited to the samples.",
 "k|Pixel.Tiff.Compression.None|Pixel_Tiff_Compression_None|Store uncompressed pixel bytes.",
 "k|Pixel.Tiff.Compression.PackBits|Pixel_Tiff_Compression_PackBits|Use PackBits run-length encoding.",
 "e|Pixel.Webp.Compression|Pixel_Webp_Compression|Chooses the bitstream written by the WebP encoder.",
@@ -53780,6 +54008,8 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "a|Pixel.Ogl.WglGetExtensionsStringProc|Pixel_Ogl_WglGetExtensionsStringProc|",
 "a|Pixel.Ogl.WglSwapIntervalProc|Pixel_Ogl_WglSwapIntervalProc|",
 "a|Pixel.Clipper.CInt|Pixel_Clipper_CInt|Signed integer coordinate used by clipping operations.",
+"a|Pixel.Clipper.ClipperPath|Pixel_Clipper_ClipperPath|One closed contour, as a sequence of vertices.",
+"a|Pixel.Clipper.ClipperPaths|Pixel_Clipper_ClipperPaths|The contours of a polygon, outlines and holes alike.",
 "a|Pixel.Svg.RasterResolver|Pixel_Svg_RasterResolver|Supplies an already decoded image for an authored href. The caller owns its resource policy.",
 "f|Pixel.RenderThread.close|Pixel_RenderThread_close|Drains pending work and joins the worker. Delete all renderer contexts before calling it.",
 "f|Pixel.RenderThread.isReady|Pixel_RenderThread_isReady|Reports whether another frame can start without waiting for presentation.",
@@ -55490,6 +55720,7 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "f|Pixel.CompressedTextureSource.data|Pixel_CompressedTextureSource_data|Returns a read-only view of the owned block payload in Pixel.CompressedTextureSource.format.",
 "f|Pixel.CompressedTextureSource.decode|Pixel_CompressedTextureSource_decode|Decodes the owned blocks into an RGBA8 image, or an RGBF16 image for BC6H.",
 "f|Pixel.CompressedTextureSource.encode|Pixel_CompressedTextureSource_encode|Encodes image as GPU blocks of format, the first row of blocks at the top of the image,",
+"f|Pixel.CompressedTextureSource.encodeBc1|Pixel_CompressedTextureSource_encodeBc1|Encodes opaque BC1 and measures its RGB error in 8-bit channel codes.",
 "f|Pixel.CompressedTextureSource.encodeNormalPlanes|Pixel_CompressedTextureSource_encodeNormalPlanes|Encodes the red and green channels of image as a BC5 plane followed by a BC4 plane",
 "f|Pixel.CompressedTextureSource.isTopDown|Pixel_CompressedTextureSource_isTopDown|Reports whether the first row of blocks holds the top of the image, as GPU APIs that place",
 "f|Pixel.CompressedTextureSource.turnTopDown|Pixel_CompressedTextureSource_turnTopDown|Puts the first row of blocks at the top of the image, as GPU APIs that place texture",
@@ -55595,6 +55826,8 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "f|Pixel.Image.registerDecoder|Pixel_Image_registerDecoder|Registers a decoder type unless it is already present.",
 "f|Pixel.Image.tryDetectFormat|Pixel_Image_tryDetectFormat|Identifies the image format from the first 4 KiB of bytes using registered signatures.",
 "f|Pixel.Bmp.decode|Pixel_Bmp_decode|Decodes BMP or packed DIB bytes using the supplied input and decoded image limits.",
+"f|Pixel.Ccitt.decodeFax|Pixel_Ccitt_decodeFax|Decodes a facsimile stream into packed one-bit samples.",
+"f|Pixel.Ccitt.decodeMmrRows|Pixel_Ccitt_decodeMmrRows|Decodes the exact number of MMR rows a JBIG2 region declares. Each set bit is a black sample.",
 "f|Pixel.Exr.readWindows|Pixel_Exr_readWindows|Copies the original OpenEXR bounds from metadata produced with Pixel.DecodeOptions.decodeMetadata.",
 "f|Pixel.Fits.readDisplayRange|Pixel_Fits_readDisplayRange|Copies the finite physical endpoints used by Pixel.DecodeOptions.useFitsDisplayRange.",
 "f|Pixel.Gif.Decoder.frameCount|Pixel_Gif_Decoder_frameCount|Returns the number of frames indexed when the GIF was opened.",
@@ -55903,6 +56136,8 @@ title.<span class="SFct">setMarkup</span>(<span class="SCst"><a href="std.core.h
 "f|Pixel.ViewportTileGrid.bounds|Pixel_ViewportTileGrid_bounds|Returns the bounds of a tile in surface pixels, cropped at the surface edges.",
 "f|Pixel.ViewportTileGrid.capacity|Pixel_ViewportTileGrid_capacity|Returns an upper bound on the tiles intersecting a viewport of size pixels.",
 "f|Pixel.ViewportTileGrid.create|Pixel_ViewportTileGrid_create|Intersects a pixel rectangle with the surface and finds the tiles it reaches.",
+"f|Pixel.Clipper.Transform.addPath|Pixel_Clipper_Transform_addPath|Adds one closed contour to the subject or to the clipping set.",
+"f|Pixel.Clipper.Transform.execute|Pixel_Clipper_Transform_execute|Runs one boolean operation over the paths added so far and replaces solution with its contours.",
 "f|Pixel.Clipper.Transform.opDrop|Pixel_Clipper_Transform_opDrop|Releases edge and record storage owned by the transform.",
 "f|Pixel.Poly2Tri.Result.triangleCount|Pixel_Poly2Tri_Result_triangleCount|Returns the number of triangles in the result.",
 "f|Pixel.Poly2Tri.Tessellate.addPoint|Pixel_Poly2Tri_Tessellate_addPoint|Adds one point to the polygon border being registered.",

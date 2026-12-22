@@ -27,8 +27,8 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: *const ThemeColors)
     const Left   = 128.0
     const Room   = Math.Rectangle{0, 44, Width, Height - 60}
     var roll: RollView
-    roll.document = #move document
-    roll.beatTicks = documentBeatTicks(ref roll.document)
+    roll.document      = #move document
+    roll.beatTicks     = documentBeatTicks(ref roll.document)
     roll.pixelsPerTick = (Room.width - Left - 18) / cast(f32, roll.document.durationTicks)
     roll.collectLanes()
 
@@ -39,8 +39,7 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: *const ThemeColors)
     let fonts = painter.renderer().fontCache()
     let mono  = try embeddedTypeFace(true, .Regular)
     let face  = try embeddedTypeFace(false, .Regular)
-    roll.paintTrackLanes(painter, colors, fonts.createFont(face, 16, .Bitmap),
-                         fonts.createFont(mono, 12, .Bitmap), Room, Left, 25, compact: true)
+    roll.paintTrackLanes(painter, colors, fonts.createFont(face, 16, .Bitmap), fonts.createFont(mono, 12, .Bitmap), Room, Left, 25, compact: true)
 
     return try finishReaderThumbnail(ref canvas, maxSide)
 }

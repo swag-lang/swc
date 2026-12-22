@@ -354,7 +354,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     })
 
     // A close mark from an old HUD frame must never start another capture.
-    let toggle = Prism.ViewCommands.ToggleProfile.name
+    let toggle      = Prism.ViewCommands.ToggleProfile.name
     var stoppedIdle = false
     expect catalog.run("main", toggle, ["--stop"], func|ref stoppedIdle|(value) fail
     {

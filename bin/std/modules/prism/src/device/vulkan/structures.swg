@@ -116,8 +116,8 @@ impl VulkanDevice
         let device = me
         recording.work.submit(func|recording, device, profile|()
         {
-            let name   = not recording.warmOnly ? "Record and submit proxy acceleration" :
-                           (recording.sample.fastBuilds ? "Prewarm fast-build proxy acceleration" : "Prewarm fast-trace proxy acceleration")
+            let name = not recording.warmOnly ? "Record and submit proxy acceleration" :
+                              (recording.sample.fastBuilds ? "Prewarm fast-build proxy acceleration" : "Prewarm fast-trace proxy acceleration")
             let worker = profile?.beginWork(name) orelse ProfileWork{}
             defer worker.finish()
             catch device.buildProxies(recording, profile) as error
@@ -346,14 +346,17 @@ impl VulkanDevice
     // recording goes on the same executor as real proxies and retires without GPU submission.
     mtd prepareStreamedProxyWarmup(preferFastBuild: bool, profile: maybe *ProfileSnapshot) fail
     {
-        if not .warmAcceleration or not .rayQuery or .proxyExecutor.isStarted() or .proxyWarmupAttempted
+        if not .warmAcceleration or
+           not .rayQuery or
+           .proxyExecutor.isStarted() or
+           .proxyWarmupAttempted
         {
             return
         }
 
         .proxyWarmupAttempted = true
         let device: IDevice = me
-        let triangle = try .createWarmupTriangle(preferFastBuild)
+        let triangle        = try .createWarmupTriangle(preferFastBuild)
         defer #fail
         {
             device.destroyAccelerationStructure(triangle.bottom)
@@ -368,10 +371,10 @@ impl VulkanDevice
 
     mtd createWarmupTriangle(preferFastBuild: bool)->VulkanProxyResources fail
     {
-        let device: IDevice = me
+        let device:   IDevice = me
         let vertices: [9] f32 = [0, 0, 0, 1, 0, 0, 0, 1, 0]
-        let bytes = Swag.makeSlice(cast([*] const u8, ref vertices[0]), #sizeof(vertices))
-        let positions = try device.createBuffer({size: bytes.count, usage: .AccelerationInput, memory: .Upload}, bytes)
+        let bytes             = Swag.makeSlice(cast([*] const u8, ref vertices[0]), #sizeof(vertices))
+        let positions         = try device.createBuffer({size: bytes.count, usage: .AccelerationInput, memory: .Upload}, bytes)
         defer #fail device.destroyBuffer(positions)
 
         let indices: [3] u32 = [0, 1, 2]
@@ -403,7 +406,7 @@ impl VulkanDevice
         defer #fail .releaseAccelerationWarmup()
 
         let device: IDevice = me
-        let triangle    = try .createWarmupTriangle(preferFastBuild)
+        let triangle        = try .createWarmupTriangle(preferFastBuild)
         warmup.vertices = triangle.positions
         warmup.indices  = triangle.indices
         warmup.bottom   = triangle.bottom

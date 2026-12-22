@@ -213,6 +213,7 @@ impl ViewerWindow
         let location  = .isLocationViewer()
         let places    = exploring and .explorer!.showingPlaces()
         let footer    = .workspace?.usesCellCaptions() orelse false
+
         // A cell with no displayed file can still be closed while its first frame is prepared.
         var path = .currentFile.isEmpty() ? .desiredFile() : .logicalFile()
         if location

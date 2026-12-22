@@ -9,8 +9,9 @@ struct Navigation
     using wnd: Wnd
 
     fileTitle, fileSuffix: String
-    format:                string = ""
+    format: string = ""
     native, gzip, ready:   bool
+
     late
     {
         titleFont, suffixFont, formatFont: *Font
@@ -38,10 +39,10 @@ impl Navigation
             .refreshFonts()
         }
 
-        result.occurrences = Viewer.createReadingButton(result, .Rows, .Toggle)
-        result.occurrences.dockStyle = .None
+        result.occurrences            = Viewer.createReadingButton(result, .Rows, .Toggle)
+        result.occurrences.dockStyle  = .None
         result.occurrences.sigPressed += func|view = result|(_) { view.sendCommandEvent(TraceCommands.ToggleOccurrences) }
-        result.ready = true
+        result.ready                  = true
         result.translate()
         result.arrange()
         result.refresh(null)
@@ -80,7 +81,7 @@ impl Navigation
     private mtd translate()
     {
         let strings = texts()
-        .format      = .native ? strings.ui_NativeFormat : .gzip ? strings.ui_GzipFormat : strings.ui_JsonFormat
+        .format = .native ? strings.ui_NativeFormat : .gzip ? strings.ui_GzipFormat : strings.ui_JsonFormat
         .occurrences.toolTip = strings.cmd_ToggleOccurrences
     }
 
@@ -96,10 +97,10 @@ impl Navigation
             return
         }
 
-        let box      = .clientRect()
-        let size     = .themeMetrics()
-        let height   = themeActionButtonSize(size)
-        let y = .actionsTop(height)
+        let box           = .clientRect()
+        let size          = .themeMetrics()
+        let height        = themeActionButtonSize(size)
+        let y             = .actionsTop(height)
         let readingHeight = Math.min(height, .occurrences.maxSize.y)
         .occurrences.setPosition(box.right() - height, Math.round(y + (height - readingHeight) * 0.5), height, readingHeight)
     }
@@ -137,7 +138,7 @@ private impl IWnd for Navigation
         let title      = Painter.elideString(.fileTitle, .titleFont, width)
         let titleWidth = Painter.measureString(title, .titleFont).width
         let suffix     = Painter.elideString(.fileSuffix, .suffixFont, Math.max(0, width - titleWidth))
-        let format = Painter.elideString(.format, .formatFont, width)
+        let format     = Painter.elideString(.format, .formatFont, width)
         painter.drawString(box.x, y + .titleFont.height + labelGap, format, .formatFont, colors.softText)
         painter.drawString(box.x, y, title, .titleFont, colors.text)
         if title.count == .fileTitle.count

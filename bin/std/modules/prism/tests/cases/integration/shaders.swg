@@ -231,7 +231,7 @@ func coverColor(gpu: IDevice)->Pixel.Color fail
 // that frame rendering itself never waited for those jobs.
 func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
 {
-    let gpu: IDevice = device
+    let gpu:   IDevice = device
     var world: RenderWorld
     world.extract(scene)
     var camera: OrbitCamera
@@ -281,7 +281,8 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
         }
 
         job.run()
-    }, .Background)
+    },
+                    .Background)
 
     scope
     {
@@ -322,11 +323,11 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     var scene = screenCube()
     expect renderer.upload(ref scene)
     let primitive = ref renderer.primitives[0]
-    let depth = expect renderer.pipelineFor(primitive, .Depth, false, false)
-    let shading = expect renderer.pipelineFor(primitive, .Opaque, false, false)
+    let depth     = expect renderer.pipelineFor(primitive, .Depth, false, false)
+    let shading   = expect renderer.pipelineFor(primitive, .Opaque, false, false)
     device.waitForShaderCooks()
     device.swapCooked()
-    let before = device.stats().blockingCompiles
+    let before  = device.stats().blockingCompiles
     let missing = PipelineCache.Missing
     let indexed = expect renderer.cameraMeshPipelines(depth, shading, missing, missing)
     Swag.require(indexed.depth == missing and indexed.shading == missing)
@@ -343,15 +344,16 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
-    var gate = Sync.Event.create()
-    var entered = Sync.Event.create()
+    let gpu:  IDevice = device
+    var gate          = Sync.Event.create()
+    var entered       = Sync.Event.create()
     var held: Swag.Work
     held.submit(func|ref gate, ref entered|()
     {
         entered.signal()
         discard expect gate.waitFor(5_000_ms)
-    }, .Background)
+    },
+                .Background)
     defer
     {
         gate.signal()
@@ -398,7 +400,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     var renderer = expect Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
     gpu.waitForShaderCooks()
     var gate = Sync.Event.create()
-    var timedOut: Swag.AtomicFlag
+    var timedOut:   Swag.AtomicFlag
     var exactQueue: Swag.Work
     exactQueue.submit(func|ref gate, ref timedOut|()
     {
@@ -406,7 +408,9 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
         {
             discard timedOut.raise()
         }
-    }, .Background, ref gpu.cookDispatcher)
+    },
+                      .Background,
+                      ref gpu.cookDispatcher)
     defer
     {
         gate.signal()
@@ -414,7 +418,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     }
 
     var scene = screenCube()
-    scene.materials[0].alphaMode = .Mask
+    scene.materials[0].alphaMode   = .Mask
     scene.materials[0].doubleSided = true
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -435,10 +439,11 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     let center = image.pixelColor(48, 32)
     let corner = image.pixelColor(0, 0)
     Swag.require(center.r != corner.r or center.g != corner.g or center.b != corner.b)
+
     // A streamed alpha texture changes the exact shader key while the
     // neutral one remains drawable on both sides of that publication.
     let primitive = ref renderer.primitives[0]
-    let base = expect renderer.pipelineFor(primitive, .Opaque, false, false)
+    let base      = expect renderer.pipelineFor(primitive, .Opaque, false, false)
     primitive.key |= 1_u64 << cast(u32, TextureSlot.BaseColor)
     let textured = expect renderer.pipelineFor(primitive, .Opaque, false, false)
     Swag.require(textured == base)
@@ -460,8 +465,10 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     let device = expect VulkanDevice.open({validation: true, cacheDirectory: cache, bakedShaders: empty, shaderFallbacks: true})
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    let features = gpu.features()
-    if not ScreenSpaceLighting.supports(features) or not features.primitiveIds or features.maxColorImages < 4
+    let features     = gpu.features()
+    if not ScreenSpaceLighting.supports(features) or
+       not features.primitiveIds or
+       features.maxColorImages < 4
     {
         return
     }
@@ -469,7 +476,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     var files = documentFiles()
     let bytes = expect File.readAllBytes(testFixturePath("draco-cube.drc"))
     discard files.write("mesh.drc", bytes.toSlice())
-    let decoded = expect Draco.decode(bytes.toSlice())
+    let decoded    = expect Draco.decode(bytes.toSlice())
     var positionId = Swag.U32.Max
     for attribute in decoded.attributes where attribute.type == .Position
     {
@@ -478,7 +485,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     }
 
     Swag.require(positionId != Swag.U32.Max)
-    let json = Format.toString(#raw """
+    let json  = Format.toString(#raw """
         {"asset":{"version":"2.0"},"extensionsUsed":["KHR_draco_mesh_compression"],"extensionsRequired":["KHR_draco_mesh_compression"],
          "buffers":[{"uri":"mesh.drc","byteLength":%}],"bufferViews":[{"buffer":0,"byteLength":%}],
          "accessors":[{"componentType":5126,"count":5,"type":"VEC3","min":[-1,-1,-1],"max":[1,1,1]},
@@ -493,7 +500,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(scene.meshes[0].primitives[0].deferred.recipe.dracoDecoder != null)
 
     var renderer = expect Renderer.create(gpu, {quality: .High, deferMaterialPipelines: true, streamOnUpload: false})
-    let before = device.stats().blockingCompiles
+    let before   = device.stats().blockingCompiles
     expect renderer.upload(ref scene)
     device.waitForShaderCooks()
     device.swapCooked()

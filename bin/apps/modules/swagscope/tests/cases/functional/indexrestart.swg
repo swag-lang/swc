@@ -7,9 +7,9 @@ using Core, Gui
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
 
-    let first = scopeTestFixturePath("txt/comprehensive.txt")
+    let first  = scopeTestFixturePath("txt/comprehensive.txt")
     let second = scopeTestFixturePath("cpp/sample.cpp")
-    let third = scopeTestFixturePath("md/sample.md")
+    let third  = scopeTestFixturePath("md/sample.md")
     workspace.openScene([first], .Single)
     workspace.openScene([second, third], .SideBySide)
     Swag.require(workspace.scenes.count == 2)

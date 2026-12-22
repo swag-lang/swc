@@ -23,16 +23,16 @@ struct Overview
     }
 
     frameButton: maybe *IconButton
-    drag:     OverviewDrag
-    anchor:   f64
+    drag:        OverviewDrag
+    anchor:      f64
 }
 
 impl Overview
 {
     func create(parent: *Wnd, timeline: *Timeline)->*Overview
     {
-        let size   = parent.themeMetrics()
-        let height = size.toast_Height + size.inspector_Padding + size.action_Gap
+        let size        = parent.themeMetrics()
+        let height      = size.toast_Height + size.inspector_Padding + size.action_Gap
         with let result = Wnd.create!{Overview}(parent, "scope.trace.overview", {0, 0, 0, height})
         {
             .timeline  = timeline
@@ -44,8 +44,8 @@ impl Overview
         {
             with let button = Viewer.createReadingButton(result, .Histogram, .Toggle)
             {
-                .dockStyle = .None
-                .toolTip = texts().cmd_ToggleFrameAnalysis
+                .dockStyle  = .None
+                .toolTip    = texts().cmd_ToggleFrameAnalysis
                 .sigPressed += func|result|(_) { result.sendCommandEvent(TraceCommands.ToggleFrameAnalysis) }
             }
 
@@ -60,12 +60,12 @@ impl Overview
     {
         if let button = .frameButton
         {
-            let size  = .themeMetrics()
-            let graph = .graph()
-            let width = size.control_InspectorHeight
-            let height = Math.min(width, button.maxSize.y)
+            let size     = .themeMetrics()
+            let graph    = .graph()
+            let width    = size.control_InspectorHeight
+            let height   = Math.min(width, button.maxSize.y)
             let labelEnd = graph.x + Math.ceil(Painter.measureString(texts().ui_Overview, .labelFont).width)
-            let x = Math.min(labelEnd + size.action_Gap, Math.max(graph.x, graph.right() - width))
+            let x        = Math.min(labelEnd + size.action_Gap, Math.max(graph.x, graph.right() - width))
             button.setPosition(x, Math.round((graph.y - height) * 0.5), width, height)
             button.toolTip = texts().cmd_ToggleFrameAnalysis
         }
@@ -73,15 +73,15 @@ impl Overview
 
     private mtd refreshFonts()
     {
-        let size  = .themeMetrics()
+        let size = .themeMetrics()
         .labelFont = .theme().createDefaultFont(size.wnd_TitleFontSize)
         .monoFont  = .theme().createDefaultFontFs(size.keycap_FontSize)
     }
 
     mtd graph()->Math.Rectangle
     {
-        let box = .clientRect()
-        let size = .themeMetrics()
+        let box   = .clientRect()
+        let size  = .themeMetrics()
         let inset = size.inspector_LabelGap
         let top   = box.y + .labelFont.height + inset + size.action_Gap
         return {box.x + inset, top, Math.max(0, box.width - 2 * inset), Math.max(0, box.bottom() - top - inset - size.inspector_RowGap)}
@@ -105,7 +105,7 @@ impl Overview
             return false
         }
 
-        let time = .timeAt(box, point.x)
+        let time  = .timeAt(box, point.x)
         let total = .timeline.document.duration
         let start = .timeline.start
         let span  = .timeline.span
@@ -149,16 +149,22 @@ impl Overview
             return
         }
 
-        let time = .timeAt(box, point.x)
+        let time    = .timeAt(box, point.x)
         let minimum = .timeline.minimumSpan()
         switch .drag
         {
         case .Start:
             let left = Math.min(time, .anchor - minimum)
             .timeline.setRange(left, .anchor - left)
-        case .End:  .timeline.setRange(.anchor, Math.max(minimum, time - .anchor))
-        case .Move: .timeline.setRange(time - .anchor, .timeline.span)
-        case .None: break
+
+        case .End:
+            .timeline.setRange(.anchor, Math.max(minimum, time - .anchor))
+
+        case .Move:
+            .timeline.setRange(time - .anchor, .timeline.span)
+
+        case .None:
+            break
         }
     }
 
@@ -177,7 +183,7 @@ impl Overview
         painter.pushClippingRect(box)
         defer painter.popClippingRect()
 
-        var run: Math.Rectangle
+        var run:    Math.Rectangle
         var inView: bool
         for activity, index in .timeline.document.overview where activity > 0
         {
@@ -190,6 +196,7 @@ impl Overview
 
             let height = activity * box.height
             let focus  = zoomed and first >= left and first < right
+
             // Adjacent bins with the same height and ink form one bar.
             if run.width and run.right() == first and run.height == height and inView == focus
             {
@@ -202,7 +209,7 @@ impl Overview
                     painter.fillRect(run, inView ? active : muted)
                 }
 
-                run = {first, bottom - height, next - first, height}
+                run    = {first, bottom - height, next - first, height}
                 inView = focus
             }
         }
@@ -271,20 +278,20 @@ private impl IWnd for Overview
         let size    = .themeMetrics()
         var rect    = .clientRect()
         rect.height -= size.inspector_RowGap
-        let radius  = size.corner_Control
+        let radius = size.corner_Control
         painter.fillRoundRect(rect, radius, radius, colors.surface)
         painter.drawRoundRect(rect, radius, radius, colors.line)
-        let range = Format.toString("% – %", timeText(.timeline.start), timeText(.timeline.start + .timeline.span))
-        let gap = size.action_Gap
-        let center = (rect.y + box.y) * 0.5
-        let labelText = texts().ui_Overview
-        let labelEnd = .frameButton ? .frameButton.position.x - gap : box.right()
-        let label = Painter.elideString(labelText, .labelFont, Math.max(0, labelEnd - box.x))
+        let range      = Format.toString("% – %", timeText(.timeline.start), timeText(.timeline.start + .timeline.span))
+        let gap        = size.action_Gap
+        let center     = (rect.y + box.y) * 0.5
+        let labelText  = texts().ui_Overview
+        let labelEnd   = .frameButton ? .frameButton.position.x - gap : box.right()
+        let label      = Painter.elideString(labelText, .labelFont, Math.max(0, labelEnd - box.x))
         let rangeStart = (.frameButton ? .frameButton.position.right() : box.x + Painter.measureString(label, .labelFont).width) + gap
         painter.drawString(box.x, Math.round(center - .labelFont.height * 0.5), label, .labelFont, colors.softText)
         if rangeStart < box.right()
         {
-            let time = Painter.elideStringMiddle(range, .monoFont, box.right() - rangeStart)
+            let time  = Painter.elideStringMiddle(range, .monoFont, box.right() - rangeStart)
             let width = Painter.measureString(time, .monoFont).width
             painter.drawString(box.right() - width, Math.round(center - .monoFont.height * 0.5), time, .monoFont, colors.softText)
         }
@@ -298,12 +305,18 @@ private impl IWnd for Overview
         let point = .surfaceToLocal(evt.surfacePos)
         switch evt.kind
         {
-        case .Pressed where evt.button == .Left: evt.accepted = .startDrag(point)
-        case .Move where .drag != .None: .moveDrag(point)
+        case .Pressed where evt.button == .Left:
+            evt.accepted = .startDrag(point)
+
+        case .Move where .drag != .None:
+            .moveDrag(point)
+
         case .Released where .drag != .None:
             .drag = .None
             .releaseMouse()
-        default: evt.accepted = false
+
+        default:
+            evt.accepted = false
         }
     }
 }

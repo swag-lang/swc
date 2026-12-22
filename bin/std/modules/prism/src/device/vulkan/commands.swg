@@ -1444,7 +1444,8 @@ impl VulkanEncoder
             case .Texture:
                 let texture = try device.texture(barrier.texture)
                 let image   = ref texture.image
-                ownership   = transfer and not image.concurrent
+                ownership = transfer and not image.concurrent
+
                 // For a shared image the semaphore orders the queues. The release handles the
                 // layout transition once, leaving the acquire with the layout already in place.
                 if transfer and not ownership and family == toFamily
@@ -1452,8 +1453,8 @@ impl VulkanEncoder
                     continue
                 }
 
-                let level   = barrier.level
-                let face    = barrier.face
+                let level = barrier.level
+                let face  = barrier.face
                 if level >= image.levels or face >= image.faces
                 {
                     fail Errors.BadParameterError{"a barrier names a level or a face the texture does not have"}

@@ -7,23 +7,23 @@ struct JournalChange
 {
     public
     {
-        identity:       u64                 // File reference within the journal's volume.
-        parentIdentity: u64                 // File reference of the event's parent directory.
-        name:           String              // Single UTF-8 path component, empty when the host withholds names.
-        attributes:     File.FileAttributes // Attributes recorded by the host.
-        namespaceChanged: bool              // Creation, deletion, rename, link, or reparse change.
-        linksChanged:   bool                // The set of hard-link names may have changed.
-        previousName:   bool                // The event can refer to a removed or renamed old entry.
+        identity:         u64        // File reference within the journal's volume.
+        parentIdentity:   u64        // File reference of the event's parent directory.
+        name:             String     // Single UTF-8 path component, empty when the host withholds names.
+        attributes:       File.FileAttributes     // Attributes recorded by the host.
+        namespaceChanged: bool       // Creation, deletion, rename, link, or reparse change.
+        linksChanged:     bool       // The set of hard-link names may have changed.
+        previousName:     bool       // The event can refer to a removed or renamed old entry.
     }
 }
 
 // Outcome of reading one bounded volume journal batch.
 enum JournalRead
 {
-    CaughtUp    // The cursor reached the end observed as the read began.
-    More        // Additional journal data is already available.
-    Unavailable // The host or volume does not provide an accessible journal.
-    Gap         // The saved cursor or a record could not be verified.
+    CaughtUp        // The cursor reached the end observed as the read began.
+    More            // Additional journal data is already available.
+    Unavailable     // The host or volume does not provide an accessible journal.
+    Gap             // The saved cursor or a record could not be verified.
 }
 
 impl JournalStamp
@@ -39,6 +39,7 @@ impl JournalStamp
         {
             return {id: older.id, next: older.next, unnamed: .unnamed}
         }
+
         return deref me
     }
 }
@@ -85,14 +86,17 @@ func hardLinkPaths(path: string, paths: *Array!{String})->bool
     {
         return false
     }
+
     for ref name in names
     {
         if name.count < 2 or not Path.isDirectorySeparator(name[0])
         {
             return false
         }
+
         deref name = catch Path.absolute(Path.combine(mount.root, name.toString()[1 to])) { return false }
     }
+
     deref paths = #move names
     return true
 }

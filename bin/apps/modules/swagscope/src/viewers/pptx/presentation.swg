@@ -287,8 +287,7 @@ func loadPreviewSlide(fileName: string, viewport: maybe *Math.Point = null)->Sli
 impl Presentation
 {
     // Reads slide canvases without evaluating actions, links or embedded objects.
-    func load(fileName: string, preview = false,
-              publishFirst: maybe func||(page: *const SlidePage, size: Math.Point) = null)->Presentation fail
+    func load(fileName: string, preview = false, publishFirst: maybe func||(page: *const SlidePage, size: Math.Point) = null)->Presentation fail
     {
         if Swag.isCancelled()
         {
@@ -358,7 +357,10 @@ impl Presentation
                 fail Errors.OverflowError{texts().err_TooLarge}
             }
 
-            if publishFirst and not page.hidden and result.slides.count == 1 and index + 1 < order.count
+            if publishFirst and
+               not page.hidden and
+               result.slides.count == 1 and
+               index + 1 < order.count
             {
                 publishFirst(ref result.slides[0], {result.width, result.height})
             }

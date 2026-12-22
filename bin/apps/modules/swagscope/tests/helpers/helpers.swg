@@ -110,7 +110,7 @@ func openTestViewer(plugin: Viewer.Plugin, contentParent: *Wnd, fileName: string
 
     with var pluginHost: ViewerPluginHost
     {
-        .sourceContent = null
+        .sourceContent   = null
         .thumbnail       = false
         .embedded        = false
         .session         = ref result

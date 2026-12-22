@@ -2291,7 +2291,7 @@ impl Explorer
         }
         else
         {
-            .window.showLocationMenu(path, position, directory: true)
+            .window.showLocationMenu(path, position, directory: true, canPin: not .listing.isFileStore)
         }
     }
 
@@ -2302,10 +2302,20 @@ impl Explorer
             return
         }
 
+        let entry        = ref .entries[.shown[row]]
+        let path         = String.from(entry.path)
+        let directory    = entry.directory
+        let nativeFolder = directory and not .listing.isArchive and not .listing.isFileStore
         if .window.workspace and .selectionPaths().count > 1
         {
             let menu = MenuCtrl.createPopup(me, owner: .window)
             menu.addItems([ViewerCommands.OpenChosen, SceneCommands.CompareSelection])
+            if nativeFolder
+            {
+                menu.addSeparator()
+                .window.addFolderPinAction(menu, path)
+            }
+
             discard menu.doModal(position, autoDestroy: true)
             return
         }
@@ -2321,17 +2331,15 @@ impl Explorer
             .requestPreview()
         }
 
-        let entry = ref .entries[.shown[row]]
-        let path  = String.from(entry.path)
         if .listing.isArchive
         {
             let archive  = .logicalPath(.listing.path)
             let location = Format.toString("%/%", archive, path)
             .window.showLocationMenu(location, position, directory: false, archive: .nativeArchivePath())
         }
-        else if entry.directory
+        else if directory
         {
-            .window.showLocationMenu(path, position, directory: true)
+            .window.showLocationMenu(path, position, directory: true, canPin: nativeFolder)
         }
         else
         {

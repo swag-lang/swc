@@ -34,7 +34,6 @@ struct AppStrings
     scene_ExplorerExplorerFile: string = "Folder / Folder / File"
     scene_ExplorerPane:         string = "Linked Viewer"
     scene_LinkedExplorer:       string = "Linked Explorer"
-    scene_FollowsExplorer:      string = "follows %"
     scene_Stacked:              string = "Stacked"
     scene_Grid2:                string = "Grid 2 × 2"
     scene_Grid3:                string = "Grid 3 × 3"

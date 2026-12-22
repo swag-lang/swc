@@ -53,6 +53,7 @@ enum ViewerIcons
     LinkedExplorer
     LinkedViewer
     Drive        // Mounted filesystem volume.
+    Desktop      // The desktop folder in Places.
 }
 
 const ViewerIconValues: [28] ViewerIcons = [

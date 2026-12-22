@@ -1864,6 +1864,77 @@ impl ListCtrl
         return line
     }
 
+    // Updates the order and membership of the retained root rows.
+    //
+    // Supply distinct, non-null root rows from this list, including any newly created with
+    // [[Gui.ListCtrl.createLine]]. Omitted roots and their descendants are deleted. Retained
+    // rows keep their identities, expansion, selection, checks and focus. The viewport stays
+    // anchored to its top row or, if that row disappears, the next surviving row or the last
+    // surviving row above it. The final scroll position is clamped to the available content.
+    mtd updateRootLines(roots: [..] const maybe *ListLine)
+    {
+        Swag.assert(not .isVirtual, "virtual lists do not retain root rows")
+        var retained: HashSet!{u32}
+        for item in roots
+        {
+            let line = unwrap item
+            let row  = .visibleRowForIdentity(line.index)
+            Swag.assert(not line.parent and row < .lines.count and .lines[row] == line, "root row must belong to this list")
+            Swag.assert(not retained.contains(line.index), "root rows must be unique")
+            discard retained.add(line.index)
+        }
+
+        let position = .scrollWnd.scrollPosition()
+        let first    = .firstVisibleLineIndex()
+        let anchor   = .retainedRowNear(first, ref retained)
+        let offset   = first < .lines.count ? position.y - cast(f32, first) * .lineHeight() : 0
+        let focus    = .identityAtRow(.focusIndex)
+        let keyStart = .identityAtRow(.listView.keyRangeAnchor)
+        let hot      = .identityAtRow(.hotIndex)
+        let left     = .identityAtRow(.leftIndex)
+        let drop     = .identityAtRow(.dropMarkIndex)
+        let selected = .selModel.selectedCount()
+        let checked  = .checkModel.selectedCount()
+
+        .lines.clear()
+        for index in reversed(.toFreeLines.count)
+        {
+            let root = unwrap .toFreeLines[index]
+            if not retained.contains(root.index)
+            {
+                .forgetRowState(root)
+                .toFreeLines.deleteAtUnordered(index)
+            }
+        }
+
+        .collectVisibleLines(ref .lines, roots)
+        .mapIndexes()
+        .focusIndex              = .visibleRowForIdentity(focus)
+        .listView.keyRangeAnchor = .visibleRowForIdentity(keyStart)
+        .hotIndex                = .visibleRowForIdentity(hot)
+        .leftIndex               = .visibleRowForIdentity(left)
+        .dropMarkIndex           = .visibleRowForIdentity(drop)
+        if .dropMarkIndex == Swag.U32.Max
+        {
+            .dropMark = .None
+        }
+
+        .computeLayout()
+        let row = .visibleRowForIdentity(anchor)
+        .scrollWnd.setScrollPos(position.x, row == Swag.U32.Max ? position.y : cast(f32, row) * .lineHeight() + offset)
+        .invalidate()
+
+        if selected != .selModel.selectedCount()
+        {
+            .sigSelectionChanged.call(me)
+        }
+
+        if checked != .checkModel.selectedCount()
+        {
+            .sigCheckedChanged.call(me)
+        }
+    }
+
     // Removes all retained or virtual rows and clears selection, checks, and focus.
     mtd clear()
     {
@@ -2191,7 +2262,65 @@ impl ListCtrl
         }
     }
 
-    private mtd collectVisibleLines(result: *Array!{maybe *ListLine}, lines: [..] maybe *ListLine)
+    private mtd const identityAtRow(index: u32)->u32
+    {
+        return index < .lines.count ? .lines[index]!.index : Swag.U32.Max
+    }
+
+    private mtd const visibleRowForIdentity(identity: u32)->u32
+    {
+        return .idxLineToIdxList.tryFind(identity)?.value orelse Swag.U32.Max
+    }
+
+    private mtd const retainedRowNear(first: u32, retained: *const HashSet!{u32})->u32
+    {
+        if first >= .lines.count
+        {
+            return Swag.U32.Max
+        }
+
+        // Prefer content after a removed anchor, then look back toward the start of the list.
+        var before = Swag.U32.Max
+        for item, index in .lines
+        {
+            let line = unwrap item
+            var root = line
+            while root.parent
+            {
+                root = root.parent
+            }
+
+            if retained.contains(root.index)
+            {
+                if index >= first
+                {
+                    return line.index
+                }
+
+                before = line.index
+            }
+        }
+
+        return before
+    }
+
+    private mtd forgetRowState(line: *ListLine)
+    {
+        .selModel.unselect(line.index)
+        .checkModel.unselect(line.index)
+        if .turningLine == line
+        {
+            .turningLine = null
+            .app().animator.cancel(.listView, AnimationChannel.from("Gui.List.Turn"))
+        }
+
+        for child in line.lines
+        {
+            .forgetRowState(unwrap child)
+        }
+    }
+
+    private mtd collectVisibleLines(result: *Array!{maybe *ListLine}, lines: [..] const maybe *ListLine)
     {
         for lIt in lines
         {

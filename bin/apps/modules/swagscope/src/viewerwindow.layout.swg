@@ -279,7 +279,7 @@ impl ViewerWindow
         caption.place(origin.x, origin.y, width)
     }
 
-    // Names, at the end of the reading line, the folder of the linked Explorer this cell follows.
+    // Shows the linked Explorer's path on the focus shortcut in the reading line.
     private mtd refreshFollowLink(footer: bool)
     {
         let folder = footer ? .workspace!.linkedExplorerFolder(me) : String{}
@@ -287,12 +287,6 @@ impl ViewerWindow
         {
             .followLink.hide()
             return
-        }
-
-        let words = Format.toString(appStrings().scene_FollowsExplorer, Path.fileName(folder) orelse folder)
-        if .followLink.text() != words
-        {
-            .followLink.setQuietText(words)
         }
 
         .followLink.toolTip = folder
@@ -316,12 +310,12 @@ impl ViewerWindow
 
         .readingLine.caption = .cellCaption
 
-        // A content cell fed by a linked Explorer says which one, quietly, and goes back to it.
+        // The link returns focus to the Explorer that feeds this cell.
         with .followLink = IconButton.createQuiet(.readingLine, menu: false)
         {
-            .style.setFont(me.theme().createDefaultFontFs(ViewerReadingLine.FontSize), .Regular)
-            .style.setStyleSheetColors("btnIcon_Text $label_TextFaint")
-            .resize(0, Explorer.ControlSize)
+            .setIcon(me.theme().icon(.Link, themeRowIconSize(me.themeMetrics())))
+            .updateFlags(.IconOnly)
+            .resize(Explorer.ControlSize, Explorer.ControlSize)
             .sigPressed += func|document = me|(_) { discard document.workspace?.focusLinkedExplorer(document) orelse false }
             .hide()
         }

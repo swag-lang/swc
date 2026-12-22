@@ -2,6 +2,48 @@
 
 using Swag, Core
 
+// Refreshes retained rows around an expanded branch without moving its focused child on screen.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(480, 320)
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 380, 250})
+    discard list.createLine("Old shortcut")
+    let branch  = list.createLine("Branch")
+    let child   = list.createLine("Child", parentLine: branch)
+    child.canCheck = true
+    var roots: Array!{maybe *ListLine}
+    for i in 25
+    {
+        roots.add(list.createLine(Format.toString("Row %", i)))
+    }
+
+    let next = roots[0]
+    list.expand(branch)
+    list.computeLayout()
+    list.setFocusedIndex(2)
+    list.selectLine(2)
+    list.setLineChecked(child)
+    let height = list.lineHeight()
+    list.scrollWnd.setScrollPos(0, 2 * height + 3)
+    let added = list.createLine("New shortcut")
+    roots.insertAt(0, added)
+    roots.insertAt(1, branch)
+    list.updateRootLines(roots.toSlice())
+
+    Swag.require(branch.expanded and branch.lines[0] == child)
+    Swag.require(list.focusedLine() == child and list.selectedLine() == child)
+    Swag.require(list.checkedLines().count == 1 and list.checkedLines()[0] == child)
+    Swag.require(list.lineAt(list.firstVisibleLineIndex()) == child)
+    Swag.require(list.scrollWnd.scrollPosition().y == 2 * height + 3)
+    Swag.require(list.lineAt(0) == added)
+
+    roots.removeAtOrdered(1)
+    list.updateRootLines(roots.toSlice())
+    Swag.require(not list.focusedLine() and not list.selectedLine() and list.checkedLines().isEmpty())
+    Swag.require(list.lineAt(list.firstVisibleLineIndex()) == next)
+}
+
 // Stretching includes separators and padding, and never invents horizontal overflow.
 #test
 {

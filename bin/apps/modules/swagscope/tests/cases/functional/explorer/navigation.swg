@@ -2,6 +2,12 @@
 
 using Core, Gui, Pixel
 
+struct PinFolderCall
+{
+    name, target: String
+    arguments: Array!{String}
+}
+
 // Opening a different place must expose its loading state before the listing task can publish.
 #test
 {
@@ -249,6 +255,82 @@ using Core, Gui, Pixel
     }
 
     Swag.require(driveShown)
+}
+
+// The folder menu pins its own path, and the Places page keeps its focus and visible rows.
+#test
+{
+    let root = Testing.tempFilePath("scope-places-pin-scroll-", "")
+    let listingFolder = Path.combine(root, "Inside")
+    expect Directory.create(listingFolder, recurse: true)
+    defer catch Directory.delete(root, recurse: true)
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, height: 330)
+    defer host.shutdown()
+    let window = workspace.primary
+    window.home.useSystemPlaces = true
+    for kind in ViewerHomeFolders.SystemPlaceKinds
+    {
+        let folder = Path.combine(root, Format.toString("Known %", cast(u32, kind)))
+        expect Directory.create(folder)
+        window.systemPlaces.add(folder)
+    }
+
+    for i in ViewerHomeFolders.MaxRecent
+    {
+        let folder = Path.combine(root, Format.toString("Recent %", i))
+        expect Directory.create(folder)
+        window.rememberExplored(folder, listed: true)
+    }
+
+    window.openExplorer(root)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    var childRow = Swag.U64.Max
+    for index, row in explorer.shown where explorer.entries[index].directory and explorer.entries[index].name == "Inside"
+    {
+        childRow = row
+        break
+    }
+
+    Swag.require(childRow < explorer.shown.count, "The child folder must be in the listing")
+    host.clickPopupMenuItemWhenShown(ViewerCommands.PinFolder)
+    explorer.showEntryMenu(childRow, explorer.localToSurface(Math.Point{32, 90}))
+    Swag.require(host.autoHandled, host.autoFailure)
+    host.pumpPostedEvents()
+    Swag.require(window.isFolderPinned(listingFolder) and not window.isFolderPinned(root),
+                 Format.toString("Pinned paths: %", window.pinnedFolders.count))
+    Swag.require(window.runCommand(ViewerCommands.Places))
+    let places = unwrap explorer.placesPage
+    completeHomeFolders(ref host, places)
+    places.scrollBy(ViewerHome.PlaceHeight * 4)
+    Swag.require(places.scrollY > 0)
+    var focused = Swag.U64.Max
+    for index in places.places.count where places.places[index].group == .Folders and places.placeShown(index)
+    {
+        focused = index
+        break
+    }
+
+    Swag.require(focused < places.places.count)
+    let folder = String.from(places.places[focused].folder)
+    let y      = places.placeRect(focused).y
+    places.placeTargets[focused].setFocus()
+
+    let commands = expect window.lens.listMcpCommands(#raw """{"query":"scope.explore.pinFolder","target":"scope.explorer"}""")
+    Swag.require(Utf8.contains(commands, ViewerCommands.PinFolder) and Utf8.contains(commands, "--path"))
+    var call = PinFolderCall{name: String.from(ViewerCommands.PinFolder), target: String.from("scope.explorer")}
+    call.arguments.add(Format.toString("--path=%", window.systemPlaces[0]))
+    let request = expect Mcp.encode(call)
+    let reply   = expect window.lens.runMcpCommand(request)
+    Swag.require(reply == "{}" and window.isFolderPinned(window.systemPlaces[0]))
+    completeHomeFolders(ref host, places)
+
+    let updated = focused + 1
+    Swag.require(places.places[updated].group == .Folders and Path.equals(places.places[updated].folder, folder))
+    Swag.require(places.placeTargets[updated].hasFocus() and places.placeRect(updated).y == y)
+    Swag.require(explorer.showingPlaces())
 }
 
 // A failed listing gives its reason the document area and keeps unavailable navigation inert.

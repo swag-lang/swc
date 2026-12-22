@@ -827,7 +827,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     completeQueuedViewerFile(ref host, content)
     Swag.require(content.currentFile == first)
 
-    // The Explorer marks the file the pane shows; the pane names the Explorer and goes back to it.
+    // The Explorer marks the file the pane shows, and the pane's link returns focus to it.
     Swag.require(Path.equals(workspace.linkedContentFile(workspace.primary), first))
     for ref entry in explorer.entries
     {
@@ -836,8 +836,12 @@ func scopedAlignmentWave(path: string, delay: u32)
 
     content.layoutCellCaption()
     Swag.require(content.followLink.isLocallyVisible())
-    Swag.require(Utf8.contains(content.followLink.text(), Path.fileName(folder) orelse folder))
-    Swag.require(workspace.focusLinkedExplorer(content) and workspace.activeDocument() == workspace.primary)
+    Swag.require(content.followLink.text().count == 0 and content.followLink.flags.has(.IconOnly))
+    Swag.require(content.followLink.icon == content.theme().icon(.Link, themeRowIconSize(content.themeMetrics())))
+    Swag.require(content.followLink.position.width == Explorer.ControlSize and Path.equals(content.followLink.toolTip, folder))
+    workspace.selectView(1)
+    host.clickWnd(content.followLink)
+    Swag.require(workspace.activeDocument() == workspace.primary and explorer.isAncestorOf(workspace.primary.focusedWindow()))
 
     // The pane follows the descending Explorer order and stops at both ends.
     explorer.sortBy(0, true)

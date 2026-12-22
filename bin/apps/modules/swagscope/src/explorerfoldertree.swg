@@ -29,6 +29,7 @@ struct ExplorerFolderTree
     private entries:      Array!{FolderTreeEntry}
     private sections:     [FolderTreePlaceGroups.count] FolderTreeSection
     private current:      String
+    private fallbackDrive: String
     private confirmed:    bool
     private manualFold:   bool
     private revealing:    bool
@@ -160,7 +161,7 @@ impl ExplorerFolderTree
             let label = ViewerHomePlace.systemLabel(.entries[line.index].specialDirectory)
             if label.count
             {
-                line.setItem(0, label, .theme().icon(.Folder, .list.iconSize))
+                line.setItem(0, label, line.itemAt(0).icon)
             }
         }
 
@@ -227,38 +228,70 @@ impl ExplorerFolderTree
         return line
     }
 
-    private mtd addPlace(kind: ViewerHomePlaceGroup, name, path: string, icon: Icon,
-                         specialDirectory = Env.SpecialDirectory.Temp)->*ListLine
+    private mtd addRoot(place: *const ViewerHomePlace, section: *FolderTreeSection, roots: *Array!{maybe *ListLine})
     {
-        let section = ref .sections[cast(u32, kind)]
+        let path     = folderTreePath(place.folder)
+        let label    = ViewerHomePlace.systemLabel(place.specialDirectory)
+        let name     = place.group == .Drives ? path.toString() : label.count ? label : (Path.fileName(path) orelse path.toString())
+        let icon     = place.placeIcon(.explorer.window, .list.iconSize)
+        let previous = ref .sections[cast(u32, place.group)]
         if not section.heading
         {
-            section.heading = .list.createSectionHeading(ViewerHome.groupName(kind))
-            .entries.add({loaded: true})
+            section.heading = previous.heading
+            if not section.heading
+            {
+                section.heading = .list.createSectionHeading(ViewerHome.groupName(place.group))
+                .entries.add({loaded: true})
+            }
+
+            roots.add(section.heading)
         }
 
-        let line = .addLine(name, path: path, icon: icon, specialDirectory: specialDirectory, shortcut: kind == .Recent)
-        section.places.add(line)
-        return line
-    }
-
-    private mtd addDriveRoot(path: string)->*ListLine
-    {
-        return .addPlace(.Drives, path, path, .theme().icon(.Folder, .list.iconSize))
-    }
-
-    private mtd buildRoots(fallbackDrive: string = "")
-    {
-        .pending = null
-        .pressed = null
-        .queued.clear()
-        .scan.task.cancel()
-        .list.clear()
-        .entries.clear()
-        for ref section in .sections
+        for row in previous.places where row and .entries[row.index].specialDirectory == place.specialDirectory and Path.equals(.entries[row.index].path, path)
         {
-            section.heading = null
-            section.places.clear()
+            row.setItem(0, name, icon)
+            section.places.add(row)
+            roots.add(row)
+            return
+        }
+
+        let line = .addLine(name, path: path, icon: icon, specialDirectory: place.specialDirectory, shortcut: place.group == .Recent)
+        section.places.add(line)
+        roots.add(line)
+    }
+
+    private func rootOf(line: *ListLine)->*ListLine
+    {
+        var root = line
+        while root.parent
+        {
+            root = root.parent
+        }
+
+        return root
+    }
+
+    private mtd forgetBranch(line: *ListLine)
+    {
+        .entries[line.index] = {}
+        for child in line.lines
+        {
+            .forgetBranch(unwrap child)
+        }
+    }
+
+    private mtd buildRoots()
+    {
+        let selected = .list.selectedLine()
+        let focused  = .list.focusedLine()
+        let previousPath = selected ? .entries[selected.index].path : String{}
+        var sections: [FolderTreePlaceGroups.count] FolderTreeSection
+        var roots: Array!{maybe *ListLine}
+        var fallback = ViewerHomePlace{folder: .fallbackDrive, group: .Drives}
+        for ref place in .roots.found where place.group == .Drives and Path.equals(place.folder, fallback.folder)
+        {
+            fallback.folder.clear()
+            break
         }
 
         var recentCount: u64
@@ -266,9 +299,10 @@ impl ExplorerFolderTree
         {
             if place.group == .Recent
             {
-                if recentCount == 0 and fallbackDrive.count
+                if not fallback.folder.isEmpty()
                 {
-                    discard .addDriveRoot(fallbackDrive)
+                    .addRoot(ref fallback, ref sections[cast(u32, ViewerHomePlaceGroup.Drives)], ref roots)
+                    fallback.folder.clear()
                 }
 
                 if recentCount == ViewerHomeFolders.MaxRecent
@@ -279,17 +313,66 @@ impl ExplorerFolderTree
                 recentCount += 1
             }
 
-            let path  = folderTreePath(place.folder)
-            let label = ViewerHomePlace.systemLabel(place.specialDirectory)
-            let name  = label.count ? label : (Path.fileName(path) orelse path.toString())
-            let icon  = .theme().icon(place.pinned ? .StarFilled : .Folder, .list.iconSize)
-            discard .addPlace(place.group, name, path, icon, place.specialDirectory)
+            .addRoot(place, ref sections[cast(u32, place.group)], ref roots)
         }
 
-        .list.computeLayout()
-        .revealing = true
-        .manualFold = false
-        .reveal()
+        if not fallback.folder.isEmpty()
+        {
+            .addRoot(ref fallback, ref sections[cast(u32, ViewerHomePlaceGroup.Drives)], ref roots)
+        }
+
+        // Retiring a row also retires work that was meant to populate its branch.
+        .pressed = null
+        if .pending and not roots.contains(rootOf(.pending))
+        {
+            .pending = null
+            .scan.task.cancel()
+        }
+
+        for index in reversed(.queued.count)
+        {
+            if not roots.contains(rootOf(.queued[index]))
+            {
+                .queued.removeAtOrdered(index)
+            }
+        }
+
+        for ref section in .sections
+        {
+            if section.heading and not roots.contains(section.heading)
+            {
+                .entries[section.heading.index] = {}
+            }
+
+            for line in section.places where not roots.contains(line)
+            {
+                .forgetBranch(unwrap line)
+            }
+        }
+
+        .sections = #move sections
+        .list.updateRootLines(roots.toSlice())
+
+        if not .list.selectedLine() and not previousPath.isEmpty()
+        {
+            for index in .list.lineCount() where Path.equals(.entries[.list.lineAt(index)!.index].path, previousPath)
+            {
+                .list.selectLine(index)
+                if focused == selected
+                {
+                    .list.setFocusedIndex(index, ensureVisible: false)
+                }
+
+                break
+            }
+
+            .revealing = not .list.selectedLine() and not .current.isEmpty() and not .manualFold
+        }
+
+        if .revealing
+        {
+            .reveal()
+        }
     }
 
     private mtd rowAtPath(rows: [..] const maybe *ListLine, path: string)->maybe *ListLine
@@ -349,15 +432,14 @@ impl ExplorerFolderTree
         if not line
         {
             let root = ancestors.back()
-            if .sections[cast(u32, ViewerHomePlaceGroup.Recent)].heading
+            if not Path.equals(.fallbackDrive, root)
             {
-                // Insert a directly opened volume above Recent when enumeration did not supply it.
-                .buildRoots(root)
-                return
+                // A directly opened volume can arrive before drive discovery.
+                .fallbackDrive = root
+                .buildRoots()
             }
 
-            line  = .addDriveRoot(root)
-            depth = ancestors.count - 1
+            return
         }
 
         var selected: *ListLine = line

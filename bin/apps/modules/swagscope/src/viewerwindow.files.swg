@@ -262,9 +262,21 @@ impl ViewerWindow
         }
     }
 
+    mtd canPinCurrentFolder()->bool
+    {
+        return .isExploring() and not .explorer!.showingPlaces() and not .explorer!.listing.isArchive and not .explorer!.listing.isFileStore
+    }
+
     mtd isFolderPinned(location: string)->bool
     {
-        for pinned in .historyWindow().pinnedFolders where Path.equals(deref pinned, location)
+        if not location.count
+        {
+            return false
+        }
+
+        var path = catch Path.absolute(location) { return false; }
+        Path.normalize(ref path)
+        for pinned in .historyWindow().pinnedFolders where Path.equals(folderPinIdentity(deref pinned), folderPinIdentity(path))
         {
             return true
         }
@@ -302,8 +314,15 @@ impl ViewerWindow
 
     mtd unpinFolder(location: string)
     {
+        if not location.count
+        {
+            return
+        }
+
         let history = .historyWindow()
-        for pinned, index in history.pinnedFolders where Path.equals(deref pinned, location)
+        var path = catch Path.absolute(location) { return; }
+        Path.normalize(ref path)
+        for pinned, index in history.pinnedFolders where Path.equals(folderPinIdentity(deref pinned), folderPinIdentity(path))
         {
             history.pinnedFolders.removeAtOrdered(index)
             catch history.saveState()
@@ -431,7 +450,7 @@ impl ViewerWindow
         .addPathAction(menu, texts.ui_MenuCopyPath, ViewerCommands.CopyLocation)
     }
 
-    mtd createLocationMenu(path: string, directory: bool, archive: string = "", place = false)->*MenuCtrl
+    mtd createLocationMenu(path: string, directory: bool, archive: string = "", place = false, canPin = true)->*MenuCtrl
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         if place
@@ -440,6 +459,11 @@ impl ViewerWindow
         }
 
         .addLocationActions(menu, directory, archive.count != 0)
+        if directory and canPin
+        {
+            .addFolderPinAction(menu, path)
+        }
+
         if directory and not archive.count and not .index.locations.isEmpty()
         {
             menu.addSeparator()
@@ -450,10 +474,21 @@ impl ViewerWindow
         return menu
     }
 
-    mtd showLocationMenu(path: string, position: Math.Point, directory: bool, archive: string = "", place = false)
+    mtd showLocationMenu(path: string, position: Math.Point, directory: bool, archive: string = "", place = false, canPin = true)
     {
-        let menu = .createLocationMenu(path, directory, archive, place)
+        let menu = .createLocationMenu(path, directory, archive, place, canPin)
         discard menu.doModal(position, autoDestroy: true)
+    }
+
+    mtd addFolderPinAction(menu: *MenuCtrl, path: string)
+    {
+        bindPathMenu(menu)
+        let pinned = .isFolderPinned(path)
+        let texts  = appStrings()
+        let item   = menu.addItem(pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder, ViewerCommands.PinFolder,
+                                  .commandGlyph(pinned ? .StarFilled : .Star))
+        let option = Format.toString("--path=%", path)
+        item.setArguments([option.toString()])
     }
 
     private mtd addOpenItemAction(menu: *MenuCtrl)
@@ -735,6 +770,18 @@ impl ViewerWindow
     }
 }
 
+private func folderPinIdentity(path: string)->string
+{
+    let root = Path.rootLength(path)
+    var end  = path.count
+    while end > root and Path.isDirectorySeparator(path[end - 1])
+    {
+        end -= 1
+    }
+
+    return path[until end]
+}
+
 internal func pathActionGlyph(id: WndId)->ThemeIcons
 {
     switch id
@@ -752,7 +799,7 @@ internal func pathActionGlyph(id: WndId)->ThemeIcons
 
 internal func isPathMenuAction(id: WndId)->bool
 {
-    return Slice.contains([TabCommands.OpenItem, ViewerCommands.OpenPlace, ViewerCommands.Locate, ViewerCommands.OpenDefault,
+    return Slice.contains([TabCommands.OpenItem, ViewerCommands.OpenPlace, ViewerCommands.PinFolder, ViewerCommands.Locate, ViewerCommands.OpenDefault,
                            ViewerCommands.OpenWith, ViewerCommands.CopyPath, ViewerCommands.CopyName,
                            ViewerCommands.CopyLocation, ViewerCommands.OpenSystemFolder,
                            ViewerCommands.RevealArchive],

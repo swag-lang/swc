@@ -730,7 +730,9 @@ the screen to its work.
 - Reading: the document alone in a centred column, with file steps on its quiet reading line.
   Previous File and Next File place the file ordinal between their glyphs; the ordinal yields
   first in a narrow cell. The controls stop at the ends of the reader's sequence and follow the
-  reading line's visibility. `Ctrl Space` opens the lens for file, view and reading actions.
+  reading line's visibility. A reader linked to an Explorer has a link glyph on this line. Its
+  tooltip shows the folder path, and clicking it gives keyboard focus to the Explorer.
+  `Ctrl Space` opens the lens for file, view and reading actions.
   `I` opens file and reading details. A quiet outline glyph in the top strip, `Ctrl Shift O` and the lens open
   the full outline on demand. It remains a scrollable list beside the page, without an
   information card.
@@ -890,10 +892,12 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
   together. The places stand in a column of 260 beside the reading, or under it when the page is
   narrower than 720, as one list in sections: **Pinned** (a filled star, unpinned by the star that replaces
   the detail under the hand), **Folders** (the system's desktop, documents, downloads, pictures,
-  videos and music), **Drives** (a line case glyph) and **Recent Folders** (up to six folders, each
+  videos and music, each with its own glyph), **Drives** (a line case glyph) and **Recent Folders** (up to six folders, each
   taken from the last location shown when an Explorer closes). Pinned and recent folders show
   their parent in faint mono. The row under the hand is raised. An unavailable drive or pinned
   folder stays listed with the critical glyph.
+  Explorer folder menus offer the same pin action as the address bar. Updating Places keeps its
+  selection, open tree branches and visible position whenever those entries still exist.
   Places appear before their availability checks finish. Tab reaches the recent tiles, actions
   and places, and scrolls the focused item into view. A long tile name scrolls on hover. A folder
   appears once on the page, in its first section. The page scrolls when taller than the window,

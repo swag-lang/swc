@@ -196,7 +196,28 @@ impl ViewerWindow
                                             try receive(ExplorerFolderTreeReading{pane != null, pane?.isVisible() orelse false})
                                         }
                                     }}
-            try catalog.add("scope.explorer", strings.explore_View, [read, tree])
+            let pin = Commands.Binding{spec: {name: ViewerCommands.PinFolder, title: strings.explore_PinFolder,
+                                               description: "Toggle whether a folder is pinned in Places.",
+                                               argumentHelp: "Use --path with a folder to toggle its pin, or omit it to use the current folder.",
+                                               argumentType: PathOptions},
+                                       invoke: func|owner = me|(_, arguments, _) fail
+                                   {
+                                       var options: PathOptions
+                                       if arguments.count
+                                       {
+                                           discard try CommandLine.parse(ref options, arguments)
+                                           if options.path.isEmpty()
+                                           {
+                                               fail BadParameterError{"Pinning needs a folder"}
+                                           }
+                                       }
+
+                                       if not owner.runCommand(ViewerCommands.PinFolder, options.path)
+                                       {
+                                           fail BadParameterError{"Pinning needs a folder"}
+                                       }
+                                   }}
+            try catalog.add("scope.explorer", strings.explore_View, [read, tree, pin])
         }
 
         let workspace = .workspace
@@ -1586,11 +1607,12 @@ impl ViewerWindow
             disabled = not exploring or .explorer!.clearingCaches
 
         case ViewerCommands.PinFolder:
-            let eligible = exploring and not .explorer!.listing.isArchive and not .explorer!.listing.isFileStore
+            let eligible = .canPinCurrentFolder()
             let pinned   = eligible and .isFolderPinned(.explorer!.listing.path)
             name    = pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder
             icon    = .commandGlyph(pinned ? .StarFilled : .Star)
             hidden  = not eligible
+            evt.argumentHelp = "Use --path with a folder to toggle its pin, or omit it to use the current folder."
             checked = pinned
             toggle  = true
 
@@ -1892,7 +1914,7 @@ impl ViewerWindow
     // Runs a window command against the current selection.
     mtd runCommand(id: WndId, argument: string = "")->bool
     {
-        if not .acceptsViewCommands() and .needsSelectedCell(id)
+        if not .acceptsViewCommands() and .needsSelectedCell(id) and (id != ViewerCommands.PinFolder or not argument.count)
         {
             return true
         }
@@ -2026,6 +2048,25 @@ impl ViewerWindow
                     .openExplorer(argument)
                 }
             }
+
+        case ViewerCommands.PinFolder:
+            var path = argument
+            if not path.count
+            {
+                if not .canPinCurrentFolder()
+                {
+                    return false
+                }
+
+                path = .explorer!.listing.path
+            }
+
+            if not .isFolderPinned(path) and not Directory.exists(path)
+            {
+                return false
+            }
+
+            .togglePinnedFolder(path)
 
         case ViewerCommands.Places:
             discard .endPdfPresentation()
@@ -2298,9 +2339,6 @@ impl ViewerWindow
 
         case ViewerCommands.ClearCaches:
             explorer.clearCaches()
-
-        case ViewerCommands.PinFolder:
-            .togglePinnedFolder(explorer.listing.path)
 
         case ViewerCommands.EditLocation:
             explorer.address.beginEdit()
@@ -2583,10 +2621,15 @@ impl ViewerWindow
             return .runCommand(id, arguments[0])
         }
 
-        if id == ViewerCommands.OpenPlace
+        if id == ViewerCommands.OpenPlace or id == ViewerCommands.PinFolder
         {
             var options: PathOptions
             discard catch CommandLine.parse(ref options, arguments) { return true; }
+            if id == ViewerCommands.PinFolder and options.path.isEmpty()
+            {
+                return true
+            }
+
             return .runCommand(id, options.path)
         }
 

@@ -172,6 +172,7 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     let driveRow     = treeRow(tree, root)
     let drive        = unwrap tree.list.lineAt(driveRow)
     Swag.require(driveHeading < driveRow and not drive.parent and drive.canExpand())
+    Swag.require(drive.itemAt(0).icon.index == cast(s32, ViewerIcons.Drive))
     window.unpinFolder(missing)
     window.unpinFolder(directory)
     completeTreeSelection(ref host, tree, name)
@@ -185,6 +186,47 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     explorer.goBack()
     completeExplorer(ref host, explorer)
     completeTreeSelection(ref host, tree, name)
+}
+
+// Pinning a different folder must leave the visible branch, selection and scroll in place.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-pin-scroll-", "")
+    expect Directory.create(root, recurse: true)
+    defer catch Directory.delete(root, recurse: true)
+    for i in 30
+    {
+        expect Directory.create(Path.combine(root, Format.toString("Folder %", i)))
+    }
+
+    let current = Path.combine(root, "Folder 18")
+    let pinned  = Path.combine(root, "Folder 19")
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, height: 420)
+    defer host.shutdown()
+    let window = workspace.primary
+    window.openExplorer(current)
+    completeExplorer(ref host, unwrap window.explorer)
+    window.togglePinnedFolder(root)
+    Swag.require(window.runCommand(ViewerCommands.FolderTree))
+    let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
+    completeTreeSelection(ref host, tree, "Folder 18")
+
+    let target = treeRowPoint(ref host, tree, "Folder 19")
+    tree.list.setFocusedIndex(treeRow(tree, "Folder 19"), ensureVisible: false)
+    let first   = tree.list.firstVisibleLineIndex()
+    let anchor  = String.from(tree.list.lineAt(first)!.itemAt(0).name.text)
+    let offset  = tree.list.scrollWnd.scrollPosition().y - cast(f32, first) * tree.list.lineHeight()
+
+    host.clickPopupMenuItemWhenShown(ViewerCommands.PinFolder)
+    host.click(target, .Right)
+    Swag.require(host.autoHandled and window.isFolderPinned(pinned))
+    Swag.require(not window.isFolderPinned(current))
+    Swag.require(tree.list.selectedLine()!.itemAt(0).name.text == "Folder 18")
+    Swag.require(tree.list.focusedLine()!.parent and tree.list.focusedLine()!.itemAt(0).name.text == "Folder 19")
+    let updated = tree.list.firstVisibleLineIndex()
+    Swag.require(tree.list.lineAt(updated)!.itemAt(0).name.text == anchor)
+    Swag.require(tree.list.scrollWnd.scrollPosition().y - cast(f32, updated) * tree.list.lineHeight() == offset)
 }
 
 // Opening the left pane at a drive root still offers the system and recent folders.

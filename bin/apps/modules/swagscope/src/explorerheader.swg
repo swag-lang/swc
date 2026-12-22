@@ -356,7 +356,7 @@ impl Explorer
 
     mtd refreshPinnedFolderButton()
     {
-        let eligible = .window.isExploring() and not .showingPlaces() and not .listing.isArchive and not .listing.isFileStore
+        let eligible = .window.canPinCurrentFolder()
         let pinned   = eligible and .window.isFolderPinned(.listing.path)
         let texts    = appStrings()
         .pinFolder.show(eligible)

@@ -59,6 +59,36 @@ struct ViewerHomePlace
 
 impl ViewerHomePlace
 {
+    mtd const placeIcon(window: *ViewerWindow, size: f32)->Icon
+    {
+        let theme = window.theme()
+        if .pinned
+        {
+            return theme.icon(.StarFilled, size)
+        }
+
+        if .group == .Drives
+        {
+            return window.scopeIcon(.Drive, size)
+        }
+
+        switch .specialDirectory
+        {
+        case .Desktop:       return window.scopeIcon(.Desktop, size)
+        case .UserDocuments: return theme.icon(.File, size)
+        case .Downloads:     return theme.icon(.Download, size)
+        case .UserPictures:  return theme.icon(.FileImage, size)
+        case .UserVideos:    return theme.icon(.FileVideo, size)
+        case .UserMusic:     return theme.icon(.FileAudio, size)
+        default:             return theme.icon(.Folder, size)
+        }
+    }
+
+    mtd const sameEntry(other: *const ViewerHomePlace)->bool
+    {
+        return .group == other.group and .specialDirectory == other.specialDirectory and Path.equals(.folder, other.folder)
+    }
+
     func systemLabel(kind: Env.SpecialDirectory)->string
     {
         let labels = Gui.strings()
@@ -179,7 +209,7 @@ impl ViewerHomeFolders
 
     mtd collectPlaces()
     {
-        .found.clear()
+        let previous = #move .found
         .collect(.pinned.toSlice(), .Pinned)
         .collect(.system.toSlice(), .Folders)
         if .useDrives
@@ -188,6 +218,14 @@ impl ViewerHomeFolders
         }
 
         .collect(.recent.toSlice(), .Recent)
+        for ref place in .found
+        {
+            for ref old in previous where Path.equals(place.folder, old.folder)
+            {
+                place.available = old.available
+                break
+            }
+        }
     }
 
     // Publish the candidates before checking their paths. Each result gets its own GUI event.
@@ -726,8 +764,25 @@ impl ViewerHome
     {
         let focusedPlace = .focusedPlace()
         let focused      = focusedPlace < .places.count ? .places[focusedPlace] : ViewerHomePlace{}
-        var nextFocus    = Swag.U64.Max
-        var recent       = 0_u64
+        var anchor: ViewerHomePlace
+        var anchorY: f32
+        if .explorer and (.scrollY > 0 or not focused.folder.isEmpty())
+        {
+            let layout = .layout()
+            let top    = .clientRect().y
+            for index in .places.count
+            {
+                let row = .placeRowRect(index, ref layout)
+                if row.bottom() > top
+                {
+                    anchor  = .places[index]
+                    anchorY = row.y
+                    break
+                }
+            }
+        }
+
+        var recent = 0_u64
         .places.clear()
         for ref candidate in .folders.found
         {
@@ -746,14 +801,8 @@ impl ViewerHome
                 recent += 1
             }
 
-            if focused.folder.count and candidate.group == focused.group and
-               candidate.specialDirectory == focused.specialDirectory and Path.equals(candidate.folder, focused.folder)
-            {
-                nextFocus = .places.count
-            }
-
             var place = deref candidate
-            place.glyph = .theme().fileGlyph(place.folder, true)
+            place.glyph = place.placeIcon(.window, PlaceGlyph)
             .places.add(#move place)
         }
 
@@ -766,6 +815,7 @@ impl ViewerHome
 
         .explored     = recent != 0
         .hoveredPlace = Swag.U64.Max
+        let nextFocus = .findPlace(ref focused, fallbackToPath: true)
         if focused.folder.count and nextFocus == Swag.U64.Max
         {
             .chosen = Swag.U64.Max
@@ -773,6 +823,13 @@ impl ViewerHome
         }
 
         .clampScroll()
+        let nextAnchor = .findPlace(ref anchor)
+        if nextAnchor < .places.count
+        {
+            .scrollY += .placeRect(nextAnchor).y - anchorY
+            .clampScroll()
+        }
+
         .layoutChildren()
         .layoutRemoveButton()
         if nextFocus < .places.count and nextFocus != focusedPlace
@@ -781,6 +838,28 @@ impl ViewerHome
         }
 
         .invalidate()
+    }
+
+    private mtd findPlace(previous: *const ViewerHomePlace, fallbackToPath = false)->u64
+    {
+        var fallback = Swag.U64.Max
+        if not previous.folder.isEmpty()
+        {
+            for ref place, index in .places
+            {
+                if place.sameEntry(previous)
+                {
+                    return index
+                }
+
+                if fallbackToPath and fallback == Swag.U64.Max and Path.equals(place.folder, previous.folder)
+                {
+                    fallback = index
+                }
+            }
+        }
+
+        return fallback
     }
 
     private mtd focusedPlace()->u64
@@ -1735,16 +1814,13 @@ impl ViewerHome
             let ink    = not item.available ? colors.faintText : hot or selected ? colors.text : colors.softText
             let glyphX = rect.x + PlaceInset
             let glyphY = Math.round(rect.vertCenter() - PlaceGlyph * 0.5)
-            if item.group == .Drives
+            var glyph = item.glyph
+            if not item.available
             {
-                paintDriveGlyph(painter, {glyphX, glyphY, PlaceGlyph, PlaceGlyph}, item.available ? colors.softText : colors.faintText)
+                glyph.color = colors.faintText
             }
-            else
-            {
-                var glyph = item.pinned ? .theme().icon(.StarFilled, PlaceGlyph) : item.glyph
-                glyph.sizeX, glyph.sizeY = PlaceGlyph
-                glyph.paint(painter, glyphX, glyphY, colors.faintText)
-            }
+
+            glyph.paint(painter, glyphX, glyphY, item.pinned ? colors.faintText : colors.softText)
 
             // The cross of a pinned row takes the place of its detail under the hand.
             let textX  = glyphX + PlaceGlyph + PlaceTextGap
@@ -2256,13 +2332,4 @@ impl IWnd for ViewerHome
         .invalidate()
         evt.accepted = false
     }
-}
-
-// Draws a drive as the line glyphs draw their objects: a flat case with a light at its end.
-private func paintDriveGlyph(painter: *Painter, box: Math.Rectangle, ink: Color)
-{
-    let unit  = box.width / 16
-    let shell = Math.Rectangle{box.x + 1.5 * unit, box.y + 4.5 * unit, 13 * unit, 7 * unit}
-    painter.drawRoundRect(shell, 1.5 * unit, 1.5 * unit, ink, 1.4 * unit)
-    painter.fillCircle(shell.right() - 3 * unit, shell.vertCenter(), 0.9 * unit, ink)
 }

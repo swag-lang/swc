@@ -111,7 +111,7 @@ struct ViewerWindow
         dropHighlight:               *FileDropHighlight
         viewerBar:                   *FloatingPanel
         cellCaption:                 *ViewerFileCaption
-        followLink:                  *IconButton     // Names the Explorer a linked content cell follows, and goes back to it.
+        followLink:                  *IconButton     // Gives focus to the linked Explorer and shows its folder path on hover.
         home:                        *ViewerHome
     }
 

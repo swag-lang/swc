@@ -2469,3 +2469,19 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the late failure leaves the repaired pack usable
   by future activations and the current tail stays visible.
 - Related: std.prism.streaming.091, std.prism.streaming.148
+
+### std.prism.streaming.153 — Read cooked mesh cluster pages into mapped upload buffers
+
+- Next: cook quantized cluster pages into raw pack chunks and prototype the
+  texture upload path for them. Lend mapped upload ranges to
+  `Streaming.Loader.requestInto`, validate the pages in place, and record
+  Vulkan buffer copies into `ClusterPagePool`. Keep each upload range alive
+  through transfer completion and account for it in the staging budget.
+- Done when: eligible cluster pages reach the pool with identical bytes and
+  draw results, with no CPU decompression or intermediate CPU copy into
+  upload memory. Compare time to the first drawable cut, CPU streaming time
+  and bytes read against the Zstd path with cold and warm file caches.
+- Evidence: the pool already consumes the cooked page layout. Vulkan
+  currently copies loader output into mapped upload memory, while cooked
+  textures can read directly into that memory.
+- Related: std.prism.streaming.040, std.prism.streaming.083

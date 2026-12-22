@@ -29,7 +29,7 @@ using Core, Gui
     Swag.require(window.runWindowCommand(ViewerCommands.OpenViewerRecent, ["--path", second.toString()]))
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentFile == second and window.recentViewerKey() == "hex")
-    Swag.require(window.viewerRecent.count == 3 and not pane.panel.isLocallyVisible())
+    Swag.require(window.viewerRecent.count == 3 and window.recentPanel == null)
 
     host.clickModalButtonWhenShown(Dialog.BtnYes)
     Swag.require(window.runCommand(ViewerCommands.ClearViewerRecent))
@@ -87,4 +87,44 @@ using Core, Gui
     Swag.require(window.runCommand(ViewerCommands.ViewerRecent))
     let pane = unwrap window.recentPanel
     Swag.require(pane.paths.count == 2 and pane.paths[0] == second and pane.paths[1] == first)
+}
+
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("png/title.png"), false)
+    let clock  = window.recentCaptionButton
+    Swag.require(clock.isLocallyVisible())
+
+    host.clickWnd(clock)
+    let pane = unwrap window.recentPanel
+    let frame = pane.panel.surfaceRect()
+    let button = clock.surfaceRect()
+    Swag.require(pane.panel.anchor == .None)
+    Swag.require(Math.abs(frame.horzCenter() - button.horzCenter()) < 1)
+    Swag.require(Math.abs(frame.y - button.bottom() - window.themeMetrics().menuPopup_AnchorGap) < 1)
+
+    host.keyPress(.Escape)
+    Swag.require(window.recentPanel == null and not clock.isChecked)
+
+    host.clickWnd(clock)
+    Swag.require(window.recentPanel != null)
+    host.clickWnd(window.informationCaptionButton)
+    Swag.require(window.recentPanel == null and not clock.isChecked)
+
+    host.clickWnd(clock)
+    Swag.require(window.recentPanel != null)
+    host.clickWnd(clock)
+    Swag.require(window.recentPanel == null and not clock.isChecked)
+
+    host.clickWnd(clock)
+    Swag.require(window.recentPanel != null)
+    let list = window.recentPanel.list
+    let viewport = list.listView.surfaceRect()
+    var row = Math.Point{viewport.horzCenter(), viewport.y + list.lineHeight() * 0.5}
+    host.surface.surfaceToScreen(ref row)
+    let request = window.fileRequest
+    host.click(row)
+    Swag.require(window.recentPanel == null and window.fileRequest == request + 1)
+    completeQueuedViewerFile(ref host, window)
 }

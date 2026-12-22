@@ -793,10 +793,6 @@ private impl IconButton
         if .flags.has(.Popup) and not .popup
         {
             .sigPopupRequested.call(me)
-            if .popup
-            {
-                .app().registerHookEvents(me)
-            }
         }
     }
 }
@@ -1237,6 +1233,7 @@ impl IconButton
         }
 
         .popup = frame
+        .app().registerHookEvents(me)
         return frame
     }
 }

@@ -243,6 +243,7 @@ struct ViewerWindow
     keepViewerRecent:    bool
     recentKey:           String
     recentPanel:         maybe *ViewerRecentPanel
+    recentPopupOwner:    maybe *ViewerWindow
     pendingRecentViewer: String
     pendingViewerVisit:  bool
     viewerRecentArchive: String
@@ -514,11 +515,6 @@ impl IWnd for ViewerWindow
         {
             .notePointer(evt.surfacePos)
         }
-        else if evt.kind == .Pressed and not .recentKey.isEmpty() and .recentPanel and
-                not .recentPanel.panel.surfaceRect().contains(evt.surfacePos)
-        {
-            .hideViewerRecent()
-        }
 
         evt.accepted = false
     }
@@ -778,11 +774,7 @@ impl IWnd for ViewerWindow
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
-        if .recentPanel
-        {
-            Memory.delete(.recentPanel)
-            .recentPanel = null
-        }
+        .hideViewerRecent()
 
         .showPointer()
         if .fullScreen and .isWorkspacePrimary()
@@ -1046,15 +1038,8 @@ impl IWnd for ViewerWindow
         case .KeyboardLayoutChanged, .ShortcutsChanged:
             .refreshFileSteps()
 
-        case .ChildFocusChanged:
-            if not .recentKey.isEmpty() and .recentPanel and
-               not .recentPanel.panel.isAncestorOf(.focusedWindow()) and .focusedWindow() != .recentCaptionButton
-            {
-                .hideViewerRecent()
-            }
-
-        case .PressedElsewhere:
-            .hideViewerRecent()
+        case .ChildFocusChanged, .PressedElsewhere:
+            break
         }
 
         .wnd.IWnd.onNotifyEvent(evt)
@@ -2116,11 +2101,12 @@ impl ViewerWindow
                 .sigPressed += func|window = result|(_) { window.captionDocument().showViewerChoicesMenu() }
                 .hide()
             }
-            with result.recentCaptionButton = CaptionButton.create(result.surface, .History, ViewerCommands.ViewerRecent)
+            with result.recentCaptionButton = CaptionButton.create(result.surface, .History)
             {
                 .updateFlags(.Toggle)
                 .setCheckIndicator(.Frame)
-                .sigPressed += func|window = result|(_) { window.captionDocument().postCommandEvent(ViewerCommands.ViewerRecent) }
+                .sigPressed     += func|window = result|(_) { window.captionDocument().postCommandEvent(ViewerCommands.ViewerRecent) }
+                .sigPopupClosed += func|window = result|(_) { window.recentPopupOwner?.viewerRecentClosed() }
                 .hide()
             }
         }

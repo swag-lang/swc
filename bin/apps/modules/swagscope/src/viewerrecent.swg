@@ -9,10 +9,12 @@ struct ViewerRecentFile
 
 const ViewerRecentLifetime = 30 * Time.TicksPerDay
 private const RecentCaptionMinWidth = 600.0_f32
+private const RecentDateWidth       = 104.0_f32
 
 struct ViewerRecentPanel
 {
-    late panel:  *FloatingPanel
+    using wnd:   Wnd
+    late panel:  *FrameWnd
     late title:  *Label
     late filter: *EditBox
     late list:   *ListCtrl
@@ -125,20 +127,17 @@ impl ViewerWindow
             return
         }
 
-        if not .recentPanel
-        {
-            .createViewerRecentPanel()
-        }
-
+        let history = .historyWindow()
+        history.recentPopupOwner?.hideViewerRecent()
         discard .privacy.refresh()
-        discard .historyWindow().privacy.refresh()
-        let pane = unwrap .recentPanel
+        discard history.privacy.refresh()
+
+        let pane = .createViewerRecentPanel()
+        .recentPanel = pane
         .recentKey = viewer
-        pane.filter.setText("", notify: false)
+        history.recentPopupOwner = me
         .refreshViewerRecent()
         pane.panel.bringToFront()
-        pane.panel.show()
-        discard .app().animator.arrive(pane.panel, {0, -.themeMetrics().motion_AnchorTravel})
         .recentCaptionButton.setChecked(true)
         if pane.filter.isLocallyVisible()
         {
@@ -157,26 +156,22 @@ impl ViewerWindow
             return
         }
 
-        .recentKey.clear()
-        if .workspace
-        {
-            // The previous frame may still contain names from the panel.
-            .workspace.paintedScene = 0
-        }
-
+        .recentCaptionButton.hidePopup()
         if restoreFocus
         {
             .viewerFocusTarget()?.setFocus()
         }
+    }
 
-        let pane = unwrap .recentPanel
-        pane.panel.hide()
-        pane.list.clear()
-        pane.paths.clear()
-        pane.filter.setText("", notify: false)
-        if .isWorkspaceActive()
+    mtd viewerRecentClosed()
+    {
+        .recentKey.clear()
+        .recentPanel = null
+        .historyWindow().recentPopupOwner = null
+        if .workspace
         {
-            .recentCaptionButton.setChecked(false)
+            // The previous frame may still contain names from the popup.
+            .workspace.paintedScene = 0
         }
     }
 
@@ -268,7 +263,6 @@ impl ViewerWindow
         }
 
         .layoutViewerRecent()
-        pane.panel.applyLayout()
     }
 
     mtd layoutViewerRecent()
@@ -280,53 +274,59 @@ impl ViewerWindow
 
         let pane    = unwrap .recentPanel
         let metrics = .themeMetrics()
-        let inset   = metrics.floating_Inset
-        let room    = .clientRect()
-        let anchor  = .recentCaptionButton.surfaceRect()
-        let edge    = .recentCaptionButton.isLocallyVisible() ?
-                      .surfaceToLocal({anchor.right(), anchor.bottom()}) : Math.Point{room.right() - inset, 0}
-        let top     = Math.max(.stripInset(), edge.y) + inset
+        let root    = .topView()
+        let room    = root.clientRect()
+        let inset   = metrics.menuPopup_AnchorGap
+        let anchor  = .recentCaptionButton.isLocallyVisible() ? .recentCaptionButton : .commandsCaptionButton
+        let anchored = anchor.isLocallyVisible()
+        let rect     = anchor.surfaceRect()
+        let origin   = root.surfaceToLocal({rect.horzCenter(), rect.bottom()})
+        let top      = anchored ? origin.y + inset : inset
         let width   = Math.min(420.0_f32, Math.max(0, room.width - 2 * inset))
         let rows    = cast(f32, Math.clamp(pane.paths.count, 1, 7))
-        let controls = themeActionButtonSize(metrics) * 3 + pane.panel.padding.y + pane.panel.padding.w
-        let height  = Math.min(controls + metrics.lens_RowHeight * rows + inset, Math.max(0, room.height - top - inset))
-        let left    = Math.clamp(edge.x - width, inset, Math.max(inset, room.right() - inset - width))
+        let controls = themeActionButtonSize(metrics) * 3 + pane.padding.y + pane.padding.w
+        let padding = pane.panel.padding.y + pane.panel.padding.w + 2 * metrics.list_Padding
+        let height  = Math.min(controls + padding + pane.list.lineHeight() * rows, Math.max(0, room.height - top - inset))
+        let right   = Math.max(inset, room.right() - inset - width)
+        let left    = anchored ? Math.clamp(origin.x - width * 0.5, inset, right) : right
         pane.panel.setPosition({left, top, width, height})
-        pane.list.setColumnWidth(0, Math.max(0, width - 128))
+        pane.panel.applyLayout()
+        pane.list.setColumnWidth(0, Math.max(0, pane.list.listView.clientRect().width - RecentDateWidth))
     }
 
-    private mtd createViewerRecentPanel()
+    private mtd createViewerRecentPanel()->*ViewerRecentPanel
     {
-        let pane    = Memory.new!{ViewerRecentPanel}()
-        .recentPanel = pane
+        let popup   = .recentCaptionButton.createAnchorPopup(0, 0)
+        let pane    = Wnd.create!{ViewerRecentPanel}(popup, id: "scope.viewer.recent.panel")
         let metrics = .themeMetrics()
         let side    = themeActionButtonSize(metrics)
-        with pane.panel = FloatingPanel.create(me, id: "scope.viewer.recent.panel")
+        let inset   = metrics.floating_Inset * 0.5
+        pane.panel = popup
+        pane.dockStyle = .Center
+        pane.backgroundStyle = .Transparent
+        pane.padding = {inset, inset, inset, inset}
+        pane.hookOnChildEvent = func|window = me|(_, evt)
         {
-            let inset = metrics.floating_Inset * 0.5
-            .padding = {inset, inset, inset, inset}
-            .hide()
+            if evt is KeyEvent as key where key.kind == .Pressed and key.key == .Escape
+            {
+                window.hideViewerRecent(restoreFocus: true)
+                key.accepted = true
+                return true
+            }
+
+            return false
         }
 
-        let header = Wnd.create!{Wnd}(pane.panel, {0, 0, 0, side})
-        header.dockStyle = .Top
-        with let close = Viewer.createActionButton(header, .WndClose)
-        {
-            .dockStyle  = .Right
-            .toolTip    = appStrings().tab_Close
-            .sigPressed += func|window = me|(_) { window.hideViewerRecent(restoreFocus: true) }
-        }
-
-        pane.title = Label.create(header, "")
-        pane.title.dockStyle = .Center
+        pane.title = Label.create(pane, "", {0, 0, 0, side})
+        pane.title.dockStyle = .Top
         pane.title.style.setFont(.theme().createDefaultFont(metrics.defaultFontSize, .Bold), .Regular)
         pane.title.setTextAlignment(.Left, .OpticalCenter)
-        with pane.filter = EditBox.create(pane.panel, "", {0, 0, 0, side}, flags: .ClearButton)
+        with pane.filter = EditBox.create(pane, "", {0, 0, 0, side}, flags: .ClearButton)
         {
             .dockStyle = .Top
             .setIcon(me.commandGlyph(.Search))
             .sigTextChanged += func|window = me|(_) { window.refreshViewerRecent() }
-            .sigSubmitted   += func|window = me|(_) { window.activateViewerRecent() }
+            .sigSubmitted   += func|window = me, pane|(_) { window.activateViewerRecent(pane.list.focusIndex) }
             .hookOnEvent = func|pane|(_, evt)
             {
                 if evt is KeyEvent as key where key.kind == .Pressed and key.key == .Down and pane.paths.count
@@ -337,10 +337,9 @@ impl ViewerWindow
 
                 return false
             }
-            .sigCancelled   += func|window = me|(_) { window.hideViewerRecent(restoreFocus: true) }
         }
 
-        let footer = Wnd.create!{Wnd}(pane.panel, {0, 0, 0, side})
+        let footer = Wnd.create!{Wnd}(pane, {0, 0, 0, side})
         footer.dockStyle = .Bottom
         with pane.clear = IconButton.createQuiet(footer, menu: false)
         {
@@ -359,38 +358,44 @@ impl ViewerWindow
             }
         }
 
-        with pane.list = ListCtrl.createMultiColumns(pane.panel, {}, "scope.viewer.recent.list")
+        with pane.list = ListCtrl.createMultiColumns(pane, {}, "scope.viewer.recent.list")
         {
             .dockStyle = .Center
             .backgroundStyle = .Transparent
             .listView.backgroundStyle = .Transparent
             .scrollWnd.updateFlags(.DisableHorizontal)
-            .setLineHeight(metrics.lens_RowHeight)
+            .setLineHeight(metrics.menuPopup_ItemHeight)
             .updateFlags(.HotTrack | .Ellipsis)
             .addColumn("")
-            .addColumn("", 104, align: .Right)
+            .addColumn("", RecentDateWidth, align: .Right)
             .header.hide()
-            .sigLeftDoubleClicked += func|window = me|(_, _) { window.activateViewerRecent() }
-            .sigKeyPressed += func|window = me|(_, evt)
+            .listView.hookOnEvent = func|window = me, pane|(_, evt)
+            {
+                if evt is MouseEvent as mouse where mouse.kind == .Released and mouse.button == .Left
+                {
+                    window.activateViewerRecent(pane.list.rowAt(mouse.surfacePos))
+                    return true
+                }
+
+                return false
+            }
+
+            .sigKeyPressed += func|window = me, pane|(_, evt)
             {
                 if evt.key == .Return
                 {
                     evt.accepted = true
-                    window.activateViewerRecent()
-                }
-                else if evt.key == .Escape
-                {
-                    evt.accepted = true
-                    window.hideViewerRecent(restoreFocus: true)
+                    window.activateViewerRecent(pane.list.focusIndex)
                 }
             }
         }
+
+        return pane
     }
 
-    private mtd activateViewerRecent()
+    private mtd activateViewerRecent(index: u32)
     {
-        let pane  = unwrap .recentPanel
-        let index = pane.list.focusIndex
+        let pane = unwrap .recentPanel
         if index < pane.paths.count
         {
             .postCommandEvent(ViewerCommands.OpenViewerRecent, pane.paths[index].toString())

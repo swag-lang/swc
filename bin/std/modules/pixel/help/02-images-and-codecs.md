@@ -300,7 +300,7 @@ for index in reader.info.frames.count
 | TIFF | Pages in the linked directory chain of classic TIFF and BigTIFF files |
 | ICO/CUR | Every PNG or supported DIB entry; the largest entry is the representative |
 | DDS/KTX2 | Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats |
-| OpenEXR | Scanline parts with supported RGB(A)/Y half/float channels and compression |
+| OpenEXR | Scanline and tiled parts with RGB(A) or Y half/float channels, in every compression except HTJ2K |
 | PSD | The composite followed by nonempty raster layers; layer effects and masks are not rendered |
 | Other registered codecs | One representative image, without an additional interface requirement |
 
@@ -332,8 +332,8 @@ finalize the file.
 [[Pixel.Image.load]] and [[Pixel.Image.decode]] retain a still-image contract:
 the first composited GIF/WebP frame, the PNG default image (which can be a separate
 APNG poster), the first TIFF page or EXR part, the PSD composite, the largest icon
-entry, or the base texture's first subresource. Unsupported compression, tiled EXR,
-deep EXR, and unsupported channel layouts still fail explicitly.
+entry, or the base texture's first subresource. Unsupported compression, deep
+EXR, and unsupported channel layouts still fail explicitly.
 
 [[Pixel.DecodeOptions]] bounds encoded bytes, indexed frames, pixels per image,
 and decoded buffer size. The reader checks geometry before pixel allocation;

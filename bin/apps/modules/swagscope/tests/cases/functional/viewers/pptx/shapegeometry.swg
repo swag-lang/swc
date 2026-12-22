@@ -91,14 +91,14 @@ func near(value, expected: f32)->bool => Math.abs(value - expected) <= 0.02
 // A placeholder without its own geometry draws the outline of its layout.
 #test
 {
-    let theme   = Pptx.SlideTheme.defaults()
+    let theme  = Pptx.SlideTheme.defaults()
     var catalog: Package.ImageCatalog
-    let layout  = expect Pptx.SlidePage.parse("""
+    let layout = expect Pptx.SlidePage.parse("""
         <p:sldLayout><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr>
           <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="hexagon"/>
         </p:spPr></p:sp></p:spTree></p:sldLayout>
         """, ref theme, ref catalog)
-    var shape: Pptx.SlideShape
+    var shape:   Pptx.SlideShape
     shape.fill = "336699"
     shape.inherit(ref layout.shapes[0])
     Swag.require(shape.vector and shape.positioned and shape.geometry().paths[0].commands.count == 7)

@@ -733,6 +733,7 @@ Result SemaCheck::noCopyOfNonCopyable(Sema& sema, AstNodeRef srcRef, TypeRef src
         return Result::Continue;
 
     const TypeRef checkTypeRef = destType->typeRef();
+    SWC_RESULT(sema.waitPostCopyDecided(checkTypeRef, sema.node(srcRef).codeRef()));
     if (TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), checkTypeRef).canCopy)
         return Result::Continue;
 

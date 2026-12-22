@@ -687,6 +687,7 @@ public:
     Result waitSemaCompletedNoLazy(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitSemaCompleted(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitSemaCompletedOptional(const Symbol* symbol, const SourceCodeRef& codeRef, bool& outReleased);
+    Result waitPostCopyDecided(TypeRef typeRef, const SourceCodeRef& codeRef);
     void   releaseOptionalWait() { optionalWaitReleased_ = true; }
     Result waitCodeGenPreSolved(const Symbol* symbol, const SourceCodeRef& codeRef);
     Result waitCodeGenCompleted(const Symbol* symbol, const SourceCodeRef& codeRef);

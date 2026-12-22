@@ -326,6 +326,7 @@ Result TypeGen::processTypeInfo(Sema& sema, TypeGenResult& result, SmallVector<T
         else if (const Symbol* sym = type.getSymbol())
         {
             SWC_RESULT(sema.waitSemaCompleted(sym, node.codeRef()));
+            SWC_RESULT(sema.waitPostCopyDecided(key, node.codeRef()));
         }
 
         if (kind == LayoutKind::Struct && type.isStruct() && !type.isAggregateStruct())

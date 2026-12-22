@@ -122,15 +122,16 @@ struct VirtualLightInput
 // depth may ask for.
 struct VirtualCamera
 {
-    eye:        Vector3
-    forward:    Vector3
-    pixelScale: f32     // Size of a pixel per meter of distance from the eye.
-    nearPlane:  f32
-    farPlane:   f32
-    toWorld:    Matrix4x4     // From view space, looking down minus Z, to the world.
-    tanX:       f32           // Half the field of view across and down, as tangents; zero bounds nothing.
-    tanY:       f32
-    gridScale:  f32     // Finest display footprint for a stable clipmap origin, zero for the current footprint.
+    eye:          Vector3     // Center of the windows of the levels: the camera, or the middle of an orthographic view.
+    forward:      Vector3
+    pixelScale:   f32     // Size of a pixel per meter of distance from the eye, anywhere in an orthographic view.
+    nearPlane:    f32
+    farPlane:     f32
+    toWorld:      Matrix4x4     // From view space, looking down minus Z, to the world.
+    tanX:         f32           // Half the field of view across and down, as tangents; zero bounds nothing.
+    tanY:         f32
+    gridScale:    f32      // Finest display footprint for a stable clipmap origin, zero for the current footprint.
+    orthographic: bool     // Whether the view and its pixels keep their size at every depth.
 }
 
 // What a streamed primitive held on the GPU when the virtual shadow maps last looked at it.
@@ -311,7 +312,7 @@ struct VirtualShadowMaps
     uncaptured:    bool                   // Whether no frame took the input of the last update.
     outsideGroups: u32                    // Light and level pairs that asked for a page outside their caster region.
     current:       VirtualShadowStats     // What the CPU knows of the counters of the current frame.
-    pixelScale:    f32                    // Size of a pixel per meter of distance, as the last update placed the levels.
+    pixelScale:    f32                    // Size of a pixel per meter of distance, as the last update placed the levels; negated, that of every pixel of an orthographic view.
     levelBias:     f32                    // Level bias of the last update.
     levelBlend:    f32 = LevelBlend       // Share of a level, toward its end, that the shading blends with the next level.
     reach:         u32 = 2                // Coarser levels than a pixel's the marks of the frame may ask for pages of.
@@ -333,6 +334,7 @@ struct VirtualShadowMaps
     geometry:         Array!{VirtualGeometry}      // Per streamed mesh, what its primitive held on the GPU at the last update.
     streamedParts:    Array!{VirtualPlacement}     // Only changed primitives within those instances.
     streamed:         Array!{u32}                  // Instances whose streamed geometry changed since then.
+    filtering:        Array!{u32}                  // Changed instances with a light-filtering caster, in the order of the changes.
 
     // The GPU side.
     state:         BufferHandle
@@ -439,9 +441,9 @@ impl VirtualShadowMaps
     const MaxPieces        = 8_u32      // Pieces a moving instance's box is cut in at most to invalidate the pages along it.
     const MaxDeferred      = 64_u64     // Rectangles a level keeps waiting for its turn before they merge.
 
-    const MarkSource = #include("shaders/virtualmark.comp")
-    const PageSource = #include("shaders/virtualpages.comp")
-    const CopySource = #include("shaders/virtualcopy.glsl")
+    const MarkSource = #run shaderText(#include("shaders/virtualmark.comp"))
+    const PageSource = #run shaderText(#include("shaders/virtualpages.comp"))
+    const CopySource = #run shaderText(#include("shaders/virtualcopy.glsl"))
     const PageModes: [7] string = ["VIRTUAL_CLEAR", "VIRTUAL_UPDATE", "VIRTUAL_REQUEST", "VIRTUAL_ALLOCATE", "VIRTUAL_SLOTS", "VIRTUAL_TABLES", "VIRTUAL_CULL"]
 
     mtd opDrop()
@@ -540,10 +542,10 @@ impl VirtualShadowMaps
         result += Format.toString("#define VSM_CULL_HEADER %u\n#define VSM_CULL_SLOT_WORDS %u\n#define VSM_TEMPLATE_WORDS %u\n#define VSM_NO_VIEW %u\n", CullHeader, CullSlotWords, TemplateWords, NoView)
         if mode == "VIRTUAL_CULL"
         {
-            result += cast(string, ClusterPagePool.Source)
+            result += ClusterPagePool.Source
         }
 
-        result += cast(string, copy ? CopySource : PageSource)
+        result += copy ? CopySource : PageSource
         return result
     }
 
@@ -622,7 +624,7 @@ impl VirtualShadowMaps
 
                   """
         result += LightGrid.glslSource()
-        result += cast(string, MarkSource)
+        result += MarkSource
         return result
     }
 
@@ -1022,8 +1024,9 @@ impl VirtualShadowMaps
     // Brings the virtual shadow maps of `lights` up to the camera `camera` and to the instances of
     // `world`, sizes the page slots of the frame and writes its input. A light absent from `lights`
     // loses its pages. The instances of `streamed`, whose streamed geometry changed, invalidate the
-    // pages under them as a moving one does.
-    mtd update(world: *const RenderWorld, camera: VirtualCamera, lights: [..] const VirtualLightInput, settings: ShadowSettings, streamed: [..] const u32 = [])
+    // pages under them as a moving one does. Those of `filtering`, whose casters filter light, have
+    // their pages drawn whole as they move.
+    mtd update(world: *const RenderWorld, camera: VirtualCamera, lights: [..] const VirtualLightInput, settings: ShadowSettings, streamed: [..] const u32 = [], filtering: [..] const u32 = [])
     {
         .serial += 1
         .invalidations.clear()
@@ -1040,7 +1043,7 @@ impl VirtualShadowMaps
         }
 
         .eye        = camera.eye
-        .pixelScale = camera.pixelScale
+        .pixelScale = camera.orthographic ? -camera.pixelScale : camera.pixelScale
         .levelBias  = settings.virtual.levelBias
         .reach      = Math.max(2_u32, wideLevels(settings) + 1) + .lateReach
         for ref light in .lights
@@ -1066,7 +1069,7 @@ impl VirtualShadowMaps
             }
         }
 
-        .invalidateChanges(world)
+        .invalidateChanges(world, filtering)
         if .streamedParts.count
         {
             for part in .streamedParts
@@ -1369,6 +1372,12 @@ internal impl VirtualShadowMaps
             return window
         }
 
+        if camera.orthographic
+        {
+            // Every pixel asks for the finest level, or for the first one whose window holds it.
+            return regionBetween(light, level, camera, camera.nearPlane, camera.farPlane).intersection(window)
+        }
+
         let scale  = Math.pow(2_f32, cast(f32, light.exponent) - .levelBias) / camera.pixelScale
         let corner = 1 / Math.sqrt(1 + camera.tanX * camera.tanX + camera.tanY * camera.tanY)
         let direct = .reach - .lateReach
@@ -1386,23 +1395,30 @@ internal impl VirtualShadowMaps
             return {}
         }
 
+        return regionBetween(light, level, camera, near, far).intersection(window)
+    }
+
+    // Returns the pages of level `level` that hold the light-space bounds of the frustum of
+    // `camera` between two depths.
+    private func regionBetween(light: *const VirtualLight, level: u32, camera: VirtualCamera, near, far: f32)->VirtualRect
+    {
         var box: Bounds
         for depth in [near, far]
         {
+            let spread = camera.orthographic ? 1 : depth
             for corners in 4
             {
                 let x = (corners & 1) != 0 ? camera.tanX : -camera.tanX
                 let y = (corners & 2) != 0 ? camera.tanY : -camera.tanY
-                box.add(light.rotation.transformPoint(camera.toWorld.transformPoint({x * depth, y * depth, -depth})))
+                box.add(light.rotation.transformPoint(camera.toWorld.transformPoint({x * spread, y * spread, -depth})))
             }
         }
 
         let texel = levelTexel(light, level)
         let size  = texel * PageInterior
         let guard = 2 * texel
-        let pages = VirtualRect{Math.floorS32((box.min.x - guard) / size), Math.floorS32((box.min.y - guard) / size),
-                                Math.floorS32((box.max.x + guard) / size), Math.floorS32((box.max.y + guard) / size)}
-        return pages.intersection(window)
+        return {Math.floorS32((box.min.x - guard) / size), Math.floorS32((box.min.y - guard) / size),
+                Math.floorS32((box.max.x + guard) / size), Math.floorS32((box.max.y + guard) / size)}
     }
 }
 
@@ -1442,11 +1458,21 @@ private impl VirtualShadowMaps
 
         // Keep level numbers stable as dynamic resolution crosses powers of two. Sampling
         // still uses the rendered pixel size. Reserve finer levels only when the far plane fits.
-        let coarsest = Math.floorS32(Math.log2(Math.max(camera.farPlane * camera.pixelScale, 1e-30)) + settings.levelBias)
-        var finest   = Math.floorS32(Math.log2(Math.max(camera.nearPlane * camera.pixelScale, 1e-30)) + settings.levelBias)
+        let nearest  = camera.orthographic ? 1 : camera.nearPlane
+        var coarsest = Math.floorS32(Math.log2(Math.max(camera.farPlane * camera.pixelScale, 1e-30)) + settings.levelBias)
+        var finest   = Math.floorS32(Math.log2(Math.max(nearest * camera.pixelScale, 1e-30)) + settings.levelBias)
+        if camera.orthographic
+        {
+            // The coarsest window surrounds the whole view.
+            let halfDepth = (camera.farPlane - camera.nearPlane) * 0.5
+            let reach     = Math.sqrt(camera.tanX * camera.tanX + camera.tanY * camera.tanY + halfDepth * halfDepth)
+            let across    = cast(f32, (PagesAcross - 2) * PageInterior)
+            coarsest = Math.max(finest, Math.floorS32(Math.log2(Math.max(2 * reach / across, 1e-30))) + 1)
+        }
+
         if camera.gridScale > 0 and camera.gridScale < camera.pixelScale
         {
-            let display = Math.floorS32(Math.log2(Math.max(camera.nearPlane * camera.gridScale, 1e-30)) + settings.levelBias)
+            let display = Math.floorS32(Math.log2(Math.max(nearest * camera.gridScale, 1e-30)) + settings.levelBias)
             if coarsest - display < cast(s32, MaxLevels)
             {
                 finest = display
@@ -1497,8 +1523,9 @@ private impl VirtualShadowMaps
 
     // Invalidates the drawn pages the boxes of the instances `world` changed since the last
     // update touched, before or after the change; every page when the world's log no longer
-    // answers for them.
-    mtd invalidateChanges(world: *const RenderWorld)
+    // answers for them. `filtering` names, in the order of that log, the changed instances with a
+    // light-filtering caster.
+    mtd invalidateChanges(world: *const RenderWorld, filtering: [..] const u32)
     {
         .changes.clear()
         let known = .cursor.origin != 0 and world.changedSlots(.cursor, ref .changes)
@@ -1545,9 +1572,17 @@ private impl VirtualShadowMaps
         //
         // A moving instance invalidates the pages along its oriented box, cut in pieces along its
         // longest axis, as a swinging string of lights crosses its world box on a diagonal.
+        // The tints of a page hold every caster: a moving one that filters light redraws them all.
         // The log can name a tail slot added and removed between both snapshots.
+        var nextFilter = 0_u64
         for slot in .changes where slot < .boxes.count
         {
+            let filters = nextFilter < filtering.count and filtering[nextFilter] == slot
+            if filters
+            {
+                nextFilter += 1
+            }
+
             let moving    = world.isMoving(slot)
             let wasMoving = .moving[slot]
             let alone     = moving and wasMoving
@@ -1556,8 +1591,8 @@ private impl VirtualShadowMaps
             let placed    = live ? VirtualPlacement{world.localBoxes[slot], world.transforms[slot]} : VirtualPlacement{{{}, {-1, -1, -1}}, {}}
             if alone
             {
-                .invalidatePieces(.placed[slot])
-                .invalidatePieces(placed)
+                .invalidatePieces(.placed[slot], not filters)
+                .invalidatePieces(placed, not filters)
             }
             else
             {

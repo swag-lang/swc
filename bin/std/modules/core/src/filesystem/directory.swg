@@ -48,7 +48,7 @@ func create(dirName: string, recurse = false) fail
         return
     }
 
-    if dirName.count == 0 or exists(dirName)
+    if exists(dirName)
     {
         return
     }

@@ -196,7 +196,7 @@ internal struct PacketComponent
 internal struct TilePackets
 {
     bounds:     Rect
-    components: [5] PacketComponent
+    components: Array!{PacketComponent}
 }
 
 private func ceilPowerOfTwo(value: s64, exponent: u32)->u32
@@ -255,7 +255,7 @@ private func makePrecinct(bounds: Rect, expX, expY: u32)->Precinct
 
 private func makeResolution(tile: Rect, stream: *const Stream, quantization: *const Quantization, component, number: u32)->PacketResolution fail
 {
-    let coding = ref stream.coding
+    let coding = ref stream.codings[component]
     let shift  = coding.levels - number
     let bounds = resolutionBounds(tile, shift)
     var result = PacketResolution{roiShift: stream.roiShifts[component]}
@@ -383,6 +383,50 @@ private func readContributions(block: *CodeBlock, bits: *PacketBits, style: u8, 
     }
 }
 
+// High-throughput blocks have one cleanup segment and one segment for both refinement passes.
+// Each group of three passes before the last cleanup stands for a bit plane without data.
+private func readHtContributions(block: *CodeBlock, bits: *PacketBits, pending: *Array!{Contribution}) fail
+{
+    var passes = try bits.passCount()
+    var empty: u32
+    if not block.passes
+    {
+        empty = (passes - 1) / 3
+        if empty >= block.bitPlanes
+        {
+            fail InvalidFormatError{"JPEG 2000 high-throughput block has too many coding passes"}
+        }
+
+        block.bitPlanes -= empty
+        passes -= empty * 3
+        block.segments.resize(2)
+    }
+    else if block.passes + passes > 3
+    {
+        fail UnsupportedFormatError{"JPEG 2000 high-throughput block has more than one cleanup pass"}
+    }
+
+    while try bits.read()
+    {
+        block.numLengthBits += 1
+        if block.numLengthBits > 24
+        {
+            fail InvalidFormatError{"JPEG 2000 segment length prefix is too large"}
+        }
+    }
+
+    while passes
+    {
+        let refinement = block.passes != 0
+        let part       = refinement ? passes : 1
+        let coded      = refinement ? part : empty * 3 + 1
+        let count      = try bits.field(block.numLengthBits + 31 - Swag.leadingZeros(coded))
+        pending.add({block, refinement ? 1 : 0, count})
+        block.passes += part
+        passes       -= part
+    }
+}
+
 private func readPacket(source: *Cursor, layout: *PacketResolution, precinct, layer: u32, coding: *const Coding, pending: *Array!{Contribution}, retain: bool) fail
 {
     if coding.sop and
@@ -429,7 +473,14 @@ private func readPacket(source: *Cursor, layout: *PacketResolution, precinct, la
                         block.bitPlanes = maximum + 1 - lowest
                     }
 
-                    try readContributions(block, ref bits, coding.style, layout.roiShift, pending)
+                    if coding.style & HighThroughput
+                    {
+                        try readHtContributions(block, ref bits, pending)
+                    }
+                    else
+                    {
+                        try readContributions(block, ref bits, coding.style, layout.roiShift, pending)
+                    }
                 }
             }
         }
@@ -458,7 +509,7 @@ private func readLayer(source: *Cursor, tile: *TilePackets, stream: *const Strea
         let layout = ref tile.components[c].resolutions[level]
         for precinct in layout.precinctCount
         {
-            try readPacket(source, layout, precinct, layer, ref stream.coding, pending, retain)
+            try readPacket(source, layout, precinct, layer, ref stream.codings[c], pending, retain)
         }
     }
 }
@@ -470,18 +521,18 @@ private struct PacketPosition
     component, resolution, precinct: u32
 }
 
-private func spatialPackets(tile: Rect, stream: *const Stream, progression: Progression, nextLayers: maybe *const ([4, 33] u32) = null)->Array!{PacketPosition}
+private func spatialPackets(tile: Rect, stream: *const Stream, progression: Progression, nextLayers: [..] const ([33] u32) = [])->Array!{PacketPosition}
 {
-    let coding = ref stream.coding
     var positions: Array!{PacketPosition}
     for component in progression.firstComponent until progression.endComponent
     {
+        let coding = ref stream.codings[component]
         let bounds = stream.geometry.componentBounds(tile, component)
         let dx     = stream.geometry.samplingX[component]
         let dy     = stream.geometry.samplingY[component]
         for level in progression.firstResolution until progression.endResolution
         {
-            if nextLayers and (deref nextLayers)[component, level] >= progression.endLayer
+            if nextLayers.count and nextLayers[component][level] >= progression.endLayer
             {
                 continue
             }
@@ -557,7 +608,7 @@ private func readSpatialPackets(source: *Cursor, tile: *TilePackets, stream: *co
         let layout = ref tile.components[position.component].resolutions[position.resolution]
         for layer in stream.coding.layers
         {
-            try readPacket(source, layout, position.precinct, layer, ref stream.coding, pending, position.resolution <= lastResolution)
+            try readPacket(source, layout, position.precinct, layer, ref stream.codings[position.component], pending, position.resolution <= lastResolution)
         }
     }
 }
@@ -569,7 +620,7 @@ private struct PocPackets
     stream:         *const Stream
     pending:        *Array!{Contribution}
     lastResolution: u32
-    nextLayer:      [4, 33] u32
+    nextLayer:      Array!{[33] u32}     // By component and resolution.
 }
 
 private impl PocPackets
@@ -578,7 +629,7 @@ private impl PocPackets
     {
         for c in bounds.firstComponent until bounds.endComponent
         {
-            if layer < .nextLayer[c, level]
+            if layer < .nextLayer[c][level]
             {
                 continue
             }
@@ -591,7 +642,7 @@ private impl PocPackets
                     return false
                 }
 
-                try readPacket(.source, layout, precinct, layer, ref .stream.coding, .pending, level <= .lastResolution)
+                try readPacket(.source, layout, precinct, layer, ref .stream.codings[c], .pending, level <= .lastResolution)
             }
         }
 
@@ -605,7 +656,7 @@ private impl PocPackets
         {
             if .tile.components[component].resolutions[level].precinctCount
             {
-                first = Math.min(first, .nextLayer[component, level])
+                first = Math.min(first, .nextLayer[component][level])
             }
         }
 
@@ -657,11 +708,11 @@ private impl PocPackets
             }
 
         case .RPCL, .PCRL, .CPRL:
-            let positions = spatialPackets(.tile.bounds, .stream, bounds, ref .nextLayer)
+            let positions = spatialPackets(.tile.bounds, .stream, bounds, .nextLayer.toSlice())
             for position in positions
             {
                 let layout = ref .tile.components[position.component].resolutions[position.resolution]
-                for layer in .nextLayer[position.component, position.resolution] until bounds.endLayer
+                for layer in .nextLayer[position.component][position.resolution] until bounds.endLayer
                 {
                     if not .source.remaining()
                     {
@@ -672,7 +723,7 @@ private impl PocPackets
                                    layout,
                                    position.precinct,
                                    layer,
-                                   ref .stream.coding,
+                                   ref .stream.codings[position.component],
                                    .pending,
                                    position.resolution <= .lastResolution)
                 }
@@ -685,7 +736,7 @@ private impl PocPackets
         {
             for level in bounds.firstResolution until bounds.endResolution
             {
-                .nextLayer[component, level] = Math.max(.nextLayer[component, level], bounds.endLayer)
+                .nextLayer[component][level] = Math.max(.nextLayer[component][level], bounds.endLayer)
             }
         }
     }
@@ -704,6 +755,24 @@ private impl PocPackets
     }
 }
 
+// Tells whether the precincts of every component cover the same region of the tile.
+private func precinctsCoincide(stream: *const Stream)->bool
+{
+    let geometry = ref stream.geometry
+    let shared   = stream.coding.levels + 1
+    for c in geometry.count
+    {
+        if geometry.samplingX[c] != 1 or
+           geometry.samplingY[c] != 1 or
+           not Slice.equals(stream.codings[c].precincts[until shared], stream.codings[0].precincts[until shared])
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 internal func readTilePackets(stream: *const Stream, index: u32, bytes: [..] const u8, lastResolution: u32, progression: [..] const PocHeader = [])->TilePackets fail
 {
     // LRCP puts higher-resolution packets between quality layers. Their headers establish
@@ -711,9 +780,10 @@ internal func readTilePackets(stream: *const Stream, index: u32, bytes: [..] con
     let order       = stream.coding.order
     let changing    = progression.count or stream.progression.count
     let interleaved = changing or order == .LRCP or order == .PCRL or order == .CPRL
-    let spatial     = order == .PCRL or order == .CPRL or (order == .RPCL and stream.sycc)
+    let spatial     = order == .PCRL or order == .CPRL or (order == .RPCL and not precinctsCoincide(stream))
     let levels      = 1 + (interleaved ? stream.coding.levels : lastResolution)
     var result      = TilePackets{bounds: stream.geometry.tileBounds(index)}
+    result.components.resize(stream.geometry.count)
     for c in stream.geometry.count
     {
         let quantization = try readQuantization(stream.quantization[c])
@@ -731,6 +801,7 @@ internal func readTilePackets(stream: *const Stream, index: u32, bytes: [..] con
     if changing
     {
         var packets = PocPackets{source: ref source, tile: ref result, stream: stream, pending: ref pending, lastResolution: lastResolution}
+        packets.nextLayer.resize(stream.geometry.count)
         if progression.count
         {
             for header in progression
@@ -780,7 +851,7 @@ internal func readTilePackets(stream: *const Stream, index: u32, bytes: [..] con
                     let layout = ref result.components[c].resolutions[level]
                     for layer in layers
                     {
-                        try readPacket(ref source, layout, precinct, layer, ref stream.coding, ref pending, true)
+                        try readPacket(ref source, layout, precinct, layer, ref stream.codings[c], ref pending, true)
                     }
                 }
             }

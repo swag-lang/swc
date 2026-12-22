@@ -38,7 +38,7 @@ namespace
         for (const MicroInstr& inst : builder.instructions().view())
         {
             if (MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::IsCallInstruction))
-                return MicroInstr::K_CALL_CLOBBERS_ALL;
+                return K_CALL_CLOBBERS_ALL;
 
             inst.collectUseDef(useDef, builder.operands(), &encoder);
             for (const MicroReg reg : useDef.defs)

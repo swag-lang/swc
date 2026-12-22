@@ -199,7 +199,7 @@ private impl Smoother
         var links: HashTable!{u64, SmoothEdge}
         for value, index in smooth where value != 0 and index < edges.count
         {
-            if cast(u64, edges[index]) >= source.corners.count
+            if cast #bit (u64, edges[index]) >= source.corners.count
             {
                 fail invalidError("FBX edge refers to corner % of %", edges[index], source.corners.count)
             }

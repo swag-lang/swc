@@ -95,6 +95,7 @@ private func hasVideoTrackSignature(source: *ByteSource, box: Box)->bool fail
     const Av1ConfigurationSize  = 4_u64
     return track.isJpeg or
            track.isMpeg2 or
+           track.isMpeg4 or
            track.isProRes or
            (track.isAvc and
             track.videoConfig.count >= AvcConfigurationSize and

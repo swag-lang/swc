@@ -16,7 +16,7 @@ func pointerDocument(pointer: string, values: [..] const f32, interpolation = "L
 
     numbers.add(values)
     let bytes = Swag.makeSlice(cast([*] const u8, numbers.storage()), numbers.count * 4)
-    let types: [4] string = ["SCALAR", "VEC2", "VEC3", "VEC4"]
+    let types:  [4] string = ["SCALAR", "VEC2", "VEC3", "VEC4"]
     var result: String = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_animation_pointer", "KHR_lights_punctual", "KHR_texture_transform", "KHR_node_visibility"],
 "extensions": {"KHR_lights_punctual": {"lights": [{"type": "point"}, {"type": "spot"}]}},
 "cameras": [{"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1}}, {"type": "orthographic", "orthographic": {"xmag": 1, "ymag": 1, "znear": 0.1, "zfar": 9}}],

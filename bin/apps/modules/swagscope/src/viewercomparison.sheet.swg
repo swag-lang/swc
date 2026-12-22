@@ -9,6 +9,8 @@ struct ComparisonFact
     right: String
 }
 
+// The readings of two compared files side by side. It stands beside the scene when the window has
+// the room, and floats over it otherwise, as the information of one file does.
 struct ComparisonSheet
 {
     using wnd:      Wnd
@@ -22,7 +24,8 @@ struct ComparisonSheet
 
 impl ComparisonSheet
 {
-    const Width = 540.0
+    const Width     = 540.0     // Widest it floats over the scene.
+    const LaneWidth = 420.0     // Width of the lane it takes beside the scene.
 
     func create(workspace: *ViewerWorkspace)->*ComparisonSheet
     {
@@ -40,7 +43,18 @@ impl ComparisonSheet
 
     mtd layoutSheet()
     {
-        let area   = .workspace.clientRect()
+        let area = .workspace.clientRect()
+        let lane = .workspace.comparisonLane()
+        .panel.setShadow(lane == 0)
+        if lane
+        {
+            let strip = .workspace.stripInset()
+            .panel.setPosition({area.right() - lane, area.y + strip, lane, Math.max(area.height - strip, 0)})
+            .panel.applyLayout()
+            .scroll = Math.min(.scroll, .scrollLimit())
+            return
+        }
+
         let inset  = .themeMetrics().floating_Inset
         let width  = Math.clamp(area.width - 2 * inset, 0, Width)
         let top    = .workspace.stripInset() + inset
@@ -53,14 +67,14 @@ impl ComparisonSheet
     private mtd headerHeight()->f32
     {
         let metrics = .themeMetrics()
-        return metrics.floating_Inset + cast(f32, metrics.infoSheet_TitleFontSize) + 2 * metrics.infoSheet_LineHeight
+        return metrics.infoSheet_Padding + cast(f32, metrics.infoSheet_TitleFontSize) + 2 * metrics.infoSheet_LineHeight
     }
 
     private mtd contentHeight()->f32
     {
         let metrics     = .themeMetrics()
         let factsHeight = cast(f32, .facts.count) * metrics.infoSheet_LineHeight
-        var height      = .headerHeight() + metrics.infoSheet_LineGap + factsHeight + metrics.floating_Inset
+        var height      = .headerHeight() + metrics.infoSheet_LineGap + factsHeight + metrics.infoSheet_Padding
         if .different
         {
             height += metrics.infoSheet_LineHeight
@@ -209,28 +223,30 @@ impl IWnd for ComparisonSheet
         let colors   = .themeColors()
         let metrics  = .themeMetrics()
         let app      = appStrings()
-        let inset    = metrics.floating_Inset
+        let inset    = metrics.infoSheet_Padding
         let pitch    = metrics.infoSheet_LineHeight
         let title    = .theme().createDefaultFont(metrics.infoSheet_TitleFontSize, .Bold)
         let words    = .theme().createDefaultFont(metrics.defaultFontSize)
-        let mono     = .theme().createDefaultFontFs(metrics.defaultFontSize)
+        let small    = .theme().createDefaultFont(metrics.defaultFontSize - 1)
+        let hue      = InfoSheet.subjectHue(me, .names[0])
         let first    = Math.round(area.width * 0.37)
         let second   = Math.round((first + area.right() - inset) / 2)
         let span     = Math.max(second - first - metrics.infoSheet_LineGap, 0)
         let identity = inset + cast(f32, metrics.infoSheet_TitleFontSize) + metrics.infoSheet_LineGap
         let top      = .headerHeight()
+        InfoSheet.paintGround(me, painter, area, hue, .workspace.comparisonLane() != 0)
         painter.drawString(inset, inset, app.scene_ComparisonSheet, title, colors.text)
-        painter.drawString(inset, identity, Format.toString(app.scene_ComparisonFacts, .different, .facts.count), mono, colors.faintText)
+        painter.drawString(inset, identity, Format.toString(app.scene_ComparisonFacts, .different, .facts.count), small, colors.softText)
         let names = top - pitch + metrics.infoSheet_LineGap
         painter.drawString(first, names, Painter.elideString(.names[0], words, span, .deviceScale()), words, colors.text)
         painter.drawString(second, names, Painter.elideString(.names[1], words, span, .deviceScale()), words, colors.text)
         painter.fillRect(inset, top, area.width - inset * 2, metrics.separator_HairlineSize, colors.line)
-        painter.pushClippingRect({inset, top + metrics.infoSheet_LineGap, area.width - inset * 2,
+        painter.pushClippingRect({0, top + metrics.infoSheet_LineGap, area.width - inset,
                                   Math.max(area.bottom() - top - metrics.infoSheet_LineGap - inset, 0)})
         var y = top + metrics.infoSheet_LineGap - .scroll
         if .different
         {
-            .paintSection(painter, app.scene_Different, y)
+            .paintSection(painter, app.scene_Different, y, hue)
             y += pitch
         }
 
@@ -243,18 +259,18 @@ impl IWnd for ComparisonSheet
                     y += metrics.infoSheet_BlockGap
                 }
 
-                .paintSection(painter, app.scene_Identical, y)
+                .paintSection(painter, app.scene_Identical, y, hue)
                 y += pitch
             }
 
             let differs    = index < .different
             let color      = differs ? colors.text : colors.faintText
             let valueWidth = differs ? span : Math.max(area.right() - inset - first, 0)
-            painter.drawString(inset, y, Painter.elideString(fact.label, words, Math.max(first - 2 * inset, 0), .deviceScale()), words, colors.softText)
-            painter.drawString(first, y, Painter.elideString(fact.left, mono, valueWidth, .deviceScale()), mono, color)
+            painter.drawString(inset, y, Painter.elideString(fact.label, words, Math.max(first - inset - metrics.infoSheet_BlockGap, 0), .deviceScale()), words, colors.softText)
+            painter.drawString(first, y, Painter.elideString(fact.left, words, valueWidth, .deviceScale()), words, color)
             if differs
             {
-                painter.drawString(second, y, Painter.elideString(fact.right, mono, span, .deviceScale()), mono, color)
+                painter.drawString(second, y, Painter.elideString(fact.right, words, span, .deviceScale()), words, color)
             }
 
             y += pitch
@@ -279,11 +295,11 @@ impl IWnd for ComparisonSheet
 
 impl ComparisonSheet
 {
-    private mtd paintSection(painter: *Painter, text: string, y: f32)
+    private mtd paintSection(painter: *Painter, text: string, y: f32, hue: Color)
     {
         let metrics = .themeMetrics()
-        let font    = .theme().createDefaultFont(metrics.sectionLabel_FontSize, .SemiBold)
-        painter.drawString(metrics.floating_Inset, y, String.toUpper(text, .Unicode), font, .themeColors().faintText)
+        let inset   = metrics.infoSheet_Padding
+        InfoSheet.paintSection(me, painter, {inset, y, .clientRect().width - 2 * inset, metrics.infoSheet_LineHeight}, text, hue)
     }
 }
 
@@ -293,6 +309,21 @@ impl ViewerWorkspace
     {
         let scene = .scene()
         return scene and scene.compared and scene.views.count == 2 and not scene.maximized
+    }
+
+    // Returns the width the comparison takes beside the scene, or zero while it is closed or floats
+    // over a window without the room for it.
+    mtd comparisonLane()->f32
+    {
+        if not .comparisonSheet or
+           not .comparisonSheet.panel.isLocallyVisible() or
+           not .wantsComparisonSheet() or
+           .primary.fullScreen
+        {
+            return 0
+        }
+
+        return .clientRect().width >= 2 * ViewerWindow.DocumentMinWidth + ComparisonSheet.LaneWidth ? ComparisonSheet.LaneWidth : 0
     }
 
     mtd toggleComparisonSheet()
@@ -310,10 +341,11 @@ impl ViewerWorkspace
         }
 
         sheet.scroll = 0
-        sheet.refresh()
         .activeDocument().lens.close()
         sheet.panel.bringToFront()
         discard .app().animator.arrive(sheet.panel)
+        sheet.refresh()
+        .layoutScene()
         .activeDocument().refreshExplorerCaption()
     }
 
@@ -325,6 +357,7 @@ impl ViewerWorkspace
         }
 
         discard .app().animator.leave(.comparisonSheet.panel)
+        .layoutScene()
         .activeDocument().refreshExplorerCaption()
     }
 }

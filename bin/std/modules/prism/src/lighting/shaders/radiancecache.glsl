@@ -33,7 +33,7 @@ uint radianceCacheHash(ivec3 cell)
 
 uint radianceCacheFirst(uint frame)
 {
-    uint edited = max(probeVolumeTexel(16u).y, uint(uintBitsToFloat(probeVolumeTexel(4u).w)));
+    uint edited = max(probeVolumeTexel(16u).y, probeVolumeTexel(4u).w);
     return RadianceCacheReady + max(edited, frame - min(frame, RadianceCacheLifetime));
 }
 
@@ -133,7 +133,10 @@ void radianceCachePublish(uint table)
         atomicMin(cacheOwners[bin], lane);
     barrier();
     uint owner = cacheOwners[bin];
-    uvec3 fixedLight = uvec3(round(clamp(cacheLight, vec3(0.0), vec3(64.0)) * RadianceCacheScale));
+    // A dim sample rounds up as often as its fraction asks, so that its mean survives the sums.
+    uint seed = radianceCacheHash(ivec3(gl_GlobalInvocationID.xy, probeVolumeTexel(1u).w));
+    vec3 dither = vec3(uvec3(seed, seed >> 10u, seed >> 20u) & 1023u) / 1024.0;
+    uvec3 fixedLight = uvec3(clamp(cacheLight, vec3(0.0), vec3(64.0)) * RadianceCacheScale + dither);
     bool joined = cacheHit && all(equal(cacheKeys[min(owner, 63u)], cacheCell));
     if (joined)
     {

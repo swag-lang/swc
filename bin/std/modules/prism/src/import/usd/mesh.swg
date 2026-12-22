@@ -174,7 +174,7 @@ private impl VertexWelder
         {
             let vertex = .slots[slot] - 1
             let start  = vertex * .stride
-            if .points[vertex] == point and Slice.equals(.rows[start until start + .stride], row)
+            if .points[vertex] == point and Slice.equals(.rows.toSlice()[start until start + .stride], row)
             {
                 return vertex
             }

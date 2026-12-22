@@ -3,6 +3,11 @@
 
 using Core.Errors
 
+private func commandError(format: string, value: string)->BadParameterError
+{
+    return {Errors.mkString(Format.toString(format, value))}
+}
+
 // Describes a named operation and its command-line arguments for a presenter.
 //
 // Every command says what it is for and what its arguments take, whoever presents it: a lens, a
@@ -40,12 +45,12 @@ impl Spec
 
         if not .hasPurpose()
         {
-            fail BadParameterError{Errors.mkString(Format.toString("Command [[%]] needs a description of what it is for, in words other than its title", .name))}
+            fail commandError("Command [[%]] needs a description of what it is for, in words other than its title", .name)
         }
 
         if not .hasArgumentHelp()
         {
-            fail BadParameterError{Errors.mkString(Format.toString("Command [[%]] takes arguments and needs the help of what they are", .name))}
+            fail commandError("Command [[%]] takes arguments and needs the help of what they are", .name)
         }
     }
 }
@@ -82,12 +87,12 @@ impl Binding
     {
         if .disabled
         {
-            fail BadParameterError{Errors.mkString(.reason.count ? .reason : Format.toString("Command [[%]] is disabled", .spec.name).toString())}
+            fail .reason.count ? commandError("%", .reason) : commandError("Command [[%]] is disabled", .spec.name)
         }
 
         if .spec.argumentRequired and not arguments.count
         {
-            fail BadParameterError{Errors.mkString(Format.toString("Command [[%]] needs arguments", .spec.name))}
+            fail commandError("Command [[%]] needs arguments", .spec.name)
         }
 
         try .invoke(.spec.name, arguments, receive)
@@ -149,6 +154,42 @@ struct Catalog
 
 impl Catalog
 {
+    // Returns the position of a registered target, or [[Swag.U64.Max]] when there is none.
+    private mtd const findTarget(target: string)->u64
+    {
+        for ref current, index in .registrations where current.id == target
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
+    // Fails when a new command is incomplete or repeats the name of another one of the target.
+    private func checkBindings(bindings: [..] const Binding, existing: [..] const RegisteredBinding) fail
+    {
+        for ref binding, index in bindings
+        {
+            try binding.spec.validate()
+            let name  = binding.spec.name
+            var taken = false
+            for ref other in bindings[until index] where other.spec.name == name
+            {
+                taken = true
+            }
+
+            for ref other in existing where other.spec.name == name
+            {
+                taken = true
+            }
+
+            if taken
+            {
+                fail commandError("Command [[%]] is already bound to this target", name)
+            }
+        }
+    }
+
     // Registers a target and its operations. Copies the identifier, label, and bindings.
     //
     // Fails before registration if the identifier is empty or already registered, if the
@@ -161,20 +202,12 @@ impl Catalog
             fail BadParameterError{"A command target needs an identifier and at least one command"}
         }
 
-        for ref current in .registrations where current.id == target
+        if .findTarget(target) != Swag.U64.Max
         {
-            fail BadParameterError{Errors.mkString(Format.toString("Command target [[%]] is already registered", target))}
+            fail commandError("Command target [[%]] is already registered", target)
         }
 
-        for ref binding, index in bindings
-        {
-            try binding.spec.validate()
-            for ref earlier in bindings[0 until index] where earlier.spec.name == binding.spec.name
-            {
-                fail BadParameterError{Errors.mkString(Format.toString("Command [[%]] is already bound to this target", binding.spec.name))}
-            }
-        }
-
+        try checkBindings(bindings, [])
         var registration = Registration{id: target, label: label}
         registration.bindings.reserve(bindings.count)
         for ref binding in bindings
@@ -188,13 +221,14 @@ impl Catalog
     // Removes `target` and its bindings, returning whether it was registered.
     mtd remove(target: string)->bool
     {
-        for ref current, index in .registrations where current.id == target
+        let index = .findTarget(target)
+        if index == Swag.U64.Max
         {
-            .registrations.removeAtOrdered(index)
-            return true
+            return false
         }
 
-        return false
+        .registrations.removeAtOrdered(index)
+        return true
     }
 
     // Lists commands in registration order. An empty `target` lists all registered targets.
@@ -222,20 +256,21 @@ impl Catalog
     // operation has changed the target.
     mtd const run(target, name: string, arguments: [..] const string = [], receive: maybe Receive = null) fail
     {
-        for ref current in .registrations where current.id == target
+        let index = .findTarget(target)
+        if index == Swag.U64.Max
         {
-            for ref binding in current.bindings where binding.spec.name == name
-            {
-                let call = Binding{spec: {name: name, argumentRequired: binding.spec.argumentRequired},
-                                   disabled: binding.disabled, reason: binding.reason, invoke: binding.invoke}
-                try call.run(arguments, receive)
-                return
-            }
-
-            fail BadParameterError{Errors.mkString(Format.toString("Target [[%]] has no command [[%]]", target, name))}
+            fail commandError("Unknown command target [[%]]", target)
         }
 
-        fail BadParameterError{Errors.mkString(Format.toString("Unknown command target [[%]]", target))}
+        for ref binding in .registrations[index].bindings where binding.spec.name == name
+        {
+            let call = Binding{spec: {name: name, argumentRequired: binding.spec.argumentRequired},
+                               disabled: binding.disabled, reason: binding.reason, invoke: binding.invoke}
+            try call.run(arguments, receive)
+            return
+        }
+
+        fail BadParameterError{Errors.mkString(Format.toString("Target [[%]] has no command [[%]]", target, name))}
     }
 }
 
@@ -306,37 +341,19 @@ impl Catalog
     // target.
     mtd join(target, label: string, bindings: [..] const Binding) fail
     {
-        for ref current in .registrations where current.id == target
+        let index = .findTarget(target)
+        if index == Swag.U64.Max
         {
-            for ref binding, index in bindings
-            {
-                try binding.spec.validate()
-                var taken = false
-                for ref other in bindings[0 until index] where other.spec.name == binding.spec.name
-                {
-                    taken = true
-                }
-
-                for ref other in current.bindings where other.spec.name == binding.spec.name
-                {
-                    taken = true
-                }
-
-                if taken
-                {
-                    fail BadParameterError{Errors.mkString(Format.toString("Command [[%]] is already bound to this target", binding.spec.name))}
-                }
-            }
-
-            for ref binding in bindings
-            {
-                current.bindings.add(registered(binding))
-            }
-
+            try .add(target, label, bindings)
             return
         }
 
-        try .add(target, label, bindings)
+        let current = ref .registrations[index]
+        try checkBindings(bindings, current.bindings.toSlice())
+        for ref binding in bindings
+        {
+            current.bindings.add(registered(binding))
+        }
     }
 }
 

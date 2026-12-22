@@ -1054,6 +1054,22 @@ SWC_TEST_BEGIN(Sema_CompletedFreesSummariesKeepDirectForwardingTransitive)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(Sema_CompletedFreesSummariesKeepGlobalReleasesOffParameters)
+{
+    CompletedFreesFixture fixture(ctx);
+    auto*                 caller = fixture.addFunction();
+    auto*                 leaf   = fixture.addFunction();
+    auto*                 global = Symbol::make<SymbolVariable>(ctx, nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    leaf->addFreesParam(0);
+
+    // The caller releases what a global points to. Its own first parameter stays alive.
+    fixture.addEdge({.caller = caller, .callee = leaf, .callerGlobalPointer = global, .kind = SemaEscapeSummaryEdgeKind::StoresToStores});
+    fixture.propagate();
+    if (caller->freesParamsMask())
+        return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(Sema_CompletedFreesSummariesFollowAppendedAndReplacementEdges)
 {
     CompletedFreesFixture fixture(ctx);

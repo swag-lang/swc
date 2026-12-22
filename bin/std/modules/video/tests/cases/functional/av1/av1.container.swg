@@ -81,6 +81,14 @@ func checkFile(name: string, keyInterval: u64)
     checkFile("av1-rav1e-fragments.mp4", 12)
 }
 
+// Movie fragments hold the pictures alone or with their sound.
+#test
+{
+    checkFile("av1-libaom-fragments-sound.mp4", 16)
+    let reader = expect Reader.open(videoFixturePath("av1-libaom-fragments-sound.mp4"))
+    Swag.require(reader.audioTrackCount() == 1)
+}
+
 // The coded size changes between key pictures, and planes follow it.
 #test
 {

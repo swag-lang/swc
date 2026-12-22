@@ -7,42 +7,28 @@ public const Kmac128KeyMinSize = 16
 // Minimum KMAC256 key size in bytes.
 public const Kmac256KeyMinSize = 32
 
-private func kmacEncodeLeft(value: u64, destination: [*] u8)->u64
+// Writes `value` as a big-endian integer without leading zero bytes, and returns its byte count.
+private func kmacWriteInteger(value: u64, destination: [*] u8)->u64
 {
-    var byteCount = 1_u64
-    var remaining = value
-    while remaining > 0xFF
-    {
-        byteCount += 1
-        remaining >>= 8
-    }
-
-    destination[0] = cast(u8, byteCount)
+    let byteCount = 8 - cast(u64, Math.leadingZeros(value | 1)) / 8
     for index in byteCount
     {
-        let shift = cast(u32, (byteCount - 1 - index) * 8)
-        destination[1 + index] = cast(u8, (value >> shift) & 0xFF)
+        destination[index] = Math.byteAt(value, cast(u32, byteCount - 1 - index))
     }
 
+    return byteCount
+}
+
+private func kmacEncodeLeft(value: u64, destination: [*] u8)->u64
+{
+    let byteCount = kmacWriteInteger(value, destination + 1)
+    destination[0] = cast(u8, byteCount)
     return byteCount + 1
 }
 
 private func kmacEncodeRight(value: u64, destination: *[9] u8)->u64
 {
-    var byteCount = 1_u64
-    var remaining = value
-    while remaining > 0xFF
-    {
-        byteCount += 1
-        remaining >>= 8
-    }
-
-    for index in byteCount
-    {
-        let shift = cast(u32, (byteCount - 1 - index) * 8)
-        (deref destination)[index] = cast(u8, (value >> shift) & 0xFF)
-    }
-
+    let byteCount = kmacWriteInteger(value, (deref destination).buffer)
     (deref destination)[byteCount] = cast(u8, byteCount)
     return byteCount + 1
 }
@@ -94,7 +80,7 @@ private func kmacCompute(securityBits: u64, key, message, customization: [..] co
         fail Errors.BadParameterError{"KMAC input or output is too long to encode"}
     }
 
-    let rate = securityBits == 128 ? 168_u64 : 136_u64
+    let rate = securityBits == 128 ? Hash.Shake128Rate : Hash.Shake256Rate
     var state: [25] u64
     defer Crypto.secureClear(state)
     if customization.count

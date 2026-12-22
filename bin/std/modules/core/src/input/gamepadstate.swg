@@ -74,13 +74,13 @@ impl GamepadState
         .position[LeftTrigger].y  = raw.leftTrigger / 255.0_f32
         .position[RightTrigger].y = raw.rightTrigger / 255.0_f32
 
-        .pressed[LeftThumbstickDown]   = .position[LeftStick].y < -activationThreshold(me, LeftThumbstickDown)
+        .pressed[LeftThumbstickDown]   = .position[LeftStick].y < -.activationThreshold(LeftThumbstickDown)
         .pressed[LeftThumbstickUp]     = .position[LeftStick].y > .activationThreshold(LeftThumbstickUp)
-        .pressed[LeftThumbstickLeft]   = .position[LeftStick].x < -activationThreshold(me, LeftThumbstickLeft)
+        .pressed[LeftThumbstickLeft]   = .position[LeftStick].x < -.activationThreshold(LeftThumbstickLeft)
         .pressed[LeftThumbstickRight]  = .position[LeftStick].x > .activationThreshold(LeftThumbstickRight)
-        .pressed[RightThumbstickDown]  = .position[RightStick].y < -activationThreshold(me, RightThumbstickDown)
+        .pressed[RightThumbstickDown]  = .position[RightStick].y < -.activationThreshold(RightThumbstickDown)
         .pressed[RightThumbstickUp]    = .position[RightStick].y > .activationThreshold(RightThumbstickUp)
-        .pressed[RightThumbstickLeft]  = .position[RightStick].x < -activationThreshold(me, RightThumbstickLeft)
+        .pressed[RightThumbstickLeft]  = .position[RightStick].x < -.activationThreshold(RightThumbstickLeft)
         .pressed[RightThumbstickRight] = .position[RightStick].x > .activationThreshold(RightThumbstickRight)
         .pressed[LeftTrigger]          = .position[LeftTrigger].y > .activationThreshold(LeftTrigger)
         .pressed[RightTrigger]         = .position[RightTrigger].y > .activationThreshold(RightTrigger)

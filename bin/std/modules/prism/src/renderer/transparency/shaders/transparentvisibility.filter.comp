@@ -13,6 +13,7 @@ PRISM_PUSH_CONSTANTS
     float depthScale;
     float depthOffset;
     float reach;
+    vec4 lens;     // Near plane and depth range of an orthographic view, then those of the previous one.
 } pc;
 
 struct VisibilityAverage
@@ -126,7 +127,9 @@ vec4 temporalVisibility(vec2 ndc, ivec2 size, vec4 receiver, VisibilityAverage a
     if (pc.previous != 0u && receiver.y > 0.0 && receiver.z > 0.0)
     {
         float depth = receiver.y;
-        vec4 old = pc.clipToPrevious * vec4(ndc * depth, pc.depthScale * depth + pc.depthOffset, depth);
+        float spread = pc.lens.y == 0.0 ? depth : 1.0;
+        vec4 old = pc.clipToPrevious * vec4(ndc * spread, pc.depthScale * depth + pc.depthOffset, spread);
+        float oldDepth = pc.lens.w == 0.0 ? old.w : pc.lens.z + (old.z * 0.5 + 0.5) * pc.lens.w;
         if (old.w > 0.0 && all(lessThanEqual(abs(old.xy), vec2(old.w))))
         {
             vec2 position = (0.5 * (old.xy / old.w) + 0.5) * vec2(size) - 0.5;
@@ -140,7 +143,7 @@ vec4 temporalVisibility(vec2 ndc, ivec2 size, vec4 receiver, VisibilityAverage a
                 ivec2 offset = ivec2(corner & 1u, corner >> 1u);
                 ivec2 neighbor = clamp(base + offset, ivec2(0), size - 1);
                 vec2 weight = mix(1.0 - fraction, fraction, vec2(offset));
-                historyTap(neighbor, receiver.z, old.w, reflected, weight.x * weight.y,
+                historyTap(neighbor, receiver.z, oldDepth, reflected, weight.x * weight.y,
                            history, historyCoverage, support);
             }
             if (support > 0.0)

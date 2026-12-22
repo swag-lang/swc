@@ -30,6 +30,7 @@ private const BuiltinDecoders = [
     builtinDecoder!{Avi.Decoder}(),
     builtinDecoder!{Mp4.Decoder}(),
     builtinDecoder!{Matroska.Decoder}(),
+    builtinDecoder!{Ivf.Decoder}(),
     builtinDecoder!{Mjpeg.Decoder}(),
     builtinDecoder!{H264.AnnexBReader}(),
     builtinDecoder!{Hevc.AnnexBReader}(),
@@ -119,6 +120,15 @@ internal interface IPictureOnlyDecoder
     mtd skipOtherTracks()
 }
 
+// Internal capability for a container that lists its tracks before a decoder is chosen.
+//
+// It is called without an instance, as [[Video.IVideoSignatureProbe]] is.
+internal interface ITrackListDecoder
+{
+    // Reads the description of every declared track, from the start of `source`.
+    mtd readTracks(source: *ByteSource)->Array!{TrackInfo} fail
+}
+
 // Describes one program of a stream that multiplexes several of them.
 struct ProgramInfo
 {
@@ -157,6 +167,13 @@ interface ISubtitleDecoder
 
     // Returns a subtitle track owned by the decoder, or `null` past the end.
     mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track
+}
+
+// Internal capability for a container that carries subtitles stored as pictures.
+internal interface IPictureSubtitleDecoder
+{
+    mtd const pictureSubtitleTrackCount()->u32
+    mtd const pictureSubtitleTrack(index: u32)->maybe *const Subtitle.PictureTrack
 }
 
 // Optional decoder capability handing pictures over without converting them to RGB.
@@ -270,6 +287,7 @@ struct Reader
         decoder:           maybe IDecoder                       // Decoder instance owned by this reader.
         audioDecoder:      maybe IAudioDecoder                  // Optional sound-track capability.
         subtitleDecoder:   maybe ISubtitleDecoder               // Optional timed-text capability.
+        pictureSubtitles:  maybe IPictureSubtitleDecoder        // Optional subtitle pictures.
         planarDecoder:     maybe IPlanarDecoder                 // Optional unconverted-picture capability.
         timedDecoder:      maybe ITimedDecoder                  // Optional exact-timestamp capability.
         keyPictureDecoder: maybe IKeyPictureDecoder             // Optional clean-point-by-time capability.
@@ -454,7 +472,12 @@ impl Reader
     // caller that wants a few frames, such as a thumbnail, then pays for those frames rather
     // than for walking the sound of a whole film.
     //
-    // An MPEG transport stream is read once at open to index one program. Pictures damaged by
+    // MPEG transport, program, and bare video streams have no index. One of up to 32 MiB is read whole
+    // at open. A longer one opens from its beginning while a background thread reads the rest:
+    // [[Video.Reader.frameCount]] is zero and the duration an estimate until it is done, and decoding
+    // a picture past the part read so far waits for it. A stream in memory is always read whole.
+    //
+    // One program of a transport stream is indexed. Pictures damaged by
     // lost packets are left out, with those up to the next clean decode point, and the frame
     // times keep the gap. `program` selects a program by its number, as
     // [[Video.Reader.program]] lists them; zero selects the first one with decodable pictures.
@@ -477,6 +500,30 @@ impl Reader
         result.source = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
         try result.start(fileName, pictureOnly, program)
         return result
+    }
+
+    // Reads the description of the tracks of `fileName`, in container order, without opening them.
+    //
+    // [[Video.TrackInfo.isPlayable]] tells the tracks this module decodes, so a caller can choose
+    // before [[Video.Reader.open]] builds the indexes of the file, or say why it refuses the file. The
+    // metadata of the container alone is read, whatever the length of the media.
+    //
+    // Matroska and ISO-BMFF describe their tracks. Any other format fails with
+    // [[Core.Errors.UnsupportedFormatError]].
+    func readTracks(fileName: string)->Array!{TrackInfo} fail
+    {
+        var source   = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
+        var head: [SignatureBytes] u8
+        let count    = try source.read(head)
+        let selected = selectDecoder(fileName, head[until count])
+        try source.seek(0)
+        let decoder = selected ? Swag.makeInterface(null, selected.type, ITrackListDecoder) : null
+        if not decoder
+        {
+            fail UnsupportedFormatError{"video format does not describe its tracks"}
+        }
+
+        return try decoder.readTracks(ref source)
     }
 
     // Opens an encoded stream held in memory, without copying it.
@@ -533,8 +580,9 @@ impl Reader
         }
         else
         {
-            .audioDecoder    = Swag.makeInterface(instance, selected.type, IAudioDecoder)
-            .subtitleDecoder = Swag.makeInterface(instance, selected.type, ISubtitleDecoder)
+            .audioDecoder     = Swag.makeInterface(instance, selected.type, IAudioDecoder)
+            .subtitleDecoder  = Swag.makeInterface(instance, selected.type, ISubtitleDecoder)
+            .pictureSubtitles = Swag.makeInterface(instance, selected.type, IPictureSubtitleDecoder)
         }
 
         .info = try .decoder.open(ref .source)
@@ -566,6 +614,7 @@ impl Reader
             .decoder           = null
             .audioDecoder      = null
             .subtitleDecoder   = null
+            .pictureSubtitles  = null
             .planarDecoder     = null
             .timedDecoder      = null
             .keyPictureDecoder = null
@@ -656,6 +705,22 @@ impl Reader
     // timeline as [[Video.Reader.frameTimestamp]].
     mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track => .subtitleDecoder ? .subtitleDecoder.subtitleTrack(index) : null
 
+    // Returns the number of subtitle tracks that hold pictures instead of text.
+    //
+    // Matroska files and MPEG transport streams expose Blu-ray PGS, DVD VobSub, and DVB subtitles
+    // this way. While a long file is still being indexed, the tracks list the cues known so far.
+    mtd const pictureSubtitleTrackCount()->u32 => .pictureSubtitles ? .pictureSubtitles.pictureSubtitleTrackCount() : 0
+
+    // Returns picture subtitle track `index`, owned by this reader, or `null` past the end.
+    //
+    // The returned track remains valid until the reader is closed, and keeps the cues it lists. Ask
+    // again for the ones indexed since. Cue times are on the timeline of
+    // [[Video.Reader.frameTimestamp]].
+    mtd const pictureSubtitleTrack(index: u32)->maybe *const Subtitle.PictureTrack
+    {
+        return .pictureSubtitles ? .pictureSubtitles.pictureSubtitleTrack(index) : null
+    }
+
     // Returns the number of tracks the container declares, playable or not.
     //
     // Matroska and ISO-BMFF readers describe their tracks, chapters and attachments. The count is
@@ -695,6 +760,19 @@ impl Reader
         }
 
         return .track(.container.subtitleTracks[index])
+    }
+
+    // Returns the description of the track behind [[Video.Reader.pictureSubtitleTrack]] `index`.
+    //
+    // Returns `null` past the end, and when the container does not describe its tracks.
+    mtd const pictureSubtitleTrackInfo(index: u32)->maybe *const TrackInfo
+    {
+        if not .container or index >= .pictureSubtitleTrackCount()
+        {
+            return null
+        }
+
+        return .track(.container.pictureSubtitleTracks[index])
     }
 
     // Returns the number of chapters the container declares, nested ones included.

@@ -24,9 +24,10 @@ private struct SceneCameraRequest
 
 private struct SceneCameraChoice
 {
-    camera: u32
-    name:   String
-    clips:  Array!{u32}
+    camera:       u32
+    name:         String
+    orthographic: bool
+    clips:        Array!{u32}
 }
 
 private struct SceneCameraReport
@@ -67,7 +68,7 @@ impl ModelView
     private mtd readCamerasBinding()->Commands.Binding
     {
         return {spec: {name: ModelCommands.ReadCameras, title: texts().cmd_ReadCameras,
-                       description: "List the model's perspective cameras, their animation clips, and the current selection."},
+                       description: "List the model's cameras, their projection, their animation clips, and the current selection."},
                 disabled: .paintedFrames == 0,
                 invoke: func|view = me|(_, arguments, receive) fail
                 {
@@ -82,7 +83,7 @@ impl ModelView
                         for item, index in view.summary.cameras.items
                         {
                             let camera = cast(u32, index + 1)
-                            var choice = SceneCameraChoice{camera: camera, name: view.cameraLabel(camera)}
+                            var choice = SceneCameraChoice{camera: camera, name: view.cameraLabel(camera), orthographic: item.rest.isOrthographic()}
                             for clip in item.clips
                             {
                                 choice.clips.add(clip + 1)
@@ -99,7 +100,7 @@ impl ModelView
     mtd selectCameraBinding()->Commands.Binding
     {
         return {spec: {name: ModelCommands.SelectCamera, title: texts().cmd_SelectCamera,
-                       description: "Use an authored perspective camera and play its animation when it has one.",
+                       description: "Use an authored camera and play its animation when it has one.",
                        argumentHelp: "Use --camera with a one-based camera number, or 0 for free navigation.",
                        argumentRequired: true, argumentType: SceneCameraRequest},
                 disabled: .paintedFrames == 0 or .summary.cameras.items.isEmpty(),
@@ -109,7 +110,7 @@ impl ModelView
                     let parsed = try CommandLine.parse(ref input, arguments)
                     if not parsed.isSet(ref input.camera) or input.camera > view.summary.cameras.items.count
                     {
-                        fail BadParameterError{"The camera number must be from 0 to the number of perspective cameras"}
+                        fail BadParameterError{"The camera number must be from 0 to the number of cameras"}
                     }
 
                     view.selectCamera(input.camera)
@@ -141,6 +142,19 @@ impl ModelView
     mtd submitCommandCamera()->Prism.CameraChange
     {
         .cameraChangedByCommand()
+        return .submitFrame()
+    }
+
+    // Asks for a frame that shows a change made by a command, from the same camera.
+    mtd submitCommandFrame()->Prism.CameraChange
+    {
+        .cameraRevision += 1
+        .stale = true
+        return .submitFrame()
+    }
+
+    private mtd submitFrame()->Prism.CameraChange
+    {
         .requestFrame()
         return {revision: .cameraRevision, frameRequest: .requestedCamera == .cameraRevision ? .requestedFrame : 0}
     }

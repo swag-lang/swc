@@ -187,8 +187,6 @@ private func convertSmallPalette!{HAS_ALPHA: bool}(source: [*] const u8, destina
 
 impl Decoder
 {
-    func read16(src: [*] const u8)->u16 => (cast(u16, src[0]) << 8) | src[1]
-
     func reduce16(value: u16)->u8 => cast(u8, ((cast(u32, value) + 128) / 257))
 
     // For a complete one-bit palette, map packed samples directly to output.
@@ -500,14 +498,14 @@ impl Decoder
         switch cast(u8, .header.colorType)
         {
         case 0:
-            let transparent = read16((.safeTRNSData()).buffer)
+            let transparent = Math.readBigEndian!{u16}((.safeTRNSData()).buffer)
             convertGray16Transparency(src, dst, cast(u64, result.width) * cast(u64, result.height), transparent)
 
         case 2:
             let key = cast([*] const u8, (.safeTRNSData()).buffer)
-            let transparentR = read16(key)
-            let transparentG = read16(key + 2)
-            let transparentB = read16(key + 4)
+            let transparentR = Math.readBigEndian!{u16}(key)
+            let transparentG = Math.readBigEndian!{u16}(key + 2)
+            let transparentB = Math.readBigEndian!{u16}(key + 4)
 
             convertRgb16Transparency(src, dst, cast(u64, result.width) * cast(u64, result.height), transparentR, transparentG, transparentB)
         }

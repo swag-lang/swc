@@ -2,7 +2,7 @@
 
 using Core, Gui, Pixel
 
-// The sheet leaves the Explorer tools at full width, including after a resize.
+// The information takes its lane from the Explorer, whose tools follow, and gives it back whole.
 #test
 {
     var host: Testing.HeadlessHost
@@ -20,7 +20,9 @@ using Core, Gui, Pixel
     let line      = unwrap explorer.tools.parent
     let fullRight = line.clientRect().right()
     explorer.showInformation()
-    Swag.require(window.infoSheet.isLocallyVisible() and line.clientRect().right() == fullRight)
+    Swag.require(window.infoSheet.docked and window.infoSheet.isLocallyVisible())
+    Swag.require(line.clientRect().right() < fullRight)
+    Swag.require(line.surfaceRect().right() <= window.infoSheet.surfaceRect().x)
     window.closeInformation()
     Swag.require(line.clientRect().right() == fullRight and not window.infoSheet.isLocallyVisible())
     Swag.require(Math.abs(explorer.tools.position.right() - line.clientRect().right()) < 0.5)
@@ -30,7 +32,8 @@ using Core, Gui, Pixel
     Swag.require(Math.abs(explorer.tools.position.right() - line.clientRect().right()) < 0.5)
 }
 
-// The sheet keeps its top margin below the header line, including a borderless explorer.
+// Docked, the information stands under the strip down to the bottom of the pane; in full screen it
+// floats below the header line.
 #test
 {
     for language, index in [ReferenceLanguage, "fr"]
@@ -54,9 +57,10 @@ using Core, Gui, Pixel
             window.resize(width, 680)
             window.applyLayout()
             let sheet = window.infoSheet.surfaceRect()
-            let inset = window.themeMetrics().floating_Inset
-            Swag.require(sheet.y == explorer.header.surfaceRect().bottom() + inset)
-            Swag.require(sheet.bottom() == window.documentPanel.surfaceRect().bottom() - inset)
+            Swag.require(window.infoSheet.docked and sheet.right() == window.surfaceRect().right())
+            Swag.require(sheet.y == window.surfaceRect().y + window.stripInset())
+            Swag.require(sheet.bottom() == window.documentPanel.surfaceRect().bottom())
+            Swag.require(window.documentPanel.surfaceRect().right() <= sheet.x)
         }
 
         let viewport = host.surface.position
@@ -64,6 +68,7 @@ using Core, Gui, Pixel
         host.surface.showNormalAt(viewport)
         window.applyLayout()
         let sheet = window.infoSheet.surfaceRect()
+        Swag.require(not window.infoSheet.docked)
         Swag.require(sheet.y == explorer.header.surfaceRect().bottom() + window.themeMetrics().floating_Inset)
     }
 }

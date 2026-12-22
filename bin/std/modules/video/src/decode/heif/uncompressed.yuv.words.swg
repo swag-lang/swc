@@ -23,9 +23,17 @@ private func yuvWordFactors(matrix: YuvMatrix, studio: bool)->YuvWordFactors
     // luma spans 219 × 256 values and chroma spans 224 × 256 around code 32768.
     switch #complete matrix
     {
-    case .Bt601:  return studio ? YuvWordFactors{76607, 4096, 105006, -25775, -53487, 132718} : YuvWordFactors{65536, 0, 91881, -22553, -46802, 116130}
-    case .Bt709:  return studio ? YuvWordFactors{76607, 4096, 117948, -14030, -35061, 138979} : YuvWordFactors{65536, 0, 103206, -12276, -30679, 121609}
-    case .Bt2020: return studio ? YuvWordFactors{76607, 4096, 110443, -12325, -42793, 140911} : YuvWordFactors{65536, 0, 96639, -10784, -37444, 123299}
+    case .Bt601:
+        return studio ? YuvWordFactors{76607, 4096, 105006, -25775, -53487, 132718} : YuvWordFactors{65536, 0, 91881, -22553, -46802, 116130}
+
+    case .Bt709:
+        return studio ? YuvWordFactors{76607, 4096, 117948, -14030, -35061, 138979} : YuvWordFactors{65536, 0, 103206, -12276, -30679, 121609}
+
+    case .Bt2020:
+        return studio ? YuvWordFactors{76607, 4096, 110443, -12325, -42793, 140911} : YuvWordFactors{65536, 0, 96639, -10784, -37444, 123299}
+
+    case .Identity:
+        unreachable     // Items of RGB components are read apart.
     }
 }
 

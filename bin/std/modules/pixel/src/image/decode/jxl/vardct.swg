@@ -594,8 +594,8 @@ internal func readBlockGroup(blocks: *const VarBlocks, frame: *const FrameHeader
     let work      = scratch.work.storage()
     let xScale    = Math.pow(0.8_f32, cast(f32, frame.xScale) - 2)
     let bScale    = Math.pow(0.8_f32, cast(f32, frame.bScale) - 2)
-    let one       = Simd.splat(1_f32)
-    let excess    = Simd.splat(rounding[3])
+    let one       = splatWide(1_f32)
+    let excess    = splatWide(rounding[3])
     for y in area.height
     {
         for x in area.width
@@ -643,25 +643,25 @@ internal func readBlockGroup(blocks: *const VarBlocks, frame: *const FrameHeader
                 let source = quantized + channel * size
                 let target = samples + channel * size
                 let scales = matrix + channel * size
-                let factor = Simd.splat(strength * (channel == 0 ? xScale : (channel == 2 ? bScale : 1)))
-                let bias   = Simd.splat(rounding[channel])
+                let factor = splatWide(strength * (channel == 0 ? xScale : (channel == 2 ? bScale : 1)))
+                let bias   = splatWide(rounding[channel])
                 let luma   = samples + size
-                let ratio  = Simd.splat(channel == 1 ? 0 : blocks.ratioFor(channel / 2, blocks.ratios[channel / 2][tile]))
+                let ratio  = splatWide(channel == 1 ? 0 : blocks.ratioFor(channel / 2, blocks.ratios[channel / 2][tile]))
                 var k: u32
                 while k < size
                 {
-                    let value  = toFloats(Simd.load(source + k))
+                    let value  = toFloats(loadWide(source + k))
                     let small  = value * bias
                     let large  = value - excess / value
                     let level  = Simd.select(Math.abs(value) <= one, small, large)
-                    var sample = level * Simd.load(scales + k) * factor
+                    var sample = level * loadWide(scales + k) * factor
                     if channel != 1
                     {
-                        sample += Simd.load(luma + k) * ratio
+                        sample += loadWide(luma + k) * ratio
                     }
 
                     Simd.store(target + k, sample)
-                    k += 4
+                    k += 8
                 }
             }
 

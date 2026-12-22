@@ -6,7 +6,7 @@ private func x11Cardinals(context: *LinuxDesktop.Context, name: string)->Array!{
     let property   = catch LinuxDesktop.atom(context, name) { return {} }
     let connection = unwrap context.connection
     let reply      = context.xcb_get_property_reply(connection,
-                                                    context.xcb_get_property(connection, 0, context.screen.root, property, 6, 0, 4096),
+                                                    context.xcb_get_property(connection, 0, context.screen.root, property, Linux.XCB_ATOM_CARDINAL, 0, 4096),
                                                     null)
     if not reply
     {
@@ -15,7 +15,7 @@ private func x11Cardinals(context: *LinuxDesktop.Context, name: string)->Array!{
 
     defer Linux.free(reply)
     var result: #returntype
-    if reply.type != 6 or reply.format != 32
+    if reply.type != Linux.XCB_ATOM_CARDINAL or reply.format != 32
     {
         return result
     }
@@ -153,23 +153,17 @@ public func getSystemMetric(what: SystemMetric)->s32
         return 0
     }
 
-    var left   = monitors[0].physicalBounds.x
-    var top    = monitors[0].physicalBounds.y
-    var right  = monitors[0].physicalBounds.right()
-    var bottom = monitors[0].physicalBounds.bottom()
+    var bounds = monitors[0].physicalBounds
     for monitor in monitors
     {
-        left   = Math.min(left, monitor.physicalBounds.x)
-        top    = Math.min(top, monitor.physicalBounds.y)
-        right  = Math.max(right, monitor.physicalBounds.right())
-        bottom = Math.max(bottom, monitor.physicalBounds.bottom())
+        bounds.combine(monitor.physicalBounds)
     }
 
     switch #complete what
     {
-    case .DesktopX:      return cast(s32, left)
-    case .DesktopY:      return cast(s32, top)
-    case .DesktopWidth:  return cast(s32, right - left)
-    case .DesktopHeight: return cast(s32, bottom - top)
+    case .DesktopX:      return cast(s32, bounds.x)
+    case .DesktopY:      return cast(s32, bounds.y)
+    case .DesktopWidth:  return cast(s32, bounds.width)
+    case .DesktopHeight: return cast(s32, bounds.height)
     }
 }

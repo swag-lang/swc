@@ -114,7 +114,7 @@ struct ClusterCutTables
 
 impl ClusterCutTables
 {
-    private const Source = #include("shaders/clustercut.comp")
+    private const Source = #run shaderText(#include("shaders/clustercut.comp"))
 
     // Words of a mesh header, a group record and a cluster record in the tables.
     const MeshWords    = 9_u32
@@ -426,8 +426,8 @@ impl ClusterCutTables
         var source = String.from("#version 450\n#define ")
         source += mode
         source += "\n"
-        source += cast(string, #include("shaders/lod.glsl"))
-        source += cast(string, Source)
+        source += #run shaderText(#include("shaders/lod.glsl"))
+        source += Source
         return source
     }
 
@@ -1072,7 +1072,7 @@ impl GpuClusterCut
         if frame.viewData.count < inputWords
         {
             frame.releaseViews(device)
-            let capacity = Math.max(inputWords + inputWords / 2, 1024)
+            let capacity = GpuCullBuffer.grownWords(device, inputWords)
             frame.views = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage, memory: .Upload}, [])
             frame.viewsDescriptor = try device.createBufferDescriptor(frame.views, 0, 0)
             var bytes = try device.mapBuffer(frame.views)
@@ -1303,7 +1303,7 @@ impl GpuClusterCut
         if frame.outputCapacity < words
         {
             frame.releaseOutput(device)
-            let capacity = Math.max(words + words / 2, 1024)
+            let capacity = GpuCullBuffer.grownWords(device, words)
             frame.output           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
             frame.outputDescriptor = try device.createBufferDescriptor(frame.output, 0, 0)
             frame.outputCapacity   = capacity
@@ -1392,7 +1392,7 @@ impl GpuClusterCut
         if frame.outputCapacity < base + words
         {
             frame.releaseOutput(device)
-            let capacity = Math.max(base + words + (base + words) / 2, 1024)
+            let capacity = GpuCullBuffer.grownWords(device, base + words)
             frame.output           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
             frame.outputDescriptor = try device.createBufferDescriptor(frame.output, 0, 0)
             frame.outputCapacity   = capacity
@@ -1415,7 +1415,7 @@ impl GpuClusterCut
         }
 
         .releaseVisibility(device)
-        let capacity = Math.max(words + words / 2, 1024)
+        let capacity = GpuCullBuffer.grownWords(device, words)
         .visibility           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage}, [])
         .visibilityDescriptor = try device.createBufferDescriptor(.visibility, 0, 0)
         .visibilityCapacity   = capacity

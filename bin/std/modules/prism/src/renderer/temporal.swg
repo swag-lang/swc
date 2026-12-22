@@ -29,6 +29,8 @@ struct TemporalState
     previousJitter:         Vector2
     viewProjection:         Matrix4x4     // World to clip of this frame, without jitter.
     previousViewProjection: Matrix4x4     // World to clip of the previous frame, without jitter.
+    lens:                   Vector2       // Near plane and depth range of this frame's orthographic view, zero in perspective.
+    previousLens:           Vector2
     exposure:               f32 = 1
     previousExposure:       f32 = 1
     valid:                  bool                  // Whether the previous frame was finished and had this render size.
@@ -102,16 +104,16 @@ impl TemporalState
     // Starts a frame of `width` by `height` pixels upscaled to `outputWidth` by `outputHeight`,
     // seen through `viewProjection`, without jitter, and returns the transform its passes draw
     // with: jittered when `jitter` is set.
-    mtd begin(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: bool)->Matrix4x4
+    mtd begin(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: bool, lens = Vector2{})->Matrix4x4
     {
         let phases = jitterPhasesOf(width, height, outputWidth, outputHeight)
         let offset = jitter ? jitterOf(.frameIndex + 1, width, height, phases) : Vector2{}
-        .beginProjected(viewProjection, width, height, outputWidth, outputHeight, exposure, offset, phases)
+        .beginProjected(viewProjection, width, height, outputWidth, outputHeight, exposure, offset, phases, lens)
         return jittered(viewProjection, offset)
     }
 
     // Records the jitter already chosen for this view's culling and draw jobs.
-    mtd beginProjected(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: Vector2, jitterPhases: u32)
+    mtd beginProjected(viewProjection: Matrix4x4, width, height, outputWidth, outputHeight: u32, exposure: f32, jitter: Vector2, jitterPhases: u32, lens = Vector2{})
     {
         .valid       = .finished and .width == width and .height == height
         .outputValid = .finished and .outputWidth == outputWidth and .outputHeight == outputHeight
@@ -119,6 +121,7 @@ impl TemporalState
         {
             .previousViewProjection = .viewProjection
             .previousJitter         = .jitter
+            .previousLens           = .lens
             .previousExposure       = .exposure
         }
         else
@@ -126,6 +129,7 @@ impl TemporalState
             // Without a previous frame, it is this one: nothing moved.
             .previousViewProjection = viewProjection
             .previousJitter         = {}
+            .previousLens           = lens
             .previousExposure       = exposure
         }
 
@@ -136,6 +140,7 @@ impl TemporalState
         .outputWidth    = outputWidth
         .outputHeight   = outputHeight
         .viewProjection = viewProjection
+        .lens           = lens
         .exposure       = exposure
         .jitterPhases   = jitterPhases
         .jitter         = jitter

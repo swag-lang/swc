@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns inverse transforms and coefficient scaling.
 //
 #global namespace Hevc
@@ -203,19 +203,12 @@ private func restoreRdpcm(residual: [*] s32, size: u32, mode: RdpcmMode)
     }
 }
 
-// Higher quantizer offsets can push the scaled level past 32 bits before the 16-bit clamp.
+// A large level under a high quantizer pushes the scaled value past 32 bits before the 16-bit clamp.
 #[Swag.Inline]
-private func scaleCoefficient!{Wide: bool}(level, factor: s32, shift: u32, rounding, bdShift: s32)->s16
+private func scaleCoefficient(level, factor: s32, shift: u32, rounding, bdShift: s32)->s16
 {
-    #static if Wide
-    {
-        let scaled = (((cast(s64, level) * factor) << shift) + rounding) >> bdShift
-        return cast(s16, Math.clamp(scaled, cast(s64, CoeffMin), cast(s64, CoeffMax)))
-    }
-    else
-    {
-        return cast(s16, Math.clamp((((level * factor) << shift) + rounding) >> bdShift, CoeffMin, CoeffMax))
-    }
+    let scaled = (((cast(s64, level) * factor) << shift) + rounding) >> bdShift
+    return cast(s16, Math.clamp(scaled, cast(s64, CoeffMin), cast(s64, CoeffMax)))
 }
 
 impl Decoder
@@ -261,7 +254,7 @@ impl Decoder
         let header = ref .header
         let offset = component == 1 ? pps.cbQpOffset + header.cbQpOffset : pps.crQpOffset + header.crQpOffset
 
-        let index = Math.clamp(.currentQp + offset, -sps.qpBdOffsetC, 57)
+        let index = Math.clamp(.currentQp + offset + .cuChromaQpOffset[component - 1], -sps.qpBdOffsetC, 57)
         if sps.chromaFormatIdc >= 2
         {
             return Math.min(index, 51)
@@ -360,8 +353,14 @@ impl Decoder
         let size     = block.size
         let bitDepth = block.component == 0 ? sps.bitDepthLuma : sps.bitDepthChroma
 
+        let isRotated = size == 4 and block.isIntra and sps.transformSkipRotation
         if block.bypass
         {
+            if isRotated
+            {
+                .rotateCoefficients()
+            }
+
             bypassResidual(ref .coefficients[0], ref .residual[0], size * size)
             if block.rdpcmMode != .None
             {
@@ -371,19 +370,17 @@ impl Decoder
             return
         }
 
-        if bitDepth == 12
-        {
-            .scaleCoefficients!{true}(block, bitDepth)
-        }
-        else
-        {
-            .scaleCoefficients!{false}(block, bitDepth)
-        }
+        .scaleCoefficients(block, bitDepth)
 
         let bdShift = Math.max(20 - cast(s32, bitDepth), 0)
         if block.transformSkip
         {
             // A skipped transform only rescales, clause 8-298.
+            if isRotated
+            {
+                .rotateCoefficients()
+            }
+
             let tsShift = 5 + cast(s32, block.log2Size)
             skippedResidual(ref .coefficients[0], ref .residual[0], size * size, tsShift, bdShift)
             if block.rdpcmMode != .None
@@ -404,8 +401,20 @@ impl Decoder
         .inverseTransform(size, block.lastX, block.lastY, bdShift)
     }
 
+    // Turns a 4x4 block without a transform by half a turn, clause 8.6.2. Its largest residuals, far
+    // from the reference samples, are coded where the scan expects large values.
+    private mtd rotateCoefficients()
+    {
+        for index in 8_u32
+        {
+            let value = .coefficients[index]
+            .coefficients[index]      = .coefficients[15 - index]
+            .coefficients[15 - index] = value
+        }
+    }
+
     // Scales the parsed coefficients into the coefficient array, clause 8.6.3.
-    private mtd scaleCoefficients!{Wide: bool}(block: *const TransformBlock, bitDepth: u32)
+    private mtd scaleCoefficients(block: *const TransformBlock, bitDepth: u32)
     {
         let sps      = unwrap .activeSps
         let pps      = unwrap .activePps
@@ -432,7 +441,7 @@ impl Decoder
                     rowMask &= rowMask - 1
                     let index = y * size + x
                     let level = cast(s32, .coefficients[index])
-                    .coefficients[index] = scaleCoefficient!{Wide}(level, factor, shift, rounding, bdShift)
+                    .coefficients[index] = scaleCoefficient(level, factor, shift, rounding, bdShift)
                 }
             }
 
@@ -454,7 +463,7 @@ impl Decoder
                 let index  = y * size + x
                 let level  = cast(s32, .coefficients[index])
                 let factor = scale * cast(s32, .scalingFactor(ref pps.scalingLists, sizeId, matrixId, x, y, size))
-                .coefficients[index] = scaleCoefficient!{Wide}(level, factor, shift, rounding, bdShift)
+                .coefficients[index] = scaleCoefficient(level, factor, shift, rounding, bdShift)
             }
         }
     }

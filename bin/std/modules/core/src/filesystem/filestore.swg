@@ -125,43 +125,12 @@ private struct DecodedReferenceStore
     references:   Array!{Reference}
 }
 
-private func storeWriteU32(bytes: *Array!{u8}, value: u32)
-{
-    for index in 4
-    {
-        bytes.add(Math.byteAt(value, index))
-    }
-}
+// Returns whether two references of the same payload share a byte.
+private func overlap(first, second: Reference)->bool => first.byteOffset < second.byteOffset + #sizeof(Guid128) and
+                                                        second.byteOffset < first.byteOffset + #sizeof(Guid128)
 
-private func storeWriteU64(bytes: *Array!{u8}, value: u64)
-{
-    for index in 8
-    {
-        bytes.add(Math.byteAt(value, index))
-    }
-}
-
-private func storeReadU32(bytes: [..] const u8, offset: u64)->u32
-{
-    var value: u32
-    for index in 4
-    {
-        value |= cast(u32, bytes[offset + index]) << (index * 8)
-    }
-
-    return value
-}
-
-private func storeReadU64(bytes: [..] const u8, offset: u64)->u64
-{
-    var value: u64
-    for index in 8
-    {
-        value |= cast(u64, bytes[offset + index]) << (index * 8)
-    }
-
-    return value
-}
+// Returns whether a GUID at `offset` lies inside a payload of `size` bytes.
+private func fitsPayload(offset, size: u64)->bool => offset <= size and size - offset >= #sizeof(Guid128)
 
 private func encodeReferenceSlot(reference: *const Reference, sequence: u64, state: u8)->Array!{u8} fail
 {
@@ -174,7 +143,7 @@ private func encodeReferenceSlot(reference: *const Reference, sequence: u64, sta
     }
 
     var bytes: Array!{u8}
-    storeWriteU64(ref bytes, sequence)
+    appendLittleEndian!{u64}(ref bytes, sequence)
     bytes.add(state)
     for 7
     {
@@ -183,11 +152,21 @@ private func encodeReferenceSlot(reference: *const Reference, sequence: u64, sta
 
     bytes.add(cast([..] const u8, reference.targetId.bytes))
     bytes.add(cast([..] const u8, reference.chunkId.bytes))
-    storeWriteU64(ref bytes, reference.byteOffset)
-    storeWriteU32(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
-    storeWriteU32(ref bytes, 0)
+    appendLittleEndian!{u64}(ref bytes, reference.byteOffset)
+    appendLittleEndian!{u32}(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
+    appendLittleEndian!{u32}(ref bytes, 0)
     Swag.assert(bytes.count == ReferenceSlotSize)
     return bytes
+}
+
+private func isZero(bytes: [..] const u8)->bool
+{
+    for byte in bytes where byte
+    {
+        return false
+    }
+
+    return true
 }
 
 private func decodeReferenceSlot(bytes: [..] const u8)->ReferenceSlotValue fail
@@ -198,38 +177,21 @@ private func decodeReferenceSlot(bytes: [..] const u8)->ReferenceSlotValue fail
     }
 
     var result: ReferenceSlotValue
-    var allZero = true
-    for byte in bytes
-    {
-        if byte
-        {
-            allZero = false
-            break
-        }
-    }
-
-    if allZero
+    if isZero(bytes)
     {
         return result
     }
 
     result.present  = true
-    result.sequence = storeReadU64(bytes, 0)
+    result.sequence = Math.readLittleEndian!{u64}(bytes.buffer)
     result.state    = bytes[8]
     if not result.sequence or
        (result.state != ReferenceSlotActive and result.state != ReferenceSlotRemoved) or
-       storeReadU32(bytes, 56) != Hash.Crc32.compute(bytes[until 56]) or
-       storeReadU32(bytes, 60) != 0
+       Math.readLittleEndian!{u32}(bytes.buffer + 56) != Hash.Crc32.compute(bytes[until 56]) or
+       Math.readLittleEndian!{u32}(bytes.buffer + 60) != 0 or
+       not isZero(bytes[9 until 16])
     {
         return result
-    }
-
-    for index in 7
-    {
-        if bytes[9 + index]
-        {
-            return result
-        }
     }
 
     for index in 16
@@ -238,7 +200,7 @@ private func decodeReferenceSlot(bytes: [..] const u8)->ReferenceSlotValue fail
         result.reference.chunkId.bytes[index]  = bytes[32 + index]
     }
 
-    result.reference.byteOffset = storeReadU64(bytes, 48)
+    result.reference.byteOffset = Math.readLittleEndian!{u64}(bytes.buffer + 48)
     if result.reference.targetId.isNull() or
        result.reference.chunkId.isNull() or
        result.reference.byteOffset > Swag.U64.Max - 16
@@ -264,22 +226,9 @@ private func encodeReferenceStore(references: [..] const Reference,
         nextSlot = Math.max(nextSlot, reference.slotIndex + 1)
     }
 
+    let wanted = Math.max(nextSlot, minimumCapacity)
     var capacity: u64
-    if nextSlot
-    {
-        capacity = 4
-        while capacity < nextSlot
-        {
-            if capacity > MaximumReferenceSlots / 2
-            {
-                fail OverflowError{"File Store reference store exceeds its slot limit"}
-            }
-
-            capacity *= 2
-        }
-    }
-
-    while capacity < minimumCapacity
+    while capacity < wanted
     {
         if capacity > MaximumReferenceSlots / 2
         {
@@ -291,9 +240,9 @@ private func encodeReferenceStore(references: [..] const Reference,
 
     var bytes: Array!{u8}
     bytes.add(cast([..] const u8, ReferenceStoreMagic))
-    storeWriteU32(ref bytes, ReferenceStoreVersion)
-    storeWriteU32(ref bytes, cast(u32, capacity))
-    storeWriteU32(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
+    appendLittleEndian!{u32}(ref bytes, ReferenceStoreVersion)
+    appendLittleEndian!{u32}(ref bytes, cast(u32, capacity))
+    appendLittleEndian!{u32}(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
     bytes.resize(ReferenceStoreHeaderSize + capacity * ReferencePairSize)
     for reference in references
     {
@@ -313,15 +262,15 @@ private func decodeReferenceStore(bytes: [..] const u8)->DecodedReferenceStore f
         fail InvalidFormatError{"File Store reference store header is invalid"}
     }
 
-    let version = storeReadU32(bytes, 8)
+    let version = Math.readLittleEndian!{u32}(bytes.buffer + 8)
     if version != ReferenceStoreVersion
     {
         fail InvalidVersion{wantedVersion: ReferenceStoreVersion, foundVersion: version}
     }
 
-    let capacity = cast(u64, storeReadU32(bytes, 12))
+    let capacity = cast(u64, Math.readLittleEndian!{u32}(bytes.buffer + 12))
     if capacity > MaximumReferenceSlots or
-       Hash.Crc32.compute(bytes[until 16]) != storeReadU32(bytes, 16)
+       Hash.Crc32.compute(bytes[until 16]) != Math.readLittleEndian!{u32}(bytes.buffer + 16)
     {
         fail InvalidFormatError{"File Store reference store checksum or capacity is invalid"}
     }
@@ -507,11 +456,6 @@ internal func validateInfo(info: *const UserInfo) fail
     }
 }
 
-private func storeAddField(record: *Serialization.Value, id: u32, value: #move Serialization.Value) fail
-{
-    try record.addFieldMove(id, #move value)
-}
-
 private func storeRequiredField(record: *const Serialization.Value, id: u32)->*const Serialization.Value fail
 {
     let field = record.findField(id)
@@ -526,9 +470,9 @@ private func storeRequiredField(record: *const Serialization.Value, id: u32)->*c
 private func storeEncodeUserInfo(info: *const UserInfo)->Array!{u8} fail
 {
     var record = try Serialization.Value.record(storeId(UserInfoTypeId), 2)
-    try storeAddField(ref record, 1, Serialization.Value.fromBytes(cast([..] const u8, info.id.bytes)))
-    try storeAddField(ref record, 2, Serialization.Value.fromText(info.name.toString()))
-    try storeAddField(ref record, 3, Serialization.Value.fromBytes(cast([..] const u8, info.parentId.bytes)))
+    try record.addFieldMove(1, Serialization.Value.fromBytes(cast([..] const u8, info.id.bytes)))
+    try record.addFieldMove(2, Serialization.Value.fromText(info.name.toString()))
+    try record.addFieldMove(3, Serialization.Value.fromBytes(cast([..] const u8, info.parentId.bytes)))
 
     var tags = Serialization.Value.array()
     for tag in info.tags
@@ -536,25 +480,25 @@ private func storeEncodeUserInfo(info: *const UserInfo)->Array!{u8} fail
         try tags.appendMove(Serialization.Value.fromText(tag.toString()))
     }
 
-    try storeAddField(ref record, 4, #move tags)
-    try storeAddField(ref record, 5, Serialization.Value.fromBytes(info.indexData.toSlice()))
+    try record.addFieldMove(4, #move tags)
+    try record.addFieldMove(5, Serialization.Value.fromBytes(info.indexData.toSlice()))
 
     var properties = Serialization.Value.array()
     for ref property in info.properties
     {
         var item = try Serialization.Value.record(storeId(IndexedPropertyTypeId), 1)
-        try storeAddField(ref item, 1, Serialization.Value.fromText(property.name.toString()))
-        try storeAddField(ref item, 2, Serialization.Value.fromU64(property.kind))
-        try storeAddField(ref item, 3, Serialization.Value.fromText(property.textValue.toString()))
-        try storeAddField(ref item, 4, Serialization.Value.fromS64(property.signedValue))
-        try storeAddField(ref item, 5, Serialization.Value.fromU64(property.unsignedValue))
-        try storeAddField(ref item, 6, Serialization.Value.fromF64(property.floatValue))
-        try storeAddField(ref item, 7, Serialization.Value.fromBool(property.booleanValue))
+        try item.addFieldMove(1, Serialization.Value.fromText(property.name.toString()))
+        try item.addFieldMove(2, Serialization.Value.fromU64(property.kind))
+        try item.addFieldMove(3, Serialization.Value.fromText(property.textValue.toString()))
+        try item.addFieldMove(4, Serialization.Value.fromS64(property.signedValue))
+        try item.addFieldMove(5, Serialization.Value.fromU64(property.unsignedValue))
+        try item.addFieldMove(6, Serialization.Value.fromF64(property.floatValue))
+        try item.addFieldMove(7, Serialization.Value.fromBool(property.booleanValue))
         try properties.appendMove(#move item)
     }
 
-    try storeAddField(ref record, 6, #move properties)
-    try storeAddField(ref record, 7, Serialization.Value.fromBool(info.isFolder))
+    try record.addFieldMove(6, #move properties)
+    try record.addFieldMove(7, Serialization.Value.fromBool(info.isFolder))
     return try Serialization.TagBin.encode(ref record)
 }
 
@@ -718,27 +662,19 @@ impl Writer
             fail BadParameterError{"File Store reference payload must be marked mutable"}
         }
 
-        if reference.byteOffset > payloadBytes.count or 16 > payloadBytes.count - reference.byteOffset
+        if not fitsPayload(reference.byteOffset, payloadBytes.count)
         {
             fail BadParameterError{"File Store reference does not fit in the supplied payload"}
         }
 
-        for index in 16
+        for index in #sizeof(Guid128) where payloadBytes[reference.byteOffset + index] != reference.targetId.bytes[index]
         {
-            if payloadBytes[reference.byteOffset + cast(u64, index)] != reference.targetId.bytes[index]
-            {
-                fail BadParameterError{"File Store reference bytes do not match its target GUID"}
-            }
+            fail BadParameterError{"File Store reference bytes do not match its target GUID"}
         }
 
-        for existing in .referenceItems where existing.chunkId == reference.chunkId
+        for existing in .referenceItems where existing.chunkId == reference.chunkId and overlap(existing, reference)
         {
-            let existingEnd = existing.byteOffset + 16
-            let newEnd      = reference.byteOffset + 16
-            if reference.byteOffset < existingEnd and existing.byteOffset < newEnd
-            {
-                fail BadParameterError{"File Store references cannot overlap in one payload"}
-            }
+            fail BadParameterError{"File Store references cannot overlap in one payload"}
         }
 
         var storedReference = reference
@@ -858,7 +794,7 @@ impl Reader
 
         let user = unwrap userChunk
         let referencesInfo = unwrap refsChunk
-        if referencesInfo.flags.has(.Mutable) == false
+        if not referencesInfo.flags.has(.Mutable)
         {
             fail InvalidFormatError{"File Store reference chunk is not mutable"}
         }
@@ -899,52 +835,61 @@ impl Reader
                not chunk or
                not chunk.flags.has(.Mutable) or
                not chunk.codecId.isNull() or
-               reference.byteOffset > chunk.decodedSize or
-               16 > chunk.decodedSize - reference.byteOffset
+               not fitsPayload(reference.byteOffset, chunk.decodedSize)
             {
                 fail InvalidFormatError{"File Store reference has an invalid target location"}
             }
 
-            var actual: [16] u8
-            if try .reader.readChunkRange(reference.chunkId, reference.byteOffset, actual) != actual.count
-            {
-                fail InvalidFormatError{"File Store reference location is truncated"}
-            }
-
-            var actualId: Guid128
-            var isNull = true
-            for index in actual.count
-            {
-                actualId.bytes[index] = actual[index]
-                if actual[index] != 0
-                {
-                    isNull = false
-                }
-            }
-
             // The payload is authoritative after an interrupted payload-first patch/removal.
             // A zero GUID means the payload edit completed before the slot record did.
-            if isNull
+            reference.targetId = try .readTarget(reference)
+            if reference.targetId.isNull()
             {
                 continue
             }
 
-            reference.targetId = actualId
-            for previous in recoveredReferences where previous.chunkId == reference.chunkId
+            for previous in recoveredReferences where previous.chunkId == reference.chunkId and overlap(previous, reference)
             {
-                if reference.byteOffset < previous.byteOffset + 16 and
-                   previous.byteOffset < reference.byteOffset + 16
-                {
-                    fail InvalidFormatError{"File Store reference locations overlap"}
-                }
+                fail InvalidFormatError{"File Store reference locations overlap"}
             }
 
             recoveredReferences.add(reference)
         }
 
         .referenceItems = #move recoveredReferences
-
         .path = path
+    }
+
+    // Reads the GUID that the payload holds at the location of `reference`.
+    private mtd readTarget(reference: *const Reference)->Guid128 fail
+    {
+        var result: #returntype
+        if try .reader.readChunkRange(reference.chunkId, reference.byteOffset, result.bytes) != result.bytes.count
+        {
+            fail InvalidFormatError{"File Store reference location is truncated"}
+        }
+
+        return result
+    }
+
+    // Fails when the payload does not hold the target of `reference`.
+    private mtd checkTarget(reference: *const Reference) fail
+    {
+        if try .readTarget(reference) != reference.targetId
+        {
+            fail InvalidFormatError{"File Store reference bytes do not match the stored payload"}
+        }
+    }
+
+    // Returns the reference at `index` of the decoded store.
+    private mtd const referenceAt(index: u64)->Reference fail
+    {
+        if index >= .referenceItems.count
+        {
+            fail BadParameterError{"File Store reference index is out of range"}
+        }
+
+        return .referenceItems[index]
     }
 
     // Returns borrowed user metadata valid until the next successful initialization or destruction.
@@ -1006,13 +951,44 @@ private func patchReferenceSlot(path: string,
     try Scc.patchMutableChunk(path, referenceChunkId, offset, encoded.toSlice())
 }
 
-private func rewriteReferenceStore(source: *Reader, references: [..] const Reference, capacity: u64) fail
+// Saves the next generation of an item with one chunk replaced, and closes `source`.
+//
+// The other chunks are copied as they are stored. `info`, when given, renames the item.
+private func replaceChunk(source: *Reader, replaced: *const Scc.ChunkInfo, bytes: [..] const u8, info: maybe *const UserInfo = null) fail
 {
     if source.generation() == Swag.U64.Max
     {
         fail OverflowError{"SCC generation is exhausted"}
     }
 
+    var writer: Scc.Writer
+    writer.initialize(source.reader.kind())
+    writer.copyHeaderFrom(ref source.reader)
+    writer.setIdentity(source.id(), source.generation() + 1)
+    if info
+    {
+        writer.manifest().name = info.name
+        writer.manifest().tags = info.tags
+    }
+
+    for chunk in source.chunks() where chunk.id != replaced.id
+    {
+        try writer.addStoredChunkFrom(ref source.reader, chunk.id)
+    }
+
+    let options = Scc.ChunkOptions{id: replaced.id,
+                                   typeId: replaced.typeId,
+                                   roleId: replaced.roleId,
+                                   schemaVersion: replaced.schemaVersion,
+                                   flags: replaced.flags}
+    discard try writer.addChunk(bytes, options)
+    let path = source.path
+    source.close()
+    try writer.saveAtomic(path)
+}
+
+private func rewriteReferenceStore(source: *Reader, references: [..] const Reference, capacity: u64) fail
+{
     var expanded: Array!{Reference}
     expanded.add(references)
     for ref reference, index in expanded
@@ -1029,29 +1005,7 @@ private func rewriteReferenceStore(source: *Reader, references: [..] const Refer
         fail InvalidFormatError{"File Store reference chunk is missing"}
     }
 
-    var writer: Scc.Writer
-    writer.initialize(source.reader.kind())
-    writer.copyHeaderFrom(ref source.reader)
-    writer.setIdentity(source.id(), source.generation() + 1)
-    for chunk in source.chunks()
-    {
-        if chunk.id != source.referenceChunkId
-        {
-            try writer.addStoredChunkFrom(ref source.reader, chunk.id)
-        }
-    }
-
-    var options: Scc.ChunkOptions
-    options.id            = referenceChunk.id
-    options.typeId        = referenceChunk.typeId
-    options.roleId        = referenceChunk.roleId
-    options.schemaVersion = referenceChunk.schemaVersion
-    options.flags         = referenceChunk.flags
-    options.alignment     = 8
-    discard try writer.addChunk(bytes.toSlice(), options)
-    let path = source.path.toString()
-    source.close()
-    try writer.saveAtomic(path)
+    try replaceChunk(source, referenceChunk, bytes.toSlice())
 }
 
 // Adds a reference to an existing item by claiming a fixed slot; capacity growth is rare and
@@ -1071,30 +1025,17 @@ func addReference(path: string, reference: Reference) fail
         fail BadParameterError{"File Store references require an uncompressed mutable payload chunk"}
     }
 
-    if reference.byteOffset > payload.decodedSize or 16 > payload.decodedSize - reference.byteOffset
+    if not fitsPayload(reference.byteOffset, payload.decodedSize)
     {
         fail BadParameterError{"File Store reference location exceeds its payload chunk"}
     }
 
-    for existing in source.references() where existing.chunkId == reference.chunkId
+    for existing in source.references() where existing.chunkId == reference.chunkId and overlap(existing, reference)
     {
-        if reference.byteOffset < existing.byteOffset + 16 and
-           existing.byteOffset < reference.byteOffset + 16
-        {
-            fail BadParameterError{"File Store references cannot overlap in one payload"}
-        }
+        fail BadParameterError{"File Store references cannot overlap in one payload"}
     }
 
-    var actual: [16] u8
-    if try source.readChunkRange(reference.chunkId, reference.byteOffset, actual) != actual.count
-    {
-        fail InvalidFormatError{"File Store reference location is truncated"}
-    }
-
-    for index in 16 where actual[index] != reference.targetId.bytes[index]
-    {
-        fail InvalidFormatError{"File Store reference bytes do not match the stored payload"}
-    }
+    try source.checkTarget(ref reference)
 
     var added = reference
     if source.nextReferenceSlot() < source.referenceCapacity()
@@ -1106,8 +1047,7 @@ func addReference(path: string, reference: Reference) fail
 
         added.slotIndex    = source.nextReferenceSlot()
         added.slotSequence = source.nextReferenceSequence + 1
-        added.slotCopy     = source.nextReferenceSequence ?
-                             (source.nextReferenceCopy == 0 ? 1_u8 : 0_u8) : 0_u8
+        added.slotCopy     = source.nextReferenceSequence and not source.nextReferenceCopy ? 1_u8 : 0_u8
         let sequence = added.slotSequence
         let encoded  = try encodeReferenceSlot(ref added, sequence, ReferenceSlotActive)
         let offset   = ReferenceStoreHeaderSize + added.slotIndex * ReferencePairSize +
@@ -1150,35 +1090,8 @@ private func rewriteUserInfo(path: string, info: *const UserInfo) fail
         fail InvalidFormatError{"File Store item has no user-info chunk"}
     }
 
-    if source.reader.generation() == Swag.U64.Max
-    {
-        fail OverflowError{"SCC generation is exhausted"}
-    }
-
-    var writer: Scc.Writer
-    writer.initialize(source.reader.kind())
-    writer.copyHeaderFrom(ref source.reader)
-    writer.setIdentity(source.reader.id(), source.reader.generation() + 1)
-    writer.manifest().name = info.name
-    writer.manifest().tags = info.tags
-    for chunk in source.reader.chunks()
-    {
-        if chunk.id != userChunk.id
-        {
-            try writer.addStoredChunkFrom(ref source.reader, chunk.id)
-        }
-    }
-
-    var options: Scc.ChunkOptions
-    options.id            = userChunk.id
-    options.typeId        = userChunk.typeId
-    options.roleId        = userChunk.roleId
-    options.schemaVersion = userChunk.schemaVersion
-    options.flags         = userChunk.flags
     let bytes = try storeEncodeUserInfo(info)
-    discard try writer.addChunk(bytes.toSlice(), options)
-    source.close()
-    try writer.saveAtomic(path)
+    try replaceChunk(ref source, userChunk, bytes.toSlice(), info)
 }
 
 // Rewrites one item's display name and parent GUID without changing its GUID or references.
@@ -1220,28 +1133,13 @@ func patchReference(path: string, referenceIndex: u64, targetId: Guid128) fail
 
     var source: Reader
     try source.initialize(path)
-    if referenceIndex >= source.references().count
-    {
-        fail BadParameterError{"File Store reference index is out of range"}
-    }
-
-    let reference = source.references()[referenceIndex]
+    let reference = try source.referenceAt(referenceIndex)
     if reference.targetId == targetId
     {
         return
     }
 
-    var actual: [16] u8
-    if try source.readChunkRange(reference.chunkId, reference.byteOffset, actual) != actual.count
-    {
-        fail InvalidFormatError{"File Store reference location is truncated"}
-    }
-
-    for index in 16 where actual[index] != reference.targetId.bytes[index]
-    {
-        fail InvalidFormatError{"File Store reference bytes do not match the indexed target"}
-    }
-
+    try source.checkTarget(ref reference)
     let referenceChunk = source.referenceChunkId
     source.close()
     try Scc.patchMutableChunk(path, reference.chunkId, reference.byteOffset, targetId.bytes)
@@ -1253,23 +1151,8 @@ func removeReference(path: string, referenceIndex: u64) fail
 {
     var source: Reader
     try source.initialize(path)
-    if referenceIndex >= source.references().count
-    {
-        fail BadParameterError{"File Store reference index is out of range"}
-    }
-
-    let reference = source.references()[referenceIndex]
-    var actual: [16] u8
-    if try source.readChunkRange(reference.chunkId, reference.byteOffset, actual) != actual.count
-    {
-        fail InvalidFormatError{"File Store reference location is truncated"}
-    }
-
-    for index in 16 where actual[index] != reference.targetId.bytes[index]
-    {
-        fail InvalidFormatError{"File Store reference bytes do not match the indexed target"}
-    }
-
+    let reference = try source.referenceAt(referenceIndex)
+    try source.checkTarget(ref reference)
     let referenceChunk = source.referenceChunkId
     source.close()
     var cleared: [16] u8

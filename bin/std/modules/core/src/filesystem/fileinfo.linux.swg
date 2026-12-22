@@ -14,19 +14,8 @@ internal func nativeMetadataForDescriptor(descriptor: s32)->Linux.Structs.statx 
 private func queryNativeMetadata(directory: s32, native: [*] const u8, name: string, flags: s32)->Linux.Structs.statx fail
 {
     var result: #returntype
-    for
-    {
-        if Linux.statx(directory, native, flags, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, ref result) == 0
-        {
-            return result
-        }
-
-        let error = Linux.errno()
-        if error != Linux.EINTR
-        {
-            try Errors.failLinuxError(error, name)
-        }
-    }
+    try Errors.callLinux(name, Linux.statx(directory, native, flags, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, ref result))
+    return result
 }
 
 internal func nativeInfoAt(directory: s32, name, fullName: string)->FileInfo fail

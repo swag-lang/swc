@@ -14,9 +14,8 @@ struct ExplorerSource
 
 struct ExplorerSourceMember
 {
-    path:    String
-    record:  u64
-    chunkId: Guid128
+    path:   String
+    record: u64
 }
 
 impl ExplorerSourceMember
@@ -52,7 +51,7 @@ impl Explorer
         var source = ExplorerSource{root: String.from(path)}
         if .listing.path == path
         {
-            source.revision = .listing.sourceRevision()
+            source.revision = .listing.archive.sourceVersion
         }
         else
         {
@@ -119,7 +118,7 @@ impl Explorer
         }
         else
         {
-            source.members.add({path: entry.path, record: entry.archiveIndex, chunkId: entry.chunkId})
+            source.members.add({path: entry.path, record: entry.archiveIndex})
         }
 
         return source
@@ -135,10 +134,10 @@ impl Explorer
             return
         }
 
-        if not .listing.isContainer() or
+        if not .listing.isArchive or
            (.sourceStep == 0 and
             .openingSource.revision.sameFile(.openingSource.revision) and
-            not .openingSource.revision.sameVersion(.listing.sourceRevision()))
+            not .openingSource.revision.sameVersion(.listing.archive.sourceVersion))
         {
             .finishSource("", appStrings().ui_OpenStopped)
             return
@@ -147,7 +146,6 @@ impl Explorer
         let target = ref .openingSource.members[.sourceStep]
         for ref entry, index in .entries where entry.archiveIndex == target.record and
                                                entry.path == target.path and
-                                               entry.chunkId == target.chunkId and
                                                .isReaderEntry(index)
         {
             if .sourceStep + 1 == .openingSource.members.count and .openingSource.folder.isEmpty()

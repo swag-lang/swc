@@ -1,7 +1,6 @@
 #pragma once
 #include "Compiler/Lexer/SourceCodeRange.h"
 #include "Compiler/Parser/Ast/AstNode.h"
-#include "Compiler/Sema/Core/AttributeList.h"
 #include "Compiler/Sema/Helpers/SemaCloneTypes.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
 #include "Compiler/Sema/Type/TypeManager.h"
@@ -17,6 +16,7 @@ SWC_BEGIN_NAMESPACE();
 class TaskContext;
 class SymbolMap;
 class NodePayload;
+struct AttributeList;
 
 namespace SymbolInternal
 {

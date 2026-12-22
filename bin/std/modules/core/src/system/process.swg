@@ -86,7 +86,7 @@ impl ProcessEnvironment
 func setVariable(name: string, value: string) fail
 {
     try validateEnvironmentVariableName(name)
-    for byte in value where byte == 0
+    if hasZeroByte(value)
     {
         fail Errors.BadParameterError{"environment variable values must not contain zero bytes"}
     }
@@ -114,17 +114,9 @@ private func validateEnvironmentVariableName(name: string) fail
 
 internal func validEnvironmentVariableName(name: string)->bool
 {
-    if not name.count
-    {
-        return false
-    }
-
-    for byte in name where byte == 0 or byte == '='
-    {
-        return false
-    }
-
-    return true
+    return name.count != 0 and
+           not hasZeroByte(name) and
+           not Utf8.contains(cast([..] const u8, name), '='_u8)
 }
 
 // Describes the process to start and how it is connected to the current one.
@@ -284,13 +276,7 @@ func runProcess(fileName: string)->Process fail
 // Runs a process with separate argument values and captures both output streams.
 func runProcess(fileName: string, arguments: [..] const string)->Process fail
 {
-    with var info = StartInfo{fileName: fileName, arguments: arguments}
-    {
-        .standardOutput = .Pipe
-        .standardError  = .Pipe
-    }
-
-    return try runProcess(info)
+    return try runProcess(StartInfo{fileName: fileName, arguments: arguments, standardOutput: .Pipe, standardError: .Pipe})
 }
 
 // Starts the process `info` describes, waits for it to exit, and returns it.
@@ -443,7 +429,7 @@ internal func validateProcessStartInfo(info: StartInfo) fail
 {
     func rejectZero(value: string) fail
     {
-        for byte in value where byte == 0
+        if hasZeroByte(value)
         {
             fail BadParameterError{"process strings must not contain zero bytes"}
         }
@@ -494,7 +480,7 @@ internal func validateProcessStartInfo(info: StartInfo) fail
 
             try rejectZero(name.toString())
             try rejectZero(value.toString())
-            for byte in name.toString() where byte == '='
+            if name.contains('='_rune)
             {
                 fail BadParameterError{"process environment names must not contain '='"}
             }

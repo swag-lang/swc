@@ -19,6 +19,7 @@ impl ModelCommands
 
     const MoveCamera            = Prism.ViewCommands.MoveCamera.name
     const SetCamera             = Prism.ViewCommands.Camera.name
+    const SelectVariant         = Prism.ViewCommands.SetVariant.name
     const FrameTimings          = Prism.ViewCommands.Timings.name
     const ToggleProfile         = Prism.ViewCommands.ToggleProfile.name
     const OpenProfileReport     = "scope.model.openProfileReport"
@@ -32,7 +33,7 @@ impl ModelCommands
     const TextureSky            = "scope.model.environment.texture"
     const DisableSky            = "scope.model.environment.off"
 
-    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode, SelectCamera]
+    const Parameterized = [MoveCamera, SetCamera, Animation, Diagnostic, RenderMode, SelectCamera, SelectVariant]
     const Switches: [?] ViewSwitch = [.EnvironmentBackground, .Grid, .Wireframe, .Bounds, .Normals]
 
     func switchFor(id: WndId)->maybe *const ViewSwitch
@@ -119,6 +120,13 @@ impl IActionUI for ModelCommands
             {
                 evt.name = strings.cmd_FrameTimings
                 evt.icon = view.theme().icon(.PlaybackSpeed, themeRowIconSize(view.themeMetrics()))
+                evt.updatedFields.add(.Icon)
+            }
+
+            else if cxt.id == ModelCommands.SelectVariant
+            {
+                evt.name = strings.cmd_SelectVariant
+                evt.icon = view.theme().icon(.Picker, themeRowIconSize(view.themeMetrics()))
                 evt.updatedFields.add(.Icon)
             }
 
@@ -217,19 +225,20 @@ impl IActionUI for ModelCommands
             return true
         }
 
+        // A command refused here is handled all the same: the window would send it back to this view.
         switch cxt.id
         {
-        case .MoveCamera, .SetCamera, .SelectCamera, .ReplayAnimation:         catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
-        case .FrameTimings:                                                    catch view.showFrameTimings() { return false }
-        case .ToggleProfile:                                                   view.toggleProfile(cxt.arguments)
-        case .OpenProfileReport, .OpenProfileTimeline, .RevealProfileTimeline: catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
-        case .Animation:                                                       catch view.setAnimationCommand(cxt.arguments) { return false }
-        case .Diagnostic:                                                      catch view.setDiagnosticCommand(cxt.arguments) { return false }
-        case .Reset, .LoadSky, .ResetSky, .ForgetSkies:                        catch view.runViewCommand(cxt.id, cxt.arguments) { return false }
-        case .RenderMode:                                                      catch view.setRenderModeCommand(cxt.arguments) { return false }
-        case .Options:                                                         view.showOptions()
-        case .RenderModes:                                                     view.showRenderModeMenu()
-        case .Recenter:                                                        view.resetCamera()
+        case .MoveCamera, .SetCamera, .SelectCamera, .SelectVariant, .ReplayAnimation: catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
+        case .FrameTimings:                                                            catch view.showFrameTimings() { return true }
+        case .ToggleProfile:                                                           view.toggleProfile(cxt.arguments)
+        case .OpenProfileReport, .OpenProfileTimeline, .RevealProfileTimeline:         catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
+        case .Animation:                                                               catch view.setAnimationCommand(cxt.arguments) { return true }
+        case .Diagnostic:                                                              catch view.setDiagnosticCommand(cxt.arguments) { return true }
+        case .Reset, .LoadSky, .ResetSky, .ForgetSkies:                                catch view.runViewCommand(cxt.id, cxt.arguments) { return true }
+        case .RenderMode:                                                              catch view.setRenderModeCommand(cxt.arguments) { return true }
+        case .Options:                                                                 view.showOptions()
+        case .RenderModes:                                                             view.showRenderModeMenu()
+        case .Recenter:                                                                view.resetCamera()
         }
 
         return true
@@ -257,7 +266,7 @@ func skyCommand(view: *ModelView, id: WndId)->Commands.Binding
     }
 
     return {
-        spec: {name: id, title: strings.cmd_ResetSky, description: "Select the built-in HDR texture for the sky."},
+        spec: {name: id, title: strings.cmd_ResetSky, description: "Select the sky of the model, or the built-in one when it has none."},
         disabled: not view.view or
                   (view.settings.environmentBackground and
                    not view.settings.solarSky and
@@ -268,7 +277,7 @@ func skyCommand(view: *ModelView, id: WndId)->Commands.Binding
 
 private func sharedCommand(id: WndId)->maybe *const Commands.Spec
 {
-    const specs = [Prism.ViewCommands.Camera, Prism.ViewCommands.MoveCamera, Prism.ViewCommands.Timings]
+    const specs = [Prism.ViewCommands.Camera, Prism.ViewCommands.MoveCamera, Prism.ViewCommands.Timings, Prism.ViewCommands.SetVariant]
     for ref spec in specs where spec.name == id
     {
         return spec

@@ -303,10 +303,10 @@ impl Application
 
             defer Linux.free(event)
             let kind = event.response_type & 0x7F
-            if kind == 34 or (context.xkbEventBase != 0 and kind == context.xkbEventBase and event.pad0 <= 2)
+            if kind == Linux.XCB_MAPPING_NOTIFY or (context.xkbEventBase != 0 and kind == context.xkbEventBase and event.pad0 <= 2)
             {
                 var changed: bool
-                if kind == 34 or event.pad0 <= 1
+                if kind == Linux.XCB_MAPPING_NOTIFY or event.pad0 <= 1
                 {
                     changed = LinuxDesktop.refreshKeyboardMap(context)
                 }
@@ -330,22 +330,25 @@ impl Application
             var id: u32
             switch kind
             {
-            case 2, 3, 4, 5, 6: id = cast(*Linux.xcb_key_press_event_t, cast(*void, event)).event
-            case 9, 10:         id = cast(*Linux.xcb_focus_in_event_t, cast(*void, event)).event
-            case 12:            id = cast(*Linux.xcb_expose_event_t, cast(*void, event)).window
-            case 17:            id = cast(*Linux.xcb_destroy_notify_event_t, cast(*void, event)).window
-            case 22:            id = cast(*Linux.xcb_configure_notify_event_t, cast(*void, event)).window
-            case 28:            id = cast(*Linux.xcb_property_notify_event_t, cast(*void, event)).window
-            case 33:            id = cast(*Linux.xcb_client_message_event_t, cast(*void, event)).window
-            default:            continue
+            case Linux.XCB_KEY_PRESS, Linux.XCB_KEY_RELEASE, Linux.XCB_BUTTON_PRESS,
+                 Linux.XCB_BUTTON_RELEASE, Linux.XCB_MOTION_NOTIFY:
+                id = cast(*Linux.xcb_key_press_event_t, cast(*void, event)).event
+
+            case Linux.XCB_FOCUS_IN, Linux.XCB_FOCUS_OUT: id = cast(*Linux.xcb_focus_in_event_t, cast(*void, event)).event
+            case Linux.XCB_EXPOSE:           id = cast(*Linux.xcb_expose_event_t, cast(*void, event)).window
+            case Linux.XCB_DESTROY_NOTIFY:   id = cast(*Linux.xcb_destroy_notify_event_t, cast(*void, event)).window
+            case Linux.XCB_CONFIGURE_NOTIFY: id = cast(*Linux.xcb_configure_notify_event_t, cast(*void, event)).window
+            case Linux.XCB_PROPERTY_NOTIFY:  id = cast(*Linux.xcb_property_notify_event_t, cast(*void, event)).window
+            case Linux.XCB_CLIENT_MESSAGE:   id = cast(*Linux.xcb_client_message_event_t, cast(*void, event)).window
+            default: continue
             }
 
-            var refreshPreferences = id == context.settingsOwner and (kind == 28 or kind == 17)
-            if id == context.screen.root and kind == 28
+            var refreshPreferences = id == context.settingsOwner and (kind == Linux.XCB_PROPERTY_NOTIFY or kind == Linux.XCB_DESTROY_NOTIFY)
+            if id == context.screen.root and kind == Linux.XCB_PROPERTY_NOTIFY
             {
                 refreshPreferences = cast(*Linux.xcb_property_notify_event_t, cast(*void, event)).atom == expect LinuxDesktop.atom(context, "RESOURCE_MANAGER")
             }
-            else if id == context.screen.root and kind == 33
+            else if id == context.screen.root and kind == Linux.XCB_CLIENT_MESSAGE
             {
                 let notice = cast(*Linux.xcb_client_message_event_t, cast(*void, event))
                 refreshPreferences = notice.type == expect LinuxDesktop.atom(context, "MANAGER") and
@@ -363,25 +366,11 @@ impl Application
                 }
             }
 
-            if id == context.screen.root and kind == 2
+            if id == context.screen.root and kind == Linux.XCB_KEY_PRESS
             {
-                let packet = cast(*Linux.xcb_key_press_event_t, cast(*void, event))
-                let key    = LinuxDesktop.portableKey(context, packet.detail, packet.state)
-                var modifiers: Input.KeyModifiers
-                if packet.state & 1
-                {
-                    modifiers |= .Shift
-                }
-
-                if packet.state & 4
-                {
-                    modifiers |= .Control
-                }
-
-                if packet.state & 8
-                {
-                    modifiers |= .Alt
-                }
+                let packet    = cast(*Linux.xcb_key_press_event_t, cast(*void, event))
+                let key       = LinuxDesktop.portableKey(context, packet.detail, packet.state)
+                let modifiers = LinuxDesktop.keyModifiers(packet.state)
 
                 .dispatchHotKey(modifiers, key)
                 continue
@@ -395,15 +384,15 @@ impl Application
 
             if id == surface.trayWindow
             {
-                if kind == 12 or kind == 22
+                if kind == Linux.XCB_EXPOSE or kind == Linux.XCB_CONFIGURE_NOTIFY
                 {
                     surface.paintTrayIcon()
                 }
-                else if kind == 17
+                else if kind == Linux.XCB_DESTROY_NOTIFY
                 {
                     surface.trayWindow = 0
                 }
-                else if kind == 4
+                else if kind == Linux.XCB_BUTTON_PRESS
                 {
                     let packet = cast(*Linux.xcb_button_press_event_t, cast(*void, event))
                     if packet.detail == 1 or packet.detail == 3
@@ -425,49 +414,49 @@ impl Application
 
             switch kind
             {
-            case 2, 3:
+            case Linux.XCB_KEY_PRESS, Linux.XCB_KEY_RELEASE:
                 if not surface.isDisabled
                 {
                     let packet = cast(*Linux.xcb_key_press_event_t, cast(*void, event))
-                    LinuxDesktop.dispatchKey(context, surface, packet, kind == 2)
+                    LinuxDesktop.dispatchKey(context, surface, packet, kind == Linux.XCB_KEY_PRESS)
                 }
 
-            case 4, 5:
+            case Linux.XCB_BUTTON_PRESS, Linux.XCB_BUTTON_RELEASE:
                 let packet = cast(*Linux.xcb_button_press_event_t, cast(*void, event))
                 if not surface.isDisabled
                 {
                     if packet.detail == 4 or packet.detail == 5
                     {
-                        if kind == 4
+                        if kind == Linux.XCB_BUTTON_PRESS
                         {
                             surface.app.sendMouseWheelEvent(surface, {packet.root_x, packet.root_y}, packet.detail == 4 ? 1 : -1)
                         }
                     }
                     else
                     {
-                        .dispatchNativeButton(surface, packet, kind == 4)
+                        .dispatchNativeButton(surface, packet, kind == Linux.XCB_BUTTON_PRESS)
                     }
                 }
 
-            case 9, 10:
+            case Linux.XCB_FOCUS_IN, Linux.XCB_FOCUS_OUT:
                 LinuxDesktop.syncInputFocus(context, surface.app)
 
-            case 12:
-                surface.invalidate()
+            case Linux.XCB_EXPOSE:
+                surface.invalidatePresentation()
 
-            case 17:
+            case Linux.XCB_DESTROY_NOTIFY:
                 surface.windowId = 0
                 surface.drawable = {}
                 surface.destroy()
 
-            case 22:
+            case Linux.XCB_CONFIGURE_NOTIFY:
                 let packet = cast(*Linux.xcb_configure_notify_event_t, cast(*void, event))
                 surface.queueNativeGeometry(packet.width, packet.height)
 
-            case 28:
+            case Linux.XCB_PROPERTY_NOTIFY:
                 surface.refreshNativeState()
 
-            case 33:
+            case Linux.XCB_CLIENT_MESSAGE:
                 let message = cast(*Linux.xcb_client_message_event_t, cast(*void, event))
                 if message.format != 32
                 {
@@ -572,6 +561,28 @@ impl Application
 
 namespace LinuxDesktop
 {
+    // Returns the modifiers of an X11 key and button state.
+    internal func keyModifiers(state: u16)->Input.KeyModifiers
+    {
+        var result: #returntype
+        if state & Linux.XCB_MOD_MASK_SHIFT
+        {
+            result |= .Shift
+        }
+
+        if state & Linux.XCB_MOD_MASK_CONTROL
+        {
+            result |= .Control
+        }
+
+        if state & Linux.XCB_MOD_MASK_1
+        {
+            result |= .Alt
+        }
+
+        return result
+    }
+
     internal func portableKey(context: *Context, code: u8, state: u16)->Input.Key
     {
         var symbols: maybe [*] const u32
@@ -621,21 +632,7 @@ namespace LinuxDesktop
             return
         }
 
-        var modifiers: Input.KeyModifiers
-        if packet.state & 1
-        {
-            modifiers |= .Shift
-        }
-
-        if packet.state & 4
-        {
-            modifiers |= .Control
-        }
-
-        if packet.state & 8
-        {
-            modifiers |= .Alt
-        }
+        let modifiers = LinuxDesktop.keyModifiers(packet.state)
 
         // X11 can deliver another KeyPress while the key remains held. Keep the physical
         // transition single, while still delivering the repeated text below.
@@ -670,7 +667,7 @@ namespace LinuxDesktop
             {
                 // A compose result can contain several Unicode scalars and have no keysym.
                 let size = context.xkb_compose_state_get_utf8(surface.compose, null, 0)
-                if size > 0 and not (packet.state & 4)
+                if size > 0 and not (packet.state & Linux.XCB_MOD_MASK_CONTROL)
                 {
                     var bytes: Array!{u8}
                     bytes.resize(cast(u64, size) + 1)
@@ -701,7 +698,7 @@ namespace LinuxDesktop
         }
 
         let character = context.xkb_keysym_to_utf32(symbol)
-        if character >= 32 and character != 127 and not (packet.state & 4)
+        if character >= 32 and character != 127 and not (packet.state & Linux.XCB_MOD_MASK_CONTROL)
         {
             app.sendRuneEvent(key, cast(rune, character), modifiers, surface)
         }
@@ -853,21 +850,8 @@ impl Application
             return
         }
 
-        event.button = button
-        if packet.state & 1
-        {
-            event.modifiers |= .Shift
-        }
-
-        if packet.state & 4
-        {
-            event.modifiers |= .Control
-        }
-
-        if packet.state & 8
-        {
-            event.modifiers |= .Alt
-        }
+        event.button    = button
+        event.modifiers = LinuxDesktop.keyModifiers(packet.state)
 
         event.kind = pressed ? .Pressed : .Released
         if pressed

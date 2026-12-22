@@ -473,7 +473,7 @@ private impl AnalysisView
         with .titleLabel = Label.create(header, texts().ui_Analysis, Math.Rectangle{0, 0, 0, compactSize})
         {
             .dockStyle = .Center
-            .style.setFont(me.theme().createDefaultFont(13, .Bold), .Regular)
+            .style.setFont(me.theme().createDefaultFont(me.themeMetrics().infoSheet_TitleFontSize, .Bold), .Regular)
             .setTextAlignment(.Left, .Center)
         }
     }
@@ -506,8 +506,19 @@ private impl AnalysisView
     {
         with .entropyLabel = Label.create(me, texts().ui_AnalysisEntropyBlocks, {0, 0, 0, LabelHeight}, null, .SecondaryText | .Ellipsis)
         {
-            .dockStyle = .Top
-            .setTextAlignment(.Left, .OpticalCenter)
+            .dockStyle   = .Top
+            .toolTip     = texts().ui_AnalysisEntropyHint
+            .margin.x    = -AnalysisMarkRoom
+            .hookOnEvent = func(wnd, evt)
+            {
+                if evt is PaintEvent as paint where paint.kind == .Content
+                {
+                    paintAnalysisSection(assume cast(*Label, wnd), paint.paintContext.painter)
+                    return true
+                }
+
+                return false
+            }
         }
 
         with .entropyList = ListCtrl.createMultiColumns(me, {0, 0, 0, 92})
@@ -552,6 +563,7 @@ impl AnalysisView
         .histogram.clear()
         .byteLabel.setText(texts().ui_AnalysisByteHint)
         .entropyLabel.setText(texts().ui_AnalysisEntropyBlocks)
+        .entropyLabel.toolTip = texts().ui_AnalysisEntropyHint
         .entropyList.setVirtualCount(0)
         .findingsLabel.setText(texts().ui_AnalysisStrings)
         .findingsLabel.toolTip = ""
@@ -589,6 +601,7 @@ impl AnalysisView
         .closeButton.toolTip      = texts().ui_AnalysisClose
         .algorithmsButton.toolTip = texts().ui_AnalysisAlgorithms
         .entropyLabel.setText(texts().ui_AnalysisEntropyBlocks)
+        .entropyLabel.toolTip = texts().ui_AnalysisEntropyHint
         .entropyList.header.itemAt(0).name = texts().ui_AnalysisOffset
         .entropyList.header.itemAt(1).name = texts().ui_AnalysisEntropy
         .entropyList.header.invalidate()
@@ -614,7 +627,8 @@ impl AnalysisView
             .commandTarget   = commandTarget
             .dockStyle       = .Center
             .backgroundStyle = .Transparent
-            .padding         = {12, 8, 12, 8}
+            .padding         = {parent.themeMetrics().infoSheet_Padding, parent.themeMetrics().infoSheet_BlockGap,
+                                parent.themeMetrics().infoSheet_Padding, parent.themeMetrics().infoSheet_BlockGap}
         }
 
         result.createHeader()
@@ -622,21 +636,21 @@ impl AnalysisView
         with result.scopeLabel = Label.create(result, "", {0, 0, 0, LabelHeight}, null, .SecondaryText | .Ellipsis)
         {
             .dockStyle = .Top
-            .style.setFont(result.theme().createDefaultFontFs(12), .Regular)
+            .style.setFont(result.theme().createDefaultFont(12), .Regular)
             .setTextAlignment(.Left, .OpticalCenter)
         }
 
         with result.metricsLabel = Label.create(result, "", {0, 0, 0, MetricsHeight}, null, .SecondaryText | .WordWrap)
         {
             .dockStyle = .Top
-            .style.setFont(result.theme().createDefaultFontFs(12), .Regular)
+            .style.setFont(result.theme().createDefaultFont(12), .Regular)
             .setTextAlignment(.Left, .OpticalCenter)
         }
 
         with result.digestsLabel = Label.create(result, "", {0, 0, 0, LabelHeight}, null, .SecondaryText | .Ellipsis)
         {
             .dockStyle = .Top
-            .style.setFont(result.theme().createDefaultFontFs(12), .Regular)
+            .style.setFont(result.theme().createDefaultFont(12), .Regular)
             .setTextAlignment(.Left, .OpticalCenter)
             .hide()
         }
@@ -649,21 +663,43 @@ impl AnalysisView
         with result.byteLabel = Label.create(result, texts().ui_AnalysisByteHint, {0, 0, 0, LabelHeight}, null, .SecondaryText | .Ellipsis)
         {
             .dockStyle = .Top
-            .style.setFont(result.theme().createDefaultFontFs(12), .Regular)
+            .style.setFont(result.theme().createDefaultFont(12), .Regular)
             .setTextAlignment(.Left, .OpticalCenter)
         }
 
         result.createEntropyList()
         with result.findingsLabel = Label.create(result, texts().ui_AnalysisStrings, {0, 0, 0, LabelHeight}, null, .SecondaryText | .Ellipsis)
         {
-            .dockStyle = .Top
-            .setTextAlignment(.Left, .OpticalCenter)
+            .dockStyle   = .Top
+            .margin.x    = -AnalysisMarkRoom
+            .hookOnEvent = func(wnd, evt)
+            {
+                if evt is PaintEvent as paint where paint.kind == .Content
+                {
+                    paintAnalysisSection(assume cast(*Label, wnd), paint.paintContext.painter)
+                    return true
+                }
+
+                return false
+            }
         }
 
         result.createFindingsList()
         result.applyLayout()
         return result
     }
+}
+
+// Room a section label takes in the margin of the panel, for the mark that hangs before it.
+private const AnalysisMarkRoom = 12.0
+
+// Draws a label of the panel as a section of the information does.
+private func paintAnalysisSection(label: *Label, painter: *Painter)
+{
+    var rect = label.clientRect()
+    rect.x     += AnalysisMarkRoom
+    rect.width -= AnalysisMarkRoom
+    InfoSheet.paintSection(label, painter, rect, label.text(), InfoSheet.subjectHue(label, ""))
 }
 
 // Fills one line of the virtual strings list from the panel that owns the list.

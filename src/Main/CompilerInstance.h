@@ -167,10 +167,7 @@ public:
     void                           clearLastArtifactLabel() { lastArtifactLabel_.clear(); }
     bool                           nativeArtifactBuilt() const { return nativeArtifactBuilt_; }
     void                           setNativeArtifactBuilt(bool value) { nativeArtifactBuilt_ = value; }
-    const WorkspaceBuildLogState&  workspaceBuildLogState() const { return workspaceBuildLogState_; }
     const WorkspaceModuleLogState* workspaceModuleLogState() const { return workspaceModuleLogState_ ? &workspaceModuleLogState_.value() : nullptr; }
-    bool                           suppressBuildConfigurationLog() const { return suppressBuildConfigurationLog_; }
-    uint64_t                       commandWallTimeNs() const { return commandWallTimeNs_; }
     Runtime::ICompiler&            runtimeCompiler() { return runtimeCompiler_; }
     const Runtime::ICompiler&      runtimeCompiler() const { return runtimeCompiler_; }
     const Runtime::IAllocator&     runtimeAllocator() const { return runtimeAllocator_; }
@@ -282,7 +279,6 @@ public:
     bool                                 registerForeignLib(std::string_view name);
     const std::vector<Utf8>&             foreignLibs() const { return foreignLibs_; }
     const CompilerTag*                   findCompilerTag(std::string_view name) const;
-    const std::vector<CompilerTag>&      compilerTags() const { return compilerTags_.all(); }
     void                                 registerRuntimeFunctionSymbol(IdentifierRef idRef, SymbolFunction* symbol);
     SymbolFunction*                      runtimeFunctionSymbol(IdentifierRef idRef) const;
     SymbolFunction*                      runtimeFunctionSymbol(IdentifierManager::RuntimeFunctionKind kind) const;
@@ -298,7 +294,6 @@ public:
     // The callees whose final borrow summaries the recorded escape checks and summary edges read.
     void                                           appendEscapeSummaryCallees(std::vector<const SymbolFunction*>& outCallees) const;
     void                                           addEscapeSummaryEdge(const SemaEscapeSummaryEdge& edge);
-    std::vector<SemaEscapeSummaryEdge>             copyEscapeSummaryEdges() const;
     void                                           addEscapeFieldSummaryForwarding(const SemaEscapeFieldSummaryForwarding& forwarding);
     std::vector<SemaEscapeFieldSummaryForwarding>  takeEscapeFieldSummaryForwardings();
     void                                           addEscapeGlobalSummaryForwarding(const SemaEscapeGlobalSummaryForwarding& forwarding);
@@ -350,16 +345,13 @@ public:
             if (freesForwardings_.empty())
                 freesForwardings_.reserve(freeForwardingEdgeIndices_.size());
             for (size_t i = freesForwardingsEdgeCursor_; i < freeForwardingEdgeIndices_.size(); ++i)
-            {
-                const SemaEscapeSummaryEdge& edge = escapeSummaryEdges_[freeForwardingEdgeIndices_[i]];
-                freesForwardings_.push_back({edge.caller, edge.callee, edge.callerParamIndex, edge.calleeParamIndex, edge.callerIndirect, edge.calleeIndirect});
-            }
+                freesForwardings_.emplace_back(escapeSummaryEdges_[freeForwardingEdgeIndices_[i]]);
             freesForwardingsEdgeCursor_ = freeForwardingEdgeIndices_.size();
         }
 
         const size_t pendingCount = fn(std::span{freesForwardings_});
         SWC_ASSERT(pendingCount <= freesForwardings_.size());
-        freesForwardings_.resize(pendingCount);
+        freesForwardings_.erase(freesForwardings_.begin() + static_cast<ptrdiff_t>(pendingCount), freesForwardings_.end());
     }
     uint64_t                           escapeSummaryEdgesVersion() const noexcept { return escapeSummaryEdgesVersion_.load(std::memory_order_acquire); }
     bool                               freesPropagationNeedsReturnSummaries() const noexcept { return guardedFreeForwardingEdgeCount_.load(std::memory_order_acquire) != 0; }
@@ -378,10 +370,9 @@ public:
     static Sema*            tryGetJobSema(Job* job);
     static const Sema*      tryGetJobSema(const Job* job);
 
-    SourceFile&              addFile(fs::path path, FileFlags flags);
-    SourceFile&              addLoadedFile(fs::path path, FileFlags flags, std::string_view content);
-    SourceFile&              file(FileRef ref) const;
-    std::vector<SourceFile*> filesSnapshot() const;
+    SourceFile& addFile(fs::path path, FileFlags flags);
+    SourceFile& addLoadedFile(fs::path path, FileFlags flags, std::string_view content);
+    SourceFile& file(FileRef ref) const;
 
     SourceView&                             addSourceView();
     SourceView&                             addSourceView(FileRef fileRef);
@@ -659,9 +650,7 @@ private:
     std::atomic_bool                                                 nativeBackendStarted_   = false;
     WorkspaceBuildLogState                                           workspaceBuildLogState_{};
     std::optional<WorkspaceModuleLogState>                           workspaceModuleLogState_;
-    bool                                                             suppressBuildConfigurationLog_ = false;
-    bool                                                             runtimeAllocatorSafety_        = false;
-    uint64_t                                                         commandWallTimeNs_             = 0;
+    bool                                                             runtimeAllocatorSafety_ = false;
     std::once_flag                                                   runtimeCompilerOnce_;
     Runtime::ICompiler                                               runtimeCompiler_{};
     Runtime::IAllocator                                              runtimeAllocator_{};

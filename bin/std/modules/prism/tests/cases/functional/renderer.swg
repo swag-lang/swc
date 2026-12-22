@@ -1639,6 +1639,34 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     Swag.require(view.status().completedFrame == 3 and view.takeFrame().width == 0 and published.reserved == 0)
 }
 
+// A failed wait of the notifier fails the pending copies with its error and frees their slots.
+#test
+{
+    var device: RecordingDevice
+    device.holdQueues = true
+    let gpu: IDevice = ref device
+    let target       = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    var output: ViewOutput
+    let published = ref output.published
+    defer published.readback.release(gpu)
+    var view:     View
+    var profiler: FrameProfiler
+    view.ready.init()
+    view.wake.init()
+
+    expect published.notifier.check("wait for frame copy")
+    published.reserveReadback()
+    published.current.request.serial = 1
+    published.startReadback(ref view, gpu, target)
+    published.notifier.failure = .VK_ERROR_DEVICE_LOST
+    published.notifier.failed.raise()
+    published.publishReady(ref view, gpu, ref profiler)
+    let failure = view.status().failure
+    Swag.require(failure == "cannot render the scene: wait for frame copy returned VkResult.VK_ERROR_DEVICE_LOST", failure)
+    Swag.require(published.reserved == 0 and published.hasReadbackRoom() and device.waited == 0)
+}
+
 // A renderer given a device thread records the passes of a view as jobs of the frame's graph,
 // which the workers of the pool run while the device thread is free, and submits them from the
 // device thread once they are all recorded. It draws what a renderer recording in place draws.
@@ -1735,4 +1763,35 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     Swag.require(clear.fallback().bits == clear.bits and clear.fallback().features() & .Transmission)
     Swag.require(diffuse.fallback().bits == diffuse.bits and clear.bits != diffuse.bits)
     Swag.require(ShaderKey.forPass(glass, .Shadow, false, false).fallback().bits == ShaderKey.forPass(0, .Shadow, false, false).fallback().bits)
+}
+
+// Panoramas of the same bytes in another channel order are other skies: each bakes its own
+// environment, whose content the probes tell apart, and showing one again bakes nothing.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    let options  = EnvironmentOptions{cubeSize: 16, specularSize: 16, sheenSize: 16}
+    var red      = Pixel.Image.create(8, 4, .RGBA8)
+    var blue     = Pixel.Image.create(8, 4, .BGRA8)
+    for image in [ref red, ref blue]
+    {
+        let texels = image.pixels.storage()
+        for texel in 8 * 4
+        {
+            texels[texel * 4]     = 255
+            texels[texel * 4 + 1] = 0
+            texels[texel * 4 + 2] = 0
+            texels[texel * 4 + 3] = 255
+        }
+    }
+
+    expect renderer.setEnvironment(red, options)
+    let first = unwrap renderer.environment
+    expect renderer.setEnvironment(blue, options)
+    let second = renderer.environment
+    Swag.require(renderer.environments.count == 2 and first != second and first.contentKey != second.contentKey)
+
+    expect renderer.setEnvironment(red, options)
+    Swag.require(renderer.environments.count == 2 and renderer.environment == first)
 }

@@ -44,13 +44,13 @@ void main()
 
     vec3  n        = readGBuffer(passTables.z, p).normal;
     vec3  position = worldPosition(view, texelCenter(p, size), d);
-    vec3  v        = normalize(view.camera.xyz - position);
+    vec3  v        = normalize(towardCamera(view, position));
     float depth    = linearDepth(view, d);
 
     // Move toward the camera by the world-space uncertainty of the stored depth, as the traced
     // reflections do, so that a ray does not start behind its own surface.
     float nextDepth     = linearDepth(view, uintBitsToFloat(floatBitsToUint(d) + 1u));
-    float positionError = max(nextDepth - depth, 0.0) * (length(view.camera.xyz - position) / depth);
+    float positionError = max(nextDepth - depth, 0.0) * viewStretch(view, position, depth);
     vec3  start         = position + v * (4.0 * positionError);
 
     // Uniform over the cap of the disk: the cosine to its center runs evenly from one to the

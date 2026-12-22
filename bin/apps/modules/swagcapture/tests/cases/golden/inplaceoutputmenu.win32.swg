@@ -51,6 +51,7 @@ using Swag, Core, Gui, Pixel
     Swag.require(editor.source.inPlaceOutputCommand() == ActionInPlace.CopyAndQuit)
 
     editor.fillBar()
+    host.pump()     // The previous buttons leave the bar on the next event pass.
     let primary = assume cast(*PushButton, editor.bar.childById("capture.inPlace.outputButton"))
     Swag.require(primary.text() == appStrings().act_InpCopyAndQuit)
     Swag.require(editor.sendComputeCommandStateEvent(ActionInPlace.CopyAndQuit).checked)

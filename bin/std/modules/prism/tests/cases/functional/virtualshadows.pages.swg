@@ -145,14 +145,14 @@ func benchCamera(eye: Vector3)->VirtualCamera
 
 // Brings `maps` to a frame of one sun traveling `direction` over casters `top` meters high, seen
 // from `eye`, drawing at most `budget` pages, the streamed geometry of the instances `streamed`
-// changed.
-func placeSun(maps: *VirtualShadowMaps, world: *const RenderWorld, eye: Vector3 = {0, 2, 5}, direction: Vector3 = {0, -1, 0}, budget: u32 = 256, top: f32 = 4, streamed: [..] const u32 = [])
+// changed and the changed instances `filtering` filter light.
+func placeSun(maps: *VirtualShadowMaps, world: *const RenderWorld, eye: Vector3 = {0, 2, 5}, direction: Vector3 = {0, -1, 0}, budget: u32 = 256, top: f32 = 4, streamed: [..] const u32 = [], filtering: [..] const u32 = [])
 {
     var casters: Bounds
     casters.add(Vector3{-20, -1, -20})
     casters.add(Vector3{20, top, 20})
     let lights: [1] VirtualLightInput = [{0, direction, casters}]
-    maps.update(world, benchCamera(eye), lights, ShadowSettings{softShadows: false, virtual: {enabled: true, pagesPerFrame: budget}}, streamed)
+    maps.update(world, benchCamera(eye), lights, ShadowSettings{softShadows: false, virtual: {enabled: true, pagesPerFrame: budget}}, streamed, filtering)
 }
 
 // Runs a frame of the sun of `placeSun` with the marks of the bench, then waits for it and reads
@@ -913,4 +913,67 @@ func reachesPage(view: Matrix4x4, box: WorldBox)->bool
         Swag.require(maps.lights[0].exponent == exponent and maps.lights[0].levels == levels)
         Swag.require(maps.lights[0].events == 0 and maps.pixelScale == camera.pixelScale)
     }
+}
+
+// The tints of a page hold every caster that filters light: such a caster draws its pages whole
+// as it keeps moving, while an opaque one draws its layer of them alone.
+#test
+{
+    var world: RenderWorld
+    twoTriangles(ref world)
+    var maps: VirtualShadowMaps
+    placeSun(ref maps, ref world)
+    maps.staticPool = {1}
+    let moved = [world.instanceOf(0), world.instanceOf(1)]
+    for step in 2
+    {
+        for handle in moved
+        {
+            world.setTransform(handle, Matrix4x4.createTranslation({0.1 * cast(f32, step + 1), 0, 0}))
+        }
+
+        placeSun(ref maps, ref world)
+    }
+
+    Swag.require(maps.movingCount == 2 and maps.layered)
+    Swag.require(not maps.invalidations.isEmpty())
+    for invalidation in maps.invalidations
+    {
+        Swag.require(invalidation.moving)
+    }
+
+    // Only the second filters light. The log names the slots in the order of their moves.
+    for handle in moved
+    {
+        world.setTransform(handle, Matrix4x4.createTranslation({0.4, 0, 0}))
+    }
+
+    placeSun(ref maps, ref world, filtering: [moved[1].slot])
+    var whole, alone: u32
+    for invalidation in maps.invalidations
+    {
+        whole += invalidation.moving ? 0 : 1
+        alone += invalidation.moving ? 1 : 0
+    }
+
+    Swag.require(whole != 0 and alone != 0)
+}
+
+// The renderer tells the casters that filter light from the opaque ones by their materials.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
+    var scene    = screenCube()
+    scene.materials[0].alphaMode = .Blend
+    scene.materials[0].baseColor = {1, 0, 0, 0.5}
+    scene.meshes[0].primitives[0].material = 0
+    scene.meshes.add(triangle())
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let opaque = world.add(1, {})
+    Swag.require(renderer.castsShadowFilter(ref world, 0))
+    Swag.require(not renderer.castsShadowFilter(ref world, opaque.slot))
+    Swag.require(not renderer.castsShadowFilter(ref world, opaque.slot + 1))
 }

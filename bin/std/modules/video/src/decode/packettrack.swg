@@ -11,10 +11,13 @@ using Core, Core.Errors, Pixel
 const UnspecifiedMatrix = 2_u16
 
 // Returns the matrix of a declared H.273 code, or the usual one for the picture size.
-func declaredMatrix(code: u16, width, height: s32)->YuvMatrix
+//
+// Only planes that all have full resolution can hold RGB.
+func declaredMatrix(code: u16, width, height: s32, fullPlanes: bool)->YuvMatrix
 {
     switch code
     {
+    case 0:     return fullPlanes ? .Identity : .Bt601
     case 1:     return .Bt709
     case 5, 6:  return .Bt601
     case 9, 10: return .Bt2020

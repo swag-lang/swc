@@ -793,7 +793,6 @@ internal func appendEncodedUnits(result: *String, bytes: [..] const u8, encoding
 
             Utf8.appendUtf16!{false}(result, units.toSlice())
         }
-
         else
         {
             let units = Swag.makeSlice(cast([*] const u16, bytes.buffer), bytes.count / 2)
@@ -823,7 +822,6 @@ internal func appendEncodedUnits(result: *String, bytes: [..] const u8, encoding
 
             Utf8.appendUnicode!{false}(result, runes.toSlice())
         }
-
         else
         {
             let runes = Swag.makeSlice(cast([*] const rune, bytes.buffer), bytes.count / 4)

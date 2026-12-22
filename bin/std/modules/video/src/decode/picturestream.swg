@@ -173,22 +173,15 @@ impl PictureStream
     // Configures the decoder for access units stored as start-code-delimited units.
     //
     // `config` is an `avcC` record for H.264 and length-prefixed parameter sets for H.265. When
-    // the picture parameter set `pictureSetId` changes along the stream, `pictureSets` holds its
-    // opening definition followed by every later one; it is empty when no set changes.
-    mtd openAnnexB(kind: u32, config: [..] const u8, frames: #move Array!{SampleEntry}, pictureSets: [..] const AnnexPictureSet, pictureSetId: u32) fail
+    // a picture parameter set changes along the stream, `pictureSets` holds its opening
+    // definition followed by every later one; it is empty when no set changes.
+    mtd openAnnexB(kind: u32, config: [..] const u8, frames: #move Array!{SampleEntry}, pictureSets: [..] const AnnexPictureSet) fail
     {
         .kind = kind
         if kind == PictureHevc
         {
-            // The H.265 configuration already installs the opening definition.
-            .hevc.annexPpsId = Swag.U32.Max
-            .hevc.annexPpsChanges.clear()
-            if pictureSets.count
-            {
-                .hevc.annexPpsId = pictureSetId
-                .hevc.annexPpsChanges.add(pictureSets[1 until pictureSets.count])
-            }
-
+            .hevc.annexSets.clear()
+            .hevc.annexSets.add(pictureSets)
             try .hevc.open(config, #move frames, readsAnnexB: true)
             .sampleAspectWidth  = .hevc.sampleAspectWidth
             .sampleAspectHeight = .hevc.sampleAspectHeight
@@ -371,12 +364,12 @@ impl PictureStream
 
         if .kind == PictureVp8
         {
-            return .vp8.packets.samples.count
+            return .vp8.packets.displayed.count
         }
 
         if .kind == PictureVp9
         {
-            return .vp9.packets.samples.count
+            return .vp9.packets.displayed.count
         }
 
         if .kind == PictureAv1

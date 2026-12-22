@@ -47,7 +47,7 @@ func copyBigEndianWords(target: [*] u8, source: [*] const u8, count: u64)
 
     while x < count
     {
-        words[x] = readU16(source + x * 2)
+        words[x] = Math.readBigEndian!{u16}(source + x * 2)
         x        += 1
     }
 }
@@ -90,16 +90,16 @@ private func storeWordRow!{CHANNELS: u64}(destination: [*] u8, first, second, th
     for sample in x until width
     {
         let offset = sample * 2
-        target[0] = readU16(first + offset)
-        target[1] = readU16(second + offset)
+        target[0] = Math.readBigEndian!{u16}(first + offset)
+        target[1] = Math.readBigEndian!{u16}(second + offset)
         #static if CHANNELS >= 3
         {
-            target[2] = readU16(third + offset)
+            target[2] = Math.readBigEndian!{u16}(third + offset)
         }
 
         #static if CHANNELS == 4
         {
-            target[3] = readU16(fourth + offset)
+            target[3] = Math.readBigEndian!{u16}(fourth + offset)
         }
 
         target += CHANNELS
@@ -156,20 +156,20 @@ private func storeFloatRow!{CHANNELS: u64}(destination: [*] u8, first, second, t
     {
         let source = x * 4
         let pixel  = target + x * CHANNELS
-        pixel[0] = readU32(first + source)
+        pixel[0] = Math.readBigEndian!{u32}(first + source)
         #static if CHANNELS >= 2
         {
-            pixel[1] = readU32(second + source)
+            pixel[1] = Math.readBigEndian!{u32}(second + source)
         }
 
         #static if CHANNELS >= 3
         {
-            pixel[2] = readU32(third + source)
+            pixel[2] = Math.readBigEndian!{u32}(third + source)
         }
 
         #static if CHANNELS == 4
         {
-            pixel[3] = readU32(fourth + source)
+            pixel[3] = Math.readBigEndian!{u32}(fourth + source)
         }
     }
 }
@@ -223,7 +223,7 @@ private func readSample!{T}(plane: [*] const u8, x: u64)->u32
 {
     #static if T == u16
     {
-        return readU16(plane + x * 2)
+        return Math.readBigEndian!{u16}(plane + x * 2)
     }
     else
     {
@@ -375,7 +375,7 @@ impl Plane
     mtd const packedSize(row: u64)->u64
     {
         let entry = .lengths.buffer + row * .lengthSize
-        return .lengthSize == 4 ? readU32(entry) : readU16(entry)
+        return .lengthSize == 4 ? Math.readBigEndian!{u32}(entry) : Math.readBigEndian!{u16}(entry)
     }
 
     // Returns row `y`, unpacking into `target` when needed. Packed rows are read in order.

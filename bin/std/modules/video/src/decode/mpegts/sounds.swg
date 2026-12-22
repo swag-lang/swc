@@ -1,6 +1,6 @@
 //! Format: Sound frames of an elementary stream inside an MPEG-2 transport stream.
-//! Supported: ADTS AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III frames, with silence where the stream has gaps.
-//! Not supported: MPEG Layer I, LATM, lossless extensions, and streams that change their sample rate or channel layout, whose other frames become silence.
+//! Supported: ADTS and LATM AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III frames, with silence where the stream has gaps.
+//! Not supported: MPEG Layer I, HE-AAC, lossless extensions, and streams that change their sample rate or channel layout, whose other frames become silence.
 //! Role: This file builds the packet table of one sound track while the stream is read once.
 //
 #global namespace MpegTs
@@ -15,11 +15,21 @@ private const MaxSoundDrift = 0.1_f64
 // The longest silence one gap packet stands for, so a long gap never needs one large buffer.
 private const MaxSilenceFrames = 4096_u64
 
+// The most frames kept until one describes the sound. Multiplexers do so several times a second.
+private const MaxUndescribedFrames = 1024_u64
+
 // The packet a stated time puts at a place of its own.
 private struct SoundAnchor
 {
     packet: u32
     time:   ProgramTime
+}
+
+// A frame whose sound is not described yet.
+private struct WaitingFrame
+{
+    frame:    ElementaryFrame
+    position: u64
 }
 
 #[Swag.NoCopy]
@@ -46,6 +56,11 @@ struct SoundIndex
     isAnchored: bool     // The count below continues from the last anchor.
     epoch:      u32
     ticks:      f64     // Expected time of the next frame.
+
+    // Frames before the first one that describes the sound: LATM repeats its configuration only
+    // now and then.
+    undescribed: Array!{WaitingFrame}
+    isForeign:   bool     // The last description is not the one the decoder is set up with.
 }
 
 impl SoundIndex
@@ -111,7 +126,7 @@ impl SoundIndex
             }
 
             let frame = catch elementaryFrame(.encoding, rest) orelse {}
-            if not frame.byteSize or not .matchesShape(frame)
+            if not frame.byteSize
             {
                 .isLocked = false
                 offset    += 1
@@ -150,7 +165,8 @@ impl SoundIndex
             .frameBytes += frame.byteSize
             if frame.sampleFrames
             {
-                try .addFrame(frame, rest, .heldAt + offset, clock)
+                try .describe(frame, rest, clock)
+                try .placeFrame(frame, .heldAt + offset, clock)
             }
 
             offset += frame.byteSize
@@ -165,6 +181,7 @@ impl SoundIndex
         switch .encoding
         {
         case .AacLc:     return {0xFF, 0xF0, 0xF6}
+        case .AacLatm:   return {0x56, 0xE0, 0xE0}
         case .Mp3, .Mp2: return {0xFF, 0xE0, 0xE0}
         case .Dts:       return {0x7F, 0xFE, 0xFF}
         default:         return {0x0B, 0x77, 0xFF}
@@ -183,14 +200,53 @@ impl SoundIndex
         return found == Swag.U64.Max ? bytes.count : found
     }
 
-    private mtd const matchesShape(frame: ElementaryFrame)->bool
+    // Takes what `frame` states about the sound. The decoder is configured once, from the first
+    // frame that states anything.
+    private mtd describe(frame: ElementaryFrame, bytes: [..] const u8, clock: *ProgramClock) fail
     {
-        // The decoder is configured once. Extension frames are not decoded at all.
-        return .packets.isEmpty() or
-               not frame.sampleFrames or
-               (frame.sampleRate == .shape.sampleRate and
-                frame.channels == .shape.channels and
-                frame.speakerMask == .shape.speakerMask)
+        if not frame.sampleRate
+        {
+            return
+        }
+
+        if .packets.count
+        {
+            .isForeign = frame.sampleRate != .shape.sampleRate or
+                         frame.channels != .shape.channels or
+                         frame.speakerMask != .shape.speakerMask
+            return
+        }
+
+        .config    = try elementaryDecoderConfig(.encoding, bytes)
+        .shape     = frame
+        .isForeign = false
+        let waiting = #move .undescribed
+        for item in waiting
+        {
+            .addPacket(item.frame, item.position, clock)
+        }
+    }
+
+    private mtd placeFrame(frame: ElementaryFrame, position: u64, clock: *ProgramClock) fail
+    {
+        if .isForeign
+        {
+            .isAnchored = false
+            return
+        }
+
+        if .shape.sampleRate
+        {
+            .addPacket(frame, position, clock)
+            return
+        }
+
+        if .undescribed.count == MaxUndescribedFrames
+        {
+            .undescribed.removeAtOrdered(0)
+        }
+
+        .undescribed.add({frame, position})
     }
 
     private mtd const confirms(bytes: [..] const u8, frame: ElementaryFrame)->bool
@@ -208,28 +264,19 @@ impl SoundIndex
         return next.byteSize != 0 and
                (not next.sampleFrames or
                 not frame.sampleFrames or
+                not next.sampleRate or
+                not frame.sampleRate or
                 (next.sampleRate == frame.sampleRate and next.channels == frame.channels))
     }
 
-    private mtd addFrame(frame: ElementaryFrame, bytes: [..] const u8, position: u64, clock: *ProgramClock) fail
+    // Puts a frame of the described sound at its time.
+    private mtd addPacket(frame: ElementaryFrame, position: u64, clock: *ProgramClock)
     {
-        if .packets.isEmpty()
+        var stated: ProgramTime
+        let isStated = .takeTime(position, ref stated)
+        let ticks    = cast(f64, frame.sampleFrames) * cast(f64, ClockRate) / cast(f64, .shape.sampleRate)
+        if isStated
         {
-            .config = try elementaryDecoderConfig(.encoding, bytes)
-            .shape  = frame
-        }
-
-        let duration = cast(f64, frame.sampleFrames) * cast(f64, ClockRate) / cast(f64, frame.sampleRate)
-        var count    = 0_u64
-        while count < .times.count and .times[count].offset <= position
-        {
-            count += 1
-        }
-
-        if count
-        {
-            let stated = .times[count - 1].time
-            .times.removeAtOrdered(0, count)
             let drift    = Math.abs(cast(f64, stated.ticks) - .ticks)
             let isSteady = .isAnchored and stated.epoch == .epoch and drift <= MaxSoundDrift * cast(f64, ClockRate)
             if not isSteady
@@ -251,8 +298,27 @@ impl SoundIndex
             sourceOffset: position + frame.headerSize,
             byteSize: frame.byteSize - frame.headerSize,
             sampleFrameCount: frame.sampleFrames})
-        clock.coverSounds({.epoch, cast(s64, .ticks)}, cast(s64, duration))
-        .ticks += duration
+        clock.coverSounds({.epoch, cast(s64, .ticks)}, cast(s64, ticks))
+        .ticks += ticks
+    }
+
+    // Returns the last time stated up to `position` and forgets it with the ones before.
+    private mtd takeTime(position: u64, time: *ProgramTime)->bool
+    {
+        var count = 0_u64
+        while count < .times.count and .times[count].offset <= position
+        {
+            count += 1
+        }
+
+        if not count
+        {
+            return false
+        }
+
+        deref time = .times[count - 1].time
+        .times.removeAtOrdered(0, count)
+        return true
     }
 
     // Opens the track on the closed clock. The layout is borrowed: this index must stay where it is.

@@ -295,8 +295,8 @@ internal func ensure()->*Context fail
     result.screenPtr = screens.data
     result.screen    = deref screens.data
     result.uiThread  = Env.Process.currentThreadId()
-    let rootEvents: u32 = (1 << 17) | (1 << 22)
-    try check(result, result.xcb_change_window_attributes_checked(connection, result.screen.root, 1 << 11, ref rootEvents))
+    let rootEvents: u32 = Linux.XCB_EVENT_MASK_STRUCTURE_NOTIFY | Linux.XCB_EVENT_MASK_PROPERTY_CHANGE
+    try check(result, result.xcb_change_window_attributes_checked(connection, result.screen.root, Linux.XCB_CW_EVENT_MASK, ref rootEvents))
     g_Context = result
     ready     = true
     return result
@@ -886,8 +886,8 @@ internal func preferences(context: *Context)->Preferences
         context.settingsOwner = owner
         if owner != 0
         {
-            let mask: u32 = (1 << 17) | (1 << 22)
-            discard catch check(context, context.xcb_change_window_attributes_checked(connection, owner, 1 << 11, ref mask))
+            let mask: u32 = Linux.XCB_EVENT_MASK_STRUCTURE_NOTIFY | Linux.XCB_EVENT_MASK_PROPERTY_CHANGE
+            discard catch check(context, context.xcb_change_window_attributes_checked(connection, owner, Linux.XCB_CW_EVENT_MASK, ref mask))
         }
     }
 

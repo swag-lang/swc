@@ -35,16 +35,18 @@ struct ImagePlanner
     sample:      Array!{ImageDemand}
     sampleFrame: u64
 
-    ready:     bool
-    budget:    u64
-    planning:  bool
-    mapped:    Array!{u32}
-    drops:     Array!{u32}
-    uploads:   Array!{StreamingUpload}
-    baseReady: bool
-    cancelled: Array!{*VulkanImagePreparation}
-    stats:     ImageStreamingStats
-    nextStats: ImageStreamingStats
+    ready:          bool
+    budget:         u64
+    uploadBudget:   u64
+    viewDemandOnly: bool     // Whether the plan requested finer mips only for measured demand.
+    planning:       bool
+    mapped:         Array!{u32}
+    drops:          Array!{u32}
+    uploads:        Array!{StreamingUpload}
+    baseReady:      bool
+    cancelled:      Array!{*VulkanImagePreparation}
+    stats:          ImageStreamingStats
+    nextStats:      ImageStreamingStats
 }
 
 impl ImageStreaming
@@ -212,8 +214,10 @@ impl ImageStreaming
 
     mtd buildPlan(planner: *ImagePlanner, memoryBudget, uploadBudget: u64)
     {
-        planner.planning = true
-        planner.budget   = memoryBudget
+        planner.planning       = true
+        planner.budget         = memoryBudget
+        planner.uploadBudget   = uploadBudget
+        planner.viewDemandOnly = .viewDemandOnly
         defer planner.planning = false
         planner.mapped.clear()
         planner.drops.clear()
@@ -250,11 +254,18 @@ impl Renderer
 {
     // Takes a completed plan. Mapped staging allocations and descriptor changes belong to the
     // device thread. Their admission limits are checked between operations.
-    mtd takeImagePlan(images: *ImageStreaming, planner: *ImagePlanner, budget: u64) fail
+    //
+    // A plan built under looser limits than the current ones is dropped: a smaller upload budget,
+    // or prefetch where only measured demand now counts. A stricter plan still applies, so a
+    // renderer that alternates between the two policies keeps loading.
+    mtd takeImagePlan(images: *ImageStreaming, planner: *ImagePlanner, budget, uploadBudget: u64, viewDemandOnly: bool) fail
     {
         images.updates      = 0
         images.updateMicros = 0
-        let valid = planner.ready and planner.budget == budget
+        let valid = planner.ready and
+                    planner.budget == budget and
+                    planner.uploadBudget <= uploadBudget and
+                    (planner.viewDemandOnly or not viewDemandOnly)
         images.discardImagePlan(planner)
         if not valid
         {

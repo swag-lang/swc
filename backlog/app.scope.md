@@ -262,3 +262,16 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   downloaded without confirmation, a feature whose model is missing offers to install it, and
   Scope runs fully offline once models are installed.
 - Related: std.neural.014, std.net.013, app.scope.audio.014
+
+### app.scope.041 — Shorten the loading of very large folders
+
+- Evidence: a folder of 20,000 files takes about 0.3 to 0.45 s to show in a headless Release run,
+  nearly all of it on the listing worker: about 50 ms to enumerate, 90 ms to build the entries,
+  130 ms to sort them and 50 ms to read their names. An `ExplorerEntry` is 2 KB, of which the film,
+  the music and the folder mosaic take more than half although few entries use them, so such a
+  folder holds about 40 MB. Sorting indices instead of entries gains less than 15 % of the sort:
+  the time goes to the comparison of names.
+- Next: move the film, music and mosaic facts to storage owned only by the entries that have them,
+  and prepare a sort key for each name before the sort.
+- Done when: the memory of a listing without media no longer includes media facts, and the sort of
+  such a folder takes less than half its present time with the same order.

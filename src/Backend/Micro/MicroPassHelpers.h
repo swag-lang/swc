@@ -4,7 +4,6 @@
 #include "Backend/Micro/MicroStorage.h"
 #include "Support/Core/PointerSet.h"
 #include "Support/Core/RefTypes.h"
-#include "Support/Math/Fold.h"
 
 SWC_BEGIN_NAMESPACE();
 
@@ -13,6 +12,11 @@ struct MicroFrameObject;
 class MicroControlFlowGraph;
 class MicroBuilder;
 class MicroSsaState;
+
+namespace Math
+{
+    enum class FoldStatus : uint8_t;
+}
 
 namespace MicroPassHelpers
 {
@@ -38,17 +42,7 @@ namespace MicroPassHelpers
     // Multiply leaves those flags undefined and shifts depend on the count.
     inline bool isFlagReuseSafeMicroOp(const MicroOp op)
     {
-        switch (op)
-        {
-            case MicroOp::Add:
-            case MicroOp::Subtract:
-            case MicroOp::And:
-            case MicroOp::Or:
-            case MicroOp::Xor:
-                return true;
-            default:
-                return false;
-        }
+        return isScalarAluOp(op);
     }
 
     // Matches a 64-bit add or subtract of an immediate to the stack pointer and reads its amount.
@@ -603,11 +597,6 @@ namespace MicroPassHelpers
     uint32_t computeNextVirtualFloatRegIndex(const MicroPassContext& context);
     // One operand walk when a pass needs fresh registers from both files.
     void computeNextVirtualRegIndices(const MicroPassContext& context, uint32_t& outIntIndex, uint32_t& outFloatIndex);
-
-    // Replace all uses of 'fromReg' with 'toReg' in instructions after 'afterInstRef',
-    // within the same local flow region (stops at redefinition of either register, calls,
-    // labels, branches). Returns the number of uses replaced.
-    uint32_t replaceRegInLocalUses(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef afterInstRef, MicroReg fromReg, MicroReg toReg);
 
     // The addressing-piece layout of the AMC opcode family. These instructions address
     // memory as base + index * scale + offset, and the table in 'MicroInstr.Def.inc' cannot

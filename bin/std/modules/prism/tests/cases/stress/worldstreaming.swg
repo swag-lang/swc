@@ -89,7 +89,7 @@ using Core, Core.Math
     const Count = 4096_u32
     const Base  = Count * 128_u64
     let streaming = MeshStreaming.create(null, false)
-    defer Memory.delete(streaming)
+    defer MeshStreaming.close(streaming)
     for index in Count
     {
         var mesh = StreamedMesh{stage: .Levels, resident: 0, drawn: 0}

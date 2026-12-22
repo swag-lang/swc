@@ -91,9 +91,9 @@ vec3 fogSurface(vec3 color, vec3 position)
     medium.rgb *= 256.0;
     if (prismFrame.fogExtra.w > far && depth > far)
     {
-        vec3 delta = position - cameraPosition.xyz;
+        vec3 delta = cameraLens.y == 0.0 ? position - cameraPosition.xyz : fogView.xyz * depth;
         float start = far / depth;
-        medium = extendFog(medium, cameraPosition.xyz + delta * start, normalize(delta), length(delta) * (1.0 - start), far,
+        medium = extendFog(medium, position - delta * (1.0 - start), normalize(delta), length(delta) * (1.0 - start), far,
                            prismFrame.fogProfile, prismFrame.fogExtra, prismFrame.fogRadiance.xyz,
                            prismFrame.fogAmbient, prismFrame.fogLights, fogVolume.y);
     }
@@ -168,11 +168,11 @@ Surface interpolatedSurface()
     // on the side of its front face, which faces the camera when the front face is seen.
 #ifdef PASS_VISIBILITY_RESOLVE
     vec3 face = normalize(resolveFaceNormal);
-    if ((dot(face, cameraPosition.xyz - worldPosition) < 0.0) == resolveFrontFacing)
+    if ((dot(face, towardCamera(worldPosition)) < 0.0) == resolveFrontFacing)
         face = -face;
 #else
     vec3 face = normalize(cross(dFdx(worldPosition), dFdy(worldPosition)));
-    if ((dot(face, cameraPosition.xyz - worldPosition) < 0.0) == gl_FrontFacing)
+    if ((dot(face, towardCamera(worldPosition)) < 0.0) == gl_FrontFacing)
         face = -face;
 #endif
     s.normal = face;
@@ -291,14 +291,16 @@ void main()
 #endif
 #endif
     fragment = vec4(encodeOctahedral(m.n), m.perceptualRoughness, m.metallic);
-    // Clip W is the view depth of the actual previous skinned or morphed point. Keep it
-    // with the motion vector; projecting the current point cannot recover that depth.
-    bool wasVisible = previousClip.w > 0.0;
+    // Clip W is the view depth of the actual previous skinned or morphed point, or clip Z gives
+    // it in an orthographic view. Keep it with the motion vector; projecting the current point
+    // cannot recover that depth.
+    float previousDepth = cameraLens.w == 0.0 ? previousClip.w : cameraLens.z + (previousClip.z * 0.5 + 0.5) * cameraLens.w;
+    bool wasVisible = previousDepth > 0.0;
     vec2 velocity = wasVisible ? (currentClip.xy / currentClip.w - previousClip.xy / previousClip.w) * 0.5 : vec2(0.0);
     // The reactive mask of the surface: a material that shows a view changes every frame without
     // moving, and its texels keep little history in the temporal resolves.
     float reactive = uint(matEmissive.w) != 0u ? ViewTextureReactive : 0.0;
-    motion = vec4(velocity, wasVisible ? log2(previousClip.w) : -65504.0, reactive);
+    motion = vec4(velocity, wasVisible ? log2(previousDepth) : -65504.0, reactive);
 #elif defined(PASS_SHADOW_FILTER)
 #ifdef ALPHA_MASK
     if (evaluateBaseColor(s).a < materialAlphaCutoff())
@@ -409,7 +411,7 @@ void main()
     {
         shaded = evaluateBaseColor(s);
         // Lift dark materials and keep enough camera-facing shading to read the shape.
-        vec3 view = normalize(cameraPosition.xyz - s.position);
+        vec3 view = normalize(towardCamera(s.position));
         float facing = abs(dot(normalize(s.normal), view));
         shaded.rgb = mix(shaded.rgb, vec3(1.0), 0.18) * mix(0.72, 1.0, facing);
     }

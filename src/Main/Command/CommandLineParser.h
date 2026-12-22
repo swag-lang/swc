@@ -38,7 +38,6 @@ struct ArgInfo
     HelpOptionGroup   group = HelpOptionGroup::Other;
 
     bool isEnum() const { return !choices.empty(); }
-    bool isEnumInt() const { return std::holds_alternative<EnumIntTarget>(target); }
     bool isBoolLike() const
     {
         return std::holds_alternative<bool*>(target) ||

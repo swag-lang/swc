@@ -251,6 +251,23 @@ func contains!{T, V}(values: maybe [..] const T, value: V)->bool
     return false
 }
 
+// Returns whether two values are equal, the way '==' compares a member of their type.
+//
+// '==' between two SIMD vectors answers one mask per lane, so whole vectors compare their bytes, as
+// they do inside a struct.
+#[Swag.ConstExpr]
+internal func equalValues!{T}(left, right: T)->bool
+{
+    #static if #typeof(#type T).kind == .Simd
+    {
+        return Memory.compare(ref left, ref right, #sizeof(T)) == 0
+    }
+    else
+    {
+        return left == right
+    }
+}
+
 // Returns whether two slices have the same length and equal elements.
 #[Swag.ConstExpr]
 func equals(dst, src: maybe [..] const u8)->bool
@@ -283,7 +300,7 @@ func equals!{T}(dst, src: maybe [..] const T)->bool
 
     let dstn = unwrap dst
     let srcn = unwrap src
-    for i in dstn.count where dstn[i] != srcn[i]
+    for i in dstn.count where not equalValues(dstn[i], srcn[i])
     {
         return false
     }

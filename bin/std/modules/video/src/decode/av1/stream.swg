@@ -1,6 +1,6 @@
 //! Format: AV1 picture track of a container.
 //! Supported: Profiles 0 through 2, packets of one temporal unit, seeks from key packets, and `av1C` records.
-//! Not supported: RGB, and seeks from forward key pictures alone.
+//! Not supported: Seeks from forward key pictures alone.
 //! Role: This file joins stored packets to the AV1 decoder and presents its pictures by display rank.
 //
 #global namespace Av1
@@ -17,7 +17,7 @@ struct Configuration
     shiftX:             u32     // How the chroma planes divide the luma sides.
     shiftY:             u32
     matrixCoefficients: u16 = UnspecifiedMatrix     // The code of H.273.
-    setup:   Array!{u8}     // The units to decode before the first packet.
+    setup:              Array!{u8}     // The units to decode before the first packet.
 }
 
 impl Configuration
@@ -26,16 +26,6 @@ impl Configuration
     mtd const chromaFormat()->u8
     {
         return .monochrome ? 0 : (.shiftY ? 1 : (.shiftX ? 2 : 3))
-    }
-}
-
-// Rejects the pictures that no planar YUV matrix describes.
-private func checkMatrix(matrix: u32) fail
-{
-    const RgbMatrix = 0_u32
-    if matrix == RgbMatrix
-    {
-        fail UnsupportedFormatError{"video decoder does not support AV1 RGB pictures"}
     }
 }
 
@@ -71,7 +61,7 @@ func readConfigurationRecord(bytes: [..] const u8)->Configuration fail
         let unit = try readUnit(units, ref position)
         if unit.kind == SequenceHeaderUnit
         {
-            var bits   = BitReader{bytes: unit.payload}
+            var bits = BitReader{bytes: unit.payload}
             discard try readSequenceHeader(ref bits)
         }
     }
@@ -179,7 +169,6 @@ impl Stream
             fail InvalidFormatError{"AV1 packet shows no picture at its presentation time"}
         }
 
-        try checkMatrix(picture.matrix)
         .packets.advance()
         return picture
     }
@@ -188,8 +177,9 @@ impl Stream
     // usual one for its size.
     private mtd const matrix(surface: *const Surface)->YuvMatrix
     {
-        let named = surface.matrix != UnspecifiedMatrix
-        return declaredMatrix(named ? cast(u16, surface.matrix) : .config.matrixCoefficients, .width, .height)
+        let code       = surface.matrix != UnspecifiedMatrix ? cast(u16, surface.matrix) : .config.matrixCoefficients
+        let fullPlanes = surface.planeCount == 3 and not surface.shiftX
+        return declaredMatrix(code, .width, .height, fullPlanes)
     }
 
     mtd decodeNext(source: *ByteSource, target: *Image) fail

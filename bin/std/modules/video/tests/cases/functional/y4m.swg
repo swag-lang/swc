@@ -749,6 +749,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     Swag.require(decodable[5].matches("a.mjpeg") and decodable[5].matches("a.MJPG"))
     Swag.require(decodable[6].matches("a.h264") and decodable[6].matches("a.264"))
     Swag.require(decodable[7].matches("a.hevc") and decodable[7].matches("a.H265"))
-    Swag.require(decodable[8].matches("a.mpg") and decodable[8].matches("a.VOB") and decodable[8].matches("a.m2v"))
-    Swag.require(decodable[9].matches("a.ts") and decodable[9].matches("a.M2TS") and decodable[9].matches("a.mts"))
+    Swag.require(decodable[8].matches("a.m4e"))
+    Swag.require(decodable[9].matches("a.mpg") and decodable[9].matches("a.VOB") and decodable[9].matches("a.m2v"))
+    Swag.require(decodable[10].matches("a.ts") and decodable[10].matches("a.M2TS") and decodable[10].matches("a.mts"))
 }

@@ -64,6 +64,7 @@ The built-in formats cover these streams.
 - ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
   H.264, H.265, and VP9 pictures, writes
   Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer III audio from classic sample tables.
+  H.264 and VP9 pictures and AAC-LC audio are also read from movie fragments of one track each.
   Motion JPEG output can write a pixel aspect ratio. [[Video.Mp4.FragmentedWriter]] separately
   writes already encoded H.264 packets as bounded fragments, optionally interleaved with up to four
   AAC-LC sound tracks, and can resume after the last complete fragment of a stopped recording.

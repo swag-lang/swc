@@ -1,6 +1,6 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, or VP9 video and AAC-LC or MPEG Layer III audio, classic AAC-LC or MPEG Layer III audio-only files, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits.
-//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, movie fragments of pictures other than H.264, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/H.264/H.265/VP9, and audio codecs other than AAC-LC or Layer III.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, or VP9 video and AAC-LC or MPEG Layer III audio, classic AAC-LC or MPEG Layer III audio-only files, plus bounded H.264, VP9 and AAC-LC movie fragments with simple final audio edits.
+//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, movie fragments of pictures other than H.264 or VP9, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/H.264/H.265/VP9, and audio codecs other than AAC-LC or Layer III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
 #global namespace Mp4
@@ -57,6 +57,8 @@ const FragmentTrackId        = fourCc('t'_u32, 'r'_u32, 'a'_u32, 'f'_u32)
 const FragmentTrackHeaderId  = fourCc('t'_u32, 'f'_u32, 'h'_u32, 'd'_u32)
 const FragmentDecodeTimeId   = fourCc('t'_u32, 'f'_u32, 'd'_u32, 't'_u32)
 const FragmentRunId          = fourCc('t'_u32, 'r'_u32, 'u'_u32, 'n'_u32)
+const FragmentDefaultsId     = fourCc('m'_u32, 'v'_u32, 'e'_u32, 'x'_u32)
+const TrackDefaultsId        = fourCc('t'_u32, 'r'_u32, 'e'_u32, 'x'_u32)
 
 const JpegCodecIds: [3] u32 = [
     fourCc('j'_u32, 'p'_u32, 'e'_u32, 'g'_u32),
@@ -224,20 +226,13 @@ internal struct AudioFragmentSamples
     samples: Array!{FragmentSample}
 }
 
-// One explicit sample in a fragmented track run.
-private struct FragmentRunSample
+// What the samples of a fragmented track share unless their fragment or run says otherwise.
+private struct FragmentDefaults
 {
-    duration:    u32
-    size:        u32
-    flags:       u32
-    composition: u32
-}
-
-// The run's media-data displacement and its explicit samples.
-private struct FragmentRun
-{
-    dataOffset: u32
-    samples:    Array!{FragmentRunSample}
+    trackId:  u32
+    duration: u32
+    size:     u32
+    flags:    u32
 }
 
 // One run of samples sharing a duration.
@@ -321,6 +316,7 @@ internal struct Layout
     audioTracks:      Array!{Track}
     fragments:        Array!{FragmentSample}
     audioFragments:   Array!{AudioFragmentSamples}
+    fragmentDefaults: Array!{FragmentDefaults}
     hasMovie:         bool
     hasVideo:         bool
     hasFragments:     bool
@@ -596,13 +592,13 @@ impl Layout
                     fail InvalidFormatError{"MP4 movie fragment is out of order"}
                 }
 
-                if not .track.isAvc or
+                if (not .track.isAvc and not .track.isVp9) or
                    .audioTracks.count > 4 or
                    .hasUnsupportedFragmentAudioTrack() or
                    (not .hasFragments and .track.sizes.count) or
                    .hasClassicAudioSamples()
                 {
-                    fail UnsupportedFormatError{"MP4 fragments need H.264 and at most four AAC tracks without classic samples"}
+                    fail UnsupportedFormatError{"MP4 fragments need H.264 or VP9 and at most four AAC tracks without classic samples"}
                 }
 
                 pending       = try .parseFragment(source, start, box.end)
@@ -755,6 +751,10 @@ impl Layout
                     .audioFragments.add(#move fragments)
                 }
             }
+            else if box.kind == FragmentDefaultsId
+            {
+                try .parseFragmentDefaults(source, box.end)
+            }
             else if box.kind == MovieHeaderId
             {
                 let version = try readFullBox(source)
@@ -777,7 +777,31 @@ impl Layout
         }
     }
 
-    // Reads the video or AAC-LC sample layout emitted by FragmentedWriter.
+    // Reads the sample defaults the movie declares for each of its fragmented tracks.
+    mtd parseFragmentDefaults(source: *ByteSource, end: u64) fail
+    {
+        while source.position() + BoxHeaderSize <= end
+        {
+            let box = try readBox(source, end)
+            if box.kind == TrackDefaultsId
+            {
+                const DefaultsSize = 24_u64
+                if box.end - source.position() < DefaultsSize
+                {
+                    fail InvalidFormatError{"MP4 fragment track defaults are truncated"}
+                }
+
+                discard try readFullBox(source)
+                let trackId = try source.readBigEndian!{u32}()
+                try checkFragmentDescription(try source.readBigEndian!{u32}())
+                .fragmentDefaults.add({trackId, try source.readBigEndian!{u32}(), try source.readBigEndian!{u32}(), try source.readBigEndian!{u32}()})
+            }
+
+            try source.seek(box.end)
+        }
+    }
+
+    // Reads the samples of the only track of a movie fragment.
     mtd parseFragment(source: *ByteSource, start, end: u64)->FragmentTrackSamples fail
     {
         var result: #returntype
@@ -816,88 +840,55 @@ impl Layout
     {
         var hasHeader = false
         var hasTime   = false
-        var hasRun    = false
+        var result:     #returntype
+        var shared:     FragmentDefaults
         var decodeTime: u64
-        var trackId:    u32
-        var run:        FragmentRun
 
+        // Data offsets count from here. A run without one follows the run before it.
+        var base   = start
+        var offset = start
         while source.position() + BoxHeaderSize <= end
         {
             let box = try readBox(source, end)
             switch box.kind
             {
             case FragmentTrackHeaderId:
-                if hasHeader or box.end - source.position() < 8
+                if hasHeader
                 {
                     fail InvalidFormatError{"MP4 fragment track header is incomplete or repeated"}
                 }
 
-                let header = try source.readBigEndian!{u32}()
-                let track  = try source.readBigEndian!{u32}()
-                if header != 0x0002_0000 or not track
-                {
-                    fail UnsupportedFormatError{"MP4 fragment track header is unsupported"}
-                }
-
-                trackId   = track
+                shared    = try .readFragmentHeader(source, box.end, ref base)
+                offset    = base
                 hasHeader = true
 
             case FragmentDecodeTimeId:
-                if hasTime or box.end - source.position() < 12
+                if hasTime or box.end - source.position() < 8
                 {
                     fail InvalidFormatError{"MP4 fragment decode time is incomplete or repeated"}
                 }
 
-                if (try source.readBigEndian!
-                    {
-                    u32
-                    }()) != 0x0100_0000
+                let version = try readFullBox(source)
+                if version > 1
                 {
                     fail UnsupportedFormatError{"MP4 fragment decode-time version is unsupported"}
                 }
 
-                decodeTime = try source.readBigEndian!{u64}()
-                if decodeTime > cast(u64, Swag.S64.Max)
+                if version == 1 and box.end - source.position() < 8
                 {
-                    fail UnsupportedFormatError{"MP4 fragment decode time exceeds the supported range"}
+                    fail InvalidFormatError{"MP4 fragment decode time is incomplete or repeated"}
                 }
 
-                hasTime = true
+                decodeTime = version == 1 ? try source.readBigEndian!{u64}() : cast(u64, try source.readBigEndian!{u32}())
+                hasTime    = true
 
             case FragmentRunId:
-                if hasRun or box.end - source.position() < 12
+                if not hasHeader or not hasTime
                 {
-                    fail InvalidFormatError{"MP4 fragment run is incomplete or repeated"}
+                    fail InvalidFormatError{"MP4 movie fragment lacks a complete video run"}
                 }
 
-                if (try source.readBigEndian!
-                    {
-                    u32
-                    }()) != 0x0100_0F01
-                {
-                    fail UnsupportedFormatError{"MP4 fragment sample fields are unsupported"}
-                }
-
-                let sampleCount = try source.readBigEndian!{u32}()
-                if not sampleCount or sampleCount > 1_024
-                {
-                    fail UnsupportedFormatError{"MP4 fragment sample count is outside the supported range"}
-                }
-
-                run.dataOffset = try source.readBigEndian!{u32}()
-                if cast(u64, sampleCount) * 16 > box.end - source.position()
-                {
-                    fail InvalidFormatError{"MP4 fragment run has incomplete samples"}
-                }
-
-                run.samples.reserve(sampleCount)
-                for sampleCount
-                {
-                    run.samples.add({try source.readBigEndian!{u32}(), try source.readBigEndian!{u32}(),
-                                     try source.readBigEndian!{u32}(), try source.readBigEndian!{u32}()})
-                }
-
-                hasRun = true
+                try readFragmentRun(source, box.end, ref shared, base, ref offset, ref decodeTime, ref result.samples)
             }
 
             try source.seek(box.end)
@@ -908,51 +899,164 @@ impl Layout
             fail InvalidFormatError{"MP4 track fragment ends with a partial box"}
         }
 
-        if not hasHeader or not hasTime or not hasRun
+        if result.samples.isEmpty()
         {
             fail InvalidFormatError{"MP4 movie fragment lacks a complete video run"}
         }
 
-        let displacement = cast #bit(s32, run.dataOffset)
-        if displacement < 0 or cast(u64, displacement) > Swag.U64.Max - start
+        result.trackId = shared.trackId
+        return result
+    }
+
+    // Reads which track a fragment extends and what its samples share. An explicit data origin replaces `base`.
+    mtd readFragmentHeader(source: *ByteSource, end: u64, base: *u64)->FragmentDefaults fail
+    {
+        const HasDataOrigin         = 0x01_u32
+        const HasDescription        = 0x02_u32
+        const HasDuration           = 0x08_u32
+        const HasSize               = 0x10_u32
+        const HasFlags              = 0x20_u32
+        const StartsAtMovieFragment = 0x0002_0000_u32
+        if end - source.position() < 8
+        {
+            fail InvalidFormatError{"MP4 fragment track header is incomplete or repeated"}
+        }
+
+        let header = try source.readBigEndian!{u32}()
+        let track  = try source.readBigEndian!{u32}()
+        if not track or header & ~(HasDataOrigin | HasDescription | HasDuration | HasSize | HasFlags | StartsAtMovieFragment) != 0
+        {
+            fail UnsupportedFormatError{"MP4 fragment track header is unsupported"}
+        }
+
+        let fields = Swag.countOnes(header & (HasDescription | HasDuration | HasSize | HasFlags)) + (header & HasDataOrigin ? 2_u32 : 0)
+        if end - source.position() < cast(u64, fields) * 4
+        {
+            fail InvalidFormatError{"MP4 fragment track header is incomplete or repeated"}
+        }
+
+        var result = FragmentDefaults{trackId: track}
+        for defaults in .fragmentDefaults where defaults.trackId == track
+        {
+            result = defaults
+        }
+
+        if header & HasDataOrigin
+        {
+            deref base = try source.readBigEndian!{u64}()
+        }
+
+        if header & HasDescription
+        {
+            try checkFragmentDescription(try source.readBigEndian!{u32}())
+        }
+
+        if header & HasDuration
+        {
+            result.duration = try source.readBigEndian!{u32}()
+        }
+
+        if header & HasSize
+        {
+            result.size = try source.readBigEndian!{u32}()
+        }
+
+        if header & HasFlags
+        {
+            result.flags = try source.readBigEndian!{u32}()
+        }
+
+        return result
+    }
+}
+
+// Tracks keep the first of their sample descriptions, which fragments number from one.
+private func checkFragmentDescription(index: u32) fail
+{
+    if index != 1
+    {
+        fail UnsupportedFormatError{"MP4 fragment uses another sample description than the first one"}
+    }
+}
+
+// Appends the samples of one track run, and leaves `offset` and `decodeTime` at its end.
+private func readFragmentRun(source: *ByteSource, end: u64, shared: *const FragmentDefaults, base: u64, offset, decodeTime: *u64, samples: *Array!{FragmentSample}) fail
+{
+    const HasDataOffset  = 0x0001_u32
+    const HasFirstFlags  = 0x0004_u32
+    const HasDuration    = 0x0100_u32
+    const HasSize        = 0x0200_u32
+    const HasFlags       = 0x0400_u32
+    const HasComposition = 0x0800_u32
+    const NonSyncSample  = 0x0001_0000_u32
+    const MaxSamples     = 1_024_u64
+    if end - source.position() < 8
+    {
+        fail InvalidFormatError{"MP4 fragment run is incomplete"}
+    }
+
+    let header  = try source.readBigEndian!{u32}()
+    let version = header >> 24
+    let fields  = header & 0x00FF_FFFF
+    if version > 1 or fields & ~(HasDataOffset | HasFirstFlags | HasDuration | HasSize | HasFlags | HasComposition) != 0
+    {
+        fail UnsupportedFormatError{"MP4 fragment sample fields are unsupported"}
+    }
+
+    let count = try source.readBigEndian!{u32}()
+    if not count or samples.count + count > MaxSamples
+    {
+        fail UnsupportedFormatError{"MP4 fragment sample count is outside the supported range"}
+    }
+
+    let leading   = Swag.countOnes(fields & (HasDataOffset | HasFirstFlags))
+    let perSample = Swag.countOnes(fields & (HasDuration | HasSize | HasFlags | HasComposition))
+    if (cast(u64, count) * perSample + leading) * 4 > end - source.position()
+    {
+        fail InvalidFormatError{"MP4 fragment run has incomplete samples"}
+    }
+
+    if fields & HasDataOffset
+    {
+        let displacement = cast #bit(s32, try source.readBigEndian!{u32}())
+        if displacement < 0 or cast(u64, displacement) > Swag.U64.Max - base
         {
             fail InvalidFormatError{"MP4 fragment sample offset is invalid"}
         }
 
-        var offset = start + cast(u64, displacement)
-        var result: #returntype
-        result.trackId = trackId
-        result.samples.reserve(run.samples.count)
-        for sample in run.samples
+        deref offset = base + cast(u64, displacement)
+    }
+
+    let firstFlags = fields & HasFirstFlags ? try source.readBigEndian!{u32}() : shared.flags
+    samples.reserve(samples.count + count)
+    for index in count
+    {
+        let duration = fields & HasDuration ? try source.readBigEndian!{u32}() : shared.duration
+        let size     = fields & HasSize ? try source.readBigEndian!{u32}() : shared.size
+        let flags    = fields & HasFlags ? try source.readBigEndian!{u32}() : (index ? shared.flags : firstFlags)
+        let stored   = fields & HasComposition ? try source.readBigEndian!{u32}() : 0_u32
+        if not duration or not size or size > Swag.U64.Max - deref offset
         {
-            if not sample.duration or
-               not sample.size or
-               sample.size > Swag.U64.Max - offset or
-               sample.duration > Swag.U64.Max - decodeTime
-            {
-                fail InvalidFormatError{"MP4 fragment sample size or duration is invalid"}
-            }
-
-            if decodeTime > cast(u64, Swag.S64.Max)
-            {
-                fail UnsupportedFormatError{"MP4 fragment decode time exceeds the supported range"}
-            }
-
-            let composition = cast #bit(s32, sample.composition)
-            let decode      = cast(s64, decodeTime)
-            if (composition < 0 and -cast(s64, composition) > decode) or
-               (composition > 0 and decode > Swag.S64.Max - composition)
-            {
-                fail InvalidFormatError{"MP4 fragment presentation time is outside the supported range"}
-            }
-
-            result.samples.add({offset, sample.size, decodeTime, decode + composition, sample.duration,
-                                (sample.flags & 0x0001_0000) == 0})
-            offset     += sample.size
-            decodeTime += sample.duration
+            fail InvalidFormatError{"MP4 fragment sample size or duration is invalid"}
         }
 
-        return result
+        if deref decodeTime > cast(u64, Swag.S64.Max)
+        {
+            fail UnsupportedFormatError{"MP4 fragment decode time exceeds the supported range"}
+        }
+
+        // Only version 1 composition offsets are signed.
+        let composition = version ? cast(s64, cast #bit(s32, stored)) : cast(s64, stored)
+        let decode      = cast(s64, deref decodeTime)
+        if (composition < 0 and -composition > decode) or
+           (composition > 0 and decode > Swag.S64.Max - composition)
+        {
+            fail InvalidFormatError{"MP4 fragment presentation time is outside the supported range"}
+        }
+
+        samples.add({deref offset, size, deref decodeTime, decode + composition, duration, (flags & NonSyncSample) == 0})
+        deref offset     += size
+        deref decodeTime += duration
     }
 }
 

@@ -1113,12 +1113,19 @@ Its 14,437 bytes have SHA-256
 and bit-exact flags. Its 14,608 bytes have SHA-256
 `8cb518f7cfa49d3358afa54c80a70551554354251e2285cc9a3889621e3107db`.
 
+Two copies made the same way hold one movie fragment per group. `vp9-inter-fragmented.mp4`, with
+`-movflags frag_keyframe+empty_moov`, counts sample offsets from an explicit origin. Its 15,013 bytes
+have SHA-256 `b7a0c8ee79065690fa88321430f72164e1af69b6cf95d56c7d13fd1a5b657811`. `vp9-inter-dash.mp4`,
+with `-movflags dash+frag_keyframe`, counts them from each fragment and starts with segment indexes.
+Its 15,141 bytes have SHA-256
+`627339f1ccf971d9dcaa3ae32c73ba715409acf8bc4e2a940310475316658d12`.
+
 `vp9-inter-hidden-blocks.webm` splits every superframe, so each hidden picture has a block of its
 own at the time of the displayed picture after it. The EBML writer described above laid out
 the 54 blocks, seven to a cluster. Its 14,837 bytes have SHA-256
 `f49dedbdd164ea9e58cf007910ff83000164aeec16d3006cdc6452e5e166c540`.
 
-FFmpeg 6.1.1 decodes identical planes from the three files; `vp9.inter.swg` holds their CRC-32
+FFmpeg 6.1.1 decodes identical planes from the five files; `vp9.inter.swg` holds their CRC-32
 values. The files are covered by this repository's licence.
 
 `vp9-profile0.ivf` is one lossless 96×64 profile-zero VP9 key picture generated

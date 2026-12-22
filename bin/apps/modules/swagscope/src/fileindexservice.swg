@@ -107,16 +107,13 @@ private var g_FileIndexes: FileIndexService
 // The Explorer suggests a path after presenting its filesystem listing.
 func warmFileIndex(path: string)
 {
+    discard path
     #static if WINDOWS
     {
         if not Env.isSandboxed()
         {
             g_FileIndexes.enqueue({path: String.from(path), warm: true})
         }
-    }
-    else
-    {
-        discard path
     }
 }
 

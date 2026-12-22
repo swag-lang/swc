@@ -4612,6 +4612,7 @@ impl IWnd for Explorer
 
             .failure.hide()
             .listing = #move listing
+            Viewers.Archive.releaseModelScene(keptPath: .listing.path)
             if not .listing.isArchive and archiveColumnOnly(.sortColumn)
             {
                 // The listing already stands by name, which these columns leave a folder.
@@ -5812,7 +5813,8 @@ impl ExplorerGrid
             }
             else
             {
-                .paintArchiveReading(painter, rect, 2, Format.toString("%", entry.size), mono, colors.faintText, right: true)
+                let size = entry.converted ? String.from("—") : Format.toString("%", entry.size)
+                .paintArchiveReading(painter, rect, 2, size, mono, colors.faintText, right: true)
             }
 
             let member: maybe *const Viewers.Archive.ZipEntry = entry.archiveIndex < explorer.listing.archive.entries.count ?

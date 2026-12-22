@@ -2280,7 +2280,7 @@ Result CodeGen::emitDeferredActionsDownTo(size_t stopScopeIndex)
     return emitDeferredActionsFrom(deferScopes_.size() - 1, deferScopes_.back().actions.size(), stopScopeIndex, true);
 }
 
-Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::*ownerField, AstNodeRef ownerRef)
+Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::* ownerField, AstNodeRef ownerRef)
 {
     if (!hasDeferredStatements_)
         return Result::Continue;

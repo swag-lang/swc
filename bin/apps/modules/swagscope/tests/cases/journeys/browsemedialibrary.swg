@@ -29,7 +29,7 @@ using Core, Gui, Pixel
 
     expect library.verifyPosters(window)
     var selectedName = String.from(explorer.entries[explorer.shown[0]].name)
-    Swag.require(not explorer.entries[explorer.shown[0]].movie.title.isEmpty())
+    Swag.require(not explorer.entries[explorer.shown[0]].movie().title.isEmpty())
     explorer.grid.select(0)
     window.toggleInformation()
     let sheetReady = func|window, ref selectedName|()->bool

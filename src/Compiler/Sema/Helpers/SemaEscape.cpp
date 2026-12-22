@@ -2571,6 +2571,7 @@ namespace
                 // Global arguments outlive every frame, but their payloads can be invalidated.
                 // Retain the result's route to its global owner for invalidation checks;
                 // commitDeferredCallBorrows skips escape diagnostics for these records.
+                // A global is no parameter of the caller, so it contributes no summary edge.
                 if (info.kind == SemaEscapeKind::Static && info.sourceVar)
                 {
                     SemaEscapeDeferredCheck check;
@@ -2581,15 +2582,6 @@ namespace
                     check.staticSource = true;
 
                     outCapture.checks.push_back(std::move(check));
-                    if (!indirect && info.borrowedGlobalPointer)
-                    {
-                        SemaEscapeSummaryEdge edge;
-                        edge.caller              = sema.currentFunction();
-                        edge.callee              = summaryFn;
-                        edge.calleeParamIndex    = static_cast<uint32_t>(summaryParam);
-                        edge.callerGlobalPointer = info.borrowedGlobalPointer;
-                        outCapture.edges.push_back(edge);
-                    }
                     continue;
                 }
 
@@ -6350,8 +6342,6 @@ namespace SemaEscape
                     const uint64_t calleeMask = edge.calleeIndirect ? edge.callee->freesIndirectParamsMask() : edge.callee->freesParamsMask();
                     if ((calleeMask & calleeBit) && edge.caller->isSemaCompleted())
                     {
-                        if (edge.callerGlobalPointer)
-                            continue;
                         const uint64_t callerBit  = 1ULL << edge.callerParamIndex;
                         const uint64_t callerMask = edge.callerIndirect ? edge.caller->freesIndirectParamsMask() : edge.caller->freesParamsMask();
                         if (!(callerMask & callerBit))

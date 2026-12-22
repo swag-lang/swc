@@ -123,7 +123,7 @@ private func contentsHexDigit(value: u8)->s32
     case '0' to '9': return cast(s32, value - '0'_u8)
     case 'a' to 'f': return cast(s32, value - 'a'_u8) + 10
     case 'A' to 'F': return cast(s32, value - 'A'_u8) + 10
-    default: return -1
+    default:         return -1
     }
 }
 
@@ -274,7 +274,11 @@ private func readSplitBase64(source: [..] const u8, at: *u64, closing: u8)->Arra
 
             deref at += 1
         }
-        else if Latin1.isLetter(value) or Latin1.isDigit(value) or value == '+' or value == '/' or value == '='
+        else if Latin1.isLetter(value) or
+                Latin1.isDigit(value) or
+                value == '+' or
+                value == '/' or
+                value == '='
         {
             encoded += value
         }
@@ -340,19 +344,18 @@ func collectNotebook(path: string, collector: *ContentsCollector) fail
 }
 
 private const MediaTypes: [12] ContentsLabel = [
-    {"image/svg+xml", ".svg"},
-    {"image/x-icon", ".ico"},
+    {"image/svg+xml",            ".svg"},
+    {"image/x-icon",             ".ico"},
     {"image/vnd.microsoft.icon", ".ico"},
-    {"image/avif", ".avif"},
-    {"text/css", ".css"},
-    {"text/html", ".html"},
-    {"text/javascript", ".js"},
-    {"application/json", ".json"},
-    {"font/woff2", ".woff2"},
-    {"application/font-woff2", ".woff2"},
-    {"audio/mpeg", ".mp3"},
-    {"text/plain", ".txt"},
-]
+    {"image/avif",               ".avif"},
+    {"text/css",                 ".css"},
+    {"text/html",                ".html"},
+    {"text/javascript",          ".js"},
+    {"application/json",         ".json"},
+    {"font/woff2",               ".woff2"},
+    {"application/font-woff2",   ".woff2"},
+    {"audio/mpeg",               ".mp3"},
+    {"text/plain",               ".txt"}]
 
 // Returns the extension of a picture, font or recording a page carries under `mediaType`.
 private func mediaTypeExtension(mediaType: string)->string

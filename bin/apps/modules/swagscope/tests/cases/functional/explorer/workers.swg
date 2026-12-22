@@ -512,7 +512,7 @@ using Core, Gui, Pixel
     for 100
     {
         host.pump()
-        if explorer.entries[0].music.title == "Discovery"
+        if explorer.entries[0].music().title == "Discovery"
         {
             break
         }
@@ -525,7 +525,7 @@ using Core, Gui, Pixel
         Threading.Thread.sleep(1_ms)
     }
 
-    Swag.require(explorer.entries[0].music.title == "Discovery")
+    Swag.require(explorer.entries[0].music().title == "Discovery")
     explorer.showInformation()
     Swag.require(Utf8.contains(window.infoSheet.text(), "Daft Punk"))
 }
@@ -857,7 +857,7 @@ using Core, Gui, Pixel
     for row in 2
     {
         let entry = ref explorer.entries[explorer.shown[row]]
-        Swag.require(entry.directory and entry.mosaic.held == row + 1 and entry.mosaic.wholePicture)
+        Swag.require(entry.directory and entry.mosaic().held == row + 1 and entry.mosaic().wholePicture)
         Swag.require(entry.texture.width == picture.width and entry.texture.height == picture.height)
     }
 

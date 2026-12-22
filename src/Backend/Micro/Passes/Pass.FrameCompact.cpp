@@ -35,6 +35,16 @@ namespace
         bool pinned = false;
     };
 
+    // Regions that move together: a pointer formed where two of them meet may belong to either.
+    struct FrameGroup
+    {
+        uint32_t first     = 0;
+        uint32_t last      = 0;
+        uint32_t uses      = 0;
+        uint32_t alignment = 1;
+        bool     pinned    = false;
+    };
+
     // A displacement to rewrite once its region has moved.
     struct FrameReference
     {
@@ -53,6 +63,27 @@ namespace
         MicroInstrRef defRef    = MicroInstrRef::invalid();
         MicroInstrRef adjustRef = MicroInstrRef::invalid();
     };
+
+    // Packs the groups one after the other and returns the end of the last one, or no value when
+    // a pinned group would move. The regions of a group keep their spacing.
+    std::optional<uint64_t> packFrameGroups(const std::span<FrameRegion> regions, const std::span<const FrameGroup> groups)
+    {
+        uint64_t cursor = 0;
+        for (const FrameGroup& group : groups)
+        {
+            const uint64_t offset    = regions[group.first].offset;
+            const uint64_t misplaced = (offset - cursor) & (group.alignment - 1);
+            const uint64_t newOffset = cursor + misplaced;
+            if (group.pinned && newOffset != offset)
+                return {};
+
+            for (uint32_t index = group.first; index <= group.last; ++index)
+                regions[index].newOffset = newOffset + (regions[index].offset - offset);
+            cursor = regions[group.last].newOffset + regions[group.last].size;
+        }
+
+        return cursor;
+    }
 
     // The alignment an offset proves for a region whose type is unknown.
     uint32_t alignmentOfOffset(const uint64_t offset)
@@ -350,7 +381,7 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
 
     // Regions an address was formed at the start of. Such an address may as well be the
     // one-past-the-end pointer of the region before: when that one survives too, the two
-    // must keep their spacing, which the packing below does not promise.
+    // keep their spacing in the layout below.
     SmallVector<uint32_t> boundaryRegions;
 
     const auto markReference = [&](const MicroInstrRef ref, const uint8_t operandIndex, const bool immediate, const uint64_t offset, const uint64_t bytes, const bool formsAddress) {
@@ -488,30 +519,54 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
         }
     }
 
-    // A pointer formed at a boundary may belong to either side; both sides surviving would
-    // have to keep their spacing.
-    for (const uint32_t index : boundaryRegions)
+    SmallVector<uint32_t> regionUses;
+    regionUses.resize(regions.size(), 0);
+    for (const FrameReference& reference : references)
     {
-        if (regions[index - 1].live)
-            return Result::Continue;
+        if (reference.region != K_ABOVE_FRAME)
+            ++regionUses[reference.region];
     }
 
-    // The new layout: live regions packed in their original order.
-    cursor = 0;
-    for (FrameRegion& region : regions)
+    std::ranges::sort(boundaryRegions);
+    SmallVector<FrameGroup> groups;
+    for (uint32_t index = 0; index < regions.size(); ++index)
     {
+        const FrameRegion& region = regions[index];
         if (!region.live)
             continue;
 
-        region.newOffset = Math::alignUpU64(cursor, region.alignment);
-        if (region.pinned && region.newOffset != region.offset)
-            return Result::Continue;
-
-        cursor = region.newOffset + region.size;
+        const bool joined = index && regions[index - 1].live && std::ranges::binary_search(boundaryRegions, index);
+        if (!joined)
+            groups.push_back({.first = index});
+        FrameGroup& group = groups.back();
+        group.last        = index;
+        group.uses += regionUses[index];
+        // Within a group, only its distance to the alignment boundary is known to suit every region.
+        group.alignment = joined ? K_FRAME_ALIGNMENT : region.alignment;
+        group.pinned |= region.pinned;
     }
 
-    const uint64_t newRegion = Math::alignUpU64(cursor, K_FRAME_ALIGNMENT);
-    if (newRegion >= localRegion)
+    // The new layout: the groups with the most accesses per byte first, where displacements
+    // are short, or in their original order when that one does not fit.
+    SmallVector<FrameGroup> byDensity = groups;
+    const auto              groupSize = [&](const FrameGroup& group) {
+        return regions[group.last].offset + regions[group.last].size - regions[group.first].offset;
+    };
+    std::ranges::stable_sort(byDensity, [&](const FrameGroup& left, const FrameGroup& right) {
+        if (left.pinned != right.pinned)
+            return left.pinned;
+        return left.uses * groupSize(right) > right.uses * groupSize(left);
+    });
+
+    std::optional<uint64_t> end = packFrameGroups(regions, byDensity);
+    if (!end || Math::alignUpU64(*end, K_FRAME_ALIGNMENT) > localRegion)
+        end = packFrameGroups(regions, groups);
+    if (!end)
+        return Result::Continue;
+
+    const uint64_t newRegion = Math::alignUpU64(*end, K_FRAME_ALIGNMENT);
+    const bool     moved     = std::ranges::any_of(regions, [](const FrameRegion& region) { return region.live && region.newOffset != region.offset; });
+    if (newRegion > localRegion || (newRegion == localRegion && !moved))
         return Result::Continue;
 
     const uint64_t shrink = localRegion - newRegion;
@@ -551,6 +606,7 @@ Result MicroFrameCompactPass::run(MicroPassContext& context)
         if (region.live && region.known)
             context.frameObjects.push_back({.offset = region.newOffset, .size = region.size, .alignment = region.alignment});
     }
+    std::ranges::sort(context.frameObjects, {}, &MicroFrameObject::offset);
 
     context.passChanged = true;
     return Result::Continue;

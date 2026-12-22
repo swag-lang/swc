@@ -3,9 +3,10 @@
 
 using Swag, Core.Errors
 
-private func validateDecodedEnumOrBoolean(enumType: maybe typeinfo, data: [*] void) fail
+// Checks a decoded Boolean or closed enum. Values of any other type always pass.
+private func validateDecodedScalar(type: maybe typeinfo, data: [*] const void) fail
 {
-    if Reflection.isBool(enumType)
+    if Reflection.isBool(type)
     {
         if deref cast(*const u8, data) > 1
         {
@@ -15,21 +16,21 @@ private func validateDecodedEnumOrBoolean(enumType: maybe typeinfo, data: [*] vo
         return
     }
 
-    if not Reflection.isEnum(enumType) or
-       Reflection.hasAttribute(enumType, EnumFlags) or
-       Reflection.hasAttribute(enumType, Incomplete)
+    if not Reflection.isEnum(type) or
+       Reflection.hasAttribute(type, EnumFlags) or
+       Reflection.hasAttribute(type, Incomplete)
     {
         return
     }
 
-    if not Reflection.hasDeclaredValue(enumType, data)
+    if not Reflection.hasDeclaredValue(type, data)
     {
         fail SerializationError{"serialized value is not a member of the requested enum"}
     }
 }
 
-// Checks closed enums inside values filled outside the regular field path.
-private func validateDecodedEnumOrBooleans(dataType: maybe typeinfo, data: [*] u8) fail
+// Checks the Booleans and closed enums anywhere inside a value filled outside the regular field path.
+private func validateDecodedValue(dataType: maybe typeinfo, data: [*] const u8) fail
 {
     if not dataType
     {
@@ -37,64 +38,37 @@ private func validateDecodedEnumOrBooleans(dataType: maybe typeinfo, data: [*] u
     }
 
     let type = Reflection.resolveAliases(dataType)
-    if Reflection.isBool(type)
-    {
-        try validateDecodedEnumOrBoolean(type, data)
-        return
-    }
-
-    if Reflection.isEnum(type)
-    {
-        try validateDecodedEnumOrBoolean(type, data)
-        return
-    }
+    try validateDecodedScalar(type, data)
 
     let elementType = Reflection.dynamicArrayElementType(type)
     if elementType
     {
-        let array = cast(*Array!{u8}, data)
-        if not array.count
+        let array = cast(*const Array!{u8}, data)
+        if array.count
         {
-            return
+            try validateDecodedItems(elementType, unwrap array.buffer, array.count)
         }
-
-        var element = unwrap array.buffer
-        for array.count
-        {
-            try validateDecodedEnumOrBooleans(elementType, element)
-            element += elementType.sizeof
-        }
-
-        return
     }
-
-    if Reflection.isStaticArray(type)
+    else if Reflection.isStaticArray(type)
     {
         let arrayType = assume cast(*const TypeInfoArray, type)
-        var element   = data
-        for arrayType.count
-        {
-            try validateDecodedEnumOrBooleans(arrayType.pointedType, element)
-            element += arrayType.pointedType.sizeof
-        }
-
-        return
+        try validateDecodedItems(arrayType.pointedType, data, arrayType.count)
     }
-
-    if Reflection.isStruct(type) and type != String
+    else if Reflection.isStruct(type) and type != String
     {
         let structType = assume cast(*const TypeInfoStruct, type)
-        for ref field in structType.fields where field.pointedType()
+        for ref field in structType.fields where field.pointedType() and not isExcludedField(field)
         {
-            if Reflection.hasAttribute(field, NoSerialize) or
-               Reflection.hasAttribute(field.pointedType(), NoSerialize)
-            {
-                continue
-            }
-
-            try validateDecodedEnumOrBooleans(field.pointedType(),
-                                              data + field.offset)
+            try validateDecodedValue(field.pointedType(), data + field.offset)
         }
+    }
+}
+
+private func validateDecodedItems(elementType: typeinfo, items: [*] const u8, count: u64) fail
+{
+    for index in count
+    {
+        try validateDecodedValue(elementType, items + index * elementType.sizeof)
     }
 }
 
@@ -326,7 +300,7 @@ impl Decoder
             let fieldData = data + field.value.offset
             if itf and (try itf.readElement(field.value, fieldData, idecoder))
             {
-                try validateDecodedEnumOrBooleans(fieldType, fieldData)
+                try validateDecodedValue(fieldType, fieldData)
                 continue
             }
 
@@ -337,18 +311,10 @@ impl Decoder
                 {
                     try .readTypedContent(fieldData, fieldType)
                 }
-
-                continue
             }
             else
             {
-                if not (try .serializer.beginElement(field.value))
-                {
-                    try .endStructField(field.value)
-                    continue
-                }
-
-                scope
+                if try .serializer.beginElement(field.value)
                 {
                     defer #fail catch .endStructField(field.value)
                     try .readTypedContent(fieldData, fieldType)
@@ -357,12 +323,73 @@ impl Decoder
                 try .endStructField(field.value)
             }
         }
+    }
 
-        // Rebuild derived state after all fields have been read.
-        if itf
+    // Reads the fields of a struct for [[DecoderFlags.IgnoreStructFieldError]]: a field that fails
+    // goes back to its default value, and the others are still read.
+    private mtd readStructFieldsPermissive(plan: *const Plan, data: [*] u8, itf: maybe ISerialize) fail
+    {
+        let idecoder: IDecoder = me
+        for ref field in plan.fields
         {
-            try itf.postRead(data, idecoder)
-            try validateDecodedEnumOrBooleans(plan.structType, data)
+            let fieldType = field.value.pointedType
+            let fieldData = data + field.value.offset
+
+            // A string enum has no default value, so it goes back to what the caller put there.
+            var enumStorage: [#sizeof(string)] u8
+            var savedEnum:   maybe [*] const u8
+            if fieldType and
+               (fieldType.flags & TypeInfoFlags.RequiresExplicitInit) and
+               isStringEnum(fieldType)
+            {
+                Memory.copy(enumStorage.buffer, fieldData, enumStorage.count)
+                savedEnum = enumStorage.buffer
+            }
+
+            if itf and (try itf.readElement(field.value, fieldData, idecoder))
+            {
+                catch validateDecodedValue(fieldType, fieldData) as e
+                {
+                    if not restoreFailedField(fieldData, fieldType, savedEnum)
+                    {
+                        fail e
+                    }
+                }
+
+                continue
+            }
+
+            // A failed beginElement has already unwound itself. Pair it with endElement only after
+            // it has returned successfully.
+            var failure: Swag.Error
+            let found = catch .serializer.beginElement(field.value) into failure orelse false
+            if not failure.isEmpty()
+            {
+                continue
+            }
+
+            if not found
+            {
+                try .endStructField(field.value)
+                continue
+            }
+
+            catch
+            {
+                scope
+                {
+                    defer #fail catch .endStructField(field.value)
+                    try .readTypedContent(fieldData, fieldType)
+                }
+
+                try .endStructField(field.value)
+            } as e
+            {
+                if not restoreFailedField(fieldData, fieldType, savedEnum)
+                {
+                    fail e
+                }
+            }
         }
     }
 
@@ -393,403 +420,320 @@ impl Decoder
     // Reads the content of a value that readTypedContent has opened.
     private mtd readValueContent(data: [*] void, dataType: typeinfo) fail
     {
-        let enumType = Reflection.resolveAliases(dataType)
-        let isEnum   = Reflection.isEnum(enumType)
-        var type     = Reflection.resolveAliases(dataType)
-        type = Reflection.enumUnderlyingType(type)
-
-        // Native
+        let declaredType = Reflection.resolveAliases(dataType)
+        let type         = Reflection.enumUnderlyingType(declaredType)
         if type.kind == .Native
         {
-            let typeNative = assume cast(*const TypeInfoNative, type)
-            switch typeNative.nativeKind
+            try .readNativeValue(data, declaredType, type)
+        }
+        else if Reflection.isType(type)
+        {
+            let crc = try .serializer.readNative!{u32}()
+            deref cast(*maybe typeinfo, data) = Reflection.typeFromCrc(crc)
+        }
+        else if Reflection.isInterface(type)
+        {
+            try .readInterface(data, type)
+            return
+        }
+        else if type == String
+        {
+            var decoded     = try .serializer.readNative!{String}()
+            let destination = cast(*String, data)
+            Swag.drop(destination, 1)
+            deref destination = #nodrop #move decoded
+        }
+        else if Reflection.isStaticArray(type)
+        {
+            try .readStaticArray(data, assume cast(*const TypeInfoArray, type))
+        }
+        else if Reflection.isStruct(type)
+        {
+            let elementType = Reflection.dynamicArrayElementType(type)
+            if not elementType
             {
-            case .Bool:
-                deref cast(*bool, data) = try .serializer.readNative!{bool}()
-
-            case .U8:
-                deref cast(*u8, data) = try .serializer.readNative!{u8}()
-
-            case .U16:
-                deref cast(*u16, data) = try .serializer.readNative!{u16}()
-
-            case .U32, .Rune:
-                let value = try .serializer.readNative!{u32}()
-                #static if T == Read.TagBin
-                {
-                    if type == #typeof(rune) and
-                       (value > 0x10FFFF or (value >= 0xD800 and value <= 0xDFFF))
-                    {
-                        fail SerializationError{"TagBin rune is not a Unicode scalar value"}
-                    }
-                }
-
-                deref cast(*u32, data) = value
-
-            case .U64:
-                deref cast(*u64, data) = try .serializer.readNative!{u64}()
-
-            case .S8:
-                deref cast(*s8, data) = try .serializer.readNative!{s8}()
-
-            case .S16:
-                deref cast(*s16, data) = try .serializer.readNative!{s16}()
-
-            case .S32:
-                deref cast(*s32, data) = try .serializer.readNative!{s32}()
-
-            case .S64:
-                deref cast(*s64, data) = try .serializer.readNative!{s64}()
-
-            case .F32:
-                deref cast(*f32, data) = try .serializer.readNative!{f32}()
-
-            case .F64:
-                deref cast(*f64, data) = try .serializer.readNative!{f64}()
-
-            case .String:
-                if not isEnum
-                {
-                    #static if T == Read.TagBin
-                    {
-                        try .serializer.readBorrowedString(cast([*]u8, data), type.flags & .Nullable != 0)
-                        return
-                    }
-                    else
-                    {
-                        fail SerializationError{"deserializing a borrowed string is unsupported"}
-                    }
-                }
-
-                // Store a declared enum constant rather than borrowing the temporary parser text.
-                let text     = try .serializer.readNative!{Core.String}()
-                let typeEnum = assume cast(*const TypeInfoEnum, enumType)
-                var found    = false
-                for ref caseInfo in typeEnum.values where caseInfo.value
-                {
-                    let caseValue = deref cast(*const maybe string, unwrap caseInfo.value)
-                    if caseValue and unwrap caseValue == text.toString()
-                    {
-                        deref cast(*string, data) = unwrap caseValue
-                        found = true
-                        break
-                    }
-                }
-
-                if not found
-                {
-                    fail SerializationError{"serialized value is not a member of the requested enum"}
-                }
-
-            default:
-                break
+                try .readStruct(cast([*] u8, data), assume cast(*const TypeInfoStruct, type))
+                return
             }
 
-            try validateDecodedEnumOrBoolean(enumType, data)
-
+            try .readDynamicArray(data, type, elementType)
+        }
+        else
+        {
             return
         }
 
-        if Reflection.isType(type)
-        {
-            let crc      = try .serializer.readNative!{u32}()
-            let typeType = Reflection.typeFromCrc(crc)
-            deref cast(*maybe typeinfo, data) = typeType
-            try validateDecodedEnumOrBoolean(enumType, data)
-            return
-        }
+        try validateDecodedScalar(declaredType, data)
+    }
 
-        if Reflection.isInterface(type)
+    // Reads a native value. `type` is the underlying type of `declaredType` when that one is an enum.
+    private mtd readNativeValue(data: [*] void, declaredType, type: typeinfo) fail
+    {
+        let typeNative = assume cast(*const TypeInfoNative, type)
+        switch typeNative.nativeKind
         {
+        case .Bool:
+            deref cast(*bool, data) = try .serializer.readNative!{bool}()
+
+        case .U8:
+            deref cast(*u8, data) = try .serializer.readNative!{u8}()
+
+        case .U16:
+            deref cast(*u16, data) = try .serializer.readNative!{u16}()
+
+        case .U64:
+            deref cast(*u64, data) = try .serializer.readNative!{u64}()
+
+        case .S8:
+            deref cast(*s8, data) = try .serializer.readNative!{s8}()
+
+        case .S16:
+            deref cast(*s16, data) = try .serializer.readNative!{s16}()
+
+        case .S32:
+            deref cast(*s32, data) = try .serializer.readNative!{s32}()
+
+        case .S64:
+            deref cast(*s64, data) = try .serializer.readNative!{s64}()
+
+        case .F32:
+            deref cast(*f32, data) = try .serializer.readNative!{f32}()
+
+        case .F64:
+            deref cast(*f64, data) = try .serializer.readNative!{f64}()
+
+        case .U32, .Rune:
+            let value = try .serializer.readNative!{u32}()
             #static if T == Read.TagBin
             {
-                fail SerializationError{"TagBin interfaces are unsupported"}
+                if type == #typeof(rune) and not Utf8.isValidRune(cast(rune, value))
+                {
+                    fail SerializationError{"TagBin rune is not a Unicode scalar value"}
+                }
+            }
+
+            deref cast(*u32, data) = value
+
+        case .String:
+            if Reflection.isEnum(declaredType)
+            {
+                try .readStringEnum(data, assume cast(*const TypeInfoEnum, declaredType))
+                return
+            }
+
+            #static if T == Read.TagBin
+            {
+                try .serializer.readBorrowedString(cast([*] u8, data), type.flags & .Nullable != 0)
             }
             else
             {
-                let itf = cast(*Swag.Interface, data)
+                fail SerializationError{"deserializing a borrowed string is unsupported"}
+            }
 
-                try .serializer.beginSection(.Raw)
-                defer #nofail try .serializer.endSection()
-                defer #fail catch .serializer.endSection()
+        default:
+            break
+        }
+    }
 
-                var objType, itfType: maybe typeinfo
-                var typeVal: TypeValue
-                typeVal.pointedType = #typeof(maybe typeinfo)
-
-                try .readTypeValue(typeVal, ref objType)
-                if objType
-                {
-                    try .readTypeValue(typeVal, ref itfType)
-                }
-
-                if objType
-                {
-                    let dynamicType = unwrap objType
-                    if not itfType
-                    {
-                        fail SerializationError{"serialized interface type is missing"}
-                    }
-
-                    if not Swag.typeCmp(unwrap itfType, type, .Strict)
-                    {
-                        fail SerializationError{"serialized interface type does not match the requested interface"}
-                    }
-
-                    if not Reflection.hasInterface(dynamicType, type)
-                    {
-                        fail SerializationError{"interface object type does not implement the requested interface"}
-                    }
-
-                    typeVal.pointedType = dynamicType
-                    let obj = Memory.new(dynamicType)
-
-                    var decoded = false
-                    defer #fail if not decoded
-                    {
-                        Memory.delete(obj, dynamicType)
-                    }
-
-                    try .readTypeValue(typeVal, obj)
-                    if .trackReadAllAllocations
-                    {
-                        .readAllAllocations.add({ptr: obj, type: dynamicType})
-                    }
-
-                    itf.itable = Swag.tableOf(dynamicType, itfType)
-                    itf.obj    = obj
-                    decoded    = true
-                }
-
+    // Reads the value of a string enum, storing the declared constant rather than the parsed text.
+    private mtd readStringEnum(data: [*] void, enumType: *const TypeInfoEnum) fail
+    {
+        let text = try .serializer.readNative!{Core.String}()
+        for ref member in enumType.values where member.value
+        {
+            let declared = deref cast(*const maybe string, unwrap member.value)
+            if declared and unwrap declared == text.toString()
+            {
+                deref cast(*string, data) = unwrap declared
                 return
             }
         }
 
-        if Reflection.isStruct(type)
+        fail SerializationError{"serialized value is not a member of the requested enum"}
+    }
+
+    // Reads an interface value into a new object, or leaves the interface alone when the document
+    // holds a null type.
+    private mtd readInterface(data: [*] void, type: typeinfo) fail
+    {
+        #static if T == Read.TagBin
         {
-            // Core.String
-            if type == String
-            {
-                var decoded     = try .serializer.readNative!{String}()
-                let destination = cast(*String, data)
-                Swag.drop(destination, 1)
-                deref destination = #nodrop #move decoded
+            fail SerializationError{"TagBin interfaces are unsupported"}
+        }
+        else
+        {
+            try .serializer.beginSection(.Raw)
+            defer #nofail try .serializer.endSection()
+            defer #fail catch .serializer.endSection()
 
-                try validateDecodedEnumOrBoolean(enumType, data)
+            var typeVal: TypeValue
+            typeVal.pointedType = #typeof(maybe typeinfo)
+            var objType, itfType: maybe typeinfo
+            try .readTypeValue(typeVal, ref objType)
+            if not objType
+            {
                 return
             }
 
-            // Core.Array
-            let valueType = Reflection.dynamicArrayElementType(type)
-            if valueType
+            try .readTypeValue(typeVal, ref itfType)
+            if not itfType
             {
-                var count   = 0_u64
-                let treated = try .serializer.beginSequence(type, data, ref count)
-                defer #nofail try .serializer.endSequence()
-                defer #fail catch .serializer.endSequence()
-
-                if not treated
-                {
-                    Reflection.clearDynamicArray(data, valueType)
-                    let initialize = Reflection.canDefaultInit(valueType)
-                    while .serializer.toNextSequenceElement(ref count)
-                    {
-                        let bufArr = Reflection.appendDynamicArrayElement(data, valueType, initialize)
-                        try .readTypedContent(bufArr, valueType)
-                    }
-                }
-
-                try validateDecodedEnumOrBoolean(enumType, data)
-                return
+                fail SerializationError{"serialized interface type is missing"}
             }
 
-            // A structure with an implementation of ISerialize
-            let idecoder: IDecoder = me
-            let itf = Swag.makeInterface(data, type, ISerialize)
-            if itf != null
+            if not Swag.typeCmp(itfType, type, .Strict)
             {
-                if try itf.read(idecoder)
-                {
-                    try validateDecodedEnumOrBooleans(type, cast([*] u8, data))
-                    return
-                }
+                fail SerializationError{"serialized interface type does not match the requested interface"}
             }
 
-            // Generic struct load, driven by the shared per-type plan.
-            let structType = assume cast(*const TypeInfoStruct, type)
-            let treated    = try .serializer.beginStruct(structType, data)
-            defer #nofail try .serializer.endStruct()
-            defer #fail catch .serializer.endStruct()
-            if treated
+            if not Reflection.hasInterface(objType, type)
             {
-                if itf
-                {
-                    try itf.postRead(data, idecoder)
-                }
-
-                try validateDecodedEnumOrBooleans(type, cast([*] u8, data))
-
-                return
+                fail SerializationError{"interface object type does not implement the requested interface"}
             }
 
-            #static if T == Read.TagBin
+            let obj = Memory.new(unwrap objType)
+            typeVal.pointedType = objType
+            scope
             {
-                let plan = try .serializer.currentPlan()
-                for ref planned in plan.fields
+                defer #fail Memory.delete(obj, unwrap objType)
+                try .readTypeValue(typeVal, obj)
+            }
+
+            if .trackReadAllAllocations
+            {
+                .readAllAllocations.add({ptr: obj, type: unwrap objType})
+            }
+
+            let itf = cast(*Swag.Interface, data)
+            itf.itable = Swag.tableOf(objType, itfType)
+            itf.obj    = obj
+        }
+    }
+
+    private mtd readDynamicArray(data: [*] void, type, elementType: typeinfo) fail
+    {
+        var count: u64
+        let treated = try .serializer.beginSequence(type, data, ref count)
+        defer #nofail try .serializer.endSequence()
+        defer #fail catch .serializer.endSequence()
+        if treated
+        {
+            return
+        }
+
+        Reflection.clearDynamicArray(data, elementType)
+        let initialize = Reflection.canDefaultInit(elementType)
+        while .serializer.toNextSequenceElement(ref count)
+        {
+            let element = Reflection.appendDynamicArrayElement(data, elementType, initialize)
+            try .readTypedContent(element, elementType)
+        }
+    }
+
+    private mtd readStaticArray(data: [*] void, type: *const TypeInfoArray) fail
+    {
+        let elementType = type.pointedType
+        var count       = type.count
+        let treated     = try .serializer.beginSequence(elementType, data, ref count)
+        defer #nofail try .serializer.endSequence()
+        defer #fail catch .serializer.endSequence()
+        if treated
+        {
+            return
+        }
+
+        var element = cast([*] u8, data)
+        #static if T == Read.TagBin
+        {
+            while .serializer.toNextSequenceElement(ref count)
+            {
+                try .readTypedContent(element, elementType)
+                element += elementType.sizeof
+            }
+        }
+        else
+        {
+            for count
+            {
+                try .readTypedContent(element, elementType)
+                element += elementType.sizeof
+            }
+        }
+    }
+
+    private mtd readStruct(data: [*] u8, type: *const TypeInfoStruct) fail
+    {
+        let idecoder: IDecoder = me
+        let itf = Swag.makeInterface(data, type, ISerialize)
+        if itf != null and (try itf.read(idecoder))
+        {
+            try validateDecodedValue(type, data)
+            return
+        }
+
+        let treated = try .serializer.beginStruct(type, data)
+        defer #nofail try .serializer.endStruct()
+        defer #fail catch .serializer.endStruct()
+        if treated
+        {
+            if itf
+            {
+                try itf.postRead(data, idecoder)
+            }
+
+            try validateDecodedValue(type, data)
+            return
+        }
+
+        #static if T == Read.TagBin
+        {
+            try .readRecordFields(data)
+        }
+        else
+        {
+            let plan = try .cachedPlanFor(type)
+            if .flags & .IgnoreStructFieldError
+            {
+                try .readStructFieldsPermissive(plan, data, itf)
+            }
+            else
+            {
+                try .readStructFields(plan, data, itf)
+            }
+        }
+
+        // Rebuild derived state after all fields have been read.
+        if itf
+        {
+            try itf.postRead(data, idecoder)
+            try validateDecodedValue(type, data)
+        }
+    }
+
+    // Reads the fields of the current TagBin record, which it finds by numeric ID.
+    private mtd readRecordFields(data: [*] u8) fail
+    {
+        #static if T == Read.TagBin
+        {
+            let plan = try .serializer.currentPlan()
+            for ref planned in plan.fields
+            {
+                if not (try .serializer.beginElementId(planned.id))
                 {
-                    let field     = planned.value
-                    let fieldData = cast([*]u8, data) + field.offset
-                    if not (try .serializer.beginElementId(planned.id))
-                    {
-                        try .serializer.endElementId()
-                        continue
-                    }
-
-                    scope
-                    {
-                        defer #fail catch .serializer.endElementId()
-                        try .readTypedContent(fieldData, field.pointedType)
-                    }
-
                     try .serializer.endElementId()
+                    continue
                 }
 
-                try .serializer.finishStruct()
-
-                if itf
+                scope
                 {
-                    try itf.postRead(data, idecoder)
-                    try validateDecodedEnumOrBooleans(type, cast([*]u8, data))
+                    defer #fail catch .serializer.endElementId()
+                    try .readTypedContent(data + planned.value.offset, planned.value.pointedType)
                 }
 
-                return
-            }
-            else
-            {
-                let plan = try .cachedPlanFor(structType)
-                if not (.flags & .IgnoreStructFieldError)
-                {
-                    try .readStructFields(plan, cast([*] u8, data), itf)
-                    return
-                }
-
-                for ref field, index in plan.fields
-                {
-                    let fieldType = field.value.pointedType
-                    let fieldData = cast([*] u8, data) + field.value.offset
-                    var enumStorage: [#sizeof(string)] u8
-                    var savedEnum:   maybe [*] const u8
-                    if (.flags & .IgnoreStructFieldError) and
-                       fieldType and
-                       (fieldType.flags & TypeInfoFlags.RequiresExplicitInit) and
-                       isStringEnum(unwrap fieldType)
-                    {
-                        Memory.copy(enumStorage.buffer, fieldData, enumStorage.count)
-                        savedEnum = enumStorage.buffer
-                    }
-
-                    if itf and
-                       (try itf.readElement(field.value, fieldData, idecoder))
-                    {
-                        catch validateDecodedEnumOrBooleans(fieldType, fieldData) as e
-                        {
-                            if not (.flags & .IgnoreStructFieldError) or not restoreFailedField(fieldData, fieldType, savedEnum)
-                            {
-                                fail e
-                            }
-                        }
-
-                        continue
-                    }
-
-                    // A failed beginElement has already unwound itself. Pair it with
-                    // endElement only after it has returned successfully.
-                    var readField: bool
-                    catch
-                    {
-                        readField = try .serializer.beginElement(field.value)
-                    } as e
-                    {
-                        if not (.flags & .IgnoreStructFieldError)
-                        {
-                            fail e
-                        }
-
-                        continue
-                    }
-
-                    if not readField
-                    {
-                        try .endStructField(field.value)
-                        continue
-                    }
-
-                    catch
-                    {
-                        scope
-                        {
-                            defer #fail catch .endStructField(field.value)
-                            try .readTypedContent(fieldData, fieldType)
-                        }
-
-                        try .endStructField(field.value)
-                    } as e
-                    {
-                        if not (.flags & .IgnoreStructFieldError) or not restoreFailedField(fieldData, fieldType, savedEnum)
-                        {
-                            fail e
-                        }
-
-                        continue
-                    }
-                }
-
-                // Rebuild derived state after all fields have been read.
-                if itf
-                {
-                    try itf.postRead(data, idecoder)
-                    try validateDecodedEnumOrBooleans(type, cast([*] u8, data))
-                }
-
-                return
-            }
-        }
-
-        // Static array
-        if Reflection.isStaticArray(type)
-        {
-            let typeArr  = assume cast(*const TypeInfoArray, type)
-            let elemType = typeArr.pointedType
-            var count    = typeArr.count
-            let treated  = try .serializer.beginSequence(elemType, data, ref count)
-            defer #nofail try .serializer.endSequence()
-            defer #fail catch .serializer.endSequence()
-            if treated
-            {
-                try validateDecodedEnumOrBoolean(enumType, data)
-                return
+                try .serializer.endElementId()
             }
 
-            var bufArr = cast([*] u8, data)
-            #static if T == Read.TagBin
-            {
-                while .serializer.toNextSequenceElement(ref count)
-                {
-                    try .readTypedContent(bufArr, elemType)
-                    bufArr += elemType.sizeof
-                }
-            }
-            else
-            {
-                for count
-                {
-                    try .readTypedContent(bufArr, elemType)
-                    bufArr += elemType.sizeof
-                }
-            }
-
-            try validateDecodedEnumOrBoolean(enumType, data)
-            return
+            try .serializer.finishStruct()
         }
     }
 

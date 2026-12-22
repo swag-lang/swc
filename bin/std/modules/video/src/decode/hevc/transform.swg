@@ -33,102 +33,94 @@ struct TransformBlock
     lastY:         u32     // Highest row holding a coefficient, for the row pass.
 }
 
-// Repeats one pair of sixteen-bit values across a vector, in the layout `pmaddwd` sums.
+// The bases of one inverse DCT, two at a time and interleaved, in the layout `pmaddwd` sums.
 //
-// The instruction multiplies neighbours and adds them, so a matrix row interleaved with the next
-// one meets the two values that go with them here.
-#[Swag.Inline]
-private func coefficientPair(first, second: s16)->Simd.S16x8
-{
-    let packed = cast(u32, cast #wrap(u16, first)) | (cast(u32, cast #wrap(u16, second)) << 16)
-    return cast #bit(Simd.S16x8, Simd.splat(packed))
-}
+// Mirrored samples share the even bases and negate the odd ones, so a pair joins two bases of one
+// parity, `k` and `k + 2`, and only states the first half of their samples. Pairs follow the order
+// of their first basis: 0, 1, 4, 5, 8, and so on.
+private const DctPairs8  = #run buildDctPairs!{8}()
+private const DctPairs16 = #run buildDctPairs!{16}()
+private const DctPairs32 = #run buildDctPairs!{32}()
 
-private struct TransformSums
-{
-    low, high: Simd.S32x4
-}
+// The first basis of every pair of even bases. The odd pairs start one above.
+private const PairedBases = 0x11111111_u32
 
-// Accumulates one parity for eight consecutive samples, two basis rows at a time.
-#[Swag.Inline]
-private func accumulateHalfRow(matrix: [*] const s16, samples: [*] const s16, size, basisStride, sample, activeBasis: u32)->TransformSums
+private func buildDctPairs!{Size: u32}()->[Size / 2 * Size] s16
 {
-    var low       = Simd.splat(0_s32)
-    var high      = Simd.splat(0_s32)
-    var remaining = activeBasis
-    while remaining
+    var result: #returntype
+    for pair in Size / 2
     {
-        let first = Math.trailingZeros(remaining)
-        remaining &= remaining - 1
-        var second      = first
-        var secondValue = 0_s16
-        if remaining
+        let first = (pair >> 1) * 4 + (pair & 1)
+        for sample in Size / 2
         {
-            second      = Math.trailingZeros(remaining)
-            secondValue = samples[second * size]
-            remaining   &= remaining - 1
-        }
-
-        let rowA   = cast #bit(Simd.U16x8, Simd.load(matrix + first * basisStride + sample))
-        let rowB   = cast #bit(Simd.U16x8, Simd.load(matrix + second * basisStride + sample))
-        let values = coefficientPair(samples[first * size], secondValue)
-        low  += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(rowA, rowB)), values)
-        high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(rowA, rowB)), values)
-    }
-
-    return {low, high}
-}
-
-// Reflected samples share the even basis and negate the odd basis. Compute each
-// basis sum once for both sides, then restore raster order before storing.
-#[Swag.NoInline]
-private func inverseTransformSymmetricRows(residual: [*] s32, matrix: [*] const s16, intermediate: [*] const s16, size, step, bdShift, activeColumns: u32)
-{
-    const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
-    let rounding    = 1_s32 << (bdShift - 1)
-    let even        = activeColumns & 0x55555555
-    let odd         = activeColumns & 0xAAAAAAAA
-    let basisStride = step * 32
-    for y in size
-    {
-        let out    = residual + y * size
-        var sample = 0_u32
-        while sample < size / 2
-        {
-            let mirror = size - sample - 8
-            let a      = accumulateHalfRow(matrix, intermediate + y, size, basisStride, sample, even)
-            let b      = accumulateHalfRow(matrix, intermediate + y, size, basisStride, sample, odd)
-            Simd.store(out + sample, (a.low + b.low + rounding) >> bdShift)
-            Simd.store(out + sample + 4, (a.high + b.high + rounding) >> bdShift)
-            Simd.store(out + mirror, Simd.permute((a.high - b.high + rounding) >> bdShift, Reverse))
-            Simd.store(out + mirror + 4, Simd.permute((a.low - b.low + rounding) >> bdShift, Reverse))
-            sample += 8
+            result[pair * Size + sample * 2]     = TransMatrix32[first * (32 / Size), sample]
+            result[pair * Size + sample * 2 + 1] = TransMatrix32[(first + 2) * (32 / Size), sample]
         }
     }
+
+    return result
 }
 
-// Stores a dense first-pass column from its even and odd sums. Clipping is
-// after rounding at each output, including the reflected half.
-#[Swag.NoInline]
-private func inverseTransformSymmetricColumn(intermediate: [*] s16, matrix: [*] const s16, coefficients: [*] const s16, size, step, activeRows: u32)
+// Returns where the pair starting at basis `first` sits among the pairs of its transform.
+#[Swag.Inline]
+private func dctPairIndex(first: u32)->u32 => (first >> 1) | (first & 1)
+
+// Returns the first basis of every pair of one parity that `active` holds a member of.
+#[Swag.Inline]
+private func activeDctPairs(active, parity: u32)->u32 => ((active >> parity) | (active >> (parity + 2))) & PairedBases
+
+// Reads the coefficients of two rows, two apart, as the pair their interleaved bases multiply.
+#[Swag.Inline]
+private func readCoefficientPair(coefficients: [*] const s16, size: u32)->u32
 {
-    const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
-    let even        = activeRows & 0x55555555
-    let odd         = activeRows & 0xAAAAAAAA
-    let basisStride = step * 32
-    var sample      = 0_u32
-    while sample < size / 2
+    let first  = cast(u32, cast #wrap(u16, coefficients[0]))
+    let second = cast(u32, cast #wrap(u16, coefficients[2 * size]))
+    return first | (second << 16)
+}
+
+// Repeats the weights two interleaved rows are multiplied by.
+#[Swag.Inline]
+private func basisPair(first, second: s16)->Simd.S16x8 => cast(Simd.S16x8, [first, second, first, second, first, second, first, second])
+
+#[Swag.Inline]
+private func basisPairWide(first, second: s16)->Simd.S16x16 => Simd.join(basisPair(first, second), basisPair(first, second))
+
+#[Swag.Inline]
+private func interleaveRows(first, second: Simd.U16x8)->Simd.S16x16
+    => cast #bit(Simd.S16x16, Simd.join(Simd.interleaveLow(first, second), Simd.interleaveHigh(first, second)))
+
+// Transforms one column of a block into a line of `size` samples, clause 8.6.4.2.
+//
+// Each half of the line comes from the sums of the even and the odd bases: added for the first
+// half, subtracted for the mirrored one.
+private func inverseDctColumn(line: [*] s16, coefficients: [*] const s16, bases: [*] const s16, size, activeRows: u32)
+{
+    const Reverse = cast(Simd.U8x16, [14_u8, 15, 12, 13, 10, 11, 8, 9, 6, 7, 4, 5, 2, 3, 0, 1])
+    let half    = size / 2
+    var segment = 0_u32
+    while segment < half
     {
-        let mirror      = size - sample - 8
-        let a           = accumulateHalfRow(matrix, coefficients, size, basisStride, sample, even)
-        let b           = accumulateHalfRow(matrix, coefficients, size, basisStride, sample, odd)
-        let low         = (a.low + b.low + 64) >> 7
-        let high        = (a.high + b.high + 64) >> 7
-        let reverseHigh = Simd.permute((a.high - b.high + 64) >> 7, Reverse)
-        let reverseLow  = Simd.permute((a.low - b.low + 64) >> 7, Reverse)
-        Simd.store(intermediate + sample, Simd.packSigned(low, high))
-        Simd.store(intermediate + mirror, Simd.packSigned(reverseHigh, reverseLow))
-        sample += 8
+        var sums = [Simd.splatWide(64_s32), Simd.splatWide(0_s32)]
+        for parity in 2_u32
+        {
+            var sum     = sums[parity]
+            var pending = activeDctPairs(activeRows, parity)
+            while pending
+            {
+                let first = Math.trailingZeros(pending) + parity
+                pending &= pending - 1
+                let pair  = Simd.splatWide(readCoefficientPair(coefficients + first * size, size))
+                let basis = Simd.loadWide(bases + dctPairIndex(first) * size + segment * 2)
+                sum += Simd.mulAddPairs(basis, cast #bit(Simd.S16x16, pair))
+            }
+
+            sums[parity] = sum
+        }
+
+        let mirrored = cast #bit(Simd.U8x16, Simd.packSigned((sums[0] - sums[1]) >> 7))
+        Simd.store(line + segment, Simd.packSigned((sums[0] + sums[1]) >> 7))
+        Simd.store(line + size - segment - 8, cast #bit(Simd.S16x8, Simd.shuffle(mirrored, Reverse)))
+        segment += 8
     }
 }
 
@@ -409,7 +401,7 @@ impl Decoder
             return
         }
 
-        .inverseTransform(size, block.log2Size, block.lastX, block.lastY, bdShift)
+        .inverseTransform(size, block.lastX, block.lastY, bdShift)
     }
 
     // Scales the parsed coefficients into the coefficient array, clause 8.6.3.
@@ -487,7 +479,7 @@ impl Decoder
     }
 
     // Applies the two-dimensional inverse transform of clause 8.6.4 to the scaled coefficients.
-    private mtd inverseTransform(size, log2Size: u32, lastX, lastY: u32, bdShift: s32)
+    private mtd inverseTransform(size, lastX, lastY: u32, bdShift: s32)
     {
         // Quantized video leaves a large share of transform blocks with a DC coefficient only.
         // The first DCT basis is constant, so both matrix passes collapse to one value.
@@ -513,126 +505,91 @@ impl Decoder
         // pass instead of sixty-four.
         if size == 4
         {
-            .inverseDct4(lastX, lastY, bdShift)
+            .inverseDct4(bdShift)
             return
         }
 
         if size == 8
         {
-            .inverseDct8(lastX, lastY, bdShift)
+            .inverseDct8(bdShift)
             return
         }
 
-        let intermediate = cast([*] s16, ref .transformIntermediate[0])
+        .inverseDctWide(size, bdShift)
+    }
 
-        // Only significant coefficients contribute to the first pass, and only their columns
-        // contribute to the second. Quantized large blocks are sparse even when one high-frequency
-        // coefficient makes their rectangular extent cover most of the transform.
-        //
-        // The buffer between the passes holds one column of the block per row, which is the
-        // order the first pass produces: it fills eight consecutive samples of one column at a
-        // time, and the second pass reads one sample per basis, for which a stride costs nothing.
-        //
-        // Two basis functions are carried by one instruction. Every value the passes multiply is
-        // clamped into sixteen bits, so a row of the matrix and a row of the next one interleave
-        // into the pair layout `pmaddwd` sums, and one multiply-add covers eight products where a
-        // widened multiply covered four. What the pair costs is one interleave of two loads the
-        // scalar form was loading anyway.
-        let step   = 32 >> log2Size
-        let matrix = cast([*] s16, ref .transformMatrix[0])
-
-        var activeColumns = .coefficientColumns
-        while activeColumns
+    // Transforms a block of sixteen or thirty-two samples a side.
+    //
+    // Only significant coefficients contribute to the first pass, and only their columns contribute
+    // to the second. Quantized large blocks are sparse even when one high-frequency coefficient
+    // makes their rectangular extent cover most of the transform.
+    //
+    // The first pass leaves the lines of two columns interleaved, the way the bases they multiply
+    // are, so the second pass reads each pair of values with one broadcast.
+    private mtd inverseDctWide(size: u32, bdShift: s32)
+    {
+        const Reverse = cast(Simd.U32x8, [7_u32, 6, 5, 4, 3, 2, 1, 0])
+        let bases = cast([*] const s16, size == 16 ? ref DctPairs16[0] : ref DctPairs32[0])
+        let pairs = cast([*] u32, ref .transformIntermediate[0])
+        var pairOffsets: [16] u32
+        var count, evenCount = 0_u32
+        for parity in 2_u32
         {
-            let x = Math.trailingZeros(activeColumns)
-            activeColumns &= activeColumns - 1
-
-            let column  = x * size
-            let rowMask = .coefficientRows[x]
-            if Swag.countOnes(rowMask) >= 6
+            evenCount = count
+            var pending = activeDctPairs(.coefficientColumns, parity)
+            while pending
             {
-                inverseTransformSymmetricColumn(ref intermediate[column], matrix, ref .coefficients[x], size, step, rowMask)
-                continue
-            }
+                let first = Math.trailingZeros(pending) + parity
+                pending &= pending - 1
 
-            var sample = 0_u32
-            while sample < size
-            {
-                var low:  Simd.S32x4 = Simd.splat(0_s32)
-                var high: Simd.S32x4 = Simd.splat(0_s32)
-                var activeRows       = rowMask
-                while activeRows
+                var lines: [2, 32] s16
+                for member in 2_u32 where .coefficientColumns & (1_u32 << (first + 2 * member))
                 {
-                    let first = Math.trailingZeros(activeRows)
-                    activeRows &= activeRows - 1
-
-                    // An odd count leaves the last basis on its own: it pairs with itself against
-                    // a zero, which the multiply-add then contributes nothing for.
-                    var second      = first
-                    var secondValue = 0_s16
-                    if activeRows
-                    {
-                        second      = Math.trailingZeros(activeRows)
-                        secondValue = .coefficients[second * size + x]
-                        activeRows  &= activeRows - 1
-                    }
-
-                    let rowA   = Simd.load(matrix + first * step * 32 + sample)
-                    let rowB   = Simd.load(matrix + second * step * 32 + sample)
-                    let values = coefficientPair(.coefficients[first * size + x], secondValue)
-                    low  += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, rowA), cast #bit(Simd.U16x8, rowB))), values)
-                    high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(cast #bit(Simd.U16x8, rowA), cast #bit(Simd.U16x8, rowB))), values)
+                    let column = first + 2 * member
+                    inverseDctColumn(ref lines[member, 0], ref .coefficients[column], bases, size, .coefficientRows[column])
                 }
 
-                Simd.store(ref intermediate[column + sample], Simd.packSigned((low + 64) >> 7, (high + 64) >> 7))
+                var sample = 0_u32
+                while sample < size
+                {
+                    let one = cast #bit(Simd.U16x8, Simd.load(ref lines[0, sample]))
+                    let two = cast #bit(Simd.U16x8, Simd.load(ref lines[1, sample]))
+                    let out = pairs + count * size + sample
+                    Simd.store(out, cast #bit(Simd.U32x4, Simd.interleaveLow(one, two)))
+                    Simd.store(out + 4, cast #bit(Simd.U32x4, Simd.interleaveHigh(one, two)))
+                    sample += 8
+                }
 
-                sample += 8
+                pairOffsets[count] = dctPairIndex(first) * size
+                count += 1
             }
         }
 
-        if Swag.countOnes(.coefficientColumns) >= 6
-        {
-            inverseTransformSymmetricRows(ref .residual[0], matrix, ref intermediate[0], size, step, cast(u32, bdShift), .coefficientColumns)
-            return
-        }
-
-        let rounding = 1_s32 << (bdShift - 1)
+        let rounding = Simd.splatWide(1_s32 << (bdShift - 1))
+        let half     = size / 2
         for y in size
         {
-            let base   = y * size
-            var sample = 0_u32
-            while sample < size
+            let out     = cast([*] s32, ref .residual[y * size])
+            var segment = 0_u32
+            while segment < half
             {
-                var low:  Simd.S32x4 = Simd.splat(0_s32)
-                var high: Simd.S32x4 = Simd.splat(0_s32)
-                var activeBasis      = .coefficientColumns
-                while activeBasis
+                var even = rounding
+                for index in evenCount
                 {
-                    let first = Math.trailingZeros(activeBasis)
-                    activeBasis &= activeBasis - 1
-
-                    var second      = first
-                    var secondValue = 0_s16
-                    if activeBasis
-                    {
-                        second      = Math.trailingZeros(activeBasis)
-                        secondValue = intermediate[second * size + y]
-                        activeBasis &= activeBasis - 1
-                    }
-
-                    let rowA   = Simd.load(matrix + first * step * 32 + sample)
-                    let rowB   = Simd.load(matrix + second * step * 32 + sample)
-                    let values = coefficientPair(intermediate[first * size + y], secondValue)
-                    low  += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, rowA), cast #bit(Simd.U16x8, rowB))), values)
-                    high += Simd.mulAddPairs(cast #bit(Simd.S16x8, Simd.interleaveHigh(cast #bit(Simd.U16x8, rowA), cast #bit(Simd.U16x8, rowB))), values)
+                    let pair = cast #bit(Simd.S16x16, Simd.splatWide(pairs[index * size + y]))
+                    even += Simd.mulAddPairs(Simd.loadWide(bases + pairOffsets[index] + segment * 2), pair)
                 }
 
-                // A row of the residual is contiguous, so the two vectors are written where they
-                // stand instead of being read back lane by lane.
-                Simd.store(ref .residual[base + sample], (low + rounding) >> cast(u32, bdShift))
-                Simd.store(ref .residual[base + sample + 4], (high + rounding) >> cast(u32, bdShift))
+                var odd = Simd.splatWide(0_s32)
+                for index in evenCount until count
+                {
+                    let pair = cast #bit(Simd.S16x16, Simd.splatWide(pairs[index * size + y]))
+                    odd += Simd.mulAddPairs(Simd.loadWide(bases + pairOffsets[index] + segment * 2), pair)
+                }
 
-                sample += 8
+                Simd.store(out + segment, (even + odd) >> cast(u32, bdShift))
+                Simd.store(out + size - segment - 8, Simd.permute((even - odd) >> cast(u32, bdShift), Reverse))
+                segment += 8
             }
         }
     }
@@ -686,122 +643,95 @@ impl Decoder
     }
 
     // Applies both passes of the HEVC four-point inverse DCT.
-    private mtd inverseDct4(lastX, lastY: u32, bdShift: s32)
+    //
+    // The block is held as two vectors of two rows each, so one interleave pairs the rows of each
+    // parity.
+    private mtd inverseDct4(bdShift: s32)
     {
-        var intermediate: [16] s32
-        let rows = lastY + 1
-        for x in lastX + 1
+        var rows: [4] Simd.U32x4
+        inverseDct4Pass(ref rows, Simd.load(ref .coefficients[0]), Simd.load(ref .coefficients[8]), 7)
+        let top    = cast #bit(Simd.U16x8, Simd.packSigned(cast #bit(Simd.S32x4, rows[0]), cast #bit(Simd.S32x4, rows[1])))
+        let bottom = cast #bit(Simd.U16x8, Simd.packSigned(cast #bit(Simd.S32x4, rows[2]), cast #bit(Simd.S32x4, rows[3])))
+        let even   = Simd.interleaveLow(top, bottom)
+        let odd    = Simd.interleaveHigh(top, bottom)
+        let left   = cast #bit(Simd.S16x8, Simd.interleaveLow(even, odd))
+        let right  = cast #bit(Simd.S16x8, Simd.interleaveHigh(even, odd))
+        inverseDct4Pass(ref rows, left, right, cast(u32, bdShift))
+        Simd.transpose4x4(ref rows)
+        for row in 4_u32
         {
-            let c0 = cast(s32, .coefficients[x])
-            let c1 = rows > 1 ? cast(s32, .coefficients[4 + x]) : 0
-            let c2 = rows > 2 ? cast(s32, .coefficients[8 + x]) : 0
-            let c3 = rows > 3 ? cast(s32, .coefficients[12 + x]) : 0
-            let e0 = 64 * (c0 + c2)
-            let e1 = 64 * (c0 - c2)
-            let o0 = 83 * c1 + 36 * c3
-            let o1 = 36 * c1 - 83 * c3
-            intermediate[x]      = Math.clamp((e0 + o0 + 64) >> 7, CoeffMin, CoeffMax)
-            intermediate[4 + x]  = Math.clamp((e1 + o1 + 64) >> 7, CoeffMin, CoeffMax)
-            intermediate[8 + x]  = Math.clamp((e1 - o1 + 64) >> 7, CoeffMin, CoeffMax)
-            intermediate[12 + x] = Math.clamp((e0 - o0 + 64) >> 7, CoeffMin, CoeffMax)
-        }
-
-        let columns  = lastX + 1
-        let rounding = 1_s32 << (bdShift - 1)
-        for y in 4_u32
-        {
-            let base = y * 4
-            let c0   = intermediate[base]
-            let c1   = columns > 1 ? intermediate[base + 1] : 0
-            let c2   = columns > 2 ? intermediate[base + 2] : 0
-            let c3   = columns > 3 ? intermediate[base + 3] : 0
-            let e0   = 64 * (c0 + c2)
-            let e1   = 64 * (c0 - c2)
-            let o0   = 83 * c1 + 36 * c3
-            let o1   = 36 * c1 - 83 * c3
-            .residual[base]     = (e0 + o0 + rounding) >> bdShift
-            .residual[base + 1] = (e1 + o1 + rounding) >> bdShift
-            .residual[base + 2] = (e1 - o1 + rounding) >> bdShift
-            .residual[base + 3] = (e0 - o0 + rounding) >> bdShift
+            Simd.store(ref .residual[row * 4], cast #bit(Simd.S32x4, rows[row]))
         }
     }
 
-    // Applies both passes of the HEVC eight-point inverse DCT. Splitting even and odd basis
-    // rows removes the repeated products shared by the mirrored output samples.
-    private mtd inverseDct8(lastX, lastY: u32, bdShift: s32)
+    #[Swag.Inline]
+    private func inverseDct4Pass(rows: *[4] Simd.U32x4, top, bottom: Simd.S16x8, shift: u32)
     {
-        var intermediate: [64] s32
-        let rows = lastY + 1
-        for x in lastX + 1
+        let rounding = Simd.splat(1_s32 << (shift - 1))
+        let evenRows = cast #bit(Simd.S16x8, Simd.interleaveLow(cast #bit(Simd.U16x8, top), cast #bit(Simd.U16x8, bottom)))
+        let oddRows  = cast #bit(Simd.S16x8, Simd.interleaveHigh(cast #bit(Simd.U16x8, top), cast #bit(Simd.U16x8, bottom)))
+        let e0       = Simd.mulAddPairs(evenRows, basisPair(64, 64)) + rounding
+        let e1       = Simd.mulAddPairs(evenRows, basisPair(64, -64)) + rounding
+        let o0       = Simd.mulAddPairs(oddRows, basisPair(83, 36))
+        let o1       = Simd.mulAddPairs(oddRows, basisPair(36, -83))
+        (deref rows)[0] = cast #bit(Simd.U32x4, ((e0 + o0) >> shift))
+        (deref rows)[1] = cast #bit(Simd.U32x4, ((e1 + o1) >> shift))
+        (deref rows)[2] = cast #bit(Simd.U32x4, ((e1 - o1) >> shift))
+        (deref rows)[3] = cast #bit(Simd.U32x4, ((e0 - o0) >> shift))
+    }
+
+    // Applies both passes of the eight-point inverse DCT to all eight columns at once.
+    //
+    // The second pass saturates to sixteen bits as well. Only a twelve-bit stream can exceed them,
+    // and adding the prediction saturates the same way.
+    private mtd inverseDct8(bdShift: s32)
+    {
+        var rows: [8] Simd.U16x8
+        for row in 8_u32
         {
-            let c0 = cast(s32, .coefficients[x])
-            let c1 = rows > 1 ? cast(s32, .coefficients[8 + x]) : 0
-            let c2 = rows > 2 ? cast(s32, .coefficients[16 + x]) : 0
-            let c3 = rows > 3 ? cast(s32, .coefficients[24 + x]) : 0
-            let c4 = rows > 4 ? cast(s32, .coefficients[32 + x]) : 0
-            let c5 = rows > 5 ? cast(s32, .coefficients[40 + x]) : 0
-            let c6 = rows > 6 ? cast(s32, .coefficients[48 + x]) : 0
-            let c7 = rows > 7 ? cast(s32, .coefficients[56 + x]) : 0
-
-            let o0  = 89 * c1 + 75 * c3 + 50 * c5 + 18 * c7
-            let o1  = 75 * c1 - 18 * c3 - 89 * c5 - 50 * c7
-            let o2  = 50 * c1 - 89 * c3 + 18 * c5 + 75 * c7
-            let o3  = 18 * c1 - 50 * c3 + 75 * c5 - 89 * c7
-            let eo0 = 83 * c2 + 36 * c6
-            let eo1 = 36 * c2 - 83 * c6
-            let ee0 = 64 * (c0 + c4)
-            let ee1 = 64 * (c0 - c4)
-            let e0  = ee0 + eo0
-            let e1  = ee1 + eo1
-            let e2  = ee1 - eo1
-            let e3  = ee0 - eo0
-
-            intermediate[x]      = Math.clamp((e0 + o0 + 64) >> 7, CoeffMin, CoeffMax)
-            intermediate[8 + x]  = Math.clamp((e1 + o1 + 64) >> 7, CoeffMin, CoeffMax)
-            intermediate[16 + x] = Math.clamp((e2 + o2 + 64) >> 7, CoeffMin, CoeffMax)
-            intermediate[24 + x] = Math.clamp((e3 + o3 + 64) >> 7, CoeffMin, CoeffMax)
-            intermediate[32 + x] = Math.clamp((e3 - o3 + 64) >> 7, CoeffMin, CoeffMax)
-            intermediate[40 + x] = Math.clamp((e2 - o2 + 64) >> 7, CoeffMin, CoeffMax)
-            intermediate[48 + x] = Math.clamp((e1 - o1 + 64) >> 7, CoeffMin, CoeffMax)
-            intermediate[56 + x] = Math.clamp((e0 - o0 + 64) >> 7, CoeffMin, CoeffMax)
+            rows[row] = cast #bit(Simd.U16x8, Simd.load(ref .coefficients[row * 8]))
         }
 
-        let columns  = lastX + 1
-        let rounding = 1_s32 << (bdShift - 1)
-        for y in 8_u32
+        inverseDct8Pass(ref rows, 7)
+        Simd.transpose8x8(ref rows)
+        inverseDct8Pass(ref rows, cast(u32, bdShift))
+        Simd.transpose8x8(ref rows)
+        for row in 8_u32
         {
-            let base = y * 8
-            let c0   = intermediate[base]
-            let c1   = columns > 1 ? intermediate[base + 1] : 0
-            let c2   = columns > 2 ? intermediate[base + 2] : 0
-            let c3   = columns > 3 ? intermediate[base + 3] : 0
-            let c4   = columns > 4 ? intermediate[base + 4] : 0
-            let c5   = columns > 5 ? intermediate[base + 5] : 0
-            let c6   = columns > 6 ? intermediate[base + 6] : 0
-            let c7   = columns > 7 ? intermediate[base + 7] : 0
-
-            let o0  = 89 * c1 + 75 * c3 + 50 * c5 + 18 * c7
-            let o1  = 75 * c1 - 18 * c3 - 89 * c5 - 50 * c7
-            let o2  = 50 * c1 - 89 * c3 + 18 * c5 + 75 * c7
-            let o3  = 18 * c1 - 50 * c3 + 75 * c5 - 89 * c7
-            let eo0 = 83 * c2 + 36 * c6
-            let eo1 = 36 * c2 - 83 * c6
-            let ee0 = 64 * (c0 + c4)
-            let ee1 = 64 * (c0 - c4)
-            let e0  = ee0 + eo0
-            let e1  = ee1 + eo1
-            let e2  = ee1 - eo1
-            let e3  = ee0 - eo0
-
-            .residual[base]     = (e0 + o0 + rounding) >> bdShift
-            .residual[base + 1] = (e1 + o1 + rounding) >> bdShift
-            .residual[base + 2] = (e2 + o2 + rounding) >> bdShift
-            .residual[base + 3] = (e3 + o3 + rounding) >> bdShift
-            .residual[base + 4] = (e3 - o3 + rounding) >> bdShift
-            .residual[base + 5] = (e2 - o2 + rounding) >> bdShift
-            .residual[base + 6] = (e1 - o1 + rounding) >> bdShift
-            .residual[base + 7] = (e0 - o0 + rounding) >> bdShift
+            Simd.store(ref .residual[row * 8], Simd.widen(cast #bit(Simd.S16x8, rows[row])))
         }
+    }
+
+    #[Swag.Inline]
+    private func inverseDct8Pass(rows: *[8] Simd.U16x8, shift: u32)
+    {
+        let rows04 = interleaveRows((deref rows)[0], (deref rows)[4])
+        let rows26 = interleaveRows((deref rows)[2], (deref rows)[6])
+        let rows13 = interleaveRows((deref rows)[1], (deref rows)[3])
+        let rows57 = interleaveRows((deref rows)[5], (deref rows)[7])
+
+        let rounding = Simd.splatWide(1_s32 << (shift - 1))
+        let ee0      = Simd.mulAddPairs(rows04, basisPairWide(64, 64)) + rounding
+        let ee1      = Simd.mulAddPairs(rows04, basisPairWide(64, -64)) + rounding
+        let eo0      = Simd.mulAddPairs(rows26, basisPairWide(83, 36))
+        let eo1      = Simd.mulAddPairs(rows26, basisPairWide(36, -83))
+        let e0       = ee0 + eo0
+        let e1       = ee1 + eo1
+        let e2       = ee1 - eo1
+        let e3       = ee0 - eo0
+        let o0       = Simd.mulAddPairs(rows13, basisPairWide(89, 75)) + Simd.mulAddPairs(rows57, basisPairWide(50, 18))
+        let o1       = Simd.mulAddPairs(rows13, basisPairWide(75, -18)) + Simd.mulAddPairs(rows57, basisPairWide(-89, -50))
+        let o2       = Simd.mulAddPairs(rows13, basisPairWide(50, -89)) + Simd.mulAddPairs(rows57, basisPairWide(18, 75))
+        let o3       = Simd.mulAddPairs(rows13, basisPairWide(18, -50)) + Simd.mulAddPairs(rows57, basisPairWide(75, -89))
+
+        (deref rows)[0] = cast #bit(Simd.U16x8, Simd.packSigned((e0 + o0) >> shift))
+        (deref rows)[1] = cast #bit(Simd.U16x8, Simd.packSigned((e1 + o1) >> shift))
+        (deref rows)[2] = cast #bit(Simd.U16x8, Simd.packSigned((e2 + o2) >> shift))
+        (deref rows)[3] = cast #bit(Simd.U16x8, Simd.packSigned((e3 + o3) >> shift))
+        (deref rows)[4] = cast #bit(Simd.U16x8, Simd.packSigned((e3 - o3) >> shift))
+        (deref rows)[5] = cast #bit(Simd.U16x8, Simd.packSigned((e2 - o2) >> shift))
+        (deref rows)[6] = cast #bit(Simd.U16x8, Simd.packSigned((e1 - o1) >> shift))
+        (deref rows)[7] = cast #bit(Simd.U16x8, Simd.packSigned((e0 - o0) >> shift))
     }
 
     // Adds the residual of one transform block to the reconstructed picture, clause 8.6.6.

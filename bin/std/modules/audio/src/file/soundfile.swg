@@ -13,6 +13,7 @@ private enum SoundFileLoader
     Aiff
     Flac
     Mp3
+    Mp2
     Aac
     Ac3
     Eac3
@@ -30,6 +31,7 @@ private impl SoundFileLoader
         case .Aiff: return Audio.Aiff.matchesFileHeader(bytes)
         case .Flac: return Audio.Flac.matchesFileHeader(bytes)
         case .Mp3:  return Audio.Mp3.matchesFileHeader(bytes)
+        case .Mp2:  return Audio.Mp2.matchesFileHeader(bytes)
         case .Aac:  return Audio.Aac.matchesFileHeader(bytes)
         case .Ac3:  return Dolby.matchesAc3FileHeader(bytes)
         case .Eac3: return Dolby.matchesEac3FileHeader(bytes)
@@ -45,11 +47,12 @@ private struct SoundFileFormatSpec
     loader:     SoundFileLoader
 }
 
-private const SoundFileFormats: [9] SoundFileFormatSpec = [
+private const SoundFileFormats: [10] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".wav"], .Wav},
     SoundFileFormatSpec{[".aiff", ".aif", ".aifc"], .Aiff},
     SoundFileFormatSpec{[".flac"], .Flac},
     SoundFileFormatSpec{[".mp3"], .Mp3},
+    SoundFileFormatSpec{[".mp2", ".m2a", ".mpa"], .Mp2},
     SoundFileFormatSpec{[".aac"], .Aac},
     SoundFileFormatSpec{[".ac3"], .Ac3},
     SoundFileFormatSpec{[".eac3", ".ec3"], .Eac3},
@@ -99,9 +102,9 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
 {
     switch encoding
     {
-    case .AacLc, .Ac3, .Eac3, .Dts:        return 6
+    case .AacLc, .Ac3, .Eac3, .Dts: return 6
     case .Flac, .Vorbis: return 8
-    case .AdpcmMs, .AdpcmIma, .Mp3, .Opus: return 2
+    case .AdpcmMs, .AdpcmIma, .Mp3, .Mp2, .Opus: return 2
     default: return 0
     }
 }
@@ -137,6 +140,7 @@ enum SoundFileEncoding
     Dts          // DTS Coherent Acoustics Core frames.
     Flac         // Free Lossless Audio Codec frames, raw or inside Ogg pages.
     Mp3          // MPEG-1, MPEG-2, and MPEG-2.5 Layer III frames.
+    Mp2          // MPEG-1 and MPEG-2 Layer II frames.
     AdpcmMs      // Microsoft ADPCM blocks of a WAVE file.
     AdpcmIma     // IMA ADPCM blocks of a WAVE file.
     Vorbis       // Vorbis I packets, raw or inside Ogg pages.
@@ -200,6 +204,7 @@ struct SoundFile
         packetStarts:        Array!{u64}             // Decoded sample-frame start of every packet.
         decoderConfig:       Array!{u8}              // Codec initialization bytes copied from the container.
         packetCodecResolver: maybe PacketCodecResolver
+        sampleSource:        maybe ISampleSource    // Computes the samples of a sound that stores none.
         layout:              maybe IByteLayout     // Mapping of the payload offsets onto the file, when they differ.
         mediaName:           Array!{u8}            // Human-readable track name copied from the container.
         mediaLanguage:       Array!{u8}            // Media language code copied from the container.
@@ -327,10 +332,17 @@ impl SoundFile
     // `offset` is relative to the first payload byte. The range is clamped at the payload end,
     // and an offset at or beyond that end returns an empty array. A prefetched sound copies from
     // memory; a streamed sound opens its own [[Core.ByteSource]] on the file and can therefore
-    // be sampled independently of any voice reading the same file.
+    // be sampled independently of any voice reading the same file. A sound made by
+    // [[Audio.SoundFile.fromSource]] has no payload apart from the voice that plays it and fails with
+    // [[Core.Errors.UnsupportedFormatError]].
     mtd const readPayload(offset, count: u64)->Array!{u8} fail
     {
         var result: #returntype
+        if .sampleSource
+        {
+            fail UnsupportedFormatError{"a computed sound has no stored payload"}
+        }
+
         if not count or offset >= .dataSize
         {
             return result
@@ -449,6 +461,7 @@ impl SoundFile
         {
         case .Flac: return Flac.openFile(path)
         case .Mp3:  return Mp3.openFile(path)
+        case .Mp2:  return Mp2.openFile(path)
         case .Aac:  return Aac.openFile(path)
         case .Ac3:  return Dolby.openElementaryStream(path, .Ac3)
         case .Eac3: return Dolby.openElementaryStream(path, .Eac3)
@@ -459,6 +472,44 @@ impl SoundFile
         }
     }
 
+    // Creates a sound whose samples `source` computes as a voice plays it.
+    //
+    // The sound is `frameCount` frames of interleaved PCM16 long, over one through eight channels.
+    // It borrows `source`, which must outlive it and every voice made from it, and which one voice
+    // reads at a time. Fails with [[Core.Errors.BadParameterError]] on a zero sample rate or a channel
+    // count out of range, and with [[Core.Errors.OverflowError]] on a sound too long to address.
+    func fromSource(source: ISampleSource, sampleRateHz, channels: u32, frameCount: u64)->SoundFile fail
+    {
+        if not sampleRateHz or not channels or channels > 8
+        {
+            fail BadParameterError{"a computed sound needs a sample rate and one to eight channels"}
+        }
+
+        let bytesPerFrame = cast(u64, channels) * 2
+        if frameCount > Swag.U64.Max / bytesPerFrame
+        {
+            fail OverflowError{"computed sound exceeds the supported size"}
+        }
+
+        with var result: #returntype
+        {
+            .sampleSource       = source
+            .encoding           = .Pcm16
+            .sampleRate         = sampleRateHz
+            .channelCount       = channels
+            .bitsPerSample      = 16
+            .validBitsPerSample = 16
+            .waveSpeakerMask    = channels == 1 ? 0x0004 : channels == 2 ? 0x0003 : 0
+            .frameCount         = frameCount
+            .dataSize           = frameCount * bytesPerFrame
+            .durationSeconds    = frameSeconds(frameCount, sampleRateHz)
+            .availableFields    = .Format | .SampleRate | .ChannelCount | .BitsPerSample |
+                                  .ValidBitsPerSample | .Duration | .FrameCount | .Data
+        }
+
+        return result
+    }
+
     // Creates a streamed compressed sound from a container's packet index.
     //
     // The packet table and decoder configuration are copied, while media bytes stay in
@@ -466,7 +517,7 @@ impl SoundFile
     // never the compressed media payload. `frameCount` is validated against the sum of packet
     // durations. `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
     // voice seeking and playback positions remain local to this sound. AAC, AC-3, E-AC-3, and DTS
-    // support up to six channels; MP3, Opus, and WAVE ADPCM support up to two; FLAC and Vorbis
+    // support up to six channels; MP3, MP2, Opus, and WAVE ADPCM support up to two; FLAC and Vorbis
     // support up to eight. The optional display name and language are copied from `options` and
     // remain valid for this value's lifetime.
     func openPacketStream(path: string,

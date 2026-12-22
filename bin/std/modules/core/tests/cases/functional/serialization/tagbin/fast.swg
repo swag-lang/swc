@@ -954,3 +954,48 @@ func decodeTuple(bytes: [..] const u8, destination: *FastTupleOuter, fast: bool)
 
     Swag.require(mismatches == 0, "fast and general readers must agree on every corruption of a tuple document")
 }
+
+#[Serialization.Version(1)]
+#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a11")]
+struct FastCrowdItem
+{
+    #[Serialization.TagBinFieldId(1)]
+    a: u8
+
+    #[Serialization.TagBinFieldId(2)]
+    b: u8
+
+    #[Serialization.TagBinFieldId(3)]
+    c: u8
+
+    #[Serialization.TagBinFieldId(4)]
+    d: u8
+}
+
+#[Serialization.Version(1)]
+#[Serialization.TagBinTypeId("5b0e6f6c-6b53-4e44-9d5e-3f6d4a0c1a12")]
+struct FastCrowd
+{
+    #[Serialization.TagBinFieldId(1)]
+    items: Array!{FastCrowdItem}
+}
+
+func encodeCrowd(value: *const FastCrowd, fast: bool)->bool
+{
+    var failure: Swag.Error
+    Serialization.TagBin.setFastPathEnabled(fast)
+    discard catch Serialization.TagBin.encodeTyped(value, #typeof(FastCrowd)) into failure orelse Array!{u8}{}
+    Serialization.TagBin.setFastPathEnabled(true)
+    return failure.value() == null
+}
+
+// Scalar fields count toward the node limit: neither writer produces a document the readers refuse.
+#[Swag.TestTag("stress")]
+#test
+{
+    const NodesPerItem = 5
+    var crowd: FastCrowd
+    crowd.items.resize(Serialization.TagBin.MaxNodes / NodesPerItem + 1)
+    Swag.require(not encodeCrowd(ref crowd, true), "the fast writer must enforce the node limit")
+    Swag.require(not encodeCrowd(ref crowd, false), "the general writer must enforce the node limit")
+}

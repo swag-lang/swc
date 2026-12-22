@@ -73,17 +73,6 @@ reading.
   invalid sequences and control characters are visible; selection, copy, and search use the same
   encoding; and multi-byte characters highlight all contributing bytes.
 
-### app.scope.hexa.007 — Scrolling can perform synchronous file I/O during paint
-
-- Evidence: `Viewers.Hex.GridView.onPaint` calls `Document.ensure`; crossing a resident-window boundary
-  can seek and read 256 KiB on the GUI thread. Local SSD tests hide the stall, while slow disks,
-  removable media, and network shares can block input and painting.
-- Next: add cancellable background prefetch for the visible window and its immediate neighbors,
-  with a stable placeholder while a requested range is pending.
-- Done when: painting never waits for file I/O, sequential scrolling normally hits prefetched
-  data, distant jumps retire obsolete reads, progress/error presentation is shared with the host,
-  and resident memory remains explicitly bounded.
-
 ### app.scope.hexa.008 — External file changes can make offsets and search results stale
 
 - Evidence: `Viewers.Hex.Document` records size at open, display and search use separate streams, and a
@@ -221,7 +210,7 @@ reading.
 
 - Evidence: slow-I/O behavior, external file-version changes, and accessibility have no
   deterministic test seam; `Viewers.Hex.Document` reads the file directly.
-- Next: add the injectable range-reader seam with app.scope.hexa.007/app.scope.hexa.008, then test delayed completion and
+- Next: add the injectable range-reader seam with app.scope.hexa.008, then test delayed completion and
   version changes without timing or filesystem races, and add accessibility coverage with app.scope.hexa.014.
 - Done when: those remaining guarantees have deterministic focused tests, generated fixtures
   remain bounded on disk, and future feature entries add their own acceptance coverage instead of

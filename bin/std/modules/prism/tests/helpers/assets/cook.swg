@@ -132,7 +132,14 @@ impl CookWriteBurst
             writes.mutex.unlock()
             if waiting
             {
-                Swag.require(pending == 8 and cache.stats().published == 0)
+                // The worker waits for its turn, which leaves the receipts alone. Count them rather than
+                // the packs of the cache: its owner may have published another before the gate held any.
+                Swag.require(pending == 8)
+                for receipt in .receipts
+                {
+                    Swag.require(receipt.state() == .Pending)
+                }
+
                 return
             }
 

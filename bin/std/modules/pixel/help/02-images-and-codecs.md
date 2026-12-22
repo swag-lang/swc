@@ -139,21 +139,23 @@ the raw codestream uses subsampling. Both leave color interpretation to the call
 use the 9/7 transform with a quality setting from 1 to 100. A lossy `.jp2`
 can keep its straight alpha component exact with the 5/3 transform. Both modes
 expose square tile size and maximum decomposition levels.
-JPEG XL (`.jxl`) opens modular grayscale and RGB still pictures with unsigned
-samples up to 16 bits and optional alpha. It reads bare codestreams and boxed
-files with complete or numbered partial codestreams. The supported color
-signaling covers D65 grayscale, sRGB primaries, explicit gamma and embedded ICC
-profiles. Container EXIF, gamma and ICC profile bytes are available in image
+JPEG XL (`.jxl`) opens lossy and lossless grayscale and RGB pictures with optional
+alpha, as bare codestreams or boxed files with complete or numbered partial
+codestreams. Integer samples up to 8 bits decode to 8-bit storage and deeper ones
+to 16-bit storage; half and float samples keep their type. The reader applies
+layers, patches, splines, synthetic noise, upsampling, and spot colors, and it
+opens JPEG files repacked without loss. Pictures stored in the internal
+perceptual color space convert to sRGB primaries, and other pictures must use sRGB
+primaries, D65 grayscale, or an embedded ICC profile. [[Pixel.ImageReader]] reads
+animations with their durations and loop count, and each frame arrives composed on
+the full canvas. Container EXIF, gamma and ICC profile bytes are available in image
 metadata and can be written back. The reader applies the codestream orientation to the raster
 and reports upright dimensions when probing. The writer carries a recognized
 EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlpha, RGB,
 or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images
-with a shared reversible palette. The reader handles reversible color transforms
-combined with one explicit palette. Single-group integer modular streams can
-use a final squeeze transform after reversible color transforms. The reader
-handles local prediction trees and implicit and predicted palettes in one group.
-VarDCT, floating-point samples, multi-group squeeze, global predicted palettes
-and animation require additional codec support.
+with a shared reversible palette. Perceptual quantizer and hybrid log-gamma transfers,
+CMYK pictures, lossless float samples with a full mantissa, and lossy or animated
+writing require additional codec support.
 JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or
 interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.
@@ -398,6 +400,12 @@ converts without its embedded profile, and duotone shows its gray plane. An opti
 retained. Multichannel documents are rejected; layer effects and masks are not rendered.
 
 ## Encoding options
+
+[[Pixel.Png.EncodeOptions]] can store a PNG with a palette of up to 256 colors.
+[[Pixel.Png.PaletteMode]] selects the policy. `Exact` keeps every color and falls back
+to true color when the image has too many. `Quantized` approximates the image with the
+requested number of colors, including translucent ones, and spreads the error unless
+dithering is off. The encoder picks indexes of 1, 2, 4, or 8 bits.
 
 Save with the `.jng` extension to write eight-bit JPEG color or grayscale with
 lossless Deflate alpha when present. [[Pixel.Jng.EncodeOptions]] controls color

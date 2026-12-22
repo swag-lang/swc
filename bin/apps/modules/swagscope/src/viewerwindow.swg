@@ -188,6 +188,10 @@ struct ViewerWindow
     openingRequest:          u64
     openingFile:             ViewerClassifiedFile
     pendingMember:           String
+    pendingContent:          Array!{u8}
+    hasPendingContent:       bool
+    currentContent:          Array!{u8}
+    hasCurrentContent:       bool
     pendingFailure:          String
     pendingFile:             String
     pendingFileStep:         bool

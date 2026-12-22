@@ -9,6 +9,7 @@ struct RichDocumentPage!{T}
     using wnd: Wnd
     document:  T
     load:      Viewer.BackgroundLoad!{T}
+    encoded:   Array!{u8}
     services:  Viewer.HostServices
     view:      maybe *HtmlView
     outline:   maybe *DocumentOutline
@@ -105,7 +106,7 @@ impl RichDocumentPage
         }
     }
 
-    func create(host: Viewer.Host, id: string, preparing: *const string, styleFor: func(*const T)->HtmlStyle, withOutline = true)->*RichDocumentPage!{T}
+    func create(host: Viewer.Host, id: string, preparing: *const string, styleFor: func(*const T)->HtmlStyle, withOutline = true, decode: maybe func(#move Array!{u8})->T fail = null)->*RichDocumentPage!{T}
     {
         with let result = Wnd.create!{RichDocumentPage!{T}}(host.contentParent(), id)
         {
@@ -123,7 +124,15 @@ impl RichDocumentPage
         }
 
         result.applyLayout()
-        result.load.start(host.fileName(), ref T.load, result)
+        if let decoder = decode where host.contentBytes() != null
+        {
+            result.encoded.add(unwrap host.contentBytes())
+            result.load.start(func|result, decoder|()->T fail => try (unwrap decoder)(#move result.encoded), result)
+        }
+        else
+        {
+            result.load.start(host.fileName(), ref T.load, result)
+        }
         host.setLifecycle(Viewer.loadLifecycle(result))
         return result
     }

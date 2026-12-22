@@ -178,6 +178,21 @@ impl Movie
     mtd load(fileName: string, options: DecodeOptions = {}) fail
     {
         var reader     = try ImageReader.load(fileName, options)
+        try .loadReader(#move reader)
+    }
+
+    // Loads the frames of an encoded image from memory. The movie owns the retained source.
+    //
+    // The logical filename hints at the format. The same decode and frame-selection options
+    // apply as for [[Gui.Movie.load]]. A failure leaves the movie unchanged.
+    mtd decode(fileName: string, bytes: [..] const u8, options: DecodeOptions = {}) fail
+    {
+        var reader = try ImageReader.decode(fileName, bytes, options)
+        try .loadReader(#move reader)
+    }
+
+    private mtd loadReader(reader: #move ImageReader) fail
+    {
         let firstIndex = reader.info.representativeIndex
         var firstFrame = try reader.read(firstIndex)
         .clear()

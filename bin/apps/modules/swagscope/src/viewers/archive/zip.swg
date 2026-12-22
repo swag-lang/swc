@@ -456,7 +456,8 @@ impl Zip
     // Returns a regular member's bytes after checking its declared size, compression and CRC.
     func loadEntry(archiveFileName: string,
                    entry: *const ZipEntry,
-                   sourceRange: maybe *MemberRange = null)->Array!{u8} fail
+                   sourceRange: maybe *MemberRange = null,
+                   expectedVersion: File.Version = {})->Array!{u8} fail
     {
         if entry.isDirectory
         {
@@ -468,7 +469,7 @@ impl Zip
             fail Errors.UnsupportedFormatError{texts().err_LinkContent}
         }
 
-        return try loadEntryBytes(archiveFileName, entry, sourceRange)
+        return try loadEntryBytes(archiveFileName, entry, sourceRange, expectedVersion)
     }
 
     // Returns a recorded link target independently of the existence or location of its name.

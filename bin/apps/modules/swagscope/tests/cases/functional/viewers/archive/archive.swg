@@ -110,6 +110,51 @@ func buildZipLinkFixture()->Array!{u8}
     return buildZipEntries(entries[0 until entries.count])
 }
 
+// Embedded SVG and RTF use their normal readers with the original bytes and no prepared file.
+#test
+{
+    var entries: [2] ZipFixtureEntry
+    entries[0].name = "art.svg"
+    entries[0].plain.add("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"12\"><rect width=\"18\" height=\"12\" fill=\"red\"/></svg>")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "note.rtf"
+    entries[1].plain.add("{\\rtf1\\ansi Embedded note}")
+    entries[1].packed = entries[1].plain
+    let path = Gui.Testing.tempFilePath("scope-archive-content-", ".zip")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+
+    var host: Testing.HeadlessHost
+    host.setup(920, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(path)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    for ref entry, index in entries
+    {
+        openArchiveMember(ref host, explorer, index)
+        completeQueuedViewerFile(ref host, window)
+        Swag.require(window.hasCurrentContent and Slice.equals(window.currentContent.toSlice(), entry.plain.toSlice()))
+        Swag.require(window.logicalFile() == Format.toString("%/%", path, entry.name))
+        Swag.require(not File.exists(window.currentFile) and explorer.temporaryFiles.isEmpty())
+        if index == 0
+        {
+            Swag.require(window.currentView is Picture.Panel)
+            let picture = assume cast(*Picture.Panel, window.currentView)
+            Swag.require(picture.failure.kind == .None and picture.facts.width == "18")
+        }
+        else
+        {
+            Swag.require(window.currentView is Rtf.Panel)
+            let note = assume cast(*Rtf.Panel, window.currentView)
+            Swag.require(Utf8.contains(note.document.html, "Embedded note"))
+        }
+        window.openExplorer(path)
+        completeExplorer(ref host, explorer)
+    }
+}
+
 // The tab command opens the targeted member without replacing the archive tab.
 #test
 {
@@ -535,6 +580,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     var session:         ViewerSession = {}
     with var pluginHost: ViewerPluginHost
     {
+        .sourceContent = null
         .thumbnail       = false
         .embedded        = false
         .session         = ref session

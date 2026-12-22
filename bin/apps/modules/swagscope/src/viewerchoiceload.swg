@@ -11,6 +11,8 @@ struct ViewerClassifiedFile
     exists:           bool
     observed:         ViewerFileWatch.Observation
     privacy:          File.MountPrivacy
+    content:          Array!{u8}
+    embedded:         bool
 }
 
 // Classifies one requested file without making the GUI thread open or probe it.
@@ -110,6 +112,23 @@ impl ViewerChoiceLoad
             // All paths have the same folder prefix, including its trailing separator.
             let prefixLength = folder.count + cast(u64, not Path.isDirectorySeparator(folder[folder.count - 1]))
             operation.result.folderFiles.sort(func|prefixLength|(a, b) => Text.compareNames(a.toSlice()[prefixLength to], b.toSlice()[prefixLength to]))
+        },
+                owner)
+    }
+
+    mtd startContent(index: *ViewerPluginRegistry, path: string, bytes: #move Array!{u8}, owner: *Wnd, request: u64)
+    {
+        Swag.assert(not .started)
+        .request = request
+        .fileName = path
+        .index = index
+        .result = {absoluteFileName: String.from(path), exists: true, embedded: true, content: #move bytes}
+        let operation = me
+        .submit(func|operation|()
+        {
+            let result = ref operation.result
+            result.choices  = operation.index!.choices(result.absoluteFileName, bytes: result.content.toSlice())
+            result.fileSize = displaySize(result.content.count)
         },
                 owner)
     }

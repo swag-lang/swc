@@ -4485,6 +4485,10 @@ impl IWnd for Explorer
                         {
                             .window.finishArchiveMember(.temporaryFiles.back().file)
                         }
+                        else if preview.openedContent and preview.error.isEmpty()
+                        {
+                            .window.finishEmbeddedContent(#move preview.content)
+                        }
                         else
                         {
                             .window.finishArchiveMember("", preview.error)

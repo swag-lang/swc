@@ -7,7 +7,7 @@ using Core, Gui
 //
 // A descriptor whose version the host does not support is rejected before any of its callbacks
 // runs. Increasing this value denotes an incompatible contract change.
-const ApiVersion = 13_u32
+const ApiVersion = 14_u32
 
 // Prepares one plugin for the application it joined, before any other callback runs.
 //
@@ -162,6 +162,7 @@ struct Plugin
         endViewOptions:  maybe PluginViewOptionsEnd     // Keeps or reverts what `viewOptions` changed.
         matchNames:      bool = true                    // Whether non-wildcard selectors offer this plugin directly.
         textual:         bool                           // Whether this format's bytes are text a reader may also want raw.
+        readsContent:    bool                           // Whether creation can use the bytes exposed by [[Viewer.Host.contentBytes]].
         realtime:        bool                           // Whether an open instance pauses background file indexing until it retires.
         edgeToEdge:      bool                           // Whether the document takes the whole window, beneath the lens strip.
         showReadingLine: bool = true                    // Whether the host keeps a line of file and viewer readings at the document's foot.

@@ -379,6 +379,8 @@ struct ExplorerPreview
     image:           Image
     framing:         ThumbnailFraming
     temporary:       String
+    content:         Array!{u8}
+    openedContent:   bool
     error:           String
     failure:         ThumbnailFailure
     index:           u64
@@ -416,6 +418,8 @@ impl ExplorerPreview
         .linkTarget.clear()
         .error.clear()
         .failure = .None
+        .content = {}
+        .openedContent = false
         .clearTemporary()
         .archivePool    = null
         .service.models = null
@@ -608,6 +612,18 @@ impl ExplorerPreview
         var file = String.from(media)
         if not .archivePath.isEmpty()
         {
+            var plugin: u64
+            const ContentLimit = 32 * 1024 * 1024_u64
+            if .opening and .openAction == null and .previewIndex and
+               .entry.uncompressedSize <= ContentLimit and .entry.compressedSize <= ContentLimit and
+               .previewIndex.namePlugin(.path, ref plugin) and .previewIndex.plugins[plugin].readsContent
+            {
+                discard try .archiveBudget.child(ref .entry)
+                .content = try Viewers.Archive.Zip.loadEntry(.archivePath, ref .entry, ref .archiveRange, .archiveVersion)
+                .openedContent = true
+                return
+            }
+
             var extension = String.from(Path.extension(.path) orelse ".bin")
             if extension.length > 24
             {

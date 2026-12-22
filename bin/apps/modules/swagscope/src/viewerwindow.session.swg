@@ -220,6 +220,8 @@ impl ViewerWindow
 
         .pendingFile   = fileName
         .pendingMember = archiveMember
+        .pendingContent = {}
+        .hasPendingContent = false
         .pendingFailure.clear()
         .pendingFileStep = fileStep
         .pendingEmpty.clear()
@@ -299,8 +301,27 @@ impl ViewerWindow
         }
     }
 
+    mtd finishEmbeddedContent(bytes: #move Array!{u8})
+    {
+        if .pendingMember.isEmpty()
+        {
+            return
+        }
+
+        .pendingContent    = #move bytes
+        .hasPendingContent = true
+        .finishArchiveMember(.pendingMember.toString())
+    }
+
     private mtd startFileClassification()
     {
+        if .hasPendingContent
+        {
+            .hasPendingContent = false
+            .choiceLoad.startContent(ref .index, .pendingFile, #move .pendingContent, me, .fileRequest)
+            return
+        }
+
         .choiceLoad.start(ref .index,
                           .pendingFile,
                           me,
@@ -535,6 +556,8 @@ impl ViewerWindow
 
         .pendingFile.clear()
         .pendingMember.clear()
+        .pendingContent = {}
+        .hasPendingContent = false
         .pendingFailure.clear()
         .pendingEmpty.clear()
         .reloading    = false
@@ -594,6 +617,8 @@ impl ViewerWindow
 
         .currentFile.clear()
         .committedMember.clear()
+        .currentContent = {}
+        .hasCurrentContent = false
         .openingRequest = 0
         .openingFile    = {}
         .explorerFiles.clear()
@@ -1208,6 +1233,8 @@ impl ViewerWindow
         var next: ViewerSession
         let plugin   = ref .index.plugins[pluginIndex]
         let splitter = me.mainSplitter
+        var services = viewerHostServices()
+        services.openRequestedAt = .openingRequest ? .fileRequestedAt : 0
         with var pluginHost: ViewerPluginHost
         {
             .thumbnail       = me.thumbnailMode
@@ -1221,10 +1248,18 @@ impl ViewerWindow
             .infoParent      = me.readingLine
             .commandParent   = me.viewerBar
             .sourceFileName  = me.openingRequest ? me.openingFile.absoluteFileName.toString() : me.currentFile.toString()
+            .sourceContent   = null
             .pluginIcon      = me.pluginIcon(plugin, themeActionIconSize(me.themeMetrics()))
             .window          = me
-            .hostServices    = viewerHostServices()
-            .hostServices.openRequestedAt = me.openingRequest ? me.fileRequestedAt : 0
+            .hostServices    = services
+        }
+        if .openingRequest and .openingFile.embedded
+        {
+            pluginHost.sourceContent = ref .openingFile.content
+        }
+        else if not .openingRequest and .hasCurrentContent
+        {
+            pluginHost.sourceContent = ref .currentContent
         }
 
         let host: Viewer.Host = ref pluginHost
@@ -1513,6 +1548,8 @@ impl ViewerWindow
         var classified = #move .openingFile
         .openingRequest  = 0
         .currentFile     = #move classified.absoluteFileName
+        .currentContent  = #move classified.content
+        .hasCurrentContent = classified.embedded
         .committedMember = .pendingMember.toString()
         .pendingMember.clear()
         .workspace?.updateDocumentPath(me, .currentFile)

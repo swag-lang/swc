@@ -31,6 +31,7 @@ func viewerPlugin()->Viewer.Plugin
         .probe        = func(content: Viewer.ProbeContent)->bool => content.opensWith("{\\rtf")
         .thumbnail    = ref loadThumbnail
         .textual      = true
+        .readsContent = true
         .smokeFixture = "rtf/sample.rtf"
         .addSelectors(".rtf")
     }
@@ -52,5 +53,5 @@ func createViewer(host: Viewer.Host)
                              style.followTheme     = not doc.paper
                              return style
                          },
-                         withOutline: false)
+                         withOutline: false, decode: ref Document.decode)
 }

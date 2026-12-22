@@ -42,14 +42,7 @@ impl PreviewBudget
     const MemberLimit = 8_u32
     const ByteLimit   = 512 * 1024 * 1024_u64
 
-    // Checks the complete route before writing another preview file. The result belongs to that
-    // file alone, and is published only after the archive validates and writes the entry.
-    mtd const extractEntry(archiveFileName: string,
-                           entry: *const ZipEntry,
-                           destination: string,
-                           sourceRange: maybe *MemberRange = null,
-                           pool: maybe *PreviewPool = null,
-                           expectedVersion: File.Version = {})->PreviewBudget fail
+    mtd const child(entry: *const ZipEntry)->PreviewBudget fail
     {
         if .members >= MemberLimit
         {
@@ -61,7 +54,20 @@ impl PreviewBudget
             fail PreviewLimit.Bytes
         }
 
-        try Zip.extractEntry(archiveFileName, entry, destination, sourceRange, pool, expectedVersion)
         return {members: .members + 1, unpackedBytes: .unpackedBytes + entry.uncompressedSize}
+    }
+
+    // Checks the complete route before writing another preview file. The result belongs to that
+    // file alone, and is published only after the archive validates and writes the entry.
+    mtd const extractEntry(archiveFileName: string,
+                           entry: *const ZipEntry,
+                           destination: string,
+                           sourceRange: maybe *MemberRange = null,
+                           pool: maybe *PreviewPool = null,
+                           expectedVersion: File.Version = {})->PreviewBudget fail
+    {
+        let next = try .child(entry)
+        try Zip.extractEntry(archiveFileName, entry, destination, sourceRange, pool, expectedVersion)
+        return next
     }
 }

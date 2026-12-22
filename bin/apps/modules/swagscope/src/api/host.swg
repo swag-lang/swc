@@ -250,11 +250,17 @@ interface Host
     // Returns the parent under which the plugin creates its document view.
     mtd contentParent()->*Wnd
 
-    // Returns the absolute file name for this viewer instance.
+    // Returns the absolute file name or logical embedded path for this viewer instance.
     //
     // The returned path is borrowed during plugin creation. Copy it into viewer-owned
     // storage to retain it for later calls.
     mtd fileName()->string
+
+    // Borrows the encoded bytes of an embedded item for the duration of viewer creation.
+    //
+    // A null slice signifies a native file. Copy the bytes before retaining them or passing
+    // them to a worker. An empty non-null slice is a valid empty embedded item.
+    mtd contentBytes()->maybe [..] const u8
 
     // Returns the plugin's glyph at the host's action-bar size.
     mtd icon()->Icon

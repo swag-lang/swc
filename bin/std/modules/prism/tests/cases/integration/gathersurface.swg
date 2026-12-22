@@ -26,7 +26,7 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
     const ScreenSource  = #include("../../../src/renderer/screenspace/shaders/screenspace.glsl")
     const SurfaceSource = #include("../../../src/renderer/screenspace/shaders/gathersurface.glsl")
     var shader = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_DIFFUSE_TRANSMISSION\n")
-    shader += cast(string, RayScene.ShaderSource)
+    shader += RayScene.ShaderSource
     shader += cast(string, ScreenSource)
     shader += """
         uvec4 probeVolumeTexel(uint index) { return uvec4(0u); }

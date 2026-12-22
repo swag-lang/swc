@@ -48,9 +48,10 @@ using Core, Gui, Pixel, Audio
     Swag.require(first.isLocallyVisible() and not second.isLocallyVisible())
     Swag.require(workspace.scene()!.layout == .SideBySide and workspace.scene()!.visibleLayout() == .Single)
     first.toggleInformation()
+    Swag.require(first.informationDocked())
     host.keyPress(.Escape)
-    Swag.require(not first.informationOpen() and workspace.scene()!.maximized)
-    host.keyPress(.Escape)
+    Swag.require(first.informationOpen() and not workspace.scene()!.maximized)
+    first.toggleInformation()
     Swag.require(second.isLocallyVisible() and workspace.scene()!.visibleLayout() == .SideBySide)
     Swag.require(workspace.moveView(.Right, swap: true))
     Swag.require(workspace.activeDocument() == first and workspace.scene()!.active == 1)
@@ -100,9 +101,16 @@ using Core, Gui, Pixel, Audio
     Swag.require(workspace.comparisonSheet!.panel.isLocallyVisible())
     Swag.require(workspace.comparisonSheet.facts.count > 2)
     let sheet = workspace.comparisonSheet
-    let top   = workspace.stripInset() + workspace.themeMetrics().floating_Inset
-    Swag.require(sheet.panel.position.y == top)
-    Swag.require(sheet.panel.position.bottom() < workspace.clientRect().bottom() - workspace.themeMetrics().floating_Inset)
+    let lane  = workspace.comparisonLane()
+    let room  = workspace.clientRect()
+    Swag.require(lane == ComparisonSheet.LaneWidth and workspace.sceneArea().width == room.width - lane)
+    Swag.require(sheet.panel.position == Math.Rectangle{room.width - lane, workspace.stripInset(), lane, room.height - workspace.stripInset()})
+    Swag.require(workspace.scene()!.views[1].document!.surfaceRect().right() <= sheet.panel.surfaceRect().x)
+    host.surfaceWnd.resize(800, room.height)
+    host.surfaceWnd.applyLayout()
+    let inset = workspace.themeMetrics().floating_Inset
+    Swag.require(workspace.comparisonLane() == 0 and sheet.panel.position.y == workspace.stripInset() + inset)
+    Swag.require(sheet.panel.position.bottom() < workspace.clientRect().bottom() - inset)
     workspace.setLayout(.Grid3)
     Swag.require(not workspace.comparisonVisible() and workspace.documentCount() == 2)
     Swag.require(not sheet.panel.isLocallyVisible() and workspace.scene()!.layout == .Grid3)
@@ -813,4 +821,32 @@ using Core, Gui, Pixel, Audio
 
     workspace.closeView(1)
     Swag.require(panel.isVisible() and document.documentPanel.surfaceRect().right() == document.surfaceRect().right())
+}
+
+// The information left open follows the reader to the next document, and closed it stays closed.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+
+    workspace.openDocument(scopeTestFixturePath("txt/comprehensive.txt"))
+    openViews(ref host, workspace)
+    let first = workspace.activeDocument()
+    first.toggleInformation()
+    Swag.require(first.informationDocked())
+
+    workspace.openDocument(scopeTestFixturePath("srt/sample.srt"), newTab: true)
+    openViews(ref host, workspace)
+    let second = workspace.activeDocument()
+    Swag.require(second != first and second.informationDocked() and not first.informationDocked())
+
+    workspace.selectScene(0)
+    openViews(ref host, workspace)
+    let returned = workspace.activeDocument()
+    Swag.require(returned != second and returned.informationDocked())
+    returned.toggleInformation()
+    workspace.selectScene(1)
+    openViews(ref host, workspace)
+    Swag.require(workspace.activeDocument() != returned and not workspace.activeDocument().informationDocked())
 }

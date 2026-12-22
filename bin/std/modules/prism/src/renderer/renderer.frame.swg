@@ -297,6 +297,7 @@ internal impl Renderer
         frame.viewProjection        = cameraFrame.viewProjection
         frame.inverseViewProjection = frame.viewProjection.inverted()
         frame.cameraPosition        = {eye.x, eye.y, eye.z, 1}
+        frame.lens                  = {cameraFrame.lens.x, cameraFrame.lens.y, 0, 0}
         frame.lightDirection        = {toLight.x, toLight.y, toLight.z, 0}
         frame.lightColor            = {.settings.headlight, .settings.headlight, .settings.headlight, 1}
         let exposure = neutral ? 1_f32 : .settings.exposure.scale
@@ -377,7 +378,10 @@ internal impl Renderer
                                      cameraFrame.outputHeight,
                                      .settings.exposure.scale,
                                      cameraFrame.jitter,
-                                     cameraFrame.jitterPhases)
+                                     cameraFrame.jitterPhases,
+                                     cameraFrame.lens)
+            prepared.frame.lens.z = .temporal.previousLens.x
+            prepared.frame.lens.w = .temporal.previousLens.y
             try .screenSpace.prepare(.device)
             try .screenSpace.writeView(.device, ref .temporal, prepared.frame.viewProjection, cameraFrame.view, cameraFrame.projection, {eye.x, eye.y, eye.z})
         }

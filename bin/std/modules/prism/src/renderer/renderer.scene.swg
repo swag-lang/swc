@@ -321,17 +321,7 @@ impl Renderer
         // Resident geometry already has its final vertex layout.
         for index in .primitives.count where .primitives[index].indexCount
         {
-            let gpu      = ref .primitives[index]
-            let deformed = .deformation.deforms(cast(u32, index))
-            if .materials[gpu.material].transparent
-            {
-                discard try .pipelineFor(gpu, .Transparent, false, deformed)
-            }
-            else
-            {
-                discard try .pipelineFor(gpu, .Depth, false, deformed)
-                discard try .pipelineFor(gpu, .Opaque, false, deformed)
-            }
+            try .prepareMaterialPipeline(cast(u32, index))
         }
 
         // An animated surface can cast an opaque shadow at one time and filter light at another.
@@ -739,6 +729,7 @@ internal impl Renderer
 
         // Only the default material remains: a world draws nothing it does not know.
         .animatedMaterials.clear()
+        .variant = NoVariant
         .materialRevision = 0
         .materials.clear()
         .materialTable.clear()

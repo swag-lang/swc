@@ -266,6 +266,31 @@ func storeIntegers!{T}(work: *StoreWork, start, end: u32)
     }
 }
 
+// Rounds eight samples to bytes held in words.
+#[Swag.Inline]
+func loadDisplayWords(source: [*] const f32)->S16x8
+{
+    let sample = Math.min(Math.max(loadWide(source), splatWide(0_f32)), splatWide(1_f32))
+    return packSigned(truncateToS32(sample * 255_f32 + 0.5_f32))
+}
+
+// Stores whole groups of sixteen RGB pixels and returns their count.
+func storeRgbRow(target: [*] u8, red, green, blue: [*] const f32, width: u32)->u32
+{
+    let count = width & ~15_u32
+    var x: u32
+    while x < count
+    {
+        PackedPixel.storeTriplets16(target + x * 3,
+                                    packUnsigned(loadDisplayWords(red + x), loadDisplayWords(red + x + 8)),
+                                    packUnsigned(loadDisplayWords(green + x), loadDisplayWords(green + x + 8)),
+                                    packUnsigned(loadDisplayWords(blue + x), loadDisplayWords(blue + x + 8)))
+        x += 16
+    }
+
+    return count
+}
+
 func storeFloats!{T}(work: *StoreWork, start, end: u32)
 {
     let image    = work.image
@@ -275,6 +300,20 @@ func storeFloats!{T}(work: *StoreWork, start, end: u32)
     let half     = image.pixelFormat.isFloat()
     for y in start until end
     {
+        var stored: u32
+        #static if #typeof(T) == u8
+        {
+            if image.pixelFormat == .RGB8
+            {
+                let output = image.pixels.storage() + cast(u64, cast(u32, image.height) - 1 - y) * cast(u64, image.rowStride)
+                stored = storeRgbRow(output,
+                                     canvas.colors[0].row(y),
+                                     canvas.colors[1].row(y),
+                                     canvas.colors[2].row(y),
+                                     canvas.colors[0].width)
+            }
+        }
+
         for c in channels
         {
             let plane  = c == colors ? ref canvas.extras[work.alpha] : ref canvas.colors[c]
@@ -300,7 +339,7 @@ func storeFloats!{T}(work: *StoreWork, start, end: u32)
                 }
 
                 const Full = cast(f32, (1_u32 << (8 * #sizeof(T))) - 1)
-                var x: u32
+                var x = stored
                 while x < plane.width
                 {
                     let sample = Math.min(Math.max(Simd.load(source + x), Simd.splat(0_f32)), Simd.splat(1_f32))

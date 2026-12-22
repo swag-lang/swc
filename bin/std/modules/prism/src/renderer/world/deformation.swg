@@ -391,13 +391,13 @@ impl DeformationResources
 {
     // GLSL declarations and `deformVertex`, inserted before the forward vertex shader of a
     // pipeline whose key has `ShaderKey.DeformedBit`.
-    const VertexSource = #include("shaders/forward.deformed.vert")
+    const VertexSource = #run shaderText(#include("shaders/forward.deformed.vert"))
 
     // Vertex buffer slot of the joint influences, after the plain and extra streams.
     const SkinSlot = 2_u32
 
     // Source of the palette pass.
-    const PaletteSource = #include("shaders/jointpalette.comp")
+    const PaletteSource = #run shaderText(#include("shaders/jointpalette.comp"))
 
     // Most workgroups, one per instance, in one row of the palette pass's dispatch, as
     // `shaders/jointpalette.comp` counts them.
@@ -516,7 +516,7 @@ impl DeformationResources
         let features = device.features()
         if features.compute and features.storageBuffers and not .palettePipeline.isValid()
         {
-            .palettePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, PaletteSource), name: "jointpalette.comp"},
+            .palettePipeline = try device.createComputePipeline({shaders: {glslCompute: PaletteSource, name: "jointpalette.comp"},
                                                                  pushConstantBytes: cast(u32, #sizeof(PaletteConstants))})
         }
 

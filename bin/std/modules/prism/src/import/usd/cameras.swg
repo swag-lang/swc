@@ -9,17 +9,26 @@ using Core, Core.Math
 // node, so they are brought to world space here. The offset of the aperture has no counterpart.
 func readCamera(builder: *const SceneBuilder, prim: u32, world: Affine)->Camera
 {
-    const Tenth = 0.1_f64
     let element = ref builder.stage.prims[prim]
     let code    = builder.timeStart
-    let width   = Math.abs(element.numberAt("horizontalAperture", code, 20.955))
-    let height  = Math.abs(element.numberAt("verticalAperture", code, 15.2908))
-    let focal   = Math.abs(element.numberAt("focalLength", code, 50))
-    var result: #returntype
+    let kind    = element.tokenAt("projection", code, "perspective") == "orthographic" ? CameraKind.Orthographic : .Perspective
+    var result: #returntype = cameraAt(element, world, code, kind)
     result.name = builder.nameOf(prim)
-    if element.tokenAt("projection", code, "perspective") == "orthographic"
+    return result
+}
+
+// Returns the values the camera `element` has at `code`. Its projection is always `kind`, which
+// does not change in time in a scene.
+func cameraAt(element: *const Prim, world: Affine, code: f64, kind: CameraKind)->Camera
+{
+    const Tenth = 0.1_f64
+    let width  = Math.abs(element.numberAt("horizontalAperture", code, 20.955))
+    let height = Math.abs(element.numberAt("verticalAperture", code, 15.2908))
+    let focal  = Math.abs(element.numberAt("focalLength", code, 50))
+    var result: #returntype
+    result.kind = kind
+    if kind == .Orthographic
     {
-        result.kind     = .Orthographic
         result.xMagnify = cast(f32, width * Tenth * 0.5 * world.axisScale(0))
         result.yMagnify = cast(f32, height * Tenth * 0.5 * world.axisScale(1))
     }

@@ -22,10 +22,17 @@ private func updatePadded(mac: *Poly1305, data: [..] const u8)
     }
 }
 
+// Feeds the two lengths that end the authenticated data, and returns its tag.
+private func finishLengths(mac: *Poly1305, associatedData, ciphertext: [..] const u8)->Poly1305Tag
+{
+    let lengths = [Math.nativeToLittleEndian(associatedData.count), Math.nativeToLittleEndian(ciphertext.count)]
+    mac.update(Swag.makeSlice(cast([*] const u8, lengths.buffer), #sizeof(lengths)))
+    return mac.finalize()
+}
+
 private func authenticatePolyKey(authKey, associatedData, ciphertext: [..] const u8)->Poly1305Tag fail
 {
-    let lengths = [Math.nativeToLittleEndian(associatedData.count),
-                   Math.nativeToLittleEndian(ciphertext.count)]
+    let lengths = [Math.nativeToLittleEndian(associatedData.count), Math.nativeToLittleEndian(ciphertext.count)]
     const ShortAadLimit        = 64
     const ShortCiphertextLimit = 128
     if associatedData.count <= ShortAadLimit and ciphertext.count <= ShortCiphertextLimit
@@ -53,8 +60,7 @@ private func authenticatePolyKey(authKey, associatedData, ciphertext: [..] const
     var mac = try Poly1305.create(authKey)
     updatePadded(ref mac, associatedData)
     updatePadded(ref mac, ciphertext)
-    mac.update(Swag.makeSlice(cast([*] const u8, lengths.buffer), #sizeof(lengths)))
-    return mac.finalize()
+    return finishLengths(ref mac, associatedData, ciphertext)
 }
 
 // Computes the authentication tag over the associated data and the ciphertext.
@@ -84,9 +90,9 @@ private func chacha20SealTileCount(key, nonce, associatedData: [..] const u8, ci
            count >= Math.min(workers * 2, Poly1305TilesPerGroup) and
            Swag.hasCpuFeature(.PackedRotate) and
            Swag.hasCpuFeature(.MultiplyAdd52) and
-           not chacha20BuffersOverlap(associatedData, ciphertext) and
-           not chacha20BuffersOverlap(key, ciphertext) and
-           not chacha20BuffersOverlap(nonce, ciphertext)
+           not buffersOverlap(associatedData, ciphertext) and
+           not buffersOverlap(key, ciphertext) and
+           not buffersOverlap(nonce, ciphertext)
         {
             return count
         }
@@ -121,10 +127,7 @@ private func chacha20SealTiled(key, nonce, plaintext, associatedData: [..] const
         updatePadded(ref mac, tail)
     }
 
-    let lengths = [Math.nativeToLittleEndian(associatedData.count),
-                   Math.nativeToLittleEndian(ciphertext.count)]
-    mac.update(Swag.makeSlice(cast([*] const u8, lengths.buffer), #sizeof(lengths)))
-    return mac.finalize()
+    return finishLengths(ref mac, associatedData, ciphertext)
 }
 
 // Encrypts and authenticates `plaintext` with ChaCha20-Poly1305, RFC 8439.
@@ -164,11 +167,11 @@ public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] con
 
     // Block zero produced the one-time authentication key, so the payload starts
     // at block one.
-    if chacha20HasPartialOverlap(plaintext, ciphertext) or
-       chacha20BuffersOverlap(key, ciphertext) or
-       chacha20BuffersOverlap(nonce, ciphertext) or
-       chacha20BuffersOverlap(associatedData, ciphertext) or
-       chacha20BuffersOverlap(tag, ciphertext)
+    if partiallyOverlap(plaintext, ciphertext) or
+       buffersOverlap(key, ciphertext) or
+       buffersOverlap(nonce, ciphertext) or
+       buffersOverlap(associatedData, ciphertext) or
+       buffersOverlap(tag, ciphertext)
     {
         fail Errors.BadParameterError{"ChaCha20-Poly1305 ciphertext overlaps another buffer"}
     }
@@ -192,7 +195,7 @@ public func chacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] con
         computed = try chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext)
     }
 
-    Swag.memcpy(tag.buffer, ref computed[0], ChaCha20Poly1305TagSize)
+    Swag.memcpy(tag.buffer, computed.buffer, ChaCha20Poly1305TagSize)
     secureClear(computed)
 }
 
@@ -214,9 +217,9 @@ public func chacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [.
         return false
     }
 
-    if chacha20HasPartialOverlap(ciphertext, plaintext) or
-       chacha20BuffersOverlap(key, plaintext) or
-       chacha20BuffersOverlap(nonce, plaintext)
+    if partiallyOverlap(ciphertext, plaintext) or
+       buffersOverlap(key, plaintext) or
+       buffersOverlap(nonce, plaintext)
     {
         fail Errors.BadParameterError{"ChaCha20-Poly1305 plaintext overlaps another buffer"}
     }
@@ -228,7 +231,7 @@ public func chacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [.
         var authKey: [Poly1305KeySize] u8
         defer secureClear(authKey)
         try chacha20SealShort(key, nonce, ciphertext, recovered[until ciphertext.count], ref authKey)
-        var computed = try authenticatePolyKey(authKey, associatedData, ciphertext)
+        let computed = try authenticatePolyKey(authKey, associatedData, ciphertext)
         defer secureClear(computed)
         if not constantTimeEqual(computed, tag)
         {
@@ -239,7 +242,7 @@ public func chacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [.
         return true
     }
 
-    var computed = try chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext)
+    let computed = try chacha20Poly1305Authenticate(key, nonce, associatedData, ciphertext)
     defer secureClear(computed)
     if not constantTimeEqual(computed, tag)
     {

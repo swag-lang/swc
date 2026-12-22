@@ -40,6 +40,7 @@ struct FrameRecord
     vec4 fogRadiance;
     vec4 fogAmbient;
     uvec4 fogLights;
+    vec4 lens;                      // Near plane and depth range of an orthographic camera, then those of the previous frame; zero ranges in perspective.
 };
 
 PRISM_BUFFER(FrameRecords) { FrameRecord frameRecord; } PRISM_BUFFER_INSTANCE(prismFrameRecords);
@@ -88,6 +89,7 @@ PRISM_PUSH_CONSTANTS
 #define viewProjection prismFrame.viewProjection
 #define inverseViewProjection prismFrame.inverseViewProjection
 #define cameraPosition prismFrame.cameraPosition
+#define cameraLens prismFrame.lens
 #define lightDirection prismFrame.lightDirection
 #define lightColor prismFrame.lightColor
 #define exposure prismFrame.exposure
@@ -181,6 +183,18 @@ uint drawInstance()
     return prismPush.drawIndex;
 }
 #endif
+
+// Returns a vector from world point `position` toward the camera, of any length: the direction all
+// the points of an orthographic view share, against the growth of its clip depth.
+vec3 towardCamera(vec3 position)
+{
+    return cameraLens.y == 0.0 ? cameraPosition.xyz - position
+                               : -vec3(viewProjection[0][2], viewProjection[1][2], viewProjection[2][2]);
+}
+
+// The positive view depth of the fragment.
+#define fragmentDepth (cameraLens.y == 0.0 ? 1.0 / gl_FragCoord.w : cameraLens.x + gl_FragCoord.z * cameraLens.y)
+#define inverseFragmentDepth (cameraLens.y == 0.0 ? gl_FragCoord.w : 1.0 / fragmentDepth)
 
 // Bias only depth. Changing clip w would pull coarse silhouettes away from
 // cube-face joins and change the perspective interpolation of cutout UVs.

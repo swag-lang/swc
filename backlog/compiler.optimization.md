@@ -669,26 +669,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   allocation is not emitted. Recover precise roots without dropping initializer
   effects, exports, address uses, callback registrations, interface tables, runtime type
   information, TLS, or explicitly retained symbols.
-- Foreign archives: merging the 250 Windows Shaderc members reached from the Scope
-  adapter saves 9,948,553 bytes of section contents by selecting duplicate `ANY`
-  COMDATs and following their associative sections. Measure the complete MSVC Scope
-  link and Vulkan viewer before extending reachability to other selection modes or to
-  unused functions in already selected members. Scope uses the GLSL frontend of
-  Shaderc, so include a GLSL-only MSVC archive in the comparison.
-- Windows sizing probe. LLD 19 linked the bundled Shaderc archive from
-  `scope_shaderc_symbol` with identical COMDAT selection and `/OPT:NOICF`.
-  Switching from `/OPT:NOREF` to `/OPT:REF` reduced the image from 10,234,368 to
-  5,898,752 bytes. Section-backed placeholders stood in for the missing MSVC
-  runtime symbols. This measures the opportunity in the archive; the resulting
-  PE is only a sizing fixture. Validate init and TLS roots, unwind associations,
-  and Vulkan shader compilation in the full static-runtime Scope link before
-  enabling this removal in the Swag linker. A section graph of the 250 selected
-  members, using Swag's duplicate selection and first-definition rule, estimates
-  2,431,708 bytes after pruning only unreachable `ANY` code and read-only sections
-  with their associations. Including all ordinary COMDAT selection modes raises
-  the estimate to 3,857,967 bytes. These counts exclude references from the rest
-  of the Scope image and the CRT. LLD's identical folding, after `/OPT:REF`, saves
-  a further 685,056 bytes in the sizing fixture.
+- Foreign archives: the PE link leaves out unreachable COMDAT code and constants, but keeps
+  identical functions of a foreign archive. LLD's identical folding saved a further 685,056
+  bytes on the bundled Shaderc archive after `/OPT:REF`. Folding changes function addresses, so
+  restrict it to functions whose address is never compared. Scope uses the GLSL frontend of
+  Shaderc: also measure a GLSL-only MSVC archive.
 - Linux Shaderc prelink probe. GCC 14 full LTO across the pinned dependencies
   reports conflicting SPIR-V enum definitions between glslang and SPIRV-Headers
   and fails in LTO partitioning. Optimizing SPIRV-Tools alone before passing a

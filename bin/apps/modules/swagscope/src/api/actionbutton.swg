@@ -6,18 +6,28 @@ using Gui, Pixel
 // Creates a square command button showing `icon`, sized like every action of a command bar.
 func createActionButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags.None)->*IconButton
 {
-    let metrics = parent.themeMetrics()
-    let size    = themeActionButtonSize(metrics)
-    return IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, size, size}, flags: flags | .IconOnly)
+    let metrics     = parent.themeMetrics()
+    let size        = themeActionButtonSize(metrics)
+    with let result = IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, size, size}, flags: flags | .IconOnly)
+    {
+        .padding = metrics.action_Padding
+    }
+
+    return result
 }
 
 // Creates an icon-only button that opens a menu or a sheet: no arrow, the opened surface anchors to
 // the button, which stays pressed while it is open.
 func createActionMenuButton(parent: *Wnd, icon: ThemeIcons)->*IconButton
 {
-    let metrics = parent.themeMetrics()
-    let size    = themeActionButtonSize(metrics)
-    return IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, size, size}, flags: .CenterContent | .IconOnly)
+    let metrics     = parent.themeMetrics()
+    let size        = themeActionButtonSize(metrics)
+    with let result = IconButton.create(parent, parent.theme().icon(icon, themeActionIconSize(metrics)), Math.Rectangle{0, 0, size, size}, flags: .CenterContent | .IconOnly)
+    {
+        .padding = metrics.action_Padding
+    }
+
+    return result
 }
 
 // Creates the button that opens the option sheet of a viewer: an icon alone, so no arrow.
@@ -47,6 +57,7 @@ func createReadingButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags
     {
         .dockStyle = .Left
         .maxSize.y = ReadingCellSize
+        .padding   = metrics.action_Padding
         .setForm(.Rectangle)
     }
 
@@ -58,6 +69,7 @@ func createReadingButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags
 // described, so that the cell carries no margin and no shape of its own.
 func createReadingCommandButton(parent: *Wnd, id: WndId)->*IconButton
 {
+    let metrics     = parent.themeMetrics()
     with let result = IconButton.create(parent,
                                         {},
                                         Math.Rectangle{0, 0, ReadingCellSize, ReadingCellSize},
@@ -66,6 +78,7 @@ func createReadingCommandButton(parent: *Wnd, id: WndId)->*IconButton
     {
         .dockStyle = .Left
         .maxSize.y = ReadingCellSize
+        .padding   = metrics.action_Padding
         .setForm(.Rectangle)
     }
 
@@ -84,6 +97,7 @@ func createReadingDropDown(parent: *Wnd, icon: ThemeIcons)->*IconButton
     {
         .dockStyle = .Left
         .maxSize.y = ReadingCellSize
+        .padding   = metrics.action_Padding
         .setForm(.Rectangle)
     }
 

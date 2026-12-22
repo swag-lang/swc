@@ -186,7 +186,7 @@ internal impl Renderer
                        .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if d.screenSpace
         {
-            try .screenSpace.prepareEffects(.device, cast(string, FullScreenShader), ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .deferredPipelines)
+            try .screenSpace.prepareEffects(.device, FullScreenShader, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .deferredPipelines)
         }
 
         // Sharpening and output overlays run at the resolved size.
@@ -622,6 +622,7 @@ internal impl Renderer
                     filterConstants.clipToPrevious = d.frame.inverseViewProjection.multiplied(previous)
                     filterConstants.depthScale     = -d.cameraFrame.projection.m[2, 2]
                     filterConstants.depthOffset    = d.cameraFrame.projection.m[3, 2]
+                    filterConstants.lens           = d.frame.lens
                 }
 
                 if temporalVisibility
@@ -1213,7 +1214,7 @@ internal impl Renderer
             }
             else if d.visibility.isValid()
             {
-                try me.screenSpace.prepareDepthCopy(me.device, cast(string, FullScreenShader))
+                try me.screenSpace.prepareDepthCopy(me.device, FullScreenShader)
                 recorders.add(me.screenSpace.declareDepthCopy(graph, d.visibility, d.sceneColor))
             }
             else
@@ -2064,7 +2065,7 @@ internal impl Renderer
             // draws the frame into the output color, where output overlays draw over it.
             if d.sharpness > 0 or me.overlayOutput.draws.count
             {
-                try me.upscaler.prepareSharpen(me.device, cast(string, FullScreenShader))
+                try me.upscaler.prepareSharpen(me.device, FullScreenShader)
                 lit = me.upscaler.declareSharpen(graph, lit, d.outputWidth, d.outputHeight, d.sharpness, me.clampEntry.index)
                 recorders.add(ref me.upscaler.sharpen)
                 me.overlayOutput.declare(graph, lit, recorders)

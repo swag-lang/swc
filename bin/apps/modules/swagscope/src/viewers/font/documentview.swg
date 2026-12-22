@@ -133,6 +133,13 @@ struct DocumentLayout
     height:             f32         // Total content height, which is what the scrollbar is given.
 }
 
+// A cell of the map and how far under the top of the view it stands.
+struct MapPlace
+{
+    character: rune     // Zero when no cell is in view.
+    offset:    f32
+}
+
 // A glyph name borrows bytes from the face that owns the index.
 struct GlyphName
 {
@@ -443,6 +450,12 @@ impl IWnd for DocumentView
             return
         }
 
+        if evt.modifiers == .None and evt.key == .Return and .shown
+        {
+            .sendCommandEvent("scope.font.glyph.inspect")
+            return
+        }
+
         let line = .layout.cellHeight + CellGap
         let page = Math.max(.clientRect().height - line, line)
         switch evt.key
@@ -457,10 +470,10 @@ impl IWnd for DocumentView
         }
     }
 
-    // A click on a cell of the map marks its character.
+    // A click on a cell of the map marks its character, and a second one opens its details.
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
-        if evt.kind != .Pressed or evt.button != .Left
+        if (evt.kind != .Pressed and evt.kind != .DoubleClick) or evt.button != .Left
         {
             evt.accepted = false
             return
@@ -478,6 +491,10 @@ impl IWnd for DocumentView
 
         .setFocus()
         .markCharacter(.cells[index].character)
+        if evt.kind == .DoubleClick
+        {
+            .sendCommandEvent("scope.font.glyph.inspect")
+        }
     }
 
     mtd impl onPaint(evt: *PaintEvent)
@@ -794,6 +811,50 @@ impl DocumentView
         }
 
         return false
+    }
+
+    // Returns the cell a change of width must leave where the reader sees it: the marked one while
+    // it is in view, otherwise the first one in view. The specimen page has none.
+    mtd placeToKeep()->MapPlace
+    {
+        let top = .scrollPos.y
+        if top <= .layout.mapTop - CaptionGap
+        {
+            return {}
+        }
+
+        let bottom = top + .clientRect().height
+        var result: #returntype
+        for ref cell, index in .cells
+        {
+            let box = .cellDocumentBounds(index)
+            if box.bottom() <= top or box.y >= bottom
+            {
+                continue
+            }
+
+            if not result.character or cell.character == .shown
+            {
+                result = {cell.character, box.y - top}
+            }
+
+            if cell.character == .shown
+            {
+                break
+            }
+        }
+
+        return result
+    }
+
+    // Scrolls the cell of `place` back to its height in the view, after its row moved.
+    mtd restorePlace(place: MapPlace)
+    {
+        for ref cell, index in .cells where place.character and cell.character == place.character
+        {
+            .scroll.setScrollPos(0, .cellDocumentBounds(index).y - place.offset)
+            break
+        }
     }
 
     mtd copyMarkedCharacter()->bool

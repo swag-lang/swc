@@ -897,6 +897,12 @@ help_FontPreviousPage  Afficher la page précédente de glyphes.
 help_FontNextPage  Afficher la page suivante de glyphes.
 help_FontBack  Revenir à l’endroit précédent de la police.
 help_FontForward  Avancer à l’endroit suivant de la police.
+help_FontGlyphInspect Expliquer le glyphe marqué, ou celui indiqué : contour, métriques, composants et source.
+help_FontCoverage Compter les caractères de la police dans chaque bloc et chaque écriture Unicode.
+help_FontMissing  Lister les caractères d'un texte ou d'un intervalle absents de la police.
+help_FontShowRange Aller au premier caractère d'un bloc ou d'une écriture Unicode.
+help_FontDetailsCopy Copier les informations du panneau de détails en texte.
+help_FontDetailsClose Fermer le panneau de détails.
 help_PptxGoToPage  Aller à une diapositive par son numéro.
 help_PptxPrevious  Aller à la diapositive précédente.
 help_PptxNext  Aller à la diapositive suivante.

@@ -235,15 +235,18 @@ impl IWnd for LibraryWnd
             return
         }
 
-        catch .exportLoadedCapture(capture, file, .exportFolder)
+        // The main window reports the end of the item through `completeAsyncExport`.
+        var name = String.from(Path.fileNameWithoutExtension(file) orelse "capture")
+        if capture.isTimed()
         {
-            .main.reportFailure(appStrings().msg_FailedExportCaptures, file)
-            .finishExport()
+            name += capture.media == .Video ? ".mp4" : ".gif"
+            .main.startMediaExport(capture, Library.uniqueName(.exportFolder, name), .Library)
             return
         }
 
-        .exportIndex += 1
-        .startNextExport()
+        name += ".png"
+        capture.editView = .main.editWnd.editView
+        .main.startImageWrite(capture, Library.uniqueName(.exportFolder, name), libraryItem: true)
     }
 
     mtd impl onTimerEvent(evt: *TimerEvent)
@@ -1329,39 +1332,6 @@ impl LibraryWnd
         }
     }
 
-    mtd exportCapture(file: String, folder: String) fail
-    {
-        // The exported media must include edits a background save is still writing.
-        .main.flushCaptureSave(file)
-
-        let capture = try Capture.load(file)
-        defer Memory.delete(capture)
-
-        try .exportLoadedCapture(capture, file, folder)
-    }
-
-    private mtd exportLoadedCapture(capture: *Capture, file: String, folder: String) fail
-    {
-        var name = String.from(Path.fileNameWithoutExtension(file) orelse "capture")
-        capture.editView = .main.editWnd.editView
-        switch capture.media
-        {
-        case .Video:
-            name += ".mp4"
-            try capture.exportVideo(Library.uniqueName(folder, name))
-
-        case .Animation:
-            name += ".gif"
-            try capture.exportAnimation(Library.uniqueName(folder, name))
-
-        case .Picture:
-            name += ".png"
-            var image   = capture.toImage()
-            let encoded = try Png.encodeToBytes(image)
-            try File.writeAllBytes(Library.uniqueName(folder, name), encoded.toSlice())
-        }
-    }
-
     // Moves the chosen captures to a folder the user picks: they leave the page, and the library
     // when the folder is outside it.
     mtd moveSelected()
@@ -1475,7 +1445,13 @@ impl LibraryWnd
             .main.reportFailure(Format.toString(appStrings().msg_FailedSaveCapture, failed))
         }
 
-        if g_CaptureSaves.writing(file)
+        // An export asked for one capture before this one keeps its turn.
+        let busy = .main.mediaExportJob or
+                   .main.imageWriteJob or
+                   .main.exportJob or
+                   .main.copyJob or
+                   not .main.exportSource.isEmpty()
+        if busy or g_CaptureSaves.writing(file)
         {
             if not .exportTimer
             {
@@ -1516,6 +1492,15 @@ impl LibraryWnd
         }
 
         return true
+    }
+
+    // Stops the export after the item in progress was cancelled.
+    mtd cancelExport()
+    {
+        if .exporting
+        {
+            .finishExport()
+        }
     }
 
     private mtd finishExport(completed = false)

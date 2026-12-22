@@ -449,7 +449,7 @@ impl ViewerPluginRegistry
     }
 
     // Checks whether one viewer is offered without reading the file when its name suffices.
-    mtd const offersViewer(fileName: string, pluginIndex: u64)->bool
+    mtd const offersViewer(fileName: string, pluginIndex: u64, probe = true)->bool
     {
         let plugin = ref .plugins[pluginIndex]
         let key    = NameKey.from(fileName)
@@ -459,7 +459,7 @@ impl ViewerPluginRegistry
             return true
         }
 
-        if not plugin.probe
+        if not probe or not plugin.probe
         {
             return false
         }

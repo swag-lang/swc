@@ -220,7 +220,6 @@ struct AstVarDeclBase
     EnumFlags<AstVarStorageFlagsE> storageFlags;
 
     bool hasStorageFlag(AstVarStorageFlagsE flag) const { return storageFlags.has(flag); }
-    void addStorageFlag(AstVarStorageFlagsE flag) { storageFlags.add(flag); }
 
     void collectVarChildren(SmallVector<AstNodeRef>& out) const
     {

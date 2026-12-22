@@ -1,7 +1,6 @@
 #pragma once
 #include "Backend/Encoder/EncoderDebugInfo.h"
 #include "Backend/Encoder/TlsAccess.X64.h"
-#include "Backend/Micro/MicroInstr.h"
 #include "Backend/Micro/MicroReg.h"
 #include "Backend/Micro/MicroRelocation.h"
 #include "Support/Core/ByteArray.h"
@@ -42,8 +41,8 @@ struct MachineCode
     uint32_t codeAlignment = 16;
 
     // Transient registers the code writes, as a call's clobbers, when no call is left in it;
-    // MicroInstr::K_CALL_CLOBBERS_ALL for any other code.
-    uint64_t callClobbers = MicroInstr::K_CALL_CLOBBERS_ALL;
+    // K_CALL_CLOBBERS_ALL for any other code.
+    uint64_t callClobbers = K_CALL_CLOBBERS_ALL;
 
     const ByteArray&        jitUnwindInfo(const TaskContext& ctx) const;
     uint32_t                jitUnwindBeginOffset(const TaskContext& ctx) const;

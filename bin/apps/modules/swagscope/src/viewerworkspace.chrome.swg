@@ -37,7 +37,6 @@ impl SceneTabs
     const CloseGap   = ViewerFileCaption.CloseGap
     const GlyphSize  = 12.0     // The layout glyph before the name of a scene that is not a single view.
     const GlyphGap   = 6.0
-    const LabelLimit = 180.0     // Widest name an inactive tab shows.
     const MinWidth   = 84.0      // Narrowest an inactive tab gets before the rest go in the chip.
 
     func create(workspace: *ViewerWorkspace)->*SceneTabs
@@ -108,11 +107,10 @@ impl SceneTabs
 
     // Width a tab wants for its name, glyph and cross. Every tab keeps the room of its cross, shown
     // or not, so that neither the pointer nor the choice of a tab moves anything in the strip.
-    private mtd naturalWidth(scene: u64, font: *Font, active: bool)->f32
+    private mtd naturalWidth(scene: u64, font: *Font)->f32
     {
-        let text  = Math.ceil(Painter.measureStringSnapped(.label(scene), font, deviceScale: .deviceScale()))
+        let name  = Math.ceil(Tab.measureLabel(me, .label(scene), font))
         let glyph = .hasGlyph(scene) ? GlyphSize + GlyphGap : 0
-        let name  = active ? text : Math.min(text, LabelLimit)
         return Leading + glyph + name + CloseGap + CloseSize + .closeTrailing()
     }
 
@@ -162,7 +160,7 @@ impl SceneTabs
         var total:  f32
         for i in count
         {
-            widths.add(.naturalWidth(i, font, i == active))
+            widths.add(.naturalWidth(i, font))
             total += widths[i]
         }
 

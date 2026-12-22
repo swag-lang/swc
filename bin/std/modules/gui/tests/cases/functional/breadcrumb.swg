@@ -5,6 +5,22 @@ using Swag, Core
 var BreadcrumbPressedIndex: u64 = Swag.U64.Max
 var BreadcrumbPressedCount: u32
 
+// A long level has a bounded label in both measured and laid-out paths, with its identity intact.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(900, 80)
+    let path = BreadcrumbCtrl.create(ref host.root, {0, 0, 900, 34})
+    const LongName = "A very long folder name with several words that would otherwise span most of the window's navigation bar"
+    path.addItem("Root")
+    let index = path.addItem(LongName, hasArrow: false, tag: "/root/long-folder")
+    path.layout()
+    let item = path.itemAt(index)
+    Swag.require(item.name == LongName and item.tag == "/root/long-folder")
+    Swag.require(item.bodyRect.width == path.themeMetrics().breadcrumb_MaxLabelWidth + 2 * path.padX)
+    Swag.require(path.itf.measureContent({}).x == item.bodyRect.right())
+}
+
 // Measured breadcrumb mutations reflow their parent layout.
 #test
 {

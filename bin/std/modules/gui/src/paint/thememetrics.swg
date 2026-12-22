@@ -361,6 +361,8 @@ struct ThemeMetrics
         tabItem_RailSize:   f32 = 2      // Thickness of the underline.
         tabItem_RailMargin: f32 = 11     // Air the underline keeps at each end.
         tabItem_WordGap:    f32 = 22     // Air between two tabs of words, half on each side of a word.
+        tabItem_MaxLabelWidth: f32 = 180 // Maximum width of a tab's name, excluding icons and padding.
+        breadcrumb_MaxLabelWidth: f32 = 240 // Maximum width of one path level's name, excluding icons and padding.
 
         // The ring that says where the keyboard is: two pixels around the control, two pixels away
         // from it, so it never merges with the control's own edge or fill.

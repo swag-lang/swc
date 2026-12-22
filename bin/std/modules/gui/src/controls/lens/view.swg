@@ -205,6 +205,7 @@ internal struct Source
 {
     prefix:  Prefix
     provide: Provider
+    showLink: maybe func||()->bool
 }
 
 impl IWnd for View
@@ -371,6 +372,14 @@ impl IWnd for View
 
         case .Wheel:
             .scrollBy(-evt.delta.y * .themeMetrics().lens_RowHeight)
+
+        case .Released where evt.button == .Right:
+            let row = .rowAt(pos)
+            if row != Swag.U64.Max and .rows[row].entry < .rows[row].section.entries.count
+            {
+                .chosen = row
+                evt.accepted = .showChosenMenu(evt.surfacePos)
+            }
 
         default:
             break
@@ -726,10 +735,11 @@ impl View
     // Registers a source of rows answering the unprefixed query and the query of `prefix`.
     //
     // With [[Gui.Lens.Prefix.None]], the source answers the unprefixed query only. Sources answer
-    // in the order they were added, before the commands.
-    mtd addSource(prefix: Prefix, provide: Provider)
+    // in the order they were added, before the commands. `showLink` controls whether this
+    // source's shortcut appears in the footer for the current context.
+    mtd addSource(prefix: Prefix, provide: Provider, showLink: maybe func||()->bool = null)
     {
-        .sources.add(Source{prefix, provide})
+        .sources.add(Source{prefix, provide, showLink})
     }
 
     // Registers a source of the rows the lens offers before anything is typed.
@@ -1281,6 +1291,19 @@ private impl View
     // chosen row and keeps the lens open, to flip several settings in a row.
     mtd handleKey(key: Input.Key, modifiers: Input.KeyModifiers)->bool
     {
+        if (key == .Apps and modifiers == .None) or (key == .F10 and modifiers == .Shift)
+        {
+            if .chosen >= .rows.count
+            {
+                return false
+            }
+            .revealChosen()
+            let list = .listRect()
+            let row = .rows[.chosen]
+            let bottom = Math.clamp(list.y + row.top + row.height - .scroll, list.y, list.bottom())
+            return .showChosenMenu(.localToSurface(Math.Point{list.x + .themeMetrics().lens_TextInset, bottom}))
+        }
+
         if key == .Return and modifiers == .Control
         {
             .runChosen(keepOpen: true)
@@ -1321,6 +1344,25 @@ private impl View
         default:        return false
         }
 
+        return true
+    }
+
+    mtd showChosenMenu(position: Math.Point)->bool
+    {
+        let entry = .chosenEntry()
+        if not entry or entry.disabled or not entry.openMenu
+        {
+            return false
+        }
+
+        // The menu can run a modal loop, during which a provider can replace the rows.
+        let open = entry.openMenu
+        .invalidate()
+        open(entry, position)
+        if .isOpen() and not .isPendingDestroy
+        {
+            .input.setFocus()
+        }
         return true
     }
 
@@ -1680,6 +1722,11 @@ private impl View
         let top      = parent ? restingTop(parent, bounds.height) : inset
         let fixed    = metrics.lens_InputHeight + metrics.lens_FooterHeight + 2 * metrics.separator_HairlineSize
         let room     = Math.max(Math.min(bounds.height * metrics.lens_MaxHeightRatio, bounds.height - inset - top), fixed)
+        if .results.prefix == .File
+        {
+            return {Math.round(bounds.horzCenter() - width * 0.5), top, width, room}
+        }
+
         let overflow = .contentHeight() > room - fixed
         let paging   = overflow ? metrics.quiet_Height : 0
         let height   = fixed + paging + .fittedContentHeight(Math.max(room - fixed - paging, 0))
@@ -1694,7 +1741,9 @@ private impl View
         let top       = body.y + metrics.lens_InputHeight + metrics.separator_HairlineSize
         let bottom    = body.bottom() - metrics.lens_FooterHeight - metrics.separator_HairlineSize
         let available = Math.max(bottom - top, 0)
-        let paging    = .contentHeight() > available ? metrics.quiet_Height : 0
+        let roomForPaging = available >= metrics.lens_RowHeight + metrics.quiet_Height
+        let paging = .results.prefix == .File ? (roomForPaging ? metrics.quiet_Height : 0) :
+                     .contentHeight() > available ? metrics.quiet_Height : 0
         return {body.x, top, body.width, Math.max(available - paging, 0)}
     }
 
@@ -2484,7 +2533,7 @@ private impl View
             }
         }
 
-        for source in .sources where source.prefix == prefix
+        for source in .sources where source.prefix == prefix and (not source.showLink or source.showLink())
         {
             return true
         }

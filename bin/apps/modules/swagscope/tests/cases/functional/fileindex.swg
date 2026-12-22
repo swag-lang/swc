@@ -218,5 +218,46 @@ using Core, Gui, Swag, Viewers.DiskUsage
             Swag.require(entry.disabled and entry.title == appStrings().lens_NoIndexedMatches)
         }
     }
+
+    var file = Path.combine(second, SecondName)
+    window.lens.setQuery(Format.toString("/%", SecondName))
+    while window.fileLensSearch.load.started
+    {
+        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
+        host.pump()
+        Threading.Thread.sleep(1_ms)
+    }
+
+    var menuChecked: bool
+    host.app.sigFrame += func|host = ref host, window, ref file, ref menuChecked|(_)
+    {
+        if menuChecked
+        {
+            return
+        }
+        let menu = host.capturedPopupMenu()
+        if not menu
+        {
+            return
+        }
+        menuChecked = true
+        let expected = window.createFileActionsMenu(file)
+        defer expected.destroy()
+        Swag.require(menu.items.count == expected.items.count)
+        for item, index in menu.items
+        {
+            let action = unwrap expected.items[index]
+            Swag.require(item!.id == action.id and item.separator == action.separator)
+        }
+        Swag.require(host.dismissPopupMenu())
+    }
+    host.keyPress(.F10, .Shift)
+    host.app.sigFrame.clear()
+    Swag.require(menuChecked and window.lens.isOpen())
+
+    host.keyPress(.Return)
+    host.pump()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(Path.equals(window.currentFile, file) and window.currentView and not window.isExploring())
     window.destroy()
 }

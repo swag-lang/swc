@@ -5,6 +5,39 @@ using Swag, Core, Pixel
 const LensDynamicCommandId = "lens.dyn"
 var LensDynamicCommandStorage: String
 
+// File search keeps one viewport while typing and while new results replace old ones.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    let lens = Lens.View.create(ref host.root)
+    var menuCount: u32
+    lens.addSource(.File, func|ref menuCount|(results)
+    {
+        let count = results.query == "many" ? 30_u32 : results.query == "one" ? 1_u32 : 0_u32
+        if count
+        {
+            let section = results.addSection("Files", count)
+            for count
+            {
+                let entry = section.addEntry("Result.txt", Lens.Match{matched: true})
+                entry.openMenu = func|ref menuCount|(_, _) { menuCount += 1 }
+            }
+        }
+    })
+
+    lens.open("/")
+    let bodyHeight = lens.body().height
+    lens.setQuery("/one")
+    host.keyPress(.Apps)
+    Swag.require(menuCount == 1 and lens.isOpen())
+    Swag.require(lens.body().height == bodyHeight)
+    lens.setQuery("/many")
+    Swag.require(lens.body().height == bodyHeight)
+    lens.setQuery("/missing")
+    Swag.require(lens.body().height == bodyHeight)
+}
+
 func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     if evt is CommandStateEvent as state where state.kind == .Compute and state.id == LensDynamicCommandId

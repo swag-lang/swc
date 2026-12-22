@@ -301,7 +301,8 @@ impl ViewerWindow
             .addSource(.Action, func|window = me|(results) { window.describeViewerChoices(results) })
             .addSource(.Action, func|window = me|(results) { window.describeViewerCommands(results) })
             .addSource(.File, func|window = me|(results) { window.describeFiles(results) })
-            .addSource(.Line, func|window = me|(results) { window.describeFileLines(results) })
+            .addSource(.Line, func|window = me|(results) { window.describeFileLines(results) },
+                       showLink: func|window = me|()->bool => window.canGoToLine())
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.Open, func()->string => appStrings().search_Open)
             .addCommands(func()->string => appStrings().lens_File,
                          [ViewerCommands.OpenSibling, ViewerCommands.ChooseViewer, ViewerCommands.RevealOffset],
@@ -1060,6 +1061,7 @@ impl ViewerWindow
                 let exploring = me.isExploring()
                 .id = exploring ? ViewerCommands.Explore : ViewerCommands.Open
                 .arguments.add(Format.toString("--path=%", exploring ? folder : one.file.toString()))
+                .openMenu = func|window = me|(row, point) { window.showLensPathActions(row.detail, point) }
             }
         }
     }
@@ -1101,6 +1103,16 @@ impl ViewerWindow
                 .pathDetail = total != 0
                 .id         = remember ? ViewerCommands.Open : ViewerCommands.OpenSibling
                 .arguments.add(Format.toString("--path=%", file))
+                .openMenu = func|window = me|(row, point)
+                {
+                    var options: PathOptions
+                    let arguments = CommandLine.argumentViews(row.arguments.toSlice())
+                    catch
+                    {
+                        discard try CommandLine.parse(ref options, arguments.toSlice())
+                        window.showLensPathActions(options.path, point)
+                    }
+                }
                 if me.index.namePlugin(file, ref pluginIndex)
                 {
                     .glyph = me.pluginIcon(ref me.index.plugins[pluginIndex], me.themeMetrics().menuPopup_IconSize)

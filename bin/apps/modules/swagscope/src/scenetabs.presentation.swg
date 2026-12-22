@@ -187,7 +187,7 @@ impl SceneTabsPresentation
             x += GlyphSize + GlyphGap
         }
 
-        let text = Painter.elideString(frame.label, font, Math.max(right - x, 0), .deviceScale())
+        let text = Tab.fitLabel(me, frame.label, font, Math.max(right - x, 0))
         painter.drawString(x, font.opticalLineTop(rect.vertCenter()), text, font, textInk)
     }
 }

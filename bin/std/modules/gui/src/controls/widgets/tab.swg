@@ -291,25 +291,30 @@ impl IWnd for Tab
         theme.setTextColors(ref format, v.aniText.cur())
         format.horzAlignment = .Center
         format.vertAlignment = .Center
-        format.flags         = .Clip
+        format.flags         = .Clip | .Ellipsis
         format.font          = .font()
+        painter.pushClippingRect(labelPos)
 
         // A count follows the label in the fixed-width face, the two centred together.
         if v.count.isEmpty()
         {
-            Theme.drawIconText(painter, labelPos, v.icon, ref v.name, format, metrics.iconText_Margin)
+            let leading = v.icon.isValid() ? v.icon.sizeX + metrics.iconText_Margin : 0
+            let width = Math.min(labelPos.width, leading + metrics.tabItem_MaxLabelWidth)
+            let words = Math.Rectangle{labelPos.horzCenter() - width * 0.5, labelPos.y, width, labelPos.height}
+            Theme.drawIconText(painter, words, v.icon, ref v.name, format, metrics.iconText_Margin)
         }
         else
         {
             let mono  = .countFont()
-            let label = .itemLabelWidth(v)
             let count = Painter.measureString(v.count, mono).width
+            let label = Math.min(.itemLabelWidth(v), Math.max(labelPos.width - TabCountGap - count, 0))
             var words = labelPos
             words.x     = Math.round(labelPos.horzCenter() - (label + TabCountGap + count) * 0.5)
             words.width = label
             Theme.drawIconText(painter, words, v.icon, ref v.name, format, metrics.iconText_Margin)
             painter.drawString(words.right() + TabCountGap, mono.opticalLineTop(labelPos.vertCenter()), v.count, mono, colors.faintText)
         }
+        painter.popClippingRect()
 
         // The keyboard stands on one tab, not on the whole control: a ring around the control
         // would enclose the page it shows, so the selected tab carries it. A form that grounds
@@ -728,13 +733,27 @@ private impl Tab
     mtd itemLabelWidth(v: *TabItem)->f32
     {
         let font   = nnFont(.font().regular)
-        var result = Painter.measureString(v.item.name.text, font).width
+        var result = measureLabel(me, v.item.name.text, font)
         if v.item.icon.isValid()
         {
             result += v.item.icon.sizeX + .themeMetrics().iconText_Margin
         }
 
         return result
+    }
+
+    // Measures the bounded name of a tab, without its icon, count or padding.
+    public func measureLabel(owner: *Wnd, name: string, font: *Font)->f32
+    {
+        return Math.min(Painter.measureStringSnapped(name, font, deviceScale: owner.deviceScale()),
+                        owner.themeMetrics().tabItem_MaxLabelWidth)
+    }
+
+    // Fits a plain tab name to its available width and the theme's name limit, keeping its ends.
+    public func fitLabel(owner: *Wnd, name: string, font: *Font, available: f32)->String
+    {
+        let width = Math.min(available, owner.themeMetrics().tabItem_MaxLabelWidth)
+        return Painter.elideStringMiddle(name, font, width, owner.deviceScale())
     }
 
     // Returns the fixed-width font a count is set in, a step under the label.

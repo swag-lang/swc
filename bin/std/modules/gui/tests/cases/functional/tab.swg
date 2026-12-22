@@ -4,6 +4,24 @@ using Swag, Core
 
 var TabHeadlessSelChangedCount: u32
 
+// A long name keeps the same width when its tab becomes active.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(760, 120)
+    let tab = Tab.create(ref host.root, {0, 0, 760, 120})
+    tab.addItem("Short")
+    const LongName = "The complete title of a very long document remains available even after its label is shortened"
+    tab.addItem(LongName)
+    host.pump()
+    let item = unwrap tab.items[1]
+    let width = item.width
+    Swag.require(width == tab.themeMetrics().tabItem_MaxLabelWidth + tab.itemPadding)
+    tab.setSelectedIndex(1)
+    host.pump()
+    Swag.require(item.width == width and item.name.text == LongName)
+}
+
 // Renaming a content-sized tab invalidates the parent layout that measures its tab name.
 #test
 {

@@ -390,10 +390,14 @@ impl ViewerWindow
     }
 
     // Builds what one file offers, wherever the reader pointed at it.
-    internal mtd createFileActionsMenu()->*MenuCtrl
+    internal mtd createFileActionsMenu(fileName: string = "")->*MenuCtrl
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         .addFileActions(menu)
+        if fileName.count
+        {
+            setPathMenuArguments(menu, fileName)
+        }
         return menu
     }
 
@@ -468,9 +472,17 @@ impl ViewerWindow
     // Shows what one file offers, wherever the reader pointed at it.
     internal mtd showFileActions(fileName: string, position: Math.Point)
     {
-        let menu = .createFileActionsMenu()
-        setPathMenuArguments(menu, fileName)
+        let menu = .createFileActionsMenu(fileName)
         discard menu.doModal(position, autoDestroy: true)
+    }
+
+    internal mtd showLensPathActions(path: string, position: Math.Point)
+    {
+        let menu = Directory.exists(path) ? .createLocationMenu(path, directory: true) : .createFileActionsMenu(path)
+        if menu.doModal(position, autoDestroy: true)
+        {
+            .lens.close()
+        }
     }
 
     internal mtd runFileAction(chosen: WndId, fileName: string)

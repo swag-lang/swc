@@ -1011,6 +1011,10 @@ impl Index
     // Returns metadata for an entry. The identifier must be less than count().
     mtd const entry(id: u32)->Entry => .entries[id]
 
+    // Returns the parent identifier, or [[Core.FileIndex.NoParent]] for the root.
+    // Parents precede their children in the index.
+    mtd const parent(id: u32)->u32 => .entries[id].parent
+
     // Returns owned filesystem metadata for an entry, including its reconstructed path.
     mtd const info(id: u32)->File.FileInfo
     {

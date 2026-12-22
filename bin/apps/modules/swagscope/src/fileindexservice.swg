@@ -271,8 +271,13 @@ func hasPublishedFileIndex()->bool
 
 func findPublishedFiles(text: string, limit: u64)->IndexedFiles
 {
-    let roots = g_FileIndexes.publishedRoots()
+    var roots = g_FileIndexes.publishedRoots()
     let query = FileSearchQuery.create(text)
+    if query.leafStart
+    {
+        // A covering index can show the folder before a separate index of one of its subfolders.
+        roots.sort(func(a, b) => a.count <=> b.count)
+    }
     var result: #returntype
     var ids: Array!{u32}
     var seen: HashSet!{String}

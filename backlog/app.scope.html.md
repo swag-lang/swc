@@ -53,20 +53,15 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
   to the requesting node.
 - Related: std.gui.html.019
 
-### app.scope.html.005 — HTML navigation has no history, address model, or fragment overview
+### app.scope.html.005 — HTML links have no visited state or broken-target overview
 
-- Evidence: `HtmlView` already follows same-document fragments and supported relative local HTML
-  links, including a fragment in the destination. Other targets reach `sigLinkActivated`, which
-  Swag Scope forwards to `Env.openUrl`. The application has no document address model,
-  back/forward stack, visited state or broken-target overview around those engine operations.
-- Next: expose local navigation transitions to the host and retain document, fragment, selection
-  and scroll state in a navigation stack; distinguish external and blocked targets in its UI.
-- Done when: back/forward restores scroll and selection, fragments and relative links resolve
-  against the correct base, broken targets explain themselves, and external activation requires a
-  deliberate command; search follows the displayed local document and its byte mapping.
-- Evidence: the search callback reads occurrence bytes from the original host filename even
-  after `HtmlView` follows a relative document. The information sheet already updates to the
-  displayed document.
+- Evidence: Back and Forward return to the pages and passages left through links and the outline, and
+  the search reads the page on screen. A link to a missing local file is explained only once it is
+  activated, and nothing tells an external, visited or missing target apart before that.
+- Next: mark visited links in the page and list its links with their resolved targets and state.
+- Done when: a reader can review local, external and missing targets of a page before following them,
+  and a visited link looks different from a new one where the page authors no color.
+- Related: app.scope.html.004
 
 ### app.scope.html.006 — Expose HTML parser and layout diagnostics
 

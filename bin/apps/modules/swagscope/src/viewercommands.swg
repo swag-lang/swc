@@ -1707,9 +1707,9 @@ impl ViewerWindow
             icon   = .commandGlyph(pathActionGlyph(evt.id))
             hidden = not exploring or .explorer!.nativeArchivePath().count == 0
 
-        case ViewerCommands.SortName, ViewerCommands.SortType,
-             ViewerCommands.SortSize, ViewerCommands.SortModified,
-             ViewerCommands.SortPacked, ViewerCommands.SortMethod, ViewerCommands.SortPermissions:
+        case ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize,
+             ViewerCommands.SortModified, ViewerCommands.SortPacked,
+             ViewerCommands.SortMethod, ViewerCommands.SortPermissions:
             let column = sortColumnOf(evt.id)
             name    = sortCommandName(column)
             icon    = .commandGlyph(.Sort)
@@ -2456,9 +2456,9 @@ impl ViewerWindow
         case ViewerCommands.AlbumShuffle:
             explorer.playAlbum(true)
 
-        case ViewerCommands.SortName, ViewerCommands.SortType,
-             ViewerCommands.SortSize, ViewerCommands.SortModified,
-             ViewerCommands.SortPacked, ViewerCommands.SortMethod, ViewerCommands.SortPermissions:
+        case ViewerCommands.SortName, ViewerCommands.SortType, ViewerCommands.SortSize,
+             ViewerCommands.SortModified, ViewerCommands.SortPacked,
+             ViewerCommands.SortMethod, ViewerCommands.SortPermissions:
             let column = sortColumnOf(id)
             if explorer.listing.isArchive or not archiveColumnOnly(column)
             {
@@ -2629,9 +2629,9 @@ func sortColumnOf(id: WndId)->u32
 {
     switch id
     {
-    case ViewerCommands.SortType:     return 1
-    case ViewerCommands.SortSize:     return 2
-    case ViewerCommands.SortModified: return 3
+    case ViewerCommands.SortType:        return 1
+    case ViewerCommands.SortSize:        return 2
+    case ViewerCommands.SortModified:    return 3
     case ViewerCommands.SortPacked:      return cast(u32, ExplorerColumn.Packed)
     case ViewerCommands.SortMethod:      return cast(u32, ExplorerColumn.Method)
     case ViewerCommands.SortPermissions: return cast(u32, ExplorerColumn.Permissions)

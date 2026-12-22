@@ -101,9 +101,9 @@ struct Document
     tempos:          Array!{Tempo}
     timeSignatures:  Array!{TimeSignature}
     keySignatures:   Array!{KeySignature}
-    timeline:        Array!{TimeSegment}     // The speeds of the score in order; the first starts at tick 0.
+    timeline:        Array!{TimeSegment}          // The speeds of the score in order; the first starts at tick 0.
     performance:     Array!{Audio.Midi.Event}     // Channel messages of a playable score, grouped by track.
-    isPlayable:      bool                    // Whether `performance` holds the whole score.
+    isPlayable:      bool     // Whether `performance` holds the whole score.
     durationTicks:   u64
     durationSeconds: f64
     longestNote:     u64     // Length in ticks of the longest note.
@@ -683,7 +683,8 @@ private func computeDuration(document: *Document)
 // with one track is playable.
 private func publishPerformance(document: *Document, recording: *Recording)
 {
-    if not recording.isKept or document.timeline.isEmpty() or
+    if not recording.isKept or
+       document.timeline.isEmpty() or
        (document.format == 2 and document.tracks.count != 1)
     {
         return

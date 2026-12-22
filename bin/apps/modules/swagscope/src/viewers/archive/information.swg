@@ -64,6 +64,7 @@ func compareMembers(a, b: maybe *const ZipEntry, column: ExplorerColumn)->s32
         return a.compressedSize == b.compressedSize ? 0 : (a.compressedSize < b.compressedSize ? -1 : 1)
 
     case .Method:
+
         // Most members share one method. Only different ones need their names.
         if a.method == b.method and
            a.codec == b.codec and

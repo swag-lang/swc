@@ -157,9 +157,9 @@ private impl Panel
         .roll.setKeyboardWidth(KeyboardWidths[.keyboardWidthMode])
         .roll.setScaleHighlight(.scaleHighlight)
         .roll.playhead.isFollowed = g_ViewerSettings.followPlayback
-        .roll.canScrub       = .playback.isReady
-        .roll.sigZoomChanged += func|view = me|(_) { view.refreshZoom() }
-        .roll.sigScrubbed    += func|view = me|(_) { view.jumpTo(view.roll.document.secondsAtTick(view.roll.playhead.tick)) }
+        .roll.canScrub            = .playback.isReady
+        .roll.sigZoomChanged      += func|view = me|(_) { view.refreshZoom() }
+        .roll.sigScrubbed         += func|view = me|(_) { view.jumpTo(view.roll.document.secondsAtTick(view.roll.playhead.tick)) }
         .applyLayout()
         .roll.refreshLayout()
         .refreshZoom()

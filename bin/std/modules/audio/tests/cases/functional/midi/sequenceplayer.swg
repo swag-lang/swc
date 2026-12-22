@@ -74,7 +74,7 @@ func failsCreate(events: #move Array!{Midi.Event}, seconds: f64)->bool
     requireHertz(frames[Rate * 2 * 7 / 10 until Rate * 2 * 14 / 10], 440)
     requireHertz(frames[Rate * 2 * 22 / 10 until Rate * 2 * 29 / 10], 880)
     Swag.require(firstSound(frames[Rate * 2 * 18 / 10 until Rate * 2 * 19 / 10]) == Swag.U64.Max)
-    Swag.require(firstSound(frames[Rate * 2 * 35 / 10 to]) == Swag.U64.Max)
+    Swag.require(firstSound(frames[Rate * 2 * 35 / 10 to ]) == Swag.U64.Max)
 }
 
 // A seek plays what is held there with its program, and a run read in pieces is the same run.
@@ -92,7 +92,7 @@ func failsCreate(events: #move Array!{Midi.Event}, seconds: f64)->bool
     var at    = 0_u64
     while at < whole.count
     {
-        var piece: [606] s16
+        var piece:  [606] s16
         let count = Math.min(cast(u64, piece.count), whole.count - at)
         let source: ISampleSource = ref other
         source.readFrames(at / 2, piece[until count])

@@ -170,9 +170,7 @@ private impl SnapshotReader
     mtd readValue!{T}()->T fail
     {
         let bytes = try .readBytes(#sizeof(T))
-        var value: T
-        Memory.copy(ref value, bytes.buffer, #sizeof(T))
-        return Math.littleEndianToNative(value)
+        return Math.readLittleEndian!{T}(bytes.buffer)
     }
 }
 
@@ -237,13 +235,6 @@ func snapshotInfo(fileName: string)->SnapshotInfo fail
 
     var reader = SnapshotReader{bytes: bytes}
     return (try readSnapshotHeader(ref reader)).info
-}
-
-#[Swag.Inline]
-private func writeSnapshotValue!{T}(bytes: *Array!{u8}, value: T)
-{
-    let encoded = Math.nativeToLittleEndian(value)
-    bytes.add(Swag.makeSlice(cast([*] const u8, ref encoded), #sizeof(T)))
 }
 
 // An incrementally built index of names and metadata below one root.
@@ -1187,21 +1178,21 @@ impl Index
         {
             var stream = try File.openWrite(temporary)
             var bytes: Array!{u8}
-            writeSnapshotValue(ref bytes, SnapshotMagic)
-            writeSnapshotValue(ref bytes, SnapshotRevision)
-            writeSnapshotValue(ref bytes,
+            appendLittleEndian(ref bytes, SnapshotMagic)
+            appendLittleEndian(ref bytes, SnapshotRevision)
+            appendLittleEndian(ref bytes,
                                (.allocations ? 1_u32 : 0_u32) | (.namesOnly ? 2_u32 : 0_u32) |
                                (.volumeMetadata ? 4_u32 : 0_u32) | (.active ? 8_u32 : 0_u32) |
                                (.namesOnly ? 0_u32 : SnapshotHasTotals))
-            writeSnapshotValue(ref bytes, .errors)
-            writeSnapshotValue(ref bytes, .entries.count)
-            writeSnapshotValue(ref bytes, .names.count)
-            writeSnapshotValue(ref bytes, .folded.count)
-            writeSnapshotValue(ref bytes, .journal.id)
-            writeSnapshotValue(ref bytes, .journal.next)
+            appendLittleEndian(ref bytes, .errors)
+            appendLittleEndian(ref bytes, .entries.count)
+            appendLittleEndian(ref bytes, .names.count)
+            appendLittleEndian(ref bytes, .folded.count)
+            appendLittleEndian(ref bytes, .journal.id)
+            appendLittleEndian(ref bytes, .journal.next)
             if .active
             {
-                writeSnapshotValue(ref bytes, .nextDir)
+                appendLittleEndian(ref bytes, .nextDir)
             }
 
             let totalsOffset = bytes.count
@@ -1211,7 +1202,7 @@ impl Index
             {
                 for 4
                 {
-                    writeSnapshotValue(ref bytes, 0_u64)
+                    appendLittleEndian(ref bytes, 0_u64)
                 }
             }
 
@@ -1228,24 +1219,24 @@ impl Index
                     bytes.clear()
                 }
 
-                writeSnapshotValue(ref bytes, item.nameOffset)
-                writeSnapshotValue(ref bytes, item.nameLength)
-                writeSnapshotValue(ref bytes, item.foldedOffset)
-                writeSnapshotValue(ref bytes, item.foldedLength)
-                writeSnapshotValue(ref bytes, item.parent)
-                writeSnapshotValue(ref bytes, item.size)
-                writeSnapshotValue(ref bytes, cast(u32, item.attributes))
+                appendLittleEndian(ref bytes, item.nameOffset)
+                appendLittleEndian(ref bytes, item.nameLength)
+                appendLittleEndian(ref bytes, item.foldedOffset)
+                appendLittleEndian(ref bytes, item.foldedLength)
+                appendLittleEndian(ref bytes, item.parent)
+                appendLittleEndian(ref bytes, item.size)
+                appendLittleEndian(ref bytes, cast(u32, item.attributes))
                 let date: [7] u16 = [item.modified.year, item.modified.month, item.modified.day,
                                      item.modified.hour, item.modified.minute, item.modified.second, item.modified.millisecond]
                 for value in date
                 {
-                    writeSnapshotValue(ref bytes, value)
+                    appendLittleEndian(ref bytes, value)
                 }
 
-                writeSnapshotValue(ref bytes, item.identity)
-                writeSnapshotValue(ref bytes, item.allocated)
+                appendLittleEndian(ref bytes, item.identity)
+                appendLittleEndian(ref bytes, item.allocated)
                 bytes.add(item.allocationKnown ? 1_u8 : 0_u8)
-                writeSnapshotValue(ref bytes, cast(u32, item.linkKey.count))
+                appendLittleEndian(ref bytes, cast(u32, item.linkKey.count))
                 bytes.add(cast([..] const u8, item.linkKey.toString()))
 
                 if not .namesOnly and not item.attributes.has(.Directory)
@@ -1271,10 +1262,10 @@ impl Index
             if not .namesOnly
             {
                 bytes.clear()
-                writeSnapshotValue(ref bytes, totals.files)
-                writeSnapshotValue(ref bytes, totals.logicalBytes)
-                writeSnapshotValue(ref bytes, totals.allocatedBytes)
-                writeSnapshotValue(ref bytes, totals.filesWithoutAllocation)
+                appendLittleEndian(ref bytes, totals.files)
+                appendLittleEndian(ref bytes, totals.logicalBytes)
+                appendLittleEndian(ref bytes, totals.allocatedBytes)
+                appendLittleEndian(ref bytes, totals.filesWithoutAllocation)
                 try stream.writeAllAt(totalsOffset, bytes.toSlice())
             }
 

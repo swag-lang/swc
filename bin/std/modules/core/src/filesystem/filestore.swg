@@ -125,44 +125,6 @@ private struct DecodedReferenceStore
     references:   Array!{Reference}
 }
 
-private func storeWriteU32(bytes: *Array!{u8}, value: u32)
-{
-    for index in 4
-    {
-        bytes.add(Math.byteAt(value, index))
-    }
-}
-
-private func storeWriteU64(bytes: *Array!{u8}, value: u64)
-{
-    for index in 8
-    {
-        bytes.add(Math.byteAt(value, index))
-    }
-}
-
-private func storeReadU32(bytes: [..] const u8, offset: u64)->u32
-{
-    var value: u32
-    for index in 4
-    {
-        value |= cast(u32, bytes[offset + index]) << (index * 8)
-    }
-
-    return value
-}
-
-private func storeReadU64(bytes: [..] const u8, offset: u64)->u64
-{
-    var value: u64
-    for index in 8
-    {
-        value |= cast(u64, bytes[offset + index]) << (index * 8)
-    }
-
-    return value
-}
-
 private func encodeReferenceSlot(reference: *const Reference, sequence: u64, state: u8)->Array!{u8} fail
 {
     if not sequence or
@@ -174,7 +136,7 @@ private func encodeReferenceSlot(reference: *const Reference, sequence: u64, sta
     }
 
     var bytes: Array!{u8}
-    storeWriteU64(ref bytes, sequence)
+    appendLittleEndian!{u64}(ref bytes, sequence)
     bytes.add(state)
     for 7
     {
@@ -183,9 +145,9 @@ private func encodeReferenceSlot(reference: *const Reference, sequence: u64, sta
 
     bytes.add(cast([..] const u8, reference.targetId.bytes))
     bytes.add(cast([..] const u8, reference.chunkId.bytes))
-    storeWriteU64(ref bytes, reference.byteOffset)
-    storeWriteU32(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
-    storeWriteU32(ref bytes, 0)
+    appendLittleEndian!{u64}(ref bytes, reference.byteOffset)
+    appendLittleEndian!{u32}(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
+    appendLittleEndian!{u32}(ref bytes, 0)
     Swag.assert(bytes.count == ReferenceSlotSize)
     return bytes
 }
@@ -214,12 +176,12 @@ private func decodeReferenceSlot(bytes: [..] const u8)->ReferenceSlotValue fail
     }
 
     result.present  = true
-    result.sequence = storeReadU64(bytes, 0)
+    result.sequence = Math.readLittleEndian!{u64}(bytes.buffer)
     result.state    = bytes[8]
     if not result.sequence or
        (result.state != ReferenceSlotActive and result.state != ReferenceSlotRemoved) or
-       storeReadU32(bytes, 56) != Hash.Crc32.compute(bytes[until 56]) or
-       storeReadU32(bytes, 60) != 0
+       Math.readLittleEndian!{u32}(bytes.buffer + 56) != Hash.Crc32.compute(bytes[until 56]) or
+       Math.readLittleEndian!{u32}(bytes.buffer + 60) != 0
     {
         return result
     }
@@ -238,7 +200,7 @@ private func decodeReferenceSlot(bytes: [..] const u8)->ReferenceSlotValue fail
         result.reference.chunkId.bytes[index]  = bytes[32 + index]
     }
 
-    result.reference.byteOffset = storeReadU64(bytes, 48)
+    result.reference.byteOffset = Math.readLittleEndian!{u64}(bytes.buffer + 48)
     if result.reference.targetId.isNull() or
        result.reference.chunkId.isNull() or
        result.reference.byteOffset > Swag.U64.Max - 16
@@ -291,9 +253,9 @@ private func encodeReferenceStore(references: [..] const Reference,
 
     var bytes: Array!{u8}
     bytes.add(cast([..] const u8, ReferenceStoreMagic))
-    storeWriteU32(ref bytes, ReferenceStoreVersion)
-    storeWriteU32(ref bytes, cast(u32, capacity))
-    storeWriteU32(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
+    appendLittleEndian!{u32}(ref bytes, ReferenceStoreVersion)
+    appendLittleEndian!{u32}(ref bytes, cast(u32, capacity))
+    appendLittleEndian!{u32}(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
     bytes.resize(ReferenceStoreHeaderSize + capacity * ReferencePairSize)
     for reference in references
     {
@@ -313,15 +275,15 @@ private func decodeReferenceStore(bytes: [..] const u8)->DecodedReferenceStore f
         fail InvalidFormatError{"File Store reference store header is invalid"}
     }
 
-    let version = storeReadU32(bytes, 8)
+    let version = Math.readLittleEndian!{u32}(bytes.buffer + 8)
     if version != ReferenceStoreVersion
     {
         fail InvalidVersion{wantedVersion: ReferenceStoreVersion, foundVersion: version}
     }
 
-    let capacity = cast(u64, storeReadU32(bytes, 12))
+    let capacity = cast(u64, Math.readLittleEndian!{u32}(bytes.buffer + 12))
     if capacity > MaximumReferenceSlots or
-       Hash.Crc32.compute(bytes[until 16]) != storeReadU32(bytes, 16)
+       Hash.Crc32.compute(bytes[until 16]) != Math.readLittleEndian!{u32}(bytes.buffer + 16)
     {
         fail InvalidFormatError{"File Store reference store checksum or capacity is invalid"}
     }

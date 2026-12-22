@@ -121,7 +121,7 @@ private func appendBlock(result: *Array!{u8}, block, packed: [..] const u8)
     let stored = packed.count >= block.count
     let data   = stored ? block : packed
     let length = cast(u32, data.count) | (stored ? StoredBlock : 0)
-    cast([*] u32, result.emplaceAddress(4))[0] = Math.nativeToLittleEndian(length)
+    Math.writeLittleEndian!{u32}(result.emplaceAddress(4), length)
     result.add(data)
 }
 

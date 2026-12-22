@@ -141,6 +141,18 @@ func integersOf(value: *const Value)->Array!{s64}
     if value.strings.isEmpty()
     {
         result.resize(value.count())
+        if value.type == .Int
+        {
+            // What indices are, almost always.
+            let numbers = cast([*] const s32, value.bytes.storage())
+            for ref element, index in result
+            {
+                deref element = numbers[index]
+            }
+
+            return result
+        }
+
         for ref element, index in result
         {
             deref element = cast(s64, value.number(index))

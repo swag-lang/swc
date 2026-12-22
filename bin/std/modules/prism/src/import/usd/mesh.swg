@@ -2,7 +2,9 @@
 
 using Core, Core.Math
 
-private const CancellationFace = 16384_u64
+// Faces cut into triangles by one task, and corners that make one more range of points worth a task.
+private const BlockFaces   = 4096_u64
+private const RangeCorners = 32768_u64
 
 // Levels of subdivision, 16 quads for each one of the control mesh. This is what `usdview` shows at
 // its high complexity: a cube already draws as a round shape, and since the points are brought to
@@ -133,62 +135,160 @@ private struct VertexCorner
 }
 
 // Gathers the vertices of a primitive: corners at the same point with equal attributes share one.
+//
+// Equal corners are at one point, so several welders can share the work, each with its own points.
 private struct VertexWelder
 {
-    points:  Array!{u32}     // Point of each vertex.
-    corners: Array!{VertexCorner}     // First corner found at each vertex.
-    rows:    Array!{f32}     // `stride` attribute numbers per vertex.
-    stride:  u64
-    slots:   Array!{u32}     // Hash table of the vertices, one more than their index, or zero.
+    points:     Array!{u32}     // Point of each vertex.
+    corners:    Array!{VertexCorner}     // First corner found at each vertex.
+    firstSlots: Array!{u32}     // Drawn corner that made each vertex, ascending.
+    rows:       Array!{f32}     // `stride` attribute numbers per vertex.
+    stride:     u64
+    slots:      Array!{u32}     // Hash table of the vertices, one more than their index, or zero.
 }
 
 private impl VertexWelder
 {
-    func create(stride, cornerCount: u64)->VertexWelder
+    func create(stride: u64)->VertexWelder
     {
         var result: #returntype
         result.stride = stride
-        var slots = 16_u64
-        while slots < cornerCount * 2
-        {
-            slots *= 2
-        }
-
-        result.slots.resize(slots)
+        result.slots.resize(16)
         return result
     }
 
-    // Returns the vertex at `point` with the attributes `row`, one made for `corner` when none has
-    // them.
-    mtd vertexOf(point: u32, corner: VertexCorner, row: [..] const f32)->u32
+    #[Swag.Inline, Swag.Safety(.BoundCheck | .Overflow, false)]
+    func hashOf(point: u32, row: [*] const f32, stride: u64)->u64
     {
         var hash = cast(u64, point) * #wrap 0x9E37_79B9_7F4A_7C15
-        for number in row
+        for index in stride
         {
-            hash = (hash ^ (hash >> 29) ^ cast #bit(u32, number)) * #wrap 0xBF58_476D_1CE4_E5B9
+            hash = (hash ^ (hash >> 29) ^ cast #bit(u32, row[index])) * #wrap 0xBF58_476D_1CE4_E5B9
+        }
+
+        return hash ^ (hash >> 32)
+    }
+
+    // Doubles the hash table.
+    #[Swag.Safety(.BoundCheck | .Overflow, false)]
+    mtd grow()
+    {
+        var slots: Array!{u32}
+        slots.resize(.slots.count * 2)
+        let mask = slots.count - 1
+        for point, vertex in .points
+        {
+            var slot = hashOf(point, .rows.storage() + vertex * .stride, .stride) & mask
+            while slots[slot]
+            {
+                slot = (slot + 1) & mask
+            }
+
+            slots[slot] = cast(u32, vertex + 1)
+        }
+
+        .slots = #move slots
+    }
+
+    // Returns the drawn corner that made the vertex at `point` with the attributes `row`: `drawn`
+    // itself, the one of `corner`, when no vertex has them yet.
+    #[Swag.Safety(.BoundCheck | .Overflow, false)]
+    mtd vertexOf(point: u32, corner: VertexCorner, drawn: u32, row: [..] const f32)->u32
+    {
+        #[Swag.Inline]
+        func isSame(first, second: [*] const f32, count: u64)->bool
+        {
+            for index in count where cast #bit(u32, first[index]) != cast #bit(u32, second[index])
+            {
+                return false
+            }
+
+            return true
+        }
+
+        if .points.count * 2 >= .slots.count
+        {
+            .grow()
         }
 
         let mask = .slots.count - 1
-        var slot = (hash ^ (hash >> 32)) & mask
+        var slot = hashOf(point, row.buffer, .stride) & mask
         while .slots[slot]
         {
             let vertex = .slots[slot] - 1
-            let start  = vertex * .stride
-            if .points[vertex] == point and Slice.equals(.rows[start until start + .stride], row)
+            if .points[vertex] == point and isSame(.rows.storage() + vertex * .stride, row.buffer, .stride)
             {
-                return vertex
+                return .firstSlots[vertex]
             }
 
             slot = (slot + 1) & mask
         }
 
-        let vertex = cast(u32, .points.count)
         .points.add(point)
         .corners.add(corner)
+        .firstSlots.add(drawn)
         .rows.add(row)
-        .slots[slot] = vertex + 1
-        return vertex
+        .slots[slot] = cast(u32, .points.count)
+        return drawn
     }
+}
+
+// A set of drawn corners, which numbers its members in ascending order.
+private struct CornerRanks
+{
+    words:  Array!{u64}     // One bit for each corner.
+    before: Array!{u32}     // Members before each word.
+}
+
+private impl CornerRanks
+{
+    // Returns the set of the corners that made the vertices of `welders`.
+    func create(welders: [..] const VertexWelder, cornerCount: u64)->CornerRanks
+    {
+        var result: #returntype
+        result.words.resize((cornerCount + 63) / 64)
+        for ref welder in welders
+        {
+            for corner in welder.firstSlots
+            {
+                result.words[corner / 64] |= 1_u64 << (corner % 64)
+            }
+        }
+
+        var total = 0_u32
+        result.before.reserve(result.words.count)
+        for word in result.words
+        {
+            result.before.add(total)
+            total += cast(u32, Swag.countOnes(word))
+        }
+
+        return result
+    }
+
+    // Returns the number of members before the member `corner`.
+    #[Swag.Inline, Swag.Safety(.BoundCheck | .Overflow, false)]
+    mtd const rankOf(corner: u32)->u32
+    {
+        let below = .words[corner / 64] & ((1_u64 << (corner % 64)) - 1)
+        return .before[corner / 64] + cast(u32, Swag.countOnes(below))
+    }
+}
+
+// The faces of a primitive. Their corners are numbered one face after the other.
+private struct DrawnFaces
+{
+    topology:   *const Topology
+    faces:      [..] const u32
+    firstSlots: Array!{u32}      // Number of the first corner of each face.
+    isDrawn:    Array!{bool}     // Whether each face has triangles.
+}
+
+// Faces that one task cuts into triangles.
+private struct FaceBlock
+{
+    corners: Array!{u32}     // Three drawn corners per triangle.
+    start:   u64             // Index of the first one in the primitive.
 }
 
 // The primvars that the vertices of a primitive carry. A vertex is a row of numbers: the normal, each
@@ -248,21 +348,13 @@ private impl VertexAttributes
         }
     }
 
-    // Splits `rows` into the attribute arrays of `primitive`.
-    mtd const store(rows: [..] const f32, vertexCount: u64, primitive: *Primitive)
+    // Gives `primitive` arrays for the attributes of `vertexCount` vertices, to be filled by `store`.
+    mtd const allocate(vertexCount: u64, primitive: *Primitive)
     {
-        let stride = .stride()
-        var column = 0_u64
         if .normals.isPresent()
         {
             primitive.normals.reserve(vertexCount)
-            for vertex in vertexCount
-            {
-                let at = vertex * stride
-                primitive.normals.add({rows[at], rows[at + 1], rows[at + 2]})
-            }
-
-            column = 3
+            primitive.normals.count = vertexCount
         }
 
         for set in .texCoords
@@ -271,13 +363,7 @@ private impl VertexAttributes
             if set.isPresent()
             {
                 coordinates.reserve(vertexCount)
-                for vertex in vertexCount
-                {
-                    let at = vertex * stride + column
-                    coordinates.add({rows[at], rows[at + 1]})
-                }
-
-                column += 2
+                coordinates.count = vertexCount
             }
 
             primitive.texCoordSets.add(#move coordinates)
@@ -286,11 +372,29 @@ private impl VertexAttributes
         if .hasColors()
         {
             primitive.colors.reserve(vertexCount)
-            for vertex in vertexCount
-            {
-                let at = vertex * stride + column
-                primitive.colors.add({rows[at], rows[at + 1], rows[at + 2], rows[at + 3]})
-            }
+            primitive.colors.count = vertexCount
+        }
+    }
+
+    // Splits `row` into the attributes of vertex `vertex` of `primitive`.
+    mtd const store(row: [..] const f32, vertex: u64, primitive: *Primitive)
+    {
+        var column = 0_u64
+        if .normals.isPresent()
+        {
+            primitive.normals[vertex] = {row[0], row[1], row[2]}
+            column = 3
+        }
+
+        for set, index in .texCoords where set.isPresent()
+        {
+            primitive.texCoordSets[index][vertex] = {row[column], row[column + 1]}
+            column += 2
+        }
+
+        if .hasColors()
+        {
+            primitive.colors[vertex] = {row[column], row[column + 1], row[column + 2], row[column + 3]}
         }
     }
 }
@@ -318,10 +422,10 @@ private impl MeshDrawing
         return .isRefined ? try .refined.refined(result) : result
     }
 
-    // Gives `primitive`, whose vertices are those of `welder`, its joints and its targets.
-    mtd const deform(builder: *const SceneBuilder, prim: u32, welder: *const VertexWelder, primitive: *Primitive) fail
+    // Gives `primitive` its joints and its targets. `points` and `corners` hold the point and the
+    // first corner of each vertex.
+    mtd const deform(builder: *const SceneBuilder, prim: u32, points: [..] const u32, corners: [..] const VertexCorner, primitive: *Primitive) fail
     {
-        let points = welder.points.toSlice()
         if .influences.isPresent()
         {
             try .influences.deal(builder, prim, primitive, points)
@@ -340,7 +444,7 @@ private impl MeshDrawing
 
             if target.normals.isPresent()
             {
-                for corner, vertex in welder.corners
+                for corner, vertex in corners
                 {
                     let normal = .topology().normalAt(ref target.normals, corner.face, points[vertex], corner.corner)
                     result.normals.add(normal - primitive.normals[vertex])
@@ -762,69 +866,163 @@ impl SceneReader
             }
         }
 
+        try .weldFaces(prim, drawing, ref attributes, faces.toSlice(), ref result)
+        try .finishPrimitive(prim, group.bound, ref result)
+        return result
+    }
+
+    // Fills `primitive` with the triangles of `faces` and their vertices, in the order of the corners
+    // that need them. The work is cut in tasks, whose number changes nothing of the result.
+    private mtd weldFaces(prim: u32, drawing: *const MeshDrawing, attributes: *const VertexAttributes, faces: [..] const u32, primitive: *Primitive) fail
+    {
+        // Number the corners to draw.
+        let topology    = drawing.topology()
         var cornerCount = 0_u64
+        var drawn       = DrawnFaces{topology: topology, faces: faces}
+        drawn.isDrawn.resize(faces.count)
+        drawn.firstSlots.reserve(faces.count)
         for face in faces
         {
+            drawn.firstSlots.add(cast(u32, cornerCount))
             cornerCount += topology.cornersOf(face).count
         }
 
-        var welder = VertexWelder.create(attributes.stride(), cornerCount)
-        var row:          Array!{f32}
-        var facePoints:   Array!{Vector3}
-        var faceVertices: Array!{u32}
-        for face, index in faces
+        // Cut the faces into triangles.
+        var blocks: Array!{FaceBlock}
+        blocks.resize((faces.count + BlockFaces - 1) / BlockFaces)
+        if blocks.count == 1
         {
-            if index % CancellationFace == CancellationFace - 1
+            cutFaces(ref .cutter, ref drawn, 0, ref blocks[0])
+        }
+        else
+        {
+            parallel for |ref blocks, ref drawn| index in blocks.count
             {
-                try checkImportCancellation("USD")
+                if not Swag.isCancelled()
+                {
+                    var cutter: PolygonCutter
+                    cutFaces(ref cutter, ref drawn, index * BlockFaces, ref blocks[index])
+                }
             }
 
-            // Cut the face into triangles.
-            let points = topology.cornersOf(face)
+            try checkImportCancellation("USD")
+        }
+
+        var indexCount = 0_u64
+        for ref block in blocks
+        {
+            block.start = indexCount
+            indexCount  += block.corners.count
+        }
+
+        try .checkBudget(prim, 0, indexCount)
+
+        // Find the vertex of each corner, a range of points at a time.
+        let rangeCount = cornerCount < RangeCorners * 2 ? 1_u64 :
+                         Math.min(cornerCount / RangeCorners, cast(u64, Swag.workerCount()) + 1)
+        let rangePoints = topology.points.count / rangeCount + 1
+        var welders: Array!{VertexWelder}
+        welders.resize(rangeCount)
+        var vertices: Array!{u32}
+        vertices.resize(cornerCount)
+        parallel for |ref welders, ref vertices, ref drawn, attributes, rangePoints| range in rangeCount
+        {
+            let welder = ref welders[range]
+            deref welder = VertexWelder.create(attributes.stride())
+            var row: Array!{f32}
+            let topology   = drawn.topology
+            let firstPoint = range * rangePoints
+            for face, index in drawn.faces where drawn.isDrawn[index]
+            {
+                if index % BlockFaces == BlockFaces - 1 and Swag.isCancelled()
+                {
+                    break
+                }
+
+                for point, side in topology.cornersOf(face) where point - #wrap firstPoint < rangePoints
+                {
+                    let corner = topology.faceStarts[face] + cast(u32, side)
+                    let slot   = drawn.firstSlots[index] + cast(u32, side)
+                    attributes.read(topology, face, point, corner, ref row)
+                    vertices[slot] = welder.vertexOf(point, {face, corner}, slot, row.toSlice())
+                }
+            }
+        }
+
+        try checkImportCancellation("USD")
+        var vertexCount = 0_u64
+        for ref welder in welders
+        {
+            vertexCount += welder.points.count
+        }
+
+        try .checkBudget(prim, vertexCount, indexCount)
+
+        // Number the vertices in the order of the corners that made them.
+        var ranks = CornerRanks.create(welders.toSlice(), cornerCount)
+        primitive.indices.reserve(indexCount)
+        primitive.indices.count = indexCount
+        parallel for |ref blocks, ref vertices, ref ranks, primitive| index in blocks.count
+        {
+            let block = ref blocks[index]
+            for slot, position in block.corners
+            {
+                primitive.indices[block.start + position] = ranks.rankOf(vertices[slot])
+            }
+        }
+
+        var points:  Array!{u32}
+        var corners: Array!{VertexCorner}
+        points.resize(vertexCount)
+        corners.resize(vertexCount)
+        primitive.positions.reserve(vertexCount)
+        primitive.positions.count = vertexCount
+        attributes.allocate(vertexCount, primitive)
+        parallel for |ref welders, ref ranks, ref points, ref corners, topology, attributes, primitive| range in rangeCount
+        {
+            let welder = ref welders[range]
+            for point, index in welder.points
+            {
+                let vertex = ranks.rankOf(welder.firstSlots[index])
+                let start  = index * welder.stride
+                points[vertex]  = point
+                corners[vertex] = welder.corners[index]
+                primitive.positions[vertex] = topology.points[point]
+                attributes.store(welder.rows[start until start + welder.stride], vertex, primitive)
+            }
+        }
+
+        // Tangents split vertices, so the joints and the targets that name points come first.
+        try drawing.deform(.builder, prim, points.toSlice(), corners.toSlice(), primitive)
+    }
+
+    // Cuts the block of faces that starts at `first` into triangles, and marks those that have some.
+    private func cutFaces(cutter: *PolygonCutter, drawn: *DrawnFaces, first: u64, block: *FaceBlock)
+    {
+        let topology = drawn.topology
+        var facePoints: Array!{Vector3}
+        let end      = Math.min(first + BlockFaces, drawn.faces.count)
+        block.corners.reserve((end - first) * 6)
+        for index in first until end
+        {
             facePoints.clear()
-            for point in points
+            for point in topology.cornersOf(drawn.faces[index])
             {
                 facePoints.add(topology.points[point])
             }
 
-            .cutter.cut(facePoints.toSlice())
-            let faceTriangles = ref .cutter.triangles
-            if faceTriangles.isEmpty()
+            cutter.cut(facePoints.toSlice())
+            let start     = drawn.firstSlots[index]
+            let triangles = ref cutter.triangles
+            drawn.isDrawn[index] = not triangles.isEmpty()
+            for triangle in triangles.count / 3
             {
-                continue
-            }
-
-            // Find or add the vertex of each corner.
-            faceVertices.clear()
-            for point, side in points
-            {
-                let corner = topology.faceStarts[face] + cast(u32, side)
-                attributes.read(topology, face, point, corner, ref row)
-                faceVertices.add(welder.vertexOf(point, {face, corner}, row.toSlice()))
-            }
-
-            try .checkBudget(prim, welder.points.count, result.indices.count + faceTriangles.count)
-            for triangle in faceTriangles.count / 3
-            {
-                let first = triangle * 3
-                result.indices.add(faceVertices[faceTriangles[first]])
-                result.indices.add(faceVertices[faceTriangles[first + (topology.isLeftHanded ? 2 : 1)]])
-                result.indices.add(faceVertices[faceTriangles[first + (topology.isLeftHanded ? 1 : 2)]])
+                let at = triangle * 3
+                block.corners.add(start + triangles[at])
+                block.corners.add(start + triangles[at + (topology.isLeftHanded ? 2 : 1)])
+                block.corners.add(start + triangles[at + (topology.isLeftHanded ? 1 : 2)])
             }
         }
-
-        result.positions.reserve(welder.points.count)
-        for point in welder.points
-        {
-            result.positions.add(topology.points[point])
-        }
-
-        attributes.store(welder.rows.toSlice(), welder.points.count, ref result)
-
-        // Tangents split vertices, so the joints and the targets that name points come first.
-        try drawing.deform(builder, prim, ref welder, ref result)
-        try .finishPrimitive(prim, group.bound, ref result)
-        return result
     }
 
     // Returns the primvars that hold the texture coordinates of a gprim: those its material reads,

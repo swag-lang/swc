@@ -111,6 +111,7 @@ struct AvcStream
     nextDecode:         u64                            // Next sample to hand a frame context.
     nextRank:           u64                            // Display rank the next decode call returns.
     firstChecked:       bool                           // The first sample was asked whether it can start a decode.
+    encoderChanges:     bool                           // A later sequence may need the same question.
     encoderKnown:       bool                           // The first sample was asked which encoder wrote the stream.
     startSample:        u64                            // Sync sample the decode in progress started from.
     lastSync:           u64                            // Latest sync sample handed to a frame context.
@@ -704,14 +705,13 @@ impl AvcStream
     private mtd detectEncoder(source: *ByteSource) fail
     {
         .encoderKnown = true
-        var isHigh444 = false
-        for ref sps in .decoders[0].spsSet where sps.valid and sps.profile == 244
+        if not hasHigh444(.decoders[0])
         {
-            isHigh444 = true
-            break
+            .encoderChanges = .annexSets.count != 0
+            return
         }
 
-        if not isHigh444 or not .frames.count
+        if not .frames.count
         {
             return
         }
@@ -725,11 +725,66 @@ impl AvcStream
             Core.swap(ref payload, ref .annexPacket)
         }
 
-        let isLegacy = build ? build < X264First444Build : .parsesOnlyAsLegacy(payload.toSlice())
+        .chooseEncoder(payload.toSlice(), build)
+    }
+
+    // Does the same for the picture that starts the first sequence of that profile, in a stream that
+    // starts with another one.
+    private mtd detectLaterEncoder(sample: [..] const u8)
+    {
+        .encoderChanges = false
+        .stopFrameThreads()
+        .chooseEncoder(sample, x264BuildOf(sample))
+    }
+
+    private mtd chooseEncoder(sample: [..] const u8, build: u32)
+    {
+        let isLegacy = build ? build < X264First444Build : .parsesOnlyAsLegacy(sample)
         for ref decoder in .decoders
         {
             decoder.legacy444 = isLegacy
         }
+    }
+
+    // Reports whether a decoder holds a sequence set of the High 4:4:4 Predictive profile.
+    private func hasHigh444(decoder: *const H264.Decoder)->bool
+    {
+        for ref sps in decoder.spsSet where sps.valid and sps.profile == 244
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Reports whether an access unit carries such a set.
+    private mtd const carriesHigh444(sample: [..] const u8)->bool
+    {
+        let lengthSize = .decoders[0].nalLengthSize
+        var offset     = 0_u64
+        while offset + lengthSize + 2 <= sample.count
+        {
+            var size = 0_u64
+            for lengthSize
+            {
+                size   = (size << 8) | sample[offset]
+                offset += 1
+            }
+
+            if size > sample.count - offset
+            {
+                return false
+            }
+
+            if size > 1 and (sample[offset] & 31) == 7 and sample[offset + 1] == 244
+            {
+                return true
+            }
+
+            offset += size
+        }
+
+        return false
     }
 
     // Reports whether a picture only parses with the coded flags of [[Decoder.legacy444]]. An
@@ -821,6 +876,13 @@ impl AvcStream
             if .nextDecode == 0 and not .firstChecked and .yieldsFirstSync(lane, payload.toSlice())
             {
                 return try .startFrame(source)
+            }
+
+            if .encoderChanges and
+               .syncFlags[.nextDecode] and
+               (hasHigh444(decoder) or .carriesHigh444(payload.toSlice()))
+            {
+                .detectLaterEncoder(payload.toSlice())
             }
 
             let rank = cast(u64, .rankOfSample[.nextDecode])

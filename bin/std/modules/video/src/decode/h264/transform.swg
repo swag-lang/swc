@@ -260,16 +260,18 @@ func hadamard4x4(block: [*] s16)
 }
 
 // Inverse 2x2 Hadamard transform of the chroma DC coefficients, section 8.5.11.
+//
+// Only a damaged picture holds levels whose sums leave the type, and wrapping costs nothing.
 func hadamard2x2!{C}(block: [*] C)
 {
     let c0 = cast(s32, block[0])
     let c1 = cast(s32, block[1])
     let c2 = cast(s32, block[2])
     let c3 = cast(s32, block[3])
-    block[0] = cast(C, (c0 + c1 + c2 + c3))
-    block[1] = cast(C, (c0 - c1 + c2 - c3))
-    block[2] = cast(C, (c0 + c1 - c2 - c3))
-    block[3] = cast(C, (c0 - c1 - c2 + c3))
+    block[0] = cast #wrap(C, (c0 + c1 + c2 + c3))
+    block[1] = cast #wrap(C, (c0 - c1 + c2 - c3))
+    block[2] = cast #wrap(C, (c0 + c1 - c2 - c3))
+    block[3] = cast #wrap(C, (c0 - c1 - c2 + c3))
 }
 
 // The inverse 8x8 transform of section 8.5.13.1 in 32-bit scalar arithmetic: the reference

@@ -1050,8 +1050,8 @@ impl Slice
                     let tb    = Math.clamp(currentPoc - poc0, -128, 127)
                     let tx    = (16384 + Math.abs(td / 2)) / td
                     let scale = Math.clamp((tb * tx + 32) >> 6, -1024, 1023)
-                    mvL0 = [cast(s16, ((scale * colMvX + 128) >> 8)), cast(s16, ((scale * colMvY + 128) >> 8))]
-                    mvL1 = [cast(s16, (cast(s32, mvL0[0]) - colMvX)), cast(s16, (cast(s32, mvL0[1]) - colMvY))]
+                    mvL0 = [cast #wrap(s16, ((scale * colMvX + 128) >> 8)), cast #wrap(s16, ((scale * colMvY + 128) >> 8))]
+                    mvL1 = [cast #wrap(s16, (cast(s32, mvL0[0]) - colMvX)), cast #wrap(s16, (cast(s32, mvL0[1]) - colMvY))]
                 }
 
                 var refs: [2] s8 = [cast(s8, refL0), 0]
@@ -2177,7 +2177,7 @@ impl Slice
     {
         let geometry    = .partGeometry(mb.shape, part)
         let predicted   = .predictMv(mb, list, geometry.x4, geometry.y4, geometry.w4, refIdx, geometry.hint)
-        var mv: [2] s16 = [cast(s16, (cast(s32, predicted[0]) + cast(s32, mvd[0]))), cast(s16, (cast(s32, predicted[1]) + cast(s32, mvd[1])))]
+        var mv: [2] s16 = [cast #wrap(s16, (cast(s32, predicted[0]) + cast(s32, mvd[0]))), cast #wrap(s16, (cast(s32, predicted[1]) + cast(s32, mvd[1])))]
         .assignMotion(mb, list, geometry.x4, geometry.y4, geometry.w4, geometry.h4, refIdx, mv, mvd, false)
 
         // Jobs merge the two lists: the first list to arrive creates the job, the second
@@ -2356,7 +2356,7 @@ impl Slice
 
             let mvd         = try .parseMvd(mb, list, x4, y4)
             let predicted   = .predictMv(mb, list, x4, y4, w4, refIdx, 0)
-            var mv: [2] s16 = [cast(s16, (cast(s32, predicted[0]) + cast(s32, mvd[0]))), cast(s16, (cast(s32, predicted[1]) + cast(s32, mvd[1])))]
+            var mv: [2] s16 = [cast #wrap(s16, (cast(s32, predicted[0]) + cast(s32, mvd[0]))), cast #wrap(s16, (cast(s32, predicted[1]) + cast(s32, mvd[1])))]
             .assignMotion(mb, list, x4, y4, w4, h4, refIdx, mv, mvd, false)
 
             var refs: [2] s8 = [-1, -1]

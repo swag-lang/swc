@@ -566,6 +566,41 @@ func decodeDamagedCopy(bytes: [..] const u8, turn: u64)
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
+// The mistakes of older encoders are found in a sequence that follows one of another profile, in
+// stream order and after a seek.
+#test
+{
+    var bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-no-vui.h264"))
+    let legacy = expect File.readAllBytes(videoFixturePath("fate-444-legacy-flags-start.h264"))
+    bytes.add(legacy.toSlice())
+
+    var alone   = expect Reader.open(videoFixturePath("fate-444-legacy-flags-start.h264"))
+    var ordered = expect Reader.openMemory("joined.h264", bytes.toSlice())
+    var seeking = expect Reader.openMemory("joined.h264", bytes.toSlice())
+    let first   = ordered.frameCount() - alone.frameCount()
+    var expected, picture: PlanarFrame
+    for index in ordered.frameCount()
+    {
+        expect ordered.decodeFramePlanesInto(ref picture, index)
+        if index >= first
+        {
+            expect alone.decodeFramePlanesInto(ref expected, index - first)
+            Swag.require(isSamePicture(picture, expected))
+        }
+    }
+
+    expect seeking.decodeFramePlanesInto(ref picture, ordered.frameCount() - 1)
+    Swag.require(isSamePicture(picture, expected))
+}
+
+// The transform of damaged levels wraps instead of leaving the type.
+#test
+{
+    var levels: [4] s16 = [32767, 32767, 32767, 32767]
+    H264.hadamard2x2!{s16}(ref levels[0])
+    Swag.require(levels[0] == -4 and levels[1] == 0 and levels[2] == 0 and levels[3] == 0)
+}
+
 // Requires that a picture set is refused as invalid.
 func requireBrokenSet(payload: [..] const u8, sps: *H264.Sps)
 {

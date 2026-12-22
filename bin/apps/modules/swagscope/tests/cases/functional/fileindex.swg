@@ -98,7 +98,8 @@ using Core, Gui, Swag, Viewers.DiskUsage
     let scratch = Testing.tempFilePath("scope-index-pause-", "")
     let first   = Path.combine(scratch, "scope-index-Perso")
     let second  = Path.combine(scratch, "scope-index-Person")
-    expect Directory.create(first, recurse: true)
+    let nested  = Path.combine(first, "medias/camera")
+    expect Directory.create(nested, recurse: true)
     expect Directory.create(second)
     defer discard catch Directory.delete(scratch, recurse: true)
     const FirstName = "one-scope-index-fixture.txt"
@@ -107,7 +108,8 @@ using Core, Gui, Swag, Viewers.DiskUsage
     expect File.writeAllText(Path.combine(first, FirstName), "one")
     expect File.writeAllText(Path.combine(second, SecondName), "two")
     expect File.writeAllText(Path.combine(second, "scope-index-Perso"), "a file with the same name")
-    expect File.writeAllText(Path.combine(first, MovieName), "")
+    expect File.writeAllText(Path.combine(nested, MovieName), "")
+    expect File.writeAllText(Path.combine(second, MovieName), "")
 
     var host: Testing.HeadlessHost
     host.setup(480, 320)
@@ -187,8 +189,12 @@ using Core, Gui, Swag, Viewers.DiskUsage
     Swag.require(bounded.count == 2 and bounded.entries.count == 1)
 
     let folder = findPublishedFiles("scope-index-perso/", 1)
-    Swag.require(folder.count == 1 and folder.entries.count == 1)
+    Swag.require(folder.count == 5 and folder.entries.count == 1)
     Swag.require(folder.entries[0].directory and Path.equals(folder.entries[0].path, first))
+    let contents = expect searchIndexedFiles("scope-index-Perso/", 16, scratch)
+    Swag.require(contents.count == 5 and contents.paths.count == 5 and Path.equals(contents.paths[0], first))
+    let movies = expect searchIndexedFiles("scope-index-Perso/.mp4", 16, scratch)
+    Swag.require(movies.count == 1 and Path.equals(movies.paths[0], Path.combine(nested, MovieName)))
     let child = expect searchIndexedFiles("scope-index-Perso/.txt", 1, scratch)
     Swag.require(child.count == 1 and Path.equals(child.paths[0], Path.combine(first, FirstName)))
     let absolute = expect searchIndexedFiles(Format.toString("%/.txt", first), 1, scratch)
@@ -196,7 +202,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     #static if WINDOWS
     {
         let native = findPublishedFiles("scope-index-Perso\\", 1)
-        Swag.require(native.count == 1 and Path.equals(native.entries[0].path, first))
+        Swag.require(native.count == folder.count and Path.equals(native.entries[0].path, first))
     }
 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
@@ -310,7 +316,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     }
     let movie = unwrap window.lens.chosenEntry()
     let movieGlyph = window.theme().fileGlyph(MovieName, false)
-    Swag.require(movie.title == MovieName and movie.glyph.index == movieGlyph.index)
+    Swag.require(movie.title == MovieName and Path.equals(movie.detail, nested) and movie.glyph.index == movieGlyph.index)
     Swag.require(movie.glyph.color == movieGlyph.color and movie.glyph.color.a != 0)
 
     window.lens.open("/scope-index-Perso/")
@@ -324,6 +330,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     let folderGlyph = window.theme().fileGlyph(directory.title, true)
     Swag.require(directory.title == "scope-index-Perso" and directory.id == ViewerCommands.Explore)
     Swag.require(directory.glyph.index == folderGlyph.index and directory.glyph.color == folderGlyph.color and folderGlyph.color.a != 0)
+    Swag.require(window.lens.results.entryCount() == 5 and window.lens.results.sections[0]!.count == 5)
     host.keyPress(.Return)
     host.pump()
     Swag.require(window.isExploring())

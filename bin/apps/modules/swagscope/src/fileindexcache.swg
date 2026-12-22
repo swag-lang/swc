@@ -193,7 +193,7 @@ func registerFileIndexCommands(catalog: *Commands.Catalog) fail
     let search = Commands.Binding{spec: {name: "scope.files.search",
                                           title: "Search Indexed Files",
                                           description: "Find files and folders in a published index.",
-                                          argumentHelp: "Use --text with a name or path fragment. End a path with a slash to find the folder itself. Use --limit for the maximum paths and --root to select an index.",
+                                          argumentHelp: "Use --text with a name or a folder path followed by a name fragment. End the text with a slash to list the folder and everything indexed under it. Use --limit for the maximum paths and --root to select an index.",
                                           argumentType: SearchOptions,
                                           argumentRequired: true},
                                    invoke: func(_, arguments, receive) fail

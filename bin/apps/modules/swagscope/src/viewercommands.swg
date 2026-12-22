@@ -28,6 +28,7 @@ namespace ViewerCommands
     const OpenLink          = "scope.file.openLink"
     const OpenDefault       = "scope.file.openDefault"
     const OpenWith          = "scope.file.openWith"
+    const ExploreContents   = "scope.file.exploreContents"
     const Locate            = "scope.file.locate"
     const CopyPath          = "scope.file.copyPath"
     const CopyName          = "scope.file.copyName"
@@ -395,7 +396,7 @@ impl ViewerWindow
                          [ViewerCommands.ComputeSha256, ViewerCommands.CancelSha256, ViewerCommands.CopySha256],
                          inMenu: false)
             .addCommands(func()->string => appStrings().lens_File,
-                         [ViewerCommands.OpenDefault, ViewerCommands.OpenWith, ViewerCommands.Locate,
+                         [ViewerCommands.ExploreContents, ViewerCommands.OpenDefault, ViewerCommands.OpenWith, ViewerCommands.Locate,
                           ViewerCommands.CopyPath, ViewerCommands.CopyName, ViewerCommands.Forget],
                          menuGroup: func()->string => appStrings().menu_ThisFile)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.OpenLink, inMenu: false)
@@ -511,6 +512,7 @@ impl ViewerWindow
         .registerKeyShortcut(.Alt, .Left, ViewerCommands.Back)
         .registerKeyShortcut(.Alt, .Right, ViewerCommands.Forward)
         .registerKeyShortcut(.Alt, .Up, ViewerCommands.Up)
+        .registerKeyShortcut(.Alt, .Down, ViewerCommands.ExploreContents)
         .registerKeyShortcut(.Control, .L, ViewerCommands.EditLocation)
         .registerKeyShortcut(Input.KeyModifiers.Control | .Shift, .C, ViewerCommands.CopyPath)
         .registerKeyShortcut(.Control, .D1, ViewerCommands.Modes[0])
@@ -1425,7 +1427,7 @@ impl ViewerWindow
 
         case ViewerCommands.Dismiss:
             name     = Gui.strings().dlg_Close
-            disabled = not .informationOpen() and
+            disabled = not .informationFloats() and
                        not (.searchShown and not .isExploring()) and
                        not (.workspace?.scene()?.maximized orelse false) and
                        not .fullScreen
@@ -1459,6 +1461,13 @@ impl ViewerWindow
             hidden               = not hasFile or exploring
             evt.argumentHelp     = "Use --url with the web address from the document."
             evt.argumentRequired = true
+
+        case ViewerCommands.ExploreContents:
+            let returns = .exploredDocument().count != 0
+            name     = returns ? texts.cmd_ReadDocument : texts.cmd_ExploreContents
+            icon     = .commandGlyph(pathActionGlyph(evt.id))
+            hidden   = not returns and Viewers.Archive.contentsKind(.contentsTarget()) == .None
+            evt.help = returns ? texts.help_ReadDocument : texts.help_ExploreContents
 
         case ViewerCommands.OpenDefault:
             name   = texts.ui_MenuOpenDefault
@@ -2260,12 +2269,13 @@ impl ViewerWindow
             }
 
         case ViewerCommands.Dismiss:
-            if .workspace?.comparisonSheet?.panel.isLocallyVisible() orelse false
+            if .informationFloats() and not .infoSheet.isLocallyVisible()
             {
                 .workspace!.closeComparisonSheet()
             }
-            else if .infoSheet.isLocallyVisible()
+            else if .infoSheet.isLocallyVisible() and not .infoSheet.docked
             {
+                .keepInformation(false)
                 .closeInformation()
             }
             else if .searchShown and not .isExploring()
@@ -2303,6 +2313,9 @@ impl ViewerWindow
 
         case ViewerCommands.NextFile:
             .navigate(1)
+
+        case ViewerCommands.ExploreContents:
+            .toggleContents()
 
         case ViewerCommands.OpenDefault, ViewerCommands.OpenWith,
              ViewerCommands.Locate, ViewerCommands.CopyPath, ViewerCommands.CopyName:
@@ -2664,6 +2677,20 @@ impl ViewerWindow
     mtd informationOpen()->bool => .infoSheet.isLocallyVisible() or
                                    (.workspace?.comparisonSheet?.panel.isLocallyVisible() orelse false)
 
+    // Reports whether information covers the document, so that Escape puts it away. Docked, it is a
+    // pane beside the work, and stays until its own key closes it.
+    mtd informationFloats()->bool
+    {
+        if .infoSheet.isLocallyVisible() and not .infoSheet.docked
+        {
+            return true
+        }
+
+        return .workspace and
+               .workspace.comparisonLane() == 0 and
+               (.workspace.comparisonSheet?.panel.isLocallyVisible() orelse false)
+    }
+
     // Shows the sheet of readings about the open file or the explored folder, or hides it.
     mtd toggleInformation()
     {
@@ -2679,14 +2706,56 @@ impl ViewerWindow
             return
         }
 
-        .refreshInformation()
-        .infoSheet.toggle()
-        .sheetToggled(.infoSheet.isLocallyVisible())
+        if .infoSheet.isLocallyVisible()
+        {
+            .keepInformation(false)
+            .closeInformation()
+            return
+        }
+
+        .keepInformation(true)
+        .openInformation()
     }
 
-    // Closes the sheet of readings, and gives its room back to the page under it.
+    // Remembers whether the reader wants the information beside whatever the window shows.
+    mtd keepInformation(kept: bool)
+    {
+        .historyWindow().informationKept = kept
+    }
+
+    // Puts the information the reader left open beside the document that takes the window. It never
+    // comes back over a document: without the room to dock, it waits for its key.
+    mtd restoreInformation()
+    {
+        if .thumbnailMode or
+           not .historyWindow().informationKept or
+           not .isWorkspaceActive() or
+           .infoSheet.isLocallyVisible() or
+           not .docksInformation() or
+           .currentFile.isEmpty() and
+           not .isExploring() or
+           (.workspace?.focusOnGrid orelse false) or
+           (.workspace?.wantsComparisonSheet() orelse false)
+        {
+            return
+        }
+
+        .openInformation()
+    }
+
+    // Opens the sheet of readings on what the window shows.
+    mtd openInformation()
+    {
+        .placeInformation()
+        .refreshInformation()
+        .infoSheet.open()
+        .sheetToggled(true)
+    }
+
+    // Closes the sheet of readings, and gives its room back to the document.
     mtd closeInformation()
     {
+        .rememberInformationWidth()
         .infoSheet.close()
         .sheetToggled(false)
     }
@@ -2694,6 +2763,15 @@ impl ViewerWindow
     // Refreshes the sheet and its caption action while leaving the document in place.
     mtd sheetToggled(open: bool)
     {
+        // The lane takes one panel: the information closes the one of the viewer.
+        let side = .currentSidePanelButton
+        if open and .infoSheet.docked and side and side.id != OutlineToggleId and side.isChecked
+        {
+            side.setChecked(false)
+            side.sigCheckedChanged.call(side)
+        }
+
+        .placeInformation()
         .refreshExplorerCaption()
         if open
         {

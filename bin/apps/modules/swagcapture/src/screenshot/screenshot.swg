@@ -259,6 +259,9 @@ func performScreenCapture(main: *MainWnd)->{ img: Image, sf: maybe *Surface, tar
         .main        = main
         .cursor      = Cursor.from(CursorShape.Cross)
         .focusPolicy = .Click
+
+        // It covers every monitor and shows no focus: gaining it must not paint them again.
+        .wndFlags |= .NoFocusPaint
         .setPosition(0, 0, sf.size().x, sf.size().y)
     }
 
@@ -349,13 +352,15 @@ func performInPlaceEdit(capture: *Capture, surface: *Surface, main: *MainWnd, ta
     main.fileDlgStateInPlace = inPlaceWnd.newMain.fileDlgState
     let clipboard = inPlaceWnd.clipboard
     inPlaceWnd.editWnd.editView.capture = null
-    inPlaceWnd.newMain.icons.free()
     if capture.backTexture.isValid()
     {
         inPlaceWnd.app().renderer.removeTexture(ref capture.backTexture)
     }
 
+    // The hidden window the overlay belongs to stands beside the main one: it goes after it.
+    let owner = inPlaceWnd.newMain
     surface.destroy()
+    owner.destroy()
     if not accepted
     {
         Memory.delete(capture)

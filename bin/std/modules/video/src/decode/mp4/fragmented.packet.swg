@@ -65,6 +65,19 @@ impl FragmentedPacketReader
             fail UnsupportedFormatError{"MP4 packet reader needs fragmented H.264 video"}
         }
 
+        for ref track in result.layout.audioTracks
+        {
+            if not track.isAac
+            {
+                fail UnsupportedFormatError{"MP4 packet reader needs AAC-LC sound"}
+            }
+
+            for sample in track.fragments where sample.duration != AacFrameSamples or sample.presentationTime != cast(s64, sample.decodeTime)
+            {
+                fail UnsupportedFormatError{"MP4 AAC fragments need 1024-sample access units without composition offsets"}
+            }
+        }
+
         return result
     }
 
@@ -84,17 +97,17 @@ impl FragmentedPacketReader
     mtd const avcConfig()->[..] const u8 => .layout.track.videoConfig.toSlice()
 
     // Returns the number of complete video access units.
-    mtd const packetCount()->u64 => .layout.fragments.count
+    mtd const packetCount()->u64 => .layout.track.fragments.count
 
     // Returns one video packet's timing and location without reading its payload.
     mtd const packetInfo(index: u64)->FragmentedPacketInfo fail
     {
-        if index >= .layout.fragments.count
+        if index >= .layout.track.fragments.count
         {
             fail BadParameterError{"fragmented MP4 video packet index is outside its track"}
         }
 
-        return describeSample(.layout.fragments[index])
+        return describeSample(.layout.track.fragments[index])
     }
 
     // Reads one video access unit into `bytes` and returns its original track timestamps.
@@ -104,12 +117,12 @@ impl FragmentedPacketReader
     // represented by [[Video.EncodedPacket]] and produces an unsupported-format error.
     mtd readPacket(index: u64, bytes: *Array!{u8})->EncodedPacket fail
     {
-        if index >= .layout.fragments.count
+        if index >= .layout.track.fragments.count
         {
             fail BadParameterError{"fragmented MP4 video packet index is outside its track"}
         }
 
-        let sample = .layout.fragments[index]
+        let sample = .layout.track.fragments[index]
         if sample.presentationTime < 0
         {
             fail UnsupportedFormatError{"fragmented MP4 packet has a negative presentation time"}
@@ -135,19 +148,19 @@ impl FragmentedPacketReader
 
         let track = ref .layout.audioTracks[trackIndex]
         return FragmentedAudioInfo{track.sampleRate, cast(u16, track.channelCount),
-                                   track.aacConfig.toSlice(), .layout.audioFragments[trackIndex].samples.count}
+                                   track.aacConfig.toSlice(), .layout.audioTracks[trackIndex].fragments.count}
     }
 
     // Returns one AAC-LC packet's timing and location without reading its payload.
     mtd const audioPacketInfo(trackIndex, packetIndex: u64)->FragmentedPacketInfo fail
     {
-        if trackIndex >= .layout.audioFragments.count or
-           packetIndex >= .layout.audioFragments[trackIndex].samples.count
+        if trackIndex >= .layout.audioTracks.count or
+           packetIndex >= .layout.audioTracks[trackIndex].fragments.count
         {
             fail BadParameterError{"fragmented MP4 AAC packet index is outside its track"}
         }
 
-        return describeSample(.layout.audioFragments[trackIndex].samples[packetIndex])
+        return describeSample(.layout.audioTracks[trackIndex].fragments[packetIndex])
     }
 
     // Reads one raw AAC-LC access unit into `bytes` with its original track timestamps.
@@ -156,13 +169,13 @@ impl FragmentedPacketReader
     // can be passed to [[Video.Mp4.FragmentedWriter.addAudioPacket]].
     mtd readAudioPacket(trackIndex, packetIndex: u64, bytes: *Array!{u8})->EncodedPacket fail
     {
-        if trackIndex >= .layout.audioFragments.count or
-           packetIndex >= .layout.audioFragments[trackIndex].samples.count
+        if trackIndex >= .layout.audioTracks.count or
+           packetIndex >= .layout.audioTracks[trackIndex].fragments.count
         {
             fail BadParameterError{"fragmented MP4 AAC packet index is outside its track"}
         }
 
-        let sample = .layout.audioFragments[trackIndex].samples[packetIndex]
+        let sample = .layout.audioTracks[trackIndex].fragments[packetIndex]
         try .readPayload(sample, bytes)
         return EncodedPacket{bytes.toSlice(), sample.decodeTime, sample.decodeTime,
                              sample.duration, true}

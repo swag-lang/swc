@@ -159,3 +159,24 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   type of its struct literal, that the other two forms keep. Add a runtime test for each form.
 - Done when: the three forms return the same struct through the JIT and in native executables of
   both configurations.
+
+### compiler.frontend.021 — A macro local captures a name of the caller through a nested macro
+
+- Evidence: an `outer` macro that takes `stmt: #code(value: s32)`, declares `let hidden = "macro local"`
+  and forwards the block with `inner() #code(v) { #inject(stmt, value = v) }` makes the caller's
+  `outer() { let x: s32 = hidden + value }`, where `hidden` is an `s32` parameter of the caller, read
+  the string: `binary operator '+' cannot be applied to types 'string' and 's32'`. An `opVisit` that
+  forwards its block the same way fails too. Injecting the block without the inner macro is right.
+- Next: find why the caller scope of a `#code` payload is replaced by the outer macro's scope when
+  a second macro injects it, and add both forms to `bin/unittests/native/inline`.
+- Done when: names of a caller block resolve in the caller at any depth of macro forwarding.
+
+### compiler.frontend.022 — Explicit generic arguments stop at the first overload whose `where` fails
+
+- Evidence: `func bound!{T}(e: *const T)->*const T where #typeof(#type T).kind == .Struct` and
+  `func bound!{T}(e: *const T)->T where #typeof(#type T).kind != .Struct` exclude each other. The calls
+  `bound(ref a)` and `bound(ref s)`, which infer `T`, choose the right one. `bound!{s32}(ref a)` reports
+  `cannot use function 'bound' because its 'where' constraint evaluated to false`.
+- Next: treat a failed constraint as a rejected candidate when the generic arguments are written,
+  as inference does, and report it only when no candidate is left.
+- Done when: explicit and inferred arguments select the same overload.

@@ -20,13 +20,7 @@ struct Layout
 
 internal struct Decoder {}
 
-#[Swag.Inline]
-func read16(source: [*] const u8)->u16 => Math.bigEndianToNative(cast([*] const u16, source)[0])
-
-#[Swag.Inline]
-func read32(source: [*] const u8)->u32 => Math.bigEndianToNative(cast([*] const u32, source)[0])
-
-func coordinate(value: [*] const u8)->s32 => cast(s32, cast #bit(s16, read16(value)))
+func coordinate(value: [*] const u8)->s32 => cast(s32, cast #bit(s16, Math.readBigEndian!{u16}(value)))
 
 func sampleDepth(kind, bits: u16)->u8 fail
 {
@@ -52,7 +46,7 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
     }
 
     let header   = bytes.buffer
-    let revision = read16(header + 26)
+    let revision = Math.readBigEndian!{u16}(header + 26)
     if revision != 0xFFFE and revision != 0
     {
         fail UnsupportedFormatError{"unsupported RLA revision"}
@@ -65,19 +59,19 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
         fail InvalidFormatError{"RLA active window is invalid"}
     }
 
-    let colors = cast(u64, read16(header + 20))
-    let matte  = cast(u64, read16(header + 22))
-    if (colors != 1 and colors != 3) or matte > 1 or read16(header + 612)
+    let colors = cast(u64, Math.readBigEndian!{u16}(header + 20))
+    let matte  = cast(u64, Math.readBigEndian!{u16}(header + 22))
+    if (colors != 1 and colors != 3) or matte > 1 or Math.readBigEndian!{u16}(header + 612)
     {
         fail UnsupportedFormatError{"unsupported RLA channel layout or field-rendered image"}
     }
 
-    let colorBits  = read16(header + 658)
-    let colorDepth = try sampleDepth(read16(header + 18), colorBits ? colorBits : 8)
+    let colorBits  = Math.readBigEndian!{u16}(header + 658)
+    let colorDepth = try sampleDepth(Math.readBigEndian!{u16}(header + 18), colorBits ? colorBits : 8)
     var matteDepth: u8
     if matte
     {
-        matteDepth = try sampleDepth(read16(header + 660), read16(header + 662))
+        matteDepth = try sampleDepth(Math.readBigEndian!{u16}(header + 660), Math.readBigEndian!{u16}(header + 662))
     }
 
     let depth       = Math.max(colorDepth, matteDepth)
@@ -94,7 +88,7 @@ func readLayout(bytes: [..] const u8, options: DecodeOptions)->Layout fail
     }
 
     let tableEnd = HeaderSize + cast(u64, height) * 4
-    let next     = cast(u64, read32(header + 736))
+    let next     = cast(u64, Math.readBigEndian!{u32}(header + 736))
     let end      = next ? next : bytes.count
     if end > bytes.count or end <= tableEnd or (next and bytes.count - next < HeaderSize)
     {
@@ -161,7 +155,7 @@ func readChannel(bytes: [..] const u8, cursor: *u64, target: [*] u8, width: u64,
         fail InvalidFormatError{"RLA scanline lacks a channel record length"}
     }
 
-    let count = cast(u64, read16(bytes.buffer + deref cursor))
+    let count = cast(u64, Math.readBigEndian!{u16}(bytes.buffer + deref cursor))
     deref cursor += 2
     if count > bytes.count - deref cursor
     {
@@ -412,7 +406,7 @@ func readPixels(bytes: [..] const u8, image: *Image, layout: *const Layout) fail
     let limit = bytes[until layout.dataEnd]
     for y in cast(u64, layout.height)
     {
-        var offset = cast(u64, read32(bytes.buffer + HeaderSize + y * 4))
+        var offset = cast(u64, Math.readBigEndian!{u32}(bytes.buffer + HeaderSize + y * 4))
         if offset < layout.tableEnd or offset >= layout.dataEnd
         {
             fail InvalidFormatError{"RLA scanline offset is out of bounds"}

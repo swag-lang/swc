@@ -1,6 +1,6 @@
 //! Format: MPEG-4 Part 2 (Simple and Advanced Simple Profile) decoder component.
-//! Supported: Rectangular 8-bit 4:2:0 video object layers: I, P and B video object planes, half-sample motion, four motion vectors a macroblock, unrestricted vectors, intra AC/DC prediction, and both the H.263 and MPEG quantisers.
-//! Not supported: Quarter-sample motion, global motion compensation, interlacing, data partitioning, reversible codes, sprites, and arbitrary object shapes.
+//! Supported: Rectangular 8-bit 4:2:0 video object layers: I, P, B and GMC planes, half- and quarter-sample motion, four motion vectors a macroblock, unrestricted vectors, interlaced pictures, intra AC/DC prediction, data partitioning with reversible codes, and both the H.263 and MPEG quantisers.
+//! Not supported: Static sprites, sprite brightness, scalability, reduced resolution, new prediction, complexity estimation, and arbitrary object shapes.
 //! Role: This file owns coefficient decoding, the escape forms, and the limits they are stated against.
 //
 #global namespace Mpeg4
@@ -407,4 +407,58 @@ private func readEscape(reader: *BitReader, inter: bool, result: *Coefficient)->
 
     result.level = level
     return true
+}
+
+// Reads the events of one block from the reversible codes of a partitioned plane, clause 7.4.1.4,
+// into the same places and scales as `readCoefficients`.
+func readReversibleCoefficients(reader: *BitReader, inter: bool, scan: [*] const u8, first: u64, levels: [*] s16, step, bias: s32) fail
+{
+    let events: [..] const ReversibleEvent = inter ? ReversibleInter : ReversibleIntra
+    let tree:   [..] const s16 = inter ? ReversibleInterTree : ReversibleIntraTree
+    var at = first
+    while true
+    {
+        let entry = reader.decode(tree)
+        if entry < 0
+        {
+            fail InvalidFormatError{"MPEG-4 block states an unknown reversible code"}
+        }
+
+        var run, level: s32
+        var last = false
+        if cast(u64, entry) == events.count
+        {
+            // The escape spells the event out between markers and ends as it began.
+            try reader.marker()
+            last = reader.bit() != 0
+            run  = cast(s32, reader.read(6))
+            try reader.marker()
+            level = cast(s32, reader.read(11))
+            if reader.read(5) != ReversibleEscapeEnd or not level
+            {
+                fail InvalidFormatError{"MPEG-4 reversible escape is damaged"}
+            }
+        }
+        else
+        {
+            let event = events[cast(u64, entry)]
+            last  = cast(u64, entry) >= ReversibleFirstLast
+            run   = event.run
+            level = event.level
+        }
+
+        at += cast(u64, run)
+        if at >= 64
+        {
+            fail InvalidFormatError{"MPEG-4 block codes more coefficients than a block holds"}
+        }
+
+        let scaled = level * step + bias
+        levels[cast(u64, scan[at])] = cast(s16, Math.clamp(reader.bit() ? -scaled : scaled, CoefficientFloor, CoefficientCeil))
+        at += 1
+        if last
+        {
+            return
+        }
+    }
 }

@@ -7,28 +7,13 @@
 func readU16(source: [*] const u8)->u32 => cast(u32, source[0]) | (cast(u32, source[1]) << 8)
 
 #[Swag.Inline]
-func readU32(source: [*] const u8)->u32
-{
-    return cast(u32, source[0]) |
-           (cast(u32, source[1]) << 8) |
-           (cast(u32, source[2]) << 16) |
-           (cast(u32, source[3]) << 24)
-}
+func readF32(source: [*] const u8)->f32 => cast #bit (f32, Math.readLittleEndian!{u32}(source))
 
 #[Swag.Inline]
 func writeU16(destination: [*] u8, value: u32)
 {
     destination[0] = cast #wrap (u8, value & 0xFF)
     destination[1] = cast #wrap (u8, (value >> 8) & 0xFF)
-}
-
-#[Swag.Inline]
-func writeU32(destination: [*] u8, value: u32)
-{
-    destination[0] = cast #wrap (u8, value & 0xFF)
-    destination[1] = cast #wrap (u8, (value >> 8) & 0xFF)
-    destination[2] = cast #wrap (u8, (value >> 16) & 0xFF)
-    destination[3] = cast #wrap (u8, value >> 24)
 }
 
 // Converts a float to a texture integer: negative and NaN values become zero and large ones saturate.

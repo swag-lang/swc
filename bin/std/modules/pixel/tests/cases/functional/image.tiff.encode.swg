@@ -98,3 +98,31 @@ private func requireSameSamples(actual, expected: Image)
     Swag.require(decoded.metadata.count == 1 and decoded.metadata[0].isTag("ICC"))
     Swag.require(decoded.metadata[0].value.toSlice() == profile.value.toSlice())
 }
+
+// A strip compressed in fragments keeps its samples and does not depend on the number of workers.
+#test
+{
+    let workers = Swag.workerCount()
+    defer Swag.setWorkerCount(workers)
+
+    var image = Image.create(911, 603, .RGB8)
+    var state = 3_u32
+    for i in image.pixels.count
+    {
+        state = state * #wrap 1_664_525_u32 + #wrap 1_013_904_223_u32
+        image.pixels[i] = cast(u8, ((i / 113) + (state >> 29)) & 255)
+    }
+
+    Swag.setWorkerCount(2)
+    let first   = encodeTiff(image, .Deflate)
+    let decoded = expect decodeEncoded(first.toSlice())
+    Swag.require(Slice.equals(decoded.convertedTo(.RGB8).pixels.toSlice(), image.pixels.toSlice()))
+
+    Swag.setWorkerCount(4)
+    let second = encodeTiff(image, .Deflate)
+    Swag.require(Slice.equals(first.toSlice(), second.toSlice()))
+
+    Swag.setWorkerCount(1)
+    let serial = encodeTiff(image, .Deflate)
+    Swag.require(Slice.equals((expect decodeEncoded(serial.toSlice())).convertedTo(.RGB8).pixels.toSlice(), image.pixels.toSlice()))
+}

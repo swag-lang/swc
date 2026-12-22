@@ -1371,6 +1371,15 @@ namespace
         return Result::Continue;
     }
 
+    // Prepares the lookup of the value a leading-dot argument names, in the enum of its parameter.
+    IdentifierRef setupAutoEnumLookup(MatchContext& outContext, Sema& sema, const AstAutoMemberAccessExpr& autoMember, const SymbolEnum& enumSym)
+    {
+        const SemaNodeView nodeRightView(sema, autoMember.nodeIdentRef, SemaNodeViewPartE::Node);
+        outContext.codeRef    = SourceCodeRef{autoMember.srcViewRef(), nodeRightView.node()->tokRef()};
+        outContext.symMapHint = &enumSym;
+        return sema.idMgr().addIdentifier(sema.ctx(), nodeRightView.node()->codeRef());
+    }
+
     Result probeAutoEnumArg(Sema& sema, AstNodeRef argRef, TypeRef paramTy, AutoEnumArgProbe& out, CastFailure& cf)
     {
         out = {};
@@ -1398,14 +1407,9 @@ namespace
 
         SWC_RESULT(sema.waitSemaCompleted(enumSym, argNode.codeRef()));
 
-        const SemaNodeView  nodeRightView(sema, autoMem.nodeIdentRef, SemaNodeViewPartE::Node);
-        const TokenRef      tokNameRef = nodeRightView.node()->tokRef();
-        const IdentifierRef idRef      = sema.idMgr().addIdentifier(sema.ctx(), nodeRightView.node()->codeRef());
-
-        MatchContext lookUpCxt;
-        lookUpCxt.codeRef       = SourceCodeRef{argNode.srcViewRef(), tokNameRef};
-        lookUpCxt.symMapHint    = enumSym;
-        lookUpCxt.noWaitOnEmpty = true;
+        MatchContext        lookUpCxt;
+        const IdentifierRef idRef = setupAutoEnumLookup(lookUpCxt, sema, autoMem, *enumSym);
+        lookUpCxt.noWaitOnEmpty   = true;
 
         SWC_RESULT(Match::match(sema, lookUpCxt, idRef));
         if (!lookUpCxt.empty())
@@ -1444,13 +1448,8 @@ namespace
 
         SWC_RESULT(sema.waitSemaCompleted(enumSym, argNode.codeRef()));
 
-        const SemaNodeView  nodeRightView(sema, autoMem.nodeIdentRef, SemaNodeViewPartE::Node);
-        const TokenRef      tokNameRef = nodeRightView.node()->tokRef();
-        const IdentifierRef idRef      = sema.idMgr().addIdentifier(sema.ctx(), nodeRightView.node()->codeRef());
-
-        MatchContext lookUpCxt;
-        lookUpCxt.codeRef    = SourceCodeRef{argNode.srcViewRef(), tokNameRef};
-        lookUpCxt.symMapHint = enumSym;
+        MatchContext        lookUpCxt;
+        const IdentifierRef idRef = setupAutoEnumLookup(lookUpCxt, sema, autoMem, *enumSym);
 
         // Keep normal wait semantics here (noWaitOnEmpty = false) to behave like `Enum.Value`.
         SWC_RESULT(Match::match(sema, lookUpCxt, idRef));
@@ -1632,11 +1631,9 @@ namespace
         return TypeRef::invalid();
     }
 
-    bool isVariadicTypeNode(Sema& sema, AstNodeRef typeNodeRef, bool resolveAliases)
+    // Unlike SemaHelpers::isVariadicTypeNode, accepts a name nothing has resolved yet.
+    bool isDeclaredVariadicTypeNode(Sema& sema, AstNodeRef typeNodeRef)
     {
-        if (resolveAliases)
-            return SemaHelpers::isVariadicTypeNode(sema, typeNodeRef);
-
         if (typeNodeRef.isInvalid())
             return false;
 
@@ -1653,21 +1650,13 @@ namespace
         if (paramRef.isInvalid())
             return;
 
-        const AstNode* paramNode = &sema.node(paramRef);
-        while (paramNode->is(AstNodeId::AttributeList))
-        {
-            paramRef  = paramNode->cast<AstAttributeList>().nodeBodyRef;
-            paramNode = &sema.node(paramRef);
-        }
+        const AstNode* paramNode = &sema.node(SemaHelpers::skipAttributeLists(sema.ast(), paramRef));
 
         if (paramNode->is(AstNodeId::VarDeclList))
         {
-            const auto vars = sema.ast().nodeSpan(paramNode->cast<AstVarDeclList>().spanChildrenRef);
-            for (auto chunk = vars.chunksBegin(); chunk != vars.chunksEnd(); ++chunk)
-            {
-                for (const AstNodeRef varRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                    appendGenericRootCallParams(sema, varRef, outParams, captureNames);
-            }
+            const auto vars = sema.ast().nodeRefs(paramNode->cast<AstVarDeclList>().spanChildrenRef);
+            for (const AstNodeRef varRef : vars)
+                appendGenericRootCallParams(sema, varRef, outParams, captureNames);
             return;
         }
 
@@ -1675,7 +1664,7 @@ namespace
         {
             const AstNodeRef    typeRef = varDecl->typeOrInitRef();
             const IdentifierRef idRef   = captureNames ? SemaHelpers::resolveIdentifier(sema, {varDecl->srcViewRef(), varDecl->tokNameRef}) : IdentifierRef::invalid();
-            outParams.push_back({.idRef = idRef, .hasDefault = varDecl->nodeInitRef.isValid(), .isVariadic = isVariadicTypeNode(sema, typeRef, false)});
+            outParams.push_back({.idRef = idRef, .hasDefault = varDecl->nodeInitRef.isValid(), .isVariadic = isDeclaredVariadicTypeNode(sema, typeRef)});
             return;
         }
 
@@ -1685,7 +1674,7 @@ namespace
             sema.ast().appendTokens(tokNames, multiVar->spanNamesRef);
             const AstNodeRef typeRef    = multiVar->typeOrInitRef();
             const bool       hasDefault = multiVar->nodeInitRef.isValid();
-            const bool       isVariadic = isVariadicTypeNode(sema, typeRef, false);
+            const bool       isVariadic = isDeclaredVariadicTypeNode(sema, typeRef);
             for (const TokenRef tokNameRef : tokNames)
             {
                 const IdentifierRef idRef = captureNames ? SemaHelpers::resolveIdentifier(sema, {multiVar->srcViewRef(), tokNameRef}) : IdentifierRef::invalid();
@@ -2049,10 +2038,7 @@ namespace
             if (isAttributeTypeInfoCallArgument(sema, argRef, paramTy))
                 argTy = paramTy;
 
-            if (argTy.isInvalid())
-            {
-                // Likely an unresolved auto-member (`.Value`) without a type hint.
-                // Consider it not viable for this overload.
+            const auto refuseArgument = [&] {
                 if (cf.diagId == DiagnosticId::None)
                 {
                     cf.diagId     = DiagnosticId::sema_err_cannot_cast;
@@ -2062,6 +2048,13 @@ namespace
                 setCastFailureNodeIfMissing(cf, argNodeView.nodeRef());
                 attachCallCastFailureArgs(cf, fn, mapping.paramArgs[i], ctx);
                 failBadType(outFail, mapping.paramArgs[i].callArgIndex, i, cf);
+            };
+
+            if (argTy.isInvalid())
+            {
+                // Likely an unresolved auto-member (`.Value`) without a type hint.
+                // Consider it not viable for this overload.
+                refuseArgument();
                 return Result::Continue;
             }
 
@@ -2080,15 +2073,7 @@ namespace
                 SWC_RESULT(probeImplicitConversion(sema, r, argRef, argTy, paramTy, cf, conversion));
             if (r == ConvRank::Bad)
             {
-                if (cf.diagId == DiagnosticId::None)
-                {
-                    cf.diagId     = DiagnosticId::sema_err_cannot_cast;
-                    cf.srcTypeRef = argTy;
-                    cf.dstTypeRef = paramTy;
-                }
-                setCastFailureNodeIfMissing(cf, argNodeView.nodeRef());
-                attachCallCastFailureArgs(cf, fn, mapping.paramArgs[i], ctx);
-                failBadType(outFail, mapping.paramArgs[i].callArgIndex, i, cf);
+                refuseArgument();
                 return Result::Continue;
             }
 

@@ -43,11 +43,6 @@ namespace MicroInstrInfo
                info.flags.has(MicroInstrFlagsE::WritesMemory) ||
                MicroPassHelpers::instructionMayDefineCpuFlags(inst, operands);
     }
-
-    inline bool isLocalDataflowBarrier(const MicroInstr& inst, const MicroInstrUseDef& useDef)
-    {
-        return inst.op == MicroInstrOpcode::Label || useDef.isCall || isTerminatorInstruction(inst);
-    }
 }
 
 SWC_END_NAMESPACE();

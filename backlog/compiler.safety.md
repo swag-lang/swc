@@ -232,16 +232,17 @@ is the current scorecard.
   that prevent one are listed by the compiler.
 - Related: compiler.safety.036, language.design.071.
 
-### compiler.safety.042 — A drop counts as a write before the destructor joins its threads
+### compiler.safety.041 — The value-borrow guard checks a drop before `opDrop` can join its workers
 
-- Evidence: a guarded build panics with "write of N bytes conflicts with the bytes borrowed by
-  parameter" when a value that contains an executor is dropped through its generated lifecycle
-  wrapper while the executor's thread is inside a call that borrows a field of it. `opDrop` of the
-  field would join that thread, but `CodeGen::emitLifecycle` checks the whole value first. A
-  `Video.Reader` closed while its frame threads decode ahead meets this when one of them grows an
-  array.
-- Next: reproduce it with a struct that holds an owner of `Swag.Executor` and `Swag.Task`, whose
-  task sleeps in a function that takes a 16-byte field of the owner by value. Check the value after
-  the user's `opDrop` returned, or check each field after its own drop.
-- Done when: that program ends without a panic, and a write by a drop to a value that is still
-  borrowed after `opDrop` is still reported.
+- Evidence: `Memory.delete` of a Prism `MeshStreaming` panicked in half of the `devmode` runs of
+  `meshheaders.swg`. A decode worker was inside `Array.add` under the loader's lock, borrowing the
+  array's allocator for `Core.Memory.realloc`. `Swag.drop` checks the whole value first, while the
+  `opDrop` of the loader is what waits for that worker. Prism now stops its loaders explicitly.
+- Impact: any type whose `opDrop` joins threads that borrow its fields can panic at random with
+  the guard on, including at the end of a scope and when it is assigned.
+- Open decision: keep the documented check before destruction, so such types need an explicit stop,
+  or check borrows of other threads only after the user `opDrop` returns, before the fields drop.
+- Next: write a deterministic reproducer beside `value_borrow_concurrent.swg` with a worker held
+  inside a borrow until `opDrop` signals it, then decide and state the rule in the reference.
+- Done when: the reference says when a drop may meet a borrow of another thread, and the
+  reproducer checks it.

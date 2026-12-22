@@ -352,13 +352,13 @@ void main()
     if (moving)
     {
         vec2 sampleUV = texelCenter(centerTexel, renderSize);
-        vec2 infinity = previousBackgroundCoordinates(view, sampleUV);
-        vec4 eye = view.previousViewProjection * vec4(view.camera.xyz, 1.0);
-        vec2 baseline = 0.5 * eye.xy - (infinity - 0.5) * eye.w;
-        vec2 parallax = baseline / max(expectedDepth, 1e-5);
-        vec2 residual = (infinity + parallax - (sampleUV - 0.5 * view.jitter.xy - motion)) * renderSize;
+        vec2 base, baseline;
+        previousRay(view, sampleUV, base, baseline);
+        vec2 parallax = baseline * previousParallax(view, max(expectedDepth, 1e-5));
+        vec2 residual = (base + parallax - (sampleUV - 0.5 * view.jitter.xy - motion)) * renderSize;
         stationary = 1.0 - smoothstep(0.0625, 0.5625, dot(residual, residual));
-        if (stationary == 1.0 && abs(eye.w) < 1e-4 * expectedDepth &&
+        if (!isOrthographic(view) && stationary == 1.0 &&
+            abs((view.previousViewProjection * vec4(view.camera.xyz, 1.0)).w) < 1e-4 * expectedDepth &&
             all(lessThan(abs(parallax * outSize), vec2(0.125))))
         {
             rotating = true;

@@ -83,11 +83,6 @@ ByteArray::const_iterator ByteArray::begin() const noexcept
     return storage_.begin();
 }
 
-ByteArray::const_iterator ByteArray::cbegin() const noexcept
-{
-    return storage_.cbegin();
-}
-
 ByteArray::iterator ByteArray::end() noexcept
 {
     return storage_.end();
@@ -96,11 +91,6 @@ ByteArray::iterator ByteArray::end() noexcept
 ByteArray::const_iterator ByteArray::end() const noexcept
 {
     return storage_.end();
-}
-
-ByteArray::const_iterator ByteArray::cend() const noexcept
-{
-    return storage_.cend();
 }
 
 std::byte* ByteArray::data() noexcept

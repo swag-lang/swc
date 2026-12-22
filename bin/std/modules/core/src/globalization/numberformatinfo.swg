@@ -61,26 +61,18 @@ public impl NumberFormatInfo
 
     internal mtd const appendUnsigned(result: *String, value: u64, grouped: bool)
     {
-        var digits: [20] u8
-        var count   = 1_u64
-        var current = value / 10
-        digits[0] = cast(u8, '0'_u8 + value % 10)
-        while current
-        {
-            digits[count] = cast(u8, '0'_u8 + current % 10)
-            count         += 1
-            current       /= 10
-        }
-
+        var buffer: [20] u8
+        let end    = cast([*] u8, ref buffer[0]) + buffer.count
+        let digits = StrConv.writeAsciiDecimal(end, value, false)
+        let count  = cast(u64, end - digits)
         for i in count
         {
-            let remaining = count - i
-            if grouped and i and .isGroupBoundary(remaining)
+            if grouped and i and .isGroupBoundary(count - i)
             {
                 result.append(.groupSeparator)
             }
 
-            result.append(digits[remaining - 1])
+            result.append(digits[i])
         }
     }
 

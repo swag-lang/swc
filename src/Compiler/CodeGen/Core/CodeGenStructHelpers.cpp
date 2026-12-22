@@ -166,16 +166,6 @@ const SymbolVariable* CodeGenStructHelpers::tryResolveSameGenericFamilyFieldSymb
     return runtimeStruct.findFieldByName(fieldSym.idRef());
 }
 
-size_t CodeGenStructHelpers::structLikeFieldIndex(CodeGen& codeGen, const TypeInfo& typeInfo, const SourceCodeRef& fieldNameRef)
-{
-    const IdentifierRef idRef = codeGen.sema().idMgr().addIdentifier(codeGen.ctx(), fieldNameRef);
-
-    size_t     fieldIndex = 0;
-    const bool found      = typeInfo.isStruct() ? typeInfo.payloadSymStruct().tryGetFieldIndexByName(fieldIndex, idRef) : typeInfo.tryGetAggregateMemberIndexByName(fieldIndex, codeGen.ctx(), idRef);
-    SWC_ASSERT(found);
-    return fieldIndex;
-}
-
 size_t CodeGenStructHelpers::structLikeFieldCount(const TypeInfo& typeInfo)
 {
     if (typeInfo.isStruct())

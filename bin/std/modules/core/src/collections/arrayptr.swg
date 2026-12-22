@@ -54,6 +54,41 @@ impl ArrayPtr
     // Returns whether the array holds no pointers.
     mtd const isEmpty()->bool => .count == 0
 
+    // Returns whether both arrays own equal objects in the same order.
+    //
+    // The objects are compared, not their addresses. A null pointer equals only another null pointer.
+    mtd const opEquals(other: ArrayPtr)->bool
+    {
+        if .count != other.count
+        {
+            return false
+        }
+
+        let left  = .storage()
+        let right = other.storage()
+        for index in .count
+        {
+            let leftItem  = left[index]
+            let rightItem = right[index]
+            if not leftItem or not rightItem
+            {
+                if leftItem != rightItem
+                {
+                    return false
+                }
+
+                continue
+            }
+
+            if not Slice.equalValues(deref leftItem, deref rightItem)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Deletes every pointed-to object and leaves the array empty.
     //
     // The capacity is unchanged.

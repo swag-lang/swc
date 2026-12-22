@@ -31,18 +31,13 @@ func frameThreadProcessors()->u32
 // square pixels so callers can preserve the StreamInfo convention.
 func pictureDisplaySize(width, height: s32, aspectWidth, aspectHeight: u32)->{ width, height: s32 }
 {
-    if width <= 0 or height <= 0 or not aspectWidth or not aspectHeight
+    if width <= 0 or height <= 0 or not aspectWidth or not aspectHeight or aspectWidth == aspectHeight
     {
         return {width: 0, height: 0}
     }
 
     let codedWidth  = cast(u64, width) * aspectWidth
     let codedHeight = cast(u64, height) * aspectHeight
-    if codedWidth == codedHeight
-    {
-        return {width: 0, height: 0}
-    }
-
     if codedWidth > codedHeight
     {
         let displayWidth = (cast(u64, width) * aspectWidth + aspectHeight / 2) / aspectHeight
@@ -142,6 +137,8 @@ impl PictureStream
             .mpeg4.prefix.clear()
             .mpeg4.prefix.add(prefix)
             try .mpeg4.open(config, #move owned)
+            .sampleAspectWidth  = .mpeg4.decoder.layer.sampleAspectWidth
+            .sampleAspectHeight = .mpeg4.decoder.layer.sampleAspectHeight
 
         case PictureMpeg2:
             .mpeg2.prefix.clear()
@@ -162,22 +159,15 @@ impl PictureStream
     // Configures the decoder for access units stored as start-code-delimited units.
     //
     // `config` is an `avcC` record for H.264 and length-prefixed parameter sets for H.265. When
-    // the picture parameter set `pictureSetId` changes along the stream, `pictureSets` holds its
-    // opening definition followed by every later one; it is empty when no set changes.
-    mtd openAnnexB(kind: u32, config: [..] const u8, frames: #move Array!{SampleEntry}, pictureSets: [..] const AnnexPictureSet, pictureSetId: u32) fail
+    // a picture parameter set changes along the stream, `pictureSets` holds its opening
+    // definition followed by every later one; it is empty when no set changes.
+    mtd openAnnexB(kind: u32, config: [..] const u8, frames: #move Array!{SampleEntry}, pictureSets: [..] const AnnexPictureSet) fail
     {
         .kind = kind
         if kind == PictureHevc
         {
-            // The H.265 configuration already installs the opening definition.
-            .hevc.annexPpsId = Swag.U32.Max
-            .hevc.annexPpsChanges.clear()
-            if pictureSets.count
-            {
-                .hevc.annexPpsId = pictureSetId
-                .hevc.annexPpsChanges.add(pictureSets[1 until pictureSets.count])
-            }
-
+            .hevc.annexSets.clear()
+            .hevc.annexSets.add(pictureSets)
             try .hevc.open(config, #move frames, readsAnnexB: true)
             .sampleAspectWidth  = .hevc.sampleAspectWidth
             .sampleAspectHeight = .hevc.sampleAspectHeight
@@ -343,12 +333,12 @@ impl PictureStream
 
         if .kind == PictureVp8
         {
-            return .vp8.packets.samples.count
+            return .vp8.packets.displayed.count
         }
 
         if .kind == PictureVp9
         {
-            return .vp9.packets.samples.count
+            return .vp9.packets.displayed.count
         }
 
         if .kind == PictureMpeg2

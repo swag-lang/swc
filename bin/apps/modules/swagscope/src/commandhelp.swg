@@ -67,6 +67,7 @@ func commandHelp(id: string)->string
     case "scope.information.computeSha256":         return appStrings().help_InformationComputeSha256
     case "scope.file.openDefault":                  return appStrings().help_FileOpenDefault
     case "scope.file.openWith":                     return appStrings().help_FileOpenWith
+    case "scope.file.exploreContents":              return appStrings().help_ExploreContents
     case "scope.file.locate":                       return appStrings().help_FileLocate
     case "scope.file.copyPath":                     return appStrings().help_FileCopyPath
     case "scope.file.copyName":                     return appStrings().help_FileCopyName
@@ -405,6 +406,12 @@ func commandHelp(id: string)->string
     case "scope.video.loopEnd":                     return appStrings().help_VideoLoopEnd
     case "scope.video.editLoopRange":               return appStrings().help_VideoEditLoopRange
     case "scope.video.undoSeek":                    return appStrings().help_VideoUndoSeek
+    case "scope.video.redoSeek":                    return appStrings().help_VideoRedoSeek
+    case "scope.video.chapters":                    return appStrings().help_VideoChapters
+    case "scope.video.goToChapter":                 return appStrings().help_VideoGoToChapter
+    case "scope.video.selectEdition":               return appStrings().help_VideoSelectEdition
+    case "scope.video.previousChapter":             return appStrings().help_VideoPreviousChapter
+    case "scope.video.nextChapter":                 return appStrings().help_VideoNextChapter
     case "scope.video.playbackHelp":                return appStrings().help_VideoPlaybackHelp
     case "scope.video.audioTrack":                  return appStrings().help_VideoAudioTrack
     case "scope.video.tracks":                      return appStrings().help_VideoTracks

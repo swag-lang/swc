@@ -271,7 +271,7 @@ impl IPictureParser for AvcParser
         appendSized(ref config, bytes)
         config.add(count)
         config.add(pictures.toSlice())
-        try stream.openAnnexB(PictureAvc, config.toSlice(), #move frames, .sets.changes.toSlice(), .sets.changedId)
+        try stream.openAnnexB(PictureAvc, config.toSlice(), #move frames, .sets.changes.toSlice())
     }
 }
 

@@ -285,9 +285,11 @@ impl Voice
                 // A codec restarted by a seek may lack the history the first packets of the run need
                 // and produce fewer frames than the index states. Those frames are the leading ones,
                 // and the seek discards that region anyway, so the shortfall counts as discarded.
-                let producedBytes = try .packetCodec!.decodePacket(.packetScratch.storage(),
-                                                                   packetDecodedBytes,
-                                                                   .packetBuffer.toSlice())
+                let producedBytes = try packet.decode(unwrap .packetCodec,
+                                                      .packetBuffer.toSlice(),
+                                                      file.channelCount * 2,
+                                                      ref .packetWhole,
+                                                      .packetScratch.storage())
                 if producedBytes > packetDecodedBytes
                 {
                     fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
@@ -331,7 +333,11 @@ impl Voice
                     output = .packetScratch.storage()
                 }
 
-                let producedBytes = try .packetCodec!.decodePacket(output, packetDecodedBytes, .packetBuffer.toSlice())
+                let producedBytes = try packet.decode(unwrap .packetCodec,
+                                                      .packetBuffer.toSlice(),
+                                                      file.channelCount * 2,
+                                                      ref .packetWhole,
+                                                      output)
                 if producedBytes != packetDecodedBytes
                 {
                     fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}

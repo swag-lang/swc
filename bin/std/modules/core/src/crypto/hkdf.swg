@@ -20,32 +20,15 @@ private func deriveHkdf!{Hmac, Digest}(salt, inputKeyMaterial, info: [..] const 
         return
     }
 
-    var pseudoRandomKey = Hmac.compute(salt, inputKeyMaterial)
+    let pseudoRandomKey = Hmac.compute(salt, inputKeyMaterial)
     defer secureClear(pseudoRandomKey)
-
-    if destination.count <= #sizeof(Digest)
-    {
-        const FirstBlock = [1_u8]
-        var hmac = Hmac.create(pseudoRandomKey)
-        hmac.update(info)
-        hmac.update(FirstBlock)
-        var digest = hmac.finalize()
-        Swag.memcpy(destination.buffer, digest.buffer, destination.count)
-        secureClear(digest)
-        return
-    }
 
     var infoCopy: Array!{u8}
     var infoInput = info
-    if info.count
+    if buffersOverlap(info, destination)
     {
-        let infoStart   = cast(u64, info.buffer)
-        let outputStart = cast(u64, destination.buffer)
-        if infoStart < outputStart + destination.count and outputStart < infoStart + info.count
-        {
-            infoCopy.add(info)
-            infoInput = infoCopy.toSlice()
-        }
+        infoCopy.add(info)
+        infoInput = infoCopy.toSlice()
     }
 
     defer secureClear(infoCopy.toSlice())
@@ -56,26 +39,23 @@ private func deriveHkdf!{Hmac, Digest}(salt, inputKeyMaterial, info: [..] const 
     var previous: Digest
     defer secureClear(previous)
 
-    var offset     = 0_u64
-    var blockIndex = 1_u8
-    while offset < destination.count
+    let blockCount = (destination.count - 1) / #sizeof(Digest) + 1
+    for block in 1 to blockCount
     {
         restoreHmacPrefix(ref hmac, ref keyed)
-        if offset
+        if block > 1
         {
             hmac.update(previous)
         }
 
+        let blockIndex = [cast(u8, block)]
         hmac.update(infoInput)
-        hmac.update(Swag.makeSlice(ref blockIndex, 1))
+        hmac.update(blockIndex)
         previous = hmac.finalize()
-        let count = Math.min(destination.count - offset, #sizeof(Digest))
+
+        let offset = (block - 1) * #sizeof(Digest)
+        let count  = Math.min(destination.count - offset, #sizeof(Digest))
         Swag.memcpy(destination.buffer + offset, previous.buffer, count)
-        offset += count
-        if offset < destination.count
-        {
-            blockIndex += 1
-        }
     }
 }
 

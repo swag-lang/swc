@@ -14,6 +14,7 @@
 #include "Compiler/Sema/Helpers/SemaCheck.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
+#include "Compiler/Sema/Helpers/SemaInline.h"
 #include "Compiler/Sema/Helpers/SemaRuntime.h"
 #include "Compiler/Sema/Match/MatchContext.h"
 #include "Compiler/Sema/Symbol/Symbol.Enum.h"
@@ -71,18 +72,30 @@ namespace
         return payload.cases.back();
     }
 
+    // Analyzes the body of a case under the branch that owns its symbols.
+    void pushCompilerSwitchCaseFrame(Sema& sema, CompilerSwitchSemaPayload& payload, AstNodeRef bodyRef)
+    {
+        SemaFrame                   frame    = sema.frame();
+        CompilerSwitchCaseSemaData& caseData = ensureCompilerSwitchCaseSemaData(payload, bodyRef);
+        if (!caseData.branch)
+        {
+            caseData.branch         = sema.compiler().allocate<SemaCompilerIf>();
+            caseData.branch->parent = frame.currentCompilerIf();
+        }
+
+        frame.setCurrentCompilerIf(caseData.branch);
+        sema.pushFramePopOnPostChild(std::move(frame), bodyRef);
+    }
+
     template<typename Predicate>
     AstNodeRef findCompilerSwitchCase(const Sema& sema, const AstCompilerSwitch& node, Predicate matches)
     {
-        const auto cases = sema.ast().nodeSpan(node.spanCasesRef);
-        for (auto chunk = cases.chunksBegin(); chunk != cases.chunksEnd(); ++chunk)
+        const auto cases = sema.ast().nodeRefs(node.spanCasesRef);
+        for (const AstNodeRef caseRef : cases)
         {
-            for (const AstNodeRef caseRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-            {
-                const auto& caseNode = sema.node(caseRef).cast<AstCompilerSwitchCase>();
-                if (matches(caseNode))
-                    return caseRef;
-            }
+            const auto& caseNode = sema.node(caseRef).cast<AstCompilerSwitchCase>();
+            if (matches(caseNode))
+                return caseRef;
         }
 
         return AstNodeRef::invalid();
@@ -121,40 +134,34 @@ namespace
 
         AstNodeRef defaultCaseRef = AstNodeRef::invalid();
         AstNodeRef defaultBodyRef = AstNodeRef::invalid();
-        const auto cases          = sema.ast().nodeSpan(node.spanCasesRef);
-        for (auto chunk = cases.chunksBegin(); chunk != cases.chunksEnd(); ++chunk)
+        const auto cases          = sema.ast().nodeRefs(node.spanCasesRef);
+        for (const AstNodeRef caseRef : cases)
         {
-            for (const AstNodeRef caseRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
+            const auto& caseNode = sema.node(caseRef).cast<AstCompilerSwitchCase>();
+            if (caseNode.spanExprRef.isInvalid())
             {
-                const auto& caseNode = sema.node(caseRef).cast<AstCompilerSwitchCase>();
-                if (caseNode.spanExprRef.isInvalid())
+                if (defaultCaseRef.isInvalid())
                 {
-                    if (defaultCaseRef.isInvalid())
-                    {
-                        defaultCaseRef = caseRef;
-                        defaultBodyRef = caseNode.nodeBodyRef;
-                        continue;
-                    }
-
-                    auto diag = SemaError::report(sema, DiagnosticId::sema_err_static_switch_multiple_default, caseRef);
-                    diag.addNote(DiagnosticId::sema_note_previous_default_case);
-                    diag.last().addSpan(sema.node(defaultCaseRef).codeRangeWithChildren(sema.ctx(), sema.ast()));
-                    diag.report(sema.ctx());
-
-                    return Result::Error;
+                    defaultCaseRef = caseRef;
+                    defaultBodyRef = caseNode.nodeBodyRef;
+                    continue;
                 }
 
-                const auto expressions = sema.ast().nodeSpan(caseNode.spanExprRef);
-                for (auto expressionChunk = expressions.chunksBegin(); expressionChunk != expressions.chunksEnd(); ++expressionChunk)
-                {
-                    for (const AstNodeRef exprRef : std::span(static_cast<const AstNodeRef*>(expressionChunk->ptr), expressionChunk->count))
-                    {
-                        const ConstantRef caseCstRef = sema.viewConstant(exprRef).cstRef();
-                        SWC_ASSERT(caseCstRef.isValid());
-                        if (payload.selectedBodyRef.isInvalid() && caseCstRef == switchCstRef)
-                            payload.selectedBodyRef = caseNode.nodeBodyRef;
-                    }
-                }
+                auto diag = SemaError::report(sema, DiagnosticId::sema_err_static_switch_multiple_default, caseRef);
+                diag.addNote(DiagnosticId::sema_note_previous_default_case);
+                diag.last().addSpan(sema.node(defaultCaseRef).codeRangeWithChildren(sema.ctx(), sema.ast()));
+                diag.report(sema.ctx());
+
+                return Result::Error;
+            }
+
+            const auto expressions = sema.ast().nodeRefs(caseNode.spanExprRef);
+            for (const AstNodeRef exprRef : expressions)
+            {
+                const ConstantRef caseCstRef = sema.viewConstant(exprRef).cstRef();
+                SWC_ASSERT(caseCstRef.isValid());
+                if (payload.selectedBodyRef.isInvalid() && caseCstRef == switchCstRef)
+                    payload.selectedBodyRef = caseNode.nodeBodyRef;
             }
         }
 
@@ -331,23 +338,17 @@ void AstCompilerSwitch::collectChildren(SmallVector<AstNodeRef>& out, const Ast&
 {
     AstNode::collectChildren(out, {nodeExprRef});
 
-    const auto cases = ast.nodeSpan(spanCasesRef);
-    for (auto chunk = cases.chunksBegin(); chunk != cases.chunksEnd(); ++chunk)
+    const auto cases = ast.nodeRefs(spanCasesRef);
+    for (const AstNodeRef caseRef : cases)
     {
-        for (const AstNodeRef caseRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-        {
-            const auto& caseNode = ast.node(caseRef).cast<AstCompilerSwitchCase>();
-            AstNode::collectChildren(out, ast, caseNode.spanExprRef);
-        }
+        const auto& caseNode = ast.node(caseRef).cast<AstCompilerSwitchCase>();
+        AstNode::collectChildren(out, ast, caseNode.spanExprRef);
     }
 
-    for (auto chunk = cases.chunksBegin(); chunk != cases.chunksEnd(); ++chunk)
+    for (const AstNodeRef caseRef : cases)
     {
-        for (const AstNodeRef caseRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-        {
-            const auto& caseNode = ast.node(caseRef).cast<AstCompilerSwitchCase>();
-            AstNode::collectChildren(out, {caseNode.nodeBodyRef});
-        }
+        const auto& caseNode = ast.node(caseRef).cast<AstCompilerSwitchCase>();
+        AstNode::collectChildren(out, {caseNode.nodeBodyRef});
     }
 
     // Case nodes carry source labels for tools such as the formatter. Their semantic
@@ -562,18 +563,7 @@ Result AstCompilerSwitch::semaPreDeclChild(Sema& sema, const AstNodeRef& childRe
     if (caseRef.isInvalid())
         return Result::Continue;
 
-    SemaFrame                   frame    = sema.frame();
-    CompilerSwitchSemaPayload&  payload  = sema.ensureSemaPayload<CompilerSwitchSemaPayload>(sema.curNodeRef());
-    CompilerSwitchCaseSemaData& caseData = ensureCompilerSwitchCaseSemaData(payload, childRef);
-    if (!caseData.branch)
-    {
-        caseData.branch         = sema.compiler().allocate<SemaCompilerIf>();
-        caseData.branch->parent = frame.currentCompilerIf();
-    }
-
-    frame.setCurrentCompilerIf(caseData.branch);
-    sema.pushFramePopOnPostChild(std::move(frame), childRef);
-
+    pushCompilerSwitchCaseFrame(sema, sema.ensureSemaPayload<CompilerSwitchSemaPayload>(sema.curNodeRef()), childRef);
     return Result::Continue;
 }
 
@@ -588,17 +578,7 @@ Result AstCompilerSwitch::semaPreNodeChild(Sema& sema, const AstNodeRef& childRe
     if (childRef != payload.selectedBodyRef)
         return Result::SkipChildren;
 
-    SemaFrame                   frame    = sema.frame();
-    CompilerSwitchCaseSemaData& caseData = ensureCompilerSwitchCaseSemaData(payload, childRef);
-    if (!caseData.branch)
-    {
-        caseData.branch         = sema.compiler().allocate<SemaCompilerIf>();
-        caseData.branch->parent = frame.currentCompilerIf();
-    }
-
-    frame.setCurrentCompilerIf(caseData.branch);
-    sema.pushFramePopOnPostChild(std::move(frame), childRef);
-
+    pushCompilerSwitchCaseFrame(sema, payload, childRef);
     return Result::Continue;
 }
 

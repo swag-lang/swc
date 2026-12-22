@@ -3,8 +3,8 @@
 alias F32x4 = #simd [4] f32
 
 func mulAdd(x, y, z: F32x4)->F32x4 => Swag.mulAdd(x, y, z)
-func mulAdd(x, y, z: f64)->f64 => Swag.mulAdd(x, y, z)
-func splat(value: f32)->F32x4 => Swag.vecSplat(value)
+func mulAdd(x, y, z: f64)->f64     => Swag.mulAdd(x, y, z)
+func splat(value: f32)->F32x4      => Swag.vecSplat(value)
 
 // One value takes every operand of a multiply-add and stays live after it.
 #test

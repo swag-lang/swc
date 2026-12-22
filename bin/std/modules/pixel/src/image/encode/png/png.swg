@@ -198,12 +198,6 @@ internal struct Encoder
 
 impl Encoder
 {
-    func writeU32(dst: [*] u8, val: u32)
-    {
-        let v = Math.nativeToBigEndian(val)
-        deref cast(*u32, dst) = v
-    }
-
     mtd writeData(buf: [*] const u8, bytes: u32)
     {
         .stream!.addBytes(Swag.makeSlice(buf, bytes))
@@ -300,8 +294,8 @@ impl Encoder
 
     func writeHeaderPayload(dst: [*] u8, header: Ihdr)
     {
-        writeU32(dst, header.width)
-        writeU32(dst + 4, header.height)
+        Math.writeBigEndian!{u32}(dst, header.width)
+        Math.writeBigEndian!{u32}(dst + 4, header.height)
         dst[8]  = header.bitDepth
         dst[9]  = cast(u8, header.colorType)
         dst[10] = header.compressionMethod
@@ -425,7 +419,8 @@ impl Encoder
                                interlaceMethod: options.interlace ? 1 : 0}
         encoder.swapRB = image.pixelFormat == .BGRA8
         try encoder.encodeScanlines(image, area.x, area.y)
-        return try compressor.compress(encoder.bufferToCompress.toSlice(), options.compressionLevel)
+        var packed = #move try compressor.compressParallelChunks(encoder.bufferToCompress.toSlice(), options.compressionLevel)
+        return packed.moveToArray()
     }
 }
 
@@ -440,7 +435,8 @@ internal impl Encoder
         try encoder.encodeScanlines(image)
 
         var compressor: Compress.ZLib
-        let payload = try compressor.compress(encoder.bufferToCompress.toSlice(), options.compressionLevel)
+        var packed  = #move try compressor.compressParallelChunks(encoder.bufferToCompress.toSlice(), options.compressionLevel)
+        let payload = #move packed.moveToArray()
         try writeFramedChunk(sink, TypeIDat, payload.toSlice())
     }
 }

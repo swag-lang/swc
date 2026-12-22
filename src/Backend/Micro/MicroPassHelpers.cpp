@@ -15,6 +15,7 @@
 #include "Main/TaskContext.h"
 #include "Support/Core/SmallVector.h"
 #include "Support/Math/ApsInt.h"
+#include "Support/Math/Fold.h"
 
 SWC_BEGIN_NAMESPACE();
 
@@ -1023,68 +1024,6 @@ bool MicroPassHelpers::areCpuFlagsDeadAfterInCfg(const MicroControlFlowGraph& cf
     }
 
     return true;
-}
-
-uint32_t MicroPassHelpers::replaceRegInLocalUses(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef afterInstRef, MicroReg fromReg, MicroReg toReg)
-{
-    if (!fromReg.isValid() || fromReg.isNoBase())
-        return 0;
-    if (fromReg == toReg)
-        return 0;
-
-    uint32_t replacedCount = 0;
-
-    const MicroStorage::View view = storage.view();
-    auto                     it   = view.begin();
-    while (it != view.end() && it.current != afterInstRef)
-        ++it;
-    if (it == view.end())
-        return 0;
-    ++it;
-
-    for (; it != view.end(); ++it)
-    {
-        MicroInstr&            inst   = *it;
-        const MicroInstrUseDef useDef = inst.collectUseDef(operands, nullptr);
-
-        // Stop at control flow barriers.
-        if (MicroInstrInfo::isLocalDataflowBarrier(inst, useDef))
-            break;
-
-        // Stop if toReg is redefined (replacement would change semantics).
-        if (microRegSpanContains(useDef.defs, toReg))
-            break;
-
-        // Collect mutable register operand refs.
-        MicroInstrRegOperandRefs refs;
-        inst.collectRegOperands(operands, refs, nullptr);
-
-        bool replacedInThisInst = false;
-        bool fromRegDefined     = false;
-        for (const MicroInstrRegOperandRef& ref : refs)
-        {
-            if (!ref.reg)
-                continue;
-
-            if (*ref.reg == fromReg && ref.def)
-                fromRegDefined = true;
-
-            if (*ref.reg == fromReg && ref.use)
-            {
-                *ref.reg           = toReg;
-                replacedInThisInst = true;
-            }
-        }
-
-        if (replacedInThisInst)
-            ++replacedCount;
-
-        // Stop if fromReg is redefined (subsequent uses see a new value).
-        if (fromRegDefined)
-            break;
-    }
-
-    return replacedCount;
 }
 
 namespace

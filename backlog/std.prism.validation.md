@@ -320,26 +320,13 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   or each lead is explained.
 - Related: std.prism.shadows.006
 
-### std.prism.validation.011 — Record the Windows CPU goldens again
+### std.prism.validation.011 — Settle the CPU goldens that differ between the two hosts
 
-- Evidence: the CPU goldens date from before the lighting changes of the last days, among them the
-  grazing Fresnel that `ibl.glsl` no longer applies twice. The unsuffixed references were recorded
-  again on Linux. The `.windows.png` variants of the materials and temporal cases need a Windows
-  host and still hold the previous lighting.
-- Next: run the Prism goldens on Windows in Release, inspect the captures against the Linux ones,
-  which should differ by one channel value in a few pixels, and record those variants.
+- Evidence: the Windows captures of 2026-12-22 match the Linux references within one channel value
+  on at most 30 pixels, so the lighting agrees. The `.windows.png` variants are recorded again.
+  Eleven shared references (`cpu/debug`, `cpu/gi`, `cpu/lights/spot`) and the cluster counts of
+  `graph/lod.clusters` still differ. They were recorded on Linux before the compiler contracted
+  more multiply-adds, so the host and the compiler are both possible causes.
+- Next: run the Prism goldens on Linux with the current compiler. Record the shared references
+  again when both hosts agree, and add a `.windows` variant only where they do not.
 - Done when: the CPU goldens pass on both hosts.
-
-### std.prism.validation.012 — Explain the llvmpipe crash of the probe trace
-
-- Evidence: on Mesa 25.2.8 llvmpipe, the tests tagged `integration.renderer.vulkan.proberesidency`
-  and `integration.renderer.vulkan.probeplacement` end with a segmentation fault inside a compiled
-  shader, which reads a buffer descriptor through a null pointer. Skipping the first `probe trace`
-  dispatch moves the fault to the next frame. The native vector width does not change it. Both
-  tests pass under GPU-assisted validation, which reports nothing, with the bindless tables kept
-  at their usual size: `createTables` otherwise leaves 6 samplers under the limits the layer lowers.
-- Unknown: whether llvmpipe follows the index of an inactive invocation, or the shader reads a
-  buffer index it never set and the instrumentation hides it.
-- Next: cut `probetrace.comp` down to the read that faults, then report it to Mesa or fix the
-  index. Run both tests on a hardware device.
-- Done when: both tests pass on llvmpipe, or the defect is reported and named here.

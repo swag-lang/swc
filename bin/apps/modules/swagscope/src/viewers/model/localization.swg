@@ -28,6 +28,7 @@ struct Texts
     cmd_ForgetSkies:               string = "Forget Recent Skies"
     ui_Sky:                        string = "Sky"
     ui_BuiltInSky:                 string = "Overcast (Built-in)"     // The HDR sky Scope ships, named in the light options.
+    ui_ModelSky:                   string = "Model sky"     // The environment a model brings, named in the light options.
     ui_RecentSkies:                string = "Recent"        // Heading of the HDR skies chosen lately.
     ui_SkyNotFound:                string = "Not found"     // Detail of a recent sky whose file is gone.
     ui_CameraControls:             string = "% · Left drag to orbit · Right drag to look · Middle drag to pan · Scroll to zoom at the pointer"
@@ -37,7 +38,11 @@ struct Texts
     cmd_ReadCameras:               string = "List Cameras"
     ui_Camera:                     string = "Camera"
     ui_FreeCamera:                 string = "Free Camera"
-    ui_CameraNumber:               string = "Camera %"     // Perspective camera without a name.
+    ui_CameraNumber:               string = "Camera %"     // Camera without a name.
+    cmd_SelectVariant:             string = "Select Material Variant"
+    ui_Variant:                    string = "Materials"     // Page and choices of the material variants of a scene.
+    ui_OwnMaterials:               string = "Default"       // The materials a scene shows without a variant.
+    ui_VariantNumber:              string = "Variant %"     // Material variant without a name.
     cmd_FrameTimings:              string = "Frame Timings"
     cmd_StartProfiling:            string = "Start Profiling"
     cmd_StopProfiling:             string = "Stop Profiling"

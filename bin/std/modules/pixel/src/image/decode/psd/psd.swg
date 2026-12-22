@@ -30,21 +30,6 @@ internal struct Decoder
     imageLayers: Array!{u32}
 }
 
-#[Swag.Inline]
-func readU16(source: [*] const u8)->u16 => (cast(u16, source[0]) << 8) | source[1]
-
-#[Swag.Inline]
-func readU32(source: [*] const u8)->u32
-{
-    return (cast(u32, source[0]) << 24) |
-           (cast(u32, source[1]) << 16) |
-           (cast(u32, source[2]) << 8) |
-           cast(u32, source[3])
-}
-
-#[Swag.Inline]
-func readU64(source: [*] const u8)->u64 => (cast(u64, readU32(source)) << 32) | readU32(source + 4)
-
 // Returns the content of a section with a 32-bit size and moves `offset` after it.
 func readSection(buffer: [..] const u8, offset: *u64)->[..] const u8 fail
 {
@@ -53,7 +38,7 @@ func readSection(buffer: [..] const u8, offset: *u64)->[..] const u8 fail
         fail InvalidFormatError{"PSD section length is truncated"}
     }
 
-    let size  = cast(u64, readU32(buffer.buffer + deref offset))
+    let size  = cast(u64, Math.readBigEndian!{u32}(buffer.buffer + deref offset))
     let start = deref offset + 4
     if size > buffer.count - start
     {
@@ -125,7 +110,7 @@ impl Header
             fail InvalidFormatError{"PSD signature is invalid"}
         }
 
-        let version = readU16(source + 4)
+        let version = Math.readBigEndian!{u16}(source + 4)
         if version != 1 and version != 2
         {
             fail UnsupportedFormatError{"PSD version is not supported"}
@@ -136,9 +121,9 @@ impl Header
             fail InvalidFormatError{"PSD reserved header bytes must be zero"}
         }
 
-        let channels = readU16(source + 12)
-        let height   = readU32(source + 14)
-        let width    = readU32(source + 18)
+        let channels = Math.readBigEndian!{u16}(source + 12)
+        let height   = Math.readBigEndian!{u32}(source + 14)
+        let width    = Math.readBigEndian!{u32}(source + 18)
         if width == 0 or
            height == 0 or
            width > cast(u32, Swag.S32.Max) or
@@ -152,8 +137,8 @@ impl Header
         result.channels     = channels
         result.width        = cast(s32, width)
         result.height       = cast(s32, height)
-        result.layout.depth = readU16(source + 22)
-        result.layout.mode  = readU16(source + 24)
+        result.layout.depth = Math.readBigEndian!{u16}(source + 22)
+        result.layout.mode  = Math.readBigEndian!{u16}(source + 24)
         let colors = result.layout.colors()
         result.format = try result.layout.pixelFormat(channels > colors and result.layout.acceptsAlpha())
         if channels < colors
@@ -167,7 +152,10 @@ impl Header
     // Returns the width of a size that large documents extend.
     mtd const sizeBytes()->u64 => .big ? 8_u64 : 4_u64
 
-    mtd const readSize(source: [*] const u8)->u64 => .big ? readU64(source) : readU32(source)
+    mtd const readSize(source: [*] const u8)->u64
+    {
+        return .big ? Math.readBigEndian!{u64}(source) : Math.readBigEndian!{u32}(source)
+    }
 
     // Returns the layer and mask information, and moves `offset` after it.
     mtd const readLayerSection(buffer: [..] const u8, offset: *u64)->[..] const u8 fail
@@ -183,7 +171,7 @@ impl Header
         }
 
         let start = deref offset + 8
-        let size  = readU64(buffer.buffer + deref offset)
+        let size  = Math.readBigEndian!{u64}(buffer.buffer + deref offset)
         if size > buffer.count - start
         {
             fail InvalidFormatError{"PSD section exceeds the file"}
@@ -205,7 +193,7 @@ impl Header
         let layerInfoSize = .readSize(layerSection.buffer)
         return layerInfoSize >= 2 and
                layerInfoSize <= layerSection.count - start and
-               cast #bit(s16, readU16(layerSection.buffer + start)) < 0
+               cast #bit(s16, Math.readBigEndian!{u16}(layerSection.buffer + start)) < 0
     }
 }
 
@@ -321,7 +309,7 @@ internal impl IImageDecoder for Decoder
             fail InvalidFormatError{"PSD composite compression is missing"}
         }
 
-        let compression = readU16(buffer.buffer + offset)
+        let compression = Math.readBigEndian!{u16}(buffer.buffer + offset)
         var unpacked: Array!{u8}
         var planes      = try openComposite(header, buffer[offset + 2 to], compression, ref unpacked)
         result.allocPixels()

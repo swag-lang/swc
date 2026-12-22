@@ -1544,8 +1544,17 @@ private impl Decoder
         }
 
         try .pictures.open(setup, #move samples, slotTimestamps: true)
-        .info.width  = .pictures.width
-        .info.height = .pictures.height
+        .info.width              = .pictures.width
+        .info.height             = .pictures.height
+        .info.sampleAspectWidth  = .pictures.decoder.layer.sampleAspectWidth
+        .info.sampleAspectHeight = .pictures.decoder.layer.sampleAspectHeight
+
+        let display = pictureDisplaySize(.info.width,
+                                         .info.height,
+                                         .info.sampleAspectWidth,
+                                         .info.sampleAspectHeight)
+        .info.displayWidth  = display.width
+        .info.displayHeight = display.height
     }
 
     // Decodes one Motion JPEG frame, which is a complete JPEG image.

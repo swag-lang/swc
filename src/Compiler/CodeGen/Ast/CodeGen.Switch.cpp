@@ -647,19 +647,14 @@ namespace
     {
         for (const AstNodeRef caseRef : caseRefs)
         {
-            const auto&                caseNode  = codeGen.node(caseRef).cast<AstSwitchCaseStmt>();
-            const MicroLabelRef        bodyLabel = switchCaseBodyLabel(switchState, caseRef);
-            const PagedStore::SpanView caseExprs = codeGen.ast().nodeSpan(caseNode.spanExprRef);
-            for (auto chunk = caseExprs.chunksBegin(); chunk != caseExprs.chunksEnd(); ++chunk)
+            const auto&         caseNode  = codeGen.node(caseRef).cast<AstSwitchCaseStmt>();
+            const MicroLabelRef bodyLabel = switchCaseBodyLabel(switchState, caseRef);
+            for (const AstNodeRef caseExprRef : codeGen.ast().nodeRefs(caseNode.spanExprRef))
             {
-                const auto* caseExprRefs = static_cast<const AstNodeRef*>(chunk->ptr);
-                for (uint32_t index = 0; index < chunk->count; ++index)
-                {
-                    const auto caseText = CodeGenCompareHelpers::knownStringText(codeGen, caseExprRefs[index]);
-                    if (!caseText.has_value() || caseText->size() > K_MAX_DISPATCH_STRING_LENGTH)
-                        return false;
-                    cases.push_back({.text = *caseText, .bodyLabel = bodyLabel});
-                }
+                const auto caseText = CodeGenCompareHelpers::knownStringText(codeGen, caseExprRef);
+                if (!caseText.has_value() || caseText->size() > K_MAX_DISPATCH_STRING_LENGTH)
+                    return false;
+                cases.push_back({.text = *caseText, .bodyLabel = bodyLabel});
             }
         }
 
@@ -1152,37 +1147,33 @@ namespace
         if (switchState.dynamicStructSwitch)
             return emitDynamicStructSwitchCaseTests(codeGen, switchState, caseRef, matchLabel, failLabel);
 
-        MicroBuilder&              builder       = codeGen.builder();
-        const PagedStore::SpanView caseExprs     = codeGen.ast().nodeSpan(caseNode.spanExprRef);
-        const size_t               caseExprCount = caseExprs.size();
-        size_t                     index         = 0;
-        for (auto chunk = caseExprs.chunksBegin(); chunk != caseExprs.chunksEnd(); ++chunk)
+        MicroBuilder& builder       = codeGen.builder();
+        const auto    caseExprs     = codeGen.ast().nodeRefs(caseNode.spanExprRef);
+        const size_t  caseExprCount = caseExprs.size();
+        size_t        index         = 0;
+        for (const AstNodeRef caseExprRef : caseExprs)
         {
-            const auto* caseExprRefs = static_cast<const AstNodeRef*>(chunk->ptr);
-            for (uint32_t chunkIndex = 0; chunkIndex < chunk->count; ++chunkIndex, ++index)
+            if (!switchState.hasExpression)
             {
-                const AstNodeRef caseExprRef = caseExprRefs[chunkIndex];
-                if (!switchState.hasExpression)
-                {
-                    const CodeGenNodePayload& exprPayload = codeGen.payload(caseExprRef);
-                    const SemaNodeView        exprView    = codeGen.viewType(caseExprRef);
-                    emitConditionTrueJump(codeGen, exprPayload, exprView.typeRef(), matchLabel);
-                }
-                else if (const auto* rangeExpr = codeGen.node(caseExprRef).safeCast<AstRangeExpr>())
-                {
-                    // A range that does not hold leaves the expressions written after it to test.
-                    const bool          lastExpr  = index + 1 == caseExprCount;
-                    const MicroLabelRef missLabel = lastExpr ? failLabel : builder.createLabel();
-                    emitSwitchRangeFailJumps(codeGen, switchState, *rangeExpr, missLabel);
-                    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, matchLabel);
-                    if (!lastExpr)
-                        builder.placeLabel(missLabel);
-                }
-                else
-                {
-                    SWC_RESULT(emitSwitchValueEqualsJump(codeGen, switchState, caseExprRef, matchLabel));
-                }
+                const CodeGenNodePayload& exprPayload = codeGen.payload(caseExprRef);
+                const SemaNodeView        exprView    = codeGen.viewType(caseExprRef);
+                emitConditionTrueJump(codeGen, exprPayload, exprView.typeRef(), matchLabel);
             }
+            else if (const auto* rangeExpr = codeGen.node(caseExprRef).safeCast<AstRangeExpr>())
+            {
+                // A range that does not hold leaves the expressions written after it to test.
+                const bool          lastExpr  = index + 1 == caseExprCount;
+                const MicroLabelRef missLabel = lastExpr ? failLabel : builder.createLabel();
+                emitSwitchRangeFailJumps(codeGen, switchState, *rangeExpr, missLabel);
+                builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, matchLabel);
+                if (!lastExpr)
+                    builder.placeLabel(missLabel);
+            }
+            else
+            {
+                SWC_RESULT(emitSwitchValueEqualsJump(codeGen, switchState, caseExprRef, matchLabel));
+            }
+            ++index;
         }
 
         builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, failLabel);

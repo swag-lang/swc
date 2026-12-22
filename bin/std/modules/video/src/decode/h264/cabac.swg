@@ -127,6 +127,13 @@ impl CabacReader
         .position = 3
         .low      = (cast(u32, data[0]) << 18) | (cast(u32, data[1]) << 10) | (cast(u32, data[2]) << 2) | 2
         .range    = 0x1FE
+
+        // No encoder writes an offset of 510 or 511, and every bin relies on one below the range.
+        if .low >= .range << 17
+        {
+            .low     = 2
+            .invalid = true
+        }
     }
 
     // Reports whether decoding consumed bits past the end of the slice data.

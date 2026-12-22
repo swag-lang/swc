@@ -83,9 +83,10 @@ public func encodeUncompressedYuv(planes: *const YuvPlanarView, options: Uncompr
     var matrix: u16
     switch #complete planes.matrix
     {
-    case .Bt601:  matrix = 6
-    case .Bt709:  matrix = 1
-    case .Bt2020: matrix = 9
+    case .Bt601:    matrix = 6
+    case .Bt709:    matrix = 1
+    case .Bt2020:   matrix = 9
+    case .Identity: fail UnsupportedFormatError{"HEIF planar items need luma and chroma planes"}
     }
 
     let color = EncodedYuvProperties{planes.chromaShift == 0 ? 0_u8 : subsampledHeight ? 2_u8 : 1_u8,
@@ -211,17 +212,11 @@ private func writeStoredRawHeader(buffer: *ConcatBuffer, header: *const StoredIt
 {
     let bytes = buffer.reserveInPlace(header.size + size)
     Memory.copy(bytes, ref header.bytes[0], header.size)
-    writeStoredHeaderWord(bytes + header.patches.dimensions, width)
-    writeStoredHeaderWord(bytes + header.patches.dimensions + 4, height)
-    writeStoredHeaderWord(bytes + header.patches.extentSize, size)
-    writeStoredHeaderWord(bytes + header.patches.mediaSize, size + 8)
+    Math.writeBigEndian!{u32}(bytes + header.patches.dimensions, width)
+    Math.writeBigEndian!{u32}(bytes + header.patches.dimensions + 4, height)
+    Math.writeBigEndian!{u32}(bytes + header.patches.extentSize, size)
+    Math.writeBigEndian!{u32}(bytes + header.patches.mediaSize, size + 8)
     return bytes
-}
-
-private func writeStoredHeaderWord(destination: [*] u8, value: u32)
-{
-    let stored = Math.nativeToBigEndian(value)
-    Memory.copy(destination, ref stored, 4)
 }
 
 private func writeCompressedUncompressed(buffer: *ConcatBuffer, image: *const Image, profile: u32, options: *const UncompressedEncodeOptions) fail

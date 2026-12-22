@@ -1,6 +1,7 @@
 //! Format: H.265/HEVC Annex B elementary byte stream.
-//! Supported: Progressive H.265 pictures, multiple slices, IDR, BLA and CRA seeks, leading pictures, EOS restarts, and PPS renewal at IDR or at CRA and BLA after EOS.
-//! Not supported: Changes to VPS, SPS, or the PPS identifier, and PPS renewal at other pictures.
+//! Supported: Progressive H.265 pictures, multiple slices, IDR, BLA and CRA seeks, leading pictures, EOS restarts, and pictures an access point suppresses.
+//! Supported: Several parameter sets and their redefinition, new picture dimensions included.
+//! Not supported: Layers other than the base layer, which are skipped, and field pictures.
 //! Role: This file indexes byte ranges and feeds the HEVC picture stream.
 //
 #global namespace Hevc
@@ -8,8 +9,9 @@
 
 using Core, Core.Errors, Pixel
 
-// The fields through POC occupy at most 64 bits with the decoder's parameter limits.
-private const MaxAnnexPictureHeader = 16_u64
+// Sixteen short-term and thirty-two long-term references, with their longest Exp-Golomb values
+// and emulation prevention bytes, fit this prefix.
+private const MaxAnnexPictureHeader = 1024_u64
 
 // A decode-order entry can still be required even when it receives no display rank.
 const AnnexBNoDisplayPoc = Swag.S64.Max
@@ -61,17 +63,24 @@ impl AnnexOutputEntry
     }
 }
 
-// Simulates output only for the coded video sequence immediately before a restarting CRA.
+// Simulates output, to know which pictures an access point that suppresses earlier ones removes.
 private struct AnnexOutputWindow
 {
     entries: [MaxDpbFrames] AnnexOutputEntry
     count:   u32
+    isValid: bool = true     // The sequence states output limits the simulation can follow.
 }
 
 impl AnnexOutputWindow
 {
     mtd append(sample: u64, poc: s32, sps: *const Sps, header: *const SliceHeader, idr, output: bool)
     {
+        .isValid = .isValid and sps.maxDecPicBuffering != 0 and sps.maxNumReorder < sps.maxDecPicBuffering
+        if not .isValid
+        {
+            return
+        }
+
         // The RPS already counts every reference buffer. Each pending output outside the set
         // occupies one more buffer, regardless of whether it was a reference before this picture.
         var occupied = 0_u32
@@ -156,12 +165,11 @@ private struct AnnexIndex
 {
     frames:        Array!{SampleEntry}
     probe:         Decoder
-    videoSet:      Array!{u8}
-    sequence:      Array!{u8}
-    pictureSet:    Array!{u8}
-    renewedPps:    Array!{u8}
-    ppsChanges:    Array!{AnnexBPictureSet}
-    ppsPending:    bool
+    sets:          Array!{AnnexPictureSet}     // Every definition of a parameter set, in stream order.
+    videoSets:     u32     // Bit of each video parameter set received.
+    sequence:      AnnexPictureSet             // The sets the first picture uses.
+    pictureSet:    AnnexPictureSet
+    pending:       AnnexOutputWindow     // Pictures of the current sequence still waiting for output.
     rate:          FrameRate
     start:         u64
     group:         s64
@@ -174,10 +182,15 @@ private struct AnnexIndex
     hasPicture:    bool
     outputPicture: bool
     endMarker:     u32
-    sequenceStart: u64
     craRestarts:   Array!{u32}
-    hiddenSamples: Array!{u32}
 }
+
+// What `AnnexPictureSet.key` holds for the sequence and picture sets of each identifier.
+private const SequenceSetKey = 1_u32
+private const PictureSetKey  = 17_u32
+
+// One past the largest of them.
+const AnnexSetKeys = 81_u32
 
 impl AnnexIndex
 {
@@ -201,27 +214,15 @@ impl AnnexIndex
             try .finishPicture(source.size())
         }
 
-        if .ppsPending
-        {
-            fail UnsupportedFormatError{"H.265 Annex B stream changes its parameter sets"}
-        }
-
         if not .frames.count
         {
             fail InvalidFormatError{"H.265 Annex B stream has no coded picture"}
-        }
-
-        // EOS replay needs the original POC even for pictures excluded from
-        // display. Replace those keys only after the last replay.
-        for sample in .hiddenSamples
-        {
-            .frames[cast(u64, sample)].presentationTime = AnnexBNoDisplayPoc
         }
     }
 
     private mtd readUnit(source: *ByteSource, unit: AnnexBNal) fail
     {
-        if unit.size < 3
+        if unit.size < 2
         {
             fail InvalidFormatError{"H.265 Annex B NAL unit is truncated"}
         }
@@ -239,12 +240,19 @@ impl AnnexIndex
             fail InvalidFormatError{"H.265 Annex B NAL header is invalid"}
         }
 
-        if first & 1 or second >> 3
+        // A decoder of the base layer ignores the units of every other one, clause 7.4.2.2.
+        if not isBaseLayerNal(first, second)
         {
-            fail UnsupportedFormatError{"H.265 Annex B stream uses more than one layer"}
+            return
         }
 
+        // Only the end markers are a header and nothing else.
         let kind = cast(u32, (first >> 1))
+        if unit.size == 2 and kind != NalEos and kind != NalEob
+        {
+            fail InvalidFormatError{"H.265 Annex B NAL unit is truncated"}
+        }
+
         if .hasPicture and (kind == NalVps or kind == NalSps or kind == NalPps or kind == NalAud or kind == NalPrefixSei)
         {
             try .finishPicture(unit.start)
@@ -258,16 +266,17 @@ impl AnnexIndex
 
         switch kind
         {
-        case NalVps:         try .readParameterSet(source, unit, kind, ref .videoSet)
-        case NalSps:         try .readParameterSet(source, unit, kind, ref .sequence)
-        case NalPps:         try .readParameterSet(source, unit, kind, .ppsChanges.count ? ref .renewedPps : ref .pictureSet)
+        case NalVps:         .videoSets |= 1_u32 << ((try source.readByte()) >> 4)
+        case NalSps, NalPps: try .readParameterSet(source, unit, kind)
         case NalEos, NalEob: .endMarker = kind
-        case NalAud, NalFillerData, NalPrefixSei, NalSuffixSei: break
-        default:             fail UnsupportedFormatError{"H.265 Annex B stream carries an unsupported NAL type"}
+
+        // Clause 7.4.2.2: a decoder ignores the types it has no use for, reserved ones included.
+        default: break
         }
     }
 
-    private mtd readParameterSet(source: *ByteSource, unit: AnnexBNal, kind: u32, stored: *Array!{u8}) fail
+    // Records a definition with the first picture that decodes after it.
+    private mtd readParameterSet(source: *ByteSource, unit: AnnexBNal, kind: u32) fail
     {
         if unit.size > Swag.U16.Max
         {
@@ -275,35 +284,32 @@ impl AnnexIndex
         }
 
         try source.seek(unit.payload)
-        let bytes = try source.peek(unit.size)
-        let nal   = bytes[until unit.size]
-        if stored.count
+        let bytes  = try source.peek(unit.size)
+        let stored = try .probe.readParameterSet(kind, bytes[2 until unit.size])
+        if stored.isNew
         {
-            if stored.count == nal.count and Memory.compare(stored.storage() + 2, nal.buffer + 2, nal.count - 2) == 0
-            {
-                return
-            }
+            .sets.add({
+                offset: unit.payload,
+                sample: cast(u32, .frames.count),
+                size: cast(u16, unit.size),
+                key: cast(u16, (kind == NalSps ? SequenceSetKey : PictureSetKey) + stored.id)})
+        }
+    }
 
-            if kind != NalPps or not .pictures or .ppsPending
+    // Returns the latest definition of one set.
+    private mtd const definition(key: u32)->AnnexPictureSet
+    {
+        var index = .sets.count
+        while index
+        {
+            index -= 1
+            if .sets[index].key == key
             {
-                fail UnsupportedFormatError{"H.265 Annex B stream changes its parameter sets"}
+                break
             }
-
-            .renewedPps.clear()
-            .renewedPps.add(nal)
-            .ppsChanges.add({unit.payload, cast(u32, .frames.count), cast(u16, unit.size)})
-            .ppsPending = true
-            return
         }
 
-        try .probe.readParameterSet(kind, nal[2 until nal.count])
-        stored.add(nal)
-        if kind == NalPps
-        {
-            var reader: BitReader
-            reader.init(.probe.rbsp.toSlice())
-            .probe.renewablePpsId = reader.ue()
-        }
+        return .sets[index]
     }
 
     private mtd readSlice(source: *ByteSource, unit: AnnexBNal, kind, temporal: u32) fail
@@ -325,38 +331,9 @@ impl AnnexIndex
             fail InvalidFormatError{"H.265 Annex B random access point has a nonzero temporal ID"}
         }
 
-        if not .videoSet.count or not .sequence.count or not .pictureSet.count
+        if not .videoSets or not .sets.count
         {
             fail InvalidFormatError{"H.265 Annex B picture requires VPS, SPS and PPS before its slices"}
-        }
-
-        let renewPps = .ppsPending
-        if renewPps
-        {
-            if not (idr or craRestart or blaRestart)
-            {
-                fail UnsupportedFormatError{"H.265 Annex B stream changes its parameter sets"}
-            }
-
-            var discardPrior = craRestart
-            if blaRestart
-            {
-                // An IRAP slice carries no_output_of_prior_pics_flag immediately after
-                // first_slice_segment_in_pic_flag, before any PPS-dependent fields.
-                let header = try source.peek(1)
-                discardPrior = (header[0] & 0x40) != 0
-            }
-
-            if discardPrior
-            {
-                // The PPS prefix closed the preceding picture. Replay its sequence with
-                // the old syntax before installing the PPS for this access point.
-                try .suppressPendingOutput(source)
-                try source.seek(unit.payload + 2)
-            }
-
-            try .probe.readParameterSet(NalPps, .renewedPps.toSlice()[2 to])
-            .ppsPending = false
         }
 
         let size  = Math.min(unit.size - 2, MaxAnnexPictureHeader)
@@ -398,49 +375,54 @@ impl AnnexIndex
             fail UnsupportedFormatError{"H.265 Annex B restart needs IDR or an EOS marker before BLA or CRA"}
         }
 
-        if .pictures and reset and noPrior and not (craRestart or blaRestart)
-        {
-            fail UnsupportedFormatError{"H.265 Annex B access point suppresses earlier pictures"}
-        }
-
         let pps    = ref .probe.pps[ppsId]
         let sps    = unwrap .probe.sequenceOf(pps)
         let fields = try readSlicePictureFields(ref reader, sps, pps, kind)
+        var header: SliceHeader
+        if not idr
+        {
+            try header.readReferencePictureFields(ref reader, sps)
+        }
+
         if reader.overran
         {
             fail InvalidFormatError{"H.265 Annex B slice header is truncated"}
         }
 
+        if sps.fieldSequence
+        {
+            fail UnsupportedFormatError{"H.265 Annex B stream carries field pictures"}
+        }
+
         if not .pictures
         {
-            if sps.vpsId != cast(u32, (.videoSet[2] >> 4))
+            if not (.videoSets & (1_u32 << sps.vpsId))
             {
                 fail InvalidFormatError{"H.265 Annex B sequence names a video parameter set that was not received"}
             }
 
-            if sps.fieldSequence
-            {
-                fail UnsupportedFormatError{"H.265 Annex B stream carries field pictures"}
-            }
-
-            .rate = try nominalFrameRate(sps)
+            .rate       = try nominalFrameRate(sps)
+            .sequence   = .definition(SequenceSetKey + pps.spsId)
+            .pictureSet = .definition(PictureSetKey + ppsId)
         }
 
-        if (craRestart or (blaRestart and noPrior)) and not renewPps
+        // Clause C.5.2.2: a picture still waiting for output when such an access point arrives is
+        // never shown.
+        if reset and .pictures
         {
-            try .suppressPendingOutput(source)
+            if craRestart or noPrior
+            {
+                try .suppressPendingOutput()
+            }
+
+            .group   += 1
+            .pending = {}
         }
 
         if craRestart
         {
             .craRestarts.add(cast(u32, .frames.count))
             .probe.firstPicture = true
-        }
-
-        if reset and .pictures
-        {
-            .group         += 1
-            .sequenceStart = .frames.count
         }
 
         .probe.updatePictureOrder(kind, temporal, fields.pocLsb, sps)
@@ -455,102 +437,25 @@ impl AnnexIndex
         .hasPicture    = true
         .outputPicture = fields.output
         .endMarker     = 0
+
+        // A leading picture that lost its references is neither indexed nor kept.
+        if not (isRaslNal(kind) and .probe.raslSuppressed)
+        {
+            .pending.append(.frames.count, .probe.pocValue, sps, ref header, idr, fields.output)
+        }
     }
 
-    private mtd suppressPendingOutput(source: *ByteSource) fail
+    private mtd suppressPendingOutput() fail
     {
-        var pending: AnnexOutputWindow
-        for sample in .sequenceStart until .frames.count
+        if not .pending.isValid
         {
-            try .rereadOutputPicture(source, sample, ref pending)
+            fail InvalidFormatError{"H.265 sequence has invalid picture output limits"}
         }
 
-        for entry in pending.entries[until pending.count]
+        for entry in .pending.entries[until .pending.count]
         {
             .frames[entry.sample].presentationTime = AnnexBNoDisplayPoc
         }
-    }
-
-    // The usual index only reads through POC. Replay headers here because an EOS followed by
-    // a CRA observes the pending outputs of the preceding sequence, not all its decoded pictures.
-    private mtd rereadOutputPicture(source: *ByteSource, sample: u64, pending: *AnnexOutputWindow) fail
-    {
-        let entry = .frames[sample]
-        let end   = entry.offset + entry.size
-        var scanner: AnnexBScanner
-        try scanner.open(source, entry.offset)
-        var unit: AnnexBNal
-        while try scanner.next(source, ref unit)
-        {
-            if unit.start >= end
-            {
-                break
-            }
-
-            if unit.size < 3 or unit.payload + unit.size > end
-            {
-                fail InvalidFormatError{"H.265 Annex B picture changes its indexed NAL bounds"}
-            }
-
-            try source.seek(unit.payload)
-            let kind = cast(u32, (try source.readByte()) >> 1)
-            if not isVideoCodingNal(kind)
-            {
-                continue
-            }
-
-            try source.skip(1)
-
-            // Sixteen short-term and thirty-two long-term entries, including their longest
-            // Exp-Golomb values and emulation prevention bytes, fit this prefix.
-            const MaxAnnexRpsHeader = 1024_u64
-            let count = Math.min(unit.size - 2, MaxAnnexRpsHeader)
-            let bytes = try source.peek(count)
-            unescapeRbsp(ref .probe.rbsp, bytes[until count])
-            var reader: BitReader
-            reader.init(.probe.rbsp.toSlice())
-            if not reader.bit()
-            {
-                fail InvalidFormatError{"H.265 Annex B access unit needs a first slice"}
-            }
-
-            if isIrapNal(kind)
-            {
-                discard reader.bit()
-            }
-
-            let ppsId = reader.ue()
-            if reader.overran or ppsId >= 64 or not .probe.pps[ppsId].valid
-            {
-                fail InvalidFormatError{"H.265 Annex B slice has a missing or invalid picture parameter set"}
-            }
-
-            let pps = ref .probe.pps[ppsId]
-            let sps = unwrap .probe.sequenceOf(pps)
-            if not sps.maxDecPicBuffering or sps.maxNumReorder >= sps.maxDecPicBuffering
-            {
-                fail InvalidFormatError{"H.265 sequence has invalid picture output limits"}
-            }
-
-            let fields = try readSlicePictureFields(ref reader, sps, pps, kind)
-            let idr    = isIdrNal(kind)
-            var header: SliceHeader
-            if not idr
-            {
-                try header.readReferencePictureFields(ref reader, sps)
-            }
-
-            if reader.overran
-            {
-                fail InvalidFormatError{"H.265 Annex B reference picture header is truncated"}
-            }
-
-            let poc = cast(s32, (entry.presentationTime - .group * (1_s64 << 32)))
-            pending.append(sample, poc, sps, ref header, idr, fields.output)
-            return
-        }
-
-        fail InvalidFormatError{"H.265 Annex B access unit needs a coded picture"}
     }
 
     private mtd validatePictureOrder(kind: u32, irap: bool) fail
@@ -591,12 +496,7 @@ impl AnnexIndex
         let rasl = isRaslNal(.nalType)
         if not (rasl and .probe.raslSuppressed)
         {
-            if not .outputPicture
-            {
-                .hiddenSamples.add(cast(u32, .frames.count))
-            }
-
-            .frames.add({offset: .start, size: size, presentationTime: .order,
+            .frames.add({offset: .start, size: size, presentationTime: .outputPicture ? .order : AnnexBNoDisplayPoc,
                          isSync: isIrapNal(.nalType), needsBeforeSync: rasl})
         }
 
@@ -605,12 +505,16 @@ impl AnnexIndex
         .hasPicture = false
     }
 
-    mtd const configuration()->Array!{u8}
+    // Returns the sets of the first picture, which is all that most streams have.
+    mtd const configuration(source: *ByteSource)->Array!{u8} fail
     {
         var bytes: Array!{u8}
-        appendAnnexNal(ref bytes, .videoSet.toSlice())
-        appendAnnexNal(ref bytes, .sequence.toSlice())
-        appendAnnexNal(ref bytes, .pictureSet.toSlice())
+        for set in [.sequence, .pictureSet]
+        {
+            try source.seek(set.offset)
+            appendAnnexNal(ref bytes, (try source.peek(set.size))[until set.size])
+        }
+
         return bytes
     }
 }
@@ -653,9 +557,12 @@ impl IDecoder for AnnexBReader
     {
         var index: AnnexIndex
         try index.read(source)
-        let config = index.configuration()
-        .stream.annexPpsChanges = #move index.ppsChanges
-        .stream.annexPpsId      = .stream.annexPpsChanges.count ? index.probe.renewablePpsId : Swag.U32.Max
+        let config = try index.configuration(source)
+        if index.sets.count > 2
+        {
+            .stream.annexSets = #move index.sets
+        }
+
         try .stream.open(config.toSlice(), #move index.frames, readsAnnexB: true, craRestarts: index.craRestarts.toSlice())
         let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)
         return {

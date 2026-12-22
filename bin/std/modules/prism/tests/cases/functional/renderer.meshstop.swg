@@ -36,7 +36,7 @@ impl Streaming.ISource for CountedReads
         var source: CountedReads
         source.memory.add("clusters", bytes)
         let streaming = MeshStreaming.create(null, false)
-        defer Memory.delete(streaming)
+        defer MeshStreaming.close(streaming)
         streaming.loader = Streaming.Loader.create({stagingBudget: 4})
         streaming.meshes.add({})
         let clusters = ref streaming.meshes[0].clusters.clusters

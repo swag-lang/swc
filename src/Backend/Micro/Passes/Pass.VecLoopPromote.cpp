@@ -4,11 +4,13 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroSsaState.h"
 #include "Backend/Micro/MicroStorage.h"
+#include "Support/Core/PagedStore.h"
 #include "Support/Core/SmallVector.h"
 #include "Support/Report/Assert.h"
 
@@ -525,24 +527,14 @@ namespace
                     const MicroReg destination = ops[0].reg;
                     if (access.offset == chunk.offset)
                     {
-                        MicroInstrOperand clear[2];
-                        clear[0].reg    = destination;
-                        clear[1].opBits = MicroOpBits::B64;
+                        const auto clear = MicroOperands::reg(destination, MicroOpBits::B64);
                         storage.insertDerivedBefore(operands, instrRefs[access.instIndex], MicroInstrOpcode::ClearReg, clear);
-                        MicroInstrOperand copy[3];
-                        copy[0].reg    = destination;
-                        copy[1].reg    = promotedReg;
-                        copy[2].opBits = MicroOpBits::B64;
+                        const auto copy = MicroOperands::regReg(destination, promotedReg, MicroOpBits::B64);
                         storage.insertDerivedBefore(operands, instrRefs[access.instIndex], MicroInstrOpcode::LoadRegReg, copy);
                     }
                     else
                     {
-                        MicroInstrOperand shift[5];
-                        shift[0].reg     = destination;
-                        shift[1].reg     = promotedReg;
-                        shift[2].opBits  = MicroOpBits::B128;
-                        shift[3].microOp = MicroOp::VecShiftRightBytes;
-                        shift[4].setImmediateValue(ApInt(8, 8));
+                        const auto shift = MicroOperands::regRegOpImm(destination, promotedReg, MicroOpBits::B128, MicroOp::VecShiftRightBytes, ApInt(8, 8));
                         storage.insertDerivedBefore(operands, instrRefs[access.instIndex], MicroInstrOpcode::OpBinaryRegRegImm, shift);
                     }
                     storage.erase(instrRefs[access.instIndex]);
@@ -567,20 +559,12 @@ namespace
                 }
             }
 
-            std::array<MicroInstrOperand, 4> loadOps;
-            loadOps[0].reg      = promotedReg;
-            loadOps[1].reg      = chunkBase;
-            loadOps[2].opBits   = MicroOpBits::B128;
-            loadOps[3].valueU64 = chunkBaseOffset;
+            const auto loadOps = MicroOperands::regMem(promotedReg, chunkBase, MicroOpBits::B128, chunkBaseOffset);
             storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::LoadVecRegMem, loadOps);
 
             if (chunk.hasStore)
             {
-                std::array<MicroInstrOperand, 4> storeOps;
-                storeOps[0].reg      = chunkBase;
-                storeOps[1].reg      = promotedReg;
-                storeOps[2].opBits   = MicroOpBits::B128;
-                storeOps[3].valueU64 = chunkBaseOffset;
+                const auto storeOps = MicroOperands::regMem(chunkBase, promotedReg, MicroOpBits::B128, chunkBaseOffset);
                 storage.insertDerivedBefore(operands, instrRefs[exitTo], MicroInstrOpcode::StoreVecMemReg, storeOps);
             }
         }

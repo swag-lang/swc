@@ -46,7 +46,7 @@ impl IRenderPass for PaintPass
 // Creates the pipeline of `PaintFragment`, drawing into a 16-bit float target.
 func paintPipeline(gpu: IDevice)->PipelineHandle
 {
-    return expect gpu.createPipeline({shaders: {cast(string, PostProcess.FullScreenShader), PaintFragment, name: "test.PaintFragment"},
+    return expect gpu.createPipeline({shaders: {PostProcess.FullScreenShader, PaintFragment, name: "test.PaintFragment"},
                                       cullMode: .None,
                                       depthTest: false,
                                       attachments: {color: .Rgba16Float, samples: 1},
@@ -77,7 +77,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     var lit = scene
     if settings.resolution.sharpness > 0
     {
-        expect renderer.upscaler.prepareSharpen(gpu, cast(string, PostProcess.FullScreenShader))
+        expect renderer.upscaler.prepareSharpen(gpu, PostProcess.FullScreenShader)
         lit = renderer.upscaler.declareSharpen(graph, scene, size, size, settings.resolution.sharpness, renderer.clampEntry.index)
         recorders.add(ref renderer.upscaler.sharpen)
     }
@@ -341,11 +341,14 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     let post = ref renderer.post
     Swag.require(post.levels.count == 6 and post.levels.back().width == 1)
     let summed = readFloats(gpu, graph.buffer(post.bloomPass.chain), cast(u64, post.bloomOffset) * #sizeof(Vector4), 33 * 33 * 4)
+
+    // The half-resolution source rounds to 16-bit floats, up to one step below the painted level.
+    const Rounding = 1.0_f32 / 2048
     for i in 33 * 33
     {
-        Swag.require(Math.abs(summed[i * 4] / 4096 - 6) < 0.001)
-        Swag.require(Math.abs(summed[i * 4 + 1] - 1.5) < 0.001)
-        Swag.require(Math.abs(summed[i * 4 + 2] - 3) < 0.001)
+        Swag.require(Math.abs(summed[i * 4] / 4096 - 6) < 6 * Rounding)
+        Swag.require(Math.abs(summed[i * 4 + 1] - 1.5) < 1.5 * Rounding)
+        Swag.require(Math.abs(summed[i * 4 + 2] - 3) < 3 * Rounding)
     }
 }
 

@@ -4,6 +4,14 @@
 
 using Win32
 
+// Converts a file system time to UTC, or to the default date when it is out of range.
+internal func nativeDateTime(fileTime: FILETIME)->Time.DateTime
+{
+    var systemTime: SYSTEMTIME
+    catch FileTimeToSystemTime(ref fileTime, ref systemTime) { return {} }
+    return Time.dateTimeFromSystem(systemTime)
+}
+
 // Returns metadata for a file or directory.
 func info(fullName: string)->FileInfo fail
 {
@@ -24,20 +32,13 @@ func info(fullName: string)->FileInfo fail
 
     with var result: #returntype
     {
-        .fullName   = fullName
-        .attributes = FileAttributes.fromDWORD(attributes.dwFileAttributes)
-        .size       = Math.make64(attributes.nFileSizeHigh, attributes.nFileSizeLow)
+        .fullName       = fullName
+        .attributes     = FileAttributes.fromDWORD(attributes.dwFileAttributes)
+        .size           = Math.make64(attributes.nFileSizeHigh, attributes.nFileSizeLow)
+        .creationTime   = nativeDateTime(attributes.ftCreationTime)
+        .lastAccessTime = nativeDateTime(attributes.ftLastAccessTime)
+        .lastWriteTime  = nativeDateTime(attributes.ftLastWriteTime)
     }
-
-    var fileTime: SYSTEMTIME
-    catch FileTimeToSystemTime(ref attributes.ftCreationTime, ref fileTime)
-    result.creationTime = Time.dateTimeFromSystem(fileTime)
-
-    catch FileTimeToSystemTime(ref attributes.ftLastAccessTime, ref fileTime)
-    result.lastAccessTime = Time.dateTimeFromSystem(fileTime)
-
-    catch FileTimeToSystemTime(ref attributes.ftLastWriteTime, ref fileTime)
-    result.lastWriteTime = Time.dateTimeFromSystem(fileTime)
 
     return result
 }

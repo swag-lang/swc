@@ -24,8 +24,26 @@ The corpus has three origins, and each file states which one it has.
 | `hevc-tmvp-a-ms-3.bit` | JCT-VC `TMVP_A_MS_3`, unmodified | Temporal motion vector prediction, which reads motion a reference picture exported, 17 pictures | 17 238 | `33556aa42355ba43575a6e6f1b579420a9217f576fc0ae07ee57fa2750a38d52` |
 | `hevc-sao-a-mediatek-4.bit` | JCT-VC `SAO_A_MediaTek_4`, unmodified | Sample adaptive offset with random merge decisions, over intra and predicted pictures, 60 pictures | 52 606 | `88f693ac4aec4dea03cb4bc0cb9d8c98a4023a015905369bb62688064fb58944` |
 | `hevc-wpp-a-ericsson-main10-2.bit` | JCT-VC `WPP_A_ericsson_MAIN10_2`, unmodified | Ten-bit samples through wavefront parallel processing, with independent and dependent slice segments, 48 pictures | 67 071 | `3b0d7323bf81d64d3c1443c9cebb8df6a42e0719ed422e64125e03971999b956` |
+| `hevc-ipcm-a-nec-3.bit` | JCT-VC `ipcm_A_NEC_3`, unmodified | PCM coding units of 8x8 to 32x32 samples between arithmetic-coded ones, 1 picture | 5 153 | `f345fa066789908f6d2995a9d4fc7cee48a466c705857c75378e1d650feae30b` |
+| `hevc-ipcm-b-nec-3.bit` | JCT-VC `ipcm_B_NEC_3`, unmodified | PCM coding units whose stored depth is lower than the picture depth, 1 picture | 5 643 | `cf1a824624d1cc26aca3d12656e30716b039e5edb48e41c3dd1c74538157f428` |
+| `hevc-wpp-d-ericsson-main-2.bit` | JCT-VC `WPP_D_ericsson_MAIN_2`, unmodified | Wavefront rows with two slices in each row, 48 pictures | 22 474 | `30eec63f2324aa982fb91bd4c1c551c833c253ba711ee131aa9cc4d322398caf` |
+| `hevc-wpp-f-ericsson-main-2.bit` | JCT-VC `WPP_F_ericsson_MAIN_2`, unmodified | Wavefront rows where slices and dependent segments both end mid-row, 48 pictures | 31 461 | `e8566e0e48509592dfaf7d314b7e292f51cede045559e3c32b447a9822a8b949` |
+| `hevc-vpsid-a-vidyo-2.bit` | JCT-VC `VPSID_A_VIDYO_2`, unmodified | A video parameter set identifier other than zero, 33 pictures | 22 787 | `d86bb746dadb63bdf561615a1de7860b2336c7616462507453e0fcec3ddf27f3` |
+| `hevc-ps-a-vidyo-3.bit` | JCT-VC `PS_A_VIDYO_3`, unmodified | Parameter sets carrying every optional field, 25 pictures | 17 058 | `6ab5194e7d9931e8618661f19f474ebb9f332705debdc7a85da900e22d8f2e13` |
+| `hevc-tskip-a-ms-3.bit` | JCT-VC `TSKIP_A_MS_3`, unmodified | Transform-skip blocks, with sign hiding and large coefficients, 17 pictures | 86 128 | `8407a07198b8db84e2fb2aef5c06d2d73f32bd0e4ddf08c5a9455481dcd73141` |
+| `hevc-rap-b-bossen-1.bit` | JCT-VC `RAP_B_Bossen_1`, unmodified | Clean random access pictures behind end-of-sequence units, with skipped leading pictures, 80 pictures shown of 90 | 120 616 | `f8718a7b9a58a40845601879a167566fea4a842e4919be63569836974518224a` |
+| `hevc-nooutprior-a-qualcomm-1.bit` | JCT-VC `NoOutPrior_A_Qualcomm_1`, unmodified | An IDR picture that discards the pictures not yet shown, 50 pictures | 139 771 | `cd01eedf3929a1ca4d917e933dfa5011ce7a5cc6ea46b23cb78a6e638fa50d2e` |
+| `hevc-pps-a-qualcomm-7.bit` | JCT-VC `PPS_A_qualcomm_7`, unmodified | Picture parameter sets that change between pictures, with their own chroma quantizer offsets, 81 pictures | 407 074 | `2382b56a09bc9bff001cc4b1e90826219c17324de944acce5dde490032322128` |
+| `hevc-rps-c-ericsson-5.bit` | JCT-VC `RPS_C_ericsson_5`, unmodified | Missing reference pictures, and a picture parameter set sent before its sequence, 40 pictures | 354 259 | `b0aa060407b3ad9a558a1212645a1bf137187f2dce8bf47f312efa1bd19ded6e` |
+| `hevc-wpp-high-tp-444-8bit-rext-apple-2.bit` | JCT-VC `WPP_HIGH_TP_444_8BIT_RExt_Apple_2`, unmodified | The 4:4:4 range extensions: cross-component prediction, residual DPCM, persistent Rice adaptation, 3 pictures | 49 108 | `2b7110f868bfb62da8282a0a6300408d7abad70a5a940a6a0ba1fbc69536f870` |
+| `hevc-adjust-ipred-angle-a-rext-mitsubishi-1.bit` | JCT-VC `ADJUST_IPRED_ANGLE_A_RExt_Mitsubishi_1`, unmodified | Intra 4:2:2 chroma angle adjustment, ten bits, 3 pictures | 180 029 | `6063fb81c57d8596af226960f17b8dea06eb0661f97d76509ce331fa99e1ba46` |
+| `hevc-qmatrix-a-rext-sony-1.bit` | JCT-VC `QMATRIX_A_RExt_Sony_1`, unmodified | Scaling lists over 4:4:4 transforms, 32x32 chroma included, 20 pictures | 236 915 | `74847e07f3298923da0e9b68b1f861930d227bd5ad83a834a8280cf042a7e78f` |
+| `hevc-ext-a-ericsson-4.bit` | JCT-VC `EXT_A_ericsson_4`, unmodified | Extension data and flags a decoder has to skip, 3 pictures | 27 554 | `1322c36a7c283f258fed90fc15f6f8dfe40bd621b090716dde9cce5c06f71e05` |
 
-The five `hevc-*.bit` files are H.265 conformance bitstreams of the Joint Collaborative Team on
+`hevc-rap-b-bossen-1.sha256`, 2,560 bytes, SHA-256 `142d87aa9b5b11dd697446fa74db5cb27cec777e22e89a1fad69d0a3b54b3695`, holds one SHA-256 per
+picture that FFmpeg 6.1 shows of that stream, over its three planes.
+
+The `hevc-*.bit` files listed above are H.265 conformance bitstreams of the Joint Collaborative Team on
 Video Coding, distributed from the JCT-VC bitstream exchange under
 `https://www.itu.int/wftp3/av-arch/jctvc-site/bitstream_exchange/draft_conformance/` and published
 there for the express purpose of testing decoders against Rec. ITU-T H.265. Each carries the digest
@@ -1997,6 +2015,72 @@ same 96x64, 60-frame content as the H.264 and H.265 fixtures and a difference is
   `d099ba62af714cff4f93034a03a0ff8887853616091cccfe3182e3195d19b9e1`.
 - License: same as this repository.
 
+The streams below cover the tools of the MPEG-4 Part 2 Advanced Simple and Core profiles. They are
+synthetic: `testsrc2` turning slowly about its centre, at 25 pictures or 50 fields a second. The
+MD5 of each test is that of the planes FFmpeg 6.1.1 decodes with
+`-threads 1 -cpuflags 0 -idct simple`: with several threads it predicts direct field macroblocks
+from fields that are not decoded yet, and its x86 transform departs from the portable one by one
+level on extreme values.
+
+```sh
+P="-f lavfi -i testsrc2=s=128x96:r=25 -vf rotate=0.02*n:c=gray"
+I="-f lavfi -i testsrc2=s=128x64:r=50 -vf rotate=0.02*n:c=gray,tinterlace=merge"
+E="-threads 1 -qscale:v 6 -map_metadata -1 -fflags +bitexact"
+ffmpeg $P -frames:v 9 -c:v mpeg4 -bf 2 -flags +qpel+mv4 $E ffmpeg-mpeg4-quarter-sample.avi
+ffmpeg $I -frames:v 9 -c:v mpeg4 -bf 2 -flags +ildct+ilme+mv4 -top 1 $E ffmpeg-mpeg4-interlaced.avi
+ffmpeg $I -frames:v 9 -c:v mpeg4 -bf 1 -flags +ildct+ilme -alternate_scan 1 -top 0 \
+  -mpeg_quant 1 $E ffmpeg-mpeg4-interlaced-alternate.avi
+ffmpeg $I -frames:v 9 -c:v mpeg4 -bf 2 -flags +ildct+ilme+qpel -top 1 $E \
+  ffmpeg-mpeg4-interlaced-quarter-sample.avi
+ffmpeg $P -frames:v 6 -c:v mpeg4 -data_partitioning 1 -flags +mv4+aic -ps 300 -g 4 $E \
+  ffmpeg-mpeg4-partitioned.avi
+ffmpeg $P -frames:v 9 -c:v libxvid -gmc 1 -bf 2 $E -bsf:v mpeg4_unpack_bframes gmc.m4v
+ffmpeg -r 25 -i gmc.m4v -c copy -map_metadata -1 -fflags +bitexact ffmpeg-libxvid-global-motion.avi
+```
+
+- `ffmpeg-mpeg4-quarter-sample.avi`: quarter-sample motion with four vectors and direct planes.
+  20,132 bytes, SHA-256: `821319ed81317c7f0374f131d32543aebb16be4dc8889a8ac5c0653e5050e36d`.
+- `ffmpeg-mpeg4.mp4` and `ffmpeg-mpeg4.mov`: the same command writing the files MP4 and QuickTime
+  players made of this codec, with the setup headers in the sample description.
+  15,104 bytes, SHA-256:
+  `341f181cbd0ad2aa23d84332bca3d5626d6a33143752bc127a5814a446db1f37` and
+  15,059 bytes, SHA-256:
+  `b85a7383dac7419a69339a13c6127ede0812d836d840684ec22ed699fc47832e`.
+- `ffmpeg-mpeg4-interlaced.avi`: field transforms and field motion, first field on top.
+  28,182 bytes, SHA-256: `edd650b2bbb0bbe3ccadfeae6d171a795123952e6632cd229e97f306b8cdee45`.
+- `ffmpeg-mpeg4-interlaced-alternate.avi`: the bottom field first, the alternate vertical scan and
+  the MPEG quantiser.
+  25,198 bytes, SHA-256: `60f6a97cb98aaa8ced83a315c18aa22ebebf78bd2a53c5266f1770b0c7b9aaf8`.
+- `ffmpeg-mpeg4-interlaced-quarter-sample.avi`: field motion in quarter samples, predicted as
+  libavcodec splits its fields.
+  28,696 bytes, SHA-256: `cdb7eb1ebbc45f73c3484bed2d2b1bc30529765cf8a75dd1f7696c0ff35a6550`.
+- `ffmpeg-mpeg4-partitioned.avi`: video packets whose motion, texture headers and coefficients are
+  separate partitions.
+  16,770 bytes, SHA-256: `a4b8301810324069b7bb78328190bb5215c2d11e314e812b6fc3c2c9855d4c9c`.
+- `edited-mpeg4-reversible-codes.avi`: the partitioned stream with its coefficients rewritten in
+  reversible codes, which no available encoder writes. Every event of its last partition was
+  written again with the codes of tables B.23 and B.24, 121 of them with escapes, and the volume header says
+  so. FFmpeg decodes both files to the same samples.
+  17,164 bytes, SHA-256: `c954ebbf2dd63297634d53f1c0ee144bc2fd8cf77aa27b62ca99041af72c0727`.
+- `ffmpeg-mpeg4-group-times.avi`: `testsrc2=s=64x48:r=25`, 34 pictures with `-bf 2 -g 7`, so that a
+  group of planes opens the second its pictures belong to and only its header says so.
+  14,396 bytes, SHA-256: `9a84bbbcaf5714421fe1684808a3459a53832468efeeb3d13d9527f8e6b36ff6`.
+- `ffmpeg-mpeg4-stream.m4v`: the pictures of the previous file as a bare stream, `-c copy -f m4v`.
+  7,837 bytes, SHA-256: `838f5adb6f8aa9c240f19fd3d1e0fd33b45f0c491a2237a6174f60b5eb99dfa4`.
+- `ffmpeg-libxvid-packed.m4e`: `ffmpeg-libxvid-packed.avi` copied the same way, with the empty planes
+  that pad its packed pictures.
+  21,058 bytes, SHA-256: `df3ef3d3d9d9fb7030e43007c80b086e93a8d4a7c620cc5e7483752794521947`.
+- `ffmpeg-libxvid-global-motion.avi`: Xvid 1.3.7 with global motion of three warping points.
+  17,330 bytes, SHA-256: `69baaad98f5fbbb4684a82a10376983ef34af49dd1ab5190bd6f2b43ac169191`.
+- `ffmpeg-libxvid-global-motion-quarter-sample.avi`: the same with `-flags +qpel+mv4`, where the
+  global vector of a macroblock is averaged in quarter samples.
+  16,998 bytes, SHA-256: `70e60a9ebcced68ec66dea8855bfbaeb55a37e097bf12691d971e7dcfa01ff37`.
+- License: same as this repository.
+
+The digests of the streams that a test signs with another encoder's name come from the same FFmpeg
+with `-bug autodetect+direct_blocksize`: DivX predicts a direct macroblock in quarter samples as
+one block, and FFmpeg only follows it when told to.
+
 `ffmpeg-libxvid-packed.avi` uses FFmpeg's libxvid encoder to pack P- and B-pictures together.
 The file has 24 AVI slots at 25 fps, including two empty slots after the first anchor. FFmpeg
 emits 22 pictures when decoded to `yuv420p`, supplying the luma probes used for seeking.
@@ -2480,6 +2564,82 @@ the same terms as the repository.
 - `hm-hevc-main444-12-transform-skip8.hevc`, 2,332 bytes, SHA-256 `115b1138819cc24b566ac0a4a59b733152d863ed5af611540aa19705047a19dc`.
 - `hm-hevc-main444-12-transform-skip8.mp4`, 3,263 bytes, SHA-256 `a20d8772ec77628e5d4b6f54f469bab2778f5e1caa7b5c2844d7862b0ae2a9ba`.
 - `hm-hevc-main444-12-transform-skip8.yuv`, 49,152 bytes, SHA-256 `665fff9e6574cd3ca3d177011268461b9486ce6c758c5e0173ca2807c8dcc1b2`.
+
+### IVF streams
+
+The `vp80-00-comprehensive-*.ivf` files are the VP8 test vectors of the WebM Project,
+[`vp8-test-vectors`](https://chromium.googlesource.com/webm/vp8-test-vectors), unmodified. They are
+published under the BSD license of that project for testing decoders. `ffmpeg-vp8-sign-bias.ivf` is
+`vp8/sintel-signbias.ivf` of the FFmpeg FATE collection, a clip of *Sintel*, (c) copyright Blender
+Foundation, durian.blender.org, under Creative Commons Attribution 3.0. FFmpeg 6.1 and libvpx 1.14
+wrote the last one, which is under the terms of the repository:
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=96x64:rate=24 -frames:v 14 -c:v libvpx-vp9 -auto-alt-ref 1 \
+    -lag-in-frames 12 -g 8 -f ivf ffmpeg-vp9-hidden.ivf
+```
+
+The digests in `cases/functional/ivf.swg` are those `vpxdec --i420 --md5` of libvpx 1.14 prints.
+
+| Local file | Codec | Picture | Shown | Size | SHA-256 |
+| --- | --- | --- | ---: | ---: | --- |
+| `ffmpeg-vp8-sign-bias.ivf` | VP8 | 854x480 | 9 | 126,063 | `4d008fe41fbd14b3adc57b1ee48d0da25aab370717df07524c57bf13fd2e2104` |
+| `ffmpeg-vp9-hidden.ivf` | VP9 | 96x64 | 14 | 7,003 | `a5cc745c8bf30297a1af2e35f0b99fd916d58191559aa4ab9f12c672650a3310` |
+| `vp80-00-comprehensive-001.ivf` | VP8 | 176x144 | 29 | 15,850 | `e01278ada71e61d4b6f7b7d6ec1ebf8317d12501400b0ceff639e02d3ce7ccb5` |
+| `vp80-00-comprehensive-002.ivf` | VP8 | 176x144 | 49 | 18,055 | `348b9d4dc50d888997c96001cc936ec15e15e31eddeec6c72d1659671ac24de4` |
+| `vp80-00-comprehensive-003.ivf` | VP8 | 176x144 | 49 | 17,569 | `d5123023dfa81c94b5c9cda86a183f0dd11e70c09344642ef0e8b7b06df5c80c` |
+| `vp80-00-comprehensive-004.ivf` | VP8 | 176x144 | 29 | 8,582 | `0550a581cf2c85e0bf82cdbed7c40ab1db9a7edd8e93ba79b7ec7685c3b94e73` |
+| `vp80-00-comprehensive-005.ivf` | VP8 | 176x144 | 49 | 17,980 | `698f865dfdd150cbd0c8010e0c483f84ddcf1bd4450c8233ac31c4c7518bbc83` |
+| `vp80-00-comprehensive-006.ivf` | VP8 | 175x143 | 48 | 76,262 | `46a74dbaa7ad895c11ed7699b1de1a050e55333a3a14d4eebed71f0e99fd6d76` |
+| `vp80-00-comprehensive-007.ivf` | VP8 | 176x144 | 29 | 13,103 | `7c8191908d724f446ddd3d415e4a487fa7c11eb94f69190bf2cab938c8b52ece` |
+| `vp80-00-comprehensive-008.ivf` | VP8 | 1432x888 | 2 | 47,323 | `553fb67d473c8b21c06d144fae05e647190dafa8fb54a790c9cf085bee74bac0` |
+| `vp80-00-comprehensive-009.ivf` | VP8 | 176x144 | 49 | 34,072 | `52d7e373bbecefdfb8e80522e628ea15c3ac3c1dfe18822baa8ed2ac1394589b` |
+| `vp80-00-comprehensive-010.ivf` | VP8 | 320x240 | 57 | 58,448 | `df220c09c1553c39b6e6c6eb42d220427065e57cc54ebcd33254f05725f8fc6f` |
+| `vp80-00-comprehensive-011.ivf` | VP8 | 176x144 | 29 | 16,130 | `8826d37f4fb2332f8c694382ebb1a53c209b903feebead08af5cdcfe1703db53` |
+| `vp80-00-comprehensive-012.ivf` | VP8 | 176x144 | 29 | 22,131 | `504d6d942bb665a48750c0bcda4e7b148723422807adb58411845833c1299f81` |
+| `vp80-00-comprehensive-013.ivf` | VP8 | 176x144 | 29 | 15,858 | `d721d4b2c91f48a200220f02fd356fcf9777099988fc8c703d8924d2039901f2` |
+| `vp80-00-comprehensive-014.ivf` | VP8 | 175x143 | 49 | 196,808 | `f2848f9f098c12f1179edb477b16a87fe1b4dbda1df253997300fdc0b0effd9a` |
+| `vp80-00-comprehensive-015.ivf` | VP8 | 320x240 | 260 | 152,288 | `bed192ee30432b30f43cf0f8cc9931f42f596413f801d8d91cac22d2e8d8bd0c` |
+| `vp80-00-comprehensive-016.ivf` | VP8 | 176x144 | 29 | 4,952 | `f1864da217b83dda5d31cf6bce15b0e1ec58138825f461c0d5aa2b66b2c53320` |
+| `vp80-00-comprehensive-017.ivf` | VP8 | 176x144 | 29 | 2,582 | `1377f7be0851664f227d362b4aa09a05aff7320eda09cac75b4f1e8f573c1b53` |
+
+### Video coded in RGB
+
+FFmpeg 6.1 wrote these 98 by 66 streams, which are under the terms of the repository. Their planes
+hold green, blue and red, matrix coefficients zero of H.273.
+
+```sh
+SOURCE='-f lavfi -i testsrc2=size=98x66:rate=24'
+ffmpeg $SOURCE -frames:v 6 -vf format=gbrp -c:v libx264rgb -bsf:v filter_units=remove_types=6 \
+    -crf 18 -bf 2 -threads 1 x264-rgb.mp4
+X265='crf=16:bframes=2:info=0:pools=1:frame-threads=1'
+ffmpeg $SOURCE -frames:v 6 -vf format=gbrp -c:v libx265 -x265-params $X265 -tag:v hvc1 x265-gbr.mp4
+ffmpeg $SOURCE -frames:v 4 -vf format=gbrp10 -c:v libx265 -x265-params $X265 -tag:v hvc1 x265-gbr-10.mp4
+```
+
+The digests in `cases/functional/rgb.swg` cover the pictures FFmpeg decodes to `gbrp`, interleaved
+as RGB. Deeper samples are first rounded to eight bits.
+
+| Local file | Stream | Size | SHA-256 |
+| --- | --- | ---: | --- |
+| `x264-rgb.mp4` | H.264 High 4:4:4 Predictive, 8-bit, six pictures | 9,108 | `a0549b4ad9241127c01cbd78ad28e960ccf813428534682e85f46b9f950d0506` |
+| `x265-gbr.mp4` | H.265 Main 4:4:4, six pictures | 7,803 | `eee9d6a644c4014e1c5e9f149bcc069d40c4f69abc1fbf9e2d6fa7554aa57c3c` |
+| `x265-gbr-10.mp4` | H.265 Main 4:4:4 10, four pictures | 6,172 | `d11456fa441380fa6a8ce6f483662d1d89055cdeaa2a963c8744c7fba98461bc` |
+
+### HEVC lossless coding units
+
+FFmpeg 6.1 and libx265 encode eight 96x64 pictures of `testsrc2=size=96x64:rate=24` in 4:2:0. The
+encoder chooses between lossless and quantized coding units, so both loop filters meet the two
+kinds side by side. The stream carries the MD5 of every picture, which the test checks.
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=96x64:rate=24 -frames:v 8 -pix_fmt yuv420p -c:v libx265 \
+    -x265-params frame-threads=1:pools=none:info=0:hash=1:keyint=4:cu-lossless=1:crf=14:bframes=2:rd=5 \
+    x265-cu-lossless.hevc
+```
+
+- `x265-cu-lossless.hevc`, 8,137 bytes, SHA-256 `be7c557c587ac8d2144531a6dd1a7f71e30e648eece1a87b54e8590901a1403f`.
+- Licensed under the same terms as the repository.
 
 ### HEVC 4:4:4 inter residual DPCM
 
@@ -3258,6 +3418,65 @@ the same license as this repository.
 | `ffmpeg-ts-two-programs.ts` | 13,160 | `94f7e215a95c1f0f3d64b01929540fa524059d1d789e60fa35e8794dc1da739a` |
 | `ffmpeg-ts-two-programs.sha256` | 320 | `3cf479e4c0c608f931b3b8c5457e511cc11555b81b1d45ca5fdd98a8a4c16c9a` |
 
+`ffmpeg-ts-avc-latm.ts` carries its AAC sound in LATM elements, one out of twenty of which states the
+configuration. FFmpeg 6.1.1 generated it:
+
+```sh
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=2 \
+  -f lavfi -i "aevalsrc='0.4*sin(2*PI*(200+900*t)*t)':s=32000:d=2" \
+  -c:v libx264 -preset veryslow -crf 38 -g 12 -bf 0 -pix_fmt yuv420p -threads 1 \
+  -c:a aac -aac_pns 0 -b:a 32k -ac 1 -bitexact -mpegts_flags latm -f mpegts ffmpeg-ts-avc-latm.ts
+```
+
+`fate-ts-latm-stereo-to-5.1.ts` is a cut of `aac/latm_stereo_to_51.ts` from the FFmpeg FATE suite,
+<https://fate-suite.ffmpeg.org/aac/>: its first two packets, which hold the tables, and packets
+100 to 378. The broadcast turns from stereo to 5.1 sound after 75 frames. The `.pcm` files hold
+2,048 sample frames of FFmpeg's decode, from frame 30,000 and from frame 74,752.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-ts-avc-latm.ts` | 32,336 | `ef9a6bf100f106d12ced1d4965b1d53d37cb68d41240896666381e5008837ad9` |
+| `ffmpeg-ts-avc-latm.pcm` | 4,096 | `1a893006126a3a2dbaf9760fb38850d49c2849cc679fbdaaf8e09cdc7620e600` |
+| `fate-ts-latm-stereo-to-5.1.ts` | 52,828 | `68aa68a6b53649c2c4e759b87bb3630e6be463071d4b6a77ef4c3551572c5bf3` |
+| `fate-ts-latm-stereo-to-5.1.pcm` | 8,192 | `9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47` |
+
+`progressive.swg` makes files longer than 32 MiB by repeating `ffmpeg-ts-avc-open-gop-wrap.ts`,
+`ffmpeg-mpeg2-ac3.vob` and `generated-mpeg2-frames.m2v` in the temporary directory.
+
+### MP4 fragments with several tracks
+
+FFmpeg 6.1.1 encoded 40 pictures of `testsrc2=size=96x64:rate=25:duration=1.6` beside the mono
+sweep `aevalsrc='0.4*sin(2*PI*(200+900*t)*t)':s=32000:d=1.6` into a classic MP4, with
+`-threads 1 -pix_fmt yuv420p` and bit-exact flags, then copied it with `-c copy -movflags` and the
+flags below. Every movie fragment holds the samples of all its tracks.
+
+`fate-frag-recording-negative-cts.mov` is `mov/frag-recording-negative-cts.mov` of the FFmpeg FATE
+suite, <https://fate-suite.ffmpeg.org/mov/>, unchanged: 20 H.264 pictures of 64x64 as QuickTime
+records them. Ten are in classic sample tables and ten in a fragment that comes after its media data.
+
+Each `.sha256` file holds the digest of the three planes of every picture as FFmpeg decodes them,
+and each `.pcm` file 2,048 samples of FFmpeg's decode of the sound, from sample 30,000 after the
+first picture on.
+
+| Local file | What it holds | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `ffmpeg-fragments-h264-aac-text.mp4` | `-c:v libx264 -preset veryslow -crf 36 -g 12 -bf 2 -c:a aac -aac_pns 0 -b:a 32k -c:s mov_text`, fragmented with `frag_keyframe+delay_moov+default_base_moof+global_sidx` | 19,017 | `b98aa4ad55505e0ff7497c516a5bda36a68ecaf8954440b589be8da9f1b006d8` |
+| `ffmpeg-fragments-h264-aac-text.sha256` | Its pictures | 1,280 | `f8184b60c1136d7fbb8926947238223deaf65f048bd5be4bf234a86f7fb8a8fb` |
+| `ffmpeg-fragments-h264-aac-text.pcm` | Its sound | 4,096 | `86646d056df74864805e33d60b387c84201ca40945181b0be1241f13275df257` |
+| `ffmpeg-fragments-hevc-ac3.mp4` | `-c:v libx265 -preset veryslow -crf 36 -x265-params keyint=12:min-keyint=12 -tag:v hvc1 -c:a ac3 -b:a 48k`, fragmented with `dash+delay_moov -frag_duration 300000`; its groups are open | 18,916 | `58a1d3ddb0951a2adebafe3a66262ece78b52053f65f2255c80a09fb31039793` |
+| `ffmpeg-fragments-hevc-ac3.sha256` | Its pictures | 1,280 | `a30f28a01e990730f9151bc0b388614e210b376216b2cd801c1df16e2305bf94` |
+| `ffmpeg-fragments-hevc-ac3.pcm` | Its sound | 4,096 | `83357ee28d970b8cd74616d163cdb418cb46f8d1bf9adef4f61e97797b975d64` |
+| `ffmpeg-fragments-vp9-mp3.mp4` | `-c:v libvpx-vp9 -deadline good -cpu-used 0 -crf 50 -b:v 0 -g 12 -c:a libmp3lame -b:a 32k`, fragmented with `frag_keyframe+delay_moov+omit_tfhd_offset` | 17,784 | `3e5c390eac3f71a11e1e217febf0072772e330268a2515310c00df5ce1c3ed02` |
+| `ffmpeg-fragments-vp9-mp3.sha256` | Its pictures | 1,280 | `fc19936443cb7dc5ccabf96ffd601ccffd2bb567242007e050ddaea4153f912f` |
+| `ffmpeg-fragments-vp9-mp3.pcm` | Its sound | 4,096 | `a5c61b94354d598dd702d12f88f515457d51114518701e1fd3421fcf9863deff` |
+| `ffmpeg-fragments-mpeg2-mp2.mp4` | `-c:v mpeg2video -qscale:v 20 -g 12 -bf 2 -c:a mp2 -b:a 48k`, fragmented with `frag_keyframe+empty_moov+delay_moov` | 24,684 | `cc559fa555b1c12820a7eca38987ede268dfbd342feca86feed37e68b76bdbe3` |
+| `ffmpeg-fragments-mpeg2-mp2.sha256` | Its pictures | 1,280 | `438d32bc38379059ab455418420fef5b3969fc08911bae85facd58bcd3aaa26a` |
+| `ffmpeg-fragments-mpeg2-mp2.pcm` | Its sound | 4,096 | `7b63136839aed9d85ee62c7e2c0bcf9b8d36d1453e93cbc5849e14ab7c89b5a6` |
+| `fate-frag-recording-negative-cts.mov` | The FATE file | 7,945 | `f984fb26b9345276912b599959e2cba7061e06f2374a1c0aa616ae417dda306e` |
+| `fate-frag-recording-negative-cts.sha256` | Its pictures | 640 | `e62799f93a0c5e7f37095b077ede91861152293d4bc3d592e1eb7bbe5716f791` |
+
+The `ffmpeg-fragments-` files are synthetic and use the license of this repository.
+
 ## MPEG-1 and MPEG-2 video
 
 The `generated-mpeg2-*.m2v` streams come from a random bitstream writer: it draws macroblock types,
@@ -3322,3 +3541,83 @@ picture of the alpha the stream was made from, rounded to 8 bits.
 | `generated-prores-4444.mov` | 41x30, 6 frames with 8-bit alpha | 3,830 | `894d4713b0f43eb6007dc5de29e42e29283cacba634832e9f26fd914e2ec0518` |
 
 All of them are synthetic and use the license of this repository.
+
+### Matroska discard padding
+
+FFmpeg 6.1.1 encoded the sound and its small picture track:
+
+```sh
+A="aevalsrc=0.4*sin(2*PI*(200+600*t)*t)+0.1*sin(2*PI*900*t):s=16000:d=0.8"
+ffmpeg -f lavfi -i testsrc2=s=32x32:r=5:d=0.8 -f lavfi -i "$A" -c:v mpeg4 -q:v 25 \
+  -c:a flac -frame_size 320 -sample_fmt s16 -bitexact flac.mkv
+ffmpeg -f lavfi -i testsrc2=s=32x32:r=5:d=0.8 -f lavfi -i "$A" -c:v mpeg4 -q:v 25 \
+  -c:a aac -aac_pns 0 -b:a 48k -bitexact aac.mkv
+```
+
+A script then stored the unchanged sound packets again, one or three (`-laced`, Xiph lacing) to a
+block group, and added a `DiscardPadding` to the groups the test names. The `.pcm` files are
+FFmpeg's decode of `flac.mkv` and `aac.mkv`, without padding. FFmpeg's decode of the two padded files
+with one packet to a block drops the same samples and keeps the times of the others. It applies the
+padding of a laced block to every packet of it, where the Matroska specification pads the block.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `ffmpeg-flac-padding.mkv` | 9866 | `0857d5c3ea9e74c12f8c5077697243abd3189155eb348f780f284896a08d2698` |
+| `ffmpeg-flac-padding-laced.mkv` | 9624 | `fd119f38aa91b1f97a6afd2c2d54089a97bab34ce1b9c58142a6d8360dbb2032` |
+| `ffmpeg-aac-padding.mkv` | 5701 | `ef5c8a06df4bbd55a0a383d0820f9d61657bbde35382605c9c8e15e280a4ec82` |
+| `ffmpeg-flac-padding.pcm` | 25600 | `958f8d35ed9bcff6ec8de241d1cbefd4cb50565880183664798837d112fc3d2e` |
+| `ffmpeg-aac-padding.pcm` | 28672 | `ede17d895a39db5ab91c512775a069dd48a10eb9befb05b3b8f95b8fd91a3ea4` |
+
+### Subtitles stored as pictures
+
+The `fate-` files hold subtitles of the FFmpeg FATE suite, <https://fate-suite.ffmpeg.org/sub/>. FFmpeg
+6.1.1 copied them (`-c:s copy`) beside `testsrc2=s=32x32` encoded with `-c:v mpeg2video -q:v 20`. A
+script compressed the VobSub packets with zlib and stated it in `ContentEncodings`, as Matroska
+writers do; FFmpeg reads the result.
+
+A script wrote the display sets of the `generated-` PGS files as a `.sup` stream, which FFmpeg
+copied into both containers. They use a palette change alone, an object in three segments, forced
+objects and an acquisition point. Another one wrote the DVB pages into the packets of a copied Matroska
+file: pixel strings of 2, 4 and 8 bits with and without map tables, the default color tables, short
+and full color entries, a color that keeps the background, and a display definition with a window.
+
+The tests hold the presentation times and, for each cue, the CRC-32 of the canvas with the rectangles
+of `avcodec_decode_subtitle2` of FFmpeg 6.1.1 drawn on it (`compute_clut=0` for DVB). FFmpeg
+does not advance over a run of the color that keeps the background, so the generated runs of it come
+last in their rows.
+
+| File | Content | Bytes | SHA-256 |
+|---|---|---:|---|
+| `fate-pgs.mkv` | `sub/pgs_sub.sup`: one display set of 1920x1080, and a second one that lost its end | 50,256 | `18d3f3ffc5242506dd5ecf34a8045a8edcbd0670eea1f037599877317cbafdf9` |
+| `generated-pgs.mkv` | Six display sets of 320x200 beside `testsrc2` | 7,854 | `e2003cf0de3b49da41ef455f8ad1398bd2ddbd2e27cd0378f5740dc28971f231` |
+| `generated-ts-pgs.m2ts` | The same sets, copied with `-mpegts_m2ts_mode 1 -f mpegts` | 24,576 | `55a15b88af9ca77b5a6d6d3b330e67e970c914c2f49868b4b39f3d20a752e99f` |
+| `fate-vobsub-zlib.mkv` | `sub/vobsub.idx` from 183 s for 7.2 s, its packets compressed | 8,386 | `402c8d7f565c16bd3c3cda5661c6701004a5b8ca64a7418163ba754060f11d53` |
+| `fate-dvb-subtitles.mkv` | `sub/dvbsubtest_filter.ts`: its subtitles up to 17.6 s | 6,953 | `71bf64d16a63a6c4852b92c1f2035f5e8e6939f105c25052b52ba2f7f5d83136` |
+| `fate-ts-dvb-subtitles.ts` | The same subtitles in a transport stream | 24,628 | `303f744ce8bdc9ca02a2fbe7e0e227455527e7543a56809c498ca26a3d33c3b6` |
+| `generated-dvb-subtitles.mkv` | Six pages with regions of 2, 4 and 8 bits | 8,630 | `5cfc63c43191bbb8a9438283f2de3448b1eb57a56da9bba2b7d8d40a2d0d28c4` |
+
+### Tracks without a decoder
+
+QuickTime Animation pictures beside two AAC tracks, and H.264 beside Vorbis and AAC, all from FFmpeg
+6.1.1:
+
+```bash
+in="-f lavfi -i testsrc2=s=32x32:r=5:d=1.5 -f lavfi -i sine=440:r=16000:d=1.5 -f lavfi -i sine=700:r=16000:d=1.5"
+tags="-metadata:s:a:0 language=eng -metadata:s:a:1 language=fra -bitexact"
+rle="-map 0 -map 1 -map 2 -c:v qtrle -pix_fmt rgb24 -c:a aac -aac_pns 0 -b:a 24k $tags"
+ffmpeg $in $rle ffmpeg-animation-aac.mov
+ffmpeg $in $rle -movflags +frag_keyframe+empty_moov+default_base_moof -frag_duration 500000 \
+  ffmpeg-fragments-animation-aac.mov
+ffmpeg $in -map 0 -map 1 -map 2 -c:v libx264 -c:a:0 libvorbis -c:a:1 aac -b:a 24k $tags \
+  ffmpeg-h264-vorbis-aac.mp4
+```
+
+The `.pcm` file holds the first 24,000 samples of FFmpeg's decode of the second sound track of
+`ffmpeg-animation-aac.mov`.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `ffmpeg-animation-aac.mov` | 14,606 | `0c420c8fdfbeaed3fe7252c12ac4bb47719b6770435e7633be47493b5a0636a0` |
+| `ffmpeg-fragments-animation-aac.mov` | 15,427 | `619eaac3b002811303cf3b4c5321200678b96f5926b0a75f2deb8336b107a2c0` |
+| `ffmpeg-h264-vorbis-aac.mp4` | 13,584 | `199b3e30b9363f4ea36f2582379c8a08c250ee2d34fdcbf0c393d7ff0c06b267` |
+| `ffmpeg-animation-aac.pcm` | 48,000 | `ceebaadc3a01e5c26cedb867d9eca88ebd680247fdf1fe266ffd15c3fed9666b` |

@@ -117,6 +117,7 @@ struct Renderer
     materials:                           Array!{GpuMaterial}          // Each scene material, then the default material.
     materialTable:                       Array!{MaterialRecord}       // Shader parameters of each material, indexed like `materials`.
     animatedMaterials:                   Array!{AnimatedMaterial}     // Materials the clips of the uploaded scene change.
+    variant:                             u32  = NoVariant             // Material variant `primitives` show.
     materialRevision:                    u64                          // Values of the world `animatedMaterials` hold, zero for the authored ones.
     samplers:                            Array!{SamplerHandle}        // Device sampler of each scene sampler.
     colorTextures:                       Array!{TextureHandle}        // sRGB copy of each scene image a material reads as a color.
@@ -302,9 +303,9 @@ impl Renderer
         // Without storage textures, the device's blits build the levels of the transmission copy.
         if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
         {
-            result.downsamplePipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, DownsampleShader), name: "downsample.comp"},
+            result.downsamplePipeline = try device.createComputePipeline({shaders: {glslCompute: DownsampleShader, name: "downsample.comp"},
                                                                           pushConstantBytes: cast(u32, #sizeof(DownsampleConstants))})
-            result.transmissionRefreshPipeline = try device.createComputePipeline({shaders: {glslCompute: cast(string, TransmissionRefreshShader), name: "transmissionrefresh.comp"},
+            result.transmissionRefreshPipeline = try device.createComputePipeline({shaders: {glslCompute: TransmissionRefreshShader, name: "transmissionrefresh.comp"},
                                                                                    pushConstantBytes: cast(u32, #sizeof(TransmissionRefreshConstants))})
         }
 
@@ -495,14 +496,14 @@ impl Renderer
             Memory.delete(cached.environment)
         }
 
-        if .imageStreaming
+        if let streaming = .imageStreaming
         {
-            Memory.delete(.imageStreaming)
+            ImageStreaming.close(streaming)
         }
 
-        if .meshStreaming
+        if let streaming = .meshStreaming
         {
-            Memory.delete(.meshStreaming)
+            MeshStreaming.close(streaming)
         }
 
         if let scheduler = .streamScheduler

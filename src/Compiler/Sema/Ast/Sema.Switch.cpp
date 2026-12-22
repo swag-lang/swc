@@ -1029,16 +1029,13 @@ namespace
             return Result::Continue;
         }
 
-        const auto expressions = sema.ast().nodeSpan(caseStmt.spanExprRef);
-        for (auto chunk = expressions.chunksBegin(); chunk != expressions.chunksEnd(); ++chunk)
+        const auto expressions = sema.ast().nodeRefs(caseStmt.spanExprRef);
+        for (const AstNodeRef exprRef : expressions)
         {
-            for (const AstNodeRef exprRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-            {
-                if (sema.node(exprRef).is(AstNodeId::RangeExpr))
-                    continue;
+            if (sema.node(exprRef).is(AstNodeId::RangeExpr))
+                continue;
 
-                SWC_RESULT(checkDuplicateConstCaseValue(sema, switchRef, exprRef, caseStmt.nodeWhereRef));
-            }
+            SWC_RESULT(checkDuplicateConstCaseValue(sema, switchRef, exprRef, caseStmt.nodeWhereRef));
         }
 
         return Result::Continue;

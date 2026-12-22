@@ -9,6 +9,8 @@ func volumeLocationNative(_: string)->VolumeLocation => {}
 
 func volumeNamesNative(_: string, _: *Array!{VolumeName}, _: *JournalStamp, _: maybe Checkpoint, _: string)->bool => false
 
+func volumeChangesNative(_: string, _: *JournalStamp, _: *VolumeChanges, _: maybe Checkpoint)->bool => false
+
 func volumeLinksNative(_: string, _: *Array!{String})->bool => false
 
 func volumeModifiedNative(_: File.Version)->Time.DateTime => {}

@@ -125,6 +125,9 @@ func journalNative(root: string)->JournalStamp
     return {id: data.UsnJournalID, next: data.NextUsn}
 }
 
+private func journalContains(data: USN_JOURNAL_DATA_V0, stamp: JournalStamp)->bool
+    => data.UsnJournalID == stamp.id and stamp.next >= Math.max(data.FirstUsn, data.LowestValidUsn) and stamp.next <= data.NextUsn
+
 // Reads a scalar from an already bounds-checked Windows USN record.
 #[Swag.Inline]
 private func usnValue!{T}(bytes: [..] const u8, offset: u64)->T
@@ -200,7 +203,17 @@ func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *Journ
         if not DeviceIoControl(handle, FSCTL_ENUM_USN_DATA, cast(LPVOID, ref input), #sizeof(input),
                                buffer.buffer, cast(DWORD, buffer.count), ref returned, null)
         {
-            return GetLastError() == ERROR_HANDLE_EOF
+            if GetLastError() != ERROR_HANDLE_EOF
+            {
+                return false
+            }
+
+            var changes: VolumeChanges
+            if not readNameChanges(handle, stamp, ref changes, buffer.toSlice(), checkpoint)
+            {
+                return false
+            }
+            return changes.apply(records, checkpoint)
         }
         if returned < 8 or returned > buffer.count or
            not appendVolumeBatch(buffer.toSlice()[until returned], records, ref input)
@@ -213,6 +226,102 @@ func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *Journ
         }
     }
     return false
+}
+
+private const UsnFileCreate = 0x00000100_u32
+private const UsnFileDelete = 0x00000200_u32
+private const UsnRenameNew = 0x00002000_u32
+private const UsnBasicInfoChange = 0x00008000_u32
+private const UsnReparseChange = 0x00100000_u32
+private const UsnNameReasons = UsnFileCreate | UsnFileDelete | UsnRenameNew | UsnBasicInfoChange | UsnReparseChange
+
+func volumeChangesNative(root: string, stamp: *JournalStamp, changes: *VolumeChanges, checkpoint: maybe Checkpoint)->bool
+{
+    if not stamp.id or not checkIndexWork(checkpoint)
+    {
+        return false
+    }
+
+    let handle = openVolume(volumeMountPath(root))
+    if not handle
+    {
+        return false
+    }
+
+    defer CloseHandle(handle)
+    var buffer: Array!{u8}
+    buffer.resize(128 * 1024)
+    return readNameChanges(handle, stamp, changes, buffer.toSlice(), checkpoint)
+}
+
+private func readNameChanges(handle: HANDLE, stamp: *JournalStamp, changes: *VolumeChanges, buffer: [..] u8,
+                             checkpoint: maybe Checkpoint)->bool
+{
+    let fence = readJournal(handle)
+    if not journalContains(fence, deref stamp)
+    {
+        return false
+    }
+
+    var input = READ_USN_JOURNAL_DATA_V0{StartUsn: stamp.next, ReasonMask: UsnNameReasons, UsnJournalID: stamp.id}
+    while input.StartUsn < fence.NextUsn
+    {
+        if not checkIndexWork(checkpoint)
+        {
+            return false
+        }
+        var returned: DWORD
+        if not DeviceIoControl(handle, FSCTL_READ_USN_JOURNAL, cast(LPVOID, ref input), #sizeof(input),
+                               buffer.buffer, cast(DWORD, buffer.count), ref returned, null) or
+           returned < 8 or returned > buffer.count
+        {
+            return false
+        }
+
+        let bytes = buffer[until returned]
+        let next  = usnValue!{s64}(bytes, 0)
+        if next <= input.StartUsn or not appendNameChanges(bytes, changes)
+        {
+            return false
+        }
+        input.StartUsn = next
+    }
+    stamp.next = input.StartUsn
+    return true
+}
+
+private func appendNameChanges(bytes: [..] const u8, changes: *VolumeChanges)->bool
+{
+    var offset = 8_u64
+    while offset < bytes.count
+    {
+        let length = volumeRecordLength(bytes, offset)
+        if not length
+        {
+            return false
+        }
+
+        let id = usnValue!{u64}(bytes, offset + 8)
+        let reason = usnValue!{u32}(bytes, offset + 40)
+        if id and (id & 0x0000FFFFFFFFFFFF_u64) >= 16
+        {
+            if reason & UsnFileDelete
+            {
+                changes.remove(id)
+            }
+            else if reason & UsnNameReasons
+            {
+                var name: VolumeName
+                if not readVolumeName(bytes[offset until offset + length], ref name)
+                {
+                    return false
+                }
+                changes.set(#move name)
+            }
+        }
+        offset += length
+    }
+    return true
 }
 
 private func restoreVolumeProgress(progress: *VolumeProgress, buffer: [..] u8, records: *Array!{VolumeName},
@@ -244,13 +353,8 @@ private func appendVolumeBatch(bytes: [..] const u8, records: *Array!{VolumeName
     var offset = 8_u64
     while offset < bytes.count
     {
-        if bytes.count - offset < 60
-        {
-            return false
-        }
-        let length = usnValue!{u32}(bytes, offset)
-        let major = usnValue!{u16}(bytes, offset + 4)
-        if length < 60 or length > bytes.count - offset or major != 2
+        let length = volumeRecordLength(bytes, offset)
+        if not length
         {
             return false
         }
@@ -260,27 +364,50 @@ private func appendVolumeBatch(bytes: [..] const u8, records: *Array!{VolumeName
             offset += length
             continue
         }
-        let nameLength = usnValue!{u16}(bytes, offset + 56)
-        let nameOffset = usnValue!{u16}(bytes, offset + 58)
-        if nameOffset < 60 or nameOffset % 2 or nameLength % 2 or
-           nameOffset > length or nameLength > length - nameOffset
+        var name: VolumeName
+        if not readVolumeName(bytes[offset until offset + length], ref name)
         {
             return false
         }
-
-        let text = Swag.makeSlice(cast([*] const u16, bytes.buffer + offset + nameOffset), nameLength / 2)
-        let fileName = Utf8.fromUtf16(text)
-        if not fileName.count or fileName == "." or fileName == ".." or
-           Utf8.contains(fileName.toString(), "/") or Utf8.contains(fileName.toString(), "\\")
-        {
-            return false
-        }
-        records.add({id: id,
-                     parent: usnValue!{u64}(bytes, offset + 16),
-                     attributes: File.FileAttributes.fromDWORD(usnValue!{u32}(bytes, offset + 52)),
-                     name: fileName})
+        records.add(#move name)
         offset += length
     }
+    return true
+}
+
+private func volumeRecordLength(bytes: [..] const u8, offset: u64)->u32
+{
+    if bytes.count - offset < 60
+    {
+        return 0
+    }
+    let length = usnValue!{u32}(bytes, offset)
+    let major = usnValue!{u16}(bytes, offset + 4)
+    return length >= 60 and length <= bytes.count - offset and major == 2 ? length : 0
+}
+
+private func readVolumeName(bytes: [..] const u8, name: *VolumeName)->bool
+{
+    let nameLength = usnValue!{u16}(bytes, 56)
+    let nameOffset = usnValue!{u16}(bytes, 58)
+    if nameOffset < 60 or nameOffset % 2 or nameLength % 2 or
+       nameOffset > bytes.count or nameLength > bytes.count - nameOffset
+    {
+        return false
+    }
+
+    let text = Swag.makeSlice(cast([*] const u16, bytes.buffer + nameOffset), nameLength / 2)
+    let fileName = Utf8.fromUtf16(text)
+    if not fileName.count or fileName == "." or fileName == ".." or
+       Utf8.contains(fileName.toString(), "/") or Utf8.contains(fileName.toString(), "\\")
+    {
+        return false
+    }
+
+    deref name = {id: usnValue!{u64}(bytes, 8),
+                  parent: usnValue!{u64}(bytes, 16),
+                  attributes: File.FileAttributes.fromDWORD(usnValue!{u32}(bytes, 52)),
+                  name: fileName}
     return true
 }
 

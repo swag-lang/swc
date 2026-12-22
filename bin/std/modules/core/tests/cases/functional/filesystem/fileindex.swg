@@ -5,6 +5,26 @@ using Swag
 
 #test
 {
+    var names: Array!{FileIndex.VolumeName}
+    names.add({id: 20, parent: 5, name: "before"})
+    names.add({id: 21, parent: 20, name: "child"})
+    names.add({id: 22, parent: 5, name: "deleted"})
+    var changes: FileIndex.VolumeChanges
+    changes.set({id: 20, parent: 5, name: "between"})
+    changes.set({id: 20, parent: 5, name: "after"})
+    changes.remove(22)
+    changes.set({id: 23, parent: 20, name: "new"})
+    changes.set({id: 24, parent: 5, name: "temporary"})
+    changes.remove(24)
+    Swag.require(changes.apply(ref names, null))
+    Swag.require(names.count == 3)
+    Swag.require(names[0].id == 20 and names[0].name == "after")
+    Swag.require(names[1].id == 21 and names[1].parent == 20 and names[1].name == "child")
+    Swag.require(names[2].id == 23 and names[2].parent == 20 and names[2].name == "new")
+}
+
+#test
+{
     let root = CoreTests.makeFilesystemTestPath("core_fileindex")
     let sub = Path.combine(root, "sub")
     defer discard catch Directory.delete(root, recurse: true)

@@ -119,6 +119,7 @@ const FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS = 0x00400000
 const FSCTL_SET_SPARSE = 0x000900C4_u32
 const FSCTL_QUERY_USN_JOURNAL = 0x000900F4_u32
 const FSCTL_ENUM_USN_DATA = 0x000900B3_u32
+const FSCTL_READ_USN_JOURNAL = 0x000900BB_u32
 
 // Input to FSCTL_ENUM_USN_DATA on NTFS.
 struct MFT_ENUM_DATA_V0
@@ -128,6 +129,20 @@ struct MFT_ENUM_DATA_V0
         StartFileReferenceNumber: u64
         LowUsn: s64
         HighUsn: s64
+    }
+}
+
+// Input to FSCTL_READ_USN_JOURNAL for NTFS 64-bit file references.
+struct READ_USN_JOURNAL_DATA_V0
+{
+    public
+    {
+        StartUsn:          s64   // First journal position to read.
+        ReasonMask:        u32   // Selects matching USN reason flags.
+        ReturnOnlyOnClose: u32   // Restricts records to handle closure when nonzero.
+        Timeout:          u64   // Wait interval in seconds when waiting for more records.
+        BytesToWaitFor:   u64   // Bytes to wait for at the end of the journal, zero for polling.
+        UsnJournalID:     u64   // Identity of the journal returned by FSCTL_QUERY_USN_JOURNAL.
     }
 }
 

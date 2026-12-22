@@ -433,7 +433,7 @@ private impl FileIndexService
                 {
                     return
                 }
-                let current = index.freshness() == .Current
+                let current = index.freshness() == .Current or (request.warm and index.tryRefreshVolumeNames(checkpoint))
                 .publish(location, #move index, loaded: true)
                 if current
                 {

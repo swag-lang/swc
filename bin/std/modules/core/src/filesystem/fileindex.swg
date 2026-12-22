@@ -156,7 +156,7 @@ private func writeSnapshotValue!{T}(bytes: *Array!{u8}, value: T)
 
 // An incrementally built index of names and metadata below one root.
 //
-// Entry identifiers remain stable until the index is cleared or loaded. The index
+// Entry identifiers remain stable until the index is replaced or refreshed. The index
 // does not follow directory links. Failed directory reads are counted and scanning
 // continues with the remaining directories.
 struct Index
@@ -368,7 +368,7 @@ impl Index
     //
     // The caller supplies an exclusively owned cache path and removes it after saving the
     // completed index. An empty path keeps progress in memory. An invalid or superseded cache
-    // starts from the beginning. A resumed index retains the journal stamp of the original scan.
+    // starts from the beginning. Changes since the initial batch are reconciled before publication.
     mtd tryVolumeNames(root: string, checkpoint: maybe Checkpoint, progressPath: string)->bool
     {
         let absolute = catch Path.absolute(root) { return false }
@@ -379,7 +379,53 @@ impl Index
         {
             return false
         }
+        return .buildVolumeNames(absolute, ref records, stamp, checkpoint, progressPath)
+    }
 
+    // Reconciles an NTFS names-only index with the changes since its saved journal cursor.
+    //
+    // Returns false without changing this index if the journal cannot cover the cursor, a
+    // change cannot be resolved, or the checkpoint stops the operation. The caller can then
+    // request a full rebuild. This operation does not enumerate the MFT again.
+    mtd tryRefreshVolumeNames(checkpoint: maybe Checkpoint = null)->bool
+    {
+        if not .namesOnly or .entries.isEmpty() or not .journal.id
+        {
+            return false
+        }
+
+        let root = .path(0)
+        var changes: VolumeChanges
+        var stamp = .journal
+        if not volumeChangesNative(root, ref stamp, ref changes, checkpoint)
+        {
+            return false
+        }
+        if not changes.updated.count and changes.deleted.isEmpty()
+        {
+            .journal = stamp
+            return true
+        }
+
+        var records: Array!{VolumeName}
+        records.reserve(.entries.count - 1)
+        for id in .entries.count - 1
+        {
+            if id % 4096 == 0 and not checkIndexWork(checkpoint)
+            {
+                return false
+            }
+            let entry = ref .entries[id + 1]
+            let parent = entry.parent == 0 ? 5_u64 : .entries[entry.parent].identity
+            records.add({id: entry.identity, parent: parent, attributes: entry.attributes, name: .name(cast(u32, id + 1))})
+        }
+
+        return changes.apply(ref records, checkpoint) and .buildVolumeNames(root, ref records, stamp, checkpoint, "")
+    }
+
+    private mtd buildVolumeNames(absolute: string, records: *Array!{VolumeName}, stamp: JournalStamp,
+                                checkpoint: maybe Checkpoint, progressPath: string)->bool
+    {
         let info = catch File.info(absolute) { return false }
         if not info.isDirectory()
         {
@@ -432,7 +478,8 @@ impl Index
                     continue
                 }
 
-                if ignored.contains(record.parent)
+                let parentRecord = record.parent & RecordMask
+                if ignored.contains(record.parent) or (parentRecord < 16 and parentRecord != RootRecord)
                 {
                     ignored.add(record.id)
                     record.id = 0
@@ -442,7 +489,7 @@ impl Index
                 }
 
                 var parent: u32
-                if (record.parent & RecordMask) == RootRecord
+                if parentRecord == RootRecord
                 {
                     parent = 0
                 }
@@ -462,9 +509,16 @@ impl Index
                 let id = cast(u32, staged.entries.count)
                 let info = File.FileInfo{attributes: record.attributes, identity: record.id}
                 staged.append(record.name, parent, ref info)
-                if record.attributes.has(.Directory) and not record.attributes.has(.ReparsePoint)
+                if record.attributes.has(.Directory)
                 {
-                    directories.add(record.id, id)
+                    if record.attributes.has(.ReparsePoint)
+                    {
+                        ignored.add(record.id)
+                    }
+                    else
+                    {
+                        directories.add(record.id, id)
+                    }
                 }
                 record.id = 0
                 remaining -= 1

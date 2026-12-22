@@ -11,8 +11,9 @@ using Core
 // a presentation time this far from its clock, belongs to another recording.
 private const MaxClockStep = 10 * cast(s64, ClockRate)
 
-// A multiplexer that rewrites clock references can put one slightly before the last.
-private const MaxClockJitter = cast(s64, ClockRate) / 100
+// A multiplexer that rewrites clock references can put one before the last, by less than the
+// tenth of a second that may separate two of them.
+private const MaxClockJitter = cast(s64, ClockRate) / 10
 
 // The most a clock can move across a signalled break and still count as the same clock.
 private const MaxSignalledStep = cast(s64, ClockRate)

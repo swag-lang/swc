@@ -1,6 +1,6 @@
 //! Format: MPEG-4 Part 2 (Simple and Advanced Simple Profile) decoder component.
-//! Supported: Rectangular 8-bit 4:2:0 video object layers: I, P and B video object planes, half-sample motion, four motion vectors a macroblock, unrestricted vectors, intra AC/DC prediction, and both the H.263 and MPEG quantisers.
-//! Not supported: Quarter-sample motion, global motion compensation, interlacing, data partitioning, reversible codes, sprites, and arbitrary object shapes.
+//! Supported: Rectangular 8-bit 4:2:0 video object layers: I, P, B and GMC planes, half- and quarter-sample motion, four motion vectors a macroblock, unrestricted vectors, interlaced pictures, intra AC/DC prediction, data partitioning with reversible codes, and both the H.263 and MPEG quantisers.
+//! Not supported: Static sprites, sprite brightness, scalability, reduced resolution, new prediction, complexity estimation, and arbitrary object shapes.
 //! Role: This file owns bit reading, start codes, and the video object layer and plane headers.
 //
 #global namespace Mpeg4
@@ -13,6 +13,9 @@ const VopIntra         = 0_u32
 const VopPredicted     = 1_u32
 const VopBidirectional = 2_u32
 const VopSprite        = 3_u32
+
+// What `sprite_enable` selects: global motion compensation, clause 6.3.3.
+const SpriteGlobalMotion = 2_u32
 
 // Start codes this decoder acts on, clause 6.3.1.
 const CodeVideoObjectSequence    = 0xB0_u32
@@ -209,6 +212,11 @@ const MvdPrefixes:      CodePrefixes = #run buildCodePrefixes(MvdTree)
 const DcLumaPrefixes:   CodePrefixes = #run buildCodePrefixes(DcLumaTree)
 const DcChromaPrefixes: CodePrefixes = #run buildCodePrefixes(DcChromaTree)
 
+private const ExtendedAspect = 15_u32
+
+// Sample aspect ratios by code, table 6-12. The first one is forbidden, those past the last reserved.
+private const SampleAspects: [6] { width, height: u32 } = [{0, 0}, {1, 1}, {12, 11}, {10, 11}, {16, 11}, {40, 33}]
+
 // What the setup headers of one video object layer state.
 struct Layer
 {
@@ -216,6 +224,8 @@ struct Layer
     shape:              u32
     width:              u32     // Visible luma samples.
     height:             u32
+    sampleAspectWidth:  u32     // Declared sample spacing, or zero when the stream leaves it unstated.
+    sampleAspectHeight: u32
     mbWidth:            u32     // Macroblocks across the coded picture.
     mbHeight:           u32
     timeIncrementBits:  u32  = 1
@@ -230,10 +240,13 @@ struct Layer
     interlaced:         bool
     obmcDisabled:       bool = true
     spriteEnable:       u32
+    warpPoints:         u32     // Points whose motion a global motion plane states.
+    warpAccuracy:       u32     // Global motion is in halves, quarters, eighths or sixteenths of a sample.
     quarterSample:      bool
     lowDelay:           bool
     complexityDisabled: bool = true
     dataPartitioned:    bool
+    reversibleCodes:    bool
     resyncDisabled:     bool
     configured:         bool
 }
@@ -305,9 +318,13 @@ impl Layer
             discard reader.read(3)     // video_object_layer_priority
         }
 
-        if reader.read(4) == 15
+        let aspect = reader.read(4)
+        .sampleAspectWidth  = aspect < SampleAspects.count ? SampleAspects[aspect].width : 0
+        .sampleAspectHeight = aspect < SampleAspects.count ? SampleAspects[aspect].height : 0
+        if aspect == ExtendedAspect
         {
-            discard reader.read(16)     // pixel aspect ratio
+            .sampleAspectWidth  = reader.read(8)
+            .sampleAspectHeight = reader.read(8)
         }
 
         if reader.bit() != 0
@@ -376,12 +393,7 @@ impl Layer
             fail UnsupportedFormatError{"MPEG-4 picture exceeds the supported size"}
         }
 
-        .interlaced = reader.bit() != 0
-        if .interlaced
-        {
-            fail UnsupportedFormatError{"video decoder does not read interlaced MPEG-4 Part 2"}
-        }
-
+        .interlaced   = reader.bit() != 0
         .obmcDisabled = reader.bit() != 0
         if not .obmcDisabled
         {
@@ -389,9 +401,23 @@ impl Layer
         }
 
         .spriteEnable = .versionId == 1 ? reader.bit() : reader.read(2)
-        if .spriteEnable
+        if .spriteEnable == SpriteGlobalMotion
         {
-            fail UnsupportedFormatError{"video decoder does not read MPEG-4 sprites or global motion compensation"}
+            .warpPoints   = reader.read(6)
+            .warpAccuracy = reader.read(2)
+            if .warpPoints > 3
+            {
+                fail UnsupportedFormatError{"video decoder does not read perspective MPEG-4 global motion"}
+            }
+
+            if reader.bit() != 0
+            {
+                fail UnsupportedFormatError{"video decoder does not read MPEG-4 sprite brightness changes"}
+            }
+        }
+        else if .spriteEnable
+        {
+            fail UnsupportedFormatError{"video decoder does not read MPEG-4 static sprites"}
         }
 
         if reader.bit() != 0
@@ -418,12 +444,7 @@ impl Layer
             .pairMatrices()
         }
 
-        .quarterSample = .versionId != 1 and reader.bit() != 0
-        if .quarterSample
-        {
-            fail UnsupportedFormatError{"video decoder does not read quarter-sample MPEG-4 Part 2"}
-        }
-
+        .quarterSample      = .versionId != 1 and reader.bit() != 0
         .complexityDisabled = reader.bit() != 0
         if not .complexityDisabled
         {
@@ -432,9 +453,18 @@ impl Layer
 
         .resyncDisabled  = reader.bit() != 0
         .dataPartitioned = reader.bit() != 0
-        if .dataPartitioned
+        .reversibleCodes = .dataPartitioned and reader.bit() != 0
+        if .versionId != 1
         {
-            fail UnsupportedFormatError{"video decoder does not read data-partitioned MPEG-4 Part 2"}
+            if reader.bit() != 0
+            {
+                fail UnsupportedFormatError{"video decoder does not read MPEG-4 new prediction"}
+            }
+
+            if reader.bit() != 0
+            {
+                fail UnsupportedFormatError{"video decoder does not read reduced resolution MPEG-4 Part 2"}
+            }
         }
 
         .mbWidth    = (.width + 15) / 16
@@ -459,6 +489,15 @@ struct PlaneHeader
     fcodeBackward:    u32 = 1
     timeIncrement:    u32
     moduloTime:       u32
+    topFieldFirst:    bool
+    alternateScan:    bool     // Every block is read in the alternate vertical scan.
+    warp:             Warp     // The motion of a global motion plane.
+}
+
+impl PlaneHeader
+{
+    // Whether the plane predicts from the anchor before it alone.
+    mtd const isForward()->bool => .codingType == VopPredicted or .codingType == VopSprite
 }
 
 // Reads a video object plane header, clause 6.2.5.
@@ -494,12 +533,28 @@ func readPlaneHeader(layer: *const Layer, reader: *BitReader, header: *PlaneHead
         return
     }
 
-    if header.codingType == VopPredicted
+    if header.codingType == VopSprite and layer.spriteEnable != SpriteGlobalMotion
+    {
+        fail UnsupportedFormatError{"video decoder does not read MPEG-4 sprite planes"}
+    }
+
+    if header.isForward()
     {
         header.rounding = reader.bit()
     }
 
     header.intraDcThreshold = reader.read(3)
+    if layer.interlaced
+    {
+        header.topFieldFirst = reader.bit() != 0
+        header.alternateScan = reader.bit() != 0
+    }
+
+    if header.codingType == VopSprite
+    {
+        try header.warp.read(layer, reader)
+    }
+
     header.quant = reader.read(layer.quantPrecision)
     if not header.quant
     {

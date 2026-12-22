@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns residual coding syntax and coefficient decoding.
 //
 #global namespace Hevc
@@ -28,6 +28,21 @@ enum RdpcmMode: u8
     Vertical
 }
 
+// Where a sub-block starts its Rice parameter from, clause 9.3.3.11.
+#[Swag.Inline]
+private func updateRiceLevel(level: *u8, remaining: u32)
+{
+    let shift = cast(u32, deref level >> 2)
+    if remaining >= (3_u32 << shift)
+    {
+        deref level += 1
+    }
+    else if 2 * remaining < (1_u32 << shift) and deref level
+    {
+        deref level -= 1
+    }
+}
+
 // What one call to residual coding reports back about the block it read.
 struct ResidualResult
 {
@@ -46,6 +61,7 @@ impl Decoder
     mtd residualCoding(_, _: s32, log2TrafoSize, component: u32, predModeIntra: u32, isIntra, bypass: bool)->ResidualResult fail
     {
         let pps  = unwrap .activePps
+        let sps  = unwrap .activeSps
         let size = 1_u32 << log2TrafoSize
 
         var result: #returntype
@@ -59,7 +75,20 @@ impl Decoder
             result.transformSkip = .cabac.decision(context) != 0
         }
 
-        if (bypass or result.transformSkip) and not isIntra and .activeSps!.explicitRdpcm
+        let isDirect = bypass or result.transformSkip
+        if isDirect and isIntra and sps.implicitRdpcm
+        {
+            if predModeIntra == IntraAngular10
+            {
+                result.rdpcmMode = .Horizontal
+            }
+            else if predModeIntra == IntraAngular26
+            {
+                result.rdpcmMode = .Vertical
+            }
+        }
+
+        if isDirect and not isIntra and sps.explicitRdpcm
         {
             let channel = component == 0 ? 0_u32 : 1_u32
             if .cabac.decision(CtxExplicitRdpcmFlag + channel)
@@ -71,7 +100,7 @@ impl Decoder
         // Both prefixes are stated before either suffix, clause 7.3.8.11.
         let prefixX = .readLastPrefix(component, log2TrafoSize, CtxLastSigCoeffXPrefix)
         let prefixY = .readLastPrefix(component, log2TrafoSize, CtxLastSigCoeffYPrefix)
-        if not prefixX and not prefixY
+        if not prefixX and not prefixY and not sps.residualExtensions
         {
             // Every scan starts at (0, 0), so only the inferred coefficient is present.
             .coefficients[0]    = .readDcLevel(component)
@@ -92,7 +121,7 @@ impl Decoder
         var scanIdx     = ScanDiagonal
         let directional = isIntra and
                           (log2TrafoSize == 2 or
-                           (log2TrafoSize == 3 and (component == 0 or .activeSps!.chromaFormatIdc == 3)))
+                           (log2TrafoSize == 3 and (component == 0 or sps.chromaFormatIdc == 3)))
         if directional
         {
             if predModeIntra >= 6 and predModeIntra <= 14
@@ -135,6 +164,12 @@ impl Decoder
         let subSide      = 1_u32 << subBlockLog2
         let lastSubBlock = cast(u32, ScanIndex[subBlockLog2, scanIdx, (lastY >> 2) * subSide + (lastX >> 2)])
         let lastScanPos  = cast(u32, ScanIndex[2, scanIdx, (lastY & 3) * 4 + (lastX & 3)])
+
+        // Range extension tools: one context for every coefficient of a block without a transform,
+        // and a Rice parameter that starts from the levels earlier blocks of the kind reached.
+        let singleContext = isDirect and sps.transformSkipContext
+        let riceLevel     = ref .cabac.riceLevels[(component ? 0_u32 : 2_u32) + (isDirect ? 1_u32 : 0_u32)]
+        let maximumRice   = sps.persistentRiceAdaptation ? 32_u32 : 4_u32
 
         var codedSubBlock: [64] bool
 
@@ -188,7 +223,18 @@ impl Decoder
 
             let contexts = cast([*] const u8, ref SigCtxScan[pattern, scanIdx, 0])
             let flagBase = CtxSigCoeffFlag + base
-            if codedFlags
+            if codedFlags and singleContext
+            {
+                let context = CtxSigCoeffFlagTransformSkip + (component ? 1_u32 : 0_u32)
+                for codedFlags - 1
+                {
+                    significant = (significant << 1) | .cabac.decision(context)
+                }
+
+                let hasFirst = (significant or not inferDcSignificant) ? .cabac.decision(context) : 1_u32
+                significant = (significant << 1) | hasFirst
+            }
+            else if codedFlags
             {
                 significant = .cabac.decisionRun(flagBase, contexts + 1, codedFlags - 1, significant)
 
@@ -268,19 +314,23 @@ impl Decoder
                 greater2 = .cabac.decision(CtxCoeffAbsLevelGreater2Flag + context) != 0
             }
 
+            // The greater-than-one loop left the unflagged coefficients in pending. They
+            // carry remaining levels, as do the flagged coefficients at their coded ceiling.
+            let greater2Bit = greater2 ? firstGreater1 : 0_u32
+            let escapes     = pending | (greater1 & ~firstGreater1) | greater2Bit
+            if escapes and sps.cabacBypassAlignment
+            {
+                .cabac.range = 256
+            }
+
             // A hidden sign belongs to the lowest scan position, so it removes the final bin.
             let signHidden = canHideSign and lastSigScanPos - firstSigScanPos > 3
             var signIndex  = significantCount - (signHidden ? 1_u32 : 0_u32)
             let signs      = .cabac.bypassBits(signIndex)
 
-            // The greater-than-one loop left the unflagged coefficients in pending. They
-            // carry remaining levels, as do the flagged coefficients at their coded ceiling.
-            let greater2Bit = greater2 ? firstGreater1 : 0_u32
-            let escapes     = pending | (greater1 & ~firstGreater1) | greater2Bit
-
             // Decode the remaining magnitudes and write only the significant positions.
             var sumAbsLevel    = significantCount + Swag.countOnes(greater1) + (greater2 ? 1_u32 : 0_u32)
-            var riceParam      = 0_u32
+            var riceParam      = sps.persistentRiceAdaptation ? cast(u32, deref riceLevel >> 2) : 0_u32
             var lastAbsLevel   = 0_u32
             var firstRemaining = true
             let positionsX     = cast([*] const u8, ref ScanX[2, scanIdx, 0])
@@ -298,10 +348,15 @@ impl Decoder
                 {
                     if not firstRemaining
                     {
-                        riceParam = Math.min(riceParam + (lastAbsLevel > 3 * (1_u32 << riceParam) ? 1_u32 : 0_u32), 4)
+                        riceParam = Math.min(riceParam + (lastAbsLevel > 3 * (1_u32 << riceParam) ? 1_u32 : 0_u32), maximumRice)
                     }
 
                     let remaining = .readCoeffAbsLevelRemaining(riceParam)
+                    if firstRemaining and sps.persistentRiceAdaptation
+                    {
+                        updateRiceLevel(riceLevel, remaining)
+                    }
+
                     level          += remaining
                     sumAbsLevel    += remaining
                     lastAbsLevel   = level
@@ -321,7 +376,7 @@ impl Decoder
 
                 let xC      = (xS << 2) + cast(u32, positionsX[scanPos])
                 let yC      = (yS << 2) + cast(u32, positionsY[scanPos])
-                let value   = cast(s32, Math.min(level, 32767_u32))
+                let value   = cast(s32, Math.min(level, sign ? 32768_u32 : 32767_u32))
                 let rowBits = 1_u32 << yC
                 .coefficients[yC * size + xC] = cast(s16, (sign ? -value : value))
                 .coefficientRows[xC] |= rowBits
@@ -363,7 +418,7 @@ impl Decoder
             level += .readCoeffAbsLevelRemaining(0)
         }
 
-        let value = cast(s32, Math.min(level, 32767_u32))
+        let value = cast(s32, Math.min(level, negative ? 32768_u32 : 32767_u32))
         return cast(s16, negative ? -value : value)
     }
 

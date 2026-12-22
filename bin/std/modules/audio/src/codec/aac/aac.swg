@@ -1,5 +1,5 @@
 //! Format: MPEG-4 AAC Low Complexity packet decoder component.
-//! Supported: 1024-sample AAC-LC access units, standard sample-rate indexes, channel configurations 1 through 6, long/short windows, TNS, intensity stereo, and perceptual noise substitution.
+//! Supported: 1024-sample AAC-LC access units, standard sample-rate indexes, channel configurations 1 through 6, long/short windows, TNS, intensity stereo, and perceptual noise substitution. Data stream elements are skipped.
 //! Not supported: Other AAC profiles, 960-sample frames, explicit sample rates, pulse data, gain control, core-coder dependencies, and extension flags.
 //! Role: This file owns AAC syntax, scale factors, spectral decoding, stereo tools, IMDCT, overlap, and PCM output.
 //
@@ -38,7 +38,7 @@ internal struct BitReader
     overrun: bool
 }
 
-private impl BitReader
+impl BitReader
 {
     func create(data: [*] const u8, length: u64)->BitReader => BitReader{data, length}
 
@@ -861,6 +861,28 @@ private struct TnsFilter
     length:    s32
     direction: s32
     lpc:       [13] f64
+}
+
+// Skips a data stream element, table 4.10: broadcasters use it for ancillary data.
+private func skipDataStream(reader: *BitReader)
+{
+    discard reader.get(4)
+    let isAligned = reader.get1() != 0
+    var count     = reader.get(8)
+    if count == 0xFF
+    {
+        count += reader.get(8)
+    }
+
+    if isAligned
+    {
+        discard reader.get(cast(s32, reader.left() % 8))
+    }
+
+    for count
+    {
+        discard reader.get(8)
+    }
 }
 
 #[Swag.ReflectPublic]
@@ -1776,6 +1798,10 @@ private impl AacCodec
 
                 decodedChannels += elementCount
             }
+            else if element == 4
+            {
+                skipDataStream(ref reader)
+            }
             else if element == 6
             {
                 var count = cast(s32, reader.get(4))
@@ -2199,7 +2225,7 @@ internal func decodePacketBatch(decoder: IPacketCodec, packets: [..] const ([..]
 
 impl IPacketCodec for AacCodec
 {
-    mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .AacLc
+    mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .AacLc or encoding == .AacLatm
 
     mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
     {
@@ -2271,7 +2297,17 @@ impl IPacketCodec for AacCodec
             fail BadParameterError{"AAC destination buffer is too small"}
         }
 
-        try .decodeRaw(packet, cast([*] s16, destination))
+        let output = cast([*] s16, destination)
+        if .sourceEncoding == .AacLatm
+        {
+            let unit = try readLatmAccessUnit(packet, cast(u32, .sampleRateIndex), cast(u32, .channels))
+            try .decodeRaw(unit.toSlice(), output)
+        }
+        else
+        {
+            try .decodeRaw(packet, output)
+        }
+
         return required
     }
 }

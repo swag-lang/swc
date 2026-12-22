@@ -1163,8 +1163,8 @@ private impl ModelReader
 
         for channel in text.count / 2
         {
-            let high = hexDigitValue(text[1 + channel * 2])
-            channels[channel] = (high << 4) | hexDigitValue(text[2 + channel * 2])
+            let high = Latin1.hexValue(text[1 + channel * 2])
+            channels[channel] = (high << 4) | Latin1.hexValue(text[2 + channel * 2])
         }
 
         return Pixel.Color{r: channels[0], g: channels[1], b: channels[2], a: channels[3]}.toLinear()

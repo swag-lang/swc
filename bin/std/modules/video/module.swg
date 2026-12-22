@@ -1,7 +1,7 @@
 /*
-Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AVI, ISO-BMFF, and
-Matroska readers also expose streamed sound tracks through [[Audio.SoundFile]], and Matroska readers
-expose timed text through [[Video.Subtitle.Track]]. Standalone subtitle documents use the same track
+Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AVI, ISO-BMFF,
+Matroska, and MPEG transport stream readers also expose streamed sound tracks through
+[[Audio.SoundFile]], and Matroska readers expose timed text through [[Video.Subtitle.Track]]. Standalone subtitle documents use the same track
 and cue model.
 
 Reading and writing are streamed: [[Video.Reader]] opens a stream by reading its
@@ -138,6 +138,18 @@ The built-in formats cover these streams.
   tracks are exposed on that same media timeline. The complete indexes continue in the
   background, and work may be interrupted through
   [[Video.Reader.requestCancel]]. Media payloads stay in the file.
+
+- MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264 or H.265
+  pictures and expose its ADTS AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer III sound tracks.
+  Packets of 188, 192, and 204 bytes are recognized from their content.
+  [[Video.Reader.programCount]] and [[Video.Reader.program]] list the programs, and
+  [[Video.Reader.open]] takes the number of the one to read. Opening reads the file once and keeps
+  a compact index of pictures and sound packets; the media stays in the file. Random access
+  starts at IDR, BLA, and CRA pictures and at H.264 recovery points. The 33-bit clock may wrap,
+  and a stream that restarts its clock, such as joined recordings, continues on one timeline.
+  Pictures damaged by lost packets are left out up to the next random access picture, and lost
+  sound becomes silence, so what remains keeps its time. A program that is scrambled, carries
+  MPEG-2 video, or changes its sequence parameters fails to open.
 
 - Raw Motion JPEG (`.mjpeg` and `.mjpg`) reads consecutive, self-contained JPEG pictures of
   constant dimensions. Each picture is a seek point. The reader indexes the picture boundaries

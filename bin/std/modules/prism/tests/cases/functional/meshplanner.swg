@@ -321,3 +321,47 @@ using Core
     Swag.check(meshes.meshes[0].preparingHead == header)
     meshes.stop(0)
 }
+
+// A completed image plan applies only under limits at least as loose as those it was built with.
+#test
+{
+    if Swag.jit()
+    {
+        return
+    }
+
+    var files = documentFiles()
+    var image = Pixel.Image.create(4, 4, .RGBA8)
+    image.fill(Pixel.Color.fromRgb(255, 0, 0))
+    var png   = expect image.encode("base.png")
+    let bytes = unwrap png.toSlice()
+    let path  = files.write("base.png", bytes)
+
+    var scheduler: StreamingScheduler
+    scheduler.files = Streaming.FileSource.create({backend: .Threads})
+    scheduler.executor.start()
+    let images = ImageStreaming.create({}, null, false, scheduler: ref scheduler)
+    defer Memory.delete(images)
+    images.add(0, {path: path, size: bytes.count}, {color: true})
+    images.loader.waitFor(images.images[0].whole)
+    let planner = unwrap images.planner
+    planner.demandFrame = 1
+    planner.demand[0]   = {frame: 1, scale: 4, coverage: 0.25}
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})
+    let admitted = func|ref renderer, images, planner|(planBudget, budget: u64, planViewOnly, viewOnly: bool)->u64
+    {
+        images.startPlan(1024, planBudget, trim: false, viewDemandOnly: planViewOnly)
+        planner.work.wait()
+        Swag.require(planner.ready and planner.uploads.count == 1)
+        expect renderer.takeImagePlan(images, planner, 1024, budget, viewOnly)
+        return planner.uploads.count
+    }
+
+    Swag.check(admitted(2048, 2048, false, false) == 1)
+    Swag.check(admitted(2048, 1024, false, false) == 0, "the plan admits more than the lowered upload budget")
+    Swag.check(admitted(1024, 2048, false, false) == 1)
+    Swag.check(admitted(2048, 2048, false, true) == 0, "the plan prefetches after a switch to measured demand")
+    Swag.check(admitted(2048, 2048, true, false) == 1, "a stricter plan must still load")
+}

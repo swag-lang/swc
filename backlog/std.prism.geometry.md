@@ -763,21 +763,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   unavailable when that snapshot can no longer be replayed.
 - Related: std.prism.geometry.006
 
-### std.prism.geometry.023 — Keep tiled picks out of the deformation motion history
-
-- Evidence: a tiled pick of a retained frame uploads that frame's
-  joints through the same `uploadFrame` that rotates current and
-  previous deformation arrays for normal rendering. Draw poses
-  at joint translations 0 and 1, pick the first frame, then draw
-  at 2. Motion is measured from the picked pose at 0 instead of
-  from the previously rendered pose at 1.
-- Next: use a pick-scoped palette upload or keep auxiliary uploads
-  out of the render history rotation. Compare G-buffer motion
-  across the same animation with and without a tiled pick.
-- Done when: picking an older pose gives the correct hit without
-  changing the next rendered frame's deformation motion.
-- Related: std.prism.geometry.022, std.prism.gi.028
-
 ### std.prism.geometry.024 — Reject previous deformation from a reused instance slot
 
 - Evidence: `Deformation.captured` uses the previous palette when
@@ -850,33 +835,19 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   normals and normal-mapped shading within the encoding tolerance.
 - Related: std.prism.geometry.003, std.prism.geometry.027
 
-### std.prism.geometry.033 — Preserve deformation motion across cameras in a view batch
+### std.prism.geometry.033 — Give a view that skipped a batch its own previous deformation
 
-- Evidence: `renderViews` uploads deformation for each camera.
-  Each upload advances the renderer-wide current and previous
-  palettes, even though all cameras read the same world pose.
-  The second view can compare the current joints or morph
-  weights to themselves and emit zero deformation motion.
-- Next: draw two static cameras across consecutive poses,
-  then swap camera order. Share the right palette pair across
-  the batch and account for views with different histories.
-- Done when: both cameras report the expected deformation motion
-  independent of drawing order.
-- Related: std.prism.geometry.023, std.prism.geometry.024
-
-### std.prism.geometry.034 — Consume cluster-cut readback once per submitted cut
-
-- Evidence: a slot with only seeded views can pass the feedback
-  length check after its pending view and caster arrays are
-  cleared. When the slot records no new cut, its feedback lengths
-  remain valid and later frames can invalidate and traverse the
-  same global cluster demand buffer again.
-- Next: mark each submitted result consumed after copying.
-  Disable cuts after a seed-only cut in a scene with GPU
-  instance culling still active and count readbacks per slot.
-- Done when: each submitted cut contributes feedback at most
-  once and frames without a cut do no repeated demand readback.
-- Related: std.prism.geometry.006, std.prism.streaming.017
+- Evidence: the cameras of one `renderViews` batch share the
+  poses of the batch and of the batch before. A view left out
+  of a batch keeps its older camera and transforms, but its
+  next deformed draws still start from the last uploaded poses.
+  Their motion then covers less time than the camera's.
+- Next: draw two views across consecutive poses, leave one out
+  of a batch and draw both again. Either keep the poses a view
+  last drew or treat its deformation as having no history.
+- Done when: a view that rejoins the batch reports motion over
+  one interval for its camera, transforms and poses.
+- Related: std.prism.geometry.024
 
 ### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
 
@@ -890,7 +861,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   actual IDs while changing the camera with both levels resident.
 - Done when: picking an older close or distant frame preserves
   its original hit coverage, with an explicit residency fallback.
-- Related: std.prism.geometry.022, std.prism.geometry.023
+- Related: std.prism.geometry.022
 
 ### std.prism.geometry.037 — Apply camera hysteresis to the GPU's classic LOD fallback
 
@@ -905,21 +876,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the fallback follows the configured hysteresis
   and still switches after crossing the actual exit threshold.
 - Related: std.prism.geometry.001
-
-### std.prism.geometry.041 — Bound indirect instance-tree dispatches across shadow views
-
-- Evidence: shadow culling dispatches the tree root by view on Y,
-  then appends all surviving node and view pairs into the X count
-  of each indirect descendant dispatch. With 100,000 instances in
-  1,563 leaves and 48 overlapping spot views, the leaf dispatch
-  can need 75,024 groups on X, past Vulkan's guaranteed 65,535.
-- Next: capture the indirect group counts for overlapping views
-  above the device limit. Tile or batch the node and view pairs
-  and compare caster coverage with the traversal that skips the
-  instance tree.
-- Done when: every dispatch fits the device and each surviving
-  pair contributes its casters once.
-- Related: std.prism.geometry.007
 
 ### std.prism.geometry.043 — Preserve small HLOD triangles across distant cell offsets
 
@@ -937,21 +893,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: batching at a ratio of one preserves the small
   triangle after rebasing and the disk round trip.
 - Related: std.prism.geometry.003, std.prism.geometry.028
-
-### std.prism.geometry.045 — Keep existing deformation motion when the palette grows
-
-- Evidence: a new joint or morph range can append to the frame's
-  palette without changing the existing ranges. When the total
-  lengths differ, `Deformation.captured` uses the current palette
-  as previous for every draw. Unrelated animated placements
-  then report zero deformation motion for that frame.
-- Next: animate a skinned character with a fixed model transform
-  and add a second deformed instance between two frames. Compare
-  the first character's G-buffer motion with a run without the
-  addition. Select previous data per continuing placement range.
-- Done when: existing characters retain their deformation
-  motion across growth and new ranges use the current pose.
-- Related: std.prism.geometry.024, std.prism.geometry.033
 
 ### std.prism.geometry.047 — Dispatch late cluster tests for the emitted cut
 
@@ -1017,20 +958,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   used for its projected cut.
 - Related: std.prism.geometry.003, std.prism.geometry.006
 
-### std.prism.geometry.054 — Refresh caster LODs in every virtual shadow atlas
-
-- Evidence: changing the global mesh shadow tolerance marks
-  the default view's virtual shadow pages for redraw. Named
-  views hold separate atlases, and unchanged geometry residency
-  leaves those pages using their previous caster level.
-- Next: warm two named views on a static caster with two
-  resident levels of distinct silhouette. Change the tolerance
-  to zero and compare the cached views with freshly drawn
-  atlases. Carry the tolerance change to each active atlas.
-- Done when: all views redraw affected pages once, and
-  assigning the same tolerance again leaves the pages reusable.
-- Related: std.prism.geometry.027, std.prism.geometry.041
-
 ### std.prism.geometry.056 — Seed resident cluster cuts for mounted HLOD meshes
 
 - Evidence: the renderer builds its primitive eligibility table
@@ -1061,7 +988,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: steady scene size bounds the retained history,
   replacement placements receive their own decisions and
   persistent placements still reuse valid feedback.
-- Related: std.prism.geometry.034, std.prism.geometry.037
+- Related: std.prism.geometry.037
 
 ### std.prism.geometry.067 — Prepare only submitted pipelines for tiled picking
 
@@ -1120,16 +1047,14 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.078 — Keep cluster cut buffer descriptors within the storage range limit
 
-- Evidence: cluster view, output and visibility buffers grow by
-  fifty percent and expose the entire allocation through their
-  storage descriptors. A 96 MiB cut can consequently declare a
-  144 MiB range on a device with a 128 MiB limit, although the
-  data needed for this frame fits.
-- Next: exercise each growth path with a test storage range limit.
-  Bound the descriptor for a fitting cut and select a segmented or
-  classic path before a cut whose working data exceeds the limit.
-- Done when: fitting cuts keep their full data and no path issues
-  a descriptor beyond the device's supported range.
+- Evidence: the room for growth of the cut, culling and draw
+  tables stops at the device's storage range, but a cut whose
+  data for the frame exceeds that range still gets a buffer and
+  a descriptor of its whole size.
+- Next: exercise a cut above a test storage range limit and
+  select a segmented or classic path before preparing it.
+- Done when: no path issues a descriptor beyond the device's
+  supported range and the affected casters keep their coverage.
 - Related: std.prism.geometry.001, std.prism.geometry.055
 
 ### std.prism.geometry.081 — Keep cluster bounds conservative at large world coordinates
@@ -1184,4 +1109,4 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the first frame of either transition retains
   coverage and the usual reversible fade or immediate switch
   completes once ready, with no synchronous pipeline build.
-- Related: std.prism.streaming.065, std.prism.streaming.147
+- Related: std.prism.streaming.147

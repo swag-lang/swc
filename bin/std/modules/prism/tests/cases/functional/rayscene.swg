@@ -273,3 +273,22 @@ using Core, Core.Math
         Swag.require(renderer.rayScene.punctual[index].position.x == cast(f32, index))
     }
 }
+
+// The error a traced scene allows its proxies comes from the bounds of the scene for every view,
+// whatever the order of the views and whichever of them traces the probes.
+#test
+{
+    var scene = screenCube()
+    var device: RecordingDevice
+    device.featureSet.rayQuery = false
+    let gpu: IDevice = ref device
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.screenSpace.enabled = true
+    let reflections = RenderSettings{screenSpace: {enabled: true}, tracedReflections: {enabled: true}, globalIllumination: {proxyError: 0.1}}
+    let probes      = RenderSettings{globalIllumination: {enabled: true, proxyError: 0.5}}
+    expect renderer.upload(ref scene, [reflections, probes])
+    let first = renderer.streamingProxyBound
+    expect renderer.upload(ref scene, [probes, reflections])
+    Swag.require(first > 0 and first == renderer.streamingProxyBound)
+    Swag.require(first < 0.1, "the view without probes measured its proxies against no scene")
+}

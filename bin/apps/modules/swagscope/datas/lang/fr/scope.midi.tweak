@@ -51,3 +51,16 @@ err_TooManyNotes le fichier MIDI contient trop de notes pour être affiché sans
 err_Header       le fichier ne contient pas d'en-tête Standard MIDI valide
 err_Track        la chaîne des pistes MIDI se termine avant le nombre déclaré
 err_Event        un événement MIDI se termine hors de sa piste
+ui_Muted         muette
+ui_Solo          solo
+ui_MutedTracks   Pistes muettes
+ui_SoloedTracks  Pistes en solo
+ui_None          Aucune
+ui_BeatsPerMinute % BPM
+ui_SilentPlayback Pause (aucune sortie audio, la partition défile en silence)
+ui_NotPlayable   Cette partition ne peut pas être jouée
+ui_TimeError     Saisissez un temps dans cette partition : mm:ss, hh:mm:ss, ou un nombre de secondes signé.
+cmd_MuteTrack    Couper la piste
+cmd_SoloTrack    Écouter la piste en solo
+cmd_HearAllTracks Écouter toutes les pistes
+cmd_FollowPlayback Suivre la lecture

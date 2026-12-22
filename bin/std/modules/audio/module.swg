@@ -20,6 +20,9 @@ default Windows backend is XAudio2; Linux uses FAudio through the SDL audio devi
 playable file prefix on every flush, fills silence gaps, and can resume from that prefix after an
 interruption.
 [[Audio.Flac.Writer]] compresses PCM16 recordings into resumable native FLAC files.
+[[Audio.SoundFile.fromSource]] makes a sound of samples computed while they play, through
+[[Audio.ISampleSource]]. [[Audio.Midi.Synthesizer]] is a small General MIDI synthesizer without a
+sound bank, and [[Audio.Midi.SequencePlayer]] plays timed MIDI messages through it.
 [[Audio.Resampler]] converts streaming PCM between sample rates and adjusts its ratio for clock drift.
 [[Audio.Aac.Encoder]] encodes mono or stereo PCM16 to AAC-LC packets in full or voice bandwidth.
 [[Audio.Aac.StreamEncoder]] buffers arbitrary PCM16 chunks into packets and reports the 1024-frame priming delay.

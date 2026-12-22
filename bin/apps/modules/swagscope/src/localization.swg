@@ -254,6 +254,7 @@ struct AppStrings
     options_PitchLabels:           string = "Pitch Labels"
     options_KeyboardWidth:         string = "Keyboard Width"
     options_KeySignatureHighlight: string = "Key Signature Highlight"
+    options_FollowPlayback:        string = "Follow Playback"
     options_SubtitleFont:          string = "Subtitle Font"
     options_SubtitleSize:          string = "Subtitle Size"
     options_SubtitleEffect:        string = "Subtitle Effect"
@@ -704,6 +705,20 @@ struct AppStrings
     help_MidiFit:                      string = "Fit the whole piece in the window."
     help_MidiZoomMenu:                 string = "Open the menu of zoom levels."
     help_MidiTempoMarks:               string = "Show or hide the tempo changes."
+    help_MidiPlayPause:                string = "Play the score, or pause it."
+    help_MidiStop:                     string = "Stop playing and go back to the start of the score."
+    help_MidiSeekBackward:             string = "Go back ten seconds in the score."
+    help_MidiSeekForward:              string = "Go forward ten seconds in the score."
+    help_MidiGoToBeginning:            string = "Go to the start of the score."
+    help_MidiGoToTime:                 string = "Go to a time in the score."
+    help_MidiMute:                     string = "Silence the score, or let it be heard again."
+    help_MidiVolumeUp:                 string = "Raise the volume of the score."
+    help_MidiVolumeDown:               string = "Lower the volume of the score."
+    help_MidiFollow:                   string = "Turn the page of the score with the play head, or leave the view still."
+    help_MidiPlayMode:                 string = "Choose what follows the end of the score."
+    help_MidiMuteTrack:                string = "Silence one track of the score, or let it be heard again."
+    help_MidiSoloTrack:                string = "Play one track of the score without the others."
+    help_MidiHearAllTracks:            string = "Clear every muted and soloed track."
     help_SoundGoToLandmark:            string = "Go to a landmark of the sound."
     help_SoundGoToTime:                string = "Go to a time of the sound."
     help_SoundPlayPause:               string = "Play or pause the sound."
@@ -978,6 +993,7 @@ private func resolveScopePropertyText(key: string)->maybe string
     case "Pitch Labels":                                             return texts.options_PitchLabels
     case "Keyboard Width":                                           return texts.options_KeyboardWidth
     case "Key Signature Highlight":                                  return texts.options_KeySignatureHighlight
+    case "Follow Playback":                                          return texts.options_FollowPlayback
     case "Subtitle Font":                                            return texts.options_SubtitleFont
     case "Subtitle Size":                                            return texts.options_SubtitleSize
     case "Subtitle Effect":                                          return texts.options_SubtitleEffect

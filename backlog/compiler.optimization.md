@@ -1151,3 +1151,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: a module can build with unfused arithmetic or the reference states exactly what
   Release does.
 - Related: std.softgpu.007
+
+### compiler.optimization.179 — Fold a chain of bounds-checked tests in fewer sweeps
+
+- Evidence: in `devmode`, the pre-RA loop folds about one link of `line[at] == 'a' or line[at] == 'b' ...`
+  every two sweeps. `severityAt` in Swag Scope shrinks from 1688 to 438 instructions over 24 sweeps and
+  was still shrinking when it met the former fixed limit. `branch-simplify` removes the most each time,
+  after `copy-elim` and `instcombine` have exposed one more block.
+- Impact: every sweep reruns the whole pass list, so parsers and scanners pay a compile time that
+  grows with the length of the chain.
+- Next: find why `branch-simplify` stops after one merged block, and let it, or value numbering, carry
+  the known element and bound through the remaining links in the same sweep.
+- Done when: `bin/unittests/native/optimizer/long_test_chain.swg` settles in fewer than ten sweeps in
+  `devmode` with the same final instruction count.

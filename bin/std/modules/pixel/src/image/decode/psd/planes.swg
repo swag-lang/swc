@@ -378,6 +378,23 @@ impl Plane
         return .lengthSize == 4 ? readU32(entry) : readU16(entry)
     }
 
+    // Moves over `count` packed rows from `first`. Rows past the data fail when they are read.
+    mtd skipRows(first, count: u64)
+    {
+        if .stored
+        {
+            return
+        }
+
+        var size: u64
+        for row in first until first + count
+        {
+            size += .packedSize(row)
+        }
+
+        .packed = .packed[Math.min(size, .packed.count) to]
+    }
+
     // Returns row `y`, unpacking into `target` when needed. Packed rows are read in order.
     mtd readRow(y: u64, target: [*] u8, rowBytes: u64)->[*] const u8 fail
     {
@@ -453,6 +470,55 @@ impl ColorLayout
     // Converts every row of `planes` into `image`. Alpha follows the colors.
     mtd const storeRows(image: *Image, planes: [..] Plane) fail
     {
+        // A batch has to repay its dispatch. Several batches for each worker balance rows that
+        // do not pack equally well. Stored rows only need a conversion.
+        const MaxBatches = 64
+        let minBatchBytes = planes[0].stored ? 256 * 1024_u64 : 64 * 1024
+        let height        = cast(u64, image.height)
+        var batches: u64  = Math.min(image.byteCount / minBatchBytes, height, MaxBatches)
+        if batches >= 4
+        {
+            batches = Math.min(batches, cast(u64, Swag.workerCount()) * 4)
+        }
+
+        if batches < 4 or Swag.workerCount() < 2
+        {
+            try .storeRowRange(image, planes, 0, height)
+            return
+        }
+
+        // Each packed row starts where the previous one ends.
+        var parts:  [MaxBatches][MaxPlanes] Plane
+        var errors: [MaxBatches] Swag.Error
+        for batch in batches
+        {
+            let first = batch * height / batches
+            let end   = (batch + 1) * height / batches
+            for ref plane, index in planes
+            {
+                parts[batch][index] = deref plane
+                plane.skipRows(first, end - first)
+            }
+        }
+
+        let layout: *const ColorLayout = me
+        let count = planes.count
+        parallel for |layout, image, height, batches, count, ref parts, ref errors| batch in batches
+        {
+            let first = batch * height / batches
+            let end   = (batch + 1) * height / batches
+            catch layout.storeRowRange(image, parts[batch][until count], first, end) as e { errors[batch].capture(e) }
+        }
+
+        for batch in batches
+        {
+            try errors[batch].raise()
+        }
+    }
+
+    // Converts the rows from `first` until `end`. The planes are positioned on `first`.
+    private mtd const storeRowRange(image: *Image, planes: [..] Plane, first, end: u64) fail
+    {
         let width    = cast(u64, image.width)
         let rowBytes = .rowBytes(width)
         let channels = cast(u32, image.pixelFormat.channels())
@@ -461,7 +527,7 @@ impl ColorLayout
         scratch.reserve(rowBytes * count)
         let unused = cast([*] const u8, scratch.storage())
         var rows   = [unused, unused, unused, unused, unused]
-        for y in image.height
+        for y in cast(s32, first) until cast(s32, end)
         {
             for i in count
             {

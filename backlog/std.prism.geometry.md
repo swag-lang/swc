@@ -763,21 +763,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   unavailable when that snapshot can no longer be replayed.
 - Related: std.prism.geometry.006
 
-### std.prism.geometry.023 — Keep tiled picks out of the deformation motion history
-
-- Evidence: a tiled pick of a retained frame uploads that frame's
-  joints through the same `uploadFrame` that rotates current and
-  previous deformation arrays for normal rendering. Draw poses
-  at joint translations 0 and 1, pick the first frame, then draw
-  at 2. Motion is measured from the picked pose at 0 instead of
-  from the previously rendered pose at 1.
-- Next: use a pick-scoped palette upload or keep auxiliary uploads
-  out of the render history rotation. Compare G-buffer motion
-  across the same animation with and without a tiled pick.
-- Done when: picking an older pose gives the correct hit without
-  changing the next rendered frame's deformation motion.
-- Related: std.prism.geometry.022, std.prism.gi.028
-
 ### std.prism.geometry.024 — Reject previous deformation from a reused instance slot
 
 - Evidence: `Deformation.captured` uses the previous palette when
@@ -850,19 +835,19 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   normals and normal-mapped shading within the encoding tolerance.
 - Related: std.prism.geometry.003, std.prism.geometry.027
 
-### std.prism.geometry.033 — Preserve deformation motion across cameras in a view batch
+### std.prism.geometry.033 — Give a view that skipped a batch its own previous deformation
 
-- Evidence: `renderViews` uploads deformation for each camera.
-  Each upload advances the renderer-wide current and previous
-  palettes, even though all cameras read the same world pose.
-  The second view can compare the current joints or morph
-  weights to themselves and emit zero deformation motion.
-- Next: draw two static cameras across consecutive poses,
-  then swap camera order. Share the right palette pair across
-  the batch and account for views with different histories.
-- Done when: both cameras report the expected deformation motion
-  independent of drawing order.
-- Related: std.prism.geometry.023, std.prism.geometry.024
+- Evidence: the cameras of one `renderViews` batch share the
+  poses of the batch and of the batch before. A view left out
+  of a batch keeps its older camera and transforms, but its
+  next deformed draws still start from the last uploaded poses.
+  Their motion then covers less time than the camera's.
+- Next: draw two views across consecutive poses, leave one out
+  of a batch and draw both again. Either keep the poses a view
+  last drew or treat its deformation as having no history.
+- Done when: a view that rejoins the batch reports motion over
+  one interval for its camera, transforms and poses.
+- Related: std.prism.geometry.024
 
 ### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
 
@@ -876,7 +861,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   actual IDs while changing the camera with both levels resident.
 - Done when: picking an older close or distant frame preserves
   its original hit coverage, with an explicit residency fallback.
-- Related: std.prism.geometry.022, std.prism.geometry.023
+- Related: std.prism.geometry.022
 
 ### std.prism.geometry.037 — Apply camera hysteresis to the GPU's classic LOD fallback
 
@@ -908,21 +893,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: batching at a ratio of one preserves the small
   triangle after rebasing and the disk round trip.
 - Related: std.prism.geometry.003, std.prism.geometry.028
-
-### std.prism.geometry.045 — Keep existing deformation motion when the palette grows
-
-- Evidence: a new joint or morph range can append to the frame's
-  palette without changing the existing ranges. When the total
-  lengths differ, `Deformation.captured` uses the current palette
-  as previous for every draw. Unrelated animated placements
-  then report zero deformation motion for that frame.
-- Next: animate a skinned character with a fixed model transform
-  and add a second deformed instance between two frames. Compare
-  the first character's G-buffer motion with a run without the
-  addition. Select previous data per continuing placement range.
-- Done when: existing characters retain their deformation
-  motion across growth and new ranges use the current pose.
-- Related: std.prism.geometry.024, std.prism.geometry.033
 
 ### std.prism.geometry.047 — Dispatch late cluster tests for the emitted cut
 
@@ -1139,4 +1109,4 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the first frame of either transition retains
   coverage and the usual reversible fade or immediate switch
   completes once ready, with no synchronous pipeline build.
-- Related: std.prism.streaming.065, std.prism.streaming.147
+- Related: std.prism.streaming.147

@@ -463,6 +463,17 @@ impl Streaming.ISource for CatalogReadSource
     Swag.require(cells.trySetDetail(10, children, false))
     Swag.require(world.instanceCount() == 1 and cells.isReady(12))
     Swag.require(cells.trySetDetail(10, children, true) and world.instanceCount() == 2)
+
+    // A child that loses its texture during a fade keeps the proxy until it has it again.
+    Swag.require(cells.trySetDetail(10, children, false) and world.instanceCount() == 1)
+    Swag.require(not cells.advanceDetail(10, children, true, 0.125) and world.instanceCount() == 3)
+    let image = ref (unwrap renderer.imageStreaming).images[0]
+    let bytes = image.residentBytes
+    image.residentBytes = 0
+    Swag.require(not cells.trySetDetail(10, children, true) and world.instanceCount() == 3)
+    Swag.require(not cells.advanceDetail(10, children, true, 0.125) and world.instanceCount() == 3)
+    image.residentBytes = bytes
+    Swag.require(cells.advanceDetail(10, children, true, 0.125) and world.instanceCount() == 2)
 }
 
 // An unavailable occlusion map can use its placeholder once loading has failed.

@@ -712,3 +712,60 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     renderer.settings.headlight *= 0.5
     Swag.require(ageAfterEdit(ref world) > 0, "a headlight that lights nothing restarts the reflections")
 }
+
+// Draws a frame of `world` and returns the radius its occlusion pass searched.
+func occlusionReach(device: *RecordingDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->f32
+{
+    let start = device.submissions.count
+    expect renderer.render(world, camera, target, {0, 0, 0, 1})
+    for ref submission in device.submissions.toSlice()[start until device.submissions.count]
+    {
+        var pipeline = 0_u32
+        for command in submission.commands
+        {
+            if command.kind == .SetPipeline
+            {
+                pipeline = command.pipeline.id
+            }
+            else if command.kind == .SetPushConstants and pipeline == renderer.screenSpace.gtaoPipeline.id
+            {
+                return cast(*const GtaoConstants, ref submission.uniforms[command.dataOffset]).radius
+            }
+        }
+    }
+
+    return -1
+}
+
+// The ambient occlusion keeps its configured reach until the probes are first updated, and only
+// then leaves the light beyond their near field to them.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.solarSky.enabled                    = false
+    renderer.settings.screenSpace.enabled                 = true
+    renderer.settings.screenSpace.occlusion.enabled       = true
+    renderer.settings.screenSpace.occlusion.radius        = 1000
+    renderer.settings.globalIllumination.useRadianceCache = false
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+
+    Swag.require(occlusionReach(ref device, ref renderer, ref world, camera, target) == 1000)
+    renderer.settings.globalIllumination.enabled = true
+    let pending = occlusionReach(ref device, ref renderer, ref world, camera, target)
+    Swag.require(renderer.globalIllumination.active and not renderer.globalIllumination.updated)
+    Swag.require(pending == 1000, "the occlusion lost its reach to probes that hold no light")
+
+    expect renderer.upload(ref scene)
+    let updated = occlusionReach(ref device, ref renderer, ref world, camera, target)
+    Swag.require(renderer.globalIllumination.updated)
+    Swag.require(updated == 0.5_f32 * renderer.globalIllumination.volume.spacing[0])
+}

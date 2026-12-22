@@ -103,7 +103,7 @@ internal impl Renderer
         {
             if let planner = ready.planner
             {
-                try .takeImagePlan(ready, planner, .streamTrim ? 0_u64 : .imageMemoryBudget)
+                try .takeImagePlan(ready, planner, .streamTrim ? 0_u64 : .imageMemoryBudget, .imageUploadBudget, viewDemandOnly)
             }
             else
             {

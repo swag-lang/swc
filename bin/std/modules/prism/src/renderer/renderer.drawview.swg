@@ -1280,7 +1280,15 @@ internal impl Renderer
             // shades with.
             if d.screenSpace
             {
-                var screenSettings = me.globalIllumination.active ? nearFieldSettings(me.settings.screenSpace, me.globalIllumination.volume.spacing[0]) : me.settings.screenSpace
+                // Until their first update, as while their trace pipeline is built, the probes hold no
+                // light to take over beyond the near field.
+                let probes         = ref me.globalIllumination
+                var screenSettings = me.settings.screenSpace
+                if probes.active and probes.updated
+                {
+                    screenSettings = nearFieldSettings(screenSettings, probes.volume.spacing[0])
+                }
+
                 let preview = me.awaitsStreamedAcceleration()
                 if (preview and screenSettings.diffuse.finalGather == .Adaptive) or
                    not me.screenSpace.gatherReady(screenSettings.diffuse.finalGather)

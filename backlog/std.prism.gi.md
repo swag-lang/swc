@@ -3044,23 +3044,6 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   the ray through glass applies its path's tint once.
 - Related: std.prism.gi.099
 
-### std.prism.gi.147 — Keep screen-space lighting reach until probes can take over
-
-- Evidence: the allocated probe volume is marked active even
-  while its trace pipeline is pending and its textures have
-  no usable probes. The frame imports the volume and shortens
-  GTAO and screen-space diffuse reach to half a probe spacing
-  based on that active flag. Middle-distance lighting can
-  disappear while the old screen-space stages could still
-  shade it.
-- Next: keep a nearby wall or lit patch within the original
-  reach but outside half the probe spacing, then enable GI
-  with only its trace pipeline held pending. Switch ranges
-  when corresponding probe coverage is usable, including a
-  control with populated probes and paused updates.
-- Done when: screen-space lighting keeps its useful range
-  through startup and hands it off once the probes contribute.
-
 ### std.prism.gi.148 — Use live view textures at traced material hits
 
 - Evidence: named views bind earlier view outputs into the

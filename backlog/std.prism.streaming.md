@@ -1190,20 +1190,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   retirements complete.
 - Related: std.prism.streaming.003, std.prism.streaming.021
 
-### std.prism.streaming.031 — Validate the current admission settings on completed image plans
-
-- Evidence: `takeImagePlan` only compares the residency budget.
-  A plan built with background prefetch enabled can still
-  upload off-screen detail after switching to view-only demand.
-  A plan built with a larger upload budget can also admit
-  several transfers after that budget is lowered.
-- Next: switch to view-only service or lower the upload budget
-  while a plan is in flight. Validate the settings when taking
-  the plan or rerank under the new constraints.
-- Done when: admission follows the current demand policy and
-  upload budget, including the first-upload progress exception.
-- Related: std.prism.streaming.003
-
 ### std.prism.streaming.032 — Recover fine classic levels after an in-memory cook loses residency
 
 - Evidence: when a cooked pack cannot be reopened,
@@ -1352,7 +1338,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: budget changes take effect at application, retained
   pages survive an abandoned trim and already queued transfers
   preserve correct ownership until they finish.
-- Related: std.prism.streaming.030, std.prism.streaming.031, std.prism.streaming.041
+- Related: std.prism.streaming.030, std.prism.streaming.041
 
 ### std.prism.streaming.047 — Read replaced source files through current file handles
 
@@ -1383,7 +1369,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the base-level-only binding can reach the same
   sampled level as the resident image while normal mipmapped
   bindings retain their footprint-based residency policy.
-- Related: std.prism.streaming.006, std.prism.streaming.031
+- Related: std.prism.streaming.006
 
 ### std.prism.streaming.050 — Admit urgent mesh deliveries before draining an older batch
 
@@ -1555,21 +1541,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pack remains preferred and normal maps skip the redundant lookup.
 - Related: std.prism.streaming.060, std.prism.streaming.061
 
-### std.prism.streaming.065 — Recheck residency before committing an active HLOD transition
-
-- Evidence: `trySetDetail` normally checks the requested side's
-  readiness. During an active fade it commits immediately.
-  If a Vulkan allocation refusal drops a child texture to its
-  placeholder during the fade, the call can hide the still-ready
-  proxy and report success before that texture is drawable again.
-- Next: reject or defer completion while the requested side
-  is no longer ready. Force a child-only texture to lose its
-  tail during a fade and then restore its residency.
-- Done when: a completed transition follows the same readiness
-  contract as an immediate switch and resumes when the target
-  side becomes ready again.
-- Related: std.prism.streaming.030, std.prism.geometry.027
-
 ### std.prism.streaming.066 — Admit smaller image uploads when the first delivery is blocked
 
 - Evidence: the image residency planner spends the frame's upload
@@ -1618,7 +1589,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the first pass reserves a tail read for each
   eligible texture in the fixture, then uses the remaining
   admission slots for detail.
-- Related: std.prism.streaming.031, std.prism.streaming.050
+- Related: std.prism.streaming.050
 
 ### std.prism.streaming.072 — Publish image raises that fit during an unrelated drop
 
@@ -2073,7 +2044,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   cell without placing the child early.
 - Done when: the child reaches readiness and the transition
   starts while the proxy continues covering pending geometry.
-- Related: std.prism.streaming.050, std.prism.streaming.065
+- Related: std.prism.streaming.050
 
 ### std.prism.streaming.120 — Keep new mesh reads moving behind a destination that cannot fit
 
@@ -2197,21 +2168,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   the committed bytes fall and the renderer can then settle.
 - Related: std.prism.streaming.028, std.prism.streaming.104
 
-### std.prism.streaming.135 — Keep a texture tail through recoverable native allocation failures
-
-- Evidence: the image preparation worker stores native creation
-  failures as text. Admission receives a generic error where it
-  handles only a streaming memory budget refusal. A transient
-  Vulkan allocation failure while raising detail can stop service
-  even though the old texture is still drawable.
-- Next: inject one recoverable native allocation failure when a
-  coarse resident texture requests detail. Preserve the failure
-  kind and route pressure through the existing retry or trim policy.
-  Include a device-loss control.
-- Done when: the tail stays bound, detail can arrive once
-  allocation recovers and device loss is still reported.
-- Related: std.prism.streaming.021, std.prism.streaming.066
-
 ### std.prism.streaming.139 — Reuse the single-image path during HLOD prefetch
 
 - Evidence: tracking required texture roles now allocates a
@@ -2327,7 +2283,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   recover the tail without treating that as a fine-mip request.
 - Done when: the temporary refusal cannot strand a paused
   texture on a placeholder and hard memory limits still hold.
-- Related: std.prism.streaming.037, std.prism.streaming.135
+- Related: std.prism.streaming.037
 
 ### std.prism.streaming.152 — Preserve a repaired texture pack when an old mip read fails
 

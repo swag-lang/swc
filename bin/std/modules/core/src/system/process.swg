@@ -361,9 +361,7 @@ impl Process
     // a single bounded drain can delay return beyond it. Timeout retains ownership of the child.
     mtd tryWaitForExit(timeout: Time.Duration)->bool fail
     {
-        if not Math.isFinite(timeout.seconds) or
-           timeout.seconds < 0 or
-           timeout.seconds >= 18_446_744_073_709_550.0
+        if not timeout.isValidTimeout()
         {
             fail BadParameterError{"process timeout is outside the supported range"}
         }

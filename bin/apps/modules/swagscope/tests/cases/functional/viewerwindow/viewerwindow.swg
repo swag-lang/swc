@@ -321,8 +321,7 @@ func createSidePanelFixture(host: Viewer.Host)
 }
 
 // The optional viewer lane is host composition, not a private rectangle each decoder invents.
-// It is a card in the shape of the sheet, the floating inset away from the window edges, and
-// closing it returns every pixel to the document.
+// Its tinted ground fills the lane, as the information does, and closing it returns every pixel to the document.
 #test
 {
     var host: Testing.HeadlessHost
@@ -340,8 +339,7 @@ func createSidePanelFixture(host: Viewer.Host)
     Swag.require(session.sidePanelButton.parent == infoParent)
     let gutter = host.root.themeMetrics().floating_Inset
     Swag.require(session.sidePanelHost.backgroundStyle == .Transparent and session.sidePanel.backgroundStyle == .Transparent)
-    Swag.require(session.sidePanelHost.padding.x == 0 and session.sidePanelHost.padding.z == gutter)
-    Swag.require(session.sidePanelHost.padding.y == 0 and session.sidePanelHost.padding.w == gutter)
+    Swag.require(session.sidePanelHost.padding == Math.Vector4{})
     Swag.require(session.sidePanelHost.position.width == 220 + gutter)
     Swag.require(not session.sidePanelHost.isLocallyVisible() and not session.sidePanelButton.isLocallyVisible())
 

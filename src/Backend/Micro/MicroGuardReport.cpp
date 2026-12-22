@@ -128,16 +128,6 @@ uint64_t MicroGuardReport::sites(const Runtime::SafetyWhat what) const
     return static_cast<uint64_t>(std::ranges::count_if(sites_, [wanted](const auto& entry) { return entry.first.guardClass == wanted; }));
 }
 
-uint64_t MicroGuardReport::borrowSites(const uint8_t refinedClass) const
-{
-    SWC_ASSERT(refinedClass >= K_BORROW_WRITE_CLASS);
-    const uint32_t detailIndex = refinedClass - K_BORROW_WRITE_CLASS;
-    SWC_ASSERT(detailIndex < K_BORROW_DETAIL_NAMES.size());
-    const auto            bit = static_cast<uint16_t>(1u << detailIndex);
-    const std::lock_guard lock(mutex_);
-    return static_cast<uint64_t>(std::ranges::count_if(sites_, [bit](const auto& entry) { return (entry.second.details & bit) != 0; }));
-}
-
 void MicroGuardReport::print(const TaskContext& ctx, const bool withSites) const
 {
     std::map<MicroGuardSite, SiteInfo> sites;

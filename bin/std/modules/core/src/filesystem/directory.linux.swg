@@ -5,20 +5,9 @@
 internal func createNative(dirName: string) fail
 {
     let native = try Path.nativePath(dirName)
-    for
-    {
-        // The process umask removes permissions from the usual directory creation mode.
-        if Linux.mkdirat(Linux.AT_FDCWD, native.storage(), 0x1FF) == 0
-        {
-            return
-        }
 
-        let error = Linux.errno()
-        if error != Linux.EINTR
-        {
-            try Errors.failLinuxError(error, dirName)
-        }
-    }
+    // The process umask removes permissions from the usual directory creation mode.
+    try Errors.callLinux(dirName, Linux.mkdirat(Linux.AT_FDCWD, native.storage(), 0x1FF))
 }
 
 internal func deleteEmptyNative(dirName: string) fail
@@ -96,19 +85,7 @@ func currentPath()->String fail
 func setCurrentPath(dirName: string) fail
 {
     let native = try Path.nativePath(dirName)
-    for
-    {
-        if Linux.chdir(native.storage()) == 0
-        {
-            return
-        }
-
-        let error = Linux.errno()
-        if error != Linux.EINTR
-        {
-            try Errors.failLinuxError(error, dirName)
-        }
-    }
+    try Errors.callLinux(dirName, Linux.chdir(native.storage()))
 }
 
 private func openDir(dirName: string)->*void fail
@@ -141,17 +118,24 @@ private func dirDescriptor(opened: *void, dirName: string)->s32 fail
     return descriptor
 }
 
-// A null read leaves errno for the caller to distinguish end of directory from failure.
+// Returns the next entry, or null at the end of the directory.
 #[Swag.Inline]
-private func readDirEntry(opened: *void)->maybe *Linux.dirent
+private func readDirEntry(opened: *void, dirName: string)->maybe *Linux.dirent fail
 {
     for
     {
+        // `readdir` reports the end and a failure alike; only a failure sets `errno`.
         Linux.errno(0)
         let entry = Linux.readdir(opened)
-        if entry or Linux.errno() != Linux.EINTR
+        let error = Linux.errno()
+        if entry or error == 0
         {
             return entry
+        }
+
+        if error != Linux.EINTR
+        {
+            try Errors.failLinuxError(error, dirName)
         }
     }
 }
@@ -164,15 +148,9 @@ internal func enumerateOneNative(dirName: string)->Array!{File.FileInfo} fail
     var result: #returntype
     for
     {
-        let entry = readDirEntry(opened)
+        let entry = try readDirEntry(opened, dirName)
         if not entry
         {
-            let error = Linux.errno()
-            if error != 0
-            {
-                try Errors.failLinuxError(error, dirName)
-            }
-
             return result
         }
 
@@ -197,15 +175,9 @@ internal func enumerateFilePathsNative(dirName: string)->Array!{String} fail
     var result: #returntype
     for
     {
-        let entry = readDirEntry(opened)
+        let entry = try readDirEntry(opened, dirName)
         if not entry
         {
-            let error = Linux.errno()
-            if error != 0
-            {
-                try Errors.failLinuxError(error, dirName)
-            }
-
             return result
         }
 
@@ -261,13 +233,7 @@ func drives()->Array!{String} fail
             path += '/'_u8
         }
 
-        var duplicate = false
-        for ref previous in result where deref previous == path
-        {
-            duplicate = true
-        }
-
-        if not duplicate
+        if not result.contains(path)
         {
             result.add(#move path)
         }
@@ -391,29 +357,32 @@ internal func remoteMountNative(mounts: string, mountId: u64)->bool
             continue
         }
 
-        for index in 6_u64 until fields.count where fields[index] == "-"
+        switch mountKindNative(fields)
         {
-            if index + 3 >= fields.count
-            {
-                return false
-            }
+        case "nfs", "nfs4", "cifs", "smb3", "smbfs", "afs", "coda", "ncpfs",
+             "ceph", "9p", "fuse.sshfs", "fuse.rclone", "fuse.s3fs", "fuse.gcsfuse",
+             "fuse.glusterfs", "fuse.curlftpfs", "fuse.davfs", "fuse.gvfsd-fuse":
+            return true
 
-            let kind = fields[index + 1]
-            switch kind
-            {
-            case "nfs", "nfs4", "cifs", "smb3", "smbfs", "afs", "coda", "ncpfs",
-                 "ceph", "9p", "fuse.sshfs", "fuse.rclone", "fuse.s3fs", "fuse.gcsfuse",
-                 "fuse.glusterfs", "fuse.curlftpfs", "fuse.davfs", "fuse.gvfsd-fuse":
-                return true
-
-            default: return false
-            }
+        default: return false
         }
-
-        return false
     }
 
     return false
+}
+
+// Returns the filesystem type of one split `mountinfo` line, or an empty string when it has none.
+//
+// The line must have at least the ten fields of a complete record. The type follows the first lone
+// dash, which closes the optional fields.
+internal func mountKindNative(fields: Array!{string})->string
+{
+    for index in 6_u64 until fields.count - 1 where fields[index] == "-"
+    {
+        return fields[index + 1]
+    }
+
+    return ""
 }
 
 // Returns the free bytes reported as available to unprivileged users on this filesystem.
@@ -448,38 +417,12 @@ func volumeSpace(dirName: string)->VolumeSpace fail
 
 private func nativeVolumeSpace(dirName: string)->Linux.statvfs fail
 {
-    let native = try Path.nativePath(dirName)
-    var descriptor: s32 = -1
-    for
-    {
-        descriptor = Linux.openat(Linux.AT_FDCWD, native.storage(), Linux.O_PATH | Linux.O_DIRECTORY | Linux.O_CLOEXEC)
-        if descriptor >= 0
-        {
-            break
-        }
-
-        let error = Linux.errno()
-        if error != Linux.EINTR
-        {
-            try Errors.failLinuxError(error, dirName)
-        }
-    }
+    let native     = try Path.nativePath(dirName)
+    let descriptor = cast(s32, try Errors.callLinux(dirName, Linux.openat(Linux.AT_FDCWD, native.storage(), Linux.O_PATH | Linux.O_DIRECTORY | Linux.O_CLOEXEC)))
 
     defer discard Linux.close(descriptor)
     var space: Linux.statvfs
-    for
-    {
-        if Linux.fstatvfs(descriptor, ref space) == 0
-        {
-            break
-        }
-
-        let error = Linux.errno()
-        if error != Linux.EINTR
-        {
-            try Errors.failLinuxError(error, dirName)
-        }
-    }
+    try Errors.callLinux(dirName, Linux.fstatvfs(descriptor, ref space))
 
     if space.f_frsize == 0
     {

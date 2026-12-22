@@ -2,6 +2,7 @@
 #include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/Passes/Pass.InstructionCombine.Internal.h"
@@ -74,9 +75,7 @@ namespace InstructionCombine
                 break;
             }
         }
-        MicroInstrOperand testOps[2] = {};
-        testOps[0].reg               = testReg;
-        testOps[1].opBits            = MicroOpBits::B128;
+        const auto testOps = MicroOperands::reg(testReg, MicroOpBits::B128);
         if (testReg != move[1].reg)
             ctx.emitErase(compared.instRef);
         else
@@ -264,10 +263,7 @@ namespace InstructionCombine
             return true;
         }
 
-        MicroInstrOperand copyOps[3];
-        copyOps[0].reg    = dst;
-        copyOps[1].reg    = src;
-        copyOps[2].opBits = MicroOpBits::B8;
+        const auto copyOps = MicroOperands::regReg(dst, src, MicroOpBits::B8);
         ctx.emitRewrite(setRef, MicroInstrOpcode::LoadRegReg, copyOps);
         return true;
     }
@@ -384,16 +380,9 @@ namespace InstructionCombine
 
         MicroInstrOperand selectedLoad[7] = {};
         std::copy_n(loadOps, 7, selectedLoad);
-        selectedLoad[0].reg                  = result;
-        MicroInstrOperand selectedCompare[3] = {};
-        selectedCompare[0].reg               = result;
-        selectedCompare[1].reg               = fallback;
-        selectedCompare[2].opBits            = cmp[4].opBits;
-        MicroInstrOperand selectedMove[4]    = {};
-        selectedMove[0].reg                  = result;
-        selectedMove[1].reg                  = fallback;
-        selectedMove[2].cpuCond              = jumpOps[0].cpuCond;
-        selectedMove[3].opBits               = cmp[4].opBits;
+        selectedLoad[0].reg        = result;
+        const auto selectedCompare = MicroOperands::regReg(result, fallback, cmp[4].opBits);
+        const auto selectedMove    = MicroOperands::regRegCond(result, fallback, jumpOps[0].cpuCond, cmp[4].opBits);
         ctx.emitRewrite(initRef, MicroInstrOpcode::LoadAmcRegMem, selectedLoad, true);
         ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpRegReg, selectedCompare);
         ctx.emitRewrite(jumpRef, MicroInstrOpcode::LoadCondRegReg, selectedMove, true);
@@ -522,16 +511,10 @@ namespace InstructionCombine
         earlyLoad[0].reg = saved;
         // A copied load base may only be defined after the comparison.
         // Materialize the read through the address the comparison itself used.
-        earlyLoad[1]                 = cmp[0];
-        earlyLoad[2]                 = cmp[1];
-        MicroInstrOperand compare[3] = {};
-        compare[0].reg               = saved;
-        compare[1].reg               = cmp[2].reg;
-        compare[2].opBits            = cmp[4].opBits;
-        MicroInstrOperand copy[3]    = {};
-        copy[0].reg                  = loadOps[0].reg;
-        copy[1].reg                  = saved;
-        copy[2].opBits               = cmp[4].opBits;
+        earlyLoad[1]       = cmp[0];
+        earlyLoad[2]       = cmp[1];
+        const auto compare = MicroOperands::regReg(saved, cmp[2].reg, cmp[4].opBits);
+        const auto copy    = MicroOperands::regReg(loadOps[0].reg, saved, cmp[4].opBits);
         ctx.emitInsertBefore(cmpRef, MicroInstrOpcode::LoadAmcRegMem, earlyLoad);
         ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpRegReg, compare);
         ctx.emitRewrite(loadRef, MicroInstrOpcode::LoadRegReg, copy);
@@ -594,12 +577,8 @@ namespace InstructionCombine
         if (!usedByCopy || !usedByCompare || !ctx.claimAll({address.instRef, copyRef, cmpRef}))
             return false;
 
-        MicroInstrOperand increment[4] = {};
-        increment[0].reg               = copy[0].reg;
-        increment[1].opBits            = MicroOpBits::B64;
-        increment[2].microOp           = MicroOp::Add;
-        increment[3].valueU64          = lea[3].valueU64;
-        MicroInstrOperand compare[3]   = {};
+        const auto        increment  = MicroOperands::regOpImm(copy[0].reg, MicroOpBits::B64, MicroOp::Add, lea[3].valueU64);
+        MicroInstrOperand compare[3] = {};
         std::copy_n(cmp, 3, compare);
         if (compare[0].reg == copy[1].reg)
             compare[0].reg = copy[0].reg;
@@ -940,15 +919,8 @@ namespace InstructionCombine
             !ctx.claimAll({copyRef, cmpRef, selectRef, nextRef}))
             return false;
 
-        MicroInstrOperand rewrittenSelect[4];
-        rewrittenSelect[0].reg     = right;
-        rewrittenSelect[1].reg     = left;
-        rewrittenSelect[2].cpuCond = inverted;
-        rewrittenSelect[3].opBits  = bits;
-        MicroInstrOperand resultCopy[3];
-        resultCopy[0].reg    = result;
-        resultCopy[1].reg    = right;
-        resultCopy[2].opBits = MicroOpBits::B64;
+        const auto rewrittenSelect = MicroOperands::regRegCond(right, left, inverted, bits);
+        const auto resultCopy      = MicroOperands::regReg(result, right, MicroOpBits::B64);
         ctx.emitErase(copyRef);
         ctx.emitRewrite(selectRef, MicroInstrOpcode::LoadCondRegReg, rewrittenSelect);
         ctx.emitInsertBefore(nextRef, MicroInstrOpcode::LoadRegReg, resultCopy);
@@ -1545,10 +1517,7 @@ namespace InstructionCombine
 
         if (!ctx.claimAll({cmpRef, mask.instRef}))
             return false;
-        MicroInstrOperand testOps[3];
-        testOps[0].reg      = tested;
-        testOps[1].opBits   = testBits;
-        testOps[2].valueU64 = imm;
+        const auto testOps = MicroOperands::regImm(tested, testBits, imm);
         ctx.emitRewrite(cmpRef, MicroInstrOpcode::TestRegImm, testOps);
         ctx.emitErase(mask.instRef);
         return true;

@@ -223,21 +223,6 @@ bool ApFloat::isZero() const
     }
 }
 
-void ApFloat::setZero()
-{
-    switch (bitWidth_)
-    {
-        case 32:
-            value_.f32 = 0.0f;
-            break;
-        case 64:
-            value_.f64 = 0.0;
-            break;
-        default:
-            SWC_UNREACHABLE();
-    }
-}
-
 bool ApFloat::isNaN() const
 {
     switch (bitWidth_)
@@ -285,42 +270,6 @@ bool ApFloat::isNegative() const
             return std::signbit(value_.f32) != 0;
         case 64:
             return std::signbit(value_.f64) != 0;
-        default:
-            SWC_UNREACHABLE();
-    }
-}
-
-void ApFloat::setNaN()
-{
-    switch (bitWidth_)
-    {
-        case 32:
-            value_.f32 = std::numeric_limits<float>::quiet_NaN();
-            break;
-        case 64:
-            value_.f64 = std::numeric_limits<double>::quiet_NaN();
-            break;
-        default:
-            SWC_UNREACHABLE();
-    }
-}
-
-void ApFloat::setInfinity(bool negative)
-{
-    switch (bitWidth_)
-    {
-        case 32:
-        {
-            constexpr float inf = std::numeric_limits<float>::infinity();
-            value_.f32          = negative ? -inf : inf;
-            break;
-        }
-        case 64:
-        {
-            constexpr double inf = std::numeric_limits<double>::infinity();
-            value_.f64           = negative ? -inf : inf;
-            break;
-        }
         default:
             SWC_UNREACHABLE();
     }
@@ -492,11 +441,6 @@ bool ApFloat::eq(const ApFloat& rhs) const
         default:
             SWC_UNREACHABLE();
     }
-}
-
-bool ApFloat::ne(const ApFloat& rhs) const
-{
-    return !eq(rhs);
 }
 
 bool ApFloat::lt(const ApFloat& rhs) const

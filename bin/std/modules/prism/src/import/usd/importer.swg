@@ -33,6 +33,7 @@ func buildScene(stage: Layer, source: IAssetSource, options: ImportOptions, vari
 
     var reader = SceneReader.create(ref builder)
     try reader.run()
+    builder.publishAnimation()
     try finishSkeletons(ref builder)
     return #move builder.scene
 }
@@ -58,7 +59,8 @@ told by content.
 
 The stage is composed first: sublayers, references, payloads, inherits, specializes, variants with
 their authored selections, relocates, and instances, which share their meshes. Asset paths and
-variant selections can be expressions of the `expressionVariables`. The files it refers to must be
+variant selections can be expressions of the `expressionVariables`, and value clips give their
+samples to the attributes. The files it refers to must be
 inside the base directory. One that cannot be read leaves its prims out and a message in
 [[Prism.Scene.ignoredExtensions]].
 
@@ -80,14 +82,20 @@ The scene then holds the stage at its `startTimeCode`:
 - Distant, sphere, rect, disk and cylinder lights, in photometric units, and cameras.
 - Dome lights, added up in [[Prism.Scene.environment]].
 - Skeletons, blend shapes with their inbetweens, and materials with their UDIM tiles. The
-  `UsdPreviewSurface` network of a material is read, unless its MaterialX network says more and
-  holds only known nodes.
+  `UsdPreviewSurface` network of a material is read, unless its MaterialX network says more, at any
+  time, and holds only known nodes.
 - The variant sets that only choose materials, as [[Prism.Scene.variants]]. The materials the stage
   selects are the ones without a variant; a selected variant named `default` is not listed. Any
   other variant set stays with its selection, and is listed in [[Prism.Scene.ignoredExtensions]].
 - The animation of transforms, visibility, skeletons, blend shapes and mesh points, as one clip. A
   transform stack that is not a translation, a rotation and a scale is sampled, and loses its shear
   if it has one. The points of a mesh become morph targets, one per sample.
+- In the same clip, the time samples of lights, cameras and constant shader inputs, converted as the
+  values at rest are: an exposure becomes an intensity, a focal length a field of view. Keyframes
+  are added where the conversion bends, and what USD holds is held. The kind of a light, the
+  projection of a camera, the images of a material, their tiles and the turn of their coordinates do
+  not change; their time samples are listed in [[Prism.Scene.ignoredExtensions]]. The size of a light
+  does not follow an animated scale.
 
 Hermite curves, patches, volumes and the other prim types without a counterpart are listed once in
 [[Prism.Scene.ignoredExtensions]], by their schema, as in `UsdGeomNurbsPatch`.

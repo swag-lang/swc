@@ -165,7 +165,7 @@ func presentedVideoAspectRatio(reader: *const Reader)->String
     return Format.toString("%:%", aspect[division + 1 to], aspect[0 until division])
 }
 
-private func rotatePresentedVideoImage(image: *Image, turns: u32)
+func rotatePresentedVideoImage(image: *Image, turns: u32)
 {
     switch turns
     {

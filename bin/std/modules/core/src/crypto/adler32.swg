@@ -132,7 +132,7 @@ private func updateAdlerShort(input: [*] const u8, count: u64, byteSum, weighted
         const EvenWeights = 0x0004_0002_u32
         const OddWeights  = 0x0003_0001_u32
         const Ones        = 0x0001_0001_u32
-        let word = Math.littleEndianToNative(cast([*] const u32, input + offset)[0])
+        let word = Math.readLittleEndian!{u32}(input + offset)
         let even = word & ByteColumns
         let odd  = (word >> 8) & ByteColumns
         weighted += 4 * sum + ((even * EvenWeights + odd * OddWeights) >> 16)
@@ -148,6 +148,23 @@ private func updateAdlerShort(input: [*] const u8, count: u64, byteSum, weighted
 
     deref byteSum     = sum
     deref weightedSum = weighted
+}
+
+// Adds fewer bytes than a modulo interval, without reducing the sums.
+#[Swag.Inline]
+private func updateAdlerTail(input: [*] const u8, count: u64, byteSum, weightedSum: *u32)
+{
+    var offset = 0_u64
+    while count - offset >= 16
+    {
+        updateAdlerBlock16(input + offset, byteSum, weightedSum)
+        offset += 16
+    }
+
+    if offset != count
+    {
+        updateAdlerShort(input + offset, count - offset, byteSum, weightedSum)
+    }
 }
 
 // Computes an Adler-32 checksum incrementally.
@@ -302,18 +319,7 @@ private impl Adler32
 
         if processed < byteCount
         {
-            while byteCount - processed >= 16
-            {
-                updateAdlerBlock16(input + processed, ref byteSum, ref weightedSum)
-                processed += 16
-            }
-
-            for index in processed until byteCount
-            {
-                byteSum     += input[index]
-                weightedSum += byteSum
-            }
-
+            updateAdlerTail(input + processed, byteCount - processed, ref byteSum, ref weightedSum)
             byteSum     %= Modulus
             weightedSum %= Modulus
         }
@@ -333,72 +339,22 @@ public impl Adler32
     // Includes `buffer` in the running checksum.
     mtd update(buffer: [..] const u8)
     {
-        var byteSum     = .currentValue & 0xFFFF
-        var weightedSum = (.currentValue >> 16) & 0xFFFF
-
         let byteCount = buffer.count
         if not byteCount
         {
             return
         }
 
-        let input = buffer.buffer
-        if byteCount == 1
+        if byteCount >= 96
         {
-            byteSum += input[0]
-            if byteSum >= Modulus
-            {
-                byteSum -= Modulus
-            }
-
-            weightedSum += byteSum
-            if weightedSum >= Modulus
-            {
-                weightedSum -= Modulus
-            }
-        }
-        else if byteCount < 16
-        {
-            for byte in buffer
-            {
-                byteSum     += byte
-                weightedSum += byteSum
-            }
-
-            if byteSum >= Modulus
-            {
-                byteSum -= Modulus
-            }
-
-            weightedSum %= Modulus
-        }
-        else
-        {
-            if byteCount >= 96
-            {
-                .updateAtLeast96(input, byteCount)
-                return
-            }
-
-            updateAdlerBlock16(input, ref byteSum, ref weightedSum)
-            var offset = 16_u64
-            while byteCount - offset >= 16
-            {
-                updateAdlerBlock16(input + offset, ref byteSum, ref weightedSum)
-                offset += 16
-            }
-
-            for index in offset until byteCount
-            {
-                byteSum     += input[index]
-                weightedSum += byteSum
-            }
-
-            byteSum     %= Modulus
-            weightedSum %= Modulus
+            .updateAtLeast96(buffer.buffer, byteCount)
+            return
         }
 
-        .currentValue = byteSum | (weightedSum << 16)
+        var byteSum     = .currentValue & 0xFFFF
+        var weightedSum = .currentValue >> 16
+        updateAdlerTail(buffer.buffer, byteCount, ref byteSum, ref weightedSum)
+        .currentValue = (byteSum % Modulus) | ((weightedSum % Modulus) << 16)
     }
 
     // Returns the checksum accumulated since construction or the latest [[reset]].
@@ -414,39 +370,24 @@ public impl Adler32
             return 1
         }
 
-        let input = buffer.buffer
-        if count < 16
-        {
-            var byteSum     = 1_u32
-            var weightedSum = 0_u32
-            updateAdlerShort(input, count, ref byteSum, ref weightedSum)
-            return byteSum | (weightedSum << 16)
-        }
-
         if count >= 96
         {
             var checksum: Adler32
-            checksum.updateAtLeast96(input, count)
+            checksum.updateAtLeast96(buffer.buffer, count)
             return checksum.value()
         }
 
         var byteSum     = 1_u32
         var weightedSum = 0_u32
-        updateAdlerBlock16(input, ref byteSum, ref weightedSum)
-        var offset = 16_u64
-        while count - offset >= 16
+        if count < 16
         {
-            updateAdlerBlock16(input + offset, ref byteSum, ref weightedSum)
-            offset += 16
+            updateAdlerShort(buffer.buffer, count, ref byteSum, ref weightedSum)
+            return byteSum | (weightedSum << 16)
         }
 
-        if offset != count
-        {
-            updateAdlerShort(input + offset, count - offset, ref byteSum, ref weightedSum)
-        }
+        updateAdlerTail(buffer.buffer, count, ref byteSum, ref weightedSum)
 
-        // The byte sum stays below the modulus for at most 127 bytes. The
-        // weighted sum can reach the modulus when there are 23 bytes or more.
+        // From the initial sums, only the weighted sum can reach the modulus, from 23 bytes on.
         if count > 22
         {
             weightedSum %= Modulus

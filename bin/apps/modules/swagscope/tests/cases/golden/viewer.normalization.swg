@@ -22,13 +22,13 @@ using Core, Gui, Pixel
 
     window.toggleInformation()
     completeInformation(ref host, window)
-    window.information.entry.modified = "2026-01-01 12:00"
-    window.information.location       = "fixtures"
+    pinInformationDates(window)
+    window.information.location = "fixtures"
     window.information.describe(window.infoSheet)
     window.showSearch()
     window.applyLayout()
     Swag.require(window.searchBox.position.width >= 120)
-    Swag.require(window.searchBar.position.right() <= window.infoSheet.position.x)
+    Swag.require(window.searchBar.surfaceRect().right() <= window.infoSheet.surfaceRect().x)
     Swag.require(window.searchNavigation.position.x >= 0)
     Swag.require(window.searchBar.position.bottom() <= window.documentArea().y)
     var image = host.renderSettled(ref host.surfaceWnd)

@@ -49,6 +49,7 @@ struct IndexNode
     variantSet: String
     variant:    String
     isVariant:  bool         // Whether the site is in the content of a variant.
+    hasClips:   bool         // Whether value clips are there, or around: they can replace weaker opinions without having a prim.
     pending:    ArcStage     // Arcs authored here that are still to follow.
     isImplied:  bool         // Whether a class is carried on to the referencing layer stacks.
 }
@@ -426,7 +427,7 @@ impl Indexer
                 continue
             }
 
-            isKept[index] = isKept[index] or index == 0 or not specs[index].isEmpty()
+            isKept[index] = isKept[index] or index == 0 or node.hasClips or not specs[index].isEmpty()
             isKept[index] = isKept[index] or
                             (keepsClasses and
                              not node.isImplied and
@@ -466,6 +467,7 @@ impl Indexer
             child.specs     = #move specs[index]
             child.isImplied = node.isImplied
             child.isVariant = node.isVariant
+            child.hasClips  = node.hasClips
             result.nodes.add(#move child)
         }
 

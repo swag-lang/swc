@@ -103,21 +103,6 @@ fs::path FileSystem::normalizePath(const fs::path& path)
     return result;
 }
 
-fs::path FileSystem::commonPathPrefix(const fs::path& lhs, const fs::path& rhs)
-{
-    fs::path result;
-    auto     lhsIt = lhs.begin();
-    auto     rhsIt = rhs.begin();
-    while (lhsIt != lhs.end() && rhsIt != rhs.end() && *lhsIt == *rhsIt)
-    {
-        result /= *lhsIt;
-        ++lhsIt;
-        ++rhsIt;
-    }
-
-    return result;
-}
-
 fs::path FileSystem::absolutePathNoThrow(const fs::path& path)
 {
     if (path.empty())
@@ -174,15 +159,6 @@ fs::path FileSystem::currentPathNoThrow()
     if (ec)
         return {};
     return currentDir.lexically_normal();
-}
-
-fs::path FileSystem::generatedDependencyApiDir(const fs::path& exeFullName, const std::string_view moduleName)
-{
-    fs::path result = compilerResourceRoot(exeFullName);
-    result /= "std";
-    result /= ".output";
-    result /= fs::path(std::string(moduleName));
-    return lexicallyNormalize(result);
 }
 
 Result FileSystem::normalizeAbsolutePath(fs::path& path, Utf8& because)

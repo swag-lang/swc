@@ -548,12 +548,12 @@ Result SymbolFunction::resolveCallClobbers(TaskContext& ctx, uint64_t& outClobbe
 {
     // Whether this callee is trusted cannot depend on how far its own job has got: only a
     // candidate its callers waited for is, and only once it was lowered without any call.
-    outClobbers = MicroInstr::K_CALL_CLOBBERS_ALL;
+    outClobbers = K_CALL_CLOBBERS_ALL;
     if (!isSemaLeaf() || !isCodeGenPreSolved() || !isLoweredLeaf())
         return Result::Continue;
 
     outClobbers = callClobbers();
-    if (outClobbers != MicroInstr::K_CALL_CLOBBERS_ALL)
+    if (outClobbers != K_CALL_CLOBBERS_ALL)
         return Result::Continue;
 
     SWC_RESULT(emitOrReuse(ctx));
@@ -571,7 +571,7 @@ Result SymbolFunction::narrowCallClobbers(TaskContext& ctx, MicroBuilder& builde
         return Result::Continue;
 
     return visitDirectCalls(*this, builder, [&](const MicroInstr& call, SymbolFunction& callee) {
-        uint64_t clobbers = MicroInstr::K_CALL_CLOBBERS_ALL;
+        uint64_t clobbers = K_CALL_CLOBBERS_ALL;
         SWC_RESULT(callee.resolveCallClobbers(ctx, clobbers));
         call.setCallClobbers(builder.operands(), clobbers);
         return Result::Continue;

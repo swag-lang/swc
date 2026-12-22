@@ -182,3 +182,54 @@ func requireRows(view: *Table.Panel, rows: [..] const u32, loc: Swag.SourceCodeL
     Swag.require(dialog.validateResult(dialog, Dialog.BtnOk))
     requireRows(view, [0_u32, 2, 5])
 }
+
+// A long table is searched a slice at a time: the first match shows while the rest is read, and
+// lines sorted meanwhile are read again from the first, each row once and in its new order.
+#test
+{
+    const Rows = 40_000_u32
+    var content = String.from("key,number,name\n")
+    for index in Rows
+    {
+        content += Format.toString("%,%,row needle\n", Rows - index, index)
+    }
+
+    let file = Testing.tempFilePath("scope-table-slices-", ".csv")
+    defer discard catch File.delete(file)
+    discard expect File.writeAllText(file, content)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, file, true)
+    defer host.shutdown()
+    let view = assume cast(*Table.Panel, window.currentView)
+
+    func advance(host: *Testing.HeadlessHost)
+    {
+        host.pump()
+        host.fireTimers()
+        Threading.Thread.sleep(1_ms)
+    }
+
+    for 5000 where view.document.rowCount() != Rows or view.load.isPending()
+    {
+        advance(ref host)
+    }
+
+    Swag.require(view.document.rowCount() == Rows)
+    window.searchBox.setText("needle")
+    Swag.require(not window.searchComplete and view.searchRunning)
+    let first = window.searchMatches.count
+    Swag.require(first > 0 and first < Rows and window.searchIndex == 0)
+
+    view.sendCommandEvent("scope.table.sortColumn", ["--column=1", "--descending=false"])
+    for 5000 where not view.indexed or not window.searchComplete
+    {
+        advance(ref host)
+    }
+
+    Swag.require(view.indexed and window.searchComplete and not view.searchRunning)
+    Swag.require(window.searchMatches.count == Rows, Format.toString("% matches", window.searchMatches.count).toString())
+    for ref match, line in window.searchMatches
+    {
+        Swag.require(match.major == Rows - 1 - line and match.minor == 2)
+    }
+}

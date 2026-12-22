@@ -32,7 +32,7 @@ impl Overview
     func create(parent: *Wnd, timeline: *Timeline)->*Overview
     {
         let size        = parent.themeMetrics()
-        let height      = size.toast_Height + size.inspector_Padding + size.action_Gap
+        let height      = size.toast_Height + size.inspector_Padding + TraceSpacing
         with let result = Wnd.create!{Overview}(parent, "scope.trace.overview", {0, 0, 0, height})
         {
             .timeline  = timeline
@@ -65,7 +65,7 @@ impl Overview
             let width    = size.control_InspectorHeight
             let height   = Math.min(width, button.maxSize.y)
             let labelEnd = graph.x + Math.ceil(Painter.measureString(texts().ui_Overview, .labelFont).width)
-            let x        = Math.min(labelEnd + size.action_Gap, Math.max(graph.x, graph.right() - width))
+            let x        = Math.min(labelEnd + TraceSpacing, Math.max(graph.x, graph.right() - width))
             button.setPosition(x, Math.round((graph.y - height) * 0.5), width, height)
             button.toolTip = texts().cmd_ToggleFrameAnalysis
         }
@@ -83,7 +83,7 @@ impl Overview
         let box   = .clientRect()
         let size  = .themeMetrics()
         let inset = size.inspector_LabelGap
-        let top   = box.y + .labelFont.height + inset + size.action_Gap
+        let top   = box.y + .labelFont.height + inset + TraceSpacing
         return {box.x + inset, top, Math.max(0, box.width - 2 * inset), Math.max(0, box.bottom() - top - inset - size.inspector_RowGap)}
     }
 
@@ -111,7 +111,7 @@ impl Overview
         let span  = .timeline.span
         let left  = .xAt(box, start)
         let right = .xAt(box, start + span)
-        let grip  = Math.min(.themeMetrics().action_Gap, (right - left) * 0.25)
+        let grip  = Math.min(TraceSpacing, (right - left) * 0.25)
         .drag = .Move
         if span < total and Math.abs(point.x - left) <= grip
         {
@@ -232,11 +232,11 @@ impl Overview
         {
             painter.fillRoundRect(range, radius, radius, colors.arc.withAlphaF32(0.10))
             painter.drawRoundRect(range, radius, radius, colors.arc)
-            if range.width > 4 * size.action_Gap
+            if range.width > 4 * TraceSpacing
             {
-                let grip = 2 * size.action_Gap
-                painter.fillRect({left + size.action_Gap, box.center().y - grip * 0.5, 1, grip}, colors.arc)
-                painter.fillRect({right - size.action_Gap, box.center().y - grip * 0.5, 1, grip}, colors.arc)
+                let grip = 2 * TraceSpacing
+                painter.fillRect({left + TraceSpacing, box.center().y - grip * 0.5, 1, grip}, colors.arc)
+                painter.fillRect({right - TraceSpacing, box.center().y - grip * 0.5, 1, grip}, colors.arc)
             }
         }
 
@@ -244,7 +244,7 @@ impl Overview
         if .timeline.document.contains(selected)
         {
             let marker = .xAt(box, .timeline.document.event(selected).start)
-            painter.fillRect({marker, box.y + size.action_Gap, 1, box.height - 2 * size.action_Gap}, colors.arc)
+            painter.fillRect({marker, box.y + TraceSpacing, 1, box.height - 2 * TraceSpacing}, colors.arc)
         }
     }
 }
@@ -282,7 +282,7 @@ private impl IWnd for Overview
         painter.fillRoundRect(rect, radius, radius, colors.surface)
         painter.drawRoundRect(rect, radius, radius, colors.line)
         let range      = Format.toString("% – %", timeText(.timeline.start), timeText(.timeline.start + .timeline.span))
-        let gap        = size.action_Gap
+        let gap        = TraceSpacing
         let center     = (rect.y + box.y) * 0.5
         let labelText  = texts().ui_Overview
         let labelEnd   = .frameButton ? .frameButton.position.x - gap : box.right()

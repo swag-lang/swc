@@ -201,6 +201,7 @@ impl StreamingOcclusion
         let step  = Math.min(previous.distance, current.distance) * 0.25
         let moved = current.position() - previous.position()
         return previous.verticalFov.radians != current.verticalFov.radians or
+               previous.halfHeight != current.halfHeight or
                moved.lengthSquared() > step * step or
                previous.axes().back.dot(current.axes().back) < CutAlignment
     }
@@ -220,10 +221,18 @@ impl StreamingOcclusion
 
         let layout = .snapshot.layout
         .padding = Math.min(layout.columns, layout.rows) >= 24 ? 2 : 1
-        let focal    = .snapshot.focal
-        let axial    = Math.abs(delta.z)
-        let shiftX   = (focal.x * Math.abs(delta.x) + axial) * layout.width
-        let shiftY   = (focal.y * Math.abs(delta.y) + axial) * layout.height
+        let focal  = .snapshot.focal
+        let axial  = Math.abs(delta.z)
+        let shiftX = (focal.x * Math.abs(delta.x) + axial) * layout.width
+        let shiftY = (focal.y * Math.abs(delta.y) + axial) * layout.height
+        if previous.isOrthographic()
+        {
+            // The whole image moves as much, whatever the depth.
+            let shift = Math.max(focal.x * Math.abs(delta.x) * layout.width, focal.y * Math.abs(delta.y) * layout.height)
+            .minDepth = shift <= 2 * layout.tile * .padding ? 0 : 1
+            return
+        }
+
         let distance = axial + Math.max(shiftX, shiftY) / (2 * layout.tile * .padding)
         let range    = previous.depthRange()
         .minDepth = Math.clamp((1 - range.nearPlane / Math.max(distance, range.nearPlane)) *

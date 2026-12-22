@@ -64,8 +64,9 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
     window.searchBox.setText("Alpha")
     Swag.require(explorer.shown.count == 1)
     window.toggleInformation()
-    Swag.require(window.searchGroup.surfaceRect() == bar and explorer.tools.surfaceRect() == tools)
-    Swag.require(window.infoSheet.surfaceRect().y >= tools.bottom())
+    Swag.require(window.infoSheet.docked and explorer.tools.surfaceRect().y == tools.y)
+    Swag.require(window.searchGroup.surfaceRect().right() < explorer.tools.surfaceRect().x)
+    Swag.require(explorer.tools.surfaceRect().right() <= window.infoSheet.surfaceRect().x)
     host.keyPress(.Escape)
     Swag.require(window.isExploring() and not window.searchShown)
     Swag.require(window.searchGroup.isVisible())
@@ -80,7 +81,7 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
     Swag.require(explorer.shown.count == 1)
     host.keyPress(.Escape)
     Swag.require(explorer.filter.text() == "Beta" and explorer.shown.count == 1)
-    Swag.require(not window.infoSheet.isLocallyVisible() and explorer.grid.hasFocus())
+    Swag.require(window.infoSheet.isLocallyVisible() and explorer.grid.hasFocus())
     window.searchBox.setText("")
     Swag.require(not explorer.filter.text().count and explorer.shown.count == 3)
 
@@ -90,6 +91,8 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
     Swag.require(window.isExploring() and not explorer.address.edit.isLocallyVisible())
 
     window.setFullScreen(true)
+    host.keyPress(.Escape)
+    Swag.require(window.fullScreen and not window.infoSheet.isLocallyVisible())
     host.keyPress(.Escape)
     Swag.require(window.isExploring() and not window.fullScreen)
     host.keyPress(.Escape)
@@ -273,4 +276,35 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
     host.clickWnd(explorer.queryChip)
     Swag.require(explorer.filter.text().count == 0 and explorer.shown.count == 4)
     Swag.require(window.isExploring() and window.currentFile.isEmpty())
+}
+
+// The listing worker reads what every name says of its file, and the page asks nothing more of the
+// names: each key of a filter goes through every row of the folder.
+#test
+{
+    let root = searchFixture()
+    defer discard catch Directory.delete(root, recurse: true)
+    discard expect File.writeAllText(Path.combine(root, "holiday.mp4"), "film")
+    discard expect File.writeAllText(Path.combine(root, "holiday.png"), "picture")
+    var host: Testing.HeadlessHost
+    let window   = openSearchFolder(ref host, root)
+    let explorer = unwrap window.explorer
+    defer host.shutdown()
+    for ref entry in explorer.entries
+    {
+        Swag.require(entry.nameFacts.read != entry.directory)
+        if entry.name == "holiday.mp4"
+        {
+            Swag.require(entry.nameFacts.icon == .FileVideo and entry.nameFacts.media)
+            Swag.require(window.index.plugins[entry.nameFacts.plugin].key == "video")
+            entry.nameFacts.icon = .FileImage
+        }
+    }
+
+    // The three folders stay navigable; the film read above as a picture stands with the pictures.
+    explorer.setKindFilter(.Images)
+    Swag.require(explorer.shown.count == 5)
+    explorer.setKindFilter(.All)
+    explorer.setKindFilter(.Videos)
+    Swag.require(explorer.shown.count == 3)
 }

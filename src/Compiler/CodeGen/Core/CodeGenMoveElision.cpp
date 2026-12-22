@@ -16,11 +16,6 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
-    bool isPlainBlock(const AstNodeId id)
-    {
-        return id == AstNodeId::FunctionBody || id == AstNodeId::EmbeddedBlock || id == AstNodeId::TopLevelBlock || id == AstNodeId::SwitchCaseBody;
-    }
-
     // Contexts whose whole subtree makes any use unsafe for elision: defer bodies run at
     // scope exit (after the move), and closures/nested functions capture.
     bool isEscapeContext(const AstNodeId id)
@@ -187,7 +182,7 @@ namespace
                 escapeDepth++;
 
             // Cache the lexical owner shared by declarations in this block.
-            if (isPlainBlock(node.id()))
+            if (isStatementBlock(node.id()))
                 blockRefs.push_back(walker.currentNodeRef());
 
             switch (node.id())
@@ -215,7 +210,7 @@ namespace
             if (isEscapeContext(node.id()))
                 escapeDepth--;
 
-            if (isPlainBlock(node.id()))
+            if (isStatementBlock(node.id()))
                 blockRefs.pop_back();
 
             return Result::Continue;
@@ -284,19 +279,24 @@ namespace
 
         return !CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, symVar);
     }
+
+    // What the function-wide analysis knows about a local that may move, null for any other one.
+    const CodeGenMoveElisionVar* analyzedElidableLocal(CodeGen& codeGen, const SymbolVariable& symVar)
+    {
+        if (!isElidableLocal(codeGen, symVar))
+            return nullptr;
+        if (!codeGen.moveElisionAnalyzed())
+            buildAnalysis(codeGen);
+
+        return codeGen.findMoveElisionVar(symVar);
+    }
 }
 
 bool CodeGenMoveElision::canElideMoveSource(CodeGen& codeGen, const SymbolVariable& symVar, const AstNodeRef resolvedSourceRef)
 {
     if (resolvedSourceRef.isInvalid() || codeGen.inDeferredEmission())
         return false;
-    if (!isElidableLocal(codeGen, symVar))
-        return false;
-
-    if (!codeGen.moveElisionAnalyzed())
-        buildAnalysis(codeGen);
-
-    const CodeGenMoveElisionVar* found = codeGen.findMoveElisionVar(symVar);
+    const CodeGenMoveElisionVar* found = analyzedElidableLocal(codeGen, symVar);
     if (!found)
         return false;
 
@@ -314,7 +314,7 @@ bool CodeGenMoveElision::canElideMoveSource(CodeGen& codeGen, const SymbolVariab
             return false;
         if (visit.parentNodeRef(up) == info.declBlockRef)
             return true;
-        if (!isPlainBlock(parent->id()))
+        if (!isStatementBlock(parent->id()))
             return false;
     }
 }
@@ -323,13 +323,7 @@ bool CodeGenMoveElision::canMoveOutAtReturn(CodeGen& codeGen, const SymbolVariab
 {
     if (codeGen.inDeferredEmission())
         return false;
-    if (!isElidableLocal(codeGen, symVar))
-        return false;
-
-    if (!codeGen.moveElisionAnalyzed())
-        buildAnalysis(codeGen);
-
-    const CodeGenMoveElisionVar* found = codeGen.findMoveElisionVar(symVar);
+    const CodeGenMoveElisionVar* found = analyzedElidableLocal(codeGen, symVar);
     if (!found)
         return false;
 
@@ -643,7 +637,7 @@ void CodeGenMoveElision::selectReturnStorageLocals(CodeGen& codeGen)
             walk.functionDepth++;
         if (node.is(AstNodeId::DeferStmt))
             walk.deferMarks.push_back(walk.bodyUses.size());
-        if (isPlainBlock(node.id()))
+        if (isStatementBlock(node.id()))
             walk.blocks.push_back({.inScope = walk.inScope.size(), .activeDefers = walk.activeDefers, .deferUses = walk.deferUses.size()});
 
         if (node.is(AstNodeId::Identifier))
@@ -712,7 +706,7 @@ void CodeGenMoveElision::selectReturnStorageLocals(CodeGen& codeGen)
             }
         }
 
-        if (isPlainBlock(node.id()))
+        if (isStatementBlock(node.id()))
         {
             const ReturnStorageBlock& block = walk.blocks.back();
             walk.inScope.resize(block.inScope);

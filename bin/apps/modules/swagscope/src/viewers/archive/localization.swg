@@ -37,6 +37,7 @@ struct Texts
     ui_Unpacked:               string = "Unpacked"
     ui_ColPackedBytes:         string = "Packed (B)"
     ui_ColRawBytes:            string = "Unpacked (B)"
+    ui_ColPlainBytes:          string = "Size (B)"
     ui_ColMethod:              string = "Method"
     ui_Permissions:            string = "Permissions"
     ui_NotRecorded:            string = "Not recorded"

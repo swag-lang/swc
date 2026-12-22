@@ -256,12 +256,6 @@ interface Host
     // storage to retain it for later calls.
     mtd fileName()->string
 
-    // Borrows the encoded bytes of an embedded item for the duration of viewer creation.
-    //
-    // A null slice signifies a native file. Copy the bytes before retaining them or passing
-    // them to a worker. An empty non-null slice is a valid empty embedded item.
-    mtd contentBytes()->maybe [..] const u8
-
     // Returns the plugin's glyph at the host's action-bar size.
     mtd icon()->Icon
 
@@ -298,10 +292,10 @@ interface Host
     //
     // `width` is the content width in logical pixels; the host adds the themed integration
     // gutter. `icon` is displayed at the application toolbar size and `toolTip` is copied.
-    // `floatingSurface` gives the contents a sheet-shaped ground; set it to false for a quiet
+    // `ground` gives the contents the tinted ground of the information, filling the lane; set it to false for a quiet
     // margin whose controls stand directly on the window ground. `placement` selects the left
     // or right lane beside the document.
-    mtd createSidePanel(width: f32, icon: Icon, toolTip: string, floatingSurface = true, placement = SidePanelPlacement.Right)->SidePanel
+    mtd createSidePanel(width: f32, icon: Icon, toolTip: string, ground = true, placement = SidePanelPlacement.Right)->SidePanel
 
     // Attaches the document view produced by the plugin.
     mtd attachView(view: *Wnd)

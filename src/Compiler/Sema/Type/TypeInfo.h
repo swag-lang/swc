@@ -317,10 +317,6 @@ public:
 
     bool isIntUnsigned() const noexcept { return isInt() && payloadInt_.sign == Sign::Unsigned; }
     bool isIntSigned() const noexcept { return isInt() && payloadInt_.sign == Sign::Signed; }
-    bool isIntSignKnown() const noexcept { return isInt() && payloadInt_.sign != Sign::Unknown; }
-    bool isIntUnsizedSigned() const noexcept { return isIntUnsized() && isIntSigned(); }
-    bool isIntUnsizedUnsigned() const noexcept { return isIntUnsized() && isIntUnsigned(); }
-    bool isIntUnsizedUnknownSign() const noexcept { return isIntUnsized() && payloadInt_.sign == Sign::Unknown; }
 
     bool isType() const noexcept { return hasKindFlag(TypeInfoKindFlagsE::Type); }
     bool isAliasOrEnum() const noexcept { return hasKindFlag(TypeInfoKindFlagsE::AliasOrEnum); }
@@ -357,7 +353,6 @@ public:
     bool isSupportsNullableQualifier() const noexcept;
     bool isEnumFlags() const noexcept;
     bool isLambdaClosure() const noexcept;
-    bool isLambdaMethod() const noexcept;
     bool isAnyTypeInfo(const TaskContext& ctx) const noexcept;
     bool isPointerLikeAliasAware(const TaskContext& ctx) const noexcept;
     bool isConvertibleToBoolAliasAware(const TaskContext& ctx) const noexcept;
@@ -396,12 +391,6 @@ public:
     {
         SWC_ASSERT(isScalarNumeric());
         return isIntLike() ? payloadIntLikeBits() : payloadFloatBits();
-    }
-
-    uint32_t payloadScalarNumericBitsOr(uint32_t defaultBits) const noexcept
-    {
-        const uint32_t bits = payloadScalarNumericBits();
-        return bits ? bits : defaultBits;
     }
 
     uint32_t payloadFloatBits() const noexcept

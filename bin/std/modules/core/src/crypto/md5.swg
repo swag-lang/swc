@@ -1,18 +1,6 @@
 #global namespace Hash
 #global #[Swag.Safety(.Overflow, false)]
 
-internal func addInputLength(count: *[2] u32, length: u64)
-{
-    let lowBits = cast(u32, length << 3)
-    (deref count)[0] += lowBits
-    if (deref count)[0] < lowBits
-    {
-        (deref count)[1] += 1
-    }
-
-    (deref count)[1] += cast(u32, length >> 29)
-}
-
 // Computes an MD5 digest incrementally.
 //
 // MD5 is suitable for compatibility and non-adversarial-regular checksums only. Do not
@@ -22,7 +10,7 @@ public struct Md5
     internal
     {
         state:  [4] u32 = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476]
-        count:  [2] u32
+        length: u64
         buffer: [64] u8
     }
 }
@@ -37,27 +25,20 @@ public impl Md5
     // Call [[reset]] before reusing this value after finalization.
     mtd finalize()->Digest
     {
-        let index      = cast(u64, (.count[0] >> 3) & 0x3F)
-        let needsExtra = index >= 56
-        let bytes      = .buffer.buffer
-        bytes[index] = 0x80
-        if needsExtra
+        let bytes = .buffer.buffer
+        var used  = .length % BlockSize
+        bytes[used] = 0x80
+        used        += 1
+        if used > LengthOffset
         {
-            Swag.memset(bytes + index + 1, 0, 63 - index)
+            Swag.memset(bytes + used, 0, BlockSize - used)
             transform(.state, bytes)
-            Swag.memset(bytes, 0, 56)
-        }
-        else
-        {
-            Swag.memset(bytes + index + 1, 0, 55 - index)
+            used = 0
         }
 
-        let length = cast([*] u32, bytes + 56)
-        length[0] = Math.nativeToLittleEndian(.count[0])
-        length[1] = Math.nativeToLittleEndian(.count[1])
+        Swag.memset(bytes + used, 0, LengthOffset - used)
+        Math.writeLittleEndian!{u64}(bytes + LengthOffset, .length * 8)
         transform(.state, bytes)
-
-        addInputLength(ref .count, (needsExtra ? 128_u64 : 64_u64) - index)
         return encodeDigest(.state)
     }
 
@@ -70,62 +51,53 @@ public impl Md5
     // Includes `data` in the running digest.
     mtd update(data: [..] const u8)
     {
-        let input    = data.buffer
-        let inputLen = data.count
-
-        var index = (.count[0] >> 3) & 0x3F
-        addInputLength(ref .count, inputLen)
-
-        var i       = 0_u64
-        let partLen = 64 - index
-        if index and inputLen >= partLen
+        var input     = data.buffer
+        var remaining = data.count
+        var used      = .length % BlockSize
+        .length += remaining
+        if used and remaining >= BlockSize - used
         {
-            Memory.copy(ref .buffer[index], input, cast(u64, partLen))
+            let copied = BlockSize - used
+            Memory.copy(.buffer.buffer + used, input, copied)
             transform(.state, .buffer.buffer)
-            i     = partLen
-            index = 0
+            input     += copied
+            remaining -= copied
+            used      = 0
         }
 
-        let blocks = (inputLen - i) / 64
+        let blocks = remaining / BlockSize
         if blocks
         {
-            transform(.state, input + i, blocks)
-            i += blocks * 64
+            transform(.state, input, blocks)
+            input     += blocks * BlockSize
+            remaining -= blocks * BlockSize
         }
 
-        Memory.copy(ref .buffer[index], input + i, inputLen - i)
+        Memory.copy(.buffer.buffer + used, input, remaining)
     }
 
     // Computes the MD5 digest of `buffer` in one operation.
     func compute(buffer: [..] const u8)->Digest
     {
-        let bufferLen = buffer.count
-        if bufferLen < 120
+        var hash: Md5
+        if buffer.count >= BlockSize + LengthOffset
         {
-            // Batch the input and final padded blocks through one transform call.
-            var state: [4] u32 = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476]
-            var block: [128] u8
-
-            if bufferLen
-            {
-                Memory.copy(ref block[0], buffer.buffer, bufferLen)
-            }
-
-            block[bufferLen] = 0x80
-
-            let blocks   = bufferLen < 56 ? 1_u64 : 2_u64
-            let bitCount = cast([*] u64, block.buffer + blocks * 64 - 8)
-            bitCount[0] = Math.nativeToLittleEndian(bufferLen << 3)
-
-            transform(state, block.buffer, blocks)
-
-            return encodeDigest(state)
+            hash.update(buffer)
+            return hash.finalize()
         }
 
-        var v: Md5
-        v.reset()
-        v.update(buffer)
-        return v.finalize()
+        // Batch the input and final padded blocks through one transform call.
+        var padded: [BlockSize * 2] u8
+        if buffer.count
+        {
+            Memory.copy(padded.buffer, buffer.buffer, buffer.count)
+        }
+
+        padded[buffer.count] = 0x80
+        let blocks = buffer.count < LengthOffset ? 1_u64 : 2_u64
+        Math.writeLittleEndian!{u64}(padded.buffer + (blocks * BlockSize - #sizeof(u64)), buffer.count * 8)
+        transform(hash.state, padded.buffer, blocks)
+        return encodeDigest(hash.state)
     }
 
     // Formats `digest` as 32 uppercase hexadecimal digits.
@@ -148,6 +120,11 @@ public impl Md5
 
 impl Md5
 {
+    const BlockSize = 64_u64
+
+    // A message of this size or more needs a second block for its length.
+    const LengthOffset = 56_u64
+
     #[Swag.Inline]
     func f1(x, y, z: u32)->u32 => (x & y) | (~x & z)
 
@@ -219,7 +196,6 @@ impl Md5
             a = ff2(a, b, c, d, loadWord(x, 9), 5, 0x21E1CDE6)       // 25
             d = ff2(d, a, b, c, loadWord(x, 14), 9, 0xC33707D6)      // 26
             c = ff2(c, d, a, b, loadWord(x, 3), 14, 0xF4D50D87)      // 27
-
             b = ff2(b, c, d, a, loadWord(x, 8), 20, 0x455A14ED)      // 28
             a = ff2(a, b, c, d, loadWord(x, 13), 5, 0xA9E3E905)      // 29
             d = ff2(d, a, b, c, loadWord(x, 2), 9, 0xFCEFA3F8)       // 30

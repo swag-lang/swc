@@ -349,18 +349,19 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   an SDR conversion matches a reference chart with documented defaults for unspecified values.
 - Related: std.video.009, std.pixel.001, std.pixel.003, app.scope.video.007
 
-### std.video.047 — Probe video containers and tracks before choosing a decoder
+### std.video.047 — Report playable tracks before choosing a decoder
 
-- Evidence: `Reader.findDecoder` selects by extension. The Matroska reader can probe track
-  support and open playable sound when an enabled picture codec is unavailable. FFmpeg probes
-  container headers and exposes stream information separately from opening a decoder.
+- Evidence: `Reader.open` selects a container by its first bytes, whatever the extension says.
+  `Reader.tryDetectFormat` still answers only for an MP4 or Matroska whose track descriptions fit
+  its 4096-byte prefix, and `canOpen` by extension alone. The Matroska reader can probe track
+  support and open playable sound when an enabled picture codec is unavailable; ISO BMFF cannot.
+  FFmpeg probes container headers and exposes stream information separately from opening a decoder.
   [FFmpeg demuxing API](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/avformat.h)
-- Next: define a bounded probe that prefers strong signatures, uses extensions for ambiguous
-  inputs and reports per-track codec and playback availability. Let callers open a supported
-  audio track when the picture is unavailable, including audio-only ISO BMFF.
-- Done when: an extensionless MP4 or Matroska is recognized, renamed data is classified
-  consistently, and an unsupported picture track leaves supported sound playable with a
-  clear reason for the picture limitation.
+- Next: define a bounded probe over a file that reports per-track codec and playback
+  availability. Let callers open a supported audio track when the picture is unavailable,
+  including audio-only ISO BMFF.
+- Done when: renamed data is classified consistently before opening, and an unsupported picture
+  track leaves supported sound playable with a clear reason for the picture limitation.
 - Related: std.audio.025, app.scope.video.020
 
 ### std.video.048 — Complete MPEG transport stream sound and long-capture opening

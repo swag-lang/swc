@@ -94,30 +94,18 @@ func isValue(oneArg: string, typeField: typeinfo, options: ParseOptions)->bool
 
     let concreteType = Reflection.resolveAliases(typeField)
 
-    if not Reflection.isInteger(concreteType) and not Reflection.isFloat(concreteType)
+    if Reflection.isInteger(concreteType)
     {
-        return false
+        return oneArg.count > 1 and Latin1.isDigit(oneArg[1])
     }
 
-    if oneArg.count < 2
+    if Reflection.isFloat(concreteType)
     {
-        return false
+        let digit = oneArg.count > 2 and oneArg[1] == '.' ? 2_u64 : 1
+        return oneArg.count > digit and Latin1.isDigit(oneArg[digit])
     }
 
-    if not Latin1.isDigit(oneArg[1])
-    {
-        if not Reflection.isFloat(concreteType)
-        {
-            return false
-        }
-
-        if oneArg[1] != '.'_u8 or oneArg.count < 3 or not Latin1.isDigit(oneArg[2])
-        {
-            return false
-        }
-    }
-
-    return true
+    return false
 }
 
 private struct SplitArgument
@@ -423,13 +411,12 @@ private func getOwnField(typeStruct: *const Swag.TypeInfoStruct, name: string)->
             continue
         }
 
-        if Reflection.attributeValue(field, ArgParams, "hidden", false)
+        if not Reflection.attributeValue(field, ArgParams, "hidden", false)
         {
-            return result
+            result.field = field
+            result.index = index
         }
 
-        result.field = field
-        result.index = index
         return result
     }
 
@@ -439,13 +426,17 @@ private func getOwnField(typeStruct: *const Swag.TypeInfoStruct, name: string)->
 // Returns whether [[Core.CommandLine.parse]] can store an option value of type `type`.
 func isOptionType(type: maybe typeinfo)->bool
 {
-    let element = Reflection.isDynamicArray(type) ? Reflection.dynamicArrayElementType(type) : type
-    return element == #typeof(Core.String) or
-           Reflection.isInteger(element) or
-           Reflection.isFloat(element) or
-           Reflection.isBool(element) or
-           Reflection.isRune(element) or
-           Reflection.isEnum(element)
+    return isScalarType(Reflection.isDynamicArray(type) ? Reflection.dynamicArrayElementType(type) : type)
+}
+
+private func isScalarType(type: maybe typeinfo)->bool
+{
+    return type == #typeof(Core.String) or
+           Reflection.isInteger(type) or
+           Reflection.isFloat(type) or
+           Reflection.isBool(type) or
+           Reflection.isRune(type) or
+           Reflection.isEnum(type)
 }
 
 // Lists the options that `type` offers, in declaration order, the fields of a nested struct in
@@ -547,6 +538,68 @@ func optionHelp(type: typeinfo)->String
     return result
 }
 
+private func optionError(message, option: string)->SyntaxError
+{
+    return {Errors.mkString(Format.toString("% [[%]]", message, option))}
+}
+
+// Fails unless `values`, the tokens after `option`, start with a value for a field of type `type`.
+private func requireValue(values: [..] const SplitArgument, type: typeinfo, option: string, options: ParseOptions) fail
+{
+    if not values.count or (not values[0].attachedValue and not isValue(values[0].value, type, options))
+    {
+        fail optionError("missing value for option", option)
+    }
+}
+
+// Stores `value` in a field of a scalar type and returns whether the whole text was valid.
+private func storeScalar(destination: *void, type: typeinfo, value: string)->bool
+{
+    if type == #typeof(Core.String) and (not value.count or value[0] != '"')
+    {
+        deref cast(*String, destination) = String.from(value)
+        return true
+    }
+
+    let remaining = catch StrConv.parseValue(destination, type, value) { return false }
+    return remaining.count == 0
+}
+
+// Stores the values at the start of `values` in an array field, and returns how many there were,
+// or zero when one of them is invalid.
+private func storeArray(destination: *void, type: typeinfo, values: [..] const SplitArgument, options: ParseOptions)->u64
+{
+    let elementType = Reflection.dynamicArrayElementType(type) orelse #typeof(u8)
+    var text:  String
+    var count: u64
+    for value in values
+    {
+        if not value.attachedValue and not isValue(value.value, elementType, options)
+        {
+            break
+        }
+
+        // Quote and escape string elements so spaces and path separators remain literal.
+        if elementType == #typeof(Core.String)
+        {
+            var escaped = String.from(Tokenize.eatQuotes(value.value))
+            escaped.replace('\\'_rune, "\\\\")
+            escaped.replace('"'_rune, "\\\"")
+            text.appendFormat("\"%\" ", escaped)
+        }
+        else
+        {
+            text.append(value.value)
+            text.append(' '_u8)
+        }
+
+        count += 1
+    }
+
+    discard catch StrConv.parseValue(destination, type, text.toString()) { return 0 }
+    return count
+}
+
 // Parses `args` into the fields of `st` and returns which fields were set.
 //
 // An option is written `-name`, `--name`, `-name value`, or `-name:value` (`=` works like
@@ -559,21 +612,6 @@ func optionHelp(type: typeinfo)->String
 // String fields receive the empty value; other field types validate it normally.
 func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Result fail
 {
-    #[Swag.Mixin]
-    func requireNextValue(typeField: typeinfo) fail
-    {
-        if argumentIndex + 1 == argumentCount
-        {
-            fail SyntaxError{Errors.mkString(Format.toString("missing value for option [[%]]", argument))}
-        }
-
-        let nextArg = tokens[argumentIndex + 1]
-        if not nextArg.attachedValue and not isValue(nextArg.value, typeField, options)
-        {
-            fail SyntaxError{Errors.mkString(Format.toString("missing value for option [[%]]", argument))}
-        }
-    }
-
     var result: #returntype
     result.destination = st
 
@@ -600,7 +638,7 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
                 continue
             }
 
-            fail SyntaxError{Errors.mkString(Format.toString("invalid option [[%]]", argument))}
+            fail optionError("invalid option", argument)
         }
 
         seenOption = true
@@ -628,107 +666,38 @@ func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Resul
                 continue
             }
 
-            fail SyntaxError{Errors.mkString(Format.toString("unknown option [[%]]", argument))}
+            fail optionError("unknown option", argument)
         }
 
         let typeField   = field.pointedType() orelse #typeof(u8)
         let destination = cast([*] u8, st) + fieldResult.offset
+        let values      = tokens.toSlice()[argumentIndex + 1 to]
 
-        // Bool: Result is true if the option does not have an associated value
-        if Reflection.isBool(typeField) and
-           (argumentIndex + 1 == argumentCount or isOption(tokens[argumentIndex + 1].value, options))
+        // A bool option without a value of its own is true.
+        if Reflection.isBool(typeField) and (not values.count or isOption(values[0].value, options))
         {
             deref cast(*bool, destination) = true
         }
-        // Parse scalar values through the same reflected storage contract.
-        else if typeField == #typeof(Core.String) or
-                Reflection.isInteger(typeField) or
-                Reflection.isFloat(typeField) or
-                Reflection.isBool(typeField) or
-                Reflection.isRune(typeField) or
-                Reflection.isEnum(typeField)
+        else if isScalarType(typeField)
         {
-            try requireNextValue(typeField)
-            var value     = tokens[argumentIndex + 1].value
-            var remaining = ""
-            var errOutcome: Swag.Error
-            if tokens[argumentIndex + 1].attachedValue and
-               not value.count and
-               typeField == #typeof(Core.String)
+            try requireValue(values, typeField, argument, options)
+            if not storeScalar(destination, typeField, values[0].value)
             {
-                value = "\"\""
+                fail optionError("invalid value for option", argument)
             }
 
-            catch {
-                if typeField == #typeof(Core.String) and (not value.count or value[0] != '"'_u8)
-                {
-                    deref cast(*String, destination) = String.from(value)
-                }
-                else
-                {
-                    remaining = try StrConv.parseValue(destination, typeField, value)
-                }
-            } into errOutcome
-
-            let err = errOutcome.value()
             argumentIndex += 1
-
-            if err != null or remaining.count
-            {
-                fail SyntaxError{Errors.mkString(Format.toString("invalid value for option [[%]]", argument))}
-            }
         }
-        // Dynamic array of values
         else if Reflection.isDynamicArray(typeField)
         {
-            let elementType = Reflection.dynamicArrayElementType(typeField) orelse #typeof(u8)
-            try requireNextValue(elementType)
-
-            let isStringElement = elementType == Core.String
-
-            // Quote and escape string elements so spaces and path separators remain literal.
-            var collectedValues: String
-            while argumentIndex + 1 != argumentCount
+            try requireValue(values, Reflection.dynamicArrayElementType(typeField) orelse #typeof(u8), argument, options)
+            let count = storeArray(destination, typeField, values, options)
+            if not count
             {
-                let nextArg = tokens[argumentIndex + 1]
-                if not nextArg.attachedValue and not isValue(nextArg.value, elementType, options)
-                {
-                    break
-                }
-
-                let value = nextArg.value
-                if isStringElement
-                {
-                    var escaped = String.from(Tokenize.eatQuotes(value))
-                    escaped.replace('\\'_rune, "\\\\")
-                    escaped.replace('"'_rune, "\\\"")
-                    collectedValues.append("\"")
-                    collectedValues.append(escaped.toString())
-                }
-                else
-                {
-                    collectedValues.append(value)
-                }
-
-                if isStringElement
-                {
-                    collectedValues.append("\"")
-                }
-
-                collectedValues.append(" ")
-                argumentIndex += 1
+                fail optionError("invalid value for option", argument)
             }
 
-            if not collectedValues.isEmpty()
-            {
-                catch
-                {
-                    discard try StrConv.parseValue(destination, typeField, collectedValues.toString())
-                }
-                {
-                    fail SyntaxError{Errors.mkString(Format.toString("invalid value for option [[%]]", argument))}
-                }
-            }
+            argumentIndex += count
         }
         else
         {

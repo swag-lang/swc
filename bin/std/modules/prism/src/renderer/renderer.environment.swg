@@ -29,7 +29,8 @@ impl Renderer
 
         var key = Hash.xxHash64(image.pixels.toSlice())
         key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref options), #sizeof(EnvironmentOptions)), key)
-        key ^= (cast(u64, image.width) << 32) | cast(u64, image.height)
+        let shape: [3] u32 = [cast(u32, image.width), cast(u32, image.height), cast(u32, image.pixelFormat)]
+        key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref shape), #sizeof(shape)), key)
         for cached in .environments where cached.key == key
         {
             .environment = cached.environment

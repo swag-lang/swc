@@ -492,7 +492,7 @@ private impl XmlReader
                     break
                 }
 
-                code = Math.min(code * (isHex ? 16 : 10) + hexDigitValue(digit), 0x110000_u32)
+                code = Math.min(code * (isHex ? 16 : 10) + Latin1.hexValue(digit), 0x110000_u32)
             }
 
             if isValid and code != 0 and code < 0x110000 and Utf8.isValidRune(cast(rune, code))
@@ -548,7 +548,3 @@ private impl XmlReader
         }
     }
 }
-
-// Returns the value of an ASCII hexadecimal digit.
-func hexDigitValue(digit: u8)->u8
-    => Latin1.isDigit(digit) ? digit - '0' : Latin1.toLower(digit) - 'a' + 10

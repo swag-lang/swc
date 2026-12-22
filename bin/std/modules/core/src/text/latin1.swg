@@ -26,6 +26,17 @@ using Swag
     // Returns whether `c` is a hexadecimal digit: '0' to '9', 'a' to 'f' or 'A' to 'F'.
     func isHexDigit(c: u8) => cast(bool, (CharProperties[c] & .HexDigit))
 
+    // Returns the value of the hexadecimal digit `c`, or 0xFF when it is not one.
+    func hexValue(c: u8)->u8
+    {
+        if isDigit(c)
+        {
+            return c - '0'
+        }
+
+        return isHexDigit(c) ? (c | 0x20) - 'a' + 10 : 0xFF
+    }
+
     // Returns whether `c` is a Latin-1 upper-case letter.
     func isUpper(c: u8) => cast(bool, (CharProperties[c] & .Upper))
 
@@ -40,6 +51,9 @@ using Swag
 
     // Returns whether `c` is a Latin-1 letter or digit.
     func isLetterOrDigit(c: u8) => cast(bool, (CharProperties[c] & (.Letter | .Digit)))
+
+    // Returns whether `c` is one of the 62 ASCII letters and digits.
+    func isAsciiLetterOrDigit(c: u8) => isAscii(c) and isLetterOrDigit(c)
 
     // Returns whether `c` is Latin-1 white space.
     //

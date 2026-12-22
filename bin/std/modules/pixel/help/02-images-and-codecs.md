@@ -36,6 +36,9 @@ transparent, or not a number in a floating-point image without alpha. Signed int
 64 bits become full floats: grayscale samples, such as elevations, keep their value, and RGB and alpha
 samples are divided by their largest value.
 
+SGI LogLuv pages become linear RGB floats with Rec. 709 primaries, and LogL pages become luminance
+floats. The 4-bit ThunderScan and 2-bit NeXT grayscale compressions are read as well.
+
 FITS images and grayscale TIFF measurements often lie far outside the displayable range.
 [[Pixel.DecodeOptions.useDisplayRange]] maps them to it, leaving aside the missing value that a TIFF
 page declares, and [[Pixel.readDisplayRange]] returns the original bounds.

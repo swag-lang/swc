@@ -87,15 +87,7 @@ using Swag
 // Returns whether `type` can be initialized to its declared default value.
 //
 // Returns false when `type` is null. This is a query only; it does not modify a value.
-func canDefaultInit(type: maybe typeinfo)->bool
-{
-    if not type
-    {
-        return false
-    }
-
-    return Memory.canDefaultInit(type)
-}
+func canDefaultInit(type: maybe typeinfo)->bool => type and Memory.canDefaultInit(type)
 
 #[ConstExpr]
 {
@@ -183,6 +175,12 @@ private var g_AmbiguousCrcs:  HashSet!{u32}
 private var g_HashKeyToType:  HashTable!{string, maybe typeinfo}
 private var g_HashLock:       Swag.RWLock
 
+// Returns whether `crc` is the one of the full name of `type`, rather than of its bare name.
+private func isFullNameCrc(type: typeinfo, crc: u32)->bool
+{
+    return type.fullname != null and Hash.Crc32.compute(type.fullname) == crc
+}
+
 private func addCrcTypeIdentity(crc: u32, type: maybe typeinfo)
 {
     if not crc or not type
@@ -196,7 +194,7 @@ private func addCrcTypeIdentity(crc: u32, type: maybe typeinfo)
         // A type holding the crc only through its bare name gives it up to the type whose full
         // name it is.
         let other = existing.value
-        if other.fullname != type.fullname and (other.fullname == null or Hash.Crc32.compute(other.fullname) != crc)
+        if other.fullname != type.fullname and not isFullNameCrc(other, crc)
         {
             g_HashCrcToType.add(crc, type)
             return
@@ -232,12 +230,7 @@ private func addBareNameCrcTypeIdentity(crc: u32, type: maybe typeinfo)
     }
 
     let other = existing.value
-    if other.fullname == type.fullname
-    {
-        return
-    }
-
-    if other.fullname != null and Hash.Crc32.compute(other.fullname) == crc
+    if other.fullname == type.fullname or isFullNameCrc(other, crc)
     {
         return
     }
@@ -393,18 +386,11 @@ func registerType(type: typeinfo)
 {
     Sync.scopedLock(ref g_HashLock)
 
-    registerTypeGraphNoLock(#typeof(bool))
-    registerTypeGraphNoLock(#typeof(u8))
-    registerTypeGraphNoLock(#typeof(u16))
-    registerTypeGraphNoLock(#typeof(u32))
-    registerTypeGraphNoLock(#typeof(u64))
-    registerTypeGraphNoLock(#typeof(s8))
-    registerTypeGraphNoLock(#typeof(s16))
-    registerTypeGraphNoLock(#typeof(s32))
-    registerTypeGraphNoLock(#typeof(s64))
-    registerTypeGraphNoLock(#typeof(f32))
-    registerTypeGraphNoLock(#typeof(f64))
-    registerTypeGraphNoLock(#typeof(rune))
+    let nativeTypes: [?] typeinfo = [bool, u8, u16, u32, u64, s8, s16, s32, s64, f32, f64, rune]
+    for type in nativeTypes
+    {
+        registerTypeGraphNoLock(type)
+    }
 
     for m in Swag.processInfo().modules
     {

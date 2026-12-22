@@ -4,8 +4,11 @@ using Swag
 
 #test
 {
-    let format: Globalization.DateTimeFormatInfo
-    Swag.require(not format.matches("pattern", Swag.U64.Max, "x"))
+    // A run of letters reads as the longest fields it spells, from the left.
+    let value = Time.DateTime{2024, 2, 29, 13, 5, 9, 0}
+    var format: Globalization.DateTimeFormatInfo
+    format.longDatePattern = "MMMMM ddd h-hh yyy"
+    Swag.require(format.formatDate(value, long: true) == "February2 2929 1-11 yyy")
 }
 
 #test

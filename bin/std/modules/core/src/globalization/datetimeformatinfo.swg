@@ -21,18 +21,26 @@ public struct DateTimeFormatInfo
 {
     public
     {
-        monthNames:       [12] string = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]     // Full month names borrowed from the culture profile.
-        dayNames:         [7] string  = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]     // Full day names borrowed from the culture profile.
-        shortDatePattern: string      = "MM/dd/yyyy"             // Human-readable short-date pattern.
-        longDatePattern:  string      = "dddd, MMMM d, yyyy"     // Human-readable long-date pattern.
-        shortTimePattern: string      = "h:mm tt"                // Human-readable short-time pattern.
-        longTimePattern:  string      = "h:mm:ss tt"             // Human-readable long-time pattern.
-        dateSeparator:    u8          = '/'                      // Separator used by short numeric dates.
-        timeSeparator:    u8          = ':'                      // Separator used by clock values.
-        dateOrder:        DateOrder                              // Component order used by short dates.
-        uses24Hour:       bool                                   // Whether clock values use a 24-hour cycle.
-        amDesignator:     string      = "AM"                     // Suffix used before noon in a 12-hour cycle.
-        pmDesignator:     string      = "PM"                     // Suffix used from noon in a 12-hour cycle.
+        // Full month names borrowed from the culture profile.
+        monthNames: [12] string = [
+            "January", "February", "March",
+            "April", "May", "June",
+            "July", "August", "September",
+            "October", "November", "December"]
+
+        // Full day names borrowed from the culture profile.
+        dayNames: [7] string = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+        shortDatePattern: string = "MM/dd/yyyy"             // Human-readable short-date pattern.
+        longDatePattern:  string = "dddd, MMMM d, yyyy"     // Human-readable long-date pattern.
+        shortTimePattern: string = "h:mm tt"                // Human-readable short-time pattern.
+        longTimePattern:  string = "h:mm:ss tt"             // Human-readable long-time pattern.
+        dateSeparator:    u8     = '/'                      // Separator used by short numeric dates.
+        timeSeparator:    u8     = ':'                      // Separator used by clock values.
+        dateOrder:        DateOrder                         // Component order used by short dates.
+        uses24Hour:       bool                              // Whether clock values use a 24-hour cycle.
+        amDesignator:     string = "AM"                     // Suffix used before noon in a 12-hour cycle.
+        pmDesignator:     string = "PM"                     // Suffix used from noon in a 12-hour cycle.
     }
 }
 
@@ -54,21 +62,27 @@ public impl DateTimeFormatInfo
         return .dayNames[cast(u32, day)]
     }
 
-    internal mtd const matches(pattern: string, index: u64, token: string)->bool
+    // Writes dates as day, month, year and times on the 24-hour clock.
+    internal mtd useDayFirst24Hour(longDatePattern: string, dateSeparator = '/'_u8)
     {
-        if index > pattern.count
+        .shortDatePattern = "dd/MM/yyyy"
+        .longDatePattern  = longDatePattern
+        .shortTimePattern = "HH:mm"
+        .longTimePattern  = "HH:mm:ss"
+        .dateSeparator    = dateSeparator
+        .dateOrder        = .DayMonthYear
+        .uses24Hour       = true
+    }
+
+    // Returns the pattern element `pattern` starts with: a field name, or one byte.
+    private func nextElement(pattern: string)->string
+    {
+        for name in ["dddd", "MMMM", "yyyy", "HH", "MM", "dd", "mm", "ss", "tt"] where Utf8.startsWith(pattern, name)
         {
-            return false
+            return pattern[until name.count]
         }
 
-        if token.count > pattern.count - index
-        {
-            return false
-        }
-
-        let patternToken  = cast([..] const u8, pattern[index until index + token.count])
-        let expectedToken = cast([..] const u8, token)
-        return Utf8.compare(patternToken, expectedToken, .Latin1) == 0
+        return pattern[until 1]
     }
 
     internal mtd const formatPattern(value: Time.DateTime, pattern: string)->String
@@ -77,87 +91,26 @@ public impl DateTimeFormatInfo
         var index = 0_u64
         while index < pattern.count
         {
-            if .matches(pattern, index, "dddd")
+            let element = nextElement(pattern[index to])
+            index += element.count
+            switch element
             {
-                result.append(.dayName(value.dayOfWeek()))
-                index += 4
-            }
-            else if .matches(pattern, index, "MMMM")
-            {
-                result.append(.monthName(value.month))
-                index += 4
-            }
-            else if .matches(pattern, index, "yyyy")
-            {
-                result.append(Format.toString("%{04}", value.year))
-                index += 4
-            }
-            else if .matches(pattern, index, "HH")
-            {
-                result.append(Format.toString("%{02}", value.hour))
-                index += 2
-            }
-            else if .matches(pattern, index, "MM")
-            {
-                result.append(Format.toString("%{02}", value.month))
-                index += 2
-            }
-            else if .matches(pattern, index, "dd")
-            {
-                result.append(Format.toString("%{02}", value.day))
-                index += 2
-            }
-            else if .matches(pattern, index, "mm")
-            {
-                result.append(Format.toString("%{02}", value.minute))
-                index += 2
-            }
-            else if .matches(pattern, index, "ss")
-            {
-                result.append(Format.toString("%{02}", value.second))
-                index += 2
-            }
-            else if .matches(pattern, index, "tt")
-            {
-                let designator = value.hour < 12 ? .amDesignator : .pmDesignator
-                result.append(designator)
-                index += 2
-            }
-            else if pattern[index] == 'h'
-            {
-                let hour = value.hour % 12 ? value.hour % 12 : 12
-                result.append(Format.toString("%", hour))
-                index += 1
-            }
-            else if pattern[index] == 'H'
-            {
-                result.append(Format.toString("%", value.hour))
-                index += 1
-            }
-            else if pattern[index] == 'M'
-            {
-                result.append(Format.toString("%", value.month))
-                index += 1
-            }
-            else if pattern[index] == 'd'
-            {
-                result.append(Format.toString("%", value.day))
-                index += 1
-            }
-            else if pattern[index] == '/'
-            {
-                result.append(.dateSeparator)
-                index += 1
-            }
-            else if pattern[index] == ':'
-            {
-                result.append(.timeSeparator)
-                index += 1
-            }
-            else
-            {
-                result.append(pattern[index])
-                index += 1
+            case "dddd": result.append(.dayName(value.dayOfWeek()))
+            case "MMMM": result.append(.monthName(value.month))
+            case "yyyy": result.append(Format.toString("%{04}", value.year))
+            case "HH":   result.append(Format.toString("%{02}", value.hour))
+            case "MM":   result.append(Format.toString("%{02}", value.month))
+            case "dd":   result.append(Format.toString("%{02}", value.day))
+            case "mm":   result.append(Format.toString("%{02}", value.minute))
+            case "ss":   result.append(Format.toString("%{02}", value.second))
+            case "tt":   result.append(value.hour < 12 ? .amDesignator : .pmDesignator)
+            case "h":    result.append(Format.toString("%", value.hour % 12 ? value.hour % 12 : 12))
+            case "H":    result.append(Format.toString("%", value.hour))
+            case "M":    result.append(Format.toString("%", value.month))
+            case "d":    result.append(Format.toString("%", value.day))
+            case "/":    result.append(.dateSeparator)
+            case ":":    result.append(.timeSeparator)
+            default:     result.append(element)
             }
         }
 

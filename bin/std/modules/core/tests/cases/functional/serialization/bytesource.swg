@@ -443,3 +443,85 @@ func writeSourceFixture(name: string, count: u64)->String
     let err = errOutcome.value()
     Swag.require(err != null)
 }
+
+// Presents the odd-numbered stored bytes as one stream, as a container presents one of its tracks.
+struct OddBytes
+{
+    count: u64
+}
+
+impl IByteLayout for OddBytes
+{
+    mtd const impl size()->u64 => .count
+
+    mtd const impl read(stored: *ByteSource, offset: u64, buffer: [..] u8) fail
+    {
+        for index in buffer.count
+        {
+            try stored.readStored((offset + index) * 2 + 1, buffer[index until index + 1])
+        }
+    }
+}
+
+func checkOddBytes(source: *ByteSource, count: u64)
+{
+    Swag.require(source.size() == count and source.position() == 0)
+    Swag.require(expect source.readByte() == sourcePattern(1))
+
+    expect source.seek(count - 3)
+    let tail = expect source.peek(3)
+    Swag.require(tail.count == 3 and tail[2] == sourcePattern(count * 2 - 1))
+    expect source.skip(3)
+    Swag.require(source.isAtEnd())
+
+    expect source.seek(5)
+    var middle: [100] u8
+    expect source.readExact(middle)
+    for value, index in middle
+    {
+        Swag.require(value == sourcePattern((index + 5) * 2 + 1))
+    }
+
+    var rejected: Swag.Error
+    discard catch source.mapFile() into rejected
+    Swag.require(rejected.value() is BadParameterError)
+    catch source.seek(count + 1) into rejected
+    Swag.require(rejected.value() is InvalidFormatError)
+}
+
+// A layout reads the same through a file and through memory, and leaves the first source alone.
+#test
+{
+    const Count = 1000_u64
+    let fileName = writeSourceFixture("layout.bin", Count * 2)
+    let bytes    = expect File.readAllBytes(fileName)
+    var odd      = OddBytes{Count}
+    let layout: IByteLayout = ref odd
+
+    var file = expect ByteSource.openFile(fileName)
+    expect file.seek(7)
+    var presented = expect file.openLayout(layout)
+    checkOddBytes(ref presented, Count)
+    Swag.require(file.position() == 7 and file.size() == Count * 2)
+
+    var direct = expect ByteSource.openFile(fileName, .Read, layout)
+    checkOddBytes(ref direct, Count)
+
+    let memory = ByteSource.openMemory(bytes.toSlice())
+    var view   = expect memory.openLayout(layout)
+    checkOddBytes(ref view, Count)
+
+    // Stored bytes stay reachable below the layout, and stay bounded.
+    var pair: [2] u8
+    expect view.readStored(Count * 2 - 2, pair)
+    Swag.require(pair[0] == sourcePattern(Count * 2 - 2) and pair[1] == sourcePattern(Count * 2 - 1))
+    var rejected: Swag.Error
+    catch view.readStored(Count * 2 - 1, pair) into rejected
+    Swag.require(rejected.value() is InvalidFormatError)
+    catch direct.readStored(Count * 2 - 1, pair) into rejected
+    Swag.require(rejected.value() is InvalidFormatError)
+
+    let closed = ByteSource{}
+    discard catch closed.openLayout(layout) into rejected
+    Swag.require(rejected.value() is BadParameterError)
+}

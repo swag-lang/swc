@@ -1,0 +1,177 @@
+#global namespace Usd
+
+using Core, Core.Math
+
+// Which element of a primvar a face corner reads.
+enum PrimvarScope: u8
+{
+    Constant        // One for the whole prim.
+    Uniform         // One per face.
+    Vertex          // One per point; `varying` is the same without subdivision.
+    FaceVarying     // One per face corner.
+}
+
+// The numbers of elements that the interpolations of a primvar call for.
+struct PrimvarDomain
+{
+    faces:   u64
+    points:  u64
+    corners: u64
+}
+
+impl PrimvarDomain
+{
+    mtd const elementCount(reach: PrimvarScope)->u64
+    {
+        switch reach
+        {
+        case .Constant:    return 1
+        case .Uniform:     return .faces
+        case .Vertex:      return .points
+        case .FaceVarying: return .corners
+        }
+    }
+}
+
+// Values attached to a gprim: `width` numbers per element, optionally reached through indices.
+struct Primvar
+{
+    values:  Array!{f32}     // Empty when the prim has no usable primvar.
+    width:   u64
+    reach:   PrimvarScope
+    indices: Array!{u32}     // Element of each item of the domain, or empty when they are in order.
+}
+
+impl Primvar
+{
+    mtd const isPresent()->bool => not .values.isEmpty()
+
+    // Returns the numbers read by corner `corner` of the mesh, of face `face` at point `point`.
+    mtd const at(face, point, corner: u64)->[..] const f32
+    {
+        var item: u64
+        switch .reach
+        {
+        case .Constant:    item = 0
+        case .Uniform:     item = face
+        case .Vertex:      item = point
+        case .FaceVarying: item = corner
+        }
+
+        let element = .indices.isEmpty() ? item : .indices[item]
+        return .values[element * .width until (element + 1) * .width]
+    }
+
+    // Reads `attribute`, whose elements have at least `minWidth` numbers. `indices` holds its
+    // elements when it is indexed, and `fallback` scopes it when it gives no interpolation.
+    //
+    // A primvar with too few elements, or with an index beyond them, is unusable, and a renderer of
+    // USD draws the prim without it: the result is then empty.
+    func read(attribute: *const Property,
+              indices: maybe *const Property,
+              minWidth: u64,
+              fallback: PrimvarScope,
+              domain: PrimvarDomain,
+              code: f64)->Primvar
+    {
+        var result: #returntype
+        let value = attribute.valueAt(code)
+        if value == null
+        {
+            return result
+        }
+
+        result.width = elementLayout(value.type).count
+        if result.width < minWidth or value.bytes.isEmpty()
+        {
+            return result
+        }
+
+        let indexValue = indices?.valueAt(code)
+        if indexValue != null and indexValue.isArray
+        {
+            for index in integersOf(indexValue)
+            {
+                if index < 0 or cast(u64, index) >= value.count()
+                {
+                    return result
+                }
+
+                result.indices.add(cast(u32, index))
+            }
+        }
+
+        let itemCount = result.indices.isEmpty() ? value.count() : result.indices.count
+        result.reach = scopeOf(attribute, fallback, itemCount, domain)
+        if itemCount < domain.elementCount(result.reach)
+        {
+            return result
+        }
+
+        result.values = value.floats()
+        for ref number in result.values where not Math.isFinite(deref number)
+        {
+            deref number = 0
+        }
+
+        return result
+    }
+
+    // Returns the interpolation `attribute` authors, else the one that its number of items fits.
+    private func scopeOf(attribute: *const Property, fallback: PrimvarScope, itemCount: u64, domain: PrimvarDomain)->PrimvarScope
+    {
+        if let field = findField(attribute.metadata.toSlice(), "interpolation")
+        {
+            switch field.text()
+            {
+            case "constant":          return .Constant
+            case "uniform":           return .Uniform
+            case "vertex", "varying": return .Vertex
+            case "faceVarying":       return .FaceVarying
+            }
+        }
+
+        if itemCount <= 1 or itemCount == domain.elementCount(fallback)
+        {
+            return fallback
+        }
+
+        for candidate in [PrimvarScope.Vertex, PrimvarScope.FaceVarying, PrimvarScope.Uniform]
+        {
+            if domain.elementCount(candidate) == itemCount
+            {
+                return candidate
+            }
+        }
+
+        return fallback
+    }
+}
+
+impl SceneBuilder
+{
+    // Reads the primvar `name`, without its `primvars:` namespace, of the gprim being built. One it
+    // lacks is inherited from its closest ancestor with a constant one.
+    mtd const primvar(name: string, minWidth: u64, domain: PrimvarDomain)->Primvar
+    {
+        let fullName  = Format.toString("primvars:%", name)
+        let indexName = Format.toString("primvars:%:indices", name)
+        for depth in .primStack.count
+        {
+            let owner     = ref .stage.prims[.primStack[.primStack.count - 1 - depth]]
+            let attribute = owner.property(fullName)
+            if attribute == null or attribute.isRelationship
+            {
+                continue
+            }
+
+            let result = Primvar.read(attribute, owner.property(indexName), minWidth, .Constant, domain, .timeStart)
+            if depth == 0 or (result.isPresent() and result.reach == .Constant)
+            {
+                return result
+            }
+        }
+
+        return {}
+    }
+}

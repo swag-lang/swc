@@ -120,6 +120,71 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(archive.children(explicitFolders[0].path).count == 1)
 }
 
+// Listing a folder of an archive counts what each of its folders holds, as opening it would:
+// whether the archive names its folders or only the files below them, in any order.
+#test
+{
+    func requireCounts(listing: *const ExplorerListing, folder: string)->u64
+    {
+        var folders: u64
+        for ref entry in listing.children(folder)
+        {
+            if not entry.directory
+            {
+                Swag.require(entry.archiveItems == 0)
+                continue
+            }
+
+            let held = listing.children(entry.path).count
+            Swag.require(entry.archiveItems == held, Format.toString("%: % counted, % held", entry.path, entry.archiveItems, held))
+            folders += 1 + requireCounts(listing, entry.path)
+        }
+
+        return folders
+    }
+
+    var listing = ExplorerListing{isArchive: true}
+    for path in ["a/b/c/deep.txt", "a/", "a/b", "a/one.txt", "a/b/", "empty/", "bare", "a/b/c/other.txt", "a/two",
+                 "a/two/file.txt", "abc/one.txt", "root.txt", "a/late/x/y/z.txt"]
+    {
+        listing.archive.entries.add({path: path, isDirectory: not Utf8.endsWith(path, ".txt")})
+    }
+
+    Swag.require(requireCounts(ref listing, "") == 10)
+    for ref entry in listing.children("") where entry.name == "a"
+    {
+        Swag.require(entry.archiveItems == 4)
+    }
+
+    for file in ["zip/archive.zip", "zip/project.zip", "tar/field-kit.tar"]
+    {
+        let archive = expect ExplorerListing.load(fixture(file))
+        discard requireCounts(ref archive, "")
+    }
+}
+
+// The files chosen together keep the order they were chosen in, each of them once.
+#test
+{
+    var selection: ExplorerSelection
+    for index in [7_u64, 3, 9, 3]
+    {
+        selection.add(index)
+    }
+
+    Swag.require(selection.last() == 9 and selection.contains(3) and not selection.contains(4))
+    selection.remove(7)
+    Swag.require(selection.last() == 9 and not selection.contains(7))
+    selection.remove(9)
+    selection.remove(100)
+    Swag.require(selection.last() == 3 and not selection.isEmpty())
+    selection.add(7)
+    selection.remove(3)
+    Swag.require(selection.last() == 7)
+    selection.clear()
+    Swag.require(selection.isEmpty() and not selection.contains(7))
+}
+
 // Opening a file directly stays simple; explicit exploration survives viewing and closing a file.
 #test
 {

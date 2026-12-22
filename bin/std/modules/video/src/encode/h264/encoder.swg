@@ -65,11 +65,11 @@ private const EncoderZigzagInverse: [16] u8 = [0, 1, 5, 6, 2, 4, 7, 12,
 //
 // let image = Pixel.Image.create(32, 16, .RGB8)
 // var nv12: Nv12Frame
-// try nv12.convertFrom(&image)
+// try nv12.convertFrom(ref image)
 // var encoder = try H264.Encoder.create(32, 16)
 // var writer = try Mp4.FragmentedWriter.create("capture.mp4", 32, 16, 90_000,
 //                                             encoder.decoderConfig())
-// try writer.addPacket(try encoder.encode(&nv12, 0, 3_000))
+// try writer.addPacket(try encoder.encode(ref nv12, 0, 3_000))
 // try writer.end()
 // ```
 #[Swag.NoCopy]

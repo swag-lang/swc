@@ -2,38 +2,66 @@
 
 using Core, Pixel
 
-// The coded track of an ISO-BMFF video. Its sample entries select AVC or HEVC.
+// The coded track of an ISO-BMFF video. Its sample entries select AVC, HEVC or VP9.
 #[Swag.NoCopy]
 internal struct CodedPictures
 {
     avc:                H264.AvcStream
     hevc:               Hevc.HevcStream
-    isHevc:             bool
+    vp9:                Vp9.Stream
+    kind:               u32 = PictureAvc
     sampleAspectWidth:  u32 = 1
     sampleAspectHeight: u32 = 1
 }
 
 impl CodedPictures
 {
-    mtd open(isHevc: bool, config: [..] const u8, frames: #move Array!{SampleEntry}) fail
+    mtd open(track: *const Track, frames: #move Array!{SampleEntry}) fail
     {
-        .isHevc = isHevc
-        if isHevc
+        .kind = track.pictureKind()
+        let config = track.videoConfig.toSlice()
+        switch .kind
         {
+        case PictureVp9:
+            var declared = try Vp9.readConfigurationRecord(config)
+            if track.colorDescription.kind != .None and track.colorDescription.matrix != Vp9.UnspecifiedMatrix
+            {
+                declared.matrixCoefficients = track.colorDescription.matrix
+            }
+
+            try .vp9.open(frames.toSlice(), [], declared, track.width, track.height)
+
+        case PictureHevc:
             try .hevc.open(config, #move frames)
             .sampleAspectWidth  = .hevc.sampleAspectWidth
             .sampleAspectHeight = .hevc.sampleAspectHeight
-        }
-        else
-        {
+
+        default:
             try .avc.open(config, #move frames)
             .sampleAspectWidth  = .avc.sampleAspectWidth
             .sampleAspectHeight = .avc.sampleAspectHeight
         }
     }
 
-    mtd const width()->s32  => .isHevc ? .hevc.width : .avc.width
-    mtd const height()->s32 => .isHevc ? .hevc.height : .avc.height
+    mtd const width()->s32
+    {
+        switch .kind
+        {
+        case PictureVp9:  return .vp9.width
+        case PictureHevc: return .hevc.width
+        default:          return .avc.width
+        }
+    }
+
+    mtd const height()->s32
+    {
+        switch .kind
+        {
+        case PictureVp9:  return .vp9.height
+        case PictureHevc: return .hevc.height
+        default:          return .avc.height
+        }
+    }
 
     mtd const displaySize(width, height: s32, aspectWidth, aspectHeight: u32)->{width, height: s32}
     {
@@ -42,45 +70,53 @@ impl CodedPictures
         return pictureDisplaySize(width, height, ratioWidth, ratioHeight)
     }
 
-    mtd const syncRankAt(rank: u64)->u64 =>
-        .isHevc ? .hevc.syncRankAt(rank) : .avc.syncRankAt(rank)
+    mtd const syncRankAt(rank: u64)->u64
+    {
+        switch .kind
+        {
+        case PictureVp9:  return .vp9.packets.syncRankAt(rank)
+        case PictureHevc: return .hevc.syncRankAt(rank)
+        default:          return .avc.syncRankAt(rank)
+        }
+    }
 
-    mtd const sampleIndexAtRank(rank: u64)->u32 =>
-        .isHevc ? .hevc.sampleAtRank[rank] : .avc.sampleAtRank[rank]
+    mtd const sampleIndexAtRank(rank: u64)->u32
+    {
+        switch .kind
+        {
+        case PictureVp9:  return cast(u32, .vp9.packets.displayed[rank])
+        case PictureHevc: return .hevc.sampleAtRank[rank]
+        default:          return .avc.sampleAtRank[rank]
+        }
+    }
 
     mtd seekTo(rank: u64)
     {
-        if .isHevc
+        switch .kind
         {
-            .hevc.seekTo(rank)
-        }
-        else
-        {
-            .avc.seekTo(rank)
+        case PictureVp9:  .vp9.packets.seekTo(rank)
+        case PictureHevc: .hevc.seekTo(rank)
+        default:          .avc.seekTo(rank)
         }
     }
 
     mtd decodeNext(source: *ByteSource, target: *Image) fail
     {
-        if .isHevc
+        switch .kind
         {
-            try .hevc.decodeNext(source, target)
-        }
-        else
-        {
-            try .avc.decodeNext(source, target)
+        case PictureVp9:  try .vp9.decodeNext(source, target)
+        case PictureHevc: try .hevc.decodeNext(source, target)
+        default:          try .avc.decodeNext(source, target)
         }
     }
 
     mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
-        if .isHevc
+        switch .kind
         {
-            try .hevc.decodeNextPlanes(source, target)
-        }
-        else
-        {
-            try .avc.decodeNextPlanes(source, target)
+        case PictureVp9:  try .vp9.decodeNextPlanes(source, target)
+        case PictureHevc: try .hevc.decodeNextPlanes(source, target)
+        default:          try .avc.decodeNextPlanes(source, target)
         }
     }
 }

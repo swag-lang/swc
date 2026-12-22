@@ -296,7 +296,7 @@ func decodeChunks(sound: *const SoundFile, firstFrame, frameCount, lanes: u64, c
     let firstPacket   = sound.packetAtDecodedFrame(decodedTarget)
     let endPacket     = sound.packetAtDecodedFrame(decodedTarget + frameCount - 1) + 1
     var planner: ChunkPlanner
-    planner.source = try ByteSource.openFile(sound.path.toString(), .ReadWrite)
+    planner.source = try sound.openSource(.ReadWrite)
     let sampleRate = sound.sampleRate
     let channels   = sound.channelCount
     for index in firstPacket

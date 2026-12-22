@@ -294,13 +294,15 @@ impl GeometrySource
                 try builder.addPolygon(order[index])
             }
 
-            if builder.part.primitive.positions.isEmpty()
+            // Polygons without area leave vertices and no triangle.
+            var part = builder.finish()
+            if part.primitive.indices.isEmpty()
             {
                 continue
             }
 
             slots.add(slot)
-            result.add(builder.finish())
+            result.add(#move part)
         }
 
         return result
@@ -317,7 +319,21 @@ private struct PartBuilder
     previous:     Array!{u32}     // Vertex made before from the same control point, plus one.
     positions:    Array!{Vector3}
     vertices:     Array!{u32}     // Vertex of each corner of the current polygon.
-    triangulator: Triangulator
+    cutter:       PolygonCutter
+}
+
+// Returns the area vector of `corners`, twice the area long and along the normal of a polygon wound
+// counter-clockwise. It is taken around the first corner, so a polygon far from the origin keeps
+// its precision.
+private func polygonNormal(corners: [..] const Vector3)->Vector3
+{
+    var result: #returntype
+    for index in 1 until corners.count - 1
+    {
+        result += (corners[index] - corners[0]).cross(corners[index + 1] - corners[0])
+    }
+
+    return result
 }
 
 private impl PartBuilder
@@ -355,8 +371,8 @@ private impl PartBuilder
             .vertices.add(try .addCorner(corner, index, normal))
         }
 
-        .triangulator.run(.positions.toSlice(), normal)
-        for corner in .triangulator.triangles
+        .cutter.cut(.positions.toSlice())
+        for corner in .cutter.triangles
         {
             .part.primitive.indices.add(.vertices[corner])
         }

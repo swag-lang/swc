@@ -1,4 +1,5 @@
 #global namespace Swag
+#global #[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
 
 // Compiler-owned records live in the borrowing frame. No allocator participates in the guard.
 private struct ValueBorrowRecord
@@ -28,6 +29,10 @@ private struct ValueBorrowShard
     head: maybe *ValueBorrowRecord
 }
 
+// Returns the last byte of a range. A range that wraps the address space ends at its top.
+#[Swag.Inline]
+private func valueBorrowLast(start, size: u64)->u64 => size - 1_u64 > ~start ? ~0_u64 : start + (size - 1_u64)
+
 // Independent threads can order their records for panic cleanup without sharing a
 // sequence counter in the usual case. Collisions leave the per-thread order intact.
 #[Swag.Align(64)]
@@ -45,6 +50,7 @@ private struct ValueBorrowRegistry
 }
 
 // A conservative address range covering every open borrow.
+//
 // It has a process-wide storage of its own, so the view generated guards read stays fixed: they
 // skip the call for a write outside it. The compiler mirrors this layout.
 private const ValueBorrowBlockShift = 6
@@ -72,7 +78,7 @@ private const ValueBorrowExtentKey   = 6_u32
 private var g_ValueBorrowRegistryAddress: u64
 private var g_ValueBorrowExtentAddress:   u64
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+#[Swag.NoInline]
 private func valueBorrowRegistry()->*ValueBorrowRegistry
 {
     let known = Swag.atomicLoad(ref g_ValueBorrowRegistryAddress)
@@ -92,7 +98,7 @@ private func valueBorrowRegistry()->*ValueBorrowRegistry
     return cast(*ValueBorrowRegistry, shared)
 }
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+#[Swag.NoInline]
 private func valueBorrowExtent()->*ValueBorrowExtent
 {
     let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
@@ -111,7 +117,7 @@ private func valueBorrowExtent()->*ValueBorrowExtent
     return cast(*ValueBorrowExtent, shared)
 }
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+#[Swag.NoInline]
 private func valueBorrowLock(lock: *u64)
 {
     for
@@ -136,17 +142,17 @@ private func valueBorrowLock(lock: *u64)
     }
 }
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.Inline]
+#[Swag.Inline]
 private func valueBorrowPageIndex(page: u64)->u64 => (page ^ (page >> 6) ^ (page >> 12)) & (cast(u64, ValueBorrowShardCount) - 1_u64)
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.Inline]
+#[Swag.Inline]
 private func valueBorrowShardIndex(start, last: u64)->u64
 {
     let page = start >> ValueBorrowPageShift
     return page == last >> ValueBorrowPageShift ? valueBorrowPageIndex(page) : ValueBorrowWideShard
 }
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.Inline]
+#[Swag.Inline]
 private func valueBorrowSequence(registry: *ValueBorrowRegistry, thread: u64)->*u64
 {
     let index = (thread ^ (thread >> 2) ^ (thread >> 8)) & (cast(u64, ValueBorrowShardCount) - 1_u64)
@@ -155,7 +161,7 @@ private func valueBorrowSequence(registry: *ValueBorrowRegistry, thread: u64)->*
 
 // Published ranges only widen. Publishing a new shard or a wider range takes the shared
 // lock; steady-state registration and removal only touch the owning shard.
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+#[Swag.NoInline]
 private func valueBorrowPublish(registry: *ValueBorrowRegistry, index, start, end: u64)
 {
     valueBorrowLock(ref registry.extentLock)
@@ -183,12 +189,11 @@ private func valueBorrowPublish(registry: *ValueBorrowRegistry, index, start, en
     }
 }
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.Inline]
+#[Swag.Inline]
 private func valueBorrowBlockCell(block: u64)->u64 => (block ^ (block >> 16)) & (cast(u64, ValueBorrowBlockCells) - 1_u64)
 
 // The blocks a borrow marks: its own, and the one before the first, so a write ending in the
 // first block of the borrow is seen from the write's own first block.
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
 private func valueBorrowBlocksChange(address: *void, size, delta: u64)
 {
     if size == 0
@@ -198,21 +203,22 @@ private func valueBorrowBlocksChange(address: *void, size, delta: u64)
 
     let extent = valueBorrowExtent()
     let start  = cast(u64, address)
-    if size - 1_u64 > ~start or ((start + size - 1_u64) >> ValueBorrowBlockShift) - (start >> ValueBorrowBlockShift) >= cast(u64, ValueBorrowBlockSpan)
+    let wraps  = size - 1_u64 > ~start
+    let first  = start >> ValueBorrowBlockShift
+    let last   = valueBorrowLast(start, size) >> ValueBorrowBlockShift
+    if wraps or last - first >= cast(u64, ValueBorrowBlockSpan)
     {
         discard Swag.atomicAdd(ref extent.wide, delta)
         return
     }
 
-    let first = start >> ValueBorrowBlockShift
-    let last  = (start + size - 1_u64) >> ValueBorrowBlockShift
     for var block = first == 0 ? 0_u64 : first - 1_u64; block <= last; block += 1_u64
     {
         discard Swag.atomicAdd(ref extent.blocks[valueBorrowBlockCell(block)], delta)
     }
 }
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+#[Swag.NoInline]
 private func valueBorrowRemove(shard: *ValueBorrowShard, record: *ValueBorrowRecord)
 {
     if record.previous
@@ -242,7 +248,7 @@ private struct ValueBorrowConflict
 }
 
 // Both native artifacts and JIT calls share their registry with their callees.
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+#[Swag.NoInline]
 func __valueBorrowEnter(storage: *void, address: *void, size: u64, location: *const SourceCodeLocation)
 {
     let registry = valueBorrowRegistry()
@@ -254,9 +260,8 @@ func __valueBorrowEnter(storage: *void, address: *void, size: u64, location: *co
     record.threadId = thread
     record.sequence = Swag.atomicAdd(valueBorrowSequence(registry, thread), 1) + 1
 
-    // An extent that wraps the address space ends at its top.
     let start = cast(u64, address)
-    let last  = size - 1_u64 > ~start ? ~0_u64 : start + (size - 1_u64)
+    let last  = valueBorrowLast(start, size)
     let index = valueBorrowShardIndex(start, last)
     let shard = ref registry.shards[index]
     valueBorrowLock(ref shard.lock)
@@ -284,7 +289,7 @@ func __valueBorrowEnter(storage: *void, address: *void, size: u64, location: *co
     Swag.atomicStore(ref shard.lock, 0)
 }
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+#[Swag.NoInline]
 func __valueBorrowLeave(storage: *void)
 {
     let record = cast(*ValueBorrowRecord, storage)
@@ -297,14 +302,14 @@ func __valueBorrowLeave(storage: *void)
 
     let registry = valueBorrowRegistry()
     let start    = cast(u64, record.address)
-    let last     = record.size - 1_u64 > ~start ? ~0_u64 : start + (record.size - 1_u64)
+    let last     = valueBorrowLast(start, record.size)
     let shard    = ref registry.shards[valueBorrowShardIndex(start, last)]
     valueBorrowLock(ref shard.lock)
     valueBorrowRemove(shard, record)
     Swag.atomicStore(ref shard.lock, 0)
 }
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+#[Swag.NoInline]
 private func valueBorrowResetShard(shard: *ValueBorrowShard, thread, checkpoint: u64)
 {
     if Swag.atomicLoad(cast(*u64, ref shard.head)) == 0
@@ -328,7 +333,7 @@ private func valueBorrowResetShard(shard: *ValueBorrowShard, thread, checkpoint:
 }
 
 // A panic can leave generated frames without running their deferred cleanup.
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+#[Swag.NoInline]
 func __valueBorrowReset(checkpoint: u64 = 0)
 {
     let registry = valueBorrowRegistry()
@@ -344,7 +349,6 @@ func __valueBorrowReset(checkpoint: u64 = 0)
     valueBorrowResetShard(ref registry.shards[ValueBorrowWideShard], thread, checkpoint)
 }
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
 private func valueBorrowOverlaps(shard: *ValueBorrowShard, start, size: u64, found: *ValueBorrowConflict)->bool
 {
     // Disjoint ranges miss without observing the filter or touching the lock's cache line.
@@ -382,7 +386,6 @@ private func valueBorrowOverlaps(shard: *ValueBorrowShard, start, size: u64, fou
     return false
 }
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
 private func valueBorrowCandidates(start, size, published: u64)->u64
 {
     if size - 1_u64 > ~start
@@ -413,7 +416,7 @@ private func valueBorrowCandidates(start, size, published: u64)->u64
 
 // Generated guards pass their module's cache of the extent address: they read the extent through
 // it and call here only while the cache is still empty or the write falls inside the extent.
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+#[Swag.NoInline]
 func __valueBorrowWrite(address: *void, size: u64, location: *const SourceCodeLocation, cache: maybe *u64 = null)
 {
     if cache and Swag.atomicLoad(cache) == 0
@@ -449,7 +452,6 @@ func __valueBorrowWrite(address: *void, size: u64, location: *const SourceCodeLo
 }
 
 // Appends text to a fixed report buffer, cutting it at the buffer's end.
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
 private func valueBorrowAppend(buffer: [..] u8, at: *u64, text: maybe string)
 {
     if not text
@@ -469,7 +471,6 @@ private func valueBorrowAppend(buffer: [..] u8, at: *u64, text: maybe string)
     }
 }
 
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false)]
 private func valueBorrowAppendNumber(buffer: [..] u8, at: *u64, value: u64)
 {
     var digits: [24] u8
@@ -479,7 +480,7 @@ private func valueBorrowAppendNumber(buffer: [..] u8, at: *u64, value: u64)
 
 // Names the borrower, where it starts, and where the write lands in the borrowed bytes, so the
 // report alone tells which value the write conflicts with.
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+#[Swag.NoInline]
 private func valueBorrowPanic(start, size: u64, found: *const ValueBorrowConflict, location: *const SourceCodeLocation)
 {
     var storage: [2048] u8
@@ -523,7 +524,7 @@ private func valueBorrowPanic(start, size: u64, found: *const ValueBorrowConflic
 }
 
 // A native panic catch retains the borrows owned by its caller's still-live frames.
-#[Swag.Safety(.All, false), Swag.Sanity(.All, false), Swag.NoInline]
+#[Swag.NoInline]
 func __valueBorrowCheckpoint()->u64
 {
     let registry = valueBorrowRegistry()

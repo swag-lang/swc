@@ -35,6 +35,11 @@ Zstandard, JPEG, JPEG 2000 or WebP compression. Signed and 32-bit integer sample
 The TIFF encoder writes every packed [[Pixel.PixelFormat]] at its own depth, with the first `ICC`
 metadata record. [[Pixel.Tiff.EncodeOptions]] selects no compression, PackBits, LZW or Deflate.
 
+The OpenEXR encoder keeps full-float samples and writes every other format as half floats.
+[[Pixel.Exr.EncodeOptions]] selects its compression, which is off by default. `Rle`, `Zips`, `Zip`
+and `Piz` are lossless. `Pxr24` rounds full floats to 24 bits, and `B44` and `B44A` store half
+floats at a fixed rate with a small loss.
+
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file
 loads as one stored JPEG image with its stereo layout intact. The TGA decoder also
@@ -404,7 +409,7 @@ write straight-alpha file samples.
 ## Codec precision
 
 PNG preserves 8- and 16-bit grayscale or RGB samples with optional alpha. EXR
-preserves half- and full-float Y, YA, RGB, and RGBA scanlines. DDS and KTX2 preserve
+preserves half- and full-float Y, YA, RGB, and RGBA scanlines with its lossless compressions. DDS and KTX2 preserve
 their supported uncompressed integer and floating layouts; their decoders also read
 packed 16- and 32-bit colors and BC1 through BC7 textures, and KTX2 also reads ETC2, EAC and
 two-dimensional ASTC blocks of every size. Other general-purpose codecs convert to

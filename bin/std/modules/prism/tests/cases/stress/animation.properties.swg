@@ -108,6 +108,8 @@ func measure(materials: u32)->{pose: f64, draw: f64}
         pose.players.add(AnimationPlayer{clip: 0})
     }
 
+    // The device of the test records every write, which must not count.
+    device.bufferWrites.reserve(1024)
     let context  = Swag.getContext()
     let previous = context.allocator
     var counting = CountingAllocator{inner: unwrap previous}

@@ -505,7 +505,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   (`AnimationPath`, `KHR_animation_pointer`). Materials are shared by the copies of a scene in one
   world, and their shaders are chosen at upload for everything the clips can turn on. On an idle
   four-core machine, 102 400 static nodes and no animated material add 0.4 us per frame to the
-  material tables; 256 animated materials take 0.24 ms (`stress/animation.properties.swg`).
+  material tables; 256 animated materials take 0.16 ms, and a clip that moves no node poses none (`stress/animation.properties.swg`).
 - Next: give the render world cameras and reflection probes placed by nodes, as new `NodeItem`
   kinds, so animated cameras and probes follow their nodes (the view takes its camera from the
   caller today); measure the Animator on an idle machine and against the frame budget, then
@@ -1218,13 +1218,13 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Evidence: `Prism.Fbx.Importer` leaves out NURBS surfaces, patches, area and volume lights,
   shininess and reflection maps, and the 6.x texture layers after the first. A texture turned by
   other than quarter turns and scaled unevenly loses its turn.
-- Evidence: animated materials, cameras, lights and visibility are not read, because
-  `AnimationPath` has no channel for them.
+- Evidence: the curves of visibility, materials, lights and cameras animate the converted values
+  (`tests/cases/functional/fbx.animation.swg`), checked on built documents only. The offset of the film
+  (`FilmOffsetX`, `FilmOffsetY`) and animated texture placements are not read.
 - Evidence: 6.x reading was checked on version 6100 samples only, and file tangents on built data only.
-- Next: add the missing channel kinds to the scene model and map the FBX curve nodes to them, then
-  tessellate NURBS surfaces. Render one textured and one animated character, and confirm the light
+- Next: tessellate NURBS surfaces. Render one textured and one animated character, and confirm the light
   intensity scale and the Stingray property names on real files.
-- Done when: the animated properties are read, and those characters look as in an independent viewer.
+- Done when: NURBS surfaces import, and those characters look as in an independent viewer.
 - Related: std.prism.025, app.scope.model.007
 
 ### std.prism.194 — Import the USD features a scene still loses

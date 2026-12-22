@@ -87,6 +87,35 @@ private func readAdtsHeader(bytes: [..] const u8)->AdtsHeader fail
     return result
 }
 
+// Describes one ADTS frame to a reader that finds it outside an `.aac` file.
+internal func elementaryFrame(bytes: [..] const u8)->ElementaryFrame fail
+{
+    let header = try readAdtsHeader(bytes)
+    if header.blocks != 1
+    {
+        fail UnsupportedFormatError{"ADTS frames with multiple raw data blocks are not supported"}
+    }
+
+    if header.frameBytes == header.headerBytes
+    {
+        fail InvalidFormatError{"ADTS frame carries no audio"}
+    }
+
+    return {
+        byteSize: cast(u32, header.frameBytes),
+        headerSize: cast(u32, header.headerBytes),
+        sampleFrames: 1024,
+        sampleRate: header.sampleRate,
+        channels: header.channels}
+}
+
+// Returns the configuration the packets of an ADTS stream need, read from one of its headers.
+internal func elementaryConfig(bytes: [..] const u8)->Array!{u8} fail
+{
+    let header = try readAdtsHeader(bytes)
+    return audioSpecificConfig(ref header)
+}
+
 internal func matchesFileHeader(bytes: [..] const u8)->bool
 {
     if bytes.count < 7 or bytes[0] != 0xFF or (bytes[1] & 0xF6) != 0xF0

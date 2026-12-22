@@ -89,6 +89,75 @@ public func mp3FrameInfo(header: [..] const u8)->{byteSize: u32, sampleFrames: u
     return {cast(u32, frame.frameBytes), frame.frameSamples, frame.sampleRate, frame.channels}
 }
 
+// Locates one self-delimited frame of an elementary sound stream and describes its sound.
+public struct ElementaryFrame
+{
+    public
+    {
+        byteSize:     u32     // Size of the whole frame in the stream, in bytes.
+        headerSize:   u32     // Leading bytes that belong to the stream and not to the packet a decoder takes.
+        sampleFrames: u32     // Decoded sample frames, or zero for a frame that only extends the one before it.
+        sampleRate:   u32     // Sample frames per second, in hertz.
+        channels:     u32     // Number of interleaved channels.
+        speakerMask:  u32     // WAVE speaker mask, or zero when the channel count alone decides it.
+    }
+}
+
+// Number of leading bytes that describe any frame [[Audio.elementaryFrame]] reads.
+public const ElementaryFrameHeaderBytes = 18_u64
+
+// Reads the frame at the start of `bytes`, taken from an elementary stream of `encoding`.
+//
+// A transport or program stream carries sound as such a stream, without a packet table. AAC must
+// be framed by ADTS headers; AC-3, E-AC-3, DTS, and MPEG Layer III frame themselves.
+// [[Audio.ElementaryFrameHeaderBytes]] bytes are enough and fewer can fail, except at the end of
+// the stream. Fails when no supported frame starts there, and for every other encoding.
+public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->ElementaryFrame fail
+{
+    switch encoding
+    {
+    case .AacLc:
+        return try Aac.elementaryFrame(bytes)
+
+    case .Mp3:
+        let frame = try mp3FrameInfo(bytes)
+        return {frame.byteSize, 0, frame.sampleFrames, frame.sampleRate, frame.channels}
+
+    case .Ac3:
+        let frame = try Dolby.ac3FrameInfo(bytes)
+        return {cast(u32, frame.frameBytes), 0, frame.frames, frame.sampleRate, frame.channels, frame.speakerMask}
+
+    case .Eac3:
+
+        // A substream other than the first independent one adds channels or another programme to
+        // the frame before it. The first one alone is a complete sound, clause E.2.8.2.
+        let frame  = try Dolby.eac3FrameInfo(bytes)
+        let isMain = (bytes[2] & 0x38) == 0 and (bytes[2] >> 6) != 1
+        return {cast(u32, frame.frameBytes), 0, isMain ? frame.frames : 0, frame.sampleRate, frame.channels, frame.speakerMask}
+
+    case .Dts:
+        let frame = try Dts.frameInfo(bytes)
+        return {cast(u32, frame.frameBytes), 0, frame.frames, frame.sampleRate, frame.channels, frame.speakerMask}
+
+    default:
+        fail UnsupportedFormatError{"sound encoding has no self-delimited frames"}
+    }
+}
+
+// Returns the decoder configuration of the elementary stream whose frame starts `bytes`.
+//
+// The result is what [[Audio.SoundFile.openPacketStream]] takes. It is empty for an encoding
+// whose packets describe themselves, which [[Audio.packetEncodingNeedsConfig]] reports.
+public func elementaryDecoderConfig(encoding: SoundFileEncoding, bytes: [..] const u8)->Array!{u8} fail
+{
+    if encoding == .AacLc
+    {
+        return try Aac.elementaryConfig(bytes)
+    }
+
+    return {}
+}
+
 // Returns the number of sample frames one packet of `encoding` decodes to.
 //
 // A container builds its packet index before any decoding happens, so this reads the count from

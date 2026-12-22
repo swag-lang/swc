@@ -26,6 +26,18 @@ private struct MixedEdge
 // Filters the whole current picture: a field, or a frame of an interlaced stream.
 func deblockInterlacedPicture(dec: *Decoder)
 {
+    if dec.sps!.bitDepth > 8
+    {
+        deblockInterlacedSamples!{u16}(dec)
+    }
+    else
+    {
+        deblockInterlacedSamples!{u8}(dec)
+    }
+}
+
+private func deblockInterlacedSamples!{T}(dec: *Decoder)
+{
     let width = dec.sps!.mbWidth
     for mbY in dec.current!.mbHeight
     {
@@ -33,22 +45,22 @@ func deblockInterlacedPicture(dec: *Decoder)
         {
             for mbX in width
             {
-                deblockPictureMb(dec, mbX, mbY)
+                deblockPictureMb!{T}(dec, mbX, mbY)
             }
         }
         else if not (mbY & 1)
         {
             for mbX in width
             {
-                deblockPairMb(dec, mbX, mbY >> 1, 0)
-                deblockPairMb(dec, mbX, mbY >> 1, 1)
+                deblockPairMb!{T}(dec, mbX, mbY >> 1, 0)
+                deblockPairMb!{T}(dec, mbX, mbY >> 1, 1)
             }
         }
     }
 }
 
 // Filters one macroblock of a picture whose macroblocks are all of one kind.
-private func deblockPictureMb(dec: *Decoder, mbX, mbY: s32)
+private func deblockPictureMb!{T}(dec: *Decoder, mbX, mbY: s32)
 {
     let index = cast(u64, mbY) * cast(u64, dec.sps!.mbWidth) + cast(u64, mbX)
     let info  = ref dec.mbInfo[index]
@@ -62,24 +74,24 @@ private func deblockPictureMb(dec: *Decoder, mbX, mbY: s32)
     dec.pps = dec.pictureSlices[cast(u64, info.sliceId) - 1].pps
     if mbX > 0 and filtersAcross(info, ref dec.mbInfo[index - 1])
     {
-        filterMbEdge!{true}(dec, picture, index - 1, index, mbX, mbY, isField, 4)
+        filterMbEdge!{T, true}(dec, picture, index - 1, index, mbX, mbY, isField, 4)
     }
 
-    filterInnerEdges!{true}(dec, picture, index, mbX, mbY, isField)
+    filterInnerEdges!{T, true}(dec, picture, index, mbX, mbY, isField)
     if mbY > 0
     {
         let above = index - cast(u64, dec.sps.mbWidth)
         if filtersAcross(info, ref dec.mbInfo[above])
         {
-            filterMbEdge!{false}(dec, picture, above, index, mbX, mbY, isField, isField ? 3 : 4)
+            filterMbEdge!{T, false}(dec, picture, above, index, mbX, mbY, isField, isField ? 3 : 4)
         }
     }
 
-    filterInnerEdges!{false}(dec, picture, index, mbX, mbY, isField)
+    filterInnerEdges!{T, false}(dec, picture, index, mbX, mbY, isField)
 }
 
 // Filters one macroblock of a pair in an adaptive frame.
-private func deblockPairMb(dec: *Decoder, mbX, pairRow: s32, half: u64)
+private func deblockPairMb!{T}(dec: *Decoder, mbX, pairRow: s32, half: u64)
 {
     let width = cast(u64, dec.sps!.mbWidth)
     let first = cast(u64, pairRow) * 2 * width + cast(u64, mbX)
@@ -99,19 +111,19 @@ private func deblockPairMb(dec: *Decoder, mbX, pairRow: s32, half: u64)
     {
         if dec.mbInfo[first - 1].isField == isField
         {
-            filterMbEdge!{true}(dec, picture, index - 1, index, mbX, mbY, isField, 4)
+            filterMbEdge!{T, true}(dec, picture, index - 1, index, mbX, mbY, isField, 4)
         }
         else
         {
-            filterMixedLeft(dec, picture, first, half, mbX, mbY)
+            filterMixedLeft!{T}(dec, picture, first, half, mbX, mbY)
         }
     }
 
-    filterInnerEdges!{true}(dec, picture, index, mbX, mbY, isField)
+    filterInnerEdges!{T, true}(dec, picture, index, mbX, mbY, isField)
 
     if not isField and half == 1
     {
-        filterMbEdge!{false}(dec, frame, first, index, mbX, mbY, false, 4)
+        filterMbEdge!{T, false}(dec, frame, first, index, mbX, mbY, false, 4)
     }
     else if pairRow > 0
     {
@@ -121,25 +133,25 @@ private func deblockPairMb(dec: *Decoder, mbX, pairRow: s32, half: u64)
             let aboveIsField = dec.mbInfo[above].isField
             if aboveIsField and not isField
             {
-                filterTopByField(dec, frame, above, index, mbX, mbY)
+                filterTopByField!{T}(dec, frame, above, index, mbX, mbY)
             }
             else if isField and not aboveIsField
             {
                 // Every other row up from this field lies in the lower macroblock of the pair.
-                filterMixedTop(dec, picture, above + width, index, mbX, mbY)
+                filterMixedTop!{T}(dec, picture, above + width, index, mbX, mbY)
             }
             else if isField
             {
-                filterMbEdge!{false}(dec, picture, above + half * width, index, mbX, mbY, true, 3)
+                filterMbEdge!{T, false}(dec, picture, above + half * width, index, mbX, mbY, true, 3)
             }
             else
             {
-                filterMbEdge!{false}(dec, picture, above + width, index, mbX, mbY, false, 4)
+                filterMbEdge!{T, false}(dec, picture, above + width, index, mbX, mbY, false, 4)
             }
         }
     }
 
-    filterInnerEdges!{false}(dec, picture, index, mbX, mbY, isField)
+    filterInnerEdges!{T, false}(dec, picture, index, mbX, mbY, isField)
 }
 
 // Reports whether the edge between two decoded macroblocks filters.
@@ -147,7 +159,7 @@ private func deblockPairMb(dec: *Decoder, mbX, pairRow: s32, half: u64)
 private func filtersAcross(info, neighbor: *const MbInfo)->bool => info.deblockIdc != 2 or neighbor.sliceId == info.sliceId
 
 // Filters the outer edge between two macroblocks of one kind.
-private func filterMbEdge!{Vertical: bool}(dec: *Decoder, picture: *Frame, pMb, qMb: u64, mbX, mbY: s32, isField: bool, intraStrength: u32)
+private func filterMbEdge!{T, Vertical: bool}(dec: *Decoder, picture: *Frame, pMb, qMb: u64, mbX, mbY: s32, isField: bool, intraStrength: u32)
 {
     var strengths: EdgeStrength
     let pIntra = dec.mbInfo[pMb].class != MbClassInter
@@ -161,11 +173,11 @@ private func filterMbEdge!{Vertical: bool}(dec: *Decoder, picture: *Frame, pMb, 
         return
     }
 
-    filterPlaneEdges!{Vertical}(dec, picture, ref dec.mbInfo[qMb], ref strengths, mbX, mbY, 0, dec.mbInfo[pMb].qp)
+    filterPlaneEdges!{T, Vertical}(dec, picture, ref dec.mbInfo[qMb], ref strengths, mbX, mbY, 0, dec.mbInfo[pMb].qp)
 }
 
 // Filters the three inner edges of one direction.
-private func filterInnerEdges!{Vertical: bool}(dec: *Decoder, picture: *Frame, mbIndex: u64, mbX, mbY: s32, isField: bool)
+private func filterInnerEdges!{T, Vertical: bool}(dec: *Decoder, picture: *Frame, mbIndex: u64, mbX, mbY: s32, isField: bool)
 {
     let info = ref dec.mbInfo[mbIndex]
     if info.uniform
@@ -196,7 +208,7 @@ private func filterInnerEdges!{Vertical: bool}(dec: *Decoder, picture: *Frame, m
             }
         }
 
-        filterPlaneEdges!{Vertical}(dec, picture, info, ref strengths, mbX, mbY, cast(s32, edge), info.qp)
+        filterPlaneEdges!{T, Vertical}(dec, picture, info, ref strengths, mbX, mbY, cast(s32, edge), info.qp)
     }
 }
 
@@ -248,7 +260,7 @@ private func fieldMotionDiffers(p, q: Simd.S16x8)->u32
 }
 
 // Filters one edge of a macroblock in every plane that has it. `edge` counts luma blocks.
-private func filterPlaneEdges!{Vertical: bool}(dec: *Decoder, picture: *Frame, info: *const MbInfo, strengths: *const EdgeStrength, mbX, mbY, edge: s32, pQp: u8)
+private func filterPlaneEdges!{T, Vertical: bool}(dec: *Decoder, picture: *Frame, info: *const MbInfo, strengths: *const EdgeStrength, mbX, mbY, edge: s32, pQp: u8)
 {
     let sps  = unwrap dec.sps
     let qpP  = cast(s32, pQp)
@@ -256,12 +268,16 @@ private func filterPlaneEdges!{Vertical: bool}(dec: *Decoder, picture: *Frame, i
     let top  = Vertical ? 0_s32 : edge * 4
     if not (info.transform8x8 and edge & 1)
     {
-        let thresholds = intraThreshold((qpP + cast(s32, info.qp) + 1) >> 1, info)
+        let thresholds = intraThreshold(((qpP + cast(s32, info.qp) + 1) >> 1) - deblockQpOffset!{T}(dec), info)
         if thresholds.alpha != 0 and thresholds.beta != 0
         {
-            let pix    = picture.pixLuma(mbX * 16 + left, mbY * 16 + top)
+            let pix    = picture.lumaAt!{T}(mbX * 16 + left, mbY * 16 + top)
             let stride = picture.strideLuma
-            #static if Vertical
+            #static if T == u16
+            {
+                filterDeepLuma!{Vertical}(pix, stride, strengths, thresholds.indexA, thresholds.alpha, thresholds.beta, picture.bitDepth)
+            }
+            else if Vertical
             {
                 filterLumaVertical(pix, stride, strengths, thresholds.indexA, thresholds.alpha, thresholds.beta)
             }
@@ -285,18 +301,18 @@ private func filterPlaneEdges!{Vertical: bool}(dec: *Decoder, picture: *Frame, i
         break
 
     case 3:
-        filterChromaEdgeByPlane!{Vertical, 3}(dec, picture, info, strengths, mbX * 16 + left, mbY * 16 + top, qpP)
+        filterChromaEdgeByPlane!{T, Vertical, 3}(dec, picture, info, strengths, mbX * 16 + left, mbY * 16 + top, qpP)
 
     case 2:
         if not Vertical or not (edge & 1)
         {
-            filterChromaEdgeByPlane!{Vertical, 2}(dec, picture, info, strengths, mbX * 8 + left / 2, mbY * 16 + top, qpP)
+            filterChromaEdgeByPlane!{T, Vertical, 2}(dec, picture, info, strengths, mbX * 8 + left / 2, mbY * 16 + top, qpP)
         }
 
     default:
         if not (edge & 1)
         {
-            filterChromaEdgeByPlane!{Vertical, 1}(dec, picture, info, strengths, mbX * 8 + left / 2, mbY * 8 + top / 2, qpP)
+            filterChromaEdgeByPlane!{T, Vertical, 1}(dec, picture, info, strengths, mbX * 8 + left / 2, mbY * 8 + top / 2, qpP)
         }
     }
 }
@@ -315,7 +331,7 @@ private func mixedStrength(dec: *Decoder, pMb, qMb, pBlock, qBlock: u64, intraSt
 
 // Filters the left edge of a macroblock beside a pair of the other kind. The rows on both sides
 // are the same rows of the frame; only the macroblock they belong to on the left changes.
-private func filterMixedLeft(dec: *Decoder, picture: *Frame, first, half: u64, mbX, mbY: s32)
+private func filterMixedLeft!{T}(dec: *Decoder, picture: *Frame, first, half: u64, mbX, mbY: s32)
 {
     let sps     = unwrap dec.sps
     let width   = cast(u64, sps.mbWidth)
@@ -337,8 +353,8 @@ private func filterMixedLeft(dec: *Decoder, picture: *Frame, first, half: u64, m
         let isLumaLike = plane == 0 or sps.is444()
         let rows       = isLumaLike ? 16_s32 : 4 * sps.chromaBlockRows()
         let stride     = picture.planeStride(plane)
-        let qpQ        = planeQp(dec, info.qp, plane)
-        var pix        = picture.pixPlane(plane, mbX * (isLumaLike ? 16 : 8), mbY * rows)
+        let qpQ        = planeQp!{T}(dec, info.qp, plane)
+        var pix        = picture.planeAt!{T}(plane, mbX * (isLumaLike ? 16 : 8), mbY * rows)
         for row in rows
         {
             // Two chroma rows of a frame macroblock lie beside the two fields, as luma rows do.
@@ -348,16 +364,23 @@ private func filterMixedLeft(dec: *Decoder, picture: *Frame, first, half: u64, m
                 line = isField ? line * 2 : (line & ~1_u64) * 2 + (line & 1)
             }
 
-            let thresholds = intraThreshold((planeQp(dec, edge.qp[line], plane) + qpQ + 1) >> 1, info)
+            let thresholds = intraThreshold(((planeQp!{T}(dec, edge.qp[line], plane) + qpQ + 1) >> 1) - deblockQpOffset!{T}(dec), info)
             if thresholds.alpha != 0 and thresholds.beta != 0
             {
-                if isLumaLike
+                #static if T == u16
                 {
-                    filterLuma(pix, 1, stride, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta)
+                    filterDeepLine(pix, isLumaLike, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta, picture.bitDepth)
                 }
                 else
                 {
-                    filterChroma(pix, 1, stride, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta)
+                    if isLumaLike
+                    {
+                        filterLuma(pix, 1, stride, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta)
+                    }
+                    else
+                    {
+                        filterChroma(pix, 1, stride, edge.bs[line], thresholds.indexA, thresholds.alpha, thresholds.beta)
+                    }
                 }
             }
 
@@ -368,17 +391,17 @@ private func filterMixedLeft(dec: *Decoder, picture: *Frame, first, half: u64, m
 
 // Filters the top edge of a frame macroblock under a field pair, each field of the pair with
 // every other row of the macroblock.
-private func filterTopByField(dec: *Decoder, frame: *Frame, above, index: u64, mbX, mbY: s32)
+private func filterTopByField!{T}(dec: *Decoder, frame: *Frame, above, index: u64, mbX, mbY: s32)
 {
     for parity in 2_u64
     {
-        filterMixedTop(dec, unwrap frame.fields[parity], above + parity * cast(u64, dec.sps!.mbWidth), index, mbX, mbY >> 1)
+        filterMixedTop!{T}(dec, unwrap frame.fields[parity], above + parity * cast(u64, dec.sps!.mbWidth), index, mbX, mbY >> 1)
     }
 }
 
 // Filters a top edge between a field and a frame macroblock, over the rows of a field: `mbY`
 // counts macroblocks of that field.
-private func filterMixedTop(dec: *Decoder, field: *Frame, pMb, qMb: u64, mbX, mbY: s32)
+private func filterMixedTop!{T}(dec: *Decoder, field: *Frame, pMb, qMb: u64, mbX, mbY: s32)
 {
     var strengths: EdgeStrength
     for column in 4_u64
@@ -386,9 +409,9 @@ private func filterMixedTop(dec: *Decoder, field: *Frame, pMb, qMb: u64, mbX, mb
         strengths.bs[column] = mixedStrength(dec, pMb, qMb, 12 + column, column, 3)
     }
 
-    filterPlaneEdges!{false}(dec, field, ref dec.mbInfo[qMb], ref strengths, mbX, mbY, 0, dec.mbInfo[pMb].qp)
+    filterPlaneEdges!{T, false}(dec, field, ref dec.mbInfo[qMb], ref strengths, mbX, mbY, 0, dec.mbInfo[pMb].qp)
 }
 
 // Returns the quantizer a plane filters with, luma being plane zero.
 #[Swag.Inline]
-private func planeQp(dec: *Decoder, qp: s32, plane: u32)->s32 => plane == 0 ? qp : chromaQpAtLevel(dec, qp, plane - 1)
+private func planeQp!{T}(dec: *Decoder, qp: s32, plane: u32)->s32 => plane == 0 ? qp : chromaQpAtLevel!{T}(dec, qp, plane - 1)

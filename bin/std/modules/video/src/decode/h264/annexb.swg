@@ -1,7 +1,7 @@
 //! Format: H.264/AVC Annex B elementary byte stream.
-//! Supported: Frames, field pairs and lone fields, stable SPS, PPS changes at IDR, multiple slices, picture reordering, and IDR seeks.
-//! Supported: MMCO 5 picture order resets.
-//! Not supported: SPS changes and container timestamps.
+//! Supported: Frames, field pairs and lone fields, multiple slices, picture reordering, and IDR seeks.
+//! Supported: Several parameter sets and their redefinition, new picture dimensions included, and MMCO 5 picture order resets.
+//! Not supported: Container timestamps.
 //! Role: This file indexes byte ranges and feeds the decoded-picture stream.
 //
 #global namespace H264
@@ -41,27 +41,27 @@ func completesFrame(first, second: SliceHeader, firstResets: bool)->bool
 #[Swag.NoCopy]
 private struct AnnexIndex
 {
-    frames:       Array!{SampleEntry}
-    probe:        Decoder
-    sequence:     Array!{u8}
-    pictureSet:   Array!{u8}
-    renewedPps:   Array!{u8}
-    ppsChanges:   Array!{AvcAnnexPictureSet}
-    ppsSources:   Array!{AvcAnnexPictureSet}     // Last observed definition of each PPS ID once definitions vary.
-    firstPps:     AvcAnnexPictureSet
-    pictureSetId: u32
-    ppsPending:   bool
-    firstHeader:  SliceHeader
-    start:        u64
-    group:        s64
-    order:        s64
-    hasPicture:   bool
-    isReference:  bool
-    startsIdr:    bool
-    awaitsField:  bool     // The current frame has only one field so far.
-    fieldResets:  bool     // That field restarts the picture order and the frame numbers.
-    leadStart:    u64      // Where the units found after that field begin, or zero.
+    frames:      Array!{SampleEntry}
+    probe:       Decoder
+    sets:        Array!{AvcAnnexPictureSet}     // Every definition of a parameter set, in stream order.
+    sequence:    AvcAnnexPictureSet             // The sets the first picture uses.
+    pictureSet:  AvcAnnexPictureSet
+    frameRate:   FrameRate
+    firstHeader: SliceHeader
+    start:       u64
+    group:       s64
+    order:       s64
+    hasPicture:  bool
+    isReference: bool
+    startsIdr:   bool
+    awaitsField: bool     // The current frame has only one field so far.
+    fieldResets: bool     // That field restarts the picture order and the frame numbers.
+    leadStart:   u64      // Where the units found after that field begin, or zero.
 }
+
+// What `AnnexPictureSet.key` holds for the sequence and picture sets of each identifier.
+private const SequenceSetKey = 1_u32
+private const PictureSetKey  = 33_u32
 
 impl AnnexIndex
 {
@@ -101,12 +101,13 @@ impl AnnexIndex
 
             switch kind
             {
-            case 1, 5: try .readSlice(source, unit, nal)
-            case 7:    try .readParameterSet(source, unit, ref .sequence)
-            case 8:    try .readParameterSet(source, unit, .ppsChanges.count ? ref .renewedPps : ref .pictureSet)
-            case 6, 9, 10, 11, 12: break
-            case 0:    fail InvalidFormatError{"H.264 Annex B stream carries a reserved NAL header"}
-            default:   fail UnsupportedFormatError{"H.264 Annex B stream carries an unsupported NAL type"}
+            case 1, 2, 5: try .readSlice(source, unit, nal)
+            case 7, 8:    try .readParameterSet(source, unit)
+
+            // Residual partitions follow their slice, and extensions their base picture.
+            case 3, 4, 6, 9, 10, 11, 12, 13, 14, 15, 19, 20, 21: break
+            case 0:  fail InvalidFormatError{"H.264 Annex B stream carries a reserved NAL header"}
+            default: fail UnsupportedFormatError{"H.264 Annex B stream carries an unsupported NAL type"}
             }
         }
 
@@ -115,18 +116,14 @@ impl AnnexIndex
             try .finishPicture(source.size())
         }
 
-        if .ppsPending
-        {
-            fail UnsupportedFormatError{"H.264 Annex B stream changes its parameter sets"}
-        }
-
         if not .frames.count
         {
             fail InvalidFormatError{"H.264 Annex B stream has no coded picture"}
         }
     }
 
-    private mtd readParameterSet(source: *ByteSource, unit: AnnexBNal, stored: *Array!{u8}) fail
+    // Records a definition with the first picture that decodes after it.
+    private mtd readParameterSet(source: *ByteSource, unit: AnnexBNal) fail
     {
         if unit.size > Swag.U16.Max
         {
@@ -134,57 +131,22 @@ impl AnnexIndex
         }
 
         try source.seek(unit.payload)
-        let bytes    = try source.peek(unit.size)
-        let nal      = bytes[until unit.size]
-        let isPps    = (nal[0] & 31) == 8
-        let replaces = stored.count != 0
-        if replaces
+        let nal    = (try source.peek(unit.size))[until unit.size]
+        let stored = try .probe.readParameterSet(nal, readVuiTiming: true)
+        if not stored.isNew
         {
-            if stored.count == nal.count and Memory.compare(stored.storage() + 1, nal.buffer + 1, nal.count - 1) == 0
-            {
-                return
-            }
-
-            if not isPps or not .frames.count or .ppsPending
-            {
-                fail UnsupportedFormatError{"H.264 Annex B stream changes its parameter sets"}
-            }
+            return
         }
 
-        try .probe.readParameterSet(nal, readVuiTiming: true)
-        if isPps
-        {
-            var reader: BitReader
-            reader.init(.probe.rbsp.toSlice())
-            let id    = reader.ue()
-            let entry = AvcAnnexPictureSet{unit.payload, cast(u32, .frames.count), cast(u16, unit.size)}
-            if replaces
-            {
-                if not .ppsChanges.count
-                {
-                    .ppsChanges.add(.firstPps)
-                    .ppsSources.resize(Math.max(id, .pictureSetId) + 1)
-                    .ppsSources[.pictureSetId] = .firstPps
-                }
-                else if .ppsSources.count <= id
-                {
-                    .ppsSources.resize(id + 1)
-                }
-
-                .ppsSources[id] = entry
-                .ppsChanges.add(entry)
-                .renewedPps.clear()
-                .renewedPps.add(nal)
-                .pictureSetId = id
-                .ppsPending   = true
-                return
-            }
-
-            .pictureSetId = id
-            .firstPps     = entry
-        }
-
-        stored.add(nal)
+        // A set between the two fields of a frame lies inside the sample of that frame, and is
+        // only missing from what a decoder reads when it starts after it.
+        let isSequence = (nal[0] & 31) == 7
+        let sample     = .frames.count + (.hasPicture ? 1 : 0)
+        .sets.add({
+            offset: unit.payload,
+            sample: cast(u32, sample),
+            size: cast(u16, unit.size),
+            key: cast(u16, (isSequence ? SequenceSetKey : PictureSetKey) + stored.id)})
     }
 
     private mtd readSlice(source: *ByteSource, unit: AnnexBNal, nal: u8) fail
@@ -195,11 +157,6 @@ impl AnnexIndex
         if isIdr and not isReference
         {
             fail InvalidFormatError{"H.264 IDR picture has a non-reference NAL header"}
-        }
-
-        if .ppsPending and not isIdr
-        {
-            fail UnsupportedFormatError{"H.264 Annex B stream changes its parameter sets"}
         }
 
         let size  = Math.min(unit.size - 1, MaxAnnexSliceHeader)
@@ -237,14 +194,11 @@ impl AnnexIndex
 
         let resetsOrder = .probe.resetsOrder()
 
-        if slice.header.ppsId != .pictureSetId
+        if not .frames.count and not .hasPicture
         {
-            if not isIdr or .ppsPending
-            {
-                fail UnsupportedFormatError{"H.264 Annex B stream changes its parameter sets"}
-            }
-
-            try .selectEarlierPictureSet(source, slice.header.ppsId)
+            .sequence   = .definition(SequenceSetKey + slice.pps!.spsId)
+            .pictureSet = .definition(PictureSetKey + slice.header.ppsId)
+            .frameRate  = .probe.sps!.frameRate
         }
 
         if (isSecondField ? resetsOrder : isIdr or resetsOrder) and .frames.count
@@ -252,7 +206,6 @@ impl AnnexIndex
             .group += 1
         }
 
-        .ppsPending         = false
         .probe.isRefPicture = isReference
         var poc = 0_s32
         if resetsOrder
@@ -282,19 +235,20 @@ impl AnnexIndex
         .leadStart   = 0
     }
 
-    // A prior PPS can be used again without an in-band copy at this IDR. Record its
-    // definition at the new sample so seeking installs it even on a fresh decode lane.
-    private mtd selectEarlierPictureSet(source: *ByteSource, id: u32) fail
+    // Returns the latest definition of one set.
+    private mtd const definition(key: u32)->AvcAnnexPictureSet
     {
-        Swag.assert(id < .ppsSources.count and .ppsSources[id].size)
-        var entry = .ppsSources[id]
-        entry.sample = cast(u32, .frames.count)
-        try source.seek(entry.offset)
-        let bytes = try source.peek(entry.size)
-        .renewedPps.clear()
-        .renewedPps.add(bytes[until entry.size])
-        .ppsChanges.add(entry)
-        .pictureSetId = id
+        var index = .sets.count
+        while index
+        {
+            index -= 1
+            if .sets[index].key == key
+            {
+                break
+            }
+        }
+
+        return .sets[index]
     }
 
     private mtd finishPicture(end: u64) fail
@@ -315,14 +269,18 @@ impl AnnexIndex
         .hasPicture = false
     }
 
-    mtd configuration()->Array!{u8} fail
+    // Builds the configuration record of the first picture.
+    mtd configuration(source: *ByteSource)->Array!{u8} fail
     {
         var bytes:     Array!{u8}
         let delimiter: [3] u8 = [0, 0, 1]
-        bytes.add(delimiter)
-        bytes.add(.sequence.toSlice())
-        bytes.add(delimiter)
-        bytes.add(.pictureSet.toSlice())
+        for set in [.sequence, .pictureSet]
+        {
+            bytes.add(delimiter)
+            try source.seek(set.offset)
+            bytes.add((try source.peek(set.size))[until set.size])
+        }
+
         var initial = try AnnexBAccessUnit.parse(bytes.toSlice())
         return #move initial.decoderConfig
     }
@@ -342,12 +300,16 @@ impl IDecoder for AnnexBReader
     {
         var index: AnnexIndex
         try index.read(source)
-        let config = try index.configuration()
-        let sps    = unwrap index.probe.firstSps()
-        let rate   = sps.frameRate.isValid() ? sps.frameRate : (try FrameRate.create(25, 1))
+        let config = try index.configuration(source)
+        let rate   = index.frameRate.isValid() ? index.frameRate : (try FrameRate.create(25, 1))
 
-        .stream.readsAnnexB     = true
-        .stream.annexPpsChanges = #move index.ppsChanges
+        // The configuration carries one set of each kind, which is all that most streams have.
+        .stream.readsAnnexB = true
+        if index.sets.count > 2
+        {
+            .stream.annexSets = #move index.sets
+        }
+
         try .stream.open(config.toSlice(), #move index.frames)
         let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)
         return {

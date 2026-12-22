@@ -98,7 +98,7 @@ impl FieldPairing
             switch kind
             {
             case 7, 8:
-                try .probe.readParameterSet(try .readPart(sample, position, size))
+                discard try .probe.readParameterSet(try .readPart(sample, position, size))
 
             case 1, 5:
                 let bytes = try .readPart(sample, position + 1, Math.min(size - 1, MaxStoredSliceHeader))

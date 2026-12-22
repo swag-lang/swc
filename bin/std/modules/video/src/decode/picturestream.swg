@@ -186,8 +186,8 @@ impl PictureStream
         }
 
         .avc.readsAnnexB = true
-        .avc.annexPpsChanges.clear()
-        .avc.annexPpsChanges.add(pictureSets)
+        .avc.annexSets.clear()
+        .avc.annexSets.add(pictureSets)
         try .avc.open(config, #move frames)
         .sampleAspectWidth  = .avc.sampleAspectWidth
         .sampleAspectHeight = .avc.sampleAspectHeight

@@ -3318,6 +3318,7 @@ eight-bit samples written by FFmpeg 6.1.1 (`ffmpeg -i <stream> -f rawvideo -`).
 | `jvt-hcamff1-hhi.h264` | `HCAMFF1_HHI` | Macroblock-adaptive frames with CABAC, 10 frames | 19 978 | `329608bd31d8f56a8250e69b17d2add59faeff86815d135761e227d491d774fc` |
 | `jvt-hpcvfl-brcm-a-start.h264` | `HPCVFL_BRCM_A` | Field pairs with CAVLC, first 3 frames | 29 319 | `a4e81e345d6f39e04006678c09da55fca76f01ba8c867d0692b2eaa49b56de8c` |
 | `jvt-capama3-sand-f-start.h264` | `CAPAMA3_Sand_F` | A field pair among adaptive frames, first 3 frames | 42 016 | `2374b2e61633ae10876b08990bebc6dd93b8d50394a3be55f2e4f3fe7eb30471` |
+| `jvt-mr4-tandberg-c-start.h264` | `MR4_TANDBERG_C` | Skipped frame numbers among reordered and long-term references, first 32 pictures | 29,050 | `87083b12d584de321553f84bc63de30a2f11f93238d1cadf105679f1dafb39b4` |
 | `jvt-ts-hcaff1-hhi.ts` | `HCAFF1_HHI` | The pictures of `jvt-hcaff1-hhi.h264` in a transport stream | 22,184 | `47b87cc00d9a023b856a0a0b87d5514786bc055f94470b55bc7409dfb5450906` |
 | `jvt-ts-capama3-sand-f-start.ts` | `CAPAMA3_Sand_F` | The pictures of `jvt-capama3-sand-f-start.h264` in a transport stream | 43,804 | `f5c41a179cd1fd19400cafdf387893b89574999a93a416787c78e363a4d42e46` |
 | `jvt-fields-hcaff1-hhi.mp4` | `HCAFF1_HHI` | Each field of `jvt-hcaff1-hhi.h264` as an MP4 sample of its own | 20,801 | `c446077eac982d98a876d7c73845842714fa61856d69ef0febf31cd6eab646e8` |
@@ -3339,6 +3340,156 @@ matrices in the picture set alone, whose absent lists then stand for the default
 ```bash
 ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -frames:v 4 -pix_fmt yuv420p -c:v libx264 \
     -x264-params threads=1:cqm=jvt:bframes=0 ffmpeg-h264-default-scaling.h264
+```
+
+`jvt-mr4-tandberg-c-start.h264` and the `fate-*.h264` files come from the FFmpeg test suite, served
+at `https://fate-suite.ffmpeg.org/`. Those named `-start` stop after their first pictures, without
+re-encoding.
+
+| Local file | Source | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `fate-sps-reorder-transition.h264` | `h264/sps-reorder-transition.h264` | Sequences with different sets under one identifier, 60 pictures | 2,287 | `c627d756ab0f1463dbf6dfaa1d1a68cf575c78331feec9d5976fd3bbed476e7d` |
+| `fate-slice2-field-aurora4.h264` | `h264-conformance/slice2_field_aurora4.264` | Field pairs whose slices end the loop filter, 50 pictures | 6,806 | `e38d4b7812401babc5f413dda83bc666cfeac9501d07f586eb950d2fbd7f2777` |
+| `fate-444-legacy-flags-start.h264` | `mov/empty_edit_5s.mp4`, as Annex B | 4:4:4 coded flags of an older encoder, first 12 pictures | 10,746 | `bdf30a60274702e3a31d6633ff2098fdbc91c1909362fab7b5c07f36114d3244` |
+
+FFmpeg 6.1.1 filters the edges of `fate-slice2-field-aurora4.h264` wrongly, so its digest comes from
+the libavcodec 63.24 of PyAV 19.1.0. FFmpeg decodes `fate-444-legacy-flags-start.h264` only when the
+stream names an older x264: the digest is that of the same stream after a user data message
+`x264 - core 148`.
+
+The streams below come from libx264 164 through FFmpeg 6.1.1. In
+`ffmpeg-h264-annexb-resized.h264` the first of three streams is repeated after the third, and its
+digest is that of the four parts decoded on their own. The `4:4:4` sources mix smooth areas with
+noise, which gives 8x8 intra blocks beside raw macroblocks. `ffmpeg-h264-bypass-old-x264.h264`
+has `core 164` replaced with `core 148`, which makes FFmpeg predict its lossless 8x8 blocks the way
+that build did.
+
+```bash
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25 -frames:v 9 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:bframes=2:ref=2:keyint=6 a.h264
+ffmpeg -f lavfi -i testsrc2=s=64x80:r=25 -frames:v 8 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:bframes=2:ref=3:keyint=5:cabac=0 b.h264
+ffmpeg -f lavfi -i testsrc2=s=66x50:r=25 -frames:v 4 -pix_fmt yuv444p -c:v libx264 \
+    -x264-params threads=1:bframes=0 c.h264
+cat a.h264 b.h264 c.h264 a.h264 > ffmpeg-h264-annexb-resized.h264
+
+ffmpeg -f lavfi -i "nullsrc=s=64x64:r=25,format=yuv444p,geq=lum='if(gt(X+Y*0.5\,56)\,random(1)*255\,128+90*sin(X/7)*cos(Y/9)+N)':cb='if(gt(X+Y*0.5\,56)\,random(1)*255\,128+60*sin(X/11))':cr='if(gt(X+Y*0.5\,56)\,random(1)*255\,128+60*cos(Y/8))'" \
+    -frames:v 2 -pix_fmt yuv444p -c:v libx264 \
+    -x264-params threads=1:bframes=0:qp=0:cabac=1:8x8dct=1:partitions=all ffmpeg-h264-bypass-444-pcm-8x8.h264
+ffmpeg -f lavfi -i "nullsrc=s=64x64:r=25,format=yuv444p,geq=lum='if(gt(X+Y*0.5\,56)\,90+random(1)*60\,128+50*sin(X/7)*cos(Y/9)+N)':cb='128+60*sin(X/11)':cr='128+60*cos(Y/8)'" \
+    -frames:v 2 -pix_fmt yuv444p -c:v libx264 \
+    -x264-params threads=1:bframes=0:qp=0:cabac=0:8x8dct=1:partitions=all lossless.h264
+sed 's/x264 - core 164/x264 - core 148/' lossless.h264 > ffmpeg-h264-bypass-old-x264.h264
+
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25 -frames:v 14 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:bframes=0:keyint=6:scenecut=0 whole.mp4
+ffmpeg -i whole.mp4 -c copy -bsf:v "noise=drop=lt(n\,2)" cut.mp4
+```
+
+`ffmpeg-h264-marked-nonkey-start.mp4` is that `cut.mp4` with its sync sample table changed from
+samples 5 and 11 to samples 1 and 5, so its first sample claims to start a decode and cannot. The
+expected pictures come from `whole.mp4`.
+
+| Local file | Size | SHA-256 |
+| --- | --- | --- |
+| `ffmpeg-h264-annexb-resized.h264` | 16,326 | `14daacb7d7ef5936572ecaa7254c788f693985a2c9a560763633d3387e0b19f6` |
+| `ffmpeg-h264-bypass-444-pcm-8x8.h264` | 14,337 | `080084e347b921bc7cb4a728c8ec471dd16f53b37cd03abc33a0c604401e6de1` |
+| `ffmpeg-h264-bypass-old-x264.h264` | 9,134 | `706b950560b5879f033d3763bd1a92f0472c148d7baf7949d2d9b135b28526f2` |
+| `ffmpeg-h264-marked-nonkey-start.mp4` | 2,940 | `b8d65c569b3b6af916195e4d2688c77cc2dc0be673cf81c49bec8f9ccf178514` |
+
+The streams below have samples of nine and ten bits. `conformance.swg` states the digest of the
+pictures rounded to eight bits, `min((sample + (1 << (depth - 9))) >> (depth - 8), 255)`, from the
+samples FFmpeg 6.1.1 writes with `-cpuflags 0`: its vector code rounds some weighted samples wrongly.
+The two `jvt-hi422*` files are whole streams of the professional profiles suite that the FFmpeg test
+suite serves as `h264-conformance/FRext/Hi422FR13_SONY_B.264` and `Hi422FR6_SONY_A.jsv.264`.
+`fate-9bit-cabac-start.h264` is the first four pictures of its `h264-high-depth/normal-9.h264`.
+`jvt-10bit-hcaff1-hhi.h264` is `jvt-hcaff1-hhi.h264` with a sequence set that states High 10 and ten
+bits: the slices keep their meaning, at a quarter of the residual amplitude.
+
+| Local file | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `jvt-hi422fr13-sony-b.h264` | 10-bit 4:2:2 intra pictures with CABAC, 5 pictures | 6,905 | `aa55f7064732a83c86fe228ba3cf8ab065b3129cf0f107c9fba469e57dd59881` |
+| `jvt-hi422fr6-sony-a.h264` | 10-bit 4:2:2 intra pictures with CAVLC, 5 pictures | 17,648 | `2ba847a7f9756eebd6a1204f9eecbb85628ebc6b424d5af2493bccb4fd0e2e61` |
+| `fate-9bit-cabac-start.h264` | 9-bit 4:2:0 with CABAC and B pictures, 4 pictures | 28,088 | `f74f8dcb58be6a1be4333d901cb9457765d395a8c715a82fc68b167f8e966b7e` |
+| `jvt-10bit-hcaff1-hhi.h264` | 10-bit field pairs among frames with CABAC, 10 frames | 19,851 | `e2271c17feede57e652d64cd406913d82db8b301a05f8102002f34c8818aa178` |
+| `ffmpeg-h264-10bit-444-cavlc.h264` | 10-bit 4:4:4 with CAVLC and B pictures, 6 pictures | 35,465 | `28f190a49fd7f97c21e759ac0de55285a90001393702c5c835707bcfbc1679ac` |
+| `ffmpeg-h264-10bit-444-bypass.h264` | 10-bit lossless 4:4:4, 3 pictures | 30,579 | `75381ab79d9862fd54477b506ff106094719eb0a6ad6712c39cc6f2f351a3920` |
+| `ffmpeg-h264-10bit-pcm-cabac.h264` | 10-bit raw macroblocks between CABAC ones, 2 pictures | 4,567 | `7cca713576291bee81c3a0972222c78640720b0922da2b4cbcbd00c94a1208f7` |
+| `ffmpeg-h264-10bit-pcm-cavlc.h264` | 10-bit raw macroblocks between CAVLC ones, 2 pictures | 4,592 | `e538228a4aecc63676718cb005b4ab98484aa821c4a6d063710f2c6d2bde42f5` |
+| `ffmpeg-h264-10bit-mbaff-cabac.h264` | 10-bit adaptive frames with weighted P and B pictures, 10 pictures | 46,641 | `a2f97cddbcb73abf99d332ab9c5fdbae5d9489b0f91b12eec63273f2043d6e05` |
+| `ffmpeg-h264-10bit-mbaff-cabac.mp4` | The same pictures in MP4 | 47,511 | `68123c4f000facbc2f4db320e62e201d81923446ed881159a66edd6dce05c483` |
+| `ffmpeg-h264-10bit-mbaff-cabac.mkv` | The same pictures in Matroska | 47,293 | `755a5b3701207ad0ae786fcb70341d36f43b236962beb0526c294e486b87c3bc` |
+| `ffmpeg-h264-10bit-mbaff-cabac.ts` | The same pictures in a transport stream | 50,948 | `82bab712fdcecedd0364ab700baaa9326a6ca6fd6b7802a661afe55df904b8fc` |
+
+```bash
+encode() {
+    ffmpeg -f lavfi -i "$4" -frames:v $3 -pix_fmt $2 -c:v libx264 $6 -x264-params "threads=1:$5" ffmpeg-h264-10bit-$1
+}
+moving="testsrc2=s=96x80:r=25,noise=alls=20:allf=t:all_seed=5,fade=in:0:10"
+noise="nullsrc=s=48x32:r=25,format=yuv420p10le,geq=lum='if(gt(X,15),random(1)*1023,(X+Y+N)*4)':cb='if(gt(X,7),random(2)*1023,512)':cr='if(gt(X,7),random(3)*1023,512)'"
+encode 444-cavlc.h264 yuv444p10le 6 "$moving" cabac=0:bframes=2:qp=20:keyint=30 "-preset slow"
+encode 444-bypass.h264 yuv444p10le 3 "$moving" bframes=1:qp=0 "-preset slow"
+encode pcm-cabac.h264 yuv420p10le 2 "$noise" cabac=1:qp=1:subme=7:psy=0:bframes=0
+encode pcm-cavlc.h264 yuv420p10le 2 "$noise" cabac=0:qp=1:subme=7:psy=0:bframes=0
+for file in h264 mp4 mkv ts; do
+    encode mbaff-cabac.$file yuv420p10le 10 "$moving" interlaced=1:bframes=3:weightp=2:keyint=5:qp=26:ref=3 "-preset slow"
+done
+```
+
+The streams below exercise the tools of the Baseline and Extended profiles, base views, and separate
+colour planes. FFmpeg 6.1.1 reads neither slice groups nor data partitions nor separate planes, so the
+digests in `conformance.swg` come from elsewhere:
+
+- `fate-data-partitioning*.h264` and `fate-mvc-2view*.h264` are whole files that the FFmpeg test suite
+  serves in its `h264` folder. Their digests are of the pictures of libavcodec 63.24 (PyAV 19.1.0).
+- `ffmpeg-h264-slice-groups.h264` is one libx264 stream, repeated once for each map type. A script
+  wrote slice groups into its picture set, added the growth cycle to the slice headers of types 3 to
+  5, and shuffled the slices of each picture. No slice has a second macroblock, so the pictures stay
+  those of the libx264 stream, whose decode by FFmpeg gives the digest.
+- `h264-raw-slice-groups.h264` has two intra pictures for each map type, 3 by 4 raw macroblocks of a
+  ramp each. The script that wrote it places the macroblocks with its own maps, and the digest is of
+  the samples it stored.
+- `ffmpeg-h264-separate-planes-*.h264` join three monochrome libx264 streams of equal settings, one for
+  each plane of the source. A script put them under one High 4:4:4 Predictive sequence set and wrote
+  the plane number into each slice header. The digest is of the three streams as libavcodec 63.24
+  decodes them alone.
+- `jvt-fm2-sva-b.h264` and `jvt-fm2-sva-c.h264` are `FM2_SVA_B` and `FM2_SVA_C` of the JVT conformance
+  suite, as the FFmpeg test suite serves them. No independent decoder at hand reads them: their
+  digests are this decoder's own and only guard against changes.
+
+| Local file | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `ffmpeg-h264-slice-groups.h264` | The seven map types over the same 3 pictures, slices of one macroblock in random order, 21 pictures | 8,517 | `bc1c67b0d2a8fc9b438e551225ff24642e8a7879ed7fb643c8084d197e4b2707` |
+| `h264-raw-slice-groups.h264` | The seven map types over raw macroblocks, one slice for each group in random order, 14 pictures | 65,291 | `3f04e867202e7e4619e1135d092f57a38010d6a86be867d2d56e703c619515f0` |
+| `jvt-fm2-sva-b.h264` | Three dispersed slice groups and 5 references, 17 pictures | 10,722 | `1695c27d34ce6723a16ce1606b56db235c942876d65b61b724a864229122d031` |
+| `jvt-fm2-sva-c.h264` | Three interleaved slice groups and 5 references, 17 pictures | 10,145 | `f36f1435af82ac64cb5ba27f48da05b9878ca1d2aac4725712216255ae824220` |
+| `fate-data-partitioning.h264` | Slices in three partitions, 10 pictures | 26,915 | `10f35736d2049b5bcd86b980aaa59fb419b2cde2c0d6dae1337983cedadf37dc` |
+| `fate-data-partitioning-ab.h264` | Slices without their inter residual, 10 pictures | 46,808 | `4d3214ec0eff8675d216f39014f1f743d128fcf6063ff48a0482e8aa639c8ae3` |
+| `fate-data-partitioning-cip.h264` | Slices in three partitions with constrained intra prediction, 10 pictures | 28,552 | `8a013431ef64040b22e74a384fa0ff1bddb9129675b395289048b82d4b2a69b8` |
+| `fate-mvc-2view.h264` | Two views, 16 pictures in the base one | 18,628 | `2ccee749bbaa6dfec965212c21184897c3f52963fb6c85c7fac0b8311200c23e` |
+| `fate-mvc-2view-field.h264` | Two views in field pictures, 8 frames in the base one | 12,668 | `44e8a7f4ddcb370837c03d15d21a9b99cefe440f9df055f8d4a72e6c3a76eac3` |
+| `ffmpeg-h264-separate-planes-cavlc-b.h264` | Separate colour planes with CAVLC, B pictures and spatial direct prediction, 9 pictures | 6,885 | `55959d16ca1e4e8ef1b5d6ee24ff1e538e6e7588dbde7ebefc9cf4a0e681eb46` |
+| `ffmpeg-h264-separate-planes-cabac-b.h264` | Separate colour planes with CABAC, two slices, weights, reference B pictures and temporal direct prediction, 12 pictures | 11,732 | `287722f450b2a20a0c61ad83c31eb3bb736f32cc329539e777ea159928b13e5c` |
+
+```bash
+source="testsrc2=s=64x48:r=25,noise=alls=12:allf=t:all_seed=3"
+ffmpeg -f lavfi -i "$source" -frames:v 3 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:cabac=0:bframes=0:8x8dct=0:weightp=0:crf=26:slice-max-mbs=1:scenecut=0 groups.h264
+plane() {     # size, frames, settings, plane
+    ffmpeg -f lavfi -i "testsrc2=s=$1:r=25,noise=alls=12:allf=t:all_seed=3,fade=in:0:8,format=yuv444p,extractplanes=$4" \
+        -frames:v $2 -pix_fmt gray -c:v libx264 -x264-params "threads=1:scenecut=0:b-adapt=0:rc-lookahead=0:mbtree=0:$3" $4.h264
+}
+plane 64x48 9 cabac=0:bframes=3:weightp=0:keyint=12:direct=spatial y      # and u, v
+plane 64x64 12 cabac=1:bframes=3:weightp=2:keyint=12:direct=temporal:ref=3:slices=2:b-pyramid=normal y
+```
+
+`ffmpeg-h264-lost-first-slice.h264` (2,387 bytes, SHA-256
+`18a1755949f5614dc052d8e40c045db8c4cba4aa9c61c5ed683c005161369922`) has 4 pictures of two
+slices. The first slice of the third picture was removed from it.
+
+```bash
+ffmpeg -f lavfi -i testsrc2=s=64x64:r=25 -frames:v 4 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:bframes=0:slices=2:keyint=4:scenecut=0 two.h264
 ```
 
 Four more are the adaptive interlaced frames x264 writes, in the formats and with the tools the

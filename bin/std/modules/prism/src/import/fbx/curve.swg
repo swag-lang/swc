@@ -381,6 +381,33 @@ impl Curve
     {
         var low  = 0_u64
         var high = .keys.count
+        if high < 2
+        {
+            return 0
+        }
+
+        // Curves are mostly sampled at regular times. Look first where a regular curve has the key,
+        // and just before, as a time on a key can round below it.
+        let first = .keys[0].time
+        let guess = seconds(first, time) / seconds(first, .keys[high - 1].time) * cast(f64, high - 1)
+        let slot  = cast(u64, Math.clamp(guess, 0, cast(f64, high - 2)))
+        if .keys[slot].time <= time
+        {
+            low = slot
+            for next in slot + 1 to slot + 2 where next < high and .keys[next].time > time
+            {
+                return next - 1
+            }
+        }
+        else
+        {
+            high = slot
+            if slot and .keys[slot - 1].time <= time
+            {
+                return slot - 1
+            }
+        }
+
         while high - low > 1
         {
             let middle = (low + high) / 2

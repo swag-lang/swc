@@ -31,6 +31,7 @@ const ENOTEMPTY    = 39_s32
 const ELOOP = 40_s32
 
 const ENOTSUP      = 95_s32
+const EAFNOSUPPORT = 97_s32
 const EADDRINUSE   = 98_s32
 const ETIMEDOUT    = 110_s32
 const ECONNREFUSED = 111_s32

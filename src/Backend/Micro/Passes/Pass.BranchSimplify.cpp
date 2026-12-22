@@ -2545,8 +2545,7 @@ namespace
             ++it;
 
             const MicroInstrFlags flags = MicroInstr::info(inst.op).flags;
-            if (inst.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(inst))
             {
                 currentFlagDef = MicroInstrRef::invalid();
                 continue;
@@ -2619,10 +2618,7 @@ namespace
             const MicroInstr&   scanInst = *walker;
 
             const MicroInstrFlags flags = MicroInstr::info(scanInst.op).flags;
-            if (scanInst.op == MicroInstrOpcode::Label ||
-                flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroPassHelpers::endsStraightLine(scanInst))
                 return MicroInstrRef::invalid();
 
             const MicroInstrDef& info                = MicroInstr::info(scanInst.op);
@@ -5292,9 +5288,7 @@ namespace
                     const MicroInstr* inst = instAt(start - back);
                     if (!inst)
                         break;
-                    const MicroInstrFlags flags = MicroInstr::info(inst->op).flags;
-                    if (inst->op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                        flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                    if (MicroPassHelpers::endsStraightLine(*inst))
                         break;
                     const MicroInstrOperand* ops = nullptr;
                     if (inst->op == MicroInstrOpcode::LoadRegImm)
@@ -9992,8 +9986,7 @@ namespace
                     continue;
                 if (next.op == MicroInstrOpcode::Ret)
                     return true;
-                if (flags.has(MicroInstrFlagsE::UsesCpuFlags) || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                    flags.has(MicroInstrFlagsE::IsCallInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction))
+                if (flags.has(MicroInstrFlagsE::UsesCpuFlags) || MicroPassHelpers::transfersControl(next))
                     return false;
                 if (flags.has(MicroInstrFlagsE::DefinesCpuFlags) && MicroPassHelpers::instructionActuallyDefinesCpuFlags(next, next.ops(operands)))
                     return true;

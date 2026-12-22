@@ -102,15 +102,6 @@ namespace InstructionCombine
         }
     }
 
-    bool isControlOrCall(const MicroInstr& inst)
-    {
-        const auto& info = MicroInstr::info(inst.op);
-        return info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-               info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-               info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-               inst.op == MicroInstrOpcode::Label;
-    }
-
     bool writesMemory(const MicroInstr& inst)
     {
         return MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::WritesMemory);

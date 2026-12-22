@@ -259,7 +259,6 @@ namespace InstructionCombine
     bool        isRightAbsorbing(MicroOp op, MicroOpBits opBits, uint64_t imm, uint64_t& outResult);
     bool        tryReassociate(MicroOp firstOp, uint64_t firstImm, MicroOp secondOp, uint64_t secondImm, MicroOpBits opBits, MicroOp& outOp, uint64_t& outImm);
     bool        isMemFoldableOp(MicroOp op);
-    bool        isControlOrCall(const MicroInstr& inst);
     bool        writesMemory(const MicroInstr& inst);
     MicroOpBits useReadBits(const MicroInstr& useInst, const MicroInstrOperand* useOps, MicroReg reg);
 

@@ -570,9 +570,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
         FlatKeySet available;
         for (auto it = storage.view().begin(), end = storage.view().end(); it != end; ++it)
         {
-            const auto& info = MicroInstr::info(it->op);
-            if (it->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(*it))
                 available.clear();
             const auto* ops = it->ops(operands);
             if (!ops)
@@ -1175,8 +1173,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 const MicroInstrDef&     info = MicroInstr::info(inst.op);
                 const MicroInstrOperand* ops  = inst.ops(operands);
 
-                if (inst.op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                    info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+                if (MicroPassHelpers::endsStraightLine(inst))
                 {
                     pendingStores.clear();
                     onEntryLine = false;
@@ -1424,8 +1421,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                         break;
                     const MicroInstrDef&     info = MicroInstr::info(inst->op);
                     const MicroInstrOperand* ops  = inst->ops(operands);
-                    if (inst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                        info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+                    if (MicroPassHelpers::endsStraightLine(*inst))
                         break;
 
                     if (const SlotAccess* const* found = accessOf.find(ref.get()))
@@ -2263,10 +2259,8 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it, ++index)
             {
                 ordinals.getOrInsert(it.current.get()) = index;
-                const MicroInstrDef& info              = MicroInstr::info(it->op);
                 if (entryEnd == std::numeric_limits<uint32_t>::max() &&
-                    (it->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                     info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction)))
+                    MicroPassHelpers::endsStraightLine(*it))
                     entryEnd = index;
             }
         };
@@ -2385,12 +2379,10 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             uint32_t breaks   = 0;
             for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it, ++index)
             {
-                const MicroInstrDef& info = MicroInstr::info(it->op);
                 if (it->op == MicroInstrOpcode::Label)
                     ++breaks;
                 ordinals.getOrInsert(it.current.get()) = {index, breaks};
-                if (info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                    info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+                if (MicroPassHelpers::transfersControl(*it))
                     ++breaks;
             }
         };

@@ -1077,9 +1077,7 @@ namespace
             const MicroInstr* inst = storage.ptr(cursor);
             if (!inst)
                 break;
-            const auto& info = MicroInstr::info(inst->op);
-            if (inst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(*inst))
                 break;
             if (!MicroPassHelpers::regTouch(*inst, operands, value, context.encoder).def)
                 continue;
@@ -2525,8 +2523,7 @@ namespace
                     if (!prior)
                         break;
                     const MicroInstrFlags flags = MicroInstr::info(prior->op).flags;
-                    if (prior->op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                        flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                    if (MicroPassHelpers::endsStraightLine(*prior) ||
                         flags.has(MicroInstrFlagsE::WritesMemory))
                         break;
                     if (liveness.useDefs[j].definesReg(base))

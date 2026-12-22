@@ -20,6 +20,20 @@ namespace MicroPassHelpers
 
     void invalidateCfgAndSsa(MicroPassContext& context);
 
+    // A call, a jump or any other terminator.
+    inline bool transfersControl(const MicroInstr& inst)
+    {
+        const MicroInstrFlags flags = MicroInstr::info(inst.op).flags;
+        return flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction);
+    }
+
+    // Control can enter at the instruction or leave through it, so a scan of consecutive
+    // instructions stops there.
+    inline bool endsStraightLine(const MicroInstr& inst)
+    {
+        return inst.op == MicroInstrOpcode::Label || transfersControl(inst);
+    }
+
     // On x64 these ALU operations set ZF/SF/PF from their result, as `cmp result, 0` does.
     // Multiply leaves those flags undefined and shifts depend on the count.
     inline bool isFlagReuseSafeMicroOp(const MicroOp op)

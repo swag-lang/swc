@@ -1793,11 +1793,8 @@ namespace
                 return false;
 
             const MicroInstrDef& info = MicroInstr::info(inst->op);
-            if (inst->op == MicroInstrOpcode::Label ||
-                info.flags.has(MicroInstrFlagsE::WritesMemory) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroPassHelpers::endsStraightLine(*inst) ||
+                info.flags.has(MicroInstrFlagsE::WritesMemory))
             {
                 return false;
             }

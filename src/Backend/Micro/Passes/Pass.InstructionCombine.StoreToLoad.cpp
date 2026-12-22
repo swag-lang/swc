@@ -327,7 +327,7 @@ namespace InstructionCombine
             --it;
             for (uint32_t step = 0; it.current.isValid() && it.current != def.instRef; ++step, --it)
             {
-                if (step >= K_MAX_WINDOW || isControlOrCall(*it) || writesMemory(*it))
+                if (step >= K_MAX_WINDOW || MicroPassHelpers::endsStraightLine(*it) || writesMemory(*it))
                     return false;
             }
             if (it.current != def.instRef)
@@ -560,7 +560,7 @@ namespace InstructionCombine
             // through it still holds everything cached, and a label ends the run where another
             // path can join.
             const bool fallsThrough = MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::ConditionalJump);
-            if (!fallsThrough && (isControlOrCall(inst) || writesMemory(inst)))
+            if (!fallsThrough && (MicroPassHelpers::endsStraightLine(inst) || writesMemory(inst)))
             {
                 cache.clear();
                 continue;
@@ -743,7 +743,7 @@ namespace InstructionCombine
         for (uint32_t step = 0; it.current.isValid() && it.current != def.instRef; ++step, --it)
         {
             const MicroInstr* inst = &*it;
-            if (step >= K_MAX_WINDOW || isControlOrCall(*inst) || writesMemory(*inst))
+            if (step >= K_MAX_WINDOW || MicroPassHelpers::endsStraightLine(*inst) || writesMemory(*inst))
                 return false;
         }
         if (it.current != def.instRef)
@@ -823,7 +823,7 @@ namespace InstructionCombine
             if (!it.current.isValid() || step >= K_MAX_WINDOW)
                 return false;
             const MicroInstr& scan = *it;
-            if (isControlOrCall(scan))
+            if (MicroPassHelpers::endsStraightLine(scan))
                 return false;
             if (!writesMemory(scan))
                 continue;

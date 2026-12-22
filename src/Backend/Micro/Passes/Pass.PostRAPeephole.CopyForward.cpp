@@ -210,11 +210,7 @@ namespace PostRaPeephole
             if (ctx.isClaimed(cur))
                 return false;
 
-            const MicroInstrDef& info = MicroInstr::info(inst->op);
-            if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                inst->op == MicroInstrOpcode::Label)
+            if (MicroPassHelpers::endsStraightLine(*inst))
                 return false;
 
             const MicroInstrOperand* ops          = inst->ops(*ctx.operands);
@@ -310,10 +306,7 @@ namespace PostRaPeephole
         {
             const auto  cursor  = walker.current;
             const auto& current = *walker;
-            const auto& info    = MicroInstr::info(current.op);
-            if (ctx.isClaimed(cursor) || current.op == MicroInstrOpcode::Label ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (ctx.isClaimed(cursor) || MicroPassHelpers::endsStraightLine(current))
                 return false;
             observed.push_back(cursor);
             const auto* ops      = current.ops(*ctx.operands);
@@ -462,8 +455,7 @@ namespace PostRaPeephole
             if (ctx.isClaimed(cursor))
                 return false;
             const MicroInstrDef& info = MicroInstr::info(current->op);
-            if (current->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(*current))
                 return false;
             window[step]    = cursor;
             const auto* ops = current->ops(*ctx.operands);
@@ -536,10 +528,8 @@ namespace PostRaPeephole
         --back;
         for (int step = 0; step < K_MAX_SAME_COPY_WINDOW && back.current.isValid(); ++step, --back)
         {
-            const MicroInstr*    inst = &*back;
-            const MicroInstrDef& info = MicroInstr::info(inst->op);
-            if (inst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            const MicroInstr* inst = &*back;
+            if (MicroPassHelpers::endsStraightLine(*inst))
                 return false;
             const MicroInstrOperand* ops = inst->ops(*ctx.operands);
             if (inst->op == MicroInstrOpcode::LoadRegReg && ops && ops[1].reg == source && ops[2].opBits == MicroOpBits::B64 &&
@@ -574,8 +564,7 @@ namespace PostRaPeephole
             const MicroInstrRef  cursor  = walker.current;
             const MicroInstr*    current = &*walker;
             const MicroInstrDef& info    = MicroInstr::info(current->op);
-            if (ctx.isClaimed(cursor) || current->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (ctx.isClaimed(cursor) || MicroPassHelpers::endsStraightLine(*current))
                 return false;
             window[step]                         = cursor;
             const MicroInstrOperand* ops         = current->ops(*ctx.operands);
@@ -836,8 +825,7 @@ namespace PostRaPeephole
             if (ctx.isClaimed(cursor))
                 return false;
             const MicroInstrDef& info = MicroInstr::info(current->op);
-            if (current->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(*current))
                 return false;
             window[step + 2]         = cursor;
             const RegTouch oldTouch  = regTouch(ctx, *current, copy[1].reg);
@@ -907,9 +895,7 @@ namespace PostRaPeephole
             const MicroInstr*   current = &*walker;
             if (ctx.isClaimed(cursor))
                 return false;
-            const MicroInstrDef& info = MicroInstr::info(current->op);
-            if (current->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(*current))
                 return false;
             window[step + 1] = cursor;
             if (regTouch(ctx, *current, copy[0].reg).def)
@@ -993,9 +979,7 @@ namespace PostRaPeephole
             const MicroInstr*   current = &*walker;
             if (ctx.isClaimed(cursor))
                 return false;
-            const MicroInstrDef& info = MicroInstr::info(current->op);
-            if (current->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(*current))
                 return false;
             window[step]         = cursor;
             const RegTouch touch = regTouch(ctx, *current, copy[0].reg);
@@ -3563,8 +3547,7 @@ namespace PostRaPeephole
             if (ctx.isClaimed(nextRef))
                 return false;
             const auto& info = MicroInstr::info(next->op);
-            if (next->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::JumpInstruction))
+            if (MicroPassHelpers::endsStraightLine(*next))
                 return false;
             observed.push_back(nextRef);
             const bool extends        = next->op == MicroInstrOpcode::LoadZeroExtRegReg || next->op == MicroInstrOpcode::LoadSignedExtRegReg;
@@ -3662,10 +3645,8 @@ namespace PostRaPeephole
         --scan;
         for (; scan.current.isValid() && count <= K_VECTOR_PRODUCER_WINDOW; --scan)
         {
-            const MicroInstr*    inst = &*scan;
-            const MicroInstrDef& info = MicroInstr::info(inst->op);
-            if (ctx.isClaimed(scan.current) || inst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            const MicroInstr* inst = &*scan;
+            if (ctx.isClaimed(scan.current) || MicroPassHelpers::endsStraightLine(*inst))
                 return false;
             window[count++]         = scan.current;
             const RegTouch srcTouch = regTouch(ctx, *inst, src);

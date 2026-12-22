@@ -145,7 +145,7 @@ namespace InstructionCombine
             const auto endIt = ctx.storage->view().end();
             for (uint32_t step = 0; step < K_MAX_LOADFOLD_WINDOW && outIter != endIt; ++step, ++outIter)
             {
-                if (isControlOrCall(*outIter) || writesMemory(*outIter))
+                if (MicroPassHelpers::endsStraightLine(*outIter) || writesMemory(*outIter))
                     return false;
 
                 const auto* useDef = ctx.ssa->instrUseDef(outIter.current);
@@ -1643,7 +1643,7 @@ namespace InstructionCombine
                 break;
             }
             const auto& between = *scanIt;
-            if (isControlOrCall(between) || writesMemory(between) || between.op == MicroInstrOpcode::LoadVolatileRegMem)
+            if (MicroPassHelpers::endsStraightLine(between) || writesMemory(between) || between.op == MicroInstrOpcode::LoadVolatileRegMem)
                 return false;
         }
         if (!reached || !ctx.areCpuFlagsDeadAfter(ref) ||

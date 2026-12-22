@@ -230,8 +230,7 @@ namespace
             for (uint32_t distance = 1; distance <= limits.initializerLookback && distance <= at; ++distance)
             {
                 const auto* previous = storage.ptr(order[at - distance]);
-                const auto  flags    = MicroInstr::info(previous->op).flags;
-                if (previous->op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction))
+                if (MicroPassHelpers::endsStraightLine(*previous))
                     break;
                 if (!MicroPassHelpers::regTouch(*previous, operands, left, context.encoder).def)
                     continue;
@@ -1075,10 +1074,8 @@ namespace
             bool usesCount = false;
             for (uint32_t at = header + 1; at < edge - 2 && !usesCount; ++at)
             {
-                const auto& body  = *storage.ptr(order[at]);
-                const auto  flags = MicroInstr::info(body.op).flags;
-                if (body.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                    flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                const auto& body = *storage.ptr(order[at]);
+                if (MicroPassHelpers::endsStraightLine(body))
                 {
                     usesCount = true;
                     break;

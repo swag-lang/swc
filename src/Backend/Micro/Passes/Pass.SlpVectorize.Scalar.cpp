@@ -340,10 +340,8 @@ namespace
             RootCandidate root;
             if (readRoot(root, instruction, *context->operands, reference))
                 return false;
-            if (!useDef || useDef->defs.size() != 1 || !useDef->defs[0].isVirtual() ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::WritesMemory) || info.flags.has(MicroInstrFlagsE::UsesCpuFlags) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) || MicroPassHelpers::instructionActuallyDefinesCpuFlags(instruction, ops) ||
+            if (!useDef || useDef->defs.size() != 1 || !useDef->defs[0].isVirtual() || MicroPassHelpers::transfersControl(instruction) ||
+                info.flags.has(MicroInstrFlagsE::WritesMemory) || info.flags.has(MicroInstrFlagsE::UsesCpuFlags) || MicroPassHelpers::instructionActuallyDefinesCpuFlags(instruction, ops) ||
                 context->builder->virtualRegForbiddenPhysRegs().contains(useDef->defs[0]) || context->builder->shouldPreserveVirtualCopy(useDef->defs[0]) ||
                 !canHoistRead(instruction, *position))
                 return false;
@@ -370,9 +368,7 @@ bool SlpVectorize::exposeScalarValues(MicroPassContext& context)
     ScalarBlock              current;
     for (auto it = context.instructions->view().begin(); it != context.instructions->view().end(); ++it)
     {
-        const auto flags = MicroInstr::info(it->op).flags;
-        if (it->op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-            flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+        if (MicroPassHelpers::endsStraightLine(*it))
         {
             if (current.roots >= 2)
             {
@@ -1015,8 +1011,7 @@ namespace
                     for (uint32_t secondIndex = firstIndex + 1; secondIndex < references.size() && secondIndex - firstIndex < K_ROOT_PAIR_WINDOW; ++secondIndex)
                     {
                         const auto& instruction = *context.instructions->ptr(references[secondIndex]);
-                        const auto  flags       = MicroInstr::info(instruction.op).flags;
-                        if (instruction.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                        if (MicroPassHelpers::endsStraightLine(instruction))
                             break;
                         RootCandidate second;
                         if (!readRoot(second, instruction, *context.operands, references[secondIndex]) || second.divide != first.divide || second.destination == first.destination || !scalarResultIsReplaceable(context, ssa, observed, second.reference, second.destination, false))

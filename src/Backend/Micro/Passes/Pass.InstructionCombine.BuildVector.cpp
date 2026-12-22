@@ -271,7 +271,7 @@ namespace InstructionCombine
             {
                 const MicroInstrRef ref  = it.current;
                 const MicroInstr*   inst = &*it;
-                if (isControlOrCall(*inst))
+                if (MicroPassHelpers::endsStraightLine(*inst))
                     return false;
                 const MicroInstrOperand* ops = inst->ops(*ctx.operands);
                 if (!ops)
@@ -839,7 +839,7 @@ namespace InstructionCombine
                 continue;
 
             const auto [branchRef, branch, args] = ctx.nextView(use.instRef);
-            uint32_t                 targetId  = 0;
+            uint32_t targetId                    = 0;
             if (!branch || branch->op != MicroInstrOpcode::JumpCond || !MicroLabelHelpers::tryGetJumpTargetLabelId(targetId, *branch, args))
                 continue;
 
@@ -1109,7 +1109,7 @@ namespace InstructionCombine
                 const MicroInstrRef ref      = it.current;
                 const bool          trailing = covered == full;
                 const MicroInstr*   inst     = &*it;
-                if (isControlOrCall(*inst))
+                if (MicroPassHelpers::endsStraightLine(*inst))
                     return trailing;
                 const MicroInstrOperand* ops = inst->ops(*ctx.operands);
                 if (!ops)

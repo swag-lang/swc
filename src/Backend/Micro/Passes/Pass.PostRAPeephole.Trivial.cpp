@@ -147,8 +147,7 @@ namespace PostRaPeephole
                 auto&       inst = *storage.ptr(refs[j]);
                 auto*       ops  = inst.ops(operands);
                 const auto& info = MicroInstr::info(inst.op);
-                if (inst.op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                    info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                if (MicroPassHelpers::endsStraightLine(inst) ||
                     MicroPassHelpers::regTouch(inst, operands, local, context.encoder, stack).def)
                     break;
 

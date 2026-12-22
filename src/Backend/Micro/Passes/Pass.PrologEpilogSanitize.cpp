@@ -2157,14 +2157,12 @@ namespace
             for (uint32_t index = header->second; index < branchIndex && closed; ++index)
             {
                 const MicroInstr& inst = *storage.ptr(order[index]);
-                const auto&       info = MicroInstr::info(inst.op);
                 if (inst.op == MicroInstrOpcode::JumpCond)
                 {
                     const auto target = labelIndex.find(inst.ops(operands)[2].valueU64);
                     closed            = target != labelIndex.end() && target->second >= header->second && target->second <= branchIndex;
                 }
-                else if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                         info.flags.has(MicroInstrFlagsE::JumpInstruction))
+                else if (MicroPassHelpers::transfersControl(inst))
                     closed = false;
             }
             if (!closed)

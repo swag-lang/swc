@@ -287,9 +287,7 @@ namespace
             const MicroInstr* body = storage.ptr(order[b]);
             if (!body || body->op == MicroInstrOpcode::Label)
                 return false;
-            const MicroInstrDef& info = MicroInstr::info(body->op);
-            if (info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) || defsRegister(*body, operands, encoder, counter) ||
+            if (MicroPassHelpers::transfersControl(*body) || defsRegister(*body, operands, encoder, counter) ||
                 (temporary.isValid() && defsRegister(*body, operands, encoder, temporary)))
                 return false;
         }
@@ -4375,10 +4373,7 @@ namespace
                 return MicroInstrRef::invalid();
             sawStore                  = sawStore || inst->op == MicroInstrOpcode::LoadAmcMemReg;
             const MicroInstrDef& info = MicroInstr::info(inst->op);
-            if (inst->op == MicroInstrOpcode::Label ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+            if (MicroPassHelpers::endsStraightLine(*inst) ||
                 (info.flags.has(MicroInstrFlagsE::WritesMemory) && inst->op != MicroInstrOpcode::LoadAmcMemReg) ||
                 MicroPassHelpers::instructionActuallyUsesCpuFlags(*inst, ops))
                 return MicroInstrRef::invalid();
@@ -4574,10 +4569,8 @@ namespace
         MicroInstrOperand* initOps = nullptr;
         for (uint32_t back = 1; back <= limits.initializerLookback && back <= h && !initOps; ++back)
         {
-            MicroInstr*          cand = storage.ptr(order[h - back]);
-            const MicroInstrDef& info = MicroInstr::info(cand->op);
-            if (cand->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+            MicroInstr* cand = storage.ptr(order[h - back]);
+            if (MicroPassHelpers::endsStraightLine(*cand))
                 return false;
             const MicroInstrUseDef useDef = cand->collectUseDef(operands, context.encoder);
             if (std::ranges::find(useDef.defs, counter) == useDef.defs.end())
@@ -4603,10 +4596,8 @@ namespace
             return false;
         for (uint32_t o = bodyBegin; o < bodyEnd; ++o)
         {
-            const MicroInstr*    inst = storage.ptr(order[o]);
-            const MicroInstrDef& info = MicroInstr::info(inst->op);
-            if (inst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+            const MicroInstr* inst = storage.ptr(order[o]);
+            if (MicroPassHelpers::endsStraightLine(*inst))
                 return false;
             const MicroInstrUseDef useDef = inst->collectUseDef(operands, context.encoder);
             if (std::ranges::find(useDef.uses, counter) != useDef.uses.end() || std::ranges::find(useDef.defs, counter) != useDef.defs.end())
@@ -4662,10 +4653,8 @@ namespace
         const MicroInstrOperand* initOps = nullptr;
         for (uint32_t back = 1; back <= limits.initializerLookback && back <= h && !initOps; ++back)
         {
-            const MicroInstr*    cand = storage.ptr(order[h - back]);
-            const MicroInstrDef& info = MicroInstr::info(cand->op);
-            if (cand->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+            const MicroInstr* cand = storage.ptr(order[h - back]);
+            if (MicroPassHelpers::endsStraightLine(*cand))
                 return false;
             if (!defsRegister(*cand, operands, context.encoder, loop.counter))
                 continue;
@@ -5010,11 +4999,7 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                 const MicroInstr* cand = storage.ptr(order[h - back]);
                 if (!cand)
                     break;
-                const MicroInstrDef& info = MicroInstr::info(cand->op);
-                if (cand->op == MicroInstrOpcode::Label ||
-                    info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                    info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                    info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+                if (MicroPassHelpers::endsStraightLine(*cand))
                     break;
                 if (!defsRegister(*cand, operands, context.encoder, counter))
                     continue;
@@ -5087,11 +5072,7 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                         const MicroInstr* init = storage.ptr(order[h - back]);
                         if (!init)
                             break;
-                        const MicroInstrDef& info = MicroInstr::info(init->op);
-                        if (init->op == MicroInstrOpcode::Label ||
-                            info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                            info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                            info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+                        if (MicroPassHelpers::endsStraightLine(*init))
                             break;
                         if (!defsRegister(*init, operands, context.encoder, accumulator))
                             continue;

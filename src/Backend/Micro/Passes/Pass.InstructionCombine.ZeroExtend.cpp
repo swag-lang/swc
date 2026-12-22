@@ -1637,18 +1637,13 @@ namespace InstructionCombine
                 return nullptr;
             return candidateOps;
         };
-        const auto endsBlock = [](const MicroInstr& scan) {
-            const MicroInstrFlags flags = MicroInstr::info(scan.op).flags;
-            return scan.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                   flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction);
-        };
 
         // An earlier division of the block whose quotient still holds here.
         MicroReg quotient = MicroReg::invalid();
         {
             MicroStorage::ConstIterator it{ctx.storage, ref};
             --it;
-            for (uint32_t steps = 0; it.current.isValid() && steps < 64 && !endsBlock(*it); --it, ++steps)
+            for (uint32_t steps = 0; it.current.isValid() && steps < 64 && !MicroPassHelpers::endsStraightLine(*it); --it, ++steps)
             {
                 const MicroInstrOperand* divideOps = dividesSameValues(it.current, *it);
                 if (!divideOps)
@@ -1667,7 +1662,7 @@ namespace InstructionCombine
         {
             MicroStorage::ConstIterator it{ctx.storage, ref};
             ++it;
-            for (uint32_t steps = 0; it.current.isValid() && steps < 64 && !endsBlock(*it); ++it, ++steps)
+            for (uint32_t steps = 0; it.current.isValid() && steps < 64 && !MicroPassHelpers::endsStraightLine(*it); ++it, ++steps)
             {
                 const MicroInstrOperand* divideOps = dividesSameValues(it.current, *it);
                 if (!divideOps)

@@ -619,8 +619,7 @@ void MicroPassHelpers::collectFrameDerivedRegs(FlatKeySet& out, const MicroStora
     FlatKeySet                        writtenPhysical;
     for (const MicroInstr& inst : storage.view())
     {
-        const MicroInstrFlags flags = MicroInstr::info(inst.op).flags;
-        if (inst.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::IsCallInstruction) || flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction))
+        if (endsStraightLine(inst))
             break;
         const MicroInstrOperand* ops = inst.ops(operands);
         if (!ops)
@@ -938,10 +937,7 @@ bool MicroPassHelpers::areCpuFlagsRedefinedBeforeBoundary(const MicroStorage& st
         if (mayUseFlags && instructionActuallyUsesCpuFlags(*scanInst, scanOps))
             return false;
 
-        if (scanInst->op == MicroInstrOpcode::Label ||
-            scanInfo.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-            scanInfo.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-            scanInfo.flags.has(MicroInstrFlagsE::IsCallInstruction))
+        if (endsStraightLine(*scanInst))
             return false;
 
         if (mayDefineFlags && instructionOverwritesCpuFlags(*scanInst, scanOps))

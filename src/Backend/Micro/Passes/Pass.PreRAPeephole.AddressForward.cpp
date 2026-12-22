@@ -77,9 +77,7 @@ namespace PreRaPeephole
                 if (ctx.isClaimed(cur))
                     return MicroInstrRef::invalid();
 
-                const MicroInstrDef& info = MicroInstr::info(w->op);
-                if (w->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                    info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+                if (MicroPassHelpers::endsStraightLine(*w))
                     return MicroInstrRef::invalid();
 
                 const AddressEffect effect = addressEffectOf(ctx, *w, addrReg, inputA, inputB);

@@ -22,15 +22,6 @@ namespace InstructionCombine
                    op == MicroInstrOpcode::OpBinaryRegMem;
         }
 
-        bool isBlockBoundary(const MicroInstr& inst)
-        {
-            const MicroInstrDef& info = MicroInstr::info(inst.op);
-            return inst.op == MicroInstrOpcode::Label ||
-                   info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                   info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                   info.flags.has(MicroInstrFlagsE::IsCallInstruction);
-        }
-
         struct ZeroComparisonBoolean
         {
             MicroReg      comparedReg;
@@ -455,7 +446,7 @@ namespace InstructionCombine
             auto               scan  = MicroStorage::Iterator{ctx.storage, first.multiplyRef};
             for (uint32_t step = 0; step < K_MAX_INPLACE_WINDOW && scan.current.isValid() && scan.current != root; ++step, ++scan)
             {
-                if (isBlockBoundary(*scan) || MicroInstr::info(scan->op).flags.has(MicroInstrFlagsE::WritesMemory) || ctx.isClaimed(scan.current))
+                if (MicroPassHelpers::endsStraightLine(*scan) || MicroInstr::info(scan->op).flags.has(MicroInstrFlagsE::WritesMemory) || ctx.isClaimed(scan.current))
                     return false;
             }
             if (scan.current != root || !ctx.claimAll(std::span<const MicroInstrRef>(refs.data(), refs.size())))
@@ -521,7 +512,7 @@ namespace InstructionCombine
                 auto scan = MicroStorage::Iterator{ctx.storage, product.instRef};
                 for (uint32_t step = 0; step < K_MAX_INPLACE_WINDOW && scan.current.isValid() && scan.current != ref; ++step, ++scan)
                 {
-                    if (isBlockBoundary(*scan))
+                    if (MicroPassHelpers::endsStraightLine(*scan))
                         break;
                 }
                 if (scan.current != ref || !ctx.areCpuFlagsDeadAfter(product.instRef) || !ctx.areCpuFlagsDeadAfter(ref))
@@ -601,7 +592,7 @@ namespace InstructionCombine
                 auto scanIt = MicroStorage::Iterator{ctx.storage, defs[i].instRef};
                 for (uint32_t step = 0; step < K_MAX_INPLACE_WINDOW && scanIt.current.isValid() && scanIt.current != ref; ++step, ++scanIt)
                 {
-                    if (isBlockBoundary(*scanIt))
+                    if (MicroPassHelpers::endsStraightLine(*scanIt))
                         return false;
                 }
                 if (scanIt.current != ref)
@@ -703,7 +694,7 @@ namespace InstructionCombine
                 auto scanIt = MicroStorage::Iterator{ctx.storage, defs[i].instRef};
                 for (uint32_t step = 0; step < K_MAX_INPLACE_WINDOW && scanIt.current.isValid() && scanIt.current != ref; ++step, ++scanIt)
                 {
-                    if (isBlockBoundary(*scanIt))
+                    if (MicroPassHelpers::endsStraightLine(*scanIt))
                         return false;
                 }
                 if (scanIt.current != ref)
@@ -1015,7 +1006,7 @@ namespace InstructionCombine
             {
                 const auto*         current = &*walker;
                 const MicroInstrRef cursor  = walker.current;
-                if (isBlockBoundary(*current))
+                if (MicroPassHelpers::endsStraightLine(*current))
                     return false;
                 seenSecond |= cursor == defs[1].instRef;
             }
@@ -2141,7 +2132,7 @@ namespace InstructionCombine
             {
                 const MicroInstr*   current = &*walker;
                 const MicroInstrRef cursor  = walker.current;
-                if (isBlockBoundary(*current))
+                if (MicroPassHelpers::endsStraightLine(*current))
                     return false;
                 seenSecond |= cursor == defs[1].instRef;
                 if (cursor == lhsCopy && !seenSecond)
@@ -2287,7 +2278,7 @@ namespace InstructionCombine
                 break;
             }
             const MicroInstr& w = *it;
-            if (cur != initRef && cur != opRef && isBlockBoundary(w))
+            if (cur != initRef && cur != opRef && MicroPassHelpers::endsStraightLine(w))
                 return false;
             if (seenOp && cur != opRef)
             {
@@ -2866,7 +2857,7 @@ namespace InstructionCombine
         {
             const auto*         between = &*scanIt;
             const MicroInstrRef scan    = scanIt.current;
-            if (ctx.isClaimed(scan) || isControlOrCall(*between) || writesMemory(*between) ||
+            if (ctx.isClaimed(scan) || MicroPassHelpers::endsStraightLine(*between) || writesMemory(*between) ||
                 between->op == MicroInstrOpcode::LoadVolatileRegMem)
                 return false;
             for (uint32_t i = 0; i < 4; ++i)

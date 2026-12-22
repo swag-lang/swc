@@ -330,8 +330,7 @@ namespace PostRaPeephole
             }
 
             const MicroInstrDef& info = MicroInstr::info(previous->op);
-            if (previous->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
+            if (MicroPassHelpers::endsStraightLine(*previous) ||
                 MicroPassHelpers::instructionActuallyDefinesCpuFlags(*previous, previousOperands))
                 return false;
 
@@ -513,9 +512,7 @@ namespace PostRaPeephole
                 break;
             }
 
-            const MicroInstrFlags flags = MicroInstr::info(current->op).flags;
-            if (flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction) || MicroPassHelpers::instructionActuallyDefinesCpuFlags(*current, currentOps))
+            if (MicroPassHelpers::transfersControl(*current) || MicroPassHelpers::instructionActuallyDefinesCpuFlags(*current, currentOps))
                 return false;
             if (regTouch(ctx, *current, carry).any())
                 return false;
@@ -1257,9 +1254,7 @@ namespace PostRaPeephole
                 setRef = cursor;
                 break;
             }
-            const MicroInstrDef& info = MicroInstr::info(previous->op);
-            if (previous->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
+            if (MicroPassHelpers::endsStraightLine(*previous) ||
                 regTouch(ctx, *previous, boolReg).def)
                 return false;
             between.push_back(cursor);
@@ -2040,9 +2035,7 @@ namespace PostRaPeephole
                 const MicroInstr* current = ctx.instruction(cursor);
                 if (!current || current->op == MicroInstrOpcode::Label)
                     return false;
-                const MicroInstrFlags flags = MicroInstr::info(current->op).flags;
-                if (flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                    flags.has(MicroInstrFlagsE::IsCallInstruction))
+                if (MicroPassHelpers::transfersControl(*current))
                     return false;
                 if (!regTouch(ctx, *current, reg).any())
                     continue;
@@ -2212,9 +2205,7 @@ namespace PostRaPeephole
             const MicroInstr* current = ctx.instruction(cursor);
             if (!current || current->op == MicroInstrOpcode::Label)
                 return false;
-            const MicroInstrFlags flags = MicroInstr::info(current->op).flags;
-            if (flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroPassHelpers::transfersControl(*current))
                 return false;
             const auto* currentOps = current->ops(*ctx.operands);
 
@@ -2417,9 +2408,7 @@ namespace PostRaPeephole
             const MicroInstr* current = ctx.instruction(cursor);
             if (!current || current->op == MicroInstrOpcode::Label)
                 return false;
-            const MicroInstrFlags flags = MicroInstr::info(current->op).flags;
-            if (flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroPassHelpers::transfersControl(*current))
                 return false;
             const auto touch = regTouch(ctx, *current, result);
             if (touch.def)
@@ -2758,8 +2747,7 @@ namespace PostRaPeephole
                     !(inst->op == MicroInstrOpcode::LoadRegMem && ops && ops[1].reg == ctx.stackPointer && ops[2].opBits == MicroOpBits::B32))
                     return false;
             }
-            else if (inst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                     info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+            else if (MicroPassHelpers::endsStraightLine(*inst) ||
                      (accesses.empty() && (MicroPassHelpers::instructionReadsMemory(*inst) || info.flags.has(MicroInstrFlagsE::WritesMemory))))
                 return false;
             const auto useDef = inst->collectUseDef(*ctx.operands, ctx.encoder);
@@ -2858,9 +2846,7 @@ namespace PostRaPeephole
             const MicroInstr* middle = ctx.instruction(between);
             if (!middle || ctx.isClaimed(between))
                 return false;
-            const auto& info = MicroInstr::info(middle->op);
-            if (middle->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroPassHelpers::endsStraightLine(*middle))
                 return false;
             const MicroInstrUseDef useDef = middle->collectUseDef(*ctx.operands, ctx.encoder);
             if (std::ranges::find(useDef.uses, address) != useDef.uses.end() ||
@@ -3709,10 +3695,7 @@ namespace PostRaPeephole
             const MicroInstrDef& info = MicroInstr::info(scanInst->op);
             if (info.flags.has(MicroInstrFlagsE::JumpInstruction) && (!ctx.builder || !MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*ctx.builder, scanRef)))
                 return false;
-            if (MicroPassHelpers::instructionOverwritesCpuFlags(*scanInst, scanOps) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction))
+            if (MicroPassHelpers::instructionOverwritesCpuFlags(*scanInst, scanOps) || MicroPassHelpers::transfersControl(*scanInst))
             {
                 if (!ctx.claimAll({ref}))
                     return false;

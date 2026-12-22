@@ -1008,9 +1008,7 @@ namespace InstructionCombine
             }
             if (candidate->op == MicroInstrOpcode::Label || MicroPassHelpers::instructionActuallyUsesCpuFlags(*candidate, candidateOps))
                 return false;
-            const MicroInstrFlags flags = MicroInstr::info(candidate->op).flags;
-            if (flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroPassHelpers::transfersControl(*candidate))
                 return false;
             between.push_back(scanIt.current);
             --scanIt;
@@ -1143,7 +1141,7 @@ namespace InstructionCombine
                     if (inst.op == MicroInstrOpcode::JumpCond)
                         break;
                 }
-                else if (isControlOrCall(inst) ||
+                else if (MicroPassHelpers::endsStraightLine(inst) ||
                          (flags.has(MicroInstrFlagsE::DefinesCpuFlags) && MicroPassHelpers::instructionOverwritesCpuFlags(inst, ops)))
                 {
                     break;
@@ -1352,7 +1350,7 @@ namespace InstructionCombine
             const MicroInstrOperand* ops  = inst.ops(*ctx.operands);
             if (MicroPassHelpers::instructionActuallyUsesCpuFlags(inst, ops))
                 break;
-            if (isControlOrCall(inst) || MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, ops))
+            if (MicroPassHelpers::endsStraightLine(inst) || MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, ops))
                 return false;
         }
         const MicroInstrRef readerRef = readerIt.current;
@@ -1405,7 +1403,7 @@ namespace InstructionCombine
                 origin = walkIt.current;
                 break;
             }
-            if (isControlOrCall(inst))
+            if (MicroPassHelpers::endsStraightLine(inst))
                 return false;
             if (walkIt.current == lessSet)
                 sawLess = true;
@@ -1591,7 +1589,7 @@ namespace InstructionCombine
                     }
                     out.push_back(consumer);
                 }
-                else if (isControlOrCall(inst) ||
+                else if (MicroPassHelpers::endsStraightLine(inst) ||
                          (flags.has(MicroInstrFlagsE::DefinesCpuFlags) && MicroPassHelpers::instructionOverwritesCpuFlags(inst, ops)))
                 {
                     break;
@@ -1627,7 +1625,7 @@ namespace InstructionCombine
             {
                 const MicroInstr&        inst = *ctx.instruction(ref);
                 const MicroInstrOperand* ops  = inst.ops(*ctx.operands);
-                if (isControlOrCall(inst))
+                if (MicroPassHelpers::endsStraightLine(inst))
                     return MicroInstrRef::invalid();
                 if (MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::UsesCpuFlags) && MicroPassHelpers::instructionActuallyUsesCpuFlags(inst, ops))
                     return MicroInstrRef::invalid();

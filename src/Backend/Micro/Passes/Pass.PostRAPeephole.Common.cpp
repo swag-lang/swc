@@ -232,7 +232,6 @@ namespace PostRaPeephole
             if (!inst)
                 return false;
 
-            const MicroInstrDef&     info  = MicroInstr::info(inst->op);
             const MicroInstrOperand* ops   = inst->ops(*ctx.operands);
             const RegTouch           touch = regTouch(ctx, *inst, reg);
             if (touch.use)
@@ -251,9 +250,7 @@ namespace PostRaPeephole
                 isRedundantFallthroughJumpToNextLabel(ctx, cur, *inst, ops))
                 continue;
 
-            if (info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroPassHelpers::transfersControl(*inst))
                 return false;
         }
 
@@ -291,10 +288,7 @@ namespace PostRaPeephole
             }
 
             const MicroInstrDef& info = MicroInstr::info(scanInst->op);
-            if (scanInst->op == MicroInstrOpcode::Label ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+            if (MicroPassHelpers::endsStraightLine(*scanInst) ||
                 info.flags.has(MicroInstrFlagsE::WritesMemory) ||
                 scanInst->op == MicroInstrOpcode::Push ||
                 scanInst->op == MicroInstrOpcode::Pop ||
@@ -352,10 +346,7 @@ namespace PostRaPeephole
 
             const MicroInstrDef& info               = MicroInstr::info(scanInst->op);
             const bool           disjointFrameWrite = info.flags.has(MicroInstrFlagsE::WritesMemory) && writesDisjointFrameSlot(*scanInst, scanOps, baseReg, storeOps);
-            if (scanInst->op == MicroInstrOpcode::Label ||
-                info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+            if (MicroPassHelpers::endsStraightLine(*scanInst) ||
                 (info.flags.has(MicroInstrFlagsE::WritesMemory) && !disjointFrameWrite) ||
                 scanInst->op == MicroInstrOpcode::Push ||
                 scanInst->op == MicroInstrOpcode::Pop)

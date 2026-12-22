@@ -4,8 +4,20 @@ using Core, Core.Math
 
 private const CancellationFace = 16384_u64
 
+// Levels of subdivision, 16 quads for each one of the control mesh. This is what `usdview` shows at
+// its high complexity: a cube already draws as a round shape, and since the points are brought to
+// the limit surface itself, more levels change its outline by less than a hundredth of a face.
+private const MaxLevelCount = 2_u32
+
+// Triangles that subdivision can give one mesh, all the meshes of a stage, and points it can give
+// the morph targets of one mesh. A control mesh too dense for them takes fewer levels, or none: it
+// is then close to its surface already.
+private const MaxRefinedTriangles = 1_000_000_u64
+private const MaxStageTriangles   = 4_000_000_u64
+private const MaxRefinedTargets   = 8_000_000_u64
+
 // The faces of a mesh, with every index checked against the points.
-private struct Topology
+struct Topology
 {
     points:       Array!{Vector3}
     faceStarts:   Array!{u32}      // First corner of each face, then the number of corners.
@@ -14,10 +26,10 @@ private struct Topology
     isLeftHanded: bool             // Whether faces turn clockwise seen from the front.
 }
 
-private impl Topology
+impl Topology
 {
     mtd const faceCount()->u64 => .isHole.count
-    mtd const domain()->PrimvarDomain => {.faceCount(), .points.count, .corners.count}
+    mtd const domain()->PrimvarDomain => {.faceCount(), .points.count, .corners.count, .points.count}
 
     mtd const cornersOf(face: u64)->[..] const u32
     {
@@ -36,6 +48,51 @@ private impl Topology
         }
 
         return .isLeftHanded ? result * -1 : result
+    }
+
+    // Returns the unit normal that `normals` gives corner `corner`, of face `face` at point `point`:
+    // the one of the face when it is null.
+    mtd const normalAt(normals: *const Primvar, face, point, corner: u64)->Vector3
+    {
+        let numbers = normals.at(face, point, corner)
+        let normal  = Vector3{numbers[0], numbers[1], numbers[2]}.normalizedOrZero()
+        return normal.isZero() ? .areaVector(face).normalizedOrZero() : normal
+    }
+
+    // Returns the normal of each face.
+    mtd const faceNormals()->Primvar
+    {
+        var result: #returntype
+        result.width = 3
+        result.reach = .Uniform
+        for face in .faceCount()
+        {
+            let normal = .areaVector(face).normalizedOrZero()
+            result.values.add([normal.x, normal.y, normal.z])
+        }
+
+        return result
+    }
+
+    // Reports whether every face lies in a plane, to a thousandth of its size.
+    mtd const isFlat()->bool
+    {
+        for face in .faceCount() where .cornersOf(face).count > 3 and not .isHole[face]
+        {
+            let area   = .areaVector(face)
+            let normal = area.normalizedOrZero()
+            let origin = .points[.cornersOf(face)[0]]
+            for point in .cornersOf(face)
+            {
+                let height = (.points[point] - origin).dot(normal)
+                if height * height > area.length() * 1e-6
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
     }
 
     // Returns one normal per point, averaged over the faces around it by their areas: the look of
@@ -68,13 +125,21 @@ private impl Topology
     }
 }
 
+// A corner of a face, by its position in the topology.
+private struct VertexCorner
+{
+    face:   u32
+    corner: u32
+}
+
 // Gathers the vertices of a primitive: corners at the same point with equal attributes share one.
 private struct VertexWelder
 {
-    points: Array!{u32}     // Point of each vertex.
-    rows:   Array!{f32}     // `stride` attribute numbers per vertex.
-    stride: u64
-    slots:  Array!{u32}     // Hash table of the vertices, one more than their index, or zero.
+    points:  Array!{u32}     // Point of each vertex.
+    corners: Array!{VertexCorner}     // First corner found at each vertex.
+    rows:    Array!{f32}     // `stride` attribute numbers per vertex.
+    stride:  u64
+    slots:   Array!{u32}     // Hash table of the vertices, one more than their index, or zero.
 }
 
 private impl VertexWelder
@@ -93,8 +158,9 @@ private impl VertexWelder
         return result
     }
 
-    // Returns the vertex at `point` with the attributes `row`, a new one when none has them.
-    mtd vertexOf(point: u32, row: [..] const f32)->u32
+    // Returns the vertex at `point` with the attributes `row`, one made for `corner` when none has
+    // them.
+    mtd vertexOf(point: u32, corner: VertexCorner, row: [..] const f32)->u32
     {
         var hash = cast(u64, point) * #wrap 0x9E37_79B9_7F4A_7C15
         for number in row
@@ -118,6 +184,7 @@ private impl VertexWelder
 
         let vertex = cast(u32, .points.count)
         .points.add(point)
+        .corners.add(corner)
         .rows.add(row)
         .slots[slot] = vertex + 1
         return vertex
@@ -156,13 +223,7 @@ private impl VertexAttributes
         row.clear()
         if .normals.isPresent()
         {
-            let numbers = .normals.at(face, point, corner)
-            var normal  = Vector3{numbers[0], numbers[1], numbers[2]}.normalizedOrZero()
-            if normal.isZero()
-            {
-                normal = topology.areaVector(face).normalizedOrZero()
-            }
-
+            let normal = topology.normalAt(ref .normals, face, point, corner)
             row.add(normal.x)
             row.add(normal.y)
             row.add(normal.z)
@@ -230,6 +291,70 @@ private impl VertexAttributes
                 let at = vertex * stride + column
                 primitive.colors.add({rows[at], rows[at + 1], rows[at + 2], rows[at + 3]})
             }
+        }
+    }
+}
+
+// A mesh as it is drawn: its own faces, or those of its limit surface.
+private struct MeshDrawing
+{
+    control:    Topology
+    refined:    RefinedMesh
+    isRefined:  bool
+    influences: PointInfluences
+    normals:    Primvar     // Absent for a faceted mesh.
+    targets:    Array!{PointTarget}
+}
+
+private impl MeshDrawing
+{
+    // Returns the faces to draw.
+    mtd const topology()->*const Topology => .isRefined ? ref .refined.topology : ref .control
+
+    // Reads the primvar `name` of the mesh being built, over the faces to draw.
+    mtd const primvar(builder: *const SceneBuilder, name: string, minWidth: u64)->Primvar fail
+    {
+        let result = builder.primvar(name, minWidth, .control.domain())
+        return .isRefined ? try .refined.refined(result) : result
+    }
+
+    // Gives `primitive`, whose vertices are those of `welder`, its joints and its targets.
+    mtd const deform(builder: *const SceneBuilder, prim: u32, welder: *const VertexWelder, primitive: *Primitive) fail
+    {
+        let points = welder.points.toSlice()
+        if .influences.isPresent()
+        {
+            try .influences.deal(builder, prim, primitive, points)
+        }
+
+        for ref target in .targets
+        {
+            var result: MorphTarget
+            if not target.positions.isEmpty()
+            {
+                for point in points
+                {
+                    result.positions.add(target.positions[point])
+                }
+            }
+
+            if target.normals.isPresent()
+            {
+                for corner, vertex in welder.corners
+                {
+                    let normal = .topology().normalAt(ref target.normals, corner.face, points[vertex], corner.corner)
+                    result.normals.add(normal - primitive.normals[vertex])
+                }
+            }
+            else if not target.normalOffsets.isEmpty()
+            {
+                for point in points
+                {
+                    result.normals.add(target.normalOffsets[point])
+                }
+            }
+
+            primitive.targets.add(#move result)
         }
     }
 }
@@ -332,35 +457,57 @@ impl SceneReader
 {
     // Reads the mesh `prim` into one primitive per material: one for each subset of the
     // `materialBind` family, and one for the faces that none of them holds.
-    mtd readMesh(prim: u32)->Array!{Primitive} fail
+    //
+    // `clip` receives the weights of the targets of a mesh whose points are animated.
+    mtd readMesh(prim: u32, clip: *AnimationSampler)->Array!{Primitive} fail
     {
-        var result: #returntype
-        let builder  = .builder
-        let element  = ref builder.stage.prims[prim]
-        let topology = try readTopology(element, builder.stage.pathOf(prim), builder.timeStart)
-        if topology.corners.isEmpty()
+        var result:  #returntype
+        let builder = .builder
+        let element = ref builder.stage.prims[prim]
+        var drawing: MeshDrawing
+        drawing.control = try readTopology(element, builder.stage.pathOf(prim), builder.timeStart)
+        let control = ref drawing.control
+        if control.corners.isEmpty()
         {
             return result
         }
 
-        // `primvars:normals` wins over the older `normals`. A subdivision surface without them is
-        // smooth, where a polygonal mesh is faceted.
-        var normals = builder.primvar("normals", 3, topology.domain())
-        if let attribute = element.property("normals") where not normals.isPresent()
+        // A mesh has the targets of its blend shapes, or those of its animated points.
+        let pointCount = control.points.count
+        let shapes     = try readBlendShapes(builder, prim, pointCount)
+        var frames: PointFrames
+        if shapes.isEmpty()
         {
-            normals = Primvar.read(attribute, null, 3, .Vertex, topology.domain(), builder.timeStart)
+            frames = try readFrames(builder, prim, control.points.toSlice())
         }
 
-        let scheme = element.tokenAt("subdivisionScheme", builder.timeStart, "catmullClark")
-        if not normals.isPresent() and (scheme == "catmullClark" or scheme == "loop")
+        let scheme     = element.tokenAt("subdivisionScheme", builder.timeStart, "catmullClark")
+        let levelCount = .levelCount(control, scheme, shapes.count + frames.codes.count)
+        if levelCount
         {
-            normals = topology.smoothNormals()
+            let triangleRule = element.tokenAt("triangleSubdivisionRule", builder.timeStart, "catmullClark")
+            let rules        = SubdivisionRules{isTriangular: scheme == "loop",
+                                                isLinear: scheme == "bilinear",
+                                                smoothsTriangles: triangleRule == "smooth"}
+            drawing.refined   = try RefinedMesh.create(element, control, rules, levelCount, builder.timeStart)
+            drawing.isRefined = true
         }
 
-        let groups = try .faceGroups(prim, topology)
+        drawing.influences = try readInfluences(builder, prim, pointCount)
+        if levelCount and drawing.influences.isPresent()
+        {
+            drawing.influences = drawing.refined.surface.mixed(ref drawing.influences)
+        }
+
+        let isAnimated = not frames.codes.isEmpty()
+        drawing.normals = try .normalsAt(prim, ref drawing, scheme, isAnimated, builder.timeStart)
+        try .addTargets(prim, ref drawing, scheme, shapes.toSlice(), ref frames)
+        deref clip = #move frames.clip
+
+        let groups = try .faceGroups(prim, control)
         for group in groups where not group.faces.isEmpty()
         {
-            var primitive = try .readGroup(prim, topology, group, normals)
+            var primitive = try .readGroup(prim, ref drawing, group)
             if not primitive.indices.isEmpty()
             {
                 result.add(#move primitive)
@@ -370,9 +517,160 @@ impl SceneReader
         return result
     }
 
+    // Returns the levels of subdivision that the mesh `prim` takes: none for a polygonal one, and
+    // fewer than `MaxLevelCount` where the limits call for it.
+    private mtd levelCount(control: *const Topology, scheme: string, targetCount: u64)->u32
+    {
+        let builder = .builder
+        switch scheme
+        {
+        case "catmullClark":
+            break
+
+        case "bilinear":
+
+            // Flat faces are drawn as they are.
+            if control.isFlat()
+            {
+                return 0
+            }
+
+        case "loop":
+            for face in control.faceCount() where control.cornersOf(face).count != 3
+            {
+                builder.ignore("UsdGeomMesh loop subdivision of polygons")
+                return 0
+            }
+
+        default:
+            return 0
+        }
+
+        // The corners of every subdivided mesh of the stage, once each.
+        if not .stageCorners
+        {
+            for ref element in builder.stage.prims where element.typeName == "Mesh"
+            {
+                let indices = element.property("faceVertexIndices")?.valueAt(builder.timeStart)
+                if indices != null and element.tokenAt("subdivisionScheme", builder.timeStart, "") != "none"
+                {
+                    .stageCorners += indices.count()
+                }
+            }
+        }
+
+        // The first level gives two triangles per corner, and each other one four times as many.
+        // Texture seams can give a vertex to each of their corners.
+        var spread = 1_u64 << ((MaxLevelCount - 1) * 2)
+        for level in MaxLevelCount
+        {
+            let quads = control.corners.count * spread
+            if quads * 2 <= MaxRefinedTriangles and
+               .stageCorners * spread * 2 <= MaxStageTriangles and
+               quads * targetCount <= MaxRefinedTargets and
+               builder.vertexCount + quads * 4 <= builder.options.maxVertices and
+               builder.indexCount + quads * 6 <= builder.options.maxIndices
+            {
+                return MaxLevelCount - level
+            }
+
+            spread /= 4
+        }
+
+        return 0
+    }
+
+    // Returns the normals of `drawing` at time code `code`, its control points being those of then.
+    // An animated mesh needs some even when it is faceted.
+    //
+    // `primvars:normals` wins over the older `normals`, and a smooth surface over both.
+    private mtd const normalsAt(prim: u32, drawing: *const MeshDrawing, scheme: string, isAnimated: bool, code: f64)->Primvar fail
+    {
+        let builder  = .builder
+        let control  = ref drawing.control
+        let isSmooth = scheme == "catmullClark" or scheme == "loop"
+        if drawing.isRefined and isSmooth
+        {
+            return drawing.refined.normalsOf(control.points.toSlice())
+        }
+
+        var result = builder.primvarAt("normals", 3, control.domain(), code)
+        if let attribute = builder.stage.prims[prim].property("normals") where not result.isPresent()
+        {
+            result = Primvar.read(attribute, null, 3, .Vertex, control.domain(), code)
+        }
+
+        if result.isPresent()
+        {
+            return drawing.isRefined ? try drawing.refined.refined(result) : result
+        }
+
+        if isSmooth
+        {
+            return control.smoothNormals()
+        }
+
+        if not isAnimated
+        {
+            return result
+        }
+
+        let normals = drawing.topology().faceNormals()
+        return normals
+    }
+
+    // Brings the blend shapes `shapes`, or the frames `frames`, to the points that `drawing` draws.
+    private mtd addTargets(prim: u32, drawing: *MeshDrawing, scheme: string, shapes: [..] const MorphTarget, frames: *const PointFrames) fail
+    {
+        let isSmooth = scheme == "catmullClark" or scheme == "loop"
+        let points   = drawing.control.points
+        defer drawing.control.points = points
+
+        // Moves the control points by `offsets`.
+        func move(drawing: *MeshDrawing, points, offsets: [..] const Vector3)
+        {
+            for ref point, index in drawing.control.points
+            {
+                deref point = points[index] + offsets[index]
+            }
+        }
+
+        for ref shape in shapes
+        {
+            try checkImportCancellation("USD")
+            var target: PointTarget
+            if not drawing.isRefined
+            {
+                target.positions     = shape.positions
+                target.normalOffsets = shape.normals
+            }
+            else if not shape.positions.isEmpty()
+            {
+                target.positions = drawing.refined.surface.evaluateVectors(shape.positions.toSlice())
+                if isSmooth
+                {
+                    move(drawing, points.toSlice(), shape.positions.toSlice())
+                    target.normals = drawing.refined.normalsOf(drawing.control.points.toSlice())
+                }
+            }
+
+            drawing.targets.add(#move target)
+        }
+
+        for ref offsets, index in frames.offsets
+        {
+            try checkImportCancellation("USD")
+            move(drawing, points.toSlice(), offsets.toSlice())
+            var target: PointTarget
+            target.normals   = try .normalsAt(prim, drawing, scheme, true, frames.codes[index])
+            target.positions = drawing.isRefined ? drawing.refined.surface.evaluateVectors(offsets.toSlice()) : deref offsets
+            drawing.targets.add(#move target)
+        }
+    }
+
     // Distributes the faces of the mesh `prim`, holes excepted, over its material subsets. A face
     // that two subsets claim stays in the first one.
-    private mtd faceGroups(prim: u32, topology: Topology)->Array!{FaceGroup} fail
+    private mtd faceGroups(prim: u32, topology: *const Topology)->Array!{FaceGroup} fail
     {
         var result: #returntype
         let builder = .builder
@@ -430,28 +728,42 @@ impl SceneReader
     }
 
     // Builds the primitive of the faces of `group`.
-    private mtd readGroup(prim: u32, topology: Topology, group: FaceGroup, normals: Primvar)->Primitive fail
+    private mtd readGroup(prim: u32, drawing: *const MeshDrawing, group: FaceGroup)->Primitive fail
     {
-        var result: #returntype
-        let builder = .builder
-        let domain  = topology.domain()
-        with var attributes: VertexAttributes
+        var result:     #returntype
+        let builder  = .builder
+        let topology = drawing.topology()
+        var attributes: VertexAttributes
+        attributes.normals = drawing.normals
+        for name in .texCoordNames(prim, group.bound)
         {
-            .normals = normals
-            for name in me.texCoordNames(prim, group.bound)
+            attributes.texCoords.add(try drawing.primvar(builder, name.toString(), 2))
+        }
+
+        if group.bound.material == NoMaterial or group.bound.readsDisplayColor
+        {
+            attributes.colors    = try drawing.primvar(builder, "displayColor", 3)
+            attributes.opacities = try drawing.primvar(builder, "displayOpacity", 1)
+        }
+
+        // List the faces to draw, those of the surface when it is refined.
+        var faces: Array!{u32}
+        for face in group.faces
+        {
+            if not drawing.isRefined
             {
-                .texCoords.add(builder.primvar(name.toString(), 2, domain))
+                faces.add(face)
+                continue
             }
 
-            if group.bound.material == NoMaterial or group.bound.readsDisplayColor
+            for refined in drawing.refined.firstFaces[face] until drawing.refined.firstFaces[face + 1] where not topology.isHole[refined]
             {
-                .colors    = builder.primvar("displayColor", 3, domain)
-                .opacities = builder.primvar("displayOpacity", 1, domain)
+                faces.add(refined)
             }
         }
 
         var cornerCount = 0_u64
-        for face in group.faces
+        for face in faces
         {
             cornerCount += topology.cornersOf(face).count
         }
@@ -460,7 +772,7 @@ impl SceneReader
         var row:          Array!{f32}
         var facePoints:   Array!{Vector3}
         var faceVertices: Array!{u32}
-        for face, index in group.faces
+        for face, index in faces
         {
             if index % CancellationFace == CancellationFace - 1
             {
@@ -486,8 +798,9 @@ impl SceneReader
             faceVertices.clear()
             for point, side in points
             {
-                attributes.read(ref topology, face, point, topology.faceStarts[face] + side, ref row)
-                faceVertices.add(welder.vertexOf(point, row.toSlice()))
+                let corner = topology.faceStarts[face] + cast(u32, side)
+                attributes.read(topology, face, point, corner, ref row)
+                faceVertices.add(welder.vertexOf(point, {face, corner}, row.toSlice()))
             }
 
             try .checkBudget(prim, welder.points.count, result.indices.count + faceTriangles.count)
@@ -509,11 +822,7 @@ impl SceneReader
         attributes.store(welder.rows.toSlice(), welder.points.count, ref result)
 
         // Tangents split vertices, so the joints and the targets that name points come first.
-        if not .isPlacingInstances
-        {
-            try skinPrimitive(builder, prim, ref result, welder.points.toSlice())
-        }
-
+        try drawing.deform(builder, prim, ref welder, ref result)
         try .finishPrimitive(prim, group.bound, ref result)
         return result
     }

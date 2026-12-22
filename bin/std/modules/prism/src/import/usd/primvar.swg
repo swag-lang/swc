@@ -7,16 +7,18 @@ enum PrimvarScope: u8
 {
     Constant        // One for the whole prim.
     Uniform         // One per face.
-    Vertex          // One per point; `varying` is the same without subdivision.
+    Vertex          // One per point, following the surface when it is subdivided.
+    Varying         // One per point, straight along the edges.
     FaceVarying     // One per face corner.
 }
 
 // The numbers of elements that the interpolations of a primvar call for.
 struct PrimvarDomain
 {
-    faces:   u64
-    points:  u64
-    corners: u64
+    faces:    u64
+    points:   u64
+    corners:  u64
+    varyings: u64
 }
 
 impl PrimvarDomain
@@ -28,6 +30,7 @@ impl PrimvarDomain
         case .Constant:    return 1
         case .Uniform:     return .faces
         case .Vertex:      return .points
+        case .Varying:     return .varyings
         case .FaceVarying: return .corners
         }
     }
@@ -55,10 +58,17 @@ impl Primvar
         case .Constant:    item = 0
         case .Uniform:     item = face
         case .Vertex:      item = point
+        case .Varying:     item = point
         case .FaceVarying: item = corner
         }
 
-        let element = .indices.isEmpty() ? item : .indices[item]
+        return .item(item)
+    }
+
+    // Returns the numbers of item `index` of the domain.
+    mtd const item(index: u64)->[..] const f32
+    {
+        let element = .indices.isEmpty() ? index : .indices[index]
         return .values[element * .width until (element + 1) * .width]
     }
 
@@ -124,10 +134,11 @@ impl Primvar
         {
             switch field.text()
             {
-            case "constant":          return .Constant
-            case "uniform":           return .Uniform
-            case "vertex", "varying": return .Vertex
-            case "faceVarying":       return .FaceVarying
+            case "constant":    return .Constant
+            case "uniform":     return .Uniform
+            case "vertex":      return .Vertex
+            case "varying":     return .Varying
+            case "faceVarying": return .FaceVarying
             }
         }
 
@@ -154,6 +165,12 @@ impl SceneBuilder
     // lacks is inherited from its closest ancestor with a constant one.
     mtd const primvar(name: string, minWidth: u64, domain: PrimvarDomain)->Primvar
     {
+        return .primvarAt(name, minWidth, domain, .timeStart)
+    }
+
+    // Reads the primvar `name` as `primvar` does, at time code `code`.
+    mtd const primvarAt(name: string, minWidth: u64, domain: PrimvarDomain, code: f64)->Primvar
+    {
         let fullName  = Format.toString("primvars:%", name)
         let indexName = Format.toString("primvars:%:indices", name)
         for depth in .primStack.count
@@ -165,7 +182,7 @@ impl SceneBuilder
                 continue
             }
 
-            let result = Primvar.read(attribute, owner.property(indexName), minWidth, .Constant, domain, .timeStart)
+            let result = Primvar.read(attribute, owner.property(indexName), minWidth, .Constant, domain, code)
             if depth == 0 or (result.isPresent() and result.reach == .Constant)
             {
                 return result

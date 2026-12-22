@@ -186,7 +186,7 @@ func applyPxr24(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64,
             {
                 for x in width
                 {
-                    let value = readU32(input + x * 4)
+                    let value = Math.readLittleEndian!{u32}(input + x * 4)
                     let delta = value - #wrap previous
                     previous = value
                     for byte in 4_u64

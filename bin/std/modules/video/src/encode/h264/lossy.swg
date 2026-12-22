@@ -1,5 +1,5 @@
 //! Format: H.264/AVC constrained-baseline quantized picture coding.
-//! Supported: Progressive 8-bit 4:2:0 I and P pictures, quarter-sample 16x16 motion, P-skip, Intra_16x16 and Intra_4x4 prediction in both, and CAVLC residuals at a fixed QP of 1 through 51, key pictures three steps finer.
+//! Supported: Progressive 8-bit 4:2:0 I and P pictures, quarter-sample 16x16 motion, P-skip, Intra_16x16 and Intra_4x4 prediction in both, CAVLC residuals at a QP of 1 through 51, key pictures three steps finer, and I_PCM for what CAVLC cannot hold.
 //! Not supported: Macroblock partitions, several references, B pictures, CABAC, the 8x8 transform, and rate control.
 //! Role: This file codes the pictures of a quantized encoder against its own decoded reference.
 //
@@ -40,6 +40,11 @@ const LossySmallBlocksBits = 12_u32
 // Transformed distance under which the Intra_16x16 prediction of a predicted picture is kept untried against Intra_4x4.
 const LossySmoothCost = 512_u32
 
+// Bits past which raw samples are both exact and smaller than a coded macroblock. A raw
+// macroblock spends 3072 bits on samples and at most sixteen on its type and alignment, and the
+// standard allows 3200 to any macroblock.
+const LossyRawMbBits = 3_088_u64
+
 // Width of the regions whose overall translation is estimated before their macroblocks are searched.
 const LossyRegionWidth = 256_u64
 
@@ -50,6 +55,7 @@ struct LossyMb
     mvY:   s16
     inter: bool        // Predicted from the reference picture.
     coded: bool        // Already coded in this picture.
+    qp:    u8          // Quantizer the loop filter weighs this macroblock with; zero for raw samples.
     modes: [16] u8     // Intra_4x4 mode of each block by raster position; DC for any other type.
 }
 
@@ -200,7 +206,7 @@ impl LossyCoder
     }
 
     // Codes one picture into `packet`, one NAL per slice, and makes it the next reference.
-    mtd encodeFrame(frame: *const Nv12Frame, key: bool, frameNumber, sliceCount: u32, packet: *Array!{u8})
+    mtd encodeFrame(frame: *const Nv12Frame, key: bool, frameNumber, idrPictureId, sliceCount: u32, packet: *Array!{u8})
     {
         .loadSource(frame)
 
@@ -213,6 +219,7 @@ impl LossyCoder
             mb.mvY   = 0
             mb.inter = false
             mb.coded = false
+            mb.qp    = cast(u8, .qp)
             for ref mode in mb.modes
             {
                 deref mode = cast(u8, IntraDc)
@@ -228,13 +235,13 @@ impl LossyCoder
         let slots = slices.storage()
         if sliceCount == 1
         {
-            coder.encodeSlice(key, frameNumber, 0, sliceCount, ref slots[0].bytes)
+            coder.encodeSlice(key, frameNumber, idrPictureId, 0, sliceCount, ref slots[0].bytes)
         }
         else
         {
-            parallel for |coder, key, frameNumber, sliceCount, slots| sliceIndex in cast(u64, sliceCount)
+            parallel for |coder, key, frameNumber, idrPictureId, sliceCount, slots| sliceIndex in cast(u64, sliceCount)
             {
-                coder.encodeSlice(key, frameNumber, cast(u32, sliceIndex), sliceCount, ref slots[sliceIndex].bytes)
+                coder.encodeSlice(key, frameNumber, idrPictureId, cast(u32, sliceIndex), sliceCount, ref slots[sliceIndex].bytes)
             }
         }
 
@@ -260,7 +267,7 @@ impl LossyCoder
 
     // One independently coded band of macroblock rows. Every spatial context restarts at its
     // first row, which is what lets the bands of a picture be coded at the same time.
-    mtd encodeSlice(key: bool, frameNumber, sliceIndex, sliceCount: u32, packet: *Array!{u8})
+    mtd encodeSlice(key: bool, frameNumber, idrPictureId, sliceIndex, sliceCount: u32, packet: *Array!{u8})
     {
         let firstRow = sliceIndex * .mbHeight / sliceCount
         let lastRow  = (sliceIndex + 1) * .mbHeight / sliceCount
@@ -271,9 +278,9 @@ impl LossyCoder
         bits.bits(key ? 0 : frameNumber, 8)
         if key
         {
-            bits.unsigned(0)     // idr_pic_id.
-            bits.bit(0)          // no_output_of_prior_pics_flag.
-            bits.bit(0)          // long_term_reference_flag.
+            bits.unsigned(idrPictureId)     // idr_pic_id.
+            bits.bit(0)     // no_output_of_prior_pics_flag.
+            bits.bit(0)     // long_term_reference_flag.
         }
         else
         {
@@ -906,8 +913,10 @@ impl LossyCoder
     }
 
     // Writes the luma blocks the coded block pattern announces, each with its own DC.
-    mtd writeLumaBlocks(bits: *EncoderBits, mbX, mbY, firstRow: u32, residual: *LossyResidual)
+    // Reports whether CAVLC could express every level.
+    mtd writeLumaBlocks(bits: *EncoderBits, mbX, mbY, firstRow: u32, residual: *LossyResidual)->bool
     {
+        var fits = true
         for index in 16_u32
         {
             let bx    = cast(u32, LossyBlockColumn[index])
@@ -920,15 +929,18 @@ impl LossyCoder
                 continue
             }
 
-            discard bits.residual4(residual.luma.buffer + block * 16, .lumaContext(mbX, mbY, bx, by, firstRow))
+            fits         = bits.residual4(residual.luma.buffer + block * 16, .lumaContext(mbX, mbY, bx, by, firstRow)) and fits
             .nonZero[at] = residual.lumaCount[block]
         }
+
+        return fits
     }
 
     // Writes the DC block of an Intra_16x16 macroblock, then its AC blocks when any is coded.
-    mtd writeLuma16(bits: *EncoderBits, mbX, mbY, firstRow: u32, residual: *LossyResidual)
+    // Reports whether CAVLC could express every level.
+    mtd writeLuma16(bits: *EncoderBits, mbX, mbY, firstRow: u32, residual: *LossyResidual)->bool
     {
-        discard bits.residual4(residual.lumaDc.buffer, .lumaContext(mbX, mbY, 0, 0, firstRow))
+        var fits = bits.residual4(residual.lumaDc.buffer, .lumaContext(mbX, mbY, 0, 0, firstRow))
         for index in 16_u32
         {
             let bx    = cast(u32, LossyBlockColumn[index])
@@ -941,26 +953,30 @@ impl LossyCoder
                 continue
             }
 
-            discard bits.residual15(residual.luma.buffer + block * 16 + 1, .lumaContext(mbX, mbY, bx, by, firstRow))
+            fits         = bits.residual15(residual.luma.buffer + block * 16 + 1, .lumaContext(mbX, mbY, bx, by, firstRow)) and fits
             .nonZero[at] = residual.lumaCount[block]
         }
+
+        return fits
     }
 
-    mtd writeChroma(bits: *EncoderBits, mbX, mbY, firstRow: u32, residual: *LossyResidual)
+    // Writes the chroma levels and reports whether CAVLC could express every one of them.
+    mtd writeChroma(bits: *EncoderBits, mbX, mbY, firstRow: u32, residual: *LossyResidual)->bool
     {
         if not residual.cbpChroma
         {
-            return
+            return true
         }
 
+        var fits = true
         for plane in 2_u64
         {
-            discard bits.chromaDc(residual.chromaDc.buffer + plane * 4)
+            fits = bits.chromaDc(residual.chromaDc.buffer + plane * 4) and fits
         }
 
         if residual.cbpChroma < 2
         {
-            return
+            return fits
         }
 
         for plane in 2_u32
@@ -968,16 +984,82 @@ impl LossyCoder
             for block in 4_u32
             {
                 let at = cast(u64, plane * 4 + block)
-                discard bits.residual15(residual.chromaAc.buffer + at * 16 + 1, .chromaContext(mbX, mbY, plane, block & 1, block >> 1, firstRow))
+                fits = bits.residual15(residual.chromaAc.buffer + at * 16 + 1, .chromaContext(mbX, mbY, plane, block & 1, block >> 1, firstRow)) and fits
                 .chromaNonZero[.mbIndex(mbX, mbY) * 8 + at] = residual.chromaCount[at]
             }
         }
+
+        return fits
+    }
+
+    // Replaces the macroblock written since `start` by its raw source samples. Coarse quantizers
+    // never need this; a fine one meets levels CAVLC has no code for in this profile, and noise
+    // that costs more coded than stored. `mbType` is the raw type in the numbering of the slice.
+    mtd writeRawMb(bits: *EncoderBits, start: EncoderBitsMark, mbX, mbY, mbType: u32)
+    {
+        bits.rewind(start)
+        bits.unsigned(mbType)
+        bits.alignZero()
+
+        let frame  = .current()
+        let source = .sourceY.storage() + cast(u64, mbY) * 16 * .lumaStride() + cast(u64, mbX) * 16
+        let target = frame.pixLuma(cast(s32, mbX) * 16, cast(s32, mbY) * 16)
+        for row in 16_u64
+        {
+            let line = source + row * .lumaStride()
+            Memory.copy(target + row * frame.strideLuma, line, 16)
+            bits.alignedBytes(Swag.makeSlice(line, 16))
+        }
+
+        for plane in 2_u32
+        {
+            let chroma = (plane == 0 ? .sourceU.storage() : .sourceV.storage()) + cast(u64, mbY) * 8 * .chromaStride() + cast(u64, mbX) * 8
+            let into   = frame.pixChroma(plane, cast(s32, mbX) * 8, cast(s32, mbY) * 8)
+            for row in 8_u64
+            {
+                let line = chroma + row * .chromaStride()
+                Memory.copy(into + row * frame.strideChroma, line, 8)
+                bits.alignedBytes(Swag.makeSlice(line, 8))
+            }
+        }
+
+        let index = .mbIndex(mbX, mbY)
+        let mb    = ref .mbs[index]
+        mb.mvX   = 0
+        mb.mvY   = 0
+        mb.inter = false
+        mb.qp    = 0
+        Memory.set(mb.modes.buffer, cast(u8, IntraDc), 16)
+        Memory.set(.nonZero.storage() + index * 16, 16, 16)
+        Memory.set(.chromaNonZero.storage() + index * 8, 16, 8)
     }
 }
 
 // ---------------------------------------------------------------------------------------------
 // Deblocking
 // ---------------------------------------------------------------------------------------------
+
+// Filter thresholds of one edge, from the mean quantizer of the macroblocks on its two sides.
+struct LossyEdgeLevel
+{
+    luma:        s32
+    lumaAlpha:   s32
+    lumaBeta:    s32
+    chroma:      s32
+    chromaAlpha: s32
+    chromaBeta:  s32
+}
+
+impl LossyEdgeLevel
+{
+    func between(p, q: *const LossyMb)->LossyEdgeLevel
+    {
+        let luma   = (cast(u64, p.qp) + q.qp + 1) >> 1
+        let chroma = (cast(u64, ChromaQp[p.qp]) + ChromaQp[q.qp] + 1) >> 1
+        return {cast(s32, luma), cast(s32, DeblockAlpha[luma]), cast(s32, DeblockBeta[luma]),
+                cast(s32, chroma), cast(s32, DeblockAlpha[chroma]), cast(s32, DeblockBeta[chroma])}
+    }
+}
 
 impl LossyCoder
 {
@@ -1010,11 +1092,6 @@ impl LossyCoder
         let index  = .mbIndex(mbX, mbY)
         let mb     = ref .mbs[index]
         let counts = .nonZero.storage() + index * 16
-        let qpc    = cast(u64, ChromaQp[.qp])
-        let alpha  = cast(s32, DeblockAlpha[.qp])
-        let beta   = cast(s32, DeblockBeta[.qp])
-        let cAlpha = cast(s32, DeblockAlpha[qpc])
-        let cBeta  = cast(s32, DeblockBeta[qpc])
         let x      = cast(s32, mbX) * 16
         let y      = cast(s32, mbY) * 16
 
@@ -1026,6 +1103,7 @@ impl LossyCoder
             }
 
             let other       = edge == 0 ? ref .mbs[index - 1] : mb
+            let level       = LossyEdgeLevel.between(other, mb)
             let otherCounts = edge == 0 ? .nonZero.storage() + (index - 1) * 16 : counts
             var strengths: EdgeStrength
             var filtered    = false
@@ -1042,12 +1120,12 @@ impl LossyCoder
                 continue
             }
 
-            if alpha and beta
+            if level.lumaAlpha and level.lumaBeta
             {
-                filterLumaVertical(frame.pixLuma(x + cast(s32, edge) * 4, y), frame.strideLuma, ref strengths, cast(s32, .qp), alpha, beta)
+                filterLumaVertical(frame.pixLuma(x + cast(s32, edge) * 4, y), frame.strideLuma, ref strengths, level.luma, level.lumaAlpha, level.lumaBeta)
             }
 
-            if (edge == 0 or edge == 2) and cAlpha and cBeta
+            if (edge == 0 or edge == 2) and level.chromaAlpha and level.chromaBeta
             {
                 let weak = strengths.bs[0] < 4 and
                            strengths.bs[1] < 4 and
@@ -1058,11 +1136,11 @@ impl LossyCoder
                     let pix = frame.pixChroma(plane, x / 2 + cast(s32, edge) * 2, y / 2)
                     if weak
                     {
-                        filterChromaWeakVertical(pix, frame.strideChroma, ref strengths, cast(s32, qpc), cAlpha, cBeta)
+                        filterChromaWeakVertical(pix, frame.strideChroma, ref strengths, level.chroma, level.chromaAlpha, level.chromaBeta)
                     }
                     else
                     {
-                        filterChromaStrongVertical(pix, frame.strideChroma, ref strengths, cast(s32, qpc), cAlpha, cBeta)
+                        filterChromaStrongVertical(pix, frame.strideChroma, ref strengths, level.chroma, level.chromaAlpha, level.chromaBeta)
                     }
                 }
             }
@@ -1077,6 +1155,7 @@ impl LossyCoder
 
             let above       = edge == 0 ? index - .mbWidth : index
             let other       = edge == 0 ? ref .mbs[above] : mb
+            let level       = LossyEdgeLevel.between(other, mb)
             let otherCounts = edge == 0 ? .nonZero.storage() + above * 16 : counts
             var strengths: EdgeStrength
             var filtered    = false
@@ -1097,31 +1176,31 @@ impl LossyCoder
                        strengths.bs[1] < 4 and
                        strengths.bs[2] < 4 and
                        strengths.bs[3] < 4
-            if alpha and beta
+            if level.lumaAlpha and level.lumaBeta
             {
                 let pix = frame.pixLuma(x, y + cast(s32, edge) * 4)
                 if weak
                 {
-                    filterLumaWeakHorizontal(pix, frame.strideLuma, ref strengths, cast(s32, .qp), alpha, beta)
+                    filterLumaWeakHorizontal(pix, frame.strideLuma, ref strengths, level.luma, level.lumaAlpha, level.lumaBeta)
                 }
                 else
                 {
-                    filterLumaStrongHorizontal(pix, frame.strideLuma, ref strengths, cast(s32, .qp), alpha, beta)
+                    filterLumaStrongHorizontal(pix, frame.strideLuma, ref strengths, level.luma, level.lumaAlpha, level.lumaBeta)
                 }
             }
 
-            if (edge == 0 or edge == 2) and cAlpha and cBeta
+            if (edge == 0 or edge == 2) and level.chromaAlpha and level.chromaBeta
             {
                 for plane in 2_u32
                 {
                     let pix = frame.pixChroma(plane, x / 2, y / 2 + cast(s32, edge) * 2)
                     if weak
                     {
-                        filterChromaWeakHorizontal(pix, frame.strideChroma, ref strengths, cast(s32, qpc), cAlpha, cBeta)
+                        filterChromaWeakHorizontal(pix, frame.strideChroma, ref strengths, level.chroma, level.chromaAlpha, level.chromaBeta)
                     }
                     else
                     {
-                        filterChromaStrongHorizontal(pix, frame.strideChroma, ref strengths, cast(s32, qpc), cAlpha, cBeta)
+                        filterChromaStrongHorizontal(pix, frame.strideChroma, ref strengths, level.chroma, level.chromaAlpha, level.chromaBeta)
                     }
                 }
             }
@@ -1540,14 +1619,21 @@ impl LossyCoder
         mb.inter = false
         mb.coded = true
 
-        let base = inP ? 5_u32 : 0_u32
+        let base  = inP ? 5_u32 : 0_u32
+        let start = bits.mark()
+        var fits: bool
         if use16
         {
             bits.unsigned(base + 1 + mode16 + residual.cbpChroma * 4 + (residual.cbpLuma ? 12_u32 : 0_u32))
             bits.unsigned(chromaMode)
             bits.signed(0)     // mb_qp_delta.
-            .writeLuma16(bits, mbX, mbY, firstRow, ref residual)
-            .writeChroma(bits, mbX, mbY, firstRow, ref residual)
+            fits = .writeLuma16(bits, mbX, mbY, firstRow, ref residual)
+            fits = .writeChroma(bits, mbX, mbY, firstRow, ref residual) and fits
+            if not fits or bits.bitCountSince(start) > LossyRawMbBits
+            {
+                .writeRawMb(bits, start, mbX, mbY, base + 25)
+            }
+
             return
         }
 
@@ -1577,8 +1663,12 @@ impl LossyCoder
             bits.signed(0)     // mb_qp_delta.
         }
 
-        .writeLumaBlocks(bits, mbX, mbY, firstRow, ref residual)
-        .writeChroma(bits, mbX, mbY, firstRow, ref residual)
+        fits = .writeLumaBlocks(bits, mbX, mbY, firstRow, ref residual)
+        fits = .writeChroma(bits, mbX, mbY, firstRow, ref residual) and fits
+        if not fits or bits.bitCountSince(start) > LossyRawMbBits
+        {
+            .writeRawMb(bits, start, mbX, mbY, base + 25)
+        }
     }
 }
 
@@ -2347,6 +2437,7 @@ impl LossyCoder
 
         bits.unsigned(deref skipRun)
         deref skipRun = 0
+        let start = bits.mark()
         bits.unsigned(0)     // P_L0_16x16.
         bits.signed(vector.x - predicted.x)
         bits.signed(vector.y - predicted.y)
@@ -2356,7 +2447,11 @@ impl LossyCoder
             bits.signed(0)     // mb_qp_delta.
         }
 
-        .writeLumaBlocks(bits, mbX, mbY, firstRow, ref residual)
-        .writeChroma(bits, mbX, mbY, firstRow, ref residual)
+        var fits = .writeLumaBlocks(bits, mbX, mbY, firstRow, ref residual)
+        fits = .writeChroma(bits, mbX, mbY, firstRow, ref residual) and fits
+        if not fits or bits.bitCountSince(start) > LossyRawMbBits
+        {
+            .writeRawMb(bits, start, mbX, mbY, 30)
+        }
     }
 }

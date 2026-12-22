@@ -15,8 +15,27 @@ struct EncoderBits
     used:    u32
 }
 
+// A position in an EncoderBits, to measure what follows or to take it back.
+struct EncoderBitsMark
+{
+    count:   u64
+    current: u8
+    used:    u32
+}
+
 impl EncoderBits
 {
+    mtd const mark()->EncoderBitsMark => {.bytes.count, .current, .used}
+    mtd const bitCountSince(mark: EncoderBitsMark)->u64 => (.bytes.count - mark.count) * 8 + .used - mark.used
+
+    // Drops everything written since `mark`.
+    mtd rewind(mark: EncoderBitsMark)
+    {
+        .bytes.resize(mark.count)
+        .current = mark.current
+        .used    = mark.used
+    }
+
     mtd bit(value: u32)
     {
         .current = cast(u8, (cast(u32, .current) << 1) | (value & 1))

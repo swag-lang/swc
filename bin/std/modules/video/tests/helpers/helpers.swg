@@ -135,3 +135,61 @@ private func testSourceRoot()->String
     let helpersDir = Path.directoryName(#curlocation.fileName)
     return unwrap Path.directoryName(helpersDir)
 }
+
+// Follows a quantizing encoder, keeping its elementary stream and the picture it predicts from
+// after each packet, which is the picture a decoder must show.
+struct EncodedStreamCheck
+{
+    bytes:    Array!{u8}
+    pictures: Array!{PlanarFrame}
+}
+
+impl EncodedStreamCheck
+{
+    func create(encoder: *const H264.Encoder)->EncodedStreamCheck
+    {
+        var result: #returntype
+        let config       = encoder.decoderConfig()
+        let sequenceSize = cast(u64, Math.make16(config[6], config[7]))
+        result.addUnit(config[8 until 8 + sequenceSize])
+        result.addUnit(config[11 + sequenceSize until config.count])
+        return result
+    }
+
+    private mtd addUnit(unit: [..] const u8)
+    {
+        .bytes.add([0_u8, 0, 0, 1])
+        .bytes.add(unit)
+    }
+
+    mtd add(encoder: *H264.Encoder, packet: EncodedPacket)
+    {
+        var offset = 0_u64
+        while offset < packet.bytes.count
+        {
+            let payload = packet.bytes[offset until packet.bytes.count]
+            let size    = cast(u64, Math.make32(payload[0], payload[1], payload[2], payload[3]))
+            .addUnit(payload[4 until 4 + size])
+            offset += 4 + size
+        }
+
+        var picture: PlanarFrame
+        encoder.lossy.reference().copyPlanes(ref picture, encoder.lossy.width, encoder.lossy.height, 0, 0)
+        .pictures.add(#move picture)
+    }
+
+    // Decodes the stream from its start and compares every sample of every picture.
+    mtd verify() fail
+    {
+        var reader = try Reader.openMemory("encoded.h264", .bytes.toSlice())
+        Swag.require(reader.frameCount() == .pictures.count)
+        var decoded: PlanarFrame
+        for ref expected, index in .pictures
+        {
+            try reader.decodeFramePlanesInto(ref decoded, index)
+            Swag.require(Slice.equals(decoded.luma.toSlice(), expected.luma.toSlice()))
+            Swag.require(Slice.equals(decoded.chromaB.toSlice(), expected.chromaB.toSlice()))
+            Swag.require(Slice.equals(decoded.chromaR.toSlice(), expected.chromaR.toSlice()))
+        }
+    }
+}

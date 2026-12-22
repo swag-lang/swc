@@ -92,6 +92,7 @@ struct Encoder
         framesSinceKey: u32
         previousEnd:    u64
         hasFrame:       bool
+        idrPictureId:   u32
         sliceScratch:   [8] EncoderSliceScratch
     }
 
@@ -196,11 +197,18 @@ impl Encoder
             }
         }
 
+        // Two IDR pictures in a row must carry different identifiers: nothing else in their slice
+        // headers tells a parser of the bare stream where the second one starts.
         let key = not .hasFrame or .framesSinceKey >= .keyInterval
+        if key and .hasFrame
+        {
+            .idrPictureId ^= 1
+        }
+
         var packet: Array!{u8}
         if .quantizationQp
         {
-            .lossy.encodeFrame(frame, key, .frameNumber, .sliceCount, ref packet)
+            .lossy.encodeFrame(frame, key, .frameNumber, .idrPictureId, .sliceCount, ref packet)
         }
         else if .sliceCount == 1
         {
@@ -347,7 +355,7 @@ private impl Encoder
         bits.bits(key ? 0 : .frameNumber, 8)
         if key
         {
-            bits.unsigned(0)
+            bits.unsigned(.idrPictureId)
         }     // idr_pic_id.
         else
         {

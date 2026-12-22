@@ -361,11 +361,21 @@ impl Index
     // The returned index omits sizes and may omit additional hard-link names.
     mtd tryVolumeNames(root: string, checkpoint: maybe Checkpoint)->bool
     {
+        return .tryVolumeNames(root, checkpoint, "")
+    }
+
+    // Enumerates NTFS names and resumes from saved native batches in `progressPath`.
+    //
+    // The caller supplies an exclusively owned cache path and removes it after saving the
+    // completed index. An empty path keeps progress in memory. An invalid or superseded cache
+    // starts from the beginning. A resumed index retains the journal stamp of the original scan.
+    mtd tryVolumeNames(root: string, checkpoint: maybe Checkpoint, progressPath: string)->bool
+    {
         let absolute = catch Path.absolute(root) { return false }
 
         var records: Array!{VolumeName}
         var stamp: JournalStamp
-        if not volumeNamesNative(absolute, ref records, ref stamp, checkpoint)
+        if not volumeNamesNative(absolute, ref records, ref stamp, checkpoint, progressPath)
         {
             return false
         }
@@ -462,6 +472,10 @@ impl Index
             }
             if not progress
             {
+                if progressPath.count
+                {
+                    discard catch File.delete(progressPath)
+                }
                 return false
             }
         }

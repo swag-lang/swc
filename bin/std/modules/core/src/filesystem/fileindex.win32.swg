@@ -94,7 +94,7 @@ private func openVolume(mount: string)->HANDLE
                             null, OPEN_EXISTING, 0, null) orelse null
 }
 
-private func readJournal(handle: HANDLE)->JournalStamp
+private func readJournal(handle: HANDLE)->USN_JOURNAL_DATA_V0
 {
     var data: USN_JOURNAL_DATA_V0
     var returned: DWORD
@@ -104,7 +104,7 @@ private func readJournal(handle: HANDLE)->JournalStamp
         return {}
     }
 
-    return {id: data.UsnJournalID, next: data.NextUsn}
+    return data
 }
 
 func journalNative(root: string)->JournalStamp
@@ -121,7 +121,8 @@ func journalNative(root: string)->JournalStamp
     }
 
     defer CloseHandle(handle)
-    return readJournal(handle)
+    let data = readJournal(handle)
+    return {id: data.UsnJournalID, next: data.NextUsn}
 }
 
 // Reads a scalar from an already bounds-checked Windows USN record.
@@ -133,7 +134,7 @@ private func usnValue!{T}(bytes: [..] const u8, offset: u64)->T
     return value
 }
 
-func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *JournalStamp, checkpoint: maybe Checkpoint)->bool
+func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *JournalStamp, checkpoint: maybe Checkpoint, progressPath: string)->bool
 {
     if Env.isSandboxed() or not checkIndexWork(checkpoint)
     {
@@ -159,7 +160,8 @@ func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *Journ
     }
 
     defer CloseHandle(handle)
-    let journal = readJournal(handle)
+    let data = readJournal(handle)
+    let journal = JournalStamp{data.UsnJournalID, data.NextUsn}
     if not journal.id
     {
         return false
@@ -167,74 +169,119 @@ func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *Journ
 
     var input = MFT_ENUM_DATA_V0{LowUsn: 0, HighUsn: Swag.S64.Max}
     var buffer: Array!{u8}
-    buffer.resize(checkpoint ? 128 * 1024 : 1024 * 1024)
+    buffer.resize(checkpoint or progressPath.count ? 128 * 1024 : 1024 * 1024)
+    deref stamp = journal
+    var progress: VolumeProgress
+    if progressPath.count
+    {
+        catch progress.open(progressPath, journal, Math.max(data.FirstUsn, data.LowestValidUsn))
+        {
+            progress.stream.close()
+        }
+        if progress.stream.isOpen() and not restoreVolumeProgress(ref progress, buffer.toSlice(), records, ref input, checkpoint)
+        {
+            if not checkIndexWork(checkpoint)
+            {
+                return false
+            }
+            records.clear()
+            input.StartFileReferenceNumber = 0
+            catch progress.reset(journal) { progress.stream.close() }
+        }
+        if progress.stream.isOpen()
+        {
+            deref stamp = progress.stamp
+        }
+    }
+
     while checkIndexWork(checkpoint)
     {
         var returned: DWORD
         if not DeviceIoControl(handle, FSCTL_ENUM_USN_DATA, cast(LPVOID, ref input), #sizeof(input),
                                buffer.buffer, cast(DWORD, buffer.count), ref returned, null)
         {
-            if GetLastError() == ERROR_HANDLE_EOF
-            {
-                deref stamp = journal
-                return true
-            }
-            return false
+            return GetLastError() == ERROR_HANDLE_EOF
         }
-        if returned < 8 or returned > buffer.count
+        if returned < 8 or returned > buffer.count or
+           not appendVolumeBatch(buffer.toSlice()[until returned], records, ref input)
         {
             return false
         }
-
-        let next = usnValue!{u64}(buffer.toSlice(), 0)
-        if next <= input.StartFileReferenceNumber
+        if progress.stream.isOpen()
         {
-            return false
-        }
-        input.StartFileReferenceNumber = next
-        var offset = 8_u64
-        while offset < returned
-        {
-            if returned - offset < 60
-            {
-                return false
-            }
-            let bytes = buffer.toSlice()
-            let length = usnValue!{u32}(bytes, offset)
-            let major = usnValue!{u16}(bytes, offset + 4)
-            if length < 60 or length > returned - offset or major != 2
-            {
-                return false
-            }
-            let id = usnValue!{u64}(bytes, offset + 8)
-            if not id or (id & 0x0000FFFFFFFFFFFF_u64) == 5
-            {
-                offset += length
-                continue
-            }
-            let nameLength = usnValue!{u16}(bytes, offset + 56)
-            let nameOffset = usnValue!{u16}(bytes, offset + 58)
-            if nameOffset < 60 or nameOffset % 2 or nameLength % 2 or
-               nameOffset > length or nameLength > length - nameOffset
-            {
-                return false
-            }
-
-            let text = Swag.makeSlice(cast([*] const u16, bytes.buffer + offset + nameOffset), nameLength / 2)
-            let fileName = Utf8.fromUtf16(text)
-            if not fileName.count or fileName == "." or fileName == ".." or
-               Utf8.contains(fileName.toString(), "/") or Utf8.contains(fileName.toString(), "\\")
-            {
-                return false
-            }
-            records.add({id: id,
-                         parent: usnValue!{u64}(bytes, offset + 16),
-                         attributes: File.FileAttributes.fromDWORD(usnValue!{u32}(bytes, offset + 52)),
-                         name: fileName})
-            offset += length
+            catch progress.append(buffer.toSlice()[until returned]) { progress.stream.close() }
         }
     }
     return false
+}
+
+private func restoreVolumeProgress(progress: *VolumeProgress, buffer: [..] u8, records: *Array!{VolumeName},
+                                   cursor: *MFT_ENUM_DATA_V0, checkpoint: maybe Checkpoint)->bool
+{
+    while checkIndexWork(checkpoint)
+    {
+        let count = catch progress.read(buffer) { return false }
+        if not count
+        {
+            return true
+        }
+        if not appendVolumeBatch(buffer[until count], records, cursor)
+        {
+            return false
+        }
+    }
+    return false
+}
+
+private func appendVolumeBatch(bytes: [..] const u8, records: *Array!{VolumeName}, cursor: *MFT_ENUM_DATA_V0)->bool
+{
+    let next = usnValue!{u64}(bytes, 0)
+    if next <= cursor.StartFileReferenceNumber
+    {
+        return false
+    }
+    cursor.StartFileReferenceNumber = next
+    var offset = 8_u64
+    while offset < bytes.count
+    {
+        if bytes.count - offset < 60
+        {
+            return false
+        }
+        let length = usnValue!{u32}(bytes, offset)
+        let major = usnValue!{u16}(bytes, offset + 4)
+        if length < 60 or length > bytes.count - offset or major != 2
+        {
+            return false
+        }
+        let id = usnValue!{u64}(bytes, offset + 8)
+        if not id or (id & 0x0000FFFFFFFFFFFF_u64) == 5
+        {
+            offset += length
+            continue
+        }
+        let nameLength = usnValue!{u16}(bytes, offset + 56)
+        let nameOffset = usnValue!{u16}(bytes, offset + 58)
+        if nameOffset < 60 or nameOffset % 2 or nameLength % 2 or
+           nameOffset > length or nameLength > length - nameOffset
+        {
+            return false
+        }
+
+        let text = Swag.makeSlice(cast([*] const u16, bytes.buffer + offset + nameOffset), nameLength / 2)
+        let fileName = Utf8.fromUtf16(text)
+        if not fileName.count or fileName == "." or fileName == ".." or
+           Utf8.contains(fileName.toString(), "/") or Utf8.contains(fileName.toString(), "\\")
+        {
+            return false
+        }
+        records.add({id: id,
+                     parent: usnValue!{u64}(bytes, offset + 16),
+                     attributes: File.FileAttributes.fromDWORD(usnValue!{u32}(bytes, offset + 52)),
+                     name: fileName})
+        offset += length
+    }
+    return true
 }
 
 // Enumerates volume-relative names of a hard-linked file.

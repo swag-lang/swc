@@ -414,30 +414,40 @@ private impl FileIndexService
         previous = {}
 
         var index: FileIndex.Index
-        if not request.refresh and not changedVolume
+        let cache = catch FileIndexCache.path(root) orelse {}
+        var progress: String
+        if request.warm and cache.count
         {
-            let cache = catch FileIndexCache.path(root) orelse {}
-            if cache.count
+            catch
             {
-                catch { try index.load(cache, checkpoint) }
-                if index.count() and Path.equals(index.path(0), root)
-                {
-                    if not checkpoint()
-                    {
-                        return
-                    }
-                    let current = index.freshness() == .Current
-                    .publish(location, #move index, loaded: true)
-                    if current
-                    {
-                        return
-                    }
-                }
-                index = {}
+                try Directory.create(Path.directoryName(cache) orelse "", recurse: true)
+                progress = Format.toString("%.mft-progress", cache)
             }
         }
+        if not request.refresh and not changedVolume and cache.count
+        {
+            catch { try index.load(cache, checkpoint) }
+            if index.count() and Path.equals(index.path(0), root)
+            {
+                if not checkpoint()
+                {
+                    return
+                }
+                let current = index.freshness() == .Current
+                .publish(location, #move index, loaded: true)
+                if current
+                {
+                    if progress.count
+                    {
+                        discard catch File.delete(progress)
+                    }
+                    return
+                }
+            }
+            index = {}
+        }
 
-        if not index.tryVolumeNames(root, checkpoint)
+        if not index.tryVolumeNames(root, checkpoint, progress)
         {
             // Opening Explorer never starts a recursive fallback over a whole drive.
             if request.warm
@@ -473,7 +483,14 @@ private impl FileIndexService
         {
             if not index.failures()
             {
-                catch FileIndexCache.save(ref index, root, checkpoint) {}
+                catch
+                {
+                    try FileIndexCache.save(ref index, root, checkpoint)
+                    if progress.count
+                    {
+                        discard catch File.delete(progress)
+                    }
+                }
             }
             if checkpoint()
             {

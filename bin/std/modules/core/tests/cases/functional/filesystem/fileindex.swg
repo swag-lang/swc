@@ -89,3 +89,46 @@ using Swag
     catch restored.load(damaged) into error
     Swag.require(not error.isEmpty() and restored.count() == index.count())
 }
+
+#test
+{
+    let root = CoreTests.makeFilesystemTestPath("core_fileindex_resume")
+    defer discard catch Directory.delete(root, recurse: true)
+    expect Directory.create(root, recurse: true)
+    let path = Path.combine(root, "checkpoint")
+    let first: [8] u8 = [8, 7, 6, 5, 4, 3, 2, 1]
+    let second: [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
+    var progress: FileIndex.VolumeProgress
+    expect progress.open(path, {123, 80}, 0)
+    expect progress.append(first)
+    expect progress.append(second)
+    let completeSize = expect progress.stream.size()
+    let partial: [2] u8 = [8, 0]
+    expect progress.stream.writeAll(partial)
+    progress.stream.close()
+
+    expect progress.open(path, {123, 100}, 70)
+    Swag.require(progress.stamp.id == 123 and progress.stamp.next == 80)
+    var buffer: [8] u8
+    Swag.require((expect progress.read(buffer)) == 8 and buffer[0] == 8 and buffer[7] == 1)
+    Swag.require((expect progress.read(buffer)) == 8 and buffer[0] == 1 and buffer[7] == 8)
+    Swag.require((expect progress.read(buffer)) == 0)
+    Swag.require((expect progress.stream.size()) == completeSize)
+    expect progress.append(first)
+    progress.stream.close()
+
+    expect progress.open(path, {123, 100}, 70)
+    Swag.require((expect progress.read(buffer)) == 8)
+    Swag.require((expect progress.read(buffer)) == 8)
+    Swag.require((expect progress.read(buffer)) == 8 and buffer[0] == 8)
+    progress.stream.close()
+
+    expect progress.open(path, {123, 110}, 90)
+    Swag.require(progress.stamp.next == 110 and (expect progress.read(buffer)) == 0)
+    expect progress.append(first)
+    progress.stream.close()
+
+    expect progress.open(path, {124, 120}, 90)
+    Swag.require(progress.stamp.id == 124 and progress.stamp.next == 120)
+    Swag.require((expect progress.read(buffer)) == 0)
+}

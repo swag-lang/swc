@@ -7,7 +7,7 @@ func journalNative(_: string)->JournalStamp => {}
 
 func volumeLocationNative(_: string)->VolumeLocation => {}
 
-func volumeNamesNative(_: string, _: *Array!{VolumeName}, _: *JournalStamp, _: maybe Checkpoint)->bool => false
+func volumeNamesNative(_: string, _: *Array!{VolumeName}, _: *JournalStamp, _: maybe Checkpoint, _: string)->bool => false
 
 func volumeLinksNative(_: string, _: *Array!{String})->bool => false
 

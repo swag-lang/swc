@@ -74,7 +74,7 @@ func textures()->MemorySource
             pixels.add(cast(u8, index * 5))
             pixels.add(cast(u8, texel & 0xFF))
             pixels.add(200)
-            pixels.add(index % 3 == 0 ? cast(u8, 100 + texel) : 255)
+            pixels.add(index % 3 == 0 ? cast(u8, (100 + texel) & 0xFF) : 255)
         }
 
         let name = Format.toString("t%.png", index)

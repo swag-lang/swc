@@ -886,7 +886,7 @@ private impl Composer
                    (node.path.count == set.path.count or node.path[set.path.count] == '/')
                 {
                     site  = rank
-                    below = node.path[set.path.count until node.path.count]
+                    below = node.path.toString()[set.path.count until node.path.count]
                     break
                 }
             }

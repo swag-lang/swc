@@ -2081,6 +2081,21 @@ orientation. The files are synthetic and contain no third-party media.
 | `swag-candidate-progressive-mjpeg.avi` | 9698 | `8d8009b9eae36ca788001146ecf83c1bf46df27e2244a8e50f946cdcb9620a10` |
 | `swag-candidate-progressive-mjpeg.rgb` | 23040 | `156118cbb653e4302ea5719b692e12e22ded189c9a7f2cc6230f6232d157e364` |
 
+### AV1 pixel kernels
+
+The tests of `cases/functional/av1` that check transforms, predictions, blends, loop filters,
+restoration, super-resolution and film grain read no file. `helpers/av1.pixels.swg` draws their
+input with a fixed generator, and each table of expected values holds CRC-32 sums of what libaom
+3.8.2 gives for the same draws at 8, 10 and 12 bits. The sums come from its portable C functions,
+built without assembly from the release archive (SHA-256
+`08be381e014c3cf508293f9127c8e24cc35262c6e9c805b0a8313cebf99cbcda`) and called one by one. No libaom
+source is part of this repository.
+
+Transform input stays where conforming streams keep the sums between two steps: 11-bit coefficients
+at 8 and 10 bits per sample, 16-bit ones at 12. Beyond it decoders may differ, so `av1.limits.swg`
+only requires valid samples and untouched neighbours there. The grain of a picture of odd width has
+no reference sum either: it has to match that of the even picture that repeats the last column.
+
 ## Expected values
 
 The colours the tests assert were read by decoding the same file with ffmpeg, not with this

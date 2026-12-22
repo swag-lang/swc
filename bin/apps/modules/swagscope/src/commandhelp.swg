@@ -142,6 +142,8 @@ func commandHelp(id: string)->string
     case "scope.html.setZoom":                      return appStrings().help_HtmlSetZoom
     case "scope.html.readerView":                   return appStrings().help_HtmlReaderView
     case "scope.html.zoomMenu":                     return appStrings().help_HtmlZoomMenu
+    case "scope.html.back":                         return appStrings().help_HtmlBack
+    case "scope.html.forward":                      return appStrings().help_HtmlForward
     case "scope.image.options":                     return appStrings().help_ImageOptions
     case "scope.image.tipPrevious":                 return appStrings().help_ImageTipPrevious
     case "scope.image.tipNext":                     return appStrings().help_ImageTipNext
@@ -277,6 +279,11 @@ func commandHelp(id: string)->string
     case "scope.pdf.fitWidth":                      return appStrings().help_PdfFitWidth
     case "scope.pdf.layoutContinuous":              return appStrings().help_PdfLayoutContinuous
     case "scope.pdf.layoutSingle":                  return appStrings().help_PdfLayoutSingle
+    case "scope.pdf.layoutFacing":                  return appStrings().help_PdfLayoutFacing
+    case "scope.pdf.layoutContinuousFacing":        return appStrings().help_PdfLayoutContinuousFacing
+    case "scope.pdf.coverPage":                     return appStrings().help_PdfCoverPage
+    case "scope.pdf.rotateClockwise":               return appStrings().help_PdfRotateClockwise
+    case "scope.pdf.rotateCounterClockwise":        return appStrings().help_PdfRotateCounterClockwise
     case "scope.pdf.presentation":                  return appStrings().help_PdfPresentation
     case "scope.pdf.zoomMenu":                      return appStrings().help_PdfZoomMenu
     case "scope.pdf.copyText":                      return appStrings().help_PdfCopyText
@@ -305,6 +312,10 @@ func commandHelp(id: string)->string
     case "scope.docx.nextChange":                   return appStrings().help_DocxNextChange
     case "scope.docx.previousChange":               return appStrings().help_DocxPreviousChange
     case "scope.docx.goToChange":                   return appStrings().help_DocxGoToChange
+    case "scope.odt.setMarkup":                     return appStrings().help_DocxSetMarkup
+    case "scope.odt.nextChange":                    return appStrings().help_DocxNextChange
+    case "scope.odt.previousChange":                return appStrings().help_DocxPreviousChange
+    case "scope.odt.goToChange":                    return appStrings().help_DocxGoToChange
     case "scope.shortcut.openTarget":               return appStrings().help_ShortcutOpenTarget
     case "scope.shortcut.copyTarget":               return appStrings().help_ShortcutCopyTarget
     case "scope.explore.up":                        return appStrings().help_ExploreUp

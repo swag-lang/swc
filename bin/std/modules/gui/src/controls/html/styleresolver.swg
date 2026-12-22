@@ -570,7 +570,8 @@ impl HtmlStyleResolver
     // declarations can then apply relative lengths and logical edges in their cascade order.
     private mtd applyEntries(style: *HtmlComputedStyle, context: *HtmlDeclarationContext, element: u32, inlineBlock: maybe *const HtmlDeclarationBlock, isDocumentRoot = false)->u64
     {
-        var pushed = 0_u64
+        var pushed        = 0_u64
+        let defaultMargin = style.fontSize
         for entry in .entries
         {
             let declaration = ref .sheet.blocks[entry.block].declarations[entry.declaration]
@@ -621,6 +622,14 @@ impl HtmlStyleResolver
             context.length.rootFontSize = .rootFontSize
         }
 
+        // The built-in vertical margins are lengths in `em`, so they follow a size the author chose.
+        if style.fontSize != defaultMargin and .document.constNode(element).tag != .Body
+        {
+            let scale = style.fontSize / defaultMargin
+            style.margin.top.value    *= scale
+            style.margin.bottom.value *= scale
+        }
+
         for entry in .entries
         {
             let declaration = ref .sheet.blocks[entry.block].declarations[entry.declaration]
@@ -646,6 +655,12 @@ impl HtmlStyleResolver
 
         .applyVisibility(style, element, inlineBlock)
         style.settleCurrentColor()
+        style.authorFace = {}
+        if style.fontAuthor != HtmlNoNode
+        {
+            style.authorFace = .sheet.fonts.choose(style.fontAuthor, style.fontWeight, style.italic)
+        }
+
         return pushed
     }
 
@@ -674,7 +689,7 @@ impl HtmlStyleResolver
         var style = HtmlComputedStyle.inherited(parentStyle)
         style.display = .Inline
 
-        var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: ref parentStyle}
+        var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: ref parentStyle, fonts: ref .sheet.fonts}
         context.length.fontSize       = parentStyle.fontSize
         context.length.rootFontSize   = .rootFontSize
         context.length.chRatio        = .defaults.chFor(parentStyle.fontFamily)
@@ -747,7 +762,7 @@ impl HtmlStyleResolver
     {
         var style = HtmlComputedStyle.inherited(parentStyle)
 
-        var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: ref parentStyle}
+        var context = HtmlDeclarationContext{pool: .pool, defaults: .defaults, parent: ref parentStyle, fonts: ref .sheet.fonts}
         context.length.fontSize       = parentStyle.fontSize
         context.length.rootFontSize   = .rootFontSize
         context.length.chRatio        = .defaults.chFor(parentStyle.fontFamily)
@@ -810,6 +825,7 @@ impl HtmlStyleResolver
         state.darkScheme      = darkScheme
         state.initialFontSize = defaults.fontSize
         .media = sheet.evaluateMedia(state)
+        sheet.fonts.applyMedia(.media.toSlice())
 
         .match.prepare(document)
         .match.mediaOn    = .media

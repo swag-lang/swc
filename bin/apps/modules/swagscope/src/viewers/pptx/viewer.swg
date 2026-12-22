@@ -191,9 +191,15 @@ private impl Panel
         {
             detail += Format.toString(" · %", texts().ui_TextMode)
         }
-        else if .presentation.slides[.slide].simplified
+        else if .presentation.slides[.slide].simplified or .presentation.slides[.slide].omittedImages
         {
+            let page      = ref .presentation.slides[.slide]
+            let omissions = describeOmissions(page.omissions | (page.omittedImages ? SlideOmission.Picture : 0))
             detail += Format.toString(" · %", texts().ui_Simplified)
+            if not omissions.isEmpty()
+            {
+                detail += Format.toString(" (%)", omissions)
+            }
         }
 
         .services.showDetails(me, detail)

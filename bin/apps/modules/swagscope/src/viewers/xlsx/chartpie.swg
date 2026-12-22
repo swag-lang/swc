@@ -260,9 +260,18 @@ impl WorksheetChart
         for value, index in series.values where value and Math.isFinite(value)
         {
             let fraction = (Math.abs(value) / largest) / sum
-            let start    = rotation + Math.ConstF32.TwoPi * cast(f32, accumulated)
+            var start    = rotation + Math.ConstF32.TwoPi * cast(f32, accumulated)
             accumulated += fraction
-            let end       = rotation + Math.ConstF32.TwoPi * cast(f32, accumulated)
+            var end = rotation + Math.ConstF32.TwoPi * cast(f32, accumulated)
+            if .pieReversed
+            {
+                // Mirror the slice around the start angle, one turn later to keep the angles positive.
+                let mirror = 2 * rotation + Math.ConstF32.TwoPi
+                let first  = mirror - end
+                end   = mirror - start
+                start = first
+            }
+
             let direction = (start + end) / 2
             let authored  = index < series.explosions.count and series.explosions[index] != Swag.U32.Max ?
                             series.explosions[index] : series.explosion
@@ -430,7 +439,8 @@ impl WorksheetChart
         let thickness = (radius - hole) / cast(f32, ringCount)
         for index in 0 until ringCount
         {
-            let inner = hole + cast(f32, index) * thickness
+            let ring  = .pieOuterFirst ? ringCount - 1 - index : index
+            let inner = hole + cast(f32, ring) * thickness
             .paintPieRing(painter, center, ref .series[index], inner, inner + thickness, radius, labelFont, projection)
         }
 

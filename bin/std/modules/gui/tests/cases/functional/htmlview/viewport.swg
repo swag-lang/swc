@@ -82,9 +82,10 @@ using Core, Pixel
     }
 
     Swag.require(textNode != HtmlNoNode)
-    view.searchNode  = textNode
-    view.searchStart = 0
-    view.searchEnd   = 4
+    view.searchNode    = textNode
+    view.searchStart   = 0
+    view.searchEnd     = 4
+    view.searchEndNode = textNode
     var sourceMatch: Math.Rectangle
     Swag.require(view.painter().searchMatchRect(ref sourceMatch))
     var screenMatch: Math.Rectangle

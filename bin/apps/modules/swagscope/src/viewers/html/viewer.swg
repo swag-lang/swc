@@ -65,6 +65,10 @@ struct Panel
     shownFacts:  HtmlDocumentFacts     // What the information sheet was last told of the page's head.
     factsFinal:  bool     // Whether `shownFacts` was read from a page that had finished loading.
     canvasColor: Color
+    pageName:    String     // The file on screen when the search and the history last followed it.
+    history:     Viewer.History!{PageVisit}
+    linkNotice:  maybe *Toast
+    regexReport: Viewer.RegexSearchReport
 }
 
 impl Panel
@@ -123,6 +127,8 @@ private impl Panel
                     func|viewer = me|() { viewer.view.setReaderMode(not viewer.view.isReaderMode()) },
                     checked: .view.isReaderMode(),
                     bindId: "scope.html.readerView")
+        entries.add(texts().ui_Back, .ChevronLeft, func|viewer = me|() { viewer.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.html.back")
+        entries.add(texts().ui_Forward, .ChevronRight, func|viewer = me|() { viewer.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.html.forward")
         entries.addZoom(.In, .zoomPercent, func|viewer = me, percent = Viewer.zoomTarget(.In, me.zoomPercent)|() { viewer.setZoom(percent) })
         entries.addZoom(.Out, .zoomPercent, func|viewer = me, percent = Viewer.zoomTarget(.Out, me.zoomPercent)|() { viewer.setZoom(percent) })
         entries.addZoom(.Reset, .zoomPercent, func|viewer = me, percent = Viewer.zoomTarget(.Reset, me.zoomPercent)|() { viewer.setZoom(percent) })
@@ -196,6 +202,14 @@ private impl Panel
     {
         .hookOnChildEvent = func|viewer = me|(_, evt)
         {
+            if evt is KeyEvent as key
+            {
+                if viewer.handleHistoryKey(key)
+                {
+                    return true
+                }
+            }
+
             let zoom = Viewer.requestedZoom(evt, viewer.zoomPercent)
             if zoom
             {
@@ -223,6 +237,7 @@ func createViewer(host: Viewer.Host)
     {
         .backgroundStyle = .View
         .fileName        = host.fileName()
+        .pageName        = host.fileName()
     }
 
     // Host air remains separate from authored page margins and responsive CSS.
@@ -259,6 +274,13 @@ func createViewer(host: Viewer.Host)
             result.services.informationChanged(result)
         }
 
+        // Matches belong to one page. Another one is searched again once it has arrived.
+        if not loading and result.pageName != result.view.sourceFileName()
+        {
+            result.pageName = result.view.sourceFileName()
+            result.services.searchChanged(result)
+        }
+
         if result.factsFinal and not loading
         {
             return
@@ -286,27 +308,15 @@ func createViewer(host: Viewer.Host)
     result.setZoom(g_ZoomPercent)
     host.attachView(result)
     result.outline = DocumentOutline.create(host)
+
+    // Subscribed before the outline reveals its heading, so the place kept is the one left.
+    result.outline.sigSelected += func|result|(_, _) { result.history.visit(result.currentVisit()) }
     result.outline.bindHtml(result.view)
+    result.view.linkHandler = func|result|(_, url)->bool => result.followLink(url)
     host.setDetails(texts().ui_Details)
     host.setInformation(func|result|(sheet) { result.describeInformation(sheet) })
 
-    with var search: Viewer.SearchApi
-    {
-        .revealMatch = func|result|(match, _)->bool
-        {
-            let text = catch Viewer.readMatchText(result.fileName, match) { return false }
-            return text.count == match.length and result.view.revealFileOffset(match.offset, text)
-        }
-
-        .matchBounds = func|result|(_, bounds)->bool
-        {
-            return result.view.searchMatchRect(bounds)
-        }
-
-        .clear = func|result|() => result.view.clearSearch()
-    }
-
-    host.setSearch(search)
+    host.setSearch(result.searchApi())
     host.setLensSource(func|result|(entries) { result.describeLens(entries) })
 
     host.setLifecycle({isLoading: func|result|()->bool => result.view.isLoading()})

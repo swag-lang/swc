@@ -903,6 +903,16 @@ FamilyName and FullName for the CJK subset. Original copyright and license metad
 remain embedded. The fixture uses outline fonts; bitmap-only color emoji is not an
 input to this golden.
 
+## HTML author fonts
+
+`fixtures/ttf/html-blocks.ttf` and `fixtures/woff/html-blocks-bold.woff` are repository-authored fonts
+for `@font-face` tests, generated with the fontTools `FontBuilder`. Both map the printable ASCII range.
+Every letter is one solid rectangle, one em wide in the regular file and half an em wide in the
+700-weight file, so the width or the ink of a run tells which file drew it.
+
+- `ttf/html-blocks.ttf` SHA-256: `6e9de01203952a50b6e7ad1b256f43b4a7b24a2ef1014a0e838af31abef7866d`.
+- `woff/html-blocks-bold.woff` SHA-256: `23ccc87d9ce82e3b7f25f04dd95faefac636a1ff480596599f13ff46076d8468`.
+
 ## Headless rendering fonts
 
 `Gui.Testing.HeadlessHost` now uses the regular face embedded by the GUI theme as its deterministic fallback. The duplicate Noto fallback subsets are removed. The HTML golden still uses the special CJK and emoji fixtures described above.

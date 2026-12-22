@@ -203,10 +203,9 @@ The built-in formats cover these streams.
 
 - H.265 Annex B (`.hevc` and `.h265`) reads progressive H.265 streams in a file or
   memory. It indexes up to 1,048,576 pictures at open, with access units
-  up to 64 MiB. The stream begins with an IDR, BLA or CRA and uses a stable VPS and SPS.
-  An IDR may be preceded by one PPS replacement that retains the PPS identifier.
-  A CRA or BLA may do the same after an end-of-sequence marker.
-  Later pictures inherit the most recent PPS until the next replacement, including when seeking directly.
+  up to 64 MiB. The stream begins with an IDR, BLA or CRA. Parameter sets may be sent again and
+  may change anywhere the standard permits, picture dimensions and depth included, and seeking
+  directly to a picture decodes it with the sets in force there.
   An end-of-sequence marker permits a new IDR, BLA or CRA. A CRA after that marker starts
   a fresh picture order range and omits the pictures of the preceding sequence still waiting
   for display. A BLA after that marker omits pending pictures when it signals
@@ -215,25 +214,21 @@ The built-in formats cover these streams.
   a BLA, an initial CRA or
   a CRA after an end-of-sequence marker. Seeking to a CRA, BLA or later picture can start
   at that access point. Seeking to a preceding leading picture reuses an earlier access
-  point when available. Within one sequence, IDR and BLA pictures must preserve earlier decoded output.
+  point when available. Pictures that a later access point suppresses have no display rank.
+  Units of enhancement layers are skipped, which shows the base view of a multiview stream.
   A picture with an explicit no-output flag remains available as a reference and has no display rank.
   The nominal SPS VUI rate, or 25 frames per second when timing is absent, gives the
   display timeline.
 
 H.265 readers for MP4, Matroska, and Annex B support progressive YCbCr pictures
-with 4:2:0, 4:2:2, or 4:4:4 sampling and matching luma and chroma depths from 8 to 10 bits.
-This covers Main and Main 10 and the subsets of Main 4:2:2 10, Main 4:4:4, and
-Main 4:4:4 10 that use the prediction and transform tools of Main 10.
-The readers also accept 12-bit 4:2:0, 4:2:2, and 4:4:4 with the base prediction
-and transform tools and sample-adaptive offset scaling for luma and chroma.
-Transform skip reaches 8×8 in 4:4:4 and 4×4 in 4:2:0 and 4:2:2.
-Inter transform blocks in jointly coded 4:4:4 pictures support explicit residual DPCM
-in both directions with transform skip or transquant bypass.
+with 4:2:0, 4:2:2, or 4:4:4 sampling, and monochrome pictures, at 8, 9, 10, or 12 bits with
+matching luma and chroma depths. This covers the Main, Main 10 and format range extension
+profiles up to 12 bits, with PCM and lossless units, transform skip at every size, residual DPCM,
+cross-component prediction, chroma quantizer offsets and high-precision weighting. Field
+pictures, extended precision, and the screen content and scalable extensions are not decoded.
 [[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
-The readers also accept progressive 8-bit, 10-bit, and 12-bit monochrome H.265.
-At 12 bits, monochrome uses the base prediction and transform tools and transform skip up to 4×4.
-Their planar output retains the decoded luma and supplies neutral 4:2:0
+The planar output of a monochrome picture retains the decoded luma and supplies neutral 4:2:0
 chroma planes.
 
 [[Video.Heif.registerImageDecoder]] adds HEIF pictures (`.heic`, `.heif`, `.hif`, `.hej2k`, `.heics`, `.heifs`)

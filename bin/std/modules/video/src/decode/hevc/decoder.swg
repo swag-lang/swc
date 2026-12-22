@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: GBR video, luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns decoder state, the decoded picture buffer, reference picture sets, and reference lists.
 //
 #global namespace Hevc
@@ -80,6 +80,18 @@ struct DpbReference
     marking: FrameMarking
 }
 
+// How a slice names a long-term reference: by its whole order count, or by the low bits alone.
+private struct LongTermReference
+{
+    poc:  s32
+    mask: u32
+}
+
+private impl LongTermReference
+{
+    mtd const names(frame: *const Frame)->bool => (cast #bit(u32, frame.poc) & .mask) == (cast #bit(u32, .poc) & .mask)
+}
+
 // Decodes one H.265 stream, one access unit at a time.
 //
 // The decoder owns its parameter sets and its decoded picture buffer; a caller hands it the
@@ -89,11 +101,13 @@ struct DpbReference
 #[Swag.NoCopy]
 struct Decoder
 {
-    sps:            [16] Sps
-    pps:            [64] Pps
-    activeSps:      maybe *const Sps
-    activePps:      maybe *const Pps
-    renewablePpsId: u32 = Swag.U32.Max
+    sps:         [16] Sps
+    pps:         [64] Pps
+    activeSps:   maybe *const Sps
+    activePps:   maybe *const Pps
+    spsBytes:    [16] Array!{u8}     // The definition behind each sequence set, without its unit header.
+    ppsBytes:    [64] Array!{u8}
+    waitingSets: Array!{u8}     // Set units received while a picture is open, each after its 32-bit size.
 
     dpb:            [MaxDpbFrames] Frame
     current:        maybe *Frame
@@ -177,6 +191,7 @@ struct Decoder
     coefficientRows:    [32] u32     // Significant coefficient rows, one bitset per column.
     coefficientColumns: u32          // Columns that contain at least one significant coefficient.
     residual:           [32 * 32] s32
+    lumaResidual:       [32 * 32] s32        // Kept for the chroma blocks predicted from it.
     predSamples:        [64 * 67] u16        // Also holds the chroma intermediate and its filter taps.
     predBuffer:         [2, 64 * 64] s16     // Intermediate inter prediction, one per list.
 
@@ -187,10 +202,14 @@ struct Decoder
     currentQp:        s32
     qpYPrev:          s32
     isCuQpDeltaCoded: bool
-    cuQpDeltaVal:     s32
-    ctbAddrTs:        u32
-    ctbAddrRs:        u32
-    sliceIndex:       u32
+
+    cuChromaQpOffset:        [2] s32
+    isCuChromaQpOffsetCoded: bool
+    isExactUnit:             bool     // The coding unit carries its samples without quantization.
+    cuQpDeltaVal:            s32
+    ctbAddrTs:               u32
+    ctbAddrRs:               u32
+    sliceIndex:              u32
 
     // First-pass lines of the large inverse DCT, for the pairs that hold an active column.
     transformIntermediate: [32 * 32] s16
@@ -214,6 +233,7 @@ impl Decoder
             frame.outputNeeded = false
         }
 
+        .waitingSets.clear()
         .current      = null
         .activeSps    = null
         .activePps    = null
@@ -290,68 +310,104 @@ impl Decoder
         return ref .sps[pps.spsId]
     }
 
-    // Reads one parameter set, and activates nothing: activation happens at the first slice.
-    mtd readParameterSet(nalType: u32, payload: [..] const u8) fail
+    // Reads one sequence or picture parameter set, and activates nothing: activation happens at
+    // the first slice. `isNew` is false when the set repeats the definition already in force.
+    mtd readParameterSet(nalType: u32, payload: [..] const u8)->{ id: u32, isNew: bool } fail
     {
         unescapeRbsp(ref .rbsp, payload)
         var reader: BitReader
         reader.init(.rbsp.toSlice())
 
-        switch nalType
+        if nalType == NalSps
         {
-        case NalSps:
-
-            // The identifier sits after the profile structure, so the set is parsed into a
-            // scratch value and only stored once its identifier is known.
-            var parsed: Sps
-            try parsed.read(ref reader, allowIdentityMatrix: .allowIdentityMatrix)
+            // The identifier sits after the profile structure, so it is read ahead of the set.
             var identifierReader: BitReader
             identifierReader.init(.rbsp.toSlice())
             discard identifierReader.read(4)
             let maxSubLayersMinus1 = identifierReader.read(3)
             discard identifierReader.bit()
-            try readProfileTierLevel(ref identifierReader, maxSubLayersMinus1)
+            discard try readProfileTierLevel(ref identifierReader, maxSubLayersMinus1)
             let identifier = identifierReader.ue()
             if identifier >= 16
             {
                 fail InvalidFormatError{"HEVC sequence parameter set identifier is out of range"}
             }
 
+            if .sps[identifier].valid and isSameSet(ref .spsBytes[identifier], payload)
+            {
+                return {identifier, false}
+            }
+
+            var parsed: Sps
+            try parsed.read(ref reader, allowIdentityMatrix: .allowIdentityMatrix)
             .sps[identifier] = parsed
+            .activeSps       = null
+            .spsBytes[identifier].clear()
+            .spsBytes[identifier].add(payload)
+            .rereadPictureSets(identifier)
+            return {identifier, true}
+        }
 
-        case NalPps:
-            let identifier = reader.ue()
-            if identifier >= 64
-            {
-                fail InvalidFormatError{"HEVC picture parameter set identifier is out of range"}
-            }
+        let identifier = reader.ue()
+        if identifier >= 64
+        {
+            fail InvalidFormatError{"HEVC picture parameter set identifier is out of range"}
+        }
 
-            let sequenceId = reader.ue()
-            if sequenceId >= 16 or not .sps[sequenceId].valid
-            {
-                fail InvalidFormatError{"HEVC picture parameter set names a sequence that was not received"}
-            }
+        if .pps[identifier].valid and isSameSet(ref .ppsBytes[identifier], payload)
+        {
+            return {identifier, false}
+        }
 
-            var restart: BitReader
-            restart.init(.rbsp.toSlice())
-            discard restart.ue()
-            if .renewablePpsId == Swag.U32.Max
-            {
-                try .pps[identifier].read(ref restart, ref .sps[sequenceId])
-                return
-            }
+        // A set can arrive ahead of its sequence, and is then sent again after it.
+        let sequenceId = reader.ue()
+        if sequenceId < 16 and not .sps[sequenceId].valid
+        {
+            return {identifier, false}
+        }
 
-            if identifier != .renewablePpsId
-            {
-                fail UnsupportedFormatError{"H.265 Annex B stream changes its parameter sets"}
-            }
+        try .readPictureSet(identifier)
+        .ppsBytes[identifier].clear()
+        .ppsBytes[identifier].add(payload)
+        return {identifier, true}
+    }
 
-            // Conditional PPS fields must start from their defaults. The set still has the
-            // same address, so activation also needs to rebuild the derived geometry.
-            var parsed: Pps
-            try parsed.read(ref restart, ref .sps[sequenceId])
-            .pps[identifier] = parsed
-            .activePps       = null
+    private func isSameSet(stored: *const Array!{u8}, payload: [..] const u8)->bool
+    {
+        return stored.count == payload.count and Memory.compare(stored.storage(), payload.buffer, payload.count) == 0
+    }
+
+    // Reads the picture parameter set held in the scratch payload.
+    private mtd readPictureSet(identifier: u32) fail
+    {
+        var reader: BitReader
+        reader.init(.rbsp.toSlice())
+        discard reader.ue()
+        let sequenceId = reader.ue()
+        if sequenceId >= 16 or not .sps[sequenceId].valid
+        {
+            fail InvalidFormatError{"HEVC picture parameter set names a sequence that was not received"}
+        }
+
+        // Conditional fields must start from their defaults. The set keeps the same address, so
+        // activation also needs to rebuild the derived geometry.
+        reader.init(.rbsp.toSlice())
+        discard reader.ue()
+        var parsed: Pps
+        try parsed.read(ref reader, ref .sps[sequenceId])
+        .pps[identifier] = parsed
+        .activePps       = null
+    }
+
+    // Reads again the picture sets of a sequence set that changed, since their fields depend on it.
+    // One the new sequence cannot use stays invalid until the stream redefines it.
+    private mtd rereadPictureSets(sequenceId: u32)
+    {
+        for identifier in 64_u32 where .pps[identifier].valid and .pps[identifier].spsId == sequenceId
+        {
+            .pps[identifier].valid = false
+            unescapeRbsp(ref .rbsp, .ppsBytes[identifier].toSlice())
+            discard catch .readPictureSet(identifier)
         }
     }
 
@@ -647,13 +703,13 @@ impl Decoder
         return null
     }
 
-    // Finds a long-term picture by the low bits of its order count.
-    mtd findByPocLsb(pocLsb: u32, mask: u32)->maybe *Frame
+    // Finds the picture a slice names as a long-term reference.
+    mtd findLongTerm(wanted: LongTermReference)->maybe *Frame
     {
         for index in .referenceCount
         {
             let frame = unwrap .references[index].frame
-            if (cast(u32, frame.poc) & mask) == pocLsb
+            if frame != .current and wanted.names(frame)
             {
                 return frame
             }
@@ -683,7 +739,7 @@ impl Decoder
     mtd applyReferencePictureSet(header: *const SliceHeader, sps: *const Sps) fail
     {
         var stCurrBefore, stCurrAfter, stFoll: [MaxRefPics] s32
-        var ltCurr, ltFoll: [MaxRefPics] s32
+        var ltCurr, ltFoll: [MaxRefPics] LongTermReference
         var beforeCount, afterCount, follCount = 0_u32
         var ltCurrCount, ltFollCount = 0_u32
 
@@ -721,20 +777,21 @@ impl Decoder
         let maxPocLsb = 1_u32 << sps.log2MaxPocLsb
         for index in header.numLongTermSps + header.numLongTermPics
         {
-            var poc = cast(s32, header.ltPocLsb[index])
+            var reference = LongTermReference{cast(s32, header.ltPocLsb[index]), maxPocLsb - 1}
             if header.ltMsbPresent[index]
             {
-                poc = .pocValue - cast(s32, (header.ltMsbCycle[index] * maxPocLsb)) - (.pocValue & cast(s32, (maxPocLsb - 1))) + cast(s32, header.ltPocLsb[index])
+                reference.mask = Swag.U32.Max
+                reference.poc  = .pocValue - cast(s32, (header.ltMsbCycle[index] * maxPocLsb)) - (.pocValue & cast(s32, (maxPocLsb - 1))) + cast(s32, header.ltPocLsb[index])
             }
 
             if header.ltUsedByCurr[index]
             {
-                ltCurr[ltCurrCount] = poc
+                ltCurr[ltCurrCount] = reference
                 ltCurrCount         += 1
             }
             else
             {
-                ltFoll[ltFollCount] = poc
+                ltFoll[ltFollCount] = reference
                 ltFollCount         += 1
             }
         }
@@ -750,7 +807,30 @@ impl Decoder
                 continue
             }
 
+            // A picture never goes back from a long-term reference to a short-term one.
             var named = false
+            for entry in ltCurrCount where ltCurr[entry].names(frame)
+            {
+                named = true
+            }
+
+            for entry in ltFollCount where ltFoll[entry].names(frame)
+            {
+                named = true
+            }
+
+            if named
+            {
+                reference.marking = .LongTerm
+                keep[index]       = true
+                continue
+            }
+
+            if reference.marking != .ShortTerm
+            {
+                continue
+            }
+
             for entry in beforeCount where frame.poc == stCurrBefore[entry]
             {
                 named = true
@@ -766,29 +846,7 @@ impl Decoder
                 named = true
             }
 
-            if named
-            {
-                reference.marking = .ShortTerm
-                keep[index]       = true
-                continue
-            }
-
-            let mask = maxPocLsb - 1
-            for entry in ltCurrCount where (cast(u32, frame.poc) & mask) == (cast(u32, ltCurr[entry]) & mask)
-            {
-                named = true
-            }
-
-            for entry in ltFollCount where (cast(u32, frame.poc) & mask) == (cast(u32, ltFoll[entry]) & mask)
-            {
-                named = true
-            }
-
-            if named
-            {
-                reference.marking = .LongTerm
-                keep[index]       = true
-            }
+            keep[index] = named
         }
 
         var index = 0_u32
@@ -811,11 +869,11 @@ impl Decoder
         // Build the two current sets in the order clause 8.3.4 consumes them.
         .refList.count[0] = 0
         .refList.count[1] = 0
-        try .buildLists(header, stCurrBefore[0 until beforeCount], stCurrAfter[0 until afterCount], ltCurr[0 until ltCurrCount], maxPocLsb - 1)
+        try .buildLists(header, stCurrBefore[0 until beforeCount], stCurrAfter[0 until afterCount], ltCurr[0 until ltCurrCount])
     }
 
     // Builds the reference picture lists of clause 8.3.4.
-    private mtd buildLists(header: *const SliceHeader, before, after, longTerm: [..] const s32, lsbMask: u32) fail
+    private mtd buildLists(header: *const SliceHeader, before, after: [..] const s32, longTerm: [..] const LongTermReference) fail
     {
         if header.sliceType == SliceTypeI
         {
@@ -833,7 +891,8 @@ impl Decoder
             fail InvalidFormatError{"HEVC predicted slice has no reference picture available"}
         }
 
-        let monochrome = not .activeSps!.chromaArrayType
+        let sps        = unwrap .activeSps
+        let monochrome = not sps.chromaArrayType
         for list in (header.sliceType == SliceTypeB ? 2_u32 : 1_u32)
         {
             let needed = Math.max(header.numRefIdx[list], totalCurr)
@@ -867,15 +926,17 @@ impl Decoder
                     tempCount[list] += 1
                 }
 
-                for poc in longTerm
+                for reference in longTerm
                 {
                     if tempCount[list] >= needed
                     {
                         break
                     }
 
-                    temp[list, tempCount[list]]     = .findByPocLsb(cast(u32, poc) & lsbMask, lsbMask)
-                    tempPoc[list, tempCount[list]]  = poc
+                    // The low bits alone can name the picture, and motion scaling needs its whole count.
+                    let frame = .findLongTerm(reference)
+                    temp[list, tempCount[list]]     = frame
+                    tempPoc[list, tempCount[list]]  = frame?.poc orelse reference.poc
                     tempLong[list, tempCount[list]] = true
                     tempCount[list] += 1
                 }
@@ -901,6 +962,13 @@ impl Decoder
                 if not frame
                 {
                     fail InvalidFormatError{"HEVC slice refers to a picture that was never decoded"}
+                }
+
+                if frame.width != sps.width or
+                   frame.height != sps.height or
+                   frame.bitDepth != sps.bitDepthLuma
+                {
+                    fail InvalidFormatError{"HEVC reference picture has different dimensions"}
                 }
 
                 if (not frame.chromaWidth) != monochrome

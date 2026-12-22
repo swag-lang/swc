@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: GBR video, luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns intra luma and chroma prediction.
 //
 #global namespace Hevc
@@ -900,7 +900,8 @@ impl Decoder
 
         // The edge next to the reference the prediction did not read is blended with it, which is
         // what keeps a purely horizontal or vertical prediction from showing a step.
-        if component != 0 or size >= 32
+        // An exact block that predicts its residual along the same direction keeps the step.
+        if component != 0 or size >= 32 or (.isExactUnit and .activeSps!.implicitRdpcm)
         {
             return
         }

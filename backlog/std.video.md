@@ -56,18 +56,16 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   fixtures, with exact conformance and reference planes.
 - Related: std.video.001, std.video.009, compiler.codegen.005
 
-### std.video.009 — Extend H.265 range extensions beyond jointly coded planes
+### std.video.009 — Decode the H.265 formats left outside the common range extensions
 
-- Evidence: existing progressive fixtures cover jointly coded 8-, 10- and 12-bit YCbCr and
-  monochrome video. Unequal depths, separate colour planes, GBR, implicit RDPCM, persistent Rice
-  adaptation, CABAC bypass alignment, cross-component prediction, and per-unit chroma offsets
-  remain outside the coverage described by these fixtures. The HEIF path already decodes
-  12-bit monochrome and reduces the reconstructed samples to eight bits for image output.
-- Next: choose independent separate-plane and additional range-extension fixtures before
-  expanding the decoder. Compare the native bit-depth output contract in std.video.046 before
-  extending the public plane formats.
-- Done when: redistributable fixtures match reference planes across newly supported profiles
-  and malformed input stays within configured limits.
+- Evidence: every JCT-VC conformance stream up to twelve bits that FFmpeg decodes gives the same
+  pictures here. Refused: luma and chroma of different depths (`TSUNEQBD_A`), separate colour
+  planes, GBR video, extended precision and sixteen-bit samples,
+  field pictures, and the screen content extension.
+- Next: unequal depths need a second depth through prediction, both filters and the planar export;
+  a field needs its own display pairing, as H.264 fields have. Settle the output contract of
+  std.video.046 before adding sixteen-bit planes.
+- Done when: redistributable fixtures match reference planes for each format added.
 - Related: std.video.005, std.video.046
 
 ### std.video.010 — Decode the remaining VP9 profiles and track layouts

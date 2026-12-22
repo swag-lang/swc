@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: GBR video, luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns the CABAC arithmetic engine, its contexts, and their saved states.
 //
 #global namespace Hevc
@@ -16,8 +16,9 @@ using Core, Core.Errors
 // either, so the storage exists even when only one substream is decoded.
 struct CabacState
 {
-    contexts: [ContextCount] u8
-    valid:    bool
+    contexts:   [ContextCount] u8
+    riceLevels: [4] u8
+    valid:      bool
 }
 
 // The arithmetic decoding engine of clause 9.3.4.
@@ -36,6 +37,9 @@ struct CabacReader
     low:      u64     // ivlOffset << 33, then look-ahead bits and the marker.
     range:    u32     // ivlCurrRange.
     contexts: [ContextCount] u8     // Packed state: `(pStateIdx << 1) | valMps`.
+
+    // The running level of each kind of block, which persistent Rice adaptation starts from.
+    riceLevels: [4] u8
 }
 
 private const CabacDecisionTables = #run buildCabacDecisionTables()
@@ -49,10 +53,11 @@ impl CabacReader
     //
     // A group whose syntax element cannot occur under this initialization type is left alone: an
     // I slice never reads a merge flag, so there is no value to give it.
-    mtd initContexts(initType: u32, sliceQp: s32, explicitRdpcm = false)
+    mtd initContexts(initType: u32, sliceQp: s32, extended = false)
     {
         let qp         = Math.clamp(sliceQp, 0, 51)
-        let groupCount = explicitRdpcm ? ContextGroups.count : ContextGroups.count - 2
+        let groupCount = extended ? ContextGroups.count : ContextGroups.count - 3
+        .riceLevels = [0, 0, 0, 0]
         for group in ContextGroups[0 until groupCount]
         {
             let initBase = group.init[initType]
@@ -83,13 +88,15 @@ impl CabacReader
     mtd const save(state: *CabacState)
     {
         Memory.copy(ref state.contexts, ref .contexts, #sizeof(.contexts))
-        state.valid = true
+        state.riceLevels = .riceLevels
+        state.valid      = true
     }
 
     // Restores contexts saved by an earlier substream, clause 9.3.2.2.
     mtd restore(state: *const CabacState)
     {
         Memory.copy(ref .contexts, ref state.contexts, #sizeof(.contexts))
+        .riceLevels = state.riceLevels
     }
 
     // Starts the arithmetic engine on byte-aligned substream data, clause 9.3.2.5.
@@ -109,10 +116,34 @@ impl CabacReader
         .low = (cast(u64, head) << 10) | (tail << 2) | 2
     }
 
+    // Returns the bytes after the one that holds the last bit the engine read. Raw samples follow the
+    // bin that announces them from there.
+    mtd const unreadBytes()->[..] const u8
+    {
+        let consumed = Math.min((.consumedBits() + 7) >> 3, .size)
+        return Swag.makeSlice(unwrap .data + consumed, .size - consumed)
+    }
+
+    // Restarts the engine `count` bytes after the ones [[unreadBytes]] returns, keeping the contexts,
+    // clause 9.3.2.5.
+    mtd resume(count: u64) fail
+    {
+        let bytes = .unreadBytes()
+        if count > bytes.count
+        {
+            fail InvalidFormatError{"HEVC raw block runs past the end of its slice segment"}
+        }
+
+        try .start(bytes.buffer + count, bytes.count - count)
+    }
+
+    #[Swag.Inline]
+    private mtd const consumedBits()->u64 => .position * 8 + cast(u64, Swag.trailingZeros(.low)) - LookAheadBits
+
     // The marker starts at bit one with 31 unread bits. Its position and the loaded byte
     // count record consumption even after the substream supplies only synthetic zeros.
     #[Swag.Inline]
-    mtd const hasOverrun()->bool => .position * 8 + cast(u64, Swag.trailingZeros(.low)) > .size * 8 + LookAheadBits
+    mtd const hasOverrun()->bool => .consumedBits() > .size * 8
 
     // A WPP row or tile ends inside the RBSP. Its look-ahead zero-pads at that boundary.
     #[Swag.Inline]

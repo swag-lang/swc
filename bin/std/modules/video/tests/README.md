@@ -24,8 +24,26 @@ The corpus has three origins, and each file states which one it has.
 | `hevc-tmvp-a-ms-3.bit` | JCT-VC `TMVP_A_MS_3`, unmodified | Temporal motion vector prediction, which reads motion a reference picture exported, 17 pictures | 17 238 | `33556aa42355ba43575a6e6f1b579420a9217f576fc0ae07ee57fa2750a38d52` |
 | `hevc-sao-a-mediatek-4.bit` | JCT-VC `SAO_A_MediaTek_4`, unmodified | Sample adaptive offset with random merge decisions, over intra and predicted pictures, 60 pictures | 52 606 | `88f693ac4aec4dea03cb4bc0cb9d8c98a4023a015905369bb62688064fb58944` |
 | `hevc-wpp-a-ericsson-main10-2.bit` | JCT-VC `WPP_A_ericsson_MAIN10_2`, unmodified | Ten-bit samples through wavefront parallel processing, with independent and dependent slice segments, 48 pictures | 67 071 | `3b0d7323bf81d64d3c1443c9cebb8df6a42e0719ed422e64125e03971999b956` |
+| `hevc-ipcm-a-nec-3.bit` | JCT-VC `ipcm_A_NEC_3`, unmodified | PCM coding units of 8x8 to 32x32 samples between arithmetic-coded ones, 1 picture | 5 153 | `f345fa066789908f6d2995a9d4fc7cee48a466c705857c75378e1d650feae30b` |
+| `hevc-ipcm-b-nec-3.bit` | JCT-VC `ipcm_B_NEC_3`, unmodified | PCM coding units whose stored depth is lower than the picture depth, 1 picture | 5 643 | `cf1a824624d1cc26aca3d12656e30716b039e5edb48e41c3dd1c74538157f428` |
+| `hevc-wpp-d-ericsson-main-2.bit` | JCT-VC `WPP_D_ericsson_MAIN_2`, unmodified | Wavefront rows with two slices in each row, 48 pictures | 22 474 | `30eec63f2324aa982fb91bd4c1c551c833c253ba711ee131aa9cc4d322398caf` |
+| `hevc-wpp-f-ericsson-main-2.bit` | JCT-VC `WPP_F_ericsson_MAIN_2`, unmodified | Wavefront rows where slices and dependent segments both end mid-row, 48 pictures | 31 461 | `e8566e0e48509592dfaf7d314b7e292f51cede045559e3c32b447a9822a8b949` |
+| `hevc-vpsid-a-vidyo-2.bit` | JCT-VC `VPSID_A_VIDYO_2`, unmodified | A video parameter set identifier other than zero, 33 pictures | 22 787 | `d86bb746dadb63bdf561615a1de7860b2336c7616462507453e0fcec3ddf27f3` |
+| `hevc-ps-a-vidyo-3.bit` | JCT-VC `PS_A_VIDYO_3`, unmodified | Parameter sets carrying every optional field, 25 pictures | 17 058 | `6ab5194e7d9931e8618661f19f474ebb9f332705debdc7a85da900e22d8f2e13` |
+| `hevc-tskip-a-ms-3.bit` | JCT-VC `TSKIP_A_MS_3`, unmodified | Transform-skip blocks, with sign hiding and large coefficients, 17 pictures | 86 128 | `8407a07198b8db84e2fb2aef5c06d2d73f32bd0e4ddf08c5a9455481dcd73141` |
+| `hevc-rap-b-bossen-1.bit` | JCT-VC `RAP_B_Bossen_1`, unmodified | Clean random access pictures behind end-of-sequence units, with skipped leading pictures, 80 pictures shown of 90 | 120 616 | `f8718a7b9a58a40845601879a167566fea4a842e4919be63569836974518224a` |
+| `hevc-nooutprior-a-qualcomm-1.bit` | JCT-VC `NoOutPrior_A_Qualcomm_1`, unmodified | An IDR picture that discards the pictures not yet shown, 50 pictures | 139 771 | `cd01eedf3929a1ca4d917e933dfa5011ce7a5cc6ea46b23cb78a6e638fa50d2e` |
+| `hevc-pps-a-qualcomm-7.bit` | JCT-VC `PPS_A_qualcomm_7`, unmodified | Picture parameter sets that change between pictures, with their own chroma quantizer offsets, 81 pictures | 407 074 | `2382b56a09bc9bff001cc4b1e90826219c17324de944acce5dde490032322128` |
+| `hevc-rps-c-ericsson-5.bit` | JCT-VC `RPS_C_ericsson_5`, unmodified | Missing reference pictures, and a picture parameter set sent before its sequence, 40 pictures | 354 259 | `b0aa060407b3ad9a558a1212645a1bf137187f2dce8bf47f312efa1bd19ded6e` |
+| `hevc-wpp-high-tp-444-8bit-rext-apple-2.bit` | JCT-VC `WPP_HIGH_TP_444_8BIT_RExt_Apple_2`, unmodified | The 4:4:4 range extensions: cross-component prediction, residual DPCM, persistent Rice adaptation, 3 pictures | 49 108 | `2b7110f868bfb62da8282a0a6300408d7abad70a5a940a6a0ba1fbc69536f870` |
+| `hevc-adjust-ipred-angle-a-rext-mitsubishi-1.bit` | JCT-VC `ADJUST_IPRED_ANGLE_A_RExt_Mitsubishi_1`, unmodified | Intra 4:2:2 chroma angle adjustment, ten bits, 3 pictures | 180 029 | `6063fb81c57d8596af226960f17b8dea06eb0661f97d76509ce331fa99e1ba46` |
+| `hevc-qmatrix-a-rext-sony-1.bit` | JCT-VC `QMATRIX_A_RExt_Sony_1`, unmodified | Scaling lists over 4:4:4 transforms, 32x32 chroma included, 20 pictures | 236 915 | `74847e07f3298923da0e9b68b1f861930d227bd5ad83a834a8280cf042a7e78f` |
+| `hevc-ext-a-ericsson-4.bit` | JCT-VC `EXT_A_ericsson_4`, unmodified | Extension data and flags a decoder has to skip, 3 pictures | 27 554 | `1322c36a7c283f258fed90fc15f6f8dfe40bd621b090716dde9cce5c06f71e05` |
 
-The five `hevc-*.bit` files are H.265 conformance bitstreams of the Joint Collaborative Team on
+`hevc-rap-b-bossen-1.sha256`, 2,560 bytes, SHA-256 `142d87aa9b5b11dd697446fa74db5cb27cec777e22e89a1fad69d0a3b54b3695`, holds one SHA-256 per
+picture that FFmpeg 6.1 shows of that stream, over its three planes.
+
+The `hevc-*.bit` files listed above are H.265 conformance bitstreams of the Joint Collaborative Team on
 Video Coding, distributed from the JCT-VC bitstream exchange under
 `https://www.itu.int/wftp3/av-arch/jctvc-site/bitstream_exchange/draft_conformance/` and published
 there for the express purpose of testing decoders against Rec. ITU-T H.265. Each carries the digest
@@ -2480,6 +2498,21 @@ the same terms as the repository.
 - `hm-hevc-main444-12-transform-skip8.hevc`, 2,332 bytes, SHA-256 `115b1138819cc24b566ac0a4a59b733152d863ed5af611540aa19705047a19dc`.
 - `hm-hevc-main444-12-transform-skip8.mp4`, 3,263 bytes, SHA-256 `a20d8772ec77628e5d4b6f54f469bab2778f5e1caa7b5c2844d7862b0ae2a9ba`.
 - `hm-hevc-main444-12-transform-skip8.yuv`, 49,152 bytes, SHA-256 `665fff9e6574cd3ca3d177011268461b9486ce6c758c5e0173ca2807c8dcc1b2`.
+
+### HEVC lossless coding units
+
+FFmpeg 6.1 and libx265 encode eight 96x64 pictures of `testsrc2=size=96x64:rate=24` in 4:2:0. The
+encoder chooses between lossless and quantized coding units, so both loop filters meet the two
+kinds side by side. The stream carries the MD5 of every picture, which the test checks.
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=96x64:rate=24 -frames:v 8 -pix_fmt yuv420p -c:v libx265 \
+    -x265-params frame-threads=1:pools=none:info=0:hash=1:keyint=4:cu-lossless=1:crf=14:bframes=2:rd=5 \
+    x265-cu-lossless.hevc
+```
+
+- `x265-cu-lossless.hevc`, 8,137 bytes, SHA-256 `be7c557c587ac8d2144531a6dd1a7f71e30e648eece1a87b54e8590901a1403f`.
+- Licensed under the same terms as the repository.
 
 ### HEVC 4:4:4 inter residual DPCM
 

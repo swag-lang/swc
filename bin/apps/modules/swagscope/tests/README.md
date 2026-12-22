@@ -333,6 +333,18 @@ ellipses, custom shapes and frames rotated with `draw:transform`. LibreOffice 24
 reference pages. SHA-256 `4950d8bb07125b17d286f7a48fd187573435bf71f73f3354d3af081d8b98bbef`. The
 content is fictional, has no external resources and is covered by this repository's licence.
 
+`pptx/drawing/presets.pptx` and `pptx/drawing/shapes.pptx` are generated 16:9 decks for shape outlines. A
+deterministic Python script (python-pptx 1.0.2 plus `lxml`, blank layout, raw DrawingML, fixed core properties,
+zip entries sorted with the fixed timestamp 2026-01-01) writes both. The first draws every DrawingML preset
+with an outline once, at its default adjustments, with its name below. Slide 1 of the second holds adjusted
+presets with gradients, dashes, a turn and flips; slide 2 custom outlines with quadratic and cubic curves, an
+arc, a `gdLst` guide, a hole and two separately painted paths, then `curvedConnector2` to `curvedConnector5`;
+slide 3 a SmartArt process with its saved `dsp:drawing`, a SmartArt list without one and a graphic frame of an
+unknown kind. The content is fictional, has no external resources and is covered by this repository's licence.
+LibreOffice 24.2 headless PDF export is the reference. It reroutes curved connectors with its own algorithm.
+SHA-256: `a0e72a2c3d1302c0758b349e1df76c57719c236044cf7f3e2b89e54d7997fbca` and
+`fbd35d11670571bda7a938de19e1b2de14747c06b46980bcde606993a9328b1c`.
+
 `pptx/slide-transforms.pptx` is a generated three-slide 16:9 deck (12192000 x 6858000 EMU) for
 connector, flip and group-scale geometry. A deterministic Python script (python-pptx 1.0.2 plus
 `lxml`, blank layout, raw DrawingML appended to each slide's shape tree, fixed core properties,

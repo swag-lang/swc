@@ -209,11 +209,16 @@ struct SlideShape
     triangle:                bool
     rightArrow:              bool
     octagon:                 bool
-    rightBrace:              bool
     wedgeRectCallout:        bool
     calloutAdjust:           Math.Vector2 = {-20833, 62500}     // `adj1` and `adj2` of a rectangular callout.
-    calloutImage:            String             // Base64 PNG of the callout body and pointer.
-    calloutBounds:           Math.Rectangle     // Where that bitmap lies, relative to the shape.
+    calloutImage:            String                             // Base64 PNG of the callout body and pointer.
+    calloutBounds:           Math.Rectangle                     // Where that bitmap lies, relative to the shape.
+    geometryKind:            String                             // The preset's name, or empty for a custom outline.
+    adjustments:             Array!{GeometryAdjustment}         // The preset's authored adjustments.
+    customOutline:           String                             // The `a:custGeom` element of a custom outline.
+    vector:                  bool                               // The outline is drawn from its evaluated paths instead of a CSS box.
+    miterJoin:               bool
+    gradient:                SlideGradient
     lineShape:               bool
     lineHead:                bool
     lineTail:                bool
@@ -257,9 +262,28 @@ struct SlideShape
     bentConnector:           u32      // The elbow preset's number (2 to 5), or 0 for a straight or non-connector shape.
     connectorAdjust:         Math.Vector3 = {50_000, 50_000, 50_000}
     unsupported:             bool
+    omissions:               u32      // The `SlideOmission` bits that explain what `unsupported` leaves out.
+    omissionFrame:           bool     // The frame only names content that the viewer does not show.
+    hasTextBox:              bool     // A diagram shape states where its text lies.
+    textBox:                 Math.Rectangle
     omissionOnly:            bool
     hidden:                  bool
     omittedImages:           u64
+}
+
+// What a simplified slide leaves out or only approximates. Values are bits, so a slide can collect them.
+namespace SlideOmission
+{
+    const Picture    = 1_u32
+    const Chart      = 2_u32
+    const Diagram    = 4_u32
+    const Object     = 8_u32
+    const Table      = 16_u32
+    const Outline    = 32_u32
+    const Paint      = 64_u32
+    const Text       = 128_u32
+    const Placement  = 256_u32
+    const Background = 512_u32
 }
 
 // A CSS color for an `RRGGBB` value, translucent when `alpha` is below one.
@@ -304,6 +328,37 @@ private func emuValue(token: *const Package.Token, name: string)->f32
 
 impl SlideShape
 {
+    // Marks the shape as drawn incompletely and records why.
+    mtd simplify(omission: u32)
+    {
+        .unsupported = true
+        .omissions   |= omission
+    }
+
+    // An unsupported shape counts only when the slide would have shown it.
+    mtd const isIncomplete()->bool => .unsupported and (.positioned or not .html.isEmpty())
+
+    // Leaves out a shape whose outline is unknown and that holds no text: a plain box would misrepresent it.
+    mtd hideUnknownOutline()
+    {
+        let drawn = .vector or not (.omissions & SlideOmission.Outline)
+        if .unsupported and .html.isEmpty() and (not .omissions or not drawn)
+        {
+            .positioned = false
+        }
+    }
+
+    // The outline of a preset or custom shape at its current size.
+    mtd const geometry()->ShapeGeometry
+    {
+        if not .customOutline.isEmpty()
+        {
+            return customGeometry(.customOutline, .bounds.width, .bounds.height)
+        }
+
+        return .geometryKind.isEmpty() ? {} : presetGeometry(.geometryKind, .adjustments.toSlice(), .bounds.width, .bounds.height)
+    }
+
     func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0)->SlideShape fail
     {
         var result: #returntype
@@ -332,15 +387,26 @@ impl SlideShape
         var inBulletColor         = false
         var paragraphStyleLevel   = Swag.U32.Max
         var spacingTarget         = 0_u32     // 1 for `spcBef`, 2 for `spcAft` and 3 for `lnSpc` while one is open.
-        var customGeometry        = false
+        var inTextTransform       = false
+        var customStart           = Swag.U64.Max
+        var inPreset              = false
+        var lineWidthSet          = false
+        var styleStart            = Swag.U64.Max     // Where the open `lnRef` or `fillRef` starts.
+        var styleIndex            = 0_u64
         var gradientStart         = Swag.U64.Max
         var inBlipFill            = false
         var inBlip                = false
         var runCount              = 0
         var sizedRuns             = 0
         var largestRun            = 0_u32
-        while scan.next(ref token)
+        while true
         {
+            let at = scan.offset
+            if not scan.next(ref token)
+            {
+                break
+            }
+
             if token.kind == .Start and token.isElement("extLst")
             {
                 inExtensionList = true
@@ -393,11 +459,11 @@ impl SlideShape
                        result.cropLeft + result.cropRight > 99_000 or
                        result.cropTop + result.cropBottom > 99_000
                     {
-                        result.unsupported = true
-                        result.cropLeft    = 0
-                        result.cropTop     = 0
-                        result.cropRight   = 0
-                        result.cropBottom  = 0
+                        result.simplify(SlideOmission.Picture)
+                        result.cropLeft   = 0
+                        result.cropTop    = 0
+                        result.cropRight  = 0
+                        result.cropBottom = 0
                     }
                 }
 
@@ -595,7 +661,7 @@ impl SlideShape
                     let rotationUnits = catch StrConv.toS64(rotation) orelse Swag.S64.Max
                     if rotationUnits < -21_600_000 or rotationUnits > 21_600_000
                     {
-                        result.unsupported = true
+                        result.simplify(SlideOmission.Placement)
                     }
                     else
                     {
@@ -616,6 +682,21 @@ impl SlideShape
                     result.bounds.width  = emuValue(ref token, "cx")
                     result.bounds.height = emuValue(ref token, "cy")
                     result.hasExtent     = result.bounds.width > 0 and result.bounds.height > 0
+                }
+                else if token.isElement("txXfrm")
+                {
+                    inTextTransform = not token.empty
+                }
+                else if inTextTransform and token.isElement("off")
+                {
+                    result.textBox.x = emuValue(ref token, "x")
+                    result.textBox.y = emuValue(ref token, "y")
+                }
+                else if inTextTransform and token.isElement("ext")
+                {
+                    result.textBox.width  = emuValue(ref token, "cx")
+                    result.textBox.height = emuValue(ref token, "cy")
+                    result.hasTextBox     = result.textBox.width > 0 and result.textBox.height > 0
                 }
                 else if token.isElement("txBody")
                 {
@@ -777,7 +858,6 @@ impl SlideShape
                     result.triangle         = kind == "triangle"
                     result.rightArrow       = kind == "rightArrow"
                     result.octagon          = kind == "octagon"
-                    result.rightBrace       = kind == "rightBrace"
                     result.wedgeRectCallout = kind == "wedgeRectCallout"
                     result.lineShape        = kind == "line" and not result.connector
                     result.star5            = kind == "star5"
@@ -790,53 +870,30 @@ impl SlideShape
                         result.bentConnector = number >= 2 and number <= 5 ? number : 0
                     }
 
-                    if kind != "rect" and
-                       kind != "roundRect" and
-                       kind != "ellipse" and
-                       kind != "diamond" and
-                       kind != "triangle" and
-                       kind != "rightArrow" and
-                       kind != "octagon" and
-                       kind != "rightBrace" and
-                       kind != "wedgeRectCallout" and
-                       kind != "line" and
-                       kind != "star5" and
-                       kind != "star4" and
-                       kind != "flowChartExtract" and
+                    result.geometryKind = kind
+                    inPreset = not token.empty
+                    if not isKnownPreset(kind) and
                        not result.connectorLine and
-                       not result.bentConnector
+                       not result.bentConnector and
+                       kind != "line"
                     {
-                        result.unsupported = true
+                        result.simplify(SlideOmission.Outline)
                     }
                 }
-                else if inProperties and
-                        token.isElement("gd") and
-                        result.wedgeRectCallout and
-                        (token.attribute("name") == "adj1" or token.attribute("name") == "adj2")
+                else if inPreset and token.isElement("gd") and result.adjustments.count < 16
                 {
                     let formula = token.attribute("fmla") orelse ""
                     let value   = Utf8.startsWith(formula, "val ") ? catch StrConv.toS64(formula[4 to]) orelse 0 : 0
-                    if token.attribute("name") == "adj1"
-                    {
-                        result.calloutAdjust.x = cast(f32, value)
-                    }
-                    else
-                    {
-                        result.calloutAdjust.y = cast(f32, value)
-                    }
-                }
-                else if inProperties and result.bentConnector and token.isElement("gd")
-                {
-                    // Elbow connectors place their bends by `adj1` to `adj3`, in 1/100000 of the extent.
-                    let formula = token.attribute("fmla") orelse ""
-                    let value   = Utf8.startsWith(formula, "val ") ? catch StrConv.toS64(formula[4 to]) orelse 50_000 : 50_000
                     let name    = token.attribute("name") orelse ""
+                    result.adjustments.add(GeometryAdjustment{name, cast(f64, value)})
                     if name == "adj1"
                     {
+                        result.calloutAdjust.x   = cast(f32, value)
                         result.connectorAdjust.x = cast(f32, value)
                     }
                     else if name == "adj2"
                     {
+                        result.calloutAdjust.y   = cast(f32, value)
                         result.connectorAdjust.y = cast(f32, value)
                     }
                     else if name == "adj3"
@@ -844,22 +901,41 @@ impl SlideShape
                         result.connectorAdjust.z = cast(f32, value)
                     }
                 }
+                else if inProperties and token.isElement("custGeom") and not token.empty
+                {
+                    customStart = at
+                }
                 else if inProperties and token.isElement("custGeom")
                 {
-                    customGeometry = true
+                    result.simplify(SlideOmission.Outline)
                 }
                 else if inProperties and token.isElement("ln")
                 {
-                    inLine = not token.empty
+                    inLine           = not token.empty
+                    lineWidthSet     = token.attribute("w") != null
                     result.lineWidth = Math.max(emuValue(ref token, "w"), 1)
+                }
+                else if inLine and token.isElement("miter")
+                {
+                    result.miterJoin = true
                 }
                 else if token.isElement("lnRef")
                 {
                     inStyleLine = not token.empty
+                    styleIndex  = catch StrConv.toU64(token.attribute("idx") orelse "1") orelse 1
+                    let style = theme.lineStyle(styleIndex)
+                    if style.width > 0 and not lineWidthSet
+                    {
+                        result.lineWidth = style.width
+                    }
+
+                    result.miterJoin = result.miterJoin or style.miter
                 }
                 else if token.isElement("fillRef")
                 {
                     inStyleFill = not token.empty
+                    styleStart  = scan.offset
+                    styleIndex  = catch StrConv.toU64(token.attribute("idx") orelse "1") orelse 1
                 }
                 else if token.isElement("fontRef")
                 {
@@ -871,6 +947,7 @@ impl SlideShape
                 }
                 else if inStyleLine and
                         not explicitLine and
+                        styleIndex and
                         (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
                     let value = token.attribute("val") orelse ""
@@ -884,6 +961,7 @@ impl SlideShape
                 }
                 else if inStyleFill and
                         not explicitFill and
+                        styleIndex and
                         (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
                     let value = token.attribute("val") orelse ""
@@ -895,20 +973,13 @@ impl SlideShape
                         token.attribute("type") != null and
                         token.attribute("type") != "none"
                 {
-                    if result.lineShape or result.connectorLine or result.bentConnector
+                    if token.isElement("headEnd")
                     {
-                        if token.isElement("headEnd")
-                        {
-                            result.lineHead = true
-                        }
-                        else
-                        {
-                            result.lineTail = true
-                        }
+                        result.lineHead = true
                     }
                     else
                     {
-                        result.unsupported = true
+                        result.lineTail = true
                     }
                 }
                 else if inLine and token.isElement("prstDash") and token.attribute("val") != "solid"
@@ -937,7 +1008,7 @@ impl SlideShape
                     explicitFill   = true
                     if token.empty
                     {
-                        result.unsupported = true
+                        result.simplify(SlideOmission.Paint)
                     }
                     else
                     {
@@ -1006,6 +1077,10 @@ impl SlideShape
                 {
                     inTransform = false
                 }
+                else if token.isElement("txXfrm")
+                {
+                    inTextTransform = false
+                }
                 else if token.isElement("spPr")
                 {
                     inProperties = false
@@ -1024,9 +1099,14 @@ impl SlideShape
                 }
                 else if token.isElement("gradFill") and gradientStart != Swag.U64.Max
                 {
-                    result.fillGradient = drawingGradientCss(source[gradientStart until scan.offset], theme)
-                    result.unsupported  = result.unsupported or result.fillGradient.isEmpty()
-                    gradientStart       = Swag.U64.Max
+                    result.gradient     = readDrawingGradient(source[gradientStart until scan.offset], theme)
+                    result.fillGradient = result.gradient.css
+                    if result.gradient.approximate or result.fillGradient.isEmpty()
+                    {
+                        result.simplify(SlideOmission.Paint)
+                    }
+
+                    gradientStart = Swag.U64.Max
                 }
                 else if token.isElement("solidFill")
                 {
@@ -1062,7 +1142,41 @@ impl SlideShape
                 }
                 else if token.isElement("fillRef")
                 {
+                    if inStyleFill and not explicitFill and styleIndex and styleStart != Swag.U64.Max
+                    {
+                        // The theme's fill list draws the color that the reference names.
+                        let color = theme.transformedColor(source[styleStart until scan.offset], linearTintShade: true)
+                        if not color.isEmpty()
+                        {
+                            result.fill    = color
+                            result.hasFill = true
+                        }
+
+                        let fill = theme.fillStyle(styleIndex, result.fill)
+                        if not fill.color.isEmpty()
+                        {
+                            result.fill = fill.color
+                        }
+
+                        result.gradient     = fill.gradient
+                        result.fillGradient = fill.gradient.css
+                    }
+
                     inStyleFill = false
+                }
+                else if token.isElement("custGeom") and customStart != Swag.U64.Max
+                {
+                    // Bounded with the part, and far above what any authored freeform holds.
+                    if scan.offset - customStart <= 1024 * 1024
+                    {
+                        result.customOutline = source[customStart until scan.offset]
+                    }
+
+                    customStart = Swag.U64.Max
+                }
+                else if token.isElement("prstGeom")
+                {
+                    inPreset = false
                 }
                 else if token.isElement("fontRef")
                 {
@@ -1101,22 +1215,6 @@ impl SlideShape
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        if result.lineStyle != "solid" and
-           not result.connectorLine and
-           (result.diamond or
-            result.triangle or
-            result.rightArrow or
-            result.octagon or
-            result.rightBrace or
-            result.wedgeRectCallout or
-            result.lineShape or
-            result.star5 or
-            result.star4 or
-            result.flowChartExtract)
-        {
-            result.unsupported = true
-        }
-
         if result.connector
         {
             let horizontal      = result.bounds.width > 0 and result.bounds.height == 0
@@ -1129,6 +1227,7 @@ impl SlideShape
             // A dash pattern also needs the polyline, since a clipped polygon cannot carry one.
             let dashed = result.lineStyle != "solid" and not result.dashRatios.isEmpty()
             result.pathStroke = result.bentConnector != 0 or
+                                result.isCurvedConnector() or
                                 (result.connectorLine and
                                  (not simpleTransform or
                                   dashed or
@@ -1137,16 +1236,19 @@ impl SlideShape
                                 (result.pathStroke ?
                                  (result.hasExtent or (result.connectorLine and (horizontal or vertical))) :
                                  (horizontal or vertical or diagonal))
-            result.unsupported = result.unsupported or
-                                 not (result.connectorLine or result.bentConnector) or
-                                 not result.positioned or
-                                 result.line.isEmpty()
+            if not (result.connectorLine or result.bentConnector or result.isCurvedConnector()) or
+               not result.positioned or
+               result.line.isEmpty()
+            {
+                result.simplify(SlideOmission.Outline)
+            }
+
             if (diagonal or result.pathStroke) and
                result.lineStyle != "solid" and
                (result.dashRatios.isEmpty() or not result.pathStroke)
             {
                 // The diagonal stroke is a clipped polygon, which cannot carry a dash pattern.
-                result.unsupported = true
+                result.simplify(SlideOmission.Paint)
             }
         }
         else
@@ -1162,7 +1264,10 @@ impl SlideShape
             result.html          = text.html
             result.plainText     = text.plainText
             result.omittedImages = text.omittedImages
-            result.unsupported   = result.unsupported or text.requiresSimplified
+            if text.requiresSimplified
+            {
+                result.simplify(SlideOmission.Text)
+            }
         }
 
         if not result.listTextStyles.isEmpty() and not result.listTextStyles[0].color.isEmpty()
@@ -1170,20 +1275,233 @@ impl SlideShape
             result.textColor = result.listTextStyles[0].color
         }
 
-        if customGeometry
+        result.chooseOutline()
+        if result.hasTextBox
         {
-            if not result.fill.isEmpty() and result.line.isEmpty() and result.plainText.isEmpty()
-            {
-                result.clipPolygon = readLinearCustomPath(source)
-            }
-
-            result.unsupported = result.unsupported or result.clipPolygon.isEmpty()
+            // The text box moves with the shape once it is stored relative to it.
+            result.textBox.x -= result.bounds.x
+            result.textBox.y -= result.bounds.y
         }
 
         // Lines follow the text that is drawn: when every run states its size, the largest one replaces the list default.
         if runCount and runCount == sizedRuns
         {
             result.fontSize = largestRun
+        }
+
+        return result
+    }
+
+    mtd const isCurvedConnector()->bool => .connector and Utf8.startsWith(.geometryKind, "curvedConnector")
+
+    // Decides whether the shape is a CSS box or a drawing of its evaluated outline. The box is kept for the plain
+    // outlines it draws exactly: rectangles, ellipses, and filled shapes at their default proportions.
+    private mtd chooseOutline()
+    {
+        if .connector
+        {
+            return
+        }
+
+        if not .customOutline.isEmpty()
+        {
+            if not .fill.isEmpty() and
+               .fillGradient.isEmpty() and
+               .line.isEmpty() and
+               .plainText.isEmpty()
+            {
+                .clipPolygon = readLinearCustomPath(.customOutline)
+            }
+
+            .vector = .clipPolygon.isEmpty()
+            let outline = .vector ? .geometry() : ShapeGeometry{}
+            if .vector and outline.paths.isEmpty()
+            {
+                .vector = false
+                .simplify(SlideOmission.Outline)
+            }
+        }
+        else if .lineShape or .geometryKind.isEmpty() or not isKnownPreset(.geometryKind)
+        {
+            // A line is drawn from its box and an unknown preset keeps the plain box.
+        }
+        else
+        {
+            let outlined = not .line.isEmpty() and .lineWidth > 0
+            let dashed   = outlined and .lineStyle != "solid"
+            let boxed    = .geometryKind == "rect" or .geometryKind == "ellipse" or .geometryKind == "roundRect"
+            let polygon  = .diamond or .triangle or .rightArrow or .octagon or .star5 or .star4
+            if .geometryKind == "rect" or .geometryKind == "ellipse"
+            {
+                // A picture fill would cover the inner half of a CSS border.
+                .vector = outlined and not .picture and not .blipId.isEmpty()
+            }
+            else if .geometryKind == "roundRect"
+            {
+                .vector = not .adjustments.isEmpty() or dashed or not .blipId.isEmpty()
+            }
+            else if .wedgeRectCallout
+            {
+                .vector = .fill.isEmpty() or not .fillGradient.isEmpty() or dashed
+            }
+            else
+            {
+                .vector = not polygon or outlined or not .adjustments.isEmpty() or not .blipId.isEmpty()
+            }
+
+            if .vector and not boxed
+            {
+                let outline = .geometry()
+                if outline.approximate or outline.paths.isEmpty()
+                {
+                    .simplify(SlideOmission.Outline)
+                    .vector = not outline.paths.isEmpty()
+                }
+            }
+        }
+
+        // A stroked outline may lie on a line, which leaves one side of its box empty.
+        .positioned = .positioned or (.vector and .hasOffset and (.bounds.width > 0 or .bounds.height > 0))
+    }
+
+    // Draws the evaluated outline as one image that covers the paths, their stroke and their arrowheads. The image
+    // lies in the shape's box, which carries the rotation and the flips.
+    mtd const vectorHtml(width, height: f32)->String
+    {
+        let outline        = .geometry()
+        let stroke         = .line.isEmpty() ? 0.0_f32 : .lineWidth
+        let heads          = stroke > 0 and (.lineHead or .lineTail)
+        let arrow          = Math.max(stroke * 3, 6)
+        let padding        = stroke * 2 + (heads ? arrow : 0.0) + 1
+        let extent         = outline.extent()
+        let left           = Math.min(extent.x, 0) - padding
+        let top            = Math.min(extent.y, 0) - padding
+        let boxW           = Math.max(extent.right(), .bounds.width) + padding - left
+        let boxH           = Math.max(extent.bottom(), .bounds.height) + padding - top
+        let offset         = Math.Vector2{-left, -top}
+        var source: String = Format.toString("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%{f2}\" height=\"%{f2}\" viewBox=\"0 0 %{f2} %{f2}\">", boxW, boxH, boxW, boxH)
+        var paint:  String
+        if not .gradient.stops.isEmpty() and not .fillGradient.isEmpty()
+        {
+            source += .gradient.svg("fill", {offset.x, offset.y, .bounds.width, .bounds.height})
+            paint  = "url(#fill)"
+        }
+        else if not .fill.isEmpty() and .fillImage.isEmpty()
+        {
+            paint = Format.toString("#%", .fill)
+        }
+
+        for ref path in outline.paths
+        {
+            let data = path.svgData(offset)
+            if not paint.isEmpty() and path.fill != .None
+            {
+                source += Format.toString("<path d=\"%\" fill=\"%\" fill-opacity=\"%{f3}\" fill-rule=\"evenodd\"/>", data, paint, .fillAlpha)
+            }
+
+            // A shaded face of a solid preset mixes black or white into the same fill.
+            if path.fill != .None and
+               path.fill != .Normal and
+               (not paint.isEmpty() or not .fillImage.isEmpty())
+            {
+                let dark   = path.fill == .Darken or path.fill == .DarkenLess
+                let strong = path.fill == .Darken or path.fill == .Lighten
+                source += Format.toString("<path d=\"%\" fill=\"%\" fill-opacity=\"%{f3}\" fill-rule=\"evenodd\"/>",
+                                          data,
+                                          dark ? "#000000" : "#FFFFFF",
+                                          (strong ? 0.4_f32 : 0.2) * .fillAlpha)
+            }
+
+            if stroke <= 0 or not path.stroked
+            {
+                continue
+            }
+
+            source += Format.toString("<path d=\"%\" fill=\"none\" stroke=\"#%\" stroke-width=\"%{f3}\" stroke-opacity=\"%{f3}\" stroke-linejoin=\"%\"",
+                                      data,
+                                      .line,
+                                      stroke,
+                                      .lineAlpha,
+                                      .miterJoin ? "miter" : "round")
+            if .lineStyle != "solid" and not .dashRatios.isEmpty()
+            {
+                source += " stroke-dasharray=\""
+                for ratio, index in .dashRatios
+                {
+                    source += index ? "," : ""
+                    source += Format.toString("%{f3}", ratio * stroke)
+                }
+
+                source += "\""
+            }
+
+            source += "/>"
+            for tail in [false, true] where tail ? .lineTail : .lineHead
+            {
+                let end = path.strokeEnd(tail)
+                if end.open
+                {
+                    let deltaX = end.at.x - end.from.x
+                    let deltaY = end.at.y - end.from.y
+                    let length = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
+                    let unit   = Math.Vector2{deltaX / length, deltaY / length}
+                    let tip    = Math.Vector2{end.at.x + offset.x, end.at.y + offset.y}
+                    let foot   = Math.Vector2{tip.x - unit.x * arrow, tip.y - unit.y * arrow}
+                    source += Format.toString("<path d=\"M%{f2} %{f2}L%{f2} %{f2}L%{f2} %{f2}Z\" fill=\"#%\"/>",
+                                              tip.x,
+                                              tip.y,
+                                              foot.x - unit.y * arrow / 2,
+                                              foot.y + unit.x * arrow / 2,
+                                              foot.x + unit.y * arrow / 2,
+                                              foot.y - unit.x * arrow / 2,
+                                              .line)
+                }
+            }
+        }
+
+        source += "</svg>"
+        return Format.toString("<img alt=\"\" style=\"position:absolute;left:%{f4}vw;top:%{f4}vh;width:%{f4}vw;height:%{f4}vh;max-width:none\" src=\"data:image/svg+xml;base64,%\">",
+                               left / width * 100,
+                               top / height * 100,
+                               boxW / width * 100,
+                               boxH / height * 100,
+                               Base64.encode(cast([..] const u8, source.toString())))
+    }
+
+    // The text box's insets, measured from the shape's bounds. A preset or custom outline keeps text off its corners.
+    mtd const textInset()->Math.Vector4
+    {
+        var result = .inset
+        if (.geometryKind == "rect" and not .hasTextBox) or .lineShape or .connector
+        {
+            return result
+        }
+
+        let outline = .hasTextBox ? ShapeGeometry{textArea: .textBox, hasTextArea: true} : .geometry()
+        if outline.hasTextArea and outline.textArea.width > 1 and outline.textArea.height > 1
+        {
+            result.x += Math.max(outline.textArea.x, 0)
+            result.y += Math.max(outline.textArea.y, 0)
+            result.z += Math.max(.bounds.width - outline.textArea.right(), 0)
+            result.w += Math.max(.bounds.height - outline.textArea.bottom(), 0)
+        }
+
+        // Insets larger than the box would stretch it.
+        let border = .vector or .line.isEmpty() ? 0.0_f32 : 2 * .lineWidth
+        let across = result.x + result.z
+        let down   = result.y + result.w
+        let width  = Math.max(.bounds.width - border, 0)
+        let height = Math.max(.bounds.height - border, 0)
+        if across > width
+        {
+            result.x *= width / across
+            result.z *= width / across
+        }
+
+        if down > height
+        {
+            result.y *= height / down
+            result.w *= height / down
         }
 
         return result
@@ -1200,10 +1518,19 @@ impl SlideShape
         let second = height * .connectorAdjust.y / 100_000
         let third  = width * .connectorAdjust.z / 100_000
         var local:  Array!{Math.Vector2}
-        local.add(Math.Vector2{0, 0})
+        let curve  = .isCurvedConnector() ? .geometry() : ShapeGeometry{}
+        if curve.paths.count
+        {
+            local = curve.paths[0].polyline()
+        }
+        else
+        {
+            local.add(Math.Vector2{0, 0})
+        }
+
         if .bentConnector == 0
         {
-            // A straight connector is the diagonal of its bounds.
+            // A straight connector is the diagonal of its bounds, and a curved one already has its points.
         }
         else if .bentConnector == 2
         {
@@ -1228,7 +1555,10 @@ impl SlideShape
             local.add(Math.Vector2{third, height})
         }
 
-        local.add(Math.Vector2{width, height})
+        if curve.paths.isEmpty()
+        {
+            local.add(Math.Vector2{width, height})
+        }
 
         let radians = cast(f32, .rotation * Math.ConstF32.Pi / 180)
         let sine    = Math.sin(radians)
@@ -1410,6 +1740,18 @@ impl SlideShape
         }
 
         .positioned = .hasOffset and .hasExtent
+        if .geometryKind.isEmpty() and .customOutline.isEmpty()
+        {
+            .geometryKind  = parent.geometryKind
+            .adjustments   = parent.adjustments
+            .customOutline = parent.customOutline
+            .round         = parent.round
+            .ellipse       = parent.ellipse
+            .diamond       = parent.diamond
+            .triangle      = parent.triangle
+            .chooseOutline()
+        }
+
         if not .fontSize
         {
             .fontSize = parent.fontSize
@@ -1519,6 +1861,7 @@ impl SlideShape
             .fill         = parent.fill
             .fillAlpha    = parent.fillAlpha
             .fillGradient = parent.fillGradient
+            .gradient     = parent.gradient
             .hasFill      = parent.hasFill
         }
     }

@@ -25,13 +25,16 @@ using Core, Gui.Testing, Viewers
     var curve = String.from(Polygon)
     curve.replace("<a:lnTo>", "<a:quadBezTo>")
     curve.replace("</a:lnTo>", "</a:quadBezTo>")
-    let curved = expect Pptx.SlideShape.parse(curve, ref theme)
-    Swag.require(curved.unsupported and curved.clipPolygon.isEmpty())
+    let malformed = expect Pptx.SlideShape.parse(curve, ref theme)
+    Swag.require(malformed.unsupported and malformed.clipPolygon.isEmpty() and not malformed.vector)
 
     var stroked = String.from(Polygon)
     stroked.replace("<a:noFill/>", """<a:solidFill><a:srgbClr val="FF0000"/></a:solidFill>""")
     let outline = expect Pptx.SlideShape.parse(stroked, ref theme)
-    Swag.require(outline.unsupported and outline.clipPolygon.isEmpty())
+    Swag.require(not outline.unsupported and outline.clipPolygon.isEmpty() and outline.vector)
+    let geometry = outline.geometry()
+    Swag.require(geometry.paths.count == 1 and geometry.extent() == Math.Rectangle{0, 0, 100, 100})
+    Swag.require(geometry.paths[0].svgData({}) == "M0.00 0.00L100.00 50.00L0.00 100.00Z")
 }
 
 // Layout artwork stays on the canvas, and its empty paragraphs do not lead the reading view.

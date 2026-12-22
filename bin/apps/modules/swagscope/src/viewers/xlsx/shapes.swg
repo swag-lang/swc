@@ -55,7 +55,7 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
        shape.triangle or
        shape.octagon or
        shape.lineShape or
-       shape.rightBrace or
+       shape.geometryKind == "rightBrace" or
        shape.star4 or
        shape.star5 or
        shape.wedgeRectCallout or

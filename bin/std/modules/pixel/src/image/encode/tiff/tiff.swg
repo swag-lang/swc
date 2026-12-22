@@ -258,7 +258,8 @@ internal impl IImageEncoder for Encoder
             else
             {
                 var zlib: Compress.ZLib
-                packedData     = try zlib.compress(Swag.makeSlice(raw, rawDataLen))
+                var parts = #move try zlib.compressParallelChunks(Swag.makeSlice(raw, rawDataLen))
+                packedData     = #move parts.moveToArray()
                 compressionTag = COMPRESSION_ADOBE_DEFLATE
             }
 

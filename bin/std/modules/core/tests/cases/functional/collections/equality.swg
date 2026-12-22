@@ -171,3 +171,87 @@ func names(values: [..] const string)->Array!{String}
     h.add(1, two)
     Swag.require(g != h)
 }
+
+struct EqualityJob
+{
+    priority: s32
+    name:     string = ""
+}
+
+// A queue compares its elements, equal priorities included, whatever order they were pushed in.
+#test
+{
+    func job(priority: s32, name: string)->EqualityJob => {priority, name}
+    func byPriority(left, right: *const EqualityJob)->s32 => left.priority <=> right.priority
+
+    func queue(jobs: [..] const EqualityJob)->PriorityQueue!{EqualityJob}
+    {
+        var result = PriorityQueue!{EqualityJob}.create(ref byPriority)
+        for job in jobs
+        {
+            result.push(job)
+        }
+
+        return result
+    }
+
+    let empty: PriorityQueue!{EqualityJob}
+    Swag.require(empty == queue([]))
+
+    let a = queue([job(1, "a"), job(2, "b"), job(2, "c"), job(3, "d"), job(2, "b")])
+    let b = queue([job(2, "b"), job(3, "d"), job(2, "c"), job(2, "b"), job(1, "a")])
+    Swag.require(a == b)
+    Swag.require(a != queue([job(2, "b"), job(3, "d"), job(2, "c"), job(2, "c"), job(1, "a")]))
+    Swag.require(a != queue([job(2, "b"), job(3, "d"), job(2, "c"), job(1, "b"), job(1, "a")]))
+    Swag.require(a != queue([job(1, "a")]))
+}
+
+// Buffers compare their bytes across bucket boundaries.
+#test
+{
+    var a, b: ConcatBuffer
+    Swag.require(a == b)
+    a.setBucketSize(4)
+    b.setBucketSize(7)
+    for index in 50
+    {
+        a.addBytes([cast(u8, index)])
+    }
+
+    for index in 25
+    {
+        b.addBytes([cast(u8, index * 2), cast(u8, index * 2 + 1)])
+    }
+
+    Swag.require(a == b)
+    b.addBytes([1])
+    Swag.require(a != b)
+    a.addBytes([2])
+    Swag.require(a != b)
+
+    // Retained storage is not content.
+    a.clear()
+    b.clear()
+    Swag.require(a == b)
+    a.addBytes([1, 2, 3])
+    Swag.require(a != b)
+}
+
+// An array that owns objects compares them, not their addresses.
+#test
+{
+    var a, b: ArrayPtr!{EqualityJob}
+    a.addNew().name = "x"
+    b.addNew().name = "x"
+    Swag.require(a.first() != b.first() and a == b)
+    a.add(cast(maybe *EqualityJob, null))
+    b.add(cast(maybe *EqualityJob, null))
+    Swag.require(a == b)
+    b[1] = b.allocate()
+    Swag.require(a != b)
+    b.first()!.name = "y"
+    Swag.require(a != b)
+
+    let c = a
+    Swag.require(a == c)
+}

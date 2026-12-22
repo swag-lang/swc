@@ -14,6 +14,7 @@ struct SurfaceFormat
     shiftY:      u32       = 1
     matrix:      YuvMatrix = .Bt601
     studioRange: bool      = true
+    namesMatrix: bool      = false     // Whether the pictures name their matrix or leave it to the container.
 }
 
 impl SurfaceFormat

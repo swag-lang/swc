@@ -377,13 +377,15 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
     Swag.require(decodeError(ref hidden, 0, "VP9 packet shows no picture at its presentation time"))
     checkPicture(ref hidden, ref picture, 1, KeyPictures[1], 0.04)
 
-    // The visual sample entry stores its width 24 bytes after its type and reserved fields.
+    // The visual sample entry stores its width 24 bytes after its type and reserved fields. Pictures
+    // keep their coded size when it differs.
     bytes[samples] = 0x82
     let width = findBytes(bytes.toSlice(), "vp09") + 4 + 25
     Swag.require(bytes[width] == PictureWidth)
     bytes[width] = PictureWidth + 1
     var resized = expect Reader.openMemory("resized.mp4", bytes.toSlice(), pictureOnly: true)
-    Swag.require(decodeError(ref resized, 0, "VP9 pictures with a coded size other than their track's are not supported"))
+    Swag.require(resized.width() == PictureWidth + 1)
+    checkPicture(ref resized, ref picture, 0, KeyPictures[0], 0)
 }
 
 // The packet index reads only the first byte of each coded frame.
@@ -419,34 +421,37 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
     check([0x80_u8, 0x86, 0xC1, 1, 9, 0xC1], true, false)
 }
 
-// A superframe that hides a picture after showing one is refused instead of losing a picture.
+// A superframe may show a picture and then replace every reference with a hidden one.
 #test
 {
     let source = readFixture("vp9-keyframes.mp4")
     let first  = findBytes(source.toSlice(), KeyStart)
-    let next   = first + 4 + findBytes(source.toSlice()[first + 4 to], KeyStart)
-    let size   = next - first
-    let frame  = source.toSlice()[first until next]
-    let index  = [0xC9_u8, Math.byteAt(size, 0), Math.byteAt(size, 1), Math.byteAt(size, 0), Math.byteAt(size, 1), 0xC9]
+    let second = first + 4 + findBytes(source.toSlice()[first + 4 to], KeyStart)
+    let end    = second + 4 + findBytes(source.toSlice()[second + 4 to], KeyStart)
+    let sizes  = [second - first, end - second]
+    let index  = [0xC9_u8, Math.byteAt(sizes[0], 0), Math.byteAt(sizes[0], 1), Math.byteAt(sizes[1], 0), Math.byteAt(sizes[1], 1), 0xC9]
 
     var bytes: Array!{u8}
-    bytes.add(frame)
-    bytes.add(frame)
+    bytes.add(source.toSlice()[first until end])
     bytes.add(index)
 
     var stream:  Vp9.Stream
     var picture: PlanarFrame
     let entry = SampleEntry{offset: 0, size: bytes.count, isSync: true}
     expect stream.open([entry], [], {}, PictureWidth, PictureHeight)
-    var media = ByteSource.openMemory(bytes.toSlice())
-    expect stream.decodeNextPlanes(ref media, ref picture)
-    Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == KeyPictures[0][0])
 
-    bytes[size] = 0x80
-    var outcome: Swag.Error
-    stream.packets.seekTo(0)
-    discard catch stream.decodeNextPlanes(ref media, ref picture) into outcome
-    Swag.require(hasMessage(ref outcome, "VP9 packets with a hidden picture after the displayed one are not supported"))
+    // The last picture shown is the one of the packet.
+    for hidden in [false, true]
+    {
+        bytes[sizes[0]] = hidden ? 0x80 : 0x82
+        var media = ByteSource.openMemory(bytes.toSlice())
+        stream.packets.seekTo(0)
+        expect stream.decodeNextPlanes(ref media, ref picture)
+        let expected = KeyPictures[hidden ? 0 : 1]
+        Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == expected[0])
+        Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == expected[1])
+        Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == expected[2])
+    }
 }
 
 // Seeks start from the key before the picture and rebuild every reference it needs.
@@ -467,25 +472,31 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
         Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == 0xDE132EF2)
     }
 
-    // An intra-only picture hidden in a superframe changes the coded size, as does the second
-    // key. Only the ranks that show those pictures fail; the one between them shows the first key.
-    const Resized = "VP9 pictures with a coded size other than their track's are not supported"
+    // An intra-only picture hidden in a superframe changes the coded size, as does the second key.
+    // Each picture keeps its own, whichever order they are read in.
+    const Large = [0x7AB55DD2_u32, 0x2072537B, 0xE6E0BA7A]
+    const Small = [0x24D88361_u32, 0x3A68B0F8, 0xBB5388B4]
+    const Tiny  = [0x953E02FB_u32, 0x973A4FBF, 0xB8179C7E]
+    let shown = [
+        {width: 96_s32, height: 64_s32, crc: Large}, {width: 32_s32, height: 24_s32, crc: Small},
+        {width: 96_s32, height: 64_s32, crc: Large}, {width: 32_s32, height: 24_s32, crc: Small},
+        {width: 8_s32, height: 8_s32, crc: Tiny}, {width: 8_s32, height: 8_s32, crc: Tiny}]
     var reader = expect Reader.open(videoFixturePath("vp9-intra-only.webm"), pictureOnly: true)
+    var packed: Image
     for rank in [2_u64, 1, 0, 2, 3, 4, 5, 2]
     {
-        if rank == 0 or rank == 2
-        {
-            expect reader.decodeFramePlanesInto(ref picture, rank)
-            Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == 0x7AB55DD2)
-            Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == 0x2072537B)
-            Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == 0xE6E0BA7A)
-        }
-        else
-        {
-            Swag.require(decodeError(ref reader, rank, Resized))
-        }
+        expect reader.decodeFramePlanesInto(ref picture, rank)
+        Swag.require(picture.isValid() and
+                     picture.width == shown[rank].width and
+                     picture.height == shown[rank].height)
+        Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == shown[rank].crc[0])
+        Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == shown[rank].crc[1])
+        Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == shown[rank].crc[2])
+        expect reader.decodeFrameInto(ref packed, rank)
+        Swag.require(packed.width == picture.width and packed.height == picture.height)
     }
 
+    Swag.require(reader.width() == 96 and reader.height() == 64)
     Swag.require(reader.frameCount() == 6)
     Swag.require(reader.syncFrameAt(1) == 4 and reader.syncFrameAt(5) == 6)
 }

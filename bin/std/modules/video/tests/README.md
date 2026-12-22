@@ -1097,8 +1097,8 @@ Its 2,548 bytes have SHA-256
 track declares 96×64, the size of the first key. Its 4,086 bytes have SHA-256
 `ab05e5aafe9d3c563469beb5e3af2b6cd93a5bf21ce33a4b3895e365cd98de78`.
 
-The CRC-32 values in `vp9.container.swg` are those of the planes FFmpeg 6.1.1 decodes. For
-`vp9-intra-only.webm` only the 96×64 pictures are compared, since FFmpeg scales the others.
+The CRC-32 values in `vp9.container.swg` are those of the planes FFmpeg 6.1.1 decodes. Those of
+`vp9-intra-only.webm` come from the libvpx 1.14.0 interface, since FFmpeg scales pictures to one size.
 All six files are covered by this repository's licence.
 
 `vp9-inter.webm` holds 48 displayed 96×64 Profile 0 pictures at 25 fps in groups of 16. Each group

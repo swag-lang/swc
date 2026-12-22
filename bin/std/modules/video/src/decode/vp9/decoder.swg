@@ -40,7 +40,7 @@ struct Decoder
         segmentMaps:  [2] Array!{u8}     // The map in force and the one being decoded, by `currentMap`.
         current:      u32
         currentMap:   u32
-        frames:       [9] Surface     // Eight references plus one slot for publication.
+        frames:       [10] Surface     // Eight references, the picture being decoded and the one presented last.
         presentation: DecodedPicture
         nextIndex:    u64
         format:       SurfaceFormat
@@ -52,10 +52,12 @@ impl Decoder
     // Releases the references and decoded surfaces before starting at a new entry point.
     mtd reset()
     {
-        .references = ReferenceSlots{}
-        .inherited  = InheritedLayout{}
-        .preceding  = PrecedingFrame{}
-        .nextIndex  = 0
+        .references   = ReferenceSlots{}
+        .inherited    = InheritedLayout{}
+        .preceding    = PrecedingFrame{}
+        .nextIndex    = 0
+        .format       = SurfaceFormat{}
+        .presentation = DecodedPicture{}
         for ref context in .contexts
         {
             deref context = ProbabilityContext{}
@@ -73,8 +75,8 @@ impl Decoder
     // publishes its refresh after decoding succeeds, including within a superframe. A failed
     // submission leaves the previous references and entropy contexts available.
     //
-    // The picture borrows decoder storage until the next submission or reset. Keep the
-    // decoder in place while using the presentation.
+    // The picture borrows decoder storage until another one is presented or the decoder is reset. Keep
+    // the decoder in place while using the presentation.
     mtd decodeFrame(bytes: [..] const u8)->maybe *const DecodedPicture fail
     {
         const MaxSamples = 8192_u64 * 8192
@@ -91,7 +93,7 @@ impl Decoder
             fail UnsupportedFormatError{"VP9 decoding supports up to 67108864 luma samples per frame"}
         }
 
-        let format = header.kind == .Inter ? .format : try surfaceFormat(ref header)
+        let format = header.kind == .Inter ? .format : try surfaceFormat(ref header, .format)
         if header.kind == .Inter
         {
             for slot in [header.lastReference, header.goldenReference, header.altReference]
@@ -233,19 +235,30 @@ impl Decoder
     {
         for index in .frames.count where not .references.retainsSurface(cast(u8, index))
         {
-            return cast(u8, index)
+            if .presentation.surface != ref .frames[index]
+            {
+                return cast(u8, index)
+            }
         }
 
         unreachable
     }
 }
 
-private func surfaceFormat(header: *const ParsedFrameHeader)->SurfaceFormat fail
+// Reads the format an intra picture sets. `current` is the one in force before it.
+private func surfaceFormat(header: *const ParsedFrameHeader, current: SurfaceFormat)->SurfaceFormat fail
 {
     var result = SurfaceFormat{bitDepth: header.bitDepth,
                                shiftX: cast(u32, header.subsamplingX),
                                shiftY: cast(u32, header.subsamplingY),
-                               studioRange: not header.fullRange}
+                               studioRange: not header.fullRange,
+                               namesMatrix: header.colorSpace != 0}
+    if header.kind == .IntraOnly and header.profile == 0
+    {
+        // The color this picture implies names no more than the picture before it.
+        result.namesMatrix = current.namesMatrix
+    }
+
     switch header.colorSpace
     {
     case 0, 1, 3: result.matrix = .Bt601

@@ -1,6 +1,6 @@
 //! Format: VP9 picture track of a container.
 //! Supported: Every profile, single and superframe packets, packets that show no picture, repeated pictures, seeks from key packets, `vpcC` records and WebM codec features.
-//! Not supported: RGB, displayed pictures whose coded size differs from their track, and packets that decode a hidden picture after the displayed one.
+//! Not supported: RGB.
 //! Role: This file joins stored packets to the VP9 decoder and presents its pictures by display rank.
 //
 #global namespace Vp9
@@ -118,15 +118,12 @@ private struct FrameTag
 {
     isKey:   bool
     isShown: bool
-    unspecifiedMatrix: bool     // A key picture leaves the matrix to its container.
 }
 
 // Reads the marker, profile, kind and display flag, which the first byte holds whole.
 private func readFrameTag(bytes: [..] const u8)->FrameTag fail
 {
-    const FrameMarker      = 2_u8
-    const KeyColorByte     = 4_u64
-    const UnspecifiedColor = 0_u8
+    const FrameMarker = 2_u8
     if not bytes.count or (bytes[0] >> 6) != FrameMarker
     {
         fail InvalidFormatError{"VP9 packet has an invalid frame marker"}
@@ -139,14 +136,6 @@ private func readFrameTag(bytes: [..] const u8)->FrameTag fail
     var tag: FrameTag
     tag.isShown = showsExisting or (flags & 1) != 0
     tag.isKey   = not showsExisting and (flags & 2) == 0
-    if tag.isKey and bytes.count > KeyColorByte
-    {
-        // The colour space follows the sync code, after a bit-depth flag in the upper two profiles.
-        let hasDepthFlag = (bytes[0] & 0x10) != 0
-        let shift        = 5_u8 - cast(u8, hasDepthFlag) - cast(u8, isProfile3)
-        tag.unspecifiedMatrix = ((bytes[KeyColorByte] >> shift) & 7) == UnspecifiedColor
-    }
-
     return tag
 }
 
@@ -179,13 +168,12 @@ func summarizePacket(bytes: [..] const u8)->PacketSummary
 #[Swag.NoCopy]
 struct Stream
 {
-    decoder:            Decoder
-    packets:            PacketTrack
-    width:              s32
-    height:             s32
+    decoder:   Decoder
+    packets:   PacketTrack
+    width:     s32
+    height:    s32
     matrixCoefficients: u16 = UnspecifiedMatrix
-    converted:          PlanarFrame     // Holds the pictures whose samples are not 8-bit planar YUV.
-    inferMatrix:        bool            // The current key picture leaves its matrix unspecified.
+    converted: PlanarFrame     // Holds the pictures whose samples are not 8-bit planar YUV.
 }
 
 impl Stream
@@ -206,9 +194,8 @@ impl Stream
     private mtd submitPacket(data: [..] const u8, restarts: bool)->maybe *const DecodedPicture fail
     {
         let packet = try indexPacket(data)
-        var picture: maybe *const DecodedPicture
-        var shown:   bool
-        var offset:  u64
+        var shown:  maybe *const DecodedPicture
+        var offset: u64
         for frame in packet.frameCount
         {
             let end   = offset + packet.frameSizes[frame]
@@ -220,22 +207,17 @@ impl Stream
                 fail InvalidFormatError{"VP9 packet marked as a key does not start with a key picture"}
             }
 
-            picture = try .decoder.decodeFrame(bytes)
-            shown   = shown or picture != null
-            if tag.isKey
+            // The shown picture survives the hidden ones after it.
+            let picture = try .decoder.decodeFrame(bytes)
+            if picture
             {
-                .inferMatrix = tag.unspecifiedMatrix
+                shown = picture
             }
 
             offset = end
         }
 
-        if shown and not picture
-        {
-            fail UnsupportedFormatError{"VP9 packets with a hidden picture after the displayed one are not supported"}
-        }
-
-        return picture
+        return shown
     }
 
     private mtd decodePicture(source: *ByteSource)->*const Surface fail
@@ -255,21 +237,15 @@ impl Stream
             fail InvalidFormatError{"VP9 packet shows no picture at its presentation time"}
         }
 
-        let surface = picture.frame()
-        if surface.width != .width or surface.height != .height
-        {
-            fail UnsupportedFormatError{"VP9 pictures with a coded size other than their track's are not supported"}
-        }
-
         .packets.advance()
-        return surface
+        return picture.frame()
     }
 
     // Returns the matrix of a picture. One that names none takes the matrix its container declares, or the
     // usual one for its size.
     private mtd const matrix(surface: *const Surface)->YuvMatrix
     {
-        if not .inferMatrix
+        if surface.format.namesMatrix
         {
             return surface.format.matrix
         }

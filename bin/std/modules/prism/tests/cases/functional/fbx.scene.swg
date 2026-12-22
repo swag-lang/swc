@@ -239,6 +239,11 @@ func areaOf(scene: *const Scene)->f32
     let turned = expect decode(mesh("1,1,0,1,2,0,0,2,0,0,0,0,2,0,0,2,1,0", "0,1,2,3,4,-6", ""), PlaceOne)
     Swag.require(turned.triangleCount() == 4 and Math.abs(areaOf(ref turned) - 3) < Epsilon)
 
+    // A polygon without area is left out, and a mesh of nothing else draws nothing.
+    let flat = expect decode(mesh("0,0,0,1,0,0,0,1,0,2,0,0,3,0,0,4,0,0", "0,1,-3,0,3,4,-6", ""), PlaceOne)
+    Swag.require(flat.triangleCount() == 1)
+    Swag.require((expect decode(mesh("0,0,0,1,0,0,2,0,0,3,0,0", "0,1,2,-4", ""), PlaceOne)).meshes.isEmpty())
+
     // Loose edges are left out.
     let edges = expect decode(mesh("0,0,0,1,0,0,0,1,0", "0,-2,0,1,-3", ""), PlaceOne)
     Swag.require(edges.triangleCount() == 1)

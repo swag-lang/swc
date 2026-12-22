@@ -49,6 +49,8 @@ private const BuiltinImageSignatures = [
     ImageSignature{#typeof(Gif.SetDecoder), {0, 6, 0x474946383961, 0, 0, 0}},
     ImageSignature{#typeof(Tiff.Decoder), {0, 4, 0x49492A00, 0, 0, 0}},
     ImageSignature{#typeof(Tiff.Decoder), {0, 4, 0x4D4D002A, 0, 0, 0}},
+    ImageSignature{#typeof(Tiff.Decoder), {0, 4, 0x49492B00, 0, 0, 0}},
+    ImageSignature{#typeof(Tiff.Decoder), {0, 4, 0x4D4D002B, 0, 0, 0}},
     ImageSignature{#typeof(Webp.Decoder), {0, 4, 0x52494646, 8, 4, 0x57454250}},
     ImageSignature{#typeof(Qoi.Decoder), {0, 4, 0x716F6966, 0, 0, 0}},
     ImageSignature{#typeof(Sgi.Decoder), {0, 2, 0x01DA, 0, 0, 0}},

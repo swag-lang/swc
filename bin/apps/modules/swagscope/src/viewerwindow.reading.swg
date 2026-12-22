@@ -1,7 +1,5 @@
 impl ViewerWindow
 {
-    private mtd const isFolderReading()->bool => .playMode == .Folder or .playMode == .Shuffle
-
     // Returns the progress rendering and shuffle choice to their neutral state.
     private mtd resetFolderReading()
     {

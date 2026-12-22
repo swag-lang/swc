@@ -18,24 +18,56 @@ private struct FilterOptions
     text: String
 }
 
+const FilterTypeAction = "scope.diskUsage.filterDiskType"
+const FilterTypeHelp   = "Use --extension with a leading dot, or --extension= for files without an extension."
+
+private struct TypeFilterOptions
+{
+    extension: String
+}
+
 impl Panel
 {
     mtd publishProjection()
     {
         .updating = true
         defer .updating = false
-        let scroll = .filesList.scrollWnd.scrollPos
-        .filesList.setVirtualCount(cast(u32, .projected.rows.count))
+        let scroll = .projected.mode == .discarded.mode ? .filesList.scrollWnd.scrollPos : Math.Point{}
+        if .filesList.isVirtual
+        {
+            .filesList.updateVirtualCount(cast(u32, .projected.rows.count))
+        }
+        else
+        {
+            .filesList.setVirtualCount(cast(u32, .projected.rows.count))
+        }
         .filesList.scrollWnd.setScrollPos(scroll.x, scroll.y)
         .filesList.header.clearSortIndicator()
-        .filesList.header.setSortIndicator(.query.sortColumn, .query.descending ? .Descending : .Ascending)
+        if .projected.mode == .Duplicates
+        {
+            .filesList.header.updateFlags(remove: .Clickable)
+        }
+        else
+        {
+            .filesList.header.updateFlags(.Clickable)
+            .filesList.header.setSortIndicator(.query.sortColumn, .query.descending ? .Descending : .Ascending)
+        }
+        .filesList.unselectAll()
         if let row = .projected.rowIndex.tryFind(.query.selected)
         {
             .filesList.setFocusedIndex(row.value, ensureVisible: .request.query.reveal)
             .filesList.selectLine(row.value)
         }
+        .filesList.listView.invalidate()
 
-        .typesList.setVirtualCount(cast(u32, .projected.types.count))
+        if .typesList.isVirtual
+        {
+            .typesList.updateVirtualCount(cast(u32, .projected.types.count))
+        }
+        else
+        {
+            .typesList.setVirtualCount(cast(u32, .projected.types.count))
+        }
         .updateTypeSelection()
         .map.refreshTiles()
     }
@@ -46,7 +78,7 @@ impl Panel
         let root    = ref .projected.root
         let measure = .projected.allocated and root.unknownAllocation ? labels.ui_Unknown :
                       displaySize(.projected.allocated ? root.allocated : root.bytes).toString()
-        .summary.setText(.projected.ready ? Format.toString(labels.ui_Amount, measure) : "")
+        .summary.setText(.projected.ready and not .awaitingFirstProjection ? Format.toString(labels.ui_Amount, measure) : "")
         let paths = root.id ? root.path.toString() :
                     .paths.count == 1 ? .paths[0].toString() :
                     Format.toString(labels.ui_Many, .paths.count).toString()
@@ -54,74 +86,7 @@ impl Panel
         .sourceLabel.setText(Path.fileName(paths) orelse paths)
         .sourceLabel.toolTip = paths
         .scopeBar.show(.query.visibleRoot != 0)
-        let capacity = .projected.space
-        var reading: String
-        if capacity.capacity and not root.id
-        {
-            reading = Format.toString(labels.ui_Capacity, displaySize(capacity.free), displaySize(capacity.capacity))
-            if .state == .Complete and not .cached and
-               not .projected.failures and
-               not root.unknownAllocation and
-               not Path.directoryName(.paths[0]) and
-               capacity.capacity >= capacity.free and
-               capacity.capacity - capacity.free >= root.allocated
-            {
-                reading += " · "
-                reading += Format.toString(labels.ui_Unassigned, displaySize(capacity.capacity - capacity.free - root.allocated))
-            }
-        }
-
-        var status: String
-        switch #complete .state
-        {
-        case .Running:  status = Format.toString(labels.ui_Scanning, root.files)
-        case .Paused:   status = Format.toString(labels.ui_Paused, root.files)
-        case .Stopped:  status = Format.toString(labels.ui_Stopped, root.files)
-        case .Complete: status = Format.toString(labels.ui_Complete, root.files)
-        }
-
-        if .cached and .state == .Complete
-        {
-            status = Format.toString(labels.ui_Cached, root.files)
-        }
-
-        if .projected.failures
-        {
-            status = Format.toString(labels.ui_Partial, status, .projected.failures)
-        }
-
-        if .query.mode == .Duplicates
-        {
-            if .findingDuplicates
-            {
-                status = labels.ui_FindingDuplicates
-            }
-            else if .projected.duplicatesReady
-            {
-                status = Format.toString(labels.ui_DuplicateGroups, .projected.duplicateGroups, .projected.duplicateSkipped)
-            }
-        }
-
-        if .state == .Complete
-        {
-            status += " | "
-            status += .volumeMetadata and .folderScan ? labels.ui_MixedScan : .volumeMetadata ? labels.ui_Ntfs : labels.ui_FolderScan
-        }
-
-        if .projected.omittedRows
-        {
-            status += " · "
-            status += Format.toString(labels.ui_OmittedRows, .projected.omittedRows)
-        }
-
-        if not reading.isEmpty()
-        {
-            status += " · "
-            status += reading
-        }
-
-        .status.setText(status)
-        .status.toolTip = .nextPath
+        .refreshStatus()
         .spinner.show(.state == .Running or .findingDuplicates)
         let pauseTitle = .state == .Paused ? labels.ui_Resume : labels.ui_Pause
         if .pause.toolTip != pauseTitle
@@ -135,6 +100,109 @@ impl Panel
         .refreshButton.show(.state == .Complete or .state == .Stopped)
         .metric.setSelectedIndex(.query.allocated ? 1 : 0, notify: false)
         .resultsMode.setSelectedIndex(cast(u32, .query.mode))
+    }
+
+    private mtd refreshStatus()
+    {
+        let labels = texts()
+        let files  = Viewer.groupThousands(.awaitingFirstProjection ? 0_u64 : .projected.root.files)
+        var scan: String
+        switch #complete .state
+        {
+        case .Running:  scan = Format.toString(labels.ui_Scanning, files)
+        case .Paused:   scan = Format.toString(labels.ui_Paused, files)
+        case .Stopped:  scan = Format.toString(labels.ui_Stopped, files)
+        case .Complete: scan = Format.toString(.cached ? labels.ui_Cached : labels.ui_Complete, files)
+        }
+
+        if .volumeMetadata or .folderScan
+        {
+            scan += " · "
+            scan += .volumeMetadata and .folderScan ? labels.ui_MixedScan : .volumeMetadata ? labels.ui_Ntfs : labels.ui_FolderScan
+        }
+
+        var status = scan
+        var empty  = .query.hasFilter() ? labels.ui_NoMatches : labels.ui_Empty
+        if .query.mode == .Duplicates
+        {
+            if .state == .Running or .state == .Paused
+            {
+                empty = labels.ui_DuplicatesWaiting
+            }
+            else if .findingDuplicates
+            {
+                empty = labels.ui_FindingDuplicates
+            }
+            else if .projected.duplicatesReady
+            {
+                empty = .projected.duplicateGroups ? labels.ui_NoMatches : labels.ui_NoDuplicates
+                if .projected.duplicateGroups
+                {
+                    status = Format.toString(labels.ui_DuplicateGroups, Viewer.groupThousands(.projected.duplicateGroups))
+                }
+            }
+        }
+        else if .findingDuplicates
+        {
+            status = labels.ui_FindingDuplicates
+        }
+        .filesList.setEmptyText(empty)
+
+        let showScanInDetails = status != scan
+        if not .awaitingFirstProjection and .projected.failures
+        {
+            status += " · "
+            status += Format.toString(labels.ui_Partial, Viewer.groupThousands(.projected.failures))
+        }
+
+        var details = showScanInDetails ? Format.toString("%\n%", status, scan) : status
+        if .cached and .state == .Complete
+        {
+            details += "\n"
+            details += labels.ui_CachedHint
+        }
+        if .query.mode == .Duplicates and .projected.duplicateSkipped
+        {
+            details += "\n"
+            details += Format.toString(labels.ui_DuplicateSkipped, Viewer.groupThousands(.projected.duplicateSkipped))
+        }
+        if not .awaitingFirstProjection and .projected.omittedRows
+        {
+            details += "\n"
+            details += Format.toString(labels.ui_OmittedRows, Viewer.groupThousands(.projected.omittedRows))
+        }
+        .appendCapacityDetails(ref details)
+        if not .nextPath.isEmpty()
+        {
+            details += "\n"
+            details += .nextPath
+        }
+
+        .status.setText(status)
+        .status.toolTip = details
+    }
+
+    private mtd appendCapacityDetails(details: *String)
+    {
+        let root     = ref .projected.root
+        let capacity = .projected.space
+        if .awaitingFirstProjection or not capacity.capacity or root.id
+        {
+            return
+        }
+
+        details.append('\n'_u8)
+        details.append(Format.toString(texts().ui_Capacity, displaySize(capacity.free), displaySize(capacity.capacity)))
+        if .state == .Complete and not .cached and
+           not .projected.failures and
+           not root.unknownAllocation and
+           not Path.directoryName(.paths[0]) and
+           capacity.capacity >= capacity.free and
+           capacity.capacity - capacity.free > root.allocated
+        {
+            details.append('\n'_u8)
+            details.append(Format.toString(texts().ui_Unassigned, displaySize(capacity.capacity - capacity.free - root.allocated)))
+        }
     }
 
     mtd changeFilter()
@@ -163,6 +231,11 @@ impl Panel
 
     mtd sort(column: u32)
     {
+        if .query.mode == .Duplicates
+        {
+            return
+        }
+
         let order = column == 2 ? 1 : column
         .query.descending = .query.sortColumn == order ? not .query.descending : order != 0
         .query.sortColumn = order
@@ -192,10 +265,9 @@ impl Panel
     private mtd updateTypeSelection()
     {
         .typesList.unselectAll()
-        if .query.hasTypeFilter or (.hasSelection and not .selected.directory)
+        if .query.hasTypeFilter
         {
-            let ext = .query.hasTypeFilter ? .query.typeFilter : .selected.extension
-            if let index = .projected.typeIndex.tryFind(ext)
+            if let index = .projected.typeIndex.tryFind(.query.typeFilter)
             {
                 .typesList.setFocusedIndex(index.value, ensureVisible: false)
                 .typesList.selectLine(index.value)
@@ -205,15 +277,51 @@ impl Panel
         .typesList.invalidate()
     }
 
-    mtd selectType(name: string)
+    mtd clearTypeFilter()
     {
-        .query.hasTypeFilter = not .query.hasTypeFilter or .query.typeFilter != name
-        .query.typeFilter    = name
+        .query.hasTypeFilter = false
+        .query.typeFilter.clear()
+        .updateTypeFilter()
+    }
+
+    private mtd updateTypeFilter()
+    {
+        .clearType.updateCommandState()
+        .clearType.setQuietText(texts().ui_ClearType)
         .clearType.show(.query.hasTypeFilter)
-        .requestProjection()
         .synchronizeTypeSelection()
+        .requestProjection()
         .map.invalidate()
     }
+
+    private mtd filterType(arguments: [..] const string) fail
+    {
+        var options: TypeFilterOptions
+        let parsed = try CommandLine.parse(ref options, arguments)
+        let extension = options.extension.toLower()
+        if not parsed.isSet(ref options.extension) or not .projected.typeIndex.tryFind(extension)
+        {
+            fail BadParameterError{"Select an extension present in the file type list"}
+        }
+
+        .query.hasTypeFilter = true
+        .query.typeFilter    = extension
+        if .hasSelection and not .selected.directory and .selected.extension != extension
+        {
+            .clearSelection()
+        }
+
+        .updateTypeFilter()
+    }
+
+    mtd runTypeFilter(arguments: [..] const string) fail
+    {
+        var catalog: Commands.Catalog
+        try .registerUsageCommands(ref catalog, .paths[0])
+        try catalog.run(.usageTarget(), FilterTypeAction, arguments)
+    }
+
+    private mtd usageTarget()->String => Format.toString("scope.diskUsage.%", cast(u64, me))
 
     mtd registerUsageCommands(catalog: *Commands.Catalog, label: string) fail
     {
@@ -247,8 +355,14 @@ impl Panel
                                           discard try CommandLine.parse(ref options, arguments)
                                           panel.filter.setText(options.text)
                                       }}
-        let target = Format.toString("scope.diskUsage.%", cast(u64, me))
-        try catalog.join(target, label, [summary, filter])
+        let byType = Commands.Binding{spec: {name: FilterTypeAction,
+                                             title: texts().ui_FilterType,
+                                             description: "Show files with the selected extension in the scan results.",
+                                             argumentHelp: FilterTypeHelp,
+                                             argumentRequired: true,
+                                             argumentType: TypeFilterOptions},
+                                      invoke: func|panel = me|(_, arguments, _) fail { try panel.filterType(arguments) }}
+        try catalog.join(.usageTarget(), label, [summary, filter, byType])
     }
 }
 
@@ -273,9 +387,17 @@ func fillFileRow(list: *ListCtrl, line: maybe *ListLine, index: u32)
     let dimension = themeRowIconSize(panel.themeMetrics())
     let glyph     = not entry.failure.isEmpty() ? theme.icon(.Warning, dimension) :
                     entry.directory ? theme.icon(.Folder, dimension) : theme.fileGlyph(entry.name, false, dimension)
-    let title = row.group ? Format.toString("% · %", row.group, entry.path) :
-                entry.directory ? Format.toString("% %", row.expanded ? "⌄" : "›", entry.name) :
-                String.from(entry.name)
+    var title = String.from(entry.name)
+    if panel.projected.mode != .Tree
+    {
+        let directory = Path.directoryName(entry.path) orelse ""
+        title = row.group ? Format.toString("% · % · %", row.group, entry.name, directory) :
+                            Format.toString("% · %", entry.name, directory)
+    }
+    else if entry.directory
+    {
+        title = Format.toString("% %", row.expanded ? "⌄" : "›", entry.name)
+    }
     line.level = row.depth
     line.setItem(0, title, glyph)
     let allocated = panel.projected.allocated

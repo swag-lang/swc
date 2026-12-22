@@ -182,7 +182,9 @@ impl ViewerHomeFolders
                 }
             }
 
-            if .addPlace(deref drive, .Drives)
+            var root = deref drive
+            Path.normalize(ref root)
+            if .addPlace(root, .Drives)
             {
                 count += 1
             }

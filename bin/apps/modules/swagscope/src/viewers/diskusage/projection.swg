@@ -27,6 +27,11 @@ struct Query
     mode:          ResultMode
 }
 
+impl Query
+{
+    mtd const hasFilter()->bool => .hasTypeFilter or not .text.isEmpty()
+}
+
 struct DisplayEntry
 {
     id:                u32
@@ -63,9 +68,11 @@ struct FileType
 
 struct MapEntry
 {
-    entry:    DisplayEntry
-    bytes:    u64
-    children: Array!{u32}
+    entry:         DisplayEntry
+    bytes:         u64
+    children:      Array!{u32}
+    colorIndex:    u32
+    alternateTone: bool
 }
 
 struct UsageBreakdown
@@ -90,6 +97,8 @@ struct Projection
 {
     using breakdown:  UsageBreakdown
     allocated:        bool
+    mode:             ResultMode
+    filtered:         bool
     root:             DisplayEntry
     rows:             Array!{Row}
     omittedRows:      u64
@@ -138,10 +147,12 @@ impl Projection
 
 struct ProjectionBuilder
 {
-    model:    *const Model
-    query:    *const Query
-    result:   *Projection
-    expanded: *const HashSet!{u32}
+    model:            *const Model
+    query:            *const Query
+    result:           *Projection
+    expanded:         *const HashSet!{u32}
+    collapsedMatches: *const HashSet!{u32}
+    matchingFolders:  HashSet!{u32}
 }
 
 private func displayEntry(id: u32, entry: *const Entry)->DisplayEntry
@@ -170,6 +181,8 @@ impl ProjectionBuilder
         .result.space            = .model.space
         .result.failures         = .model.failures
         .result.allocated        = .query.allocated
+        .result.mode             = .query.mode
+        .result.filtered         = .query.hasFilter()
         .result.duplicateGroups  = duplicates.groups.count
         .result.duplicateSkipped = duplicates.skipped
         .result.duplicatesReady  = duplicatesReady
@@ -178,22 +191,29 @@ impl ProjectionBuilder
                      cache.entryCount == .model.entries.count and
                      cache.failures == .model.failures and
                      cache.allocated == .query.allocated
-        let flat = .query.mode != .Duplicates and
-                   (.query.mode == .Largest or .query.hasTypeFilter or not .query.text.isEmpty())
+        let flat         = .query.mode == .Largest
+        let filteredTree = .query.mode == .Tree and .query.hasFilter()
         var files: Array!{u32}
-        if not cached or flat
+        if not cached or flat or filteredTree
         {
             var types: HashTable!{String, u64}
-            let visit = func|builder = me, cached, flat, types = ref types, files = ref files|(id: u32)
+            let visit = func|builder = me, cached, flat, filteredTree, root, types = ref types, files = ref files|(id: u32)
             {
                 if not cached
                 {
                     builder.addFileType(types, id)
                 }
 
-                if flat and builder.matches(id)
+                if (flat or filteredTree) and builder.matches(id)
                 {
-                    files.add(id)
+                    if flat
+                    {
+                        files.add(id)
+                    }
+                    else
+                    {
+                        builder.includeAncestors(id, root)
+                    }
                 }
             }
 
@@ -226,9 +246,9 @@ impl ProjectionBuilder
         }
         else
         {
-            for child in .sortedChildren(root)
+            for child in .sortedChildren(root, filteredTree)
             {
-                .appendTree(child, 0)
+                .appendTree(child, 0, filteredTree)
             }
         }
 
@@ -256,6 +276,16 @@ impl ProjectionBuilder
                (.query.text.isEmpty() or Utf8.indexOf(entry.path, .query.text, comparisonType: .Latin1NoCase) != Swag.U64.Max)
     }
 
+    private mtd includeAncestors(id, root: u32)
+    {
+        var parent = .model.entries[id].parent
+        while parent != root and not .matchingFolders.contains(parent)
+        {
+            .matchingFolders.add(parent)
+            parent = .model.entries[parent].parent
+        }
+    }
+
     private mtd size(id: u32)->u64
     {
         let entry = ref .model.entries[id]
@@ -280,9 +310,25 @@ impl ProjectionBuilder
         return .query.sortColumn == 0 and .query.descending ? -order : order
     }
 
-    private mtd sortedChildren(parent: u32)->Array!{u32}
+    private mtd sortedChildren(parent: u32, filtered: bool)->Array!{u32}
     {
-        var sorted  = .model.entries[parent].children
+        let children = ref .model.entries[parent].children
+        var sorted: #returntype
+        if filtered
+        {
+            for id in children
+            {
+                let directory = .model.entries[id].directory
+                if directory ? .matchingFolders.contains(id) : .matches(id)
+                {
+                    sorted.add(id)
+                }
+            }
+        }
+        else
+        {
+            sorted = deref children
+        }
         let builder = me
         sorted.sort(func|builder|(first, second)->s32 => builder.compare(first, second))
         return sorted
@@ -345,7 +391,7 @@ impl ProjectionBuilder
         return sorted
     }
 
-    private mtd appendRow(id: u32, depth: u16, group = 0_u32)
+    private mtd appendRow(id: u32, depth: u16, group = 0_u32, expanded = false)
     {
         if Swag.isCancelled()
         {
@@ -361,18 +407,21 @@ impl ProjectionBuilder
         .result.rowIndex.add(id, cast(u32, .result.rows.count))
         .result.rows.add({entry: displayEntry(id, ref .model.entries[id]),
                           depth: depth,
-                          expanded: .expanded.contains(id),
+                          expanded: expanded,
                           group: group})
     }
 
-    private mtd appendTree(id: u32, depth: u16)
+    private mtd appendTree(id: u32, depth: u16, filtered: bool)
     {
-        .appendRow(id, depth)
-        if .expanded.contains(id) and depth < 128 and not Swag.isCancelled()
+        let entry = ref .model.entries[id]
+        let expanded = entry.directory and
+                       (filtered ? not .collapsedMatches.contains(id) : .expanded.contains(id))
+        .appendRow(id, depth, expanded: expanded)
+        if expanded and depth < 128 and not Swag.isCancelled()
         {
-            for child in .sortedChildren(id)
+            for child in .sortedChildren(id, filtered)
             {
-                .appendTree(child, depth + 1)
+                .appendTree(child, depth + 1, filtered)
             }
         }
     }
@@ -420,7 +469,12 @@ impl ProjectionBuilder
         let position = cast(u32, .result.map.count)
         .result.mapDepth = Math.max(.result.mapDepth, depth)
         .result.mapIndex.add(id, position)
-        .result.map.add({entry: displayEntry(id, ref .model.entries[id]), bytes: .size(id)})
+        let entry = ref .model.entries[id]
+        let path  = entry.path.toString()
+        .result.map.add({entry: displayEntry(id, entry),
+                         bytes: .size(id),
+                         colorIndex: mapColorIndex(path),
+                         alternateTone: mapAlternateTone(path)})
         if depth >= 24 or budget <= 1 or Swag.isCancelled()
         {
             return position

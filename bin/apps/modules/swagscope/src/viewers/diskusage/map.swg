@@ -35,7 +35,6 @@ private struct Tile
     remainder:   bool
     headingRect: Math.Rectangle
     depth:       u32
-    branch:      u32
 }
 
 private struct WeightedEntry
@@ -87,6 +86,49 @@ private func makeSectorPath(path: *LinePath, center: Math.Point, sector: *const 
     path.close()
 }
 
+// A path selects the same palette color across scans and navigation.
+func mapColorIndex(path: string)->u32
+{
+    #static if #os == Swag.TargetOs.Windows
+    {
+        let folded = String.toLower(path)
+        return Hash.Crc32.compute(cast([..] const u8, folded.toString()))
+    }
+    else
+    {
+        return Hash.Crc32.compute(cast([..] const u8, path))
+    }
+}
+
+// Absolute nesting keeps the two tones alternating even after zooming into a folder.
+func mapAlternateTone(path: string)->bool
+{
+    var alternate: bool
+    for byte in cast([..] const u8, path) where Path.isDirectorySeparator(byte)
+    {
+        alternate = not alternate
+    }
+
+    return alternate
+}
+
+func mapTileColor(colors: *const ThemeColors, index: u32, alternate: bool)->Color
+{
+    let palette = [colors.fileKind_Code, colors.fileKind_Image, colors.fileKind_Video,
+                   colors.fileKind_Audio, colors.fileKind_Document, colors.fileKind_Archive]
+    let base = palette[index % palette.count].toHsl()
+    let shift = cast(f32, (index >> 16) % 17) / 360.0
+    let hue = Math.wrap(base.h + shift - 8.0 / 360.0, 0.0, 1.0)
+    let light = colors.ground.toHsl().l > 0.5
+    let tone = light ? (alternate ? 0.83 : 0.64) : (alternate ? 0.55 : 0.36)
+    return Color.fromHsl(hue, Math.max(base.s, 0.78), tone)
+}
+
+func mapLabelInk(background, preferred: Color)->Color
+{
+    return preferred.contrastRatio(background) >= 4.5 ? preferred : background.contrasting()
+}
+
 struct Map
 {
     using wnd:  Wnd
@@ -97,6 +139,12 @@ struct Map
     geometry:   Math.Rectangle
     bands:      BandLayout
     hovered:    u32 = NoEntry
+    hoverPath:  String
+    pointer:    Math.Point
+    pointerInside: bool
+    layoutPaths: Array!{String}
+    layoutMode: MapMode
+    layoutPending: bool
 }
 
 impl Map
@@ -115,10 +163,70 @@ impl Map
 
     mtd refreshTiles()
     {
-        .geometry = {}
-        .hovered  = NoEntry
-        .toolTip.clear()
+        if .pointerInside and .hovered != NoEntry and .mode == .layoutMode and
+           .geometry == .clientRect() and .retainLayout()
+        {
+            .layoutPending = true
+        }
+        else
+        {
+            .layout(.clientRect())
+        }
+        .syncHover()
         .invalidate()
+    }
+
+    // Retain the rectangles under the pointer while rebinding them to the new projection.
+    private mtd retainLayout()->bool
+    {
+        var indices: HashTable!{String, u32}
+        for node, index in .panel.projected.map
+        {
+            indices.add(node.entry.path, cast(u32, index))
+        }
+
+        var remap: Array!{u32}
+        remap.resize(.layoutPaths.count)
+        for path, index in .layoutPaths
+        {
+            if let found = indices.tryFind(path)
+            {
+                remap[index] = found.value
+            }
+            else
+            {
+                remap[index] = NoEntry
+            }
+        }
+
+        for tile in .tiles where remap[tile.entry] == NoEntry
+        {
+            return false
+        }
+        for sector in .sectors where remap[sector.entry] == NoEntry
+        {
+            return false
+        }
+        for ref tile in .tiles
+        {
+            tile.entry = remap[tile.entry]
+        }
+        for ref sector in .sectors
+        {
+            sector.entry = remap[sector.entry]
+        }
+
+        .rememberPaths()
+        return true
+    }
+
+    private mtd rememberPaths()
+    {
+        .layoutPaths.clear()
+        for node in .panel.projected.map
+        {
+            .layoutPaths.add(node.entry.path)
+        }
     }
 
     private mtd layout(rect: Math.Rectangle)
@@ -126,6 +234,9 @@ impl Map
         .tiles.clear()
         .sectors.clear()
         .geometry = rect
+        .layoutMode = .mode
+        .layoutPending = false
+        .rememberPaths()
         if .panel.projected.map.isEmpty()
         {
             return
@@ -145,7 +256,7 @@ impl Map
         case .Treemap:
             var content = rect
             content.applyPadding({0, 4, 0, 0})
-            .layoutChildren(first, content, 0, NoEntry)
+            .layoutChildren(first, content, 0)
 
         case .Sunburst, .Flame:
             .layoutBandChart(first, rect)
@@ -308,7 +419,7 @@ impl Map
         return true
     }
 
-    private mtd layoutChildren(parent: u32, bounds: Math.Rectangle, depth: u32, branch: u32)
+    private mtd layoutChildren(parent: u32, bounds: Math.Rectangle, depth: u32)
     {
         if bounds.width < MinTileSide or
            bounds.height < MinTileSide or
@@ -337,10 +448,10 @@ impl Map
             bytes = total
         }
 
-        .split(children.toSlice(), bytes, bounds, depth, branch)
+        .split(children.toSlice(), bytes, bounds, depth)
     }
 
-    private mtd split(children: [..] const WeightedEntry, bytes: u64, bounds: Math.Rectangle, depth: u32, branch: u32)
+    private mtd split(children: [..] const WeightedEntry, bytes: u64, bounds: Math.Rectangle, depth: u32)
     {
         if not children.count or .tiles.count >= TileLimit
         {
@@ -355,7 +466,7 @@ impl Map
             }
             else
             {
-                .layoutTile(children[0].entry, bounds, depth, branch)
+                .layoutTile(children[0].entry, bounds, depth)
             }
 
             return
@@ -382,11 +493,11 @@ impl Map
             // An unpaintable sliver is smaller than the space reserved for a separator.
             if firstBytes >= bytes - firstBytes
             {
-                .split(children[until cut], firstBytes, bounds, depth, branch)
+                .split(children[until cut], firstBytes, bounds, depth)
             }
             else
             {
-                .split(children[cut to], bytes - firstBytes, bounds, depth, branch)
+                .split(children[cut to], bytes - firstBytes, bounds, depth)
             }
 
             return
@@ -407,28 +518,27 @@ impl Map
             second.height = secondSpan
         }
 
-        .split(children[until cut], firstBytes, first, depth, branch)
-        .split(children[cut to], bytes - firstBytes, second, depth, branch)
+        .split(children[until cut], firstBytes, first, depth)
+        .split(children[cut to], bytes - firstBytes, second, depth)
     }
 
-    private mtd layoutTile(index: u32, rect: Math.Rectangle, depth: u32, branch: u32)
+    private mtd layoutTile(index: u32, rect: Math.Rectangle, depth: u32)
     {
         let entry = ref .panel.projected.map[index]
-        let colorBranch = branch == NoEntry ? index : branch
         if not entry.entry.directory or
            entry.children.isEmpty() or
            rect.width < 56 or
            rect.height < HeadingHeight + GroupInset + 16
         {
-            .tiles.add({entry: index, rect: rect, branch: colorBranch})
+            .tiles.add({entry: index, rect: rect})
             return
         }
 
         let heading = Math.Rectangle{rect.x + GroupInset, rect.y, rect.width - 2 * GroupInset, HeadingHeight}
-        .tiles.add({entry: index, rect: rect, headingRect: heading, branch: colorBranch})
+        .tiles.add({entry: index, rect: rect, headingRect: heading})
         var content = rect
         content.applyPadding({GroupInset, HeadingHeight, GroupInset, GroupInset})
-        .layoutChildren(index, content, depth + 1, colorBranch)
+        .layoutChildren(index, content, depth + 1)
     }
 }
 
@@ -440,6 +550,7 @@ private impl IWnd for Map
         if client != .geometry
         {
             .layout(client)
+            .syncHover()
         }
 
         let painter = evt.paintContext.painter
@@ -465,7 +576,13 @@ private impl IWnd for Map
     {
         if evt.kind == .Leave
         {
+            .pointerInside = false
             .clearHover()
+            if .layoutPending
+            {
+                .layout(.clientRect())
+                .invalidate()
+            }
             evt.accepted = false
             return
         }
@@ -476,49 +593,62 @@ private impl IWnd for Map
             return
         }
 
-        let point = .surfaceToLocal(evt.surfacePos)
-        if .mode == .Sunburst
+        .pointer = .surfaceToLocal(evt.surfacePos)
+        .pointerInside = .clientRect().contains(.pointer)
+        let entry = .entryAt(.pointer)
+        if entry == NoEntry
         {
-            let x      = point.x - .bands.center.x
-            let y      = point.y - .bands.center.y
-            let radius = Math.sqrt(x * x + y * y)
-            let angle  = Math.wrap(Math.atan2(x, -y), 0_f32, Math.ConstF32.TwoPi)
-            for sector in .sectors where radius >= sector.inner and
-                                         radius <= sector.outer and
-                                         angle >= sector.first and
-                                         angle <= sector.last
-            {
-                if sector.remainder
-                {
-                    .clearHover()
-                }
-                else
-                {
-                    .handleTile(sector.entry, evt.kind)
-                }
-
-                return
-            }
-        }
-
-        // A treemap group is laid out before its children, which take precedence over its frame.
-        for index in reversed(.tiles.count) where .tiles[index].rect.contains(point)
-        {
-            let tile = ref .tiles[index]
-            if not tile.remainder
-            {
-                .handleTile(tile.entry, evt.kind)
-            }
-            else
-            {
-                .clearHover()
-            }
-
+            .clearHover()
+            evt.accepted = false
             return
         }
 
-        .clearHover()
-        evt.accepted = false
+        .handleTile(entry, evt.kind)
+    }
+}
+
+private impl Map
+{
+    mtd entryAt(point: Math.Point)->u32
+    {
+        if .mode == .Sunburst
+        {
+            let x = point.x - .bands.center.x
+            let y = point.y - .bands.center.y
+            let radius = Math.sqrt(x * x + y * y)
+            let angle = Math.wrap(Math.atan2(x, -y), 0_f32, Math.ConstF32.TwoPi)
+            for sector in .sectors where radius >= sector.inner and radius <= sector.outer and
+                                         angle >= sector.first and angle <= sector.last
+            {
+                return sector.remainder ? NoEntry : sector.entry
+            }
+            return NoEntry
+        }
+
+        for index in reversed(.tiles.count) where .tiles[index].rect.contains(point)
+        {
+            let tile = ref .tiles[index]
+            return tile.remainder ? NoEntry : tile.entry
+        }
+        return NoEntry
+    }
+
+    mtd syncHover()
+    {
+        if not .pointerInside
+        {
+            return
+        }
+
+        let entry = .entryAt(.pointer)
+        if entry == NoEntry
+        {
+            .clearHover()
+        }
+        else
+        {
+            .handleTile(entry, .Move)
+        }
     }
 
     mtd clearHover()
@@ -526,6 +656,7 @@ private impl IWnd for Map
         if .hovered != NoEntry
         {
             .hovered = NoEntry
+            .hoverPath = {}
             .toolTip.clear()
             .invalidate()
         }
@@ -568,11 +699,13 @@ private impl Map
         {
             let node       = ref .panel.projected.map[sector.entry]
             let entry      = ref node.entry
-            let background = .bandColor(entry, sector.remainder, theme, colors)
+            let background = .tileColor(node, sector.remainder, colors)
             painter.fillPath(ref sector.path, background)
-            if not sector.remainder and entry.id == .panel.query.selected
+            let chosen = entry.id == .panel.query.selected
+            if not sector.remainder and (chosen or entry.id == .hovered)
             {
-                var outline = Pen.createSolid(colors.arc, 1.5)
+                let border = chosen ? colors.arc : colors.softText
+                var outline = Pen.createSolid(border.ensuredContrast(background, 3.0), chosen ? 1.5 : 1.0)
                 outline.borderPos = .Inside
                 painter.drawPath(ref sector.path, outline)
             }
@@ -631,8 +764,7 @@ private impl Map
                 continue
             }
 
-            var ink = foreground
-            ink.ensureContrast(background, 4.5)
+            let ink = mapLabelInk(background, foreground)
             painter.drawString(center.x - halfWidth, font.opticalLineTop(center.y), name, font, ink)
             return
         }
@@ -673,13 +805,15 @@ private impl Map
         {
             let node       = ref .panel.projected.map[tile.entry]
             let entry      = ref node.entry
-            let background = .bandColor(entry, tile.remainder, theme, colors)
+            let background = .tileColor(node, tile.remainder, colors)
             painter.fillRect(tile.rect, background)
-            if not tile.remainder and entry.id == .panel.query.selected
+            let chosen = entry.id == .panel.query.selected
+            if not tile.remainder and (chosen or entry.id == .hovered)
             {
+                let border = chosen ? colors.arc : colors.softText
                 var outline = tile.rect
                 outline.applyPadding({1, 1, 1, 1})
-                painter.drawRect(outline, colors.arc, 1.5)
+                painter.drawRect(outline, border.ensuredContrast(background, 3.0), chosen ? 1.5 : 1.0)
             }
 
             if tile.rect.width >= 34 and tile.rect.height >= 20
@@ -706,8 +840,7 @@ private impl Map
             let reading = Painter.measureStringSnapped(value, mono, deviceScale: scale)
             if reading <= width and (tall or width - reading >= 100)
             {
-                var ink = colors.softText
-                ink.ensureContrast(background, 4.5)
+                let ink = mapLabelInk(background, colors.softText)
                 let x = tall ? bounds.x : bounds.right() - reading
                 let y = tall ? center + 16 : center
                 painter.drawString(x, mono.opticalLineTop(y), value, mono, ink)
@@ -718,25 +851,26 @@ private impl Map
             }
         }
 
-        var ink = colors.text
-        ink.ensureContrast(background, 4.5)
+        let ink = mapLabelInk(background, colors.text)
         let caption = flameCaption(title, font, width, scale, file)
         painter.drawString(bounds.x, font.opticalLineTop(center), caption, font, ink)
     }
 
-    mtd bandColor(entry: *const DisplayEntry, remainder: bool, theme: *Theme, colors: *const ThemeColors)->Color
+    mtd tileColor(node: *const MapEntry, remainder: bool, colors: *const ThemeColors)->Color
     {
         if remainder
         {
-            return Color.lerp(colors.ground, colors.raised, 0.38)
+            return colors.raised
         }
 
-        if entry.directory
+        let background = mapTileColor(colors, node.colorIndex, node.alternateTone)
+        let entry = ref node.entry
+        if .panel.query.hasTypeFilter and not entry.directory and entry.extension != .panel.query.typeFilter
         {
-            return entry.id == .hovered ? colors.raised : Color.lerp(colors.ground, colors.raised, 0.75)
+            return Color.lerp(colors.ground, background, 0.35)
         }
 
-        return .entryColor(entry, theme, colors, directory: false)
+        return background
     }
 
     mtd paintTreemap(painter: *Painter, theme: *Theme, colors: *const ThemeColors, body, mono: *Font)
@@ -750,23 +884,7 @@ private impl Map
             let group      = not tile.headingRect.isEmpty()
             let chosen     = not tile.remainder and entry.id == .panel.query.selected
             let hovered    = not tile.remainder and entry.id == .hovered
-            // Keep each top-level branch recognizable throughout its nested tiles.
-            let palette = [colors.fileKind_Code, colors.fileKind_Image, colors.fileKind_Video,
-                           colors.fileKind_Audio, colors.fileKind_Document, colors.fileKind_Archive]
-            let tint = palette[tile.branch % palette.count]
-            var background = Color.lerp(colors.ground, tint, group ? 0.24 : 0.46)
-            if tile.remainder
-            {
-                background = Color.lerp(colors.ground, colors.raised, 0.55)
-            }
-            else if hovered
-            {
-                background = Color.lerp(background, tint, 0.22)
-            }
-            if .panel.query.hasTypeFilter and not entry.directory and entry.extension != .panel.query.typeFilter
-            {
-                background = Color.lerp(colors.ground, background, 0.35)
-            }
+            let background = .tileColor(node, tile.remainder, colors)
 
             if group
             {
@@ -777,17 +895,19 @@ private impl Map
                 painter.fillRect(tile.rect, background)
             }
 
-            if chosen
+            if chosen or hovered
             {
+                let ink = chosen ? colors.arc : colors.softText
+                let border = ink.ensuredContrast(background, 3.0)
                 var outline = tile.rect
                 outline.applyPadding({1, 1, 1, 1})
                 if group
                 {
-                    painter.drawRoundRect(outline, corner, corner, colors.arc, 1.5)
+                    painter.drawRoundRect(outline, corner, corner, border, chosen ? 1.5 : 1.0)
                 }
                 else
                 {
-                    painter.drawRect(outline, colors.arc, 1.5)
+                    painter.drawRect(outline, border, chosen ? 1.5 : 1.0)
                 }
             }
 
@@ -815,15 +935,13 @@ private impl Map
             let width = Painter.measureString(value, mono).width
             if heading.width - width >= 100
             {
-                var readingInk = colors.softText
-                readingInk.ensureContrast(background, 4.5)
+                let readingInk = mapLabelInk(background, colors.softText)
                 painter.drawString(heading.right() - width, mono.opticalLineTop(center), value, mono, readingInk)
                 captionWidth -= width + 12
             }
         }
 
-        var ink = colors.text
-        ink.ensureContrast(background, 4.5)
+        let ink = mapLabelInk(background, colors.text)
         let caption = Painter.elideString(title, font, captionWidth)
         painter.drawString(heading.x, font.opticalLineTop(center), caption, font, ink)
     }
@@ -833,13 +951,11 @@ private impl Map
         let x      = tile.x + GroupInset
         let center = tile.bottom() - (detail.count ? 27 : 13)
         let text   = Painter.elideString(caption, body, tile.width - 2 * GroupInset)
-        var ink    = colors.text
-        ink.ensureContrast(background, 4.5)
+        let ink    = mapLabelInk(background, colors.text)
         painter.drawString(x, body.opticalLineTop(center), text, body, ink)
         if detail.count
         {
-            var readingInk = colors.softText
-            readingInk.ensureContrast(background, 4.5)
+            let readingInk = mapLabelInk(background, colors.softText)
             painter.drawString(x, mono.opticalLineTop(center + 14), detail, mono, readingInk)
         }
     }
@@ -849,9 +965,11 @@ private impl Map
         let item = ref .panel.projected.map[entry].entry
         if kind == .Move
         {
-            if .hovered != item.id
+            let changed = .hoverPath != item.path
+            .hovered = item.id
+            if changed
             {
-                .hovered = item.id
+                .hoverPath = item.path
                 .toolTip = Format.toString("% · %", item.path, displaySize(.panel.projected.map[entry].bytes))
                 .invalidate()
             }
@@ -866,22 +984,4 @@ private impl Map
         }
     }
 
-    mtd entryColor(entry: *const DisplayEntry, theme: *Theme, colors: *const ThemeColors, directory: bool)->Color
-    {
-        let ink        = directory ? colors.fileKind_Folder : extensionColor(theme, entry.extension)
-        var background = Color.lerp(colors.ground, ink, directory ? 0.22 : 0.48)
-        if .panel.query.hasTypeFilter and
-           not entry.directory and
-           entry.extension != .panel.query.typeFilter
-        {
-            background = Color.lerp(colors.ground, background, 0.35)
-        }
-
-        if entry.id == .hovered
-        {
-            background = Color.lerp(background, ink, 0.22)
-        }
-
-        return background
-    }
 }

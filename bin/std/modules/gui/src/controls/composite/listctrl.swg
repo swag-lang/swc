@@ -1899,6 +1899,45 @@ impl ListCtrl
         }
     }
 
+    // Updates the virtual row count while preserving state for indices still in range.
+    mtd updateVirtualCount(count: u32)
+    {
+        Swag.assert(.isVirtual)
+        if count == .virtualCount
+        {
+            return
+        }
+
+        if count < .virtualCount
+        {
+            .selModel.unselectRange(count, Swag.U32.Max)
+            if .focusIndex >= count
+            {
+                .focusIndex = Swag.U32.Max
+            }
+            if .hotIndex >= count
+            {
+                .hotIndex = Swag.U32.Max
+            }
+            if .leftIndex >= count
+            {
+                .leftIndex = Swag.U32.Max
+            }
+            if .dropMarkIndex >= count
+            {
+                .dropMarkIndex = Swag.U32.Max
+                .dropMark = .None
+            }
+            if .listView.keyRangeAnchor >= count
+            {
+                .listView.keyRangeAnchor = Swag.U32.Max
+            }
+        }
+
+        .virtualCount = count
+        .computeLayout()
+    }
+
     // Returns the first visible row index, or `Swag.U32.Max` when empty.
     mtd firstVisibleLineIndex()->u32
     {

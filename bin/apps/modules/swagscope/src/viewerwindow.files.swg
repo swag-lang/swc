@@ -420,12 +420,13 @@ impl ViewerWindow
             .addPathAction(menu, appStrings().home_Open, ViewerCommands.OpenPlace)
         }
 
-        if directory and not archive.count
+        .addLocationActions(menu, directory, archive.count != 0)
+        if directory and not archive.count and not .index.locations.isEmpty()
         {
+            menu.addSeparator()
             .addLocationViewerActions(menu, path)
         }
 
-        .addLocationActions(menu, directory, archive.count != 0)
         setPathMenuArguments(menu, path, archive: archive)
         return menu
     }

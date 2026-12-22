@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Viewers.DiskUsage
+using Core, Gui, Pixel, Viewers.DiskUsage
 
 func makeUsageFixture()->String
 {
@@ -27,6 +27,17 @@ func scanFixture(paths: [..] const String)->Model
     }
 
     return #move worker.model
+}
+
+func settleUsageResults(host: *Testing.HeadlessHost, panel: *Panel)
+{
+    let deadline = Time.monotonicMicroseconds() + 10_000_000
+    while panel.work.started
+    {
+        host.pump()
+        Swag.require(Time.monotonicMicroseconds() < deadline)
+        Threading.Thread.sleep(1_ms)
+    }
 }
 
 // Overlapping roots contribute once and the file totals are also available at their parent.
@@ -204,6 +215,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
 {
     let root = makeUsageFixture()
     defer discard catch Directory.delete(root, recurse: true)
+    expect File.writeAllText(Path.combine(root, "README"), "")
     var host: Testing.HeadlessHost
     host.setup(960, 660)
     shipFrame(ref host)
@@ -214,16 +226,35 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(window.locationView.view is Panel)
     let panel  = assume cast(*Panel, window.locationView.view)
     let finish = Time.monotonicMicroseconds() + 10_000_000
-    while not panel.projected.ready or panel.state != .Complete
+    panel.sendCommandEvent("scope.diskUsage.pauseDiskScan")
+    panel.resultsMode.setSelectedIndex(2)
+    Swag.require(panel.query.mode == .Duplicates and panel.state == .Paused and not panel.findingDuplicates)
+    panel.sendCommandEvent("scope.diskUsage.pauseDiskScan")
+    while panel.state != .Complete or not panel.projected.duplicatesReady
     {
         host.pump()
         Swag.require(Time.monotonicMicroseconds() < finish)
         Threading.Thread.sleep(1_ms)
     }
+    panel.resultsMode.setSelectedIndex(0)
+    settleUsageResults(ref host, panel)
 
     Swag.require(panel.projected.root.bytes == 18)
-    Swag.require(panel.projected.root.files == 3)
-    Swag.require(panel.projected.types.count == 2)
+    Swag.require(panel.projected.root.files == 4)
+    Swag.require(panel.projected.types.count == 3)
+    Swag.require(panel.folderScan and not panel.volumeMetadata)
+
+    panel.projected.omittedRows = 12_345
+    panel.projected.failures = 2
+    panel.refreshReadings()
+    let unreadable = Format.toString(texts().ui_Partial, "2")
+    let omitted    = Format.toString(texts().ui_OmittedRows, "12 345")
+    Swag.require(Utf8.contains(panel.status.text(), unreadable.toString()))
+    Swag.require(not Utf8.contains(panel.status.text(), "12 345"))
+    Swag.require(Utf8.contains(panel.status.toolTip, omitted.toString()))
+    panel.projected.omittedRows = 0
+    panel.projected.failures = 0
+    panel.refreshReadings()
     let names = window.lens.commandNames()
     for report in Lens.HandleReport.audit(CommandLine.argumentViews(names.toSlice()).toSlice())
     {
@@ -239,6 +270,8 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
 
     Swag.require(missing.isEmpty(), missing)
     discard host.render(ref host.surfaceWnd)
+    Swag.require(panel.status.surfaceRect().y >= panel.typesList.surfaceRect().bottom())
+    Swag.require(not panel.clearType.isLocallyVisible())
     var title, textFile, binaryFile: Math.Rectangle
     for tile in panel.map.tiles
     {
@@ -260,18 +293,32 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
               Math.max(textFile.y, binaryFile.y) - Math.min(textFile.bottom(), binaryFile.bottom())
     Swag.require(gap == 4)
 
-    func clickMap(host: *Testing.HeadlessHost, map: *Map, position: Math.Point)
+    func clickIn(host: *Testing.HeadlessHost, wnd: *Wnd, position: Math.Point)
     {
-        let surface = unwrap map.surface
-        var screen  = map.localToSurface(position)
+        let surface = unwrap wnd.surface
+        var screen  = wnd.localToSurface(position)
         surface.surfaceToScreen(ref screen)
         host.click(screen)
     }
 
-    clickMap(ref host, panel.map, title.center())
+    clickIn(ref host, panel.map, title.center())
     Swag.require(panel.hasSelection and panel.selected.name == "nested")
-    clickMap(ref host, panel.map, binaryFile.center())
+    clickIn(ref host, panel.map, binaryFile.center())
     Swag.require(panel.hasSelection and panel.selected.name == "c.bin")
+    let binaryType = unwrap panel.projected.typeIndex.tryFind(String.from(".bin"))
+    Swag.require(not panel.typesList.isLineSelected(binaryType.value))
+    Swag.require(not panel.clearType.isLocallyVisible())
+
+    let textType = unwrap panel.projected.typeIndex.tryFind(String.from(".txt"))
+    let typeCell = panel.typesList.cellTextRect(textType.value, 0)
+    clickIn(ref host, panel.typesList.listView, typeCell.center())
+    settleUsageResults(ref host, panel)
+    Swag.require(panel.query.hasTypeFilter and panel.query.typeFilter == ".txt")
+    Swag.require(panel.clearType.isLocallyVisible())
+    Swag.require(panel.projected.rows.count == 4)
+    Swag.require(panel.projected.rows[2].entry.name == "b.txt" and panel.projected.rows[2].depth == 2)
+    Swag.require(panel.projected.rows[1].entry.directory and panel.projected.rows[1].expanded)
+    Swag.require(not panel.hasSelection)
 
     host.keyPress(.F, .Control)
     Swag.require(panel.filter.isLocallyVisible())
@@ -279,11 +326,37 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     host.keyPress(.Escape)
     Swag.require(not panel.filter.isLocallyVisible() and panel.query.text.isEmpty())
     panel.resultsMode.setSelectedIndex(1)
-    host.pump()
+    settleUsageResults(ref host, panel)
     Swag.require(panel.query.mode == .Largest)
+    Swag.require(panel.projected.rows.count == 2 and panel.projected.rows[0].depth == 0)
+
+    panel.resultsMode.setSelectedIndex(2)
+    settleUsageResults(ref host, panel)
+    Swag.require(panel.projected.mode == .Duplicates and panel.projected.duplicatesReady)
+    Swag.require(panel.projected.duplicateGroups == 1 and panel.projected.rows.count == 2)
+    Swag.require(panel.projected.rows[0].group == 1 and panel.projected.rows[1].group == 1)
+
     panel.resultsMode.setSelectedIndex(0)
-    host.pump()
+    settleUsageResults(ref host, panel)
     Swag.require(panel.query.mode == .Tree)
+    discard host.render(ref host.surfaceWnd)
+    Swag.require(panel.clearType.isEnabled())
+    var clearPoint = panel.clearType.surfaceRect().center()
+    panel.clearType.surface!.surfaceToScreen(ref clearPoint)
+    Swag.require(host.mouseTargetAt(clearPoint) == panel.clearType)
+    host.clickWnd(panel.clearType)
+    settleUsageResults(ref host, panel)
+    Swag.require(not panel.query.hasTypeFilter and not panel.clearType.isLocallyVisible())
+    Swag.require(panel.projected.rows.count > 2 and panel.projected.rows[1].entry.directory)
+
+    let withoutExtension = expect window.lens.runCommand(FilterTypeAction, ["--extension="])
+    Swag.require(withoutExtension.status == .Completed)
+    settleUsageResults(ref host, panel)
+    Swag.require(panel.query.hasTypeFilter and panel.query.typeFilter.isEmpty())
+    Swag.require(panel.projected.rows.count == 2 and panel.projected.rows[1].entry.name == "README")
+    window.sendCommandEvent("scope.diskUsage.clearDiskTypeFilter")
+    settleUsageResults(ref host, panel)
+
     panel.metric.setSelectedIndex(1)
     host.pump()
     Swag.require(panel.query.allocated)
@@ -312,11 +385,11 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     }
 
     Swag.require(radialFolder != Math.Point{} and radialFile != Math.Point{})
-    clickMap(ref host, panel.map, radialFolder)
+    clickIn(ref host, panel.map, radialFolder)
     Swag.require(panel.selected.name == "nested")
-    clickMap(ref host, panel.map, radialGap)
+    clickIn(ref host, panel.map, radialGap)
     Swag.require(panel.selected.name == "nested")
-    clickMap(ref host, panel.map, radialFile)
+    clickIn(ref host, panel.map, radialFile)
     Swag.require(panel.selected.name == "c.bin")
 
     window.sendCommandEvent("scope.diskUsage.showDiskFlameGraph")
@@ -348,9 +421,9 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
                  Utf8.endsWith(caption, ".zip"))
     let narrow = flameCaption("saison-hiver-2024.zip", labelFont, 26, scale, true)
     Swag.require(Utf8.startsWith(narrow, "sa") and Utf8.endsWith(narrow, "…"))
-    clickMap(ref host, panel.map, flameFolder.center())
+    clickIn(ref host, panel.map, flameFolder.center())
     Swag.require(panel.selected.name == "nested")
-    clickMap(ref host, panel.map, flameFile.center())
+    clickIn(ref host, panel.map, flameFile.center())
     Swag.require(panel.selected.name == "c.bin")
 
     panel.refresh()
@@ -373,6 +446,83 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
         Swag.require(Time.monotonicMicroseconds() < finish)
         Threading.Thread.sleep(1_ms)
     }
+}
+
+// The folder menu keeps its analysis action below the general commands and uses the linked reader.
+#test
+{
+    let root   = makeUsageFixture()
+    let nested = Path.combine(root, "nested")
+    defer discard catch Directory.delete(root, recurse: true)
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let source = workspace.primary
+    source.openExplorer(root)
+    let explorer = unwrap source.explorer
+    completeExplorer(ref host, explorer)
+
+    func analyzeFolder(host: *Testing.HeadlessHost, explorer: *Explorer, path: string)
+    {
+        const Analyze = "scope.location.openDiskusage"
+        var chosen: bool
+        host.app.sigFrame += func|host, ref chosen|(_)
+        {
+            if let menu = host.capturedPopupMenu() where not chosen
+            {
+                Swag.require(menu.items.count >= 3)
+                let last = menu.items.count - 1
+                Swag.require(menu.items[last]!.id == Analyze)
+                Swag.require(menu.items[last - 1]!.separator)
+                Swag.require(menu.items[last - 2]!.id == ViewerCommands.CopyLocation)
+                chosen = true
+                Swag.require(host.clickPopupMenuItem(Analyze))
+            }
+        }
+
+        for id, row in explorer.shown where Path.equals(explorer.entries[id].path, path)
+        {
+            explorer.showEntryMenu(row, explorer.surfaceRect().center())
+            break
+        }
+
+        host.app.sigFrame.clear()
+        Swag.require(chosen)
+    }
+
+    func waitForAnalysis(host: *Testing.HeadlessHost, viewer: *ViewerWindow, path: string)
+    {
+        let deadline = Time.monotonicMicroseconds() + 10_000_000
+        while not viewer.isLocationViewer()
+        {
+            host.pump()
+            host.fireTimer(viewer.startupTimer)
+            Swag.require(Time.monotonicMicroseconds() < deadline)
+            Threading.Thread.sleep(1_ms)
+        }
+
+        Swag.require(Path.equals(viewer.locationRequest.paths[0], path))
+        settleUsageResults(host, assume cast(*Panel, viewer.locationView.view))
+    }
+
+    analyzeFolder(ref host, explorer, nested)
+    waitForAnalysis(ref host, source, nested)
+    Swag.require(source.returnFromLocationViewer())
+    completeExplorer(ref host, explorer)
+    Swag.require(Path.equals(explorer.requested, root))
+
+    Swag.require(workspace.openExplorerSetup(explorers: 1))
+    let scene  = unwrap workspace.scene()
+    let reader = unwrap scene.views[scene.viewInCell(1)].document
+    let file   = Path.combine(root, "a.txt")
+    Swag.require(workspace.openLinkedExplorerFile(source, file))
+    completeQueuedViewerFile(ref host, reader)
+    Swag.require(Path.equals(reader.currentFile, file))
+
+    analyzeFolder(ref host, explorer, nested)
+    waitForAnalysis(ref host, reader, nested)
+    Swag.require(source.isExploring() and Path.equals(explorer.requested, root))
+    Swag.require(workspace.scenes.count == 1 and scene.views.count == 2 and workspace.activeDocument() == source)
 }
 
 // A wide directory yields a partial projection before its metadata work is exhausted.
@@ -563,6 +713,11 @@ struct UsageCapture
         case .Flame:    window.sendCommandEvent("scope.diskUsage.showDiskFlameGraph")
         case .Treemap:  break
         }
+        if capture.mode == .Treemap and capture.light
+        {
+            discard expect window.lens.runCommand(FilterTypeAction, ["--extension=.zip"])
+            settleUsageResults(ref host, panel)
+        }
 
         host.pump()
         Swag.require(panel.map.mode == capture.mode)
@@ -580,5 +735,29 @@ struct UsageCapture
         }
 
         expect image.save(Path.combine(review, capture.file))
+    }
+}
+
+// A path keeps its color independently of its position in a projection.
+#test
+{
+    let first = mapColorIndex("C:/Projects/one")
+    Swag.require(first == mapColorIndex("C:/Projects/one"))
+    Swag.require(first != mapColorIndex("C:/Projects/two"))
+    Swag.require(mapAlternateTone("C:/Projects") != mapAlternateTone("C:/Projects/one"))
+    for palette in [ThemeColors.encrePalette(), ThemeColors.papierPalette()]
+    {
+        var colors: ThemeColors
+        colors.apply(palette)
+        let parent = mapTileColor(ref colors, first, false)
+        let child  = mapTileColor(ref colors, first, true)
+        Swag.require(parent != child)
+        Swag.require(parent.toHsl().s >= 0.75 and child.toHsl().s >= 0.75)
+        Swag.require(mapLabelInk(parent, colors.text).contrastRatio(parent) >= 4.5)
+        Swag.require(mapLabelInk(child, colors.softText).contrastRatio(child) >= 4.5)
+    }
+    #static if #os == Swag.TargetOs.Windows
+    {
+        Swag.require(first == mapColorIndex("c:/projects/ONE"))
     }
 }

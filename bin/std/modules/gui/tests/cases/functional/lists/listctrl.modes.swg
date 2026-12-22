@@ -2,6 +2,34 @@
 
 using Swag, Core, Pixel
 
+// Updating a virtual list keeps the hovered row and removes out-of-range selection.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(300, 260)
+    let list = ListCtrl.createSimple(ref host.root, {0, 0, 280, 240})
+    list.updateFlags(.HotTrack)
+    list.onFillVirtualLine = func(_, line, index)
+    {
+        if line
+        {
+            discard line.setItem(0, Format.toString("row %", index).toString())
+        }
+    }
+    list.setVirtualCount(4)
+    host.root.applyLayout()
+    host.moveMouse({40, list.lineHeight() * 1.5})
+    host.finishAnimations()
+    Swag.require(list.hotIndex == 1)
+    list.selectLine(3)
+    list.updateVirtualCount(6)
+    list.updateVirtualCount(3)
+    Swag.require(list.hotIndex == 1 and list.hotPresence == 1)
+    Swag.require(list.selModel.isEmpty())
+    list.updateVirtualCount(1)
+    Swag.require(list.hotIndex == Swag.U32.Max)
+}
+
 // The ground of the row under the pointer comes in over a beat, and the one it left goes out.
 #test
 {

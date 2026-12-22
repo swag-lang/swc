@@ -3,6 +3,12 @@
 
 using Core
 
+struct FolderToggle
+{
+    id:       u32
+    filtered: bool
+}
+
 struct WorkRequest
 {
     query:           Query
@@ -13,7 +19,7 @@ struct WorkRequest
     exportPath:      String
     revealPath:      String
     revealDirectory: bool
-    toggles:         Array!{u32}
+    toggles:         Array!{FolderToggle}
 }
 
 struct WorkResult
@@ -34,6 +40,7 @@ struct Worker
     model:           Model
     paths:           Array!{String}
     expanded:        HashSet!{u32}
+    collapsedMatches: HashSet!{u32}
     duplicates:      DuplicateReport
     duplicatesReady: bool
     nextProjection:  u64
@@ -75,7 +82,7 @@ impl Worker
             return result
         }
 
-        if request.duplicates
+        if request.duplicates and not .duplicatesReady
         {
             .findDuplicateFiles()
         }
@@ -94,15 +101,16 @@ impl Worker
             result.revealed = request.revealDirectory ? Env.openFile(request.revealPath) : Env.showInFileExplorer(request.revealPath)
         }
 
-        for id in request.toggles
+        for toggle in request.toggles
         {
-            if .expanded.contains(id)
+            let toggles = toggle.filtered ? ref .collapsedMatches : ref .expanded
+            if toggles.contains(toggle.id)
             {
-                .expanded.remove(id)
+                toggles.remove(toggle.id)
             }
             else
             {
-                .expanded.add(id)
+                toggles.add(toggle.id)
             }
         }
 
@@ -112,6 +120,7 @@ impl Worker
             while id != NoEntry
             {
                 .expanded.add(id)
+                .collapsedMatches.remove(id)
                 id = .model.entries[id].parent
             }
         }
@@ -125,7 +134,11 @@ impl Worker
         let scanningUpdate = request.scan and (not result.hasMore or now >= .nextProjection)
         if not Swag.isCancelled() and (request.project or request.duplicates or scanningUpdate)
         {
-            var builder = ProjectionBuilder{ref .model, ref request.query, ref result.projection, ref .expanded}
+            var builder = ProjectionBuilder{model: ref .model,
+                                            query: ref request.query,
+                                            result: ref result.projection,
+                                            expanded: ref .expanded,
+                                            collapsedMatches: ref .collapsedMatches}
             builder.build(ref .duplicates, .duplicatesReady, ref .breakdown)
             let finish = Time.monotonicMicroseconds()
             .nextProjection = finish + Math.max(280_000, (finish - now) * 2)
@@ -259,6 +272,7 @@ impl Worker
         .breakdown      = {}
         .model.reset(.paths.toSlice())
         .expanded.clear()
+        .collapsedMatches.clear()
         if .model.entries[0].children.count == 1
         {
             .expanded.add(.model.entries[0].children[0])

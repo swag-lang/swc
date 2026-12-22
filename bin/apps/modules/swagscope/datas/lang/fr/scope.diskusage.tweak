@@ -12,13 +12,14 @@ ui_Scanning Analyse en cours · % fichiers
 ui_Paused Analyse en pause · % fichiers
 ui_Stopped Analyse arrêtée · % fichiers
 ui_Complete % fichiers
-ui_Cached Instantané enregistré · % fichiers · actualiser pour vérifier
-ui_Partial % · % dossiers inaccessibles
+ui_Cached Instantané · % fichiers
+ui_CachedHint Relancez l’analyse pour vérifier les changements.
+ui_Partial % dossiers incomplets
 ui_Amount % analysés
 ui_Logical Taille logique
 ui_Allocated Taille allouée
 ui_Capacity % libres sur %
-ui_Unassigned % alloués hors résultats
+ui_Unassigned % d’espace utilisé hors résultats
 ui_Tree Arborescence
 ui_Largest Plus gros fichiers
 ui_FileTypes Types de fichiers
@@ -30,6 +31,7 @@ ui_Files Fichiers
 ui_Extension Extension
 ui_NoType Sans extension
 ui_Empty Aucun fichier de taille mesurable dans cette vue.
+ui_NoMatches Aucun fichier ne correspond aux filtres actifs.
 ui_Unknown Inconnue
 ui_Shared Partagée
 ui_Link Lien
@@ -38,18 +40,22 @@ ui_OpenFile Ouvrir dans Swag Scope
 ui_Locate Afficher dans l’explorateur de fichiers
 ui_CopyPath Copier le chemin
 ui_Duplicates Doublons
+ui_DuplicatesWaiting La recherche de doublons démarre à la fin de l’analyse.
 ui_FindingDuplicates Recherche de doublons…
-ui_DuplicateGroups % groupes de doublons · % fichiers illisibles ou modifiés
+ui_NoDuplicates Aucun doublon trouvé.
+ui_DuplicateGroups % groupes de doublons
+ui_DuplicateSkipped % fichiers illisibles ou modifiés
 ui_Export Exporter le rapport…
 ui_Exported Rapport enregistré.
 ui_Treemap Carte rectangulaire
 ui_Sunburst Carte radiale
 ui_Flame Graphe en flammes
-ui_OmittedRows % lignes supplémentaires · affinez la recherche pour les afficher
+ui_OmittedRows % lignes masquées par la limite d’affichage. Affinez la recherche pour les afficher.
 ui_RevealFailed L’explorateur de fichiers n’a pas pu afficher cet emplacement.
-ui_ClearType Effacer le filtre
+ui_ClearType Tous les types
+ui_FilterType Filtrer par extension
 ui_MapRemainder Autres éléments
 ui_Mount Volume monté
-ui_Ntfs Index NTFS
+ui_Ntfs NTFS (MFT)
 ui_FolderScan Parcours des dossiers
-ui_MixedScan Analyse NTFS et dossiers
+ui_MixedScan NTFS (MFT) et parcours des dossiers

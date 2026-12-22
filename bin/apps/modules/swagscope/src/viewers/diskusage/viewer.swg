@@ -55,7 +55,7 @@ struct Panel
     cleaning:  bool
 
     query:                   Query
-    toggles:                 Array!{u32}
+    toggles:                 Array!{FolderToggle}
     selected:                DisplayEntry
     hasSelection:            bool
     awaitingFirstProjection: bool
@@ -65,7 +65,6 @@ struct Panel
     folderScan:              bool
     resetPending:            bool
     projectPending:          bool
-    duplicatesPending:       bool
     findingDuplicates:       bool
     exportPending:           String
     revealPending:           String
@@ -91,7 +90,7 @@ struct Panel
         resultsMode:   *Tab
         filesList:     *ListCtrl
         typesList:     *ListCtrl
-        clearType:     *PushButton
+        clearType:     *IconButton
         map:           *Map
         mapButton:     *IconButton
     }
@@ -134,6 +133,7 @@ impl Panel
         panel.executor.start("Scope Disk Scan", .Background)
         panel.createReadings()
         panel.createScopeBar()
+        panel.createStatus()
         panel.createResults()
         panel.focusDelegate = panel.filesList
         panel.refresh()
@@ -151,8 +151,7 @@ impl Panel
 
     private mtd createReadings()
     {
-        let header = stripFor(me, 76)
-        let bar    = stripFor(header, 40)
+        let bar = stripFor(me, 56)
         discard addHeaderAction(bar, .Export, texts().ui_Export, Action.Export)
         .refreshButton = addHeaderAction(bar, .Update, texts().ui_Refresh, Action.Refresh)
         .stop = addHeaderAction(bar, .Stop, texts().ui_Stop, Action.Stop)
@@ -177,7 +176,11 @@ impl Panel
         .summary = addLabel(bar, "", dock: .Center)
         .summary.updateFlags(remove: .SecondaryText)
         .summary.style.setFont(.theme().createDefaultFont(30, .Light), .Regular)
-        let statusBar = stripFor(header, 24)
+    }
+
+    private mtd createStatus()
+    {
+        let statusBar = stripFor(me, .themeMetrics().hintLine_Height, .Bottom)
         with .spinner = Spinner.create(statusBar)
         {
             .dockStyle = .Left
@@ -256,12 +259,6 @@ impl Panel
                 let mode = modes[index]
                 if mode != panel.query.mode
                 {
-                    if mode == .Duplicates and (panel.state == .Running or panel.state == .Paused)
-                    {
-                        panel.resultsMode.setSelectedIndex(cast(u32, panel.query.mode))
-                        return
-                    }
-
                     let commands = [Action.Tree, Action.Largest, Action.Duplicates]
                     panel.sendCommandEvent(commands[index])
                 }
@@ -289,8 +286,12 @@ impl Panel
     private mtd createTypesPane(parent: *ListPane)
     {
         let tools = stripFor(parent, 40)
-        .clearType = addButton(tools, texts().ui_ClearType, Action.ClearType, dock: .Right, form: .Alternate)
-        .clearType.hide()
+        with .clearType = IconButton.createQuiet(tools, Action.ClearType, menu: false)
+        {
+            .dockStyle = .Right
+            .setQuietText(texts().ui_ClearType)
+            .hide()
+        }
         addSectionTitle(tools, texts().ui_FileTypes)
         .createTypeList(parent)
     }
@@ -361,9 +362,11 @@ impl Panel
             .onFillVirtualLine   = ref fillTypeRow
             .sigSelectionChanged += func|panel = me|(list)
             {
-                if not panel.updating and list.focusIndex < panel.projected.types.count
+                let index = list.focusIndex
+                if not panel.updating and index < panel.projected.types.count and list.isLineSelected(index)
                 {
-                    panel.selectType(panel.projected.types[list.focusIndex].name)
+                    let option = Format.toString("--extension=%", panel.projected.types[index].name)
+                    panel.sendCommandEvent(FilterTypeAction, [option.toString()])
                 }
             }
         }
@@ -377,7 +380,6 @@ impl Panel
         .resetPending            = true
         .awaitingFirstProjection = true
         .query.visibleRoot       = 0
-        .duplicatesPending       = false
         .findingDuplicates       = false
         .query.mode              = .Tree
         .toggles.clear()
@@ -406,9 +408,11 @@ impl Panel
             return
         }
 
-        if .state != .Running and
+        let scan = .state == .Running
+        let duplicates = not scan and .state != .Paused and .query.mode == .Duplicates and not .projected.duplicatesReady
+        if not scan and
            not .projectPending and
-           not .duplicatesPending and
+           not duplicates and
            .exportPending.isEmpty() and
            .revealPending.isEmpty()
         {
@@ -417,9 +421,9 @@ impl Panel
 
         .request = {query: .query,
                     reset: .resetPending,
-                    scan: .state == .Running,
+                    scan: scan,
                     project: .projectPending,
-                    duplicates: .duplicatesPending,
+                    duplicates: duplicates,
                     exportPath: #move .exportPending,
                     revealPath: #move .revealPending,
                     revealDirectory: .revealDirectory,
@@ -428,7 +432,7 @@ impl Panel
         .query.reveal      = false
         .resetPending      = false
         .projectPending    = false
-        .duplicatesPending = false
+        .findingDuplicates = duplicates
         let panel = me
         .work.start(func|panel|()->WorkResult fail
         {
@@ -459,7 +463,6 @@ impl Panel
         if .findingDuplicates
         {
             .findingDuplicates = false
-            .duplicatesPending = false
             .query.mode        = .Tree
             if .work.started and .request.duplicates
             {
@@ -475,6 +478,7 @@ impl Panel
             .requestProjection()
         }
 
+        .schedule()
         .refreshReadings()
     }
 
@@ -512,7 +516,6 @@ impl Panel
                      Format.toString("% · %", .selected.name, .selected.failure)
         .selectedPath.setText(detail)
         .selectedPath.toolTip = .selected.path
-        .synchronizeTypeSelection()
         .map.invalidate()
     }
 
@@ -532,7 +535,7 @@ impl Panel
         .requestProjection()
     }
 
-    private mtd clearSelection()
+    mtd clearSelection()
     {
         .query.selected = NoEntry
         .query.reveal   = false
@@ -542,7 +545,6 @@ impl Panel
         .updating = true
         .filesList.unselectAll()
         .updating = false
-        .synchronizeTypeSelection()
     }
 
     private mtd openSelection()
@@ -554,7 +556,7 @@ impl Panel
 
         if .selected.directory
         {
-            .toggles.add(.selected.id)
+            .toggles.add({.selected.id, .projected.mode == .Tree and .projected.filtered})
             .requestProjection()
         }
         else if not .selected.link
@@ -620,7 +622,6 @@ impl Panel
                             .Duplicate,
                             func|panel|() { panel.showResults(.Duplicates) },
                             checked: .query.mode == .Duplicates,
-                            disabled: active,
                             bindId: Action.Duplicates,
                             help: "Compare file contents and group identical files.")
         discard entries.add(labels.ui_Export, .Export, func|panel|() { panel.chooseExport() }, disabled: not .projected.ready, bindId: Action.Export, help: "Save the scan results to a CSV or JSON report.")
@@ -632,29 +633,25 @@ impl Panel
 
     private mtd showResults(mode: ResultMode)
     {
-        .query.mode = mode
-        if mode == .Duplicates
+        if mode == .query.mode
         {
+            return
+        }
+
+        .query.mode = mode
+        switch #complete mode
+        {
+        case .Tree:
+            break
+        case .Largest:
+            .query.sortColumn = 1
+            .query.descending = true
+        case .Duplicates:
             .query.visibleRoot = 0
-            if not .projected.duplicatesReady and not .findingDuplicates
-            {
-                .duplicatesPending = true
-                .findingDuplicates = true
-            }
         }
 
         .requestProjection()
         .refreshReadings()
-    }
-
-    private mtd clearTypeFilter()
-    {
-        .query.hasTypeFilter = false
-        .query.typeFilter.clear()
-        .clearType.hide()
-        .requestProjection()
-        .synchronizeTypeSelection()
-        .map.invalidate()
     }
 
     private mtd toggleMetric()
@@ -747,6 +744,16 @@ impl Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onCommandEvent(evt: *CommandEvent)
+    {
+        evt.accepted = evt.id == FilterTypeAction
+        if evt.accepted
+        {
+            let arguments = CommandLine.argumentViews(evt.arguments.toSlice())
+            catch .runTypeFilter(arguments.toSlice())
+        }
+    }
+
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         if not .work.claim(evt)
@@ -810,8 +817,8 @@ private impl IWnd for Panel
             .discarded = #move outcome.projection
         }
 
-        .refreshReadings()
         .schedule()
+        .refreshReadings()
     }
 
     mtd impl onDestroyEvent(_: *DestroyEvent)

@@ -645,6 +645,42 @@ impl ViewerWorkspace
         return false
     }
 
+    // Opens a folder viewer in the linked content cell while the source Explorer stays available.
+    mtd openLinkedExplorerLocation(source: *ViewerWindow, request: *LocationViewRequest)->bool
+    {
+        let scene = .scene()
+        if not scene
+        {
+            return false
+        }
+
+        let index = .linkedExplorerView(scene, source)
+        if index == Swag.U64.Max
+        {
+            return false
+        }
+
+        let cell = .explorerContentCell(scene, index)
+        var target = cell == Swag.U64.Max ? .explorerFollowing(scene, index) : scene.viewInCell(cell)
+        if target == Swag.U64.Max
+        {
+            if cell == Swag.U64.Max
+            {
+                return false
+            }
+
+            target = scene.views.count
+            scene.views.add({cellPlusOne: cell + 1})
+            ViewerWorkspace.attachDocument(me, scene.views.backPtr(), remember: false)
+            .layoutScene()
+        }
+
+        let document = unwrap scene.views[target].document
+        let opened   = document.openLocationRequest(#move deref request, replaceFile: true)
+        .refreshLinkedMarks()
+        return opened
+    }
+
     mtd registerReadingLinks(document: *ViewerWindow)
     {
         if not document.currentView

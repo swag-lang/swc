@@ -81,7 +81,7 @@ impl ViewerWindow
 {
     mtd isLocationViewer()->bool => .locationView.view and .locationView.view.isLocallyVisible()
 
-    mtd openLocationViewer(key: string, paths: [..] const String)->bool
+    mtd openLocationViewer(key: string, paths: [..] const String, followExplorer = false)->bool
     {
         if not paths.count or not .index.locationPlugin(key)
         {
@@ -111,6 +111,17 @@ impl ViewerWindow
             }
         }
 
+        let fromExplorer = followExplorer and .isExploring()
+        if fromExplorer and (.workspace?.openLinkedExplorerLocation(me, ref request) orelse false)
+        {
+            return true
+        }
+
+        return .openLocationRequest(#move request, replaceFile: fromExplorer)
+    }
+
+    mtd openLocationRequest(request: #move LocationViewRequest, replaceFile = false)->bool
+    {
         if .locationView.view and
            not .locationClosing and
            .locationRequest.key == request.key and
@@ -130,7 +141,7 @@ impl ViewerWindow
             }
         }
 
-        if .currentFile.count and .workspace
+        if .currentFile.count and .workspace and not replaceFile
         {
             let workspace = .workspace
             let count     = workspace.scenes.count
@@ -138,7 +149,7 @@ impl ViewerWindow
             if workspace.scenes.count != count
             {
                 workspace.focusVacancy(0)
-                return workspace.activeDocument().openLocationViewer(key, request.paths.toSlice())
+                return workspace.activeDocument().openLocationRequest(#move request)
             }
 
             return false
@@ -190,7 +201,10 @@ impl ViewerWindow
         .layoutFileInfo()
         .refreshTitle()
         .applyLayout()
-        view.focusTarget().setFocus()
+        if not .workspace or .workspace.activeDocument() == me
+        {
+            view.focusTarget().setFocus()
+        }
         .invalidate()
     }
 
@@ -262,7 +276,7 @@ impl ViewerWindow
                                           {
                                               var options: LocationPathOptions
                                               discard try CommandLine.parse(ref options, arguments)
-                                              if not document.openLocationViewer(entry.plugin.key, options.paths.toSlice())
+                                              if not document.openLocationViewer(entry.plugin.key, options.paths.toSlice(), followExplorer: true)
                                               {
                                                   fail BadParameterError{"The viewer needs at least one valid location"}
                                               }
@@ -326,7 +340,7 @@ impl ViewerWindow
             }
         }
 
-        return options.paths.isEmpty() or .openLocationViewer(entry.plugin.key, options.paths.toSlice())
+        return options.paths.isEmpty() or .openLocationViewer(entry.plugin.key, options.paths.toSlice(), followExplorer: not choose)
     }
 
     mtd addLocationViewerActions(menu: *MenuCtrl, path: string)

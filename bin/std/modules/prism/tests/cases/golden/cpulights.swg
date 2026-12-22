@@ -47,5 +47,5 @@ using Core, Core.Math
     var beamOpen = expect renderImage(gpu, ref renderer, ref beamScene, camera, unshadowed)
     Swag.require(differ(ref beamImage, ref beamOpen), "the spot shadow is inert")
     Swag.require(differ(ref beamImage, ref lampImage))
-    Pixel.Testing.assertImageGolden(ref beamImage, "cpu/lights/spot")
+    Pixel.Testing.assertImageGolden(ref beamImage, windowsGoldenName("cpu/lights/spot"))
 }

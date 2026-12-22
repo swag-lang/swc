@@ -16,8 +16,8 @@ using Core, Core.Math
     let relayGold   = checkGiCase(gpu, {fixture: "relay-gold", golden: "relay-gold", exposure: 6, environment: 0})
     let relaySilver = checkGiCase(gpu, {fixture: "relay-silver", golden: "relay-silver", exposure: 6, environment: 0})
     let arcadeDark  = checkGiCase(gpu, {fixture: "arcade-dark", golden: "arcade-dark", exposure: 6, environment: 0})
-    let arcadeGlow  = checkGiCase(gpu, {fixture: "arcade-glow", golden: "arcade-glow", exposure: 6, environment: 0})
-    let arcadeGold  = checkGiCase(gpu, {fixture: "arcade-gold", golden: "arcade-gold", exposure: 6, environment: 0})
+    let arcadeGlow  = checkGiCase(gpu, {fixture: "arcade-glow", golden: "arcade-glow", exposure: 6, environment: 0, hostImage: true})
+    let arcadeGold  = checkGiCase(gpu, {fixture: "arcade-gold", golden: "arcade-gold", exposure: 6, environment: 0, hostImage: true})
 
     Swag.check(relayDark != relayGold and relayGold != relaySilver and relayDark != relaySilver)
     Swag.check(arcadeDark != arcadeGlow and arcadeGlow != arcadeGold and arcadeDark != arcadeGold)

@@ -319,14 +319,3 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Done when: the street shows the sun and its shadows as the reference pictures of the scene do,
   or each lead is explained.
 - Related: std.prism.shadows.006
-
-### std.prism.validation.011 — Settle the CPU goldens that differ between the two hosts
-
-- Evidence: the Windows captures of 2026-12-22 match the Linux references within one channel value
-  on at most 30 pixels, so the lighting agrees. The `.windows.png` variants are recorded again.
-  Eleven shared references (`cpu/debug`, `cpu/gi`, `cpu/lights/spot`) and the cluster counts of
-  `graph/lod.clusters` still differ. They were recorded on Linux before the compiler contracted
-  more multiply-adds, so the host and the compiler are both possible causes.
-- Next: run the Prism goldens on Linux with the current compiler. Record the shared references
-  again when both hosts agree, and add a `.windows` variant only where they do not.
-- Done when: the CPU goldens pass on both hosts.

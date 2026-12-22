@@ -34,7 +34,8 @@ struct HtmlPainter
     // The box whose background the canvas already carries, which it therefore does not paint.
     canvasBox = HtmlNoNode
 
-    searchNode = HtmlNoNode
+    searchNode    = HtmlNoNode
+    searchEndNode = HtmlNoNode
     searchStart: u64
     searchEnd:   u64
     selection:   Color
@@ -1429,7 +1430,7 @@ impl HtmlPainter
     // stays outside the HTML engine; this only exports its geometry.
     mtd searchMatchRect(result: *Math.Rectangle)->bool
     {
-        if .searchNode == HtmlNoNode or .searchEnd <= .searchStart
+        if .searchNode == HtmlNoNode or (.searchNode == .searchEndNode and .searchEnd <= .searchStart)
         {
             return false
         }
@@ -1437,18 +1438,21 @@ impl HtmlPainter
         var found: bool
         for box, boxIndex in .layout.boxes
         {
-            for item in box.items where item.visible and
-                                        item.node == .searchNode and
-                                        .searchEnd > item.sourceStart and
-                                        .searchStart < item.sourceEnd
+            for item in box.items where item.visible
             {
+                let range = .searchRangeInNode(item.node)
+                if not range.has or range.end <= item.sourceStart or range.start >= item.sourceEnd
+                {
+                    continue
+                }
+
                 if .pageBottom > .scrollY and
                    (item.y >= .pageBottom or item.y + item.ascent + item.descent <= .scrollY)
                 {
                     continue
                 }
 
-                let span = .coveredSpan(item, .searchStart, .searchEnd, item.x)
+                let span = .coveredSpan(item, range.start, range.end, item.x)
                 if span.width <= 0
                 {
                     continue
@@ -1498,6 +1502,24 @@ impl HtmlPainter
         return found
     }
 
+    // Returns the part of the marked passage falling inside one node's text, in that node's offsets.
+    private mtd const searchRangeInNode(node: u32)->{ start: u64, end: u64, has: bool }
+    {
+        var result: #returntype
+        if node == HtmlNoNode or
+           .searchNode == HtmlNoNode or
+           node < .searchNode or
+           node > .searchEndNode
+        {
+            return result
+        }
+
+        result.start = node == .searchNode ? .searchStart : 0
+        result.end   = node == .searchEndNode ? .searchEnd : Swag.U64.Max
+        result.has   = result.end > result.start
+        return result
+    }
+
     // Returns the part of the selection falling inside one node's source text, in that node's
     // offsets. Node identifiers grow in document order, which is what lets a range spanning
     // several nodes cover every node between its two ends.
@@ -1537,12 +1559,13 @@ impl HtmlPainter
     // each inline item, so a match split by wrapping or inline markup still paints continuously.
     private mtd paintSearchHit(item: *const HtmlInlineItem, alpha: f32, x: f32, y: f32)
     {
-        if item.node != .searchNode or .searchEnd <= item.sourceStart or .searchStart >= item.sourceEnd
+        let range = .searchRangeInNode(item.node)
+        if not range.has or range.end <= item.sourceStart or range.start >= item.sourceEnd
         {
             return
         }
 
-        let span = .coveredSpan(item, .searchStart, .searchEnd, x)
+        let span = .coveredSpan(item, range.start, range.end, x)
         .paintRunBand(item, span.left, span.width, alpha, y)
     }
 

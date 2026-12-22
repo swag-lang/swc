@@ -239,20 +239,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   origin and fallback to a former layer have independent tests.
 - Related: std.gui.html.015
 
-### std.gui.html.018 — A search cannot cross a text-node boundary
-
-- Intent: `findText` runs `Utf8.indexOf` inside one text node at a time, so a phrase
-  interrupted by any inline markup — `find <b>this</b> phrase` — can never be found, and the
-  highlight cannot span nodes either. The document already assembles `textContent` per subtree,
-  so the pieces exist.
-- Next: search concatenated document text with a map back to node ranges and use Unicode case
-  folding.
-- Done when: a search runs over a concatenated text with a map back to node-and-offset
-  ranges, a match spanning markup highlights each covered run, and case folding goes through
-  Unicode rather than `Latin1NoCase`.
-- Note: the Markdown view solved the same problem with a position model of its own — a text view
-  plus a byte offset into its text — which is the shape this entry needs here.
-
 ### std.gui.html.019 — Verify parser limits and graceful truncation
 
 - Evidence: the byte cap and element depth cap bound source storage and nesting. Existing tests
@@ -378,13 +364,12 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   The original LibreOffice Draw help chapter again shows its styled masthead, command card and
   media when opened directly from its installed directory tree.
   [LibreOffice French help 25.2.3, `fr/text/sdraw/01/insert_layer.html`](https://deb.debian.org/debian/pool/main/libr/libreoffice/libreoffice-help-fr_25.2.3-2+deb13u12_all.deb)
-- Evidence: unsupported base URLs retain the document directory, while percent-encoded local
-  path components and fragment-only links still use the viewer's original path and navigation rules.
-- Next: share URL resolution across resource types and navigation, with percent-encoded local
-  paths, base-relative fragment destinations and passive handling of nonlocal base schemes.
-- Done when: an encoded resource path reaches its authored local file, a fragment resolves
-  against a local base naming a document, and a remote base keeps its relative destinations
-  passive without opening files of the same name nearby.
+- Evidence: local paths and fragments are percent-decoded for every resource and link. An unsupported
+  base URL keeps the document directory, and a fragment-only link stays in the page under any base.
+- Next: resolve fragment destinations against a base naming another document and treat relative links
+  under a nonlocal base as remote.
+- Done when: a fragment resolves against a local base naming a document, and a remote base keeps its
+  relative destinations passive without opening files of the same name nearby.
 - Related: std.gui.html.028
 
 ### std.gui.html.038 — Complete HTML disclosure semantics and keyboard access
@@ -440,3 +425,13 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   raised. Browsers raise both. The Word reader writes its note and comment marks in the first form.
 - Next: carry the shift of an aligned inline box to its inline descendants when their line is placed.
 - Done when: both forms draw the mark at the same height, and nested shifts add up as in Chromium.
+
+### std.gui.html.042 — Split HTML attributes on ASCII white space only
+
+- Evidence: `parser.swg` and the class reader of `document.swg` test single bytes with
+  `Latin1.isSpace`, which accepts 0x85 and 0xA0. Those bytes also end UTF-8 characters:
+  `Р` is `D0 A0`. An unquoted attribute value or a class name holding one is cut inside
+  the character. The page's text reader had the same defect and no longer does.
+- Next: give the module one HTML white-space test (tab, line feed, form feed, carriage
+  return, space) and use it at these sites.
+- Done when: `class="РР"` matches `.РР`, and `id=РР` is found by its fragment.

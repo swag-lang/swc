@@ -512,7 +512,9 @@ private func presetLine(name: string)->string
 
     let start = first == 0 ? 0_u64 : found + 1
     let end   = Utf8.indexOf(source[start to], '\n'_rune)
-    return end == Swag.U64.Max ? source[start to] : source[start until start + end]
+
+    // The table is embedded as checked out, where a line can end with a carriage return.
+    return Latin1.trim(end == Swag.U64.Max ? source[start to] : source[start until start + end])
 }
 
 // Evaluates a preset for a size in pixels. An unknown name or a formula without a value gives no path.

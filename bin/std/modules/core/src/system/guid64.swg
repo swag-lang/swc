@@ -92,12 +92,7 @@ impl Guid64
         let counter         = cast(u64, key & 0xFFF)
         let random4         = cast(u8, (g_Rng.nextU64() & 0xF))
 
-        result.value = 0
-        result.value |= cast(u64, timestamp) << 32
-        result.value |= cast(u64, millisecond) << 16
-        result.value |= counter << 4
-        result.value |= cast(u64, random4)
-
+        result.value = (cast(u64, timestamp) << 32) | (cast(u64, millisecond) << 16) | (counter << 4) | random4
         return result
     }
 
@@ -198,22 +193,8 @@ impl Guid64
         var value: u64 = 0
         for i in 16
         {
-            let c = str[startIndex + i]
-            var digit: u64
-
-            if c >= '0' and c <= '9'
-            {
-                digit = cast(u64, (c - '0'))
-            }
-            else if c >= 'A' and c <= 'F'
-            {
-                digit = cast(u64, (c - 'A' + 10))
-            }
-            else if c >= 'a' and c <= 'f'
-            {
-                digit = cast(u64, (c - 'a' + 10))
-            }
-            else
+            let digit = Latin1.hexValue(str[startIndex + i])
+            if digit == 0xFF
             {
                 return false
             }

@@ -10,11 +10,9 @@ using Win32
 // and the runtime has not populated its argument vector that early.
 internal func findRunArgument(name: string)->{ found: bool, value: String }
 {
-    var result: #returntype
-
     // Runtime arguments are already present in a JIT run. Windows native startup still
     // needs the command-line fallback below before its argument vector is populated.
-    result = findRunArgumentIn(Swag.args(), name)
+    var result = findRunArgumentIn(Swag.args(), name)
     if result.found
     {
         return result
@@ -59,28 +57,9 @@ internal func findRunArgument(name: string)->{ found: bool, value: String }
             cursor += 1
         }
 
-        if token.count < name.count
+        result = findRunArgumentIn([token], name)
+        if result.found
         {
-            continue
-        }
-
-        if token[until name.count] != name
-        {
-            continue
-        }
-
-        // An exact match, or the name followed by '=' and its value. A longer token that
-        // merely starts with the name is a different argument.
-        if token.count == name.count
-        {
-            result.found = true
-            return result
-        }
-
-        if token[name.count] == '='
-        {
-            result.found = true
-            result.value = String.from(token[name.count + 1 to])
             return result
         }
     }

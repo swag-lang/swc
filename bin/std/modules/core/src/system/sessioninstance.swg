@@ -48,16 +48,9 @@ internal func validSessionApplicationId(id: string)->bool
         return false
     }
 
-    for byte in id
+    for byte in id where not Latin1.isAsciiLetterOrDigit(byte) and byte != '.' and byte != '-'
     {
-        if not ((byte >= 'a' and byte <= 'z') or
-                (byte >= 'A' and byte <= 'Z') or
-                (byte >= '0' and byte <= '9') or
-                byte == '.' or
-                byte == '-')
-        {
-            return false
-        }
+        return false
     }
 
     return true

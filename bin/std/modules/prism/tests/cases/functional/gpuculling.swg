@@ -747,3 +747,17 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     culling.revision  = 2
     Swag.require(culling.select(ref world).slots.count == world.instanceCount())
 }
+
+// A culling buffer leaves room for a later frame without passing the range of one descriptor,
+// and always holds what the frame needs.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.maxStorageBufferBytes = 1 << 20
+    let gpu:     IDevice = ref device
+    let largest: u64     = (1 << 20) / 4
+    Swag.require(GpuCullBuffer.grownWords(gpu, 10) == 1024)
+    Swag.require(GpuCullBuffer.grownWords(gpu, 4000) == 6000)
+    Swag.require(GpuCullBuffer.grownWords(gpu, largest - 8) == largest)
+    Swag.require(GpuCullBuffer.grownWords(gpu, largest + 8) == largest + 8)
+}

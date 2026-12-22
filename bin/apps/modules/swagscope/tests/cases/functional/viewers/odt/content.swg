@@ -26,7 +26,7 @@ using Core, Gui, Viewers
     defer discard catch File.delete(path)
     let document = expect Odt.Document.load(path)
     Swag.require(document.paragraphs == 4)
-    for text in ["<h2", "id=\"later\"", "href=\"#later\"", "&emsp;", "<br>", "Outside", "7", "Nested", "<ul>"]
+    for text in ["<h2", "id=\"later\"", "href=\"#later\"", "&emsp;", "<br>", "Outside", "7", "Nested", "•"]
     {
         Swag.require(Utf8.contains(document.html, text), text)
     }

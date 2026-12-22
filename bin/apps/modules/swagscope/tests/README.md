@@ -1731,6 +1731,20 @@ the side note before the text flows beside it, the character box 3 cm after the 
 top of the page.
 SHA-256 `87740065127d088ff754bea3c41004e48013c1c0f90d12fee20909d1318e7d80`.
 
+## odt/lists.odt
+
+`odt/lists.odt` is a repository-authored OpenDocument text package written for Swag Scope tests and
+covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile`
+script emitted it with fixed member timestamps and a stored `mimetype` first. An outline style numbers
+its headings on two levels (`1.` followed by a space, `1.1` followed by a tab). The first list counts
+`1.`, `a)` and, with three display levels, `2.b.1.`; an item of two paragraphs, a list with
+`text:continue-numbering` and one with `text:continue-list` belong to it. The other lists use `–` and
+`✓` bullets, `Article IV :` with a start value of 4 and an item that sets 9, and the older
+`text:space-before` and `text:min-label-width` placement with a `text:list-header`. The last paragraph
+only names a list style, which shows no number without a `text:list`. LibreOffice 24.2 rendered the
+same input as the reference for every label and margin. SHA-256
+`b834fea5aae8d97187dba2718cf7c54e8cc47cffbb6656e5be7726dcaab03adf`.
+
 ## odt/review.odt
 
 `odt/review.odt` is a repository-authored OpenDocument text package written for Swag Scope tests and

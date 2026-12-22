@@ -374,6 +374,7 @@ private struct PausedParagraph
     start:     u64
     below:     String
     lateAt:    f64
+    lists:     Array!{OpenList}
     measures:  [7] f64     // The line height, indent, spacings, characters and frame bottoms of the paused paragraph.
 }
 
@@ -385,6 +386,26 @@ private struct DeletedText
     inline:     bool
     depth:      u64     // The depth of the mark.
     paragraphs: u64
+}
+
+// What stands before the text of a paragraph: the mark or number of its item or heading.
+private struct Label
+{
+    text:     String
+    room:     f64     // Points of the first line that the label takes at least.
+    followed: String
+    run:      Docx.RunFormat
+}
+
+// One open `text:list` and the item that is open in it.
+private struct OpenList
+{
+    style:    u64     // The position of its style in the catalog, or `Swag.U64.Max`.
+    name:     String
+    run:      u64      // The numbers it counts with, which later lists can continue.
+    pending:  bool     // The item has not shown its label yet.
+    value:    u32      // The number that the item sets, when `numbered`.
+    numbered: bool
 }
 
 private struct Repeated
@@ -456,8 +477,10 @@ private struct Reader
     textChars:    u64
     frameBelow:   f64     // The bottom of the widest frames the paragraph anchors.
     frameBeside:  f64     // The bottom of the frames that text flows beside.
-    lists:        Array!{bool}
-    listNames:    Array!{String}
+    lists:        Array!{OpenList}
+    listRuns:     Array!{Odf.ListNumbers}
+    listIds:      HashTable!{String, u64}     // The numbers of the lists that others name to continue them.
+    outline:      Odf.ListNumbers             // The numbers of the headings.
     titleDepth:   u64    = Swag.U64.Max
     encodedBytes: u64
     formulaParts: u64
@@ -1089,7 +1112,7 @@ private impl Reader
         let page    = .layout
         let framed  = .frameBelow > 0 or .frameBeside > 0
         var wrapped = wrapText(.paragraph.isEmpty() ? "<br>" : .paragraph.toString(), .charactersPerLine())
-        let inFlow  = .tables.isEmpty() and .rows.isEmpty() and not .section.active and .lists.isEmpty()
+        let inFlow  = .tables.isEmpty() and .rows.isEmpty() and not .section.active
         let room    = page.columnHeight()
         while inFlow and not framed and not .paragraph.isEmpty() and .pageColumn + 1 < page.columns
         {
@@ -1156,7 +1179,7 @@ private impl Reader
         }
         else if .section.active
         {
-            if .lists.isEmpty() and .rows.isEmpty()
+            if .rows.isEmpty()
             {
                 .section.blocks.add({.paragraphAt, height, .section.forced})
                 .section.forced = false
@@ -1175,7 +1198,6 @@ private impl Reader
         let page = .layout
         let room = page.columnHeight()
         if not .measuring() or
-           not .lists.isEmpty() or
            not .tables.isEmpty() or
            not .rows.isEmpty() or
            .section.active or
@@ -1194,8 +1216,9 @@ private impl Reader
     mtd startParagraph(token: *const Package.Token)
     {
         .finishParagraph()
-        let properties = .styles.lookup(token.attribute("style-name") orelse "", .Paragraph)
+        var properties = .styles.lookup(token.attribute("style-name") orelse "", .Paragraph)
         .document.simplified = .document.simplified or properties.limited
+        let label = .placeLabel(token, ref properties)
         .run      = {}
         .run.size = 24
         properties.applyRun(ref .run)
@@ -1283,11 +1306,193 @@ private impl Reader
         .document.html += Format.toString("<% style=\"", .tag)
         Package.appendHtmlEscaped(ref .document.html, css)
         .document.html += "\">"
+        .appendLabel(ref label)
         if flowing and not .pendingMarks.isEmpty()
         {
             .paragraph += .pendingMarks
             .pendingMarks.clear()
         }
+    }
+
+    // The label of the paragraph that `token` opens, and the place of its text: the item of a list, or the number of
+    // a heading. The first paragraph of an item shows its label, and the others stand at the margin of its text.
+    mtd placeLabel(token: *const Package.Token, properties: *Odf.Properties)->Label
+    {
+        func apply(properties: *Odf.Properties, spot: Odf.LabelPlace)
+        {
+            properties.paragraph.left       = cast(s32, Math.round(Math.clamp(spot.left, -1584, 1584) * 20))
+            properties.paragraph.first      = cast(s32, Math.round(Math.clamp(spot.first, -1584, 1584) * 20))
+            properties.paragraph.indentMask |= 5
+        }
+
+        var result: #returntype
+        let format   = ref properties.paragraph
+        let ownLeft  = (format.indentMask & 1) != 0
+        let ownFirst = (format.indentMask & 4) != 0
+        let left     = ownLeft ? cast(f64, format.left) / 20 : 0
+        let first    = ownFirst ? cast(f64, format.first) / 20 : 0
+        if not .lists.isEmpty()
+        {
+            let depth = .lists.count - 1
+            let list  = .lists.backPtr()
+            var unstyled: Odf.ListStyle
+            let style = list.style == Swag.U64.Max ? ref unstyled : ref .styles.labels[list.style]
+            let level = style.level(depth)
+            var spot  = level.place(left, first, ownLeft, ownFirst)
+            if list.pending
+            {
+                let numbers = ref .listRuns[list.run]
+                numbers.advance(style, depth, list.value, list.numbered)
+                list.pending = false
+                result       = {style.label(numbers, depth), spot.room, level.followed, level.run}
+            }
+
+            if result.text.isEmpty()
+            {
+                spot.first = ownFirst ? first : 0
+            }
+
+            apply(properties, spot)
+            return result
+        }
+
+        if not token.isElement("h") or token.attribute("is-list-header") == "true"
+        {
+            return result
+        }
+
+        // A heading whose style names another list, or none, is out of the numbering of the outline.
+        let depth = catch StrConv.toU64(token.attribute("outline-level") orelse "1") orelse 1
+        if not depth or
+           depth > Odf.ListLevels or
+           not .styles.outline.levels[depth - 1].defined or
+           (properties.listNamed and properties.listStyle != .styles.outline.name)
+        {
+            return result
+        }
+
+        let restart = token.attribute("restart-numbering") == "true" ? catch StrConv.toU32(token.attribute("start-value") orelse "1") orelse 1 : 0_u32
+        .outline.advance(ref .styles.outline, depth - 1, restart, token.attribute("restart-numbering") == "true")
+        let level = ref .styles.outline.levels[depth - 1]
+        let text  = .styles.outline.label(ref .outline, depth - 1)
+        if text.isEmpty()
+        {
+            return result
+        }
+
+        let spot = level.place(left, first, ownLeft, ownFirst)
+        apply(properties, spot)
+        return {text, spot.room, level.followed, level.run}
+    }
+
+    // Writes the label ahead of the text, over the room that the hanging first line leaves for it.
+    mtd appendLabel(label: *const Label)
+    {
+        if label.text.isEmpty()
+        {
+            return
+        }
+
+        var escaped: String
+        Package.appendHtmlEscaped(ref escaped, label.text)
+        if label.room > 0
+        {
+            let numbers: Globalization.NumberFormatInfo
+            .paragraph += Format.toString("<span style=\"display:inline-block;text-indent:0;min-width:%pt;box-sizing:border-box;padding-right:3pt;\">", numbers.format(label.room, 2))
+        }
+
+        var run = .run
+        run.overlay(ref label.run)
+        run.appendHtml(ref .paragraph, escaped)
+        .textChars += label.text.count
+        if label.room > 0
+        {
+            .paragraph += "</span>"
+        }
+        else if label.followed == "space" or label.followed == "listtab"
+        {
+            .paragraph += "&nbsp;"
+        }
+    }
+
+    // Opens a list with new numbers, or with those of the list that it continues.
+    mtd openList(token: *const Package.Token) fail
+    {
+        .finishParagraph()
+        var list: OpenList
+        list.name = token.attribute("style-name") orelse ""
+        if list.name.isEmpty() and not .lists.isEmpty()
+        {
+            list.name = .lists.back().name
+        }
+
+        list.style = .styles.labelsOf(list.name)
+        list.run   = Swag.U64.Max
+        if not .lists.isEmpty()
+        {
+            list.run = .lists.back().run
+        }
+        else if let name = token.attribute("continue-list")
+        {
+            if let found = .listIds.tryFind(String.from(name))
+            {
+                list.run = found.value
+            }
+        }
+        else if token.attribute("continue-numbering") == "true"
+        {
+            for index in .listRuns.count
+            {
+                let entry = .listRuns.count - 1 - index
+                if .listRuns[entry].style == list.name
+                {
+                    list.run = entry
+                    break
+                }
+            }
+        }
+
+        if list.run == Swag.U64.Max
+        {
+            if .listRuns.count >= 65_536 or .lists.count >= 64
+            {
+                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            }
+
+            list.run = .listRuns.count
+            .listRuns.add({style: list.name})
+        }
+
+        let id = token.attribute("id") orelse ""
+        if id.count and id.count <= 256 and .lists.isEmpty()
+        {
+            let key = String.from(id)
+            if let known = .listIds.tryFind(key)
+            {
+                known.value = list.run
+            }
+            else
+            {
+                .listIds.add(key, list.run)
+            }
+        }
+
+        .lists.add(#move list)
+    }
+
+    mtd openItem(token: *const Package.Token)
+    {
+        .finishParagraph()
+        if .lists.isEmpty()
+        {
+            return
+        }
+
+        let list = .lists.backPtr()
+        list.pending = token.isElement("list-item")
+        let start = token.attribute("start-value")
+        list.numbered = start != null
+        list.value    = catch StrConv.toU32(start orelse "") orelse 1
     }
 
     mtd startCell(token: *const Package.Token) fail
@@ -1496,7 +1701,6 @@ private impl Reader
         if page.columns <= 1 or
            not .rows.isEmpty() or
            not .paused.isEmpty() or
-           not .lists.isEmpty() or
            not .tables.isEmpty()
         {
             return
@@ -1558,8 +1762,7 @@ private impl Reader
            .layout.columns > 1 or
            not .paused.isEmpty() or
            not .rows.isEmpty() or
-           not .tables.isEmpty() or
-           not .lists.isEmpty()
+           not .tables.isEmpty()
         {
             .document.simplified = true
             return
@@ -1753,6 +1956,7 @@ private impl Reader
         paused.start     = .paragraphAt
         paused.below     = #move .lateFloats
         paused.lateAt    = .lateAt
+        paused.lists     = #move .lists
         paused.measures  = [.lineHeight, .indent, .spaceBefore, .spaceAfter, cast(f64, .textChars), .frameBelow, .frameBeside]
         .heldBytes       += paused.html.count + paused.paragraph.count
         .paused.add(#move paused)
@@ -1762,6 +1966,7 @@ private impl Reader
         .runText.clear()
         .inlines.clear()
         .floats.clear()
+        .lists.clear()
     }
 
     // Returns what was projected since `pauseText`, and goes back to the paused paragraph.
@@ -1781,6 +1986,7 @@ private impl Reader
         .paragraphAt   = paused.start
         .lateFloats    = #move paused.below
         .lateAt        = paused.lateAt
+        .lists         = #move paused.lists
         .lineHeight    = paused.measures[0]
         .indent        = paused.measures[1]
         .spaceBefore   = paused.measures[2]
@@ -2516,27 +2722,11 @@ private impl Reader
             }
             else if token.isElement("list")
             {
-                .finishParagraph()
-                var name = String.from(token.attribute("style-name") orelse "")
-                if name.isEmpty() and not .listNames.isEmpty()
-                {
-                    name = .listNames.back()
-                }
-
-                let kind     = .styles.lists.tryFind(name)
-                let numbered = kind and kind.value
-                .lists.add(numbered)
-                .listNames.add(name)
-                .document.html += numbered ? "<ol>" : "<ul>"
-                if token.attribute("continue-list") != null or token.attribute("continue-numbering") == "true"
-                {
-                    .document.simplified = true
-                }
+                try .openList(token)
             }
-            else if token.isElement("list-item")
+            else if token.isElement("list-item") or token.isElement("list-header")
             {
-                .finishParagraph()
-                .document.html += "<li>"
+                .openItem(token)
             }
         }
     }
@@ -2631,16 +2821,15 @@ private impl Reader
                     }
                 }
             }
-            else if token.isElement("list-item")
+            else if (token.isElement("list-item") or token.isElement("list-header")) and not .lists.isEmpty()
             {
                 .finishParagraph()
-                .document.html += "</li>"
+                .lists.backPtr().pending = false
             }
             else if token.isElement("list") and not .lists.isEmpty()
             {
                 .finishParagraph()
-                .document.html += .lists.popBack() ? "</ol>" : "</ul>"
-                discard .listNames.popBack()
+                discard .lists.popBack()
             }
         }
 

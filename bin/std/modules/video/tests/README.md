@@ -2305,10 +2305,11 @@ Four files test containers, with the same synthetic source at 25 fps. Their dige
   one movie fragment per group from `-movflags frag_keyframe+empty_moov+default_base_moof`.
   Its 53,815 bytes have SHA-256
   `fb04b3a2e1929799be07e9ae23324b05afed87642d9c890de70dd8f65f961fb5`.
-- `av1-libaom-fragments-sound.mp4`: the packets of `av1-libaom-hidden.webm` and 0.5 seconds of a mono
-  733 Hz sine in AAC-LC at 64 kbps, with `-frag_duration 200000` added to those flags, which puts both
-  tracks in the first fragments. Its 53,166 bytes have SHA-256
-  `dbcc6426d1d8eb677052edcd4abe93c92dfd903a0b37463f8dcc37fb1c436ee5`.
+- `av1-libaom-fragments-sound.mp4`: the packets of `av1-libaom-hidden.webm` at exact 25 fps times and 0.5
+  seconds of a mono 733 Hz sine in AAC-LC at 64 kbps, in 12 fragments from `-movflags
+  frag_keyframe+delay_moov+default_base_moof -frag_duration 200000`. The first ones hold both tracks.
+  Its 53,208 bytes have SHA-256
+  `665a2412a8eca967888471e48dddddac89a1c27b109431892d4396e10e2556b8`.
 
 Two files hold six RGB pictures of 98×66 from FFmpeg 6.1.1 `testsrc2` through `libaom-av1 -crf 20 -b:v 0
 -cpu-used 4 -threads 1 -bitexact`. `rgb.swg` holds the digest that both dav1d and libaom give.

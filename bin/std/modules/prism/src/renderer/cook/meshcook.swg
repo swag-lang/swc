@@ -550,7 +550,7 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *cons
         return false
     }
 
-    let baseOnly  = publish and cache.canReopenPublication()
+    let baseOnly = publish and cache.canReopenPublication()
     var cooked: CookedMesh
     var complete  = cookMeshHierarchy(ref cooked, dag, head, view, context, baseOnly: baseOnly)
     var pagedPack = false

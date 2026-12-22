@@ -6,8 +6,8 @@ using Core, Gui, Pixel
 private struct FirstSlideReadyEvent
 {
     using event: Event
-    page:        SlidePage
-    size:        Math.Point
+    page: SlidePage
+    size: Math.Point
 }
 
 impl IEvent for FirstSlideReadyEvent {}
@@ -38,17 +38,17 @@ struct Panel
 {
     using wnd: Wnd
 
-    presentation:      Presentation
-    drawingMode:       bool
-    load:              Viewer.BackgroundLoad!{Presentation}
+    presentation:     Presentation
+    drawingMode:      bool
+    load:             Viewer.BackgroundLoad!{Presentation}
     earlySlideVisible: bool
-    services:          Viewer.HostServices
-    view:              maybe *HtmlView
-    slide:             u64 = Swag.U64.Max
-    textMode:          bool
-    notesMode:         bool
-    using navigation:  DocumentPageNavigation
-    previews:          Array!{Layer}
+    services:         Viewer.HostServices
+    view:             maybe *HtmlView
+    slide:            u64 = Swag.U64.Max
+    textMode:         bool
+    notesMode:        bool
+    using navigation: DocumentPageNavigation
+    previews:         Array!{Layer}
 
     using steps: Viewer.PageSteps
     edges:       Viewer.PageEdges
@@ -449,7 +449,7 @@ func createViewer(host: Viewer.Host)
 // Reject package families that share PowerPoint's brand and filename patterns but use structures
 // the Open XML slide reader cannot decode.
 private func readPresentationFile(fileName: string,
-                                  publishFirst: maybe func||(page: *const SlidePage, size: Math.Point) = null)->Presentation fail
+                                 publishFirst: maybe func||(page: *const SlidePage, size: Math.Point) = null)->Presentation fail
 {
     let extension = Path.extension(fileName) orelse ""
     if Latin1.compare(extension, ".ppt", ignoreCase: true) == 0 or
@@ -482,7 +482,8 @@ impl Panel
     }
 }
 
-func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentation fail, drawingMode = false, progressive = false)
+func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentation fail,
+                              drawingMode = false, progressive = false)
 {
     let view = Panel.create(host, drawingMode)
     host.attachView(view)
@@ -559,7 +560,10 @@ func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentat
     view.load.start(readPresentation, view)
     var lifecycle = Viewer.loadLifecycle(view)
     lifecycle.needsLoadingOverlay = func|view|()->bool => view.load.isPending() and not view.earlySlideVisible
-    lifecycle.readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.load.isPending() ? Viewer.LoadingProgress{phase: .IndexingDocument} : Viewer.LoadingProgress{}
+    lifecycle.readLoadingProgress = func|view|()->Viewer.LoadingProgress
+    {
+        return view.load.isPending() ? Viewer.LoadingProgress{phase: .IndexingDocument} : Viewer.LoadingProgress{}
+    }
 
     host.setLifecycle(lifecycle)
 }

@@ -37,7 +37,7 @@ struct Texts
     ui_FrequencyDisplayed:  string = "Showing the % most frequent values"
     ui_FrequencyCountShare: string = "% · % %"
     ui_FrequencyEmpty:      string = "(Empty cell)"
-    ui_RowsOf:              string = "% of %"           // Lines a filter keeps, before the count of rows of the file.
+    ui_RowsOf:              string = "% of %"     // Lines a filter keeps, before the count of rows of the file.
     ui_ArrangingRows:       string = "% · Filtering and sorting…"     // Readout while a worker answers the filters and the sort keys.
     ui_SourceRowAt:         string = "source row %"     // Row of the file under the keyboard, once sorting or filtering makes it differ from the line.
     ui_NoRowMatches:        string = "No row matches the filters"
@@ -99,7 +99,7 @@ struct Texts
     err_TooLarge:           string = "the table exceeds the 512 MiB input limit or 1 GiB row index limit"
     err_TooManyColumns:     string = "the tabular viewer accepts up to 256 columns"
     err_UnclosedQuote:      string = "a quoted field reaches the end of the file"
-    err_SourceChanged:      string = "the table changed after its row offsets were read"
+    err_SourceChanged:     string = "the table changed after its row offsets were read"
     ui_Name:                string = "Table"
 }
 

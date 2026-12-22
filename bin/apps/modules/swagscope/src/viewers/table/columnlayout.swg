@@ -80,8 +80,7 @@ impl ColumnLayout
     // Shows or hides `column`, and reports whether that changed anything. One column always stays.
     mtd setShown(column: u32, shown: bool)->bool
     {
-        if column >= .hidden.count or
-           .hidden[column] != shown or
+        if column >= .hidden.count or .hidden[column] != shown or
            (not shown and .hiddenCount() + 1 == .order.count)
         {
             return false

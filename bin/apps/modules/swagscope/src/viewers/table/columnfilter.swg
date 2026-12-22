@@ -31,10 +31,11 @@ private const FilterPrefixes: [7] {text: string, test: FilterTest} = [
     {">=", .GreaterEqual},
     {"<=", .LessEqual},
     {"!=", .Differs},
-    {">",  .Greater},
-    {"<",  .Less},
-    {"=",  .Equals},
-    {"!",  .Excludes}]
+    {">", .Greater},
+    {"<", .Less},
+    {"=", .Equals},
+    {"!", .Excludes}
+]
 
 // Reads a filter as a reader types it: a comparison sign and its value, `!` and the text to leave
 // out, a regular expression between slashes, or plain text to look for. `=` and `!=` alone test

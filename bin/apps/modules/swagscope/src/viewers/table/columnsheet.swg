@@ -251,11 +251,14 @@ impl Panel
         page.addHeading(countText(.document.columns.count, strings.ui_OneColumn, strings.ui_Columns))
         for column in .layout.order
         {
-            page.addToggle(cellLabel(.document.columns[column]), not .layout.hidden[column], func|view = me, column|(shown)
-            {
-                view.sendCommandEvent("scope.table.showColumn", [Format.toString("--column=%", column + 1).toString(),
-                                                                 shown ? "--visible=true" : "--visible=false"])
-            })
+            page.addToggle(cellLabel(.document.columns[column]),
+                           not .layout.hidden[column],
+                           func|view = me, column|(shown)
+                           {
+                               view.sendCommandEvent("scope.table.showColumn",
+                                                     [Format.toString("--column=%", column + 1).toString(),
+                                                      shown ? "--visible=true" : "--visible=false"])
+                           })
         }
     }
 
@@ -284,18 +287,14 @@ impl Panel
         {
             let value = .sourceCell(row, column)
             let label = value.count ? cellLabel(value) : String.from(strings.ui_FrequencyEmpty)
-            page.addAction(Format.toString(strings.ui_FilterTo, label),
-                           func|view, column, row|()
-                           {
-                               run(view, "scope.table.filterColumn", column, Format.toString("--filter==%", view.sourceCell(row, column)))
-                           },
-                           closesSheet: true)
-            page.addAction(Format.toString(strings.ui_FilterOut, label),
-                           func|view, column, row|()
-                           {
-                               run(view, "scope.table.filterColumn", column, Format.toString("--filter=!=%", view.sourceCell(row, column)))
-                           },
-                           closesSheet: true)
+            page.addAction(Format.toString(strings.ui_FilterTo, label), func|view, column, row|()
+            {
+                run(view, "scope.table.filterColumn", column, Format.toString("--filter==%", view.sourceCell(row, column)))
+            }, closesSheet: true)
+            page.addAction(Format.toString(strings.ui_FilterOut, label), func|view, column, row|()
+            {
+                run(view, "scope.table.filterColumn", column, Format.toString("--filter=!=%", view.sourceCell(row, column)))
+            }, closesSheet: true)
         }
 
         page.addHeading(cellLabel(.document.columns[column]))
@@ -331,13 +330,10 @@ impl Panel
                        closesSheet: true)
 
         let frozen = place < .layout.frozen
-        page.addToggle(strings.ui_FreezeColumns,
-                       frozen,
-                       func|view, place, frozen|(_)
-                       {
-                           view.sendCommandEvent("scope.table.freezeColumns", [Format.toString("--count=%", frozen ? 0_u32 : place + 1).toString()])
-                       },
-                       disabled: place >= shown)
+        page.addToggle(strings.ui_FreezeColumns, frozen, func|view, place, frozen|(_)
+        {
+            view.sendCommandEvent("scope.table.freezeColumns", [Format.toString("--count=%", frozen ? 0_u32 : place + 1).toString()])
+        }, disabled: place >= shown)
         page.addAction(strings.ui_FitColumn, func|view, column|() { run(view, "scope.table.columnWidth", column, "--width=0") }, closesSheet: true)
         page.addAction(strings.ui_HideColumn, func|view, column|() { run(view, "scope.table.showColumn", column, "--visible=false") }, disabled: shown == 1, closesSheet: true)
     }
@@ -390,52 +386,58 @@ impl Panel
     {
         let strings = texts()
         let view    = me
-        .addOptionCommand(entries, "scope.table.goToSourceRow", strings.cmd_GoToSourceRow, .GoTo, "Use --position with a one-based row of the file, or with row:column.", func(view, options) { view.goToAddress(options.position, source: true) })
-        .addOptionCommand(entries,
-                          "scope.table.goToColumn",
-                          strings.cmd_GoToColumn,
-                          .GoTo,
-                          ColumnHelp,
+        .addOptionCommand(entries, "scope.table.goToSourceRow", strings.cmd_GoToSourceRow, .GoTo,
+                          "Use --position with a one-based row of the file, or with row:column.",
+                          func(view, options) { view.goToAddress(options.position, source: true) })
+        .addOptionCommand(entries, "scope.table.goToColumn", strings.cmd_GoToColumn, .GoTo, ColumnHelp,
                           func(view, options) { view.revealColumn(options.columnIndex()) })
-        .addOptionCommand(entries, "scope.table.thenByColumn", strings.cmd_ThenBy, .Sort, "Use --column with a one-based column number. Use --descending=true for the reverse order.", func(view, options)
-        {
-            if options.column and options.column <= view.document.columns.count
-            {
-                view.addSort(options.columnIndex(), options.descending)
-            }
-        })
-        .addOptionCommand(entries,
-                          "scope.table.removeSort",
-                          strings.ui_RemoveSort,
-                          .Remove,
-                          ColumnHelp,
+        .addOptionCommand(entries, "scope.table.thenByColumn", strings.cmd_ThenBy, .Sort,
+                          "Use --column with a one-based column number. Use --descending=true for the reverse order.",
+                          func(view, options)
+                          {
+                              if options.column and options.column <= view.document.columns.count
+                              {
+                                  view.addSort(options.columnIndex(), options.descending)
+                              }
+                          })
+        .addOptionCommand(entries, "scope.table.removeSort", strings.ui_RemoveSort, .Remove, ColumnHelp,
                           func(view, options) { view.removeSort(options.columnIndex()) })
-        .addOptionCommand(entries, "scope.table.filterColumn", strings.ui_FilterColumn, .Filter, "Use --column with a one-based column number. Use --filter with text to find, !text, =value, !=value, <value, <=value, >value, >=value or /expression/. Without --filter, the command asks for it.", func(view, options) { view.filterColumn(options.columnIndex(), options.filter) })
-        .addOptionCommand(entries, "scope.table.removeFilter", strings.cmd_RemoveFilter, .Remove, "Use --index with the one-based number of a filter in force.", func(view, options)
-        {
-            if options.index
-            {
-                view.removeFilter(options.index - 1)
-            }
-        })
-        .addOptionCommand(entries,
-                          "scope.table.columnOptions",
-                          strings.cmd_ColumnOptions,
-                          .Options,
-                          ColumnHelp,
+        .addOptionCommand(entries, "scope.table.filterColumn", strings.ui_FilterColumn, .Filter,
+                          "Use --column with a one-based column number. Use --filter with text to find, !text, =value, !=value, <value, <=value, >value, >=value or /expression/. Without --filter, the command asks for it.",
+                          func(view, options) { view.filterColumn(options.columnIndex(), options.filter) })
+        .addOptionCommand(entries, "scope.table.removeFilter", strings.cmd_RemoveFilter, .Remove,
+                          "Use --index with the one-based number of a filter in force.",
+                          func(view, options)
+                          {
+                              if options.index
+                              {
+                                  view.removeFilter(options.index - 1)
+                              }
+                          })
+        .addOptionCommand(entries, "scope.table.columnOptions", strings.cmd_ColumnOptions, .Options, ColumnHelp,
                           func(view, options) { view.openColumnOptions(options.columnIndex()) })
-        .addOptionCommand(entries, "scope.table.showColumn", strings.cmd_ShowColumn, .Eye, "Use --column with a one-based column number. Use --visible=false to hide it.", func(view, options) { view.setColumnShown(options.columnIndex(), options.visible) })
-        .addOptionCommand(entries, "scope.table.moveColumn", strings.cmd_MoveColumn, .Columns, "Use --column with a one-based column number. Use --position with its one-based place among the columns shown.", func(view, options)
-        {
-            let place = catch StrConv.toU32(options.position) { return; }
-            if place
-            {
-                view.moveColumn(options.columnIndex(), place - 1)
-            }
-        })
-        .addOptionCommand(entries, "scope.table.freezeColumns", strings.ui_FreezeColumns, .Lock, "Use --count with the number of leading columns to keep in place, or zero for none.", func(view, options) { view.freezeColumns(options.count) })
-        .addOptionCommand(entries, "scope.table.columnWidth", strings.cmd_ColumnWidth, .FitWidth, "Use --column with a one-based column number. Use --width in pixels, or zero to fit the content.", func(view, options) { view.setColumnWidth(options.columnIndex(), options.width) })
-        .addOptionCommand(entries, "scope.table.exportRows", strings.ui_ExportRows, .Export, "Use --path with a .csv, .tsv or .jsonl file. Without it, the command asks where to write.", func(view, options) { view.promptExport(options.path) })
+        .addOptionCommand(entries, "scope.table.showColumn", strings.cmd_ShowColumn, .Eye,
+                          "Use --column with a one-based column number. Use --visible=false to hide it.",
+                          func(view, options) { view.setColumnShown(options.columnIndex(), options.visible) })
+        .addOptionCommand(entries, "scope.table.moveColumn", strings.cmd_MoveColumn, .Columns,
+                          "Use --column with a one-based column number. Use --position with its one-based place among the columns shown.",
+                          func(view, options)
+                          {
+                              let place = catch StrConv.toU32(options.position) { return; }
+                              if place
+                              {
+                                  view.moveColumn(options.columnIndex(), place - 1)
+                              }
+                          })
+        .addOptionCommand(entries, "scope.table.freezeColumns", strings.ui_FreezeColumns, .Lock,
+                          "Use --count with the number of leading columns to keep in place, or zero for none.",
+                          func(view, options) { view.freezeColumns(options.count) })
+        .addOptionCommand(entries, "scope.table.columnWidth", strings.cmd_ColumnWidth, .FitWidth,
+                          "Use --column with a one-based column number. Use --width in pixels, or zero to fit the content.",
+                          func(view, options) { view.setColumnWidth(options.columnIndex(), options.width) })
+        .addOptionCommand(entries, "scope.table.exportRows", strings.ui_ExportRows, .Export,
+                          "Use --path with a .csv, .tsv or .jsonl file. Without it, the command asks where to write.",
+                          func(view, options) { view.promptExport(options.path) })
         if entries.prefix == .Line
         {
             return

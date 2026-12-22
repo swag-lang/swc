@@ -10,19 +10,14 @@ using Core, Pixel, Gui, Viewers
     let folder = Testing.tempFilePath("scope-table-filtered-", "")
     expect Directory.create(folder)
     defer discard catch Directory.delete(folder, recurse: true)
-    let file         = Path.combine(folder, "shipments.csv")
+    let file = Path.combine(folder, "shipments.csv")
     var text: String = "city,weight,day,status,carrier,reference,comment\n"
-    let cities       = ["Paris", "Lyon", "Oslo", "Lima"]
-    let states       = ["Ready", "Waiting", "Sent"]
+    let cities = ["Paris", "Lyon", "Oslo", "Lima"]
+    let states = ["Ready", "Waiting", "Sent"]
     for index in 24_u64
     {
         text += Format.toString("%,%,2026-01-%{02},%,Carrier %,REF-%{04},Handled by the evening team\n",
-                                cities[index % 4],
-                                (index * 37) % 120,
-                                index + 1,
-                                states[index % 3],
-                                index % 5,
-                                index)
+                                cities[index % 4], (index * 37) % 120, index + 1, states[index % 3], index % 5, index)
     }
 
     expect File.writeAllText(file, text)
@@ -30,7 +25,7 @@ using Core, Pixel, Gui, Viewers
     var host: Testing.HeadlessHost
     host.setup(900, 560)
     var session = openTestViewer(Table.viewerPlugin(), ref host.root, file, commandParent: ref host.root)
-    let view    = assume cast(*Table.Panel, session.view)
+    let view = assume cast(*Table.Panel, session.view)
     completeViewerBackgroundLoad(ref host, ref view.load)
     view.dockStyle = .Center
     host.root.applyLayout()

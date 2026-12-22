@@ -312,14 +312,14 @@ impl GeometrySource
 // Builds the primitive of one material slot at a time.
 private struct PartBuilder
 {
-    source:    *const GeometrySource
-    budget:    *MeshBudget
-    part:      MeshPart
-    latest:    Array!{u32}     // Last vertex made from each control point, plus one.
-    previous:  Array!{u32}     // Vertex made before from the same control point, plus one.
-    positions: Array!{Vector3}
-    vertices:  Array!{u32}     // Vertex of each corner of the current polygon.
-    cutter:    PolygonCutter
+    source:       *const GeometrySource
+    budget:       *MeshBudget
+    part:         MeshPart
+    latest:       Array!{u32}     // Last vertex made from each control point, plus one.
+    previous:     Array!{u32}     // Vertex made before from the same control point, plus one.
+    positions:    Array!{Vector3}
+    vertices:     Array!{u32}     // Vertex of each corner of the current polygon.
+    cutter:       PolygonCutter
 }
 
 // Returns the area vector of `corners`, twice the area long and along the normal of a polygon wound

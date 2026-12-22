@@ -10,7 +10,7 @@ using Core, Gui
 // keeps its number.
 struct CellAddress
 {
-    row:    u64     // One-based row, or zero when the address only names a column.
+    row:    u64                  // One-based row, or zero when the address only names a column.
     column: u32 = Swag.U32.Max     // Column of the file, or none.
 }
 
@@ -135,7 +135,7 @@ impl Panel
     {
         const HeadingLimit = 24_u64
         var matcher = catch Text.NameMatcher.create(query) { return; }
-        var added: u64
+        var added:  u64
         for name, column in .document.columns where matcher.isMatch(name.toString())
         {
             .addHeadingEntry(entries, cast(u32, column))

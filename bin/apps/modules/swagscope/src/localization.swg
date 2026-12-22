@@ -9,9 +9,7 @@ using Core, Gui
 struct AppStrings
 {
     location_Volume:            string = "Volume"     // Label of the volume picker.
-    location_ChooseFolders:     string = "Choose Folders…"     // Opens the folder path prompt.
-    location_PathHint:          string = "Enter one folder or volume path per line."
-    location_AddFolder:         string = "Add Folder…"
+    location_PathHint:          string = "Enter a folder or volume path."
     help_ReturnToExplorer:      string = "Show the folder in Explorer again and restore the previous listing when available."
     tab_New:                    string = "New Tab"
     tab_NewGrid:                string = "New Grid Tab"

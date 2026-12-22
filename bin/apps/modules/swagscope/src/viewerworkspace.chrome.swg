@@ -12,9 +12,9 @@ struct SceneTabItem
 
 // The scenes of a workspace, set in the strip between the commands and the actions.
 //
-// The active scene is a selected button chip with Arc ink and ground. Other
-// tabs use faint ink at rest and show their chip and close glyph under the pointer. A final
-// chip lists the tabs outside the strip as `+N`, or `k / n` when only the active tab fits.
+// The active scene uses the selected button's ground and outline. Labels and file-kind hues
+// stay the same across states. Inactive tabs show their chip and close glyph under the pointer.
+// A final chip lists the tabs outside the strip as `+N`, or `k / n` when only the active tab fits.
 struct SceneTabs
 {
     using wnd:         Wnd
@@ -88,9 +88,17 @@ impl SceneTabs
             return .workspace.activeDocument().sceneLayoutGlyph(.glyphLayout(scene), GlyphSize)
         }
 
-        let view = ref value.views[0]
-        return .isExplorerTab(scene) ? .theme().icon(.Folder, GlyphSize) :
-               .workspace.activeDocument().fileNameIcon(view.path, GlyphSize)
+        let path      = value.views[0].path.toString()
+        let exploring = .isExplorerTab(scene)
+        let kind      = .theme().fileGlyph(path, exploring, GlyphSize)
+        if exploring
+        {
+            return kind
+        }
+
+        var glyph   = .workspace.activeDocument().fileNameIcon(path, GlyphSize)
+        glyph.color = kind.color
+        return glyph
     }
 
     mtd label(scene: u64)->String => .workspace.sceneName(unwrap .workspace.scenes[scene])

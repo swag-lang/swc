@@ -259,6 +259,27 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     assertScopeImageGolden(ref image, "scene.layouts.paper")
 }
 
+// Explorer's layout choices and the shared help column fit together in the lens.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, width: ViewerWindow.MinWidth, height: 760, dpiScale: 1.25)
+    defer host.shutdown()
+
+    let document = workspace.primary
+    let folder   = unwrap Path.directoryName(scopeTestFixturePath("txt/comprehensive.txt"))
+    document.openExplorer(folder)
+    completeExplorer(ref host, unwrap document.explorer)
+    document.lens.open()
+
+    var image  = host.renderSettled(ref host.surfaceWnd)
+    let bounds = document.lens.body()
+    let scale  = host.surface.dpiScale
+    image.crop(Math.Rectangle{bounds.x * scale, bounds.y * scale, bounds.width * scale, bounds.height * scale})
+    assertScopeImageGolden(ref image, "scene.explorer.lens.encre")
+}
+
 #[Swag.TestTag("golden")]
 #test
 {
@@ -457,7 +478,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 #test
 {
     var host: Testing.HeadlessHost
-    let workspace = testWorkspace(ref host, width: 980, height: 500)
+    let workspace = testWorkspace(ref host, width: 980, height: 500, dpiScale: 1.25)
     defer host.shutdown()
     let root   = Testing.tempFilePath("scope-pane-focus-", "")
     let folder = Path.combine(root, "Design")

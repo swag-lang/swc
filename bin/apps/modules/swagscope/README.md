@@ -147,8 +147,8 @@ be read.
 ## Analyze disk usage
 
 In Explorer, use **Analyze Space in This Folder** from the folder's context menu or the lens.
-**Analyze Disk Space…** in the lens accepts folders and volume roots together. The same viewer
-can be opened with `swagscope --location-viewer=diskusage FOLDER [FOLDER ...]` or the command
+**Analyze Disk Space…** in the lens opens a volume picker. To analyze one or more paths
+directly, use `swagscope --location-viewer=diskusage FOLDER [FOLDER ...]` or the command
 `scope.location.openDiskusage --paths FOLDER [FOLDER ...]`.
 
 The viewer scans in the background and publishes results as directories finish. Pause, resume,

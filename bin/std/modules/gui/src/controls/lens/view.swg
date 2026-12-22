@@ -111,6 +111,7 @@ struct View
     hotPicture:        PictureHit
     segment:           u64     // Segment the keys chose in the chosen row of an inline section, by index into its entries.
     inlineChoices:     Array!{InlineChoice}
+    aboutTitleWidth:   f32             // Widest title among the rows that can show a description.
     escapeFont:        maybe *Font     // Font of the faint words of the input band, or null until it is measured again.
     escapeWidth:       f32             // Width of the Escape label set in `escapeFont`.
 }
@@ -257,6 +258,7 @@ impl IWnd for View
             discard paintTextLine(painter, body.x + metrics.lens_TextInset, list.y + metrics.lens_RowHeight * 0.5, strings().lens_Empty, small, colors.faintText)
         }
 
+        let aboutLeft = .aboutColumn(body)
         for row, index in .rows
         {
             let rect = Math.Rectangle{body.x, list.y + row.top - .scroll, body.width, row.height}
@@ -275,7 +277,7 @@ impl IWnd for View
             }
             else if row.entry == InlineRow
             {
-                continue
+                .paintInlineTitle(painter, rect, index)
             }
             else if row.entry == NoteRow
             {
@@ -283,7 +285,7 @@ impl IWnd for View
             }
             else
             {
-                .paintEntryRow(painter, rect, ref row.section.entries[row.entry], index == .chosen)
+                .paintEntryRow(painter, rect, ref row.section.entries[row.entry], index == .chosen, aboutLeft)
             }
         }
 
@@ -1540,6 +1542,7 @@ private impl View
     {
         let metrics = .themeMetrics()
         .rows.clear()
+        .aboutTitleWidth = 0
 
         // The sections in the order the ranking gave them; the strips of pictures close the
         // results, after every row a key can reach.
@@ -1585,6 +1588,12 @@ private impl View
             {
                 .rows.add(Row{section, i, y, metrics.lens_RowHeight})
                 y += metrics.lens_RowHeight
+                let entry = ref section.entries[i]
+                if not entry.about.isEmpty() and not entry.paint
+                {
+                    let width = Painter.measureString(entry.title, .entryTitleFont(entry)).width
+                    .aboutTitleWidth = Math.max(.aboutTitleWidth, width)
+                }
             }
 
             if not section.pictures.isEmpty()
@@ -1774,7 +1783,6 @@ private impl View
     mtd buildInlineChoices()
     {
         let metrics = .themeMetrics()
-        let font    = .theme().createDefaultFont(metrics.lens_RowFontSize)
         var index   = 0_u64
         for row, rowIndex in .rows where row.entry == InlineRow
         {
@@ -1793,18 +1801,19 @@ private impl View
             choice.section = row.section
             choice.row     = rowIndex
             choice.combo.clear()
+            choice.combo.glyphSegments = row.section.inlineGlyphs
 
             var widths: Array!{f32}
             for entryIndex in row.section.order
             {
                 let entry = ref row.section.entries[entryIndex]
-                let item  = choice.combo.addItem(entry.title)
+                let icon  = row.section.inlineGlyphs ? entry.glyph : Icon{}
+                let item  = choice.combo.addItem(entry.title, icon: icon)
                 item.disabled   = entry.disabled
                 item.paint      = entry.paint
                 item.paintWidth = entry.paintWidth
 
-                let titleWidth = entry.paintWidth > 0 ? entry.paintWidth : Painter.measureString(entry.title, font).width
-                widths.add(Math.ceil(titleWidth + 2 * metrics.comboBox_Padding))
+                widths.add(Math.ceil(choice.combo.segmentContentWidth(item) + 2 * metrics.comboBox_Padding))
             }
 
             choice.combo.setSegmentWidths(widths)
@@ -2272,7 +2281,50 @@ private impl View
         }
     }
 
-    mtd paintEntryRow(painter: *Painter, rect: Math.Rectangle, entry: *Entry, chosen: bool)
+    mtd paintInlineTitle(painter: *Painter, rect: Math.Rectangle, rowIndex: u64)
+    {
+        let metrics = .themeMetrics()
+        for choice in .inlineChoices where choice.row == rowIndex and choice.section.inlineGlyphs
+        {
+            let combo = choice.combo
+            if not combo.isVisible() or
+               combo.position.width < choice.width or
+               combo.selectedIndex >= choice.section.order.count
+            {
+                return
+            }
+
+            let entry = ref choice.section.entries[choice.section.order[combo.selectedIndex]]
+            if not entry.glyph.isValid() or entry.paint or (rowIndex != .chosen and not entry.checked)
+            {
+                return
+            }
+
+            let font   = .theme().createDefaultFont(metrics.defaultFontSize - 1)
+            let x      = combo.position.right() + metrics.iconText_Margin
+            let fitted = fitText(entry.title, font, rect.right() - metrics.lens_TextInset - x)
+            discard paintTextLine(painter, x, rect.vertCenter(), fitted, font, .themeColors().softText)
+            return
+        }
+    }
+
+    mtd entryTitleFont(entry: *Entry)->*Font
+    {
+        let size = .themeMetrics().lens_RowFontSize
+        return entry.monoTitle ? .theme().createDefaultFontFs(size - 1) : .theme().createDefaultFont(size)
+    }
+
+    // Every visible description starts at this column, including on rows with no shortcut.
+    mtd aboutColumn(rect: Math.Rectangle)->f32
+    {
+        let metrics = .themeMetrics()
+        let left    = rect.x + metrics.lens_TextInset + metrics.lens_LeadWidth
+        let width   = Math.max(rect.right() - metrics.lens_RowInset - metrics.lens_TextInset - left, 0)
+        let offset  = Math.clamp(.aboutTitleWidth + metrics.hintLine_GroupGap, width * 0.4, width * 0.55)
+        return Math.round(left + offset)
+    }
+
+    mtd paintEntryRow(painter: *Painter, rect: Math.Rectangle, entry: *Entry, chosen: bool, aboutLeft: f32)
     {
         let metrics = .themeMetrics()
         let colors  = .themeColors()
@@ -2346,10 +2398,12 @@ private impl View
             }
         }
 
-        // The title, with the characters the query matched on the highlight ground.
-        let aboutRoom = trailing - metrics.hintLine_GroupGap
-        let titleRoom = Math.max(trailing - titleLeft, 0)
-        let font      = entry.monoTitle ? theme.createDefaultFontFs(metrics.lens_RowFontSize - 1) : theme.createDefaultFont(metrics.lens_RowFontSize)
+        // Keep the title clear of the shared description column wherever the description fits.
+        let aboutRoom = trailing - metrics.hintLine_GroupGap - aboutLeft
+        let showAbout = not entry.about.isEmpty() and not entry.paint and aboutRoom > small.height * 6
+        let titleEnd  = showAbout ? aboutLeft - metrics.hintLine_GroupGap : trailing
+        let titleRoom = Math.max(titleEnd - titleLeft, 0)
+        let font      = .entryTitleFont(entry)
         let titleRect = Math.Rectangle{titleLeft, rect.y, titleRoom, rect.height}
         painter.pushClippingRect(titleRect)
 
@@ -2362,21 +2416,36 @@ private impl View
         }
         else
         {
-            var title = entry.title.toString()
-            var spans = entry.spans.toSlice()
+            let original      = entry.title.toString()
+            var title         = original
+            var spans         = entry.spans.toSlice()
+            var matchedBytes  = original.count
+            var spanTextBytes = original.count
             var fitted: String
             var matches: Match
-            if entry.pathDetail and Painter.measureString(title, font).width > titleRoom
+            if entry.pathDetail and Painter.measureString(original, font).width > titleRoom
             {
-                fitted = Painter.elideStringMiddle(title, font, titleRoom)
+                fitted = Painter.elideStringMiddle(original, font, titleRoom)
                 title = fitted
                 matches = match(.results.folded, title)
                 spans = matches.spans.toSlice()
+                matchedBytes  = title.count
+                spanTextBytes = title.count
             }
-            for span in spans where span.start + span.count <= title.count
+            else if showAbout and .aboutTitleWidth > titleRoom
+            {
+                fitted = fitText(original, font, titleRoom)
+                title  = fitted.toString()
+                if title != original
+                {
+                    matchedBytes = title.count ? title.count - "…".count : 0
+                }
+            }
+
+            for span in spans where span.start < matchedBytes and span.count <= spanTextBytes - span.start
             {
                 let before = Painter.measureString(title[until span.start], font).width
-                let after  = Painter.measureString(title[until span.start + span.count], font).width
+                let after  = Painter.measureString(title[until Math.min(span.start + span.count, matchedBytes)], font).width
                 painter.fillRect(Math.Rectangle{Math.round(titleLeft + before), top, Math.round(after - before), font.height}, mark)
             }
 
@@ -2385,19 +2454,10 @@ private impl View
 
         painter.popClippingRect()
 
-        // What the command is for follows the title in the faint ink, in what the row leaves free.
-        if not entry.about.isEmpty() and not entry.paint
+        if showAbout
         {
-            let titleWidth = Painter.measureString(entry.title, font).width
-
-            // The readings stand in one column when the titles are short enough, so they read down the list.
-            let column    = titleLeft + (ground.right() - metrics.lens_TextInset - titleLeft) * 0.4
-            let aboutLeft = Math.round(Math.max(column, titleLeft + titleWidth + metrics.hintLine_GroupGap * 2))
-            if aboutRoom - aboutLeft > small.height * 6
-            {
-                let fitted = fitText(entry.about, small, aboutRoom - aboutLeft)
-                discard paintTextLine(painter, aboutLeft, centerY, fitted, small, colors.faintText)
-            }
+            let fitted = fitText(entry.about, small, aboutRoom)
+            discard paintTextLine(painter, aboutLeft, centerY, fitted, small, colors.faintText)
         }
     }
 

@@ -119,7 +119,8 @@ impl ViewerWindow
             if matches
             {
                 let layouts = results.addSection(label)
-                layouts.inline = true
+                layouts.inline       = true
+                layouts.inlineGlyphs = true
                 .lens.addCommandRows(layouts, SceneCommands.Layouts[0 until 7])
             }
 
@@ -130,7 +131,8 @@ impl ViewerWindow
                Lens.match(results.folded, appStrings().scene_ExplorerExplorerFile).matched
             {
                 let setups = results.addSection(setupsLabel)
-                setups.inline = true
+                setups.inline       = true
+                setups.inlineGlyphs = true
                 .lens.addCommandRows(setups, SceneCommands.ExplorerSetups)
             }
 
@@ -268,13 +270,13 @@ impl ViewerWindow
             name = text.scene_OpenGrid
 
         case SceneCommands.ExplorerFile:
-            icon     = .theme().icon(.ExploreFolder, size)
+            icon     = .scopeIcon(.LinkedExplorer, size)
             name     = text.scene_ExplorerFile
             hidden   = not workspace.canSetLayout()
             disabled = workspace.explorerSetupsHidden()
 
         case SceneCommands.ExplorerExplorerFile:
-            icon     = .scopeIcon(.ThreeColumns)
+            icon     = .scopeIcon(.ThreeColumns, size)
             name     = text.scene_ExplorerExplorerFile
             hidden   = not workspace.canSetLayout()
             disabled = workspace.explorerSetupsHidden()

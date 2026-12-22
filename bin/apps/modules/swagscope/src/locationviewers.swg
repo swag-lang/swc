@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Errors, Gui
+using Core, Core.Errors, Gui, Pixel
 
 struct LocationViewerEntry
 {
@@ -205,6 +205,7 @@ impl ViewerWindow
         {
             view.focusTarget().setFocus()
         }
+
         .invalidate()
     }
 
@@ -298,7 +299,7 @@ impl ViewerWindow
         evt.name = open ? entry.plugin.openName() : entry.plugin.chooseName()
         evt.icon = .theme().icon(entry.plugin.icon, .themeMetrics().menuPopup_IconSize)
         evt.help = open ? "Open this viewer for the supplied folders or volumes." :
-                   "Choose one or more folders or volumes to open in this viewer."
+                   "Choose a volume to open in this viewer."
         evt.argumentHelp = "Use --paths with one or more folder or volume paths."
         evt.hidden       = open and (not .isExploring() or .explorer!.listing.isArchive)
         evt.updatedFields.add(.Hidden)
@@ -377,100 +378,40 @@ impl ViewerWindow
 
         if volumes.isEmpty()
         {
-            return .chooseFolderPaths(entry, initial)
+            return .chooseLocationPath(entry, initial)
         }
 
         volumes.sort()
-        let texts  = appStrings()
-        let dialog = FormDlg.create(unwrap .surface, {title: entry.plugin.chooseName(),
-                                                      confirmButtonText: entry.plugin.name()})
-        let choice = dialog.form.addChoiceField(texts.location_Volume)
-        var selected:     u32
-        var prefixLength: u64
-        for ref volume, index in volumes
-        {
-            let path = volume.toString()
-            choice.addItem(path)
-
-            // Prefer the most specific mounted volume containing the current location.
-            if path.count > prefixLength and
-               (Path.equals(initial, path[until path.count - 1]) or
-                (initial.count >= path.count and Path.equals(initial[until path.count], path)))
-            {
-                selected     = cast(u32, index)
-                prefixLength = path.count
-            }
-        }
-
-        choice.setSelectedIndex(selected, notify: false)
-        const ChooseFolders = "scope.location.inputFolders"
-        with let browse = PushButton.create(dialog, texts.location_ChooseFolders, {}, ChooseFolders, .Flat)
-        {
-            .fitWidthToLabel()
-            .sigPressed += func|dialog|(button) { dialog.closeWithResult(button.id) }
-        }
-
-        dialog.setLeadingControl(browse)
+        var path = chooseLocationVolume(me, volumes.toSlice(), initial, entry.plugin.chooseName(), entry.plugin.name())
         var paths: #returntype
-        dialog.validateResult = func|choice, ref volumes, ref paths|(_, result)
+        if not path.isEmpty()
         {
-            if result == Dialog.BtnOk
-            {
-                paths.add(volumes[choice.selectedIndex])
-            }
-
-            return true
-        }
-
-        if dialog.doModal() == ChooseFolders
-        {
-            return .chooseFolderPaths(entry, initial)
+            paths.add(#move path)
         }
 
         return paths
     }
 
-    private mtd chooseFolderPaths(entry: *const LocationViewerEntry, initial: string)->Array!{String}
+    private mtd chooseLocationPath(entry: *const LocationViewerEntry, initial: string)->Array!{String}
     {
         let surface = unwrap .surface
-        let dialog  = EditDlg.createMultiLine(surface, {title: entry.plugin.chooseName(),
-                                                        message: appStrings().location_PathHint,
-                                                        text: initial,
-                                                        confirmButtonText: entry.plugin.name(),
-                                                        selectAll: false})
-        let browse = PushButton.create(dialog, appStrings().location_AddFolder, form: .Flat)
-        browse.fitWidthToLabel()
-        dialog.setLeadingControl(browse)
-        browse.sigPressed += func|dialog, initial|(_)
-        {
-            let picker = FileDlg.create(unwrap dialog.surface, {mode: .SelectFolder, initialFolder: initial})
-            if picker.doModal() == Dialog.BtnOk
-            {
-                var paths = String.from(dialog.text())
-                if not paths.isEmpty()
-                {
-                    paths += "\n"
-                }
-
-                paths += picker.selectedPath()
-                dialog.setText(paths)
-            }
-        }
-
+        let dialog  = EditDlg.createSingleLine(surface, {title: entry.plugin.chooseName(),
+                                                         message: appStrings().location_PathHint,
+                                                         text: initial,
+                                                         confirmButtonText: entry.plugin.name(),
+                                                         selectAll: false})
         var paths: #returntype
         dialog.validateResult = func|dialog, ref paths|(_, result)
         {
             if result == Dialog.BtnOk
             {
                 let text = dialog.text()
-                for line in Tokenize.split(text, '\n'_u8)
+                if text.isEmpty()
                 {
-                    let path = Utf8.endsWith(line, "\r") ? line[until line.count - 1] : line
-                    if path.count
-                    {
-                        paths.add(path)
-                    }
+                    return false
                 }
+
+                paths.add(text)
             }
 
             return true
@@ -479,6 +420,106 @@ impl ViewerWindow
         discard dialog.doModal()
         return paths
     }
+}
+
+func chooseLocationVolume(owner: *ViewerWindow, volumes: [..] const String, initial, title, action: string)->String
+{
+    let dialog       = FormDlg.create(unwrap owner.surface, {title: title, confirmButtonText: action, width: 0})
+    let surface      = unwrap dialog.surface
+    let titleFont    = dialog.theme().createDefaultFont(dialog.themeMetrics().dialog_TitleFontSize, .Bold)
+    let titleWidth   = Painter.measureStringSnapped(title, titleFont, deviceScale: surface.dpiScale)
+    let actionsWidth = dialog.buttonBar.measure({}).preferred.x
+
+    // Keep the laid-out inset and shadow when fitting the sheet to the title and actions.
+    let width    = Math.ceil(Math.max(titleWidth, actionsWidth))
+    var position = surface.position
+    position.width += Math.ceil((width - dialog.buttonBar.position.width) * surface.dpiScale)
+    dialog.setMinSize(0, 0)
+    surface.setPosition(position)
+
+    let icon = owner.scopeIcon(.Drive)
+    var list: maybe *ListCtrl
+    if volumes.count == 1
+    {
+        let name = Label.create(dialog.form, volumes[0], flags: .Ellipsis)
+        name.setIcon(icon)
+        name.setIconHorizontalAlignment(.Left)
+        name.setTextPadding({icon.sizeX + dialog.themeMetrics().iconText_Margin, 0, 0, 0})
+        name.setTextAlignment(.Left, .OpticalCenter)
+        dialog.form.addField("", name)
+    }
+    else
+    {
+        let choices = ListCtrl.createSimple(dialog.form)
+        choices.setFrameForm(.Transparent)
+        choices.backgroundStyle = .Transparent
+        choices.listView.backgroundStyle = .Transparent
+        choices.scrollWnd.setAllPaddings(0)
+        choices.setFirstColumnIconMargin(false)
+        choices.updateFlags(.HotTrack | .Ellipsis | .PreserveSelectionOnEmptyClick)
+        choices.preferredSize.y = choices.lineHeight() * cast(f32, Math.min(volumes.count, 6))
+        for ref volume in volumes
+        {
+            choices.createLine(volume.toString(), icon)
+        }
+
+        dialog.form.addField(appStrings().location_Volume, choices)
+        dialog.applyLayout()
+        choices.computeLayout()
+        let index = preferredLocationVolume(volumes, initial)
+        choices.selectLine(index)
+        choices.setFocusedIndex(index)
+        choices.sigKeyPressed += func|dialog|(_, evt)
+        {
+            if evt.key == .Return and evt.modifiers == .None
+            {
+                evt.accepted = true
+                dialog.closeWithResult(Dialog.BtnOk)
+            }
+        }
+
+        list = choices
+    }
+
+    var path: String
+    dialog.validateResult = func|list, volumes, ref path|(_, result)
+    {
+        if result == Dialog.BtnOk
+        {
+            let index = list?.focusIndex orelse 0
+            if index >= volumes.count
+            {
+                return false
+            }
+
+            path = volumes[index]
+        }
+
+        return true
+    }
+
+    discard dialog.doModal()
+    return path
+}
+
+// Prefer the most specific mounted volume containing the current location.
+private func preferredLocationVolume(volumes: [..] const String, initial: string)->u32
+{
+    var selected:     u32
+    var prefixLength: u64
+    for ref volume, index in volumes
+    {
+        let path = volume.toString()
+        if path.count > prefixLength and
+           (Path.equals(initial, path[until path.count - 1]) or
+            (initial.count >= path.count and Path.equals(initial[until path.count], path)))
+        {
+            selected     = cast(u32, index)
+            prefixLength = path.count
+        }
+    }
+
+    return selected
 }
 
 func viewerStartupLocation(arguments: [..] const string)->String

@@ -174,12 +174,19 @@ func activeCellOutline(wnd: *Wnd)->Color
 func paintActiveCellOutline(painter: *Painter, wnd: *Wnd, area: Math.Rectangle)
 {
     let metrics = wnd.themeMetrics()
-    let stroke  = metrics.wnd_BorderSize
     let corner  = metrics.corner_Chip
-    var rect    = area
-    rect.inflate(-stroke * 0.5)
+    var pen     = Pen.createSolid(activeCellOutline(wnd), painter.hairline(metrics.wnd_BorderSize))
+    pen.borderPos = .Inside
+
+    // Use the rounded surface bounds of the caption's clip before snapping to device pixels.
+    let transform = painter.transform()
+    var rect      = area
+    rect.offset(transform.tx, transform.ty)
+    rect.round()
+    rect.offset(-transform.tx, -transform.ty)
+
     painter.setAntialiased(true)
-    painter.drawRoundRect(rect, corner, corner, activeCellOutline(wnd), stroke)
+    painter.drawRoundRect(rect, corner, corner, pen)
 }
 
 func createViewCloseButton(parent: *Wnd)->*IconButton

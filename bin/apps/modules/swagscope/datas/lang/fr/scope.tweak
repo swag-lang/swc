@@ -898,7 +898,5 @@ help_VideoOptions  Ouvrir les options de lecture.
 help_SoundWaveformChannels  Choisir les canaux audio que montre la forme d’onde.
 
 location_Volume Volume
-location_ChooseFolders Choisir des dossiers…
-location_PathHint Saisissez un chemin de dossier ou de volume par ligne.
-location_AddFolder Ajouter un dossier…
+location_PathHint Saisissez le chemin d’un dossier ou d’un volume.
 help_ReturnToExplorer Afficher à nouveau le dossier et rétablir la liste précédente quand elle est disponible.

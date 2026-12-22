@@ -129,14 +129,15 @@ struct Section
 {
     public
     {
-        label:    String              // Words of the section label, written in small spaced capitals.
-        count:    u32                 // Number written after the label, as in "In this file · 5"; zero writes none.
-        entries:  Array!{Entry}       // Rows of the group, in the order their source gave them.
-        pictures: Array!{Picture}     // Pictures of the strip after the rows, in reading order.
-        link:     String              // Words of the link ending the strip; empty for none.
-        linkRun:  maybe func||()      // Action run when the link is chosen, once the lens has left the screen.
-        inline:   bool                // Whether the rows show side by side as the segments of one row, for an exclusive choice.
-        note:     String              // Faint sentences under the label, wrapped to the lens, such as the arguments a command takes; empty for none.
+        label:        String              // Words of the section label, written in small spaced capitals.
+        count:        u32                 // Number written after the label, as in "In this file · 5"; zero writes none.
+        entries:      Array!{Entry}       // Rows of the group, in the order their source gave them.
+        pictures:     Array!{Picture}     // Pictures of the strip after the rows, in reading order.
+        link:         String              // Words of the link ending the strip; empty for none.
+        linkRun:      maybe func||()      // Action run when the link is chosen, once the lens has left the screen.
+        inline:       bool                // Whether the rows show side by side as the segments of one row, for an exclusive choice.
+        inlineGlyphs: bool                // Whether inline segments with a glyph display it in place of their text. The title still names the choice.
+        note:         String              // Faint sentences under the label, wrapped to the lens, such as the arguments a command takes; empty for none.
     }
 
     order:      Array!{u64}     // Rows the lens shows, by index into `entries`, in the order it shows them.

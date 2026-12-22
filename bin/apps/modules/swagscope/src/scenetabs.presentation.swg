@@ -144,7 +144,7 @@ impl SceneTabsPresentation
         let colors  = .themeColors()
         let metrics = .themeMetrics()
         let corner  = metrics.corner_Chip
-        let label   = frame.active ? colors.tabItem_PushButtonSelectedText : (frame.raised ? colors.text : colors.faintText)
+        let label   = frame.more ? (frame.raised ? colors.text : colors.faintText) : colors.softText
         let textInk = ink(label, frame.opacity)
         if frame.raised
         {

@@ -9,7 +9,7 @@ struct FormDlgOptions
         confirmButtonText: string = ""           // Confirmation-button text, or empty for the localized OK.
         showCancelButton:  bool   = true         // Whether the dialog offers a cancel button.
         cancelButtonText:  string = ""           // Cancel-button text, or empty for the localized Cancel.
-        width                     = 520_s32      // Width of the box.
+        width                     = 520_s32      // Width in logical units. Zero uses the standard minimum dialog width.
         height                    = 360_s32      // Height of the box before the form is measured; see [[Gui.FormDlg.doModal]].
         resizable:         bool                  // Whether the user can resize the surface.
         formOptions:       FormLayoutOptions     // Field-layout geometry; the labels always stand above their fields.
@@ -50,14 +50,17 @@ impl FormDlg
     func create(from: *Surface, options: FormDlgOptions = {})->*FormDlg
     {
         Swag.assert(from != null)
-        Swag.assert(options.width > 0 and options.height > 0, "form dialog dimensions must be positive")
+        Swag.assert(options.width >= 0 and options.height > 0, "a form dialog needs a nonnegative width and a positive height")
 
+        let width   = options.width ? options.width : cast(s32, MessageDlg.MinMessageWidth)
         let result  = Wnd.create!{FormDlg}()
         let flags   = options.resizable ? SurfaceFlags.Resizable : SurfaceFlags.None
-        let surface = result.createSurface(from, 0, 0, options.width, options.height, flags)
+        let surface = result.createSurface(from, 0, 0, width, options.height, flags)
         result.setTitle(options.title)
         surface.center(from)
-        result.setMinSize(Math.min(options.width, 360), Math.min(options.height, 240))
+
+        // A fixed form shrinks to its measured fields when it opens.
+        result.setMinSize(Math.min(width, 360), options.resizable ? Math.min(options.height, 240) : 0)
 
         var formOptions = options.formOptions
         formOptions.labelPlacement = .Above

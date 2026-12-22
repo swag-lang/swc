@@ -302,6 +302,32 @@ func comboHeadlessChanged(_: *ComboBox, idx: u32)
     host.app.setMouseCaptureRaw(null)
 }
 
+// Enter commits an open list, then presses the surface's default button once the list is closed.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 220)
+    defer host.shutdown()
+
+    let combo = ComboBox.create(ref host.root, {20, 20, 160, 26})
+    combo.addItem("One")
+    combo.addItem("Two")
+    let confirm   = PushButton.create(ref host.root, "Confirm")
+    var confirmed = false
+    confirm.sigPressed         += func|ref confirmed|(_) { confirmed = true }
+    host.surface.defaultButton = confirm
+    host.focus(combo)
+
+    host.keyPress(.Space)
+    Swag.require(combo.popup != null)
+    host.keyPress(.End)
+    host.keyPress(.Return)
+    Swag.require(combo.popup == null and combo.selectedIndex == 1 and not confirmed)
+
+    host.keyPress(.Return)
+    Swag.require(confirmed and combo.popup == null)
+}
+
 // A combo opened with the pointer returns keyboard focus to the control that owned it once the
 // popup closes, so an invisible pointer focus cannot trap subsequent navigation keys.
 #test

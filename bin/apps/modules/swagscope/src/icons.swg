@@ -52,6 +52,7 @@ enum ViewerIcons
     DocumentOutline
     LinkedExplorer
     LinkedViewer
+    Drive        // Mounted filesystem volume.
 }
 
 const ViewerIconValues: [28] ViewerIcons = [

@@ -231,8 +231,9 @@ duplicating screenshots.
   Contextual actions use the same order when a viewer omits one of them. An active mode uses an
   Arc fill and outline, including an open outline or information sheet and a viewer choice that
   differs from the default.
-- Scope's active scene tab uses the selected button's Arc text, tinted ground and faint outline.
-  The cell with keyboard focus keeps its quiet label and uses only an outline.
+- Scope's active scene tab uses the selected button's tinted ground and faint outline.
+  Tab labels stay in Soft ink and file icons keep their file-kind hue across states. The cell
+  with keyboard focus keeps its quiet label and uses only an outline.
 - Scope offers Match Document as its default appearance. An authored opaque document canvas
   selects the corresponding light or dark palette. PDF and workbook grids follow their paper.
   A Markdown reading preset can supply the document's appearance. A document without an
@@ -693,8 +694,8 @@ text tabs, a path field that filters, rows with mono dates and sizes, and the ty
 quiet `▾` at the bottom left. About shows the application tile (52, corner 12), the name
 21/800, version and date in mono, the capability line, then links.
 
-Dialogs still size themselves from their content (no authored width/height beyond a minimum of
-440) and every number comes from `ThemeMetrics`.
+Dialogs size themselves from their content with a standard minimum width of 440. Scope's volume
+picker fits its title and action buttons, with the same theme inset and spacing.
 
 ### The file box, in every mode
 

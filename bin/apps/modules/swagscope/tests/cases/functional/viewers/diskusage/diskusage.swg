@@ -118,18 +118,29 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
 
     // Use the fixture viewer so choosing a real volume does not start a system-wide scan.
     var volume: String
-    host.app.sigFrame += func|ref volume|(app)
+    host.app.sigFrame += func|host = ref host, ref volume|(app)
     {
         for surface in app.surfaces where not surface.isHidden
         {
             if surface.view() is FormDlg as dialog
             {
-                let choice = expect cast(*ComboBox, dialog.form.rows[0].field)
-                Swag.require(choice.items.count > 0)
-                let index = cast(u32, choice.items.count - 1)
-                choice.setSelectedIndex(index, notify: false)
-                volume = choice.items[index]!.name.text
-                Swag.require(dialog.closeWithResult(Dialog.BtnOk))
+                Swag.require(volume.isEmpty(), "Enter did not confirm the volume picker")
+                Swag.require(dialog.position.width < 520)
+                let field = dialog.form.rows[0].field
+                if field is ListCtrl as list
+                {
+                    let index = list.lineCount() - 1
+                    list.selectLine(index)
+                    list.setFocusedIndex(index)
+                    volume = list.lineAt(index)!.items[0]!.name.text
+                }
+                else
+                {
+                    let name = expect cast(*Label, field)
+                    volume = name.text()
+                }
+
+                host.keyPress(.Return)
                 return
             }
         }
@@ -155,27 +166,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(window.runCommand(ViewerCommands.ReturnToExplorer))
     Swag.require(window.isExploring() and explorer.modeChoice == .Details)
 
-    host.app.sigFrame += func|host = ref host, root = root.toString()|(app)
-    {
-        for surface in app.surfaces where not surface.isHidden
-        {
-            if surface.view() is FormDlg as dialog
-            {
-                host.clickWnd(unwrap dialog.childById("scope.location.inputFolders"))
-                return
-            }
-
-            if surface.view() is EditDlg as dialog
-            {
-                Swag.require(dialog.text() == root)
-                Swag.require(dialog.closeWithResult(Dialog.BtnOk))
-                return
-            }
-        }
-    }
-
-    Swag.require(window.runWindowCommand("scope.location.chooseFixture", []))
-    host.app.sigFrame.clear()
+    Swag.require(window.runWindowCommand("scope.location.openFixture", []))
     Swag.require(window.locationView.view == view and window.isLocationViewer())
 
     Swag.require(window.runCommand(ViewerCommands.ReturnToExplorer))

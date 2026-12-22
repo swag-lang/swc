@@ -204,13 +204,13 @@ struct SoundFile
         packetStarts:        Array!{u64}             // Decoded sample-frame start of every packet.
         decoderConfig:       Array!{u8}              // Codec initialization bytes copied from the container.
         packetCodecResolver: maybe PacketCodecResolver
-        sampleSource:        maybe ISampleSource    // Computes the samples of a sound that stores none.
-        layout:              maybe IByteLayout     // Mapping of the payload offsets onto the file, when they differ.
-        mediaName:           Array!{u8}            // Human-readable track name copied from the container.
-        mediaLanguage:       Array!{u8}            // Media language code copied from the container.
-        leadingTrim:         u64                   // Decoded priming frames before audible frame zero.
-        trailingTrim:        u64                   // Decoded padding frames after the audible stream.
-        timelineStart:       f64                   // Position of frame zero on an enclosing media timeline.
+        sampleSource:        maybe ISampleSource     // Computes the samples of a sound that stores none.
+        layout:              maybe IByteLayout       // Mapping of the payload offsets onto the file, when they differ.
+        mediaName:           Array!{u8}              // Human-readable track name copied from the container.
+        mediaLanguage:       Array!{u8}              // Media language code copied from the container.
+        leadingTrim:         u64                     // Decoded priming frames before audible frame zero.
+        trailingTrim:        u64                     // Decoded padding frames after the audible stream.
+        timelineStart:       f64                     // Position of frame zero on an enclosing media timeline.
 
         frameCount: u64     // Number of sample frames across all channels.
         dataSize:   u64     // Payload size in bytes.

@@ -2,13 +2,13 @@
 
 using Core, Core.Errors
 
-internal const BlockFrames       = 32_u64     // Frames rendered between two readings of the messages.
-private const PercussionChannel  = 9_u8       // The tenth channel, which General MIDI reserves for drums.
-private const SilentLevel        = 0.0001_f32
-private const MasterGain         = 0.45_f32
-private const FadeSeconds        = 0.03_f32     // Length of the cut of a choked or silenced voice.
-private const LimiterKnee        = 0.7_f32
-private const SustainController  = 64_u8
+internal const BlockFrames      = 32_u64     // Frames rendered between two readings of the messages.
+private const PercussionChannel = 9_u8       // The tenth channel, which General MIDI reserves for drums.
+private const SilentLevel       = 0.0001_f32
+private const MasterGain        = 0.45_f32
+private const FadeSeconds       = 0.03_f32     // Length of the cut of a choked or silenced voice.
+private const LimiterKnee       = 0.7_f32
+private const SustainController = 64_u8
 
 // Where a voice stands in its life.
 private enum VoiceStage
@@ -28,10 +28,10 @@ private struct Channel
     pan:           u8  = 64
     modulation:    u8
     isSustained:   bool
-    bend:          s32               // Displacement of the wheel, from -8192 to 8191.
-    bendSemitones: u8  = 2           // Pitch the wheel moves at its end, in semitones and cents.
+    bend:          s32         // Displacement of the wheel, from -8192 to 8191.
+    bendSemitones: u8  = 2     // Pitch the wheel moves at its end, in semitones and cents.
     bendCents:     u8
-    parameter:     u16 = 0x3FFF      // Registered parameter that data entry changes.
+    parameter:     u16 = 0x3FFF     // Registered parameter that data entry changes.
 }
 
 private impl Channel
@@ -49,39 +49,39 @@ private impl Channel
 // One sounding note.
 private struct Voice
 {
-    stage:         VoiceStage
-    channel:       u8
-    key:           u8
-    isKeyDown:     bool
-    group:         u32
-    age:           u64      // Order of the note, for voice stealing.
-    patch:         Patch
-    velocity:      f32
-    hertz:         f32
-    phase:         f32
-    detunedPhase:  f32
-    modulator:     f32
-    vibratoPhase:  f32
-    vibratoDepth:  f32      // Part of the vibrato reached, which grows once the note is held.
-    level:         f32      // Envelope of the tone, from 0 to 1.
-    noiseLevel:    f32
-    index:         f32      // Part of the modulation left.
-    sweep:         f32      // Part of the onset sweep left.
-    opening:       f32      // Part of the onset opening of the filter left.
-    attackStep:    f32
-    decayRate:     f32
-    releaseRate:   f32
-    noiseRate:     f32
-    indexRate:     f32
-    sweepRate:     f32
-    brightRate:    f32
-    filter:        [2] f32
-    noiseFilter:   f32
-    noiseState:    u32
-    left:          f32      // Gains reached at the end of the last block, which the next one starts from.
-    right:         f32
-    lastLeft:      f32      // Last sample, which a stolen voice lets fall instead of cutting it.
-    lastRight:     f32
+    stage:        VoiceStage
+    channel:      u8
+    key:          u8
+    isKeyDown:    bool
+    group:        u32
+    age:          u64     // Order of the note, for voice stealing.
+    patch:        Patch
+    velocity:     f32
+    hertz:        f32
+    phase:        f32
+    detunedPhase: f32
+    modulator:    f32
+    vibratoPhase: f32
+    vibratoDepth: f32     // Part of the vibrato reached, which grows once the note is held.
+    level:        f32     // Envelope of the tone, from 0 to 1.
+    noiseLevel:   f32
+    index:        f32     // Part of the modulation left.
+    sweep:        f32     // Part of the onset sweep left.
+    opening:      f32     // Part of the onset opening of the filter left.
+    attackStep:   f32
+    decayRate:    f32
+    releaseRate:  f32
+    noiseRate:    f32
+    indexRate:    f32
+    sweepRate:    f32
+    brightRate:   f32
+    filter:       [2] f32
+    noiseFilter:  f32
+    noiseState:   u32
+    left:         f32     // Gains reached at the end of the last block, which the next one starts from.
+    right:        f32
+    lastLeft:     f32     // Last sample, which a stolen voice lets fall instead of cutting it.
+    lastRight:    f32
 }
 
 private func centsRatio(cents: f32)->f32 => Math.pow(2.0_f32, cents / 1200)
@@ -219,7 +219,9 @@ private impl Voice
         .index      *= .indexRate
         .sweep      *= .sweepRate
         .opening    *= .brightRate
-        if .stage != .Attack and .level < SilentLevel and (not .patch.noiseDecay or .noiseLevel < SilentLevel)
+        if .stage != .Attack and
+           .level < SilentLevel and
+           (not .patch.noiseDecay or .noiseLevel < SilentLevel)
         {
             .stage = .Free
         }
@@ -233,7 +235,7 @@ private impl Voice
         .vibratoDepth = Math.min(.vibratoDepth + 1.5 * step, 1)
 
         var cents = .patch.vibrato * Math.max(.vibratoDepth * 2 - 1, 0)
-        cents     += cast(f32, channel.modulation) / 127 * 50
+        cents += cast(f32, channel.modulation) / 127 * 50
 
         // A cent is so small a step that its ratio is a straight line.
         let vibrato = 1 + 0.000_577_8 * cents * turnSine(.vibratoPhase)
@@ -249,6 +251,7 @@ private impl Voice
         switch #complete .patch.waveform
         {
         case .Fm:
+
             // A modulator past half the sample rate would fold back, so high notes lose it.
             let ratio     = increment * .patch.ratio
             let room      = Math.clamp((0.45 - ratio) * 8, 0, 1)
@@ -271,7 +274,7 @@ private impl Voice
         case .Saw:
             for ref sample in tone
             {
-                deref sample = 0.5 * (sawtooth(.phase, increment) + sawtooth(.detunedPhase, detuned))
+                deref sample  = 0.5 * (sawtooth(.phase, increment) + sawtooth(.detunedPhase, detuned))
                 .phase        = wrapTurn(.phase + increment)
                 .detunedPhase = wrapTurn(.detunedPhase + detuned)
             }
@@ -281,7 +284,7 @@ private impl Voice
             {
                 let first  = sawtooth(.phase, increment) - sawtooth(wrapTurn(.phase + 0.5), increment)
                 let second = sawtooth(.detunedPhase, detuned) - sawtooth(wrapTurn(.detunedPhase + 0.5), detuned)
-                deref sample = 0.5 * (first + second)
+                deref sample  = 0.5 * (first + second)
                 .phase        = wrapTurn(.phase + increment)
                 .detunedPhase = wrapTurn(.detunedPhase + detuned)
             }
@@ -301,7 +304,7 @@ private impl Voice
                 }
 
                 deref sample = sum
-                .phase = wrapTurn(.phase + increment)
+                .phase       = wrapTurn(.phase + increment)
             }
         }
     }
@@ -359,16 +362,16 @@ private impl Voice
             if .patch.noise > 0
             {
                 // A 32-bit xorshift gives every platform the same noise.
-                .noiseState  ^= .noiseState << 13
-                .noiseState  ^= .noiseState >> 17
-                .noiseState  ^= .noiseState << 5
-                let white    = cast(f32, .noiseState >> 8) / 8_388_608 - 1
+                .noiseState ^= .noiseState << 13
+                .noiseState ^= .noiseState >> 17
+                .noiseState ^= .noiseState << 5
+                let white = cast(f32, .noiseState >> 8) / 8_388_608 - 1
                 .noiseFilter += (white - .noiseFilter) * noiseGate
-                sample += (white - .noiseFilter) * .patch.noise * Math.lerp(oldNoise, newNoise, position)
+                sample       += (white - .noiseFilter) * .patch.noise * Math.lerp(oldNoise, newNoise, position)
             }
 
-            .lastLeft  = sample * Math.lerp(.left, left, position)
-            .lastRight = sample * Math.lerp(.right, right, position)
+            .lastLeft          = sample * Math.lerp(.left, left, position)
+            .lastRight         = sample * Math.lerp(.right, right, position)
             mix[frame * 2]     += .lastLeft
             mix[frame * 2 + 1] += .lastRight
         }
@@ -402,7 +405,7 @@ private impl Voice
 #[Swag.Opaque]
 public struct Synthesizer
 {
-    const MaxVoices  = 64_u32     // Notes that can sound together.
+    const MaxVoices = 64_u32     // Notes that can sound together.
 
     internal
     {
@@ -410,10 +413,10 @@ public struct Synthesizer
         channels:      [16] Channel
         voices:        [MaxVoices] Voice
         noteCount:     u64
-        residual:      [2] f32                     // What stolen voices left, on its way to zero.
+        residual:      [2] f32     // What stolen voices left, on its way to zero.
         residualRate:  f32
-        pending:       [BlockFrames * 2] s16       // Block being handed out.
-        pendingFrames: u64                         // Frames of it left to hand out.
+        pending:       [BlockFrames * 2] s16     // Block being handed out.
+        pendingFrames: u64     // Frames of it left to hand out.
     }
 }
 
@@ -483,9 +486,14 @@ public impl Synthesizer
                 .stopNote(index, first)
             }
 
-        case 0xB: .control(index, first, value)
-        case 0xC: .channels[index].program = first
-        case 0xE: .channels[index].bend = ((cast(s32, value) << 7) | first) - 8192
+        case 0xB:
+            .control(index, first, value)
+
+        case 0xC:
+            .channels[index].program = first
+
+        case 0xE:
+            .channels[index].bend = ((cast(s32, value) << 7) | first) - 8192
         }
     }
 
@@ -601,14 +609,14 @@ private impl Synthesizer
         with let voice = .claimVoice()
         {
             deref voice = {}
-            .channel  = index
-            .key      = key
-            .isKeyDown = true
-            .group    = group
-            .age      = me.noteCount
-            .patch    = patch
-            .velocity = strength * Math.sqrt(strength)
-            .hertz    = patch.fixedHertz > 0 ? patch.fixedHertz : 440 * centsRatio((cast(f32, key) - 69) * 100)
+            .channel    = index
+            .key        = key
+            .isKeyDown  = true
+            .group      = group
+            .age        = me.noteCount
+            .patch      = patch
+            .velocity   = strength * Math.sqrt(strength)
+            .hertz      = patch.fixedHertz > 0 ? patch.fixedHertz : 440 * centsRatio((cast(f32, key) - 69) * 100)
             .start(me.sampleRate)
         }
     }
@@ -631,10 +639,17 @@ private impl Synthesizer
         let channel = ref .channels[index]
         switch controller
         {
-        case 1:  channel.modulation = value
-        case 7:  channel.volume     = value
-        case 10: channel.pan        = value
-        case 11: channel.expression = value
+        case 1:
+            channel.modulation = value
+
+        case 7:
+            channel.volume = value
+
+        case 10:
+            channel.pan = value
+
+        case 11:
+            channel.expression = value
 
         case SustainController:
             channel.isSustained = value >= 64
@@ -644,11 +659,20 @@ private impl Synthesizer
             }
 
         // The registered parameter 0 is the range of the wheel, in semitones then cents.
-        case 101: channel.parameter = (channel.parameter & 0x7F) | (cast(u16, value) << 7)
-        case 100: channel.parameter = (channel.parameter & 0x3F80) | value
-        case 98, 99: channel.parameter = 0x3FFF
-        case 6 where channel.parameter == 0:  channel.bendSemitones = value
-        case 38 where channel.parameter == 0: channel.bendCents     = value
+        case 101:
+            channel.parameter = (channel.parameter & 0x7F) | (cast(u16, value) << 7)
+
+        case 100:
+            channel.parameter = (channel.parameter & 0x3F80) | value
+
+        case 98, 99:
+            channel.parameter = 0x3FFF
+
+        case 6 where channel.parameter == 0:
+            channel.bendSemitones = value
+
+        case 38 where channel.parameter == 0:
+            channel.bendCents = value
 
         case 120:
             for ref voice in .voices where voice.isActive() and voice.channel == index

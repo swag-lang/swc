@@ -148,14 +148,14 @@ struct AutoExposure
 {
     public
     {
-        enabled:         bool           // Whether the frame's exposure is metered instead of `RenderSettings.exposure`.
-        minEv100:        f32 = -4       // Darkest exposure value: scenes darker than it render darker.
-        maxEv100:        f32 = 16       // Brightest exposure value: scenes brighter than it render brighter.
-        compensation:    f32            // Stops added to the metered exposure; positive brightens.
-        localStrength:   f32 = 0.125    // Share of the local/global exposure difference applied before tone mapping, from 0 (off) to 1 (full).
-        lowPercentile:   f32 = 0.1      // Share of the darkest pixels left out of the average.
-        highPercentile:  f32 = 0.9      // Share of pixels, from the darkest, beyond which the brightest are left out.
-        adaptationSpeed: f32 = 2        // Rate at which the exposure follows a change, per second; zero adapts at once.
+        enabled:         bool            // Whether the frame's exposure is metered instead of `RenderSettings.exposure`.
+        minEv100:        f32 = -4        // Darkest exposure value: scenes darker than it render darker.
+        maxEv100:        f32 = 16        // Brightest exposure value: scenes brighter than it render brighter.
+        compensation:    f32             // Stops added to the metered exposure; positive brightens.
+        localStrength:   f32 = 0.125     // Share of the local/global exposure difference applied before tone mapping, from 0 (off) to 1 (full).
+        lowPercentile:   f32 = 0.1       // Share of the darkest pixels left out of the average.
+        highPercentile:  f32 = 0.9       // Share of pixels, from the darkest, beyond which the brightest are left out.
+        adaptationSpeed: f32 = 2         // Rate at which the exposure follows a change, per second; zero adapts at once.
     }
 }
 
@@ -392,10 +392,11 @@ impl RenderSettings
         .resolution.sharpness = 0.25
         .bloom.intensity      = 0.025
         .autoExposure.enabled = true
+
         // Emissive surfaces contribute via the probe and screen-space GI paths.
-        .emissiveLights       = false
-        .gpuLightClusters     = true
-        .gpuCulling           = true
+        .emissiveLights   = false
+        .gpuLightClusters = true
+        .gpuCulling       = true
 
         // Opaque surfaces are shaded once per pixel from a single-sampled visibility buffer, small
         // triangles rasterized in compute, and the clusters of streamed meshes drawn through the
@@ -429,14 +430,14 @@ impl RenderSettings
         .contactShadows.resolution          = ultra ? .Full : .Half
 
         // Match Unreal 5.9's High and Epic opaque reflection budgets.
-        .tracedReflections.enabled         = advanced
-        .tracedReflections.resolution      = ultra ? .Full : .Half
-        .tracedReflections.maxRoughness    = 0.4
-        .tracedReflections.screenRoughness = 0.4
-        .tracedReflections.samples         = ultra ? 5 : 3
-        .tracedReflections.minWeight       = ultra ? 0 : 1
-        .tracedReflections.roughnessFade   = 0.1
-        .tracedReflections.frontLayer      = false
+        .tracedReflections.enabled            = advanced
+        .tracedReflections.resolution         = ultra ? .Full : .Half
+        .tracedReflections.maxRoughness       = 0.4
+        .tracedReflections.screenRoughness    = 0.4
+        .tracedReflections.samples            = ultra ? 5 : 3
+        .tracedReflections.minWeight          = ultra ? 0 : 1
+        .tracedReflections.roughnessFade      = 0.1
+        .tracedReflections.frontLayer         = false
         .screenSpace.reflections.maxRoughness = advanced ? 0.4 : 0.6
         .screenSpace.reflections.thickness    = advanced ? 0.005 : RenderSettings{}.screenSpace.reflections.thickness
 
@@ -542,31 +543,31 @@ impl RenderSettings
 
         // No pass keeps a history: the screen-space lighting, with the upscaler, the temporal
         // anti-aliasing and the diffuse light that depend on it, goes with the probes and the rays.
-        .screenSpace.enabled                = false
-        .screenSpace.temporal.blend         = base.screenSpace.temporal.blend
-        .screenSpace.diffuse.enabled        = false
-        .screenSpace.diffuse.finalGather    = .Off
-        .screenSpace.diffuse.resolution     = base.screenSpace.diffuse.resolution
-        .screenSpace.diffuse.iterations     = base.screenSpace.diffuse.iterations
-        .screenSpace.diffuse.samples        = base.screenSpace.diffuse.samples
-        .screenSpace.antiAliasing.enabled   = false
-        .screenSpace.antiAliasing.clipGamma = base.screenSpace.antiAliasing.clipGamma
-        .screenSpace.occlusion.enabled      = base.screenSpace.occlusion.enabled
-        .screenSpace.occlusion.resolution   = base.screenSpace.occlusion.resolution
-        .screenSpace.occlusion.slices       = base.screenSpace.occlusion.slices
-        .screenSpace.occlusion.steps        = base.screenSpace.occlusion.steps
-        .screenSpace.reflections.enabled    = base.screenSpace.reflections.enabled
-        .screenSpace.reflections.resolution = base.screenSpace.reflections.resolution
-        .screenSpace.reflections.iterations = base.screenSpace.reflections.iterations
+        .screenSpace.enabled                  = false
+        .screenSpace.temporal.blend           = base.screenSpace.temporal.blend
+        .screenSpace.diffuse.enabled          = false
+        .screenSpace.diffuse.finalGather      = .Off
+        .screenSpace.diffuse.resolution       = base.screenSpace.diffuse.resolution
+        .screenSpace.diffuse.iterations       = base.screenSpace.diffuse.iterations
+        .screenSpace.diffuse.samples          = base.screenSpace.diffuse.samples
+        .screenSpace.antiAliasing.enabled     = false
+        .screenSpace.antiAliasing.clipGamma   = base.screenSpace.antiAliasing.clipGamma
+        .screenSpace.occlusion.enabled        = base.screenSpace.occlusion.enabled
+        .screenSpace.occlusion.resolution     = base.screenSpace.occlusion.resolution
+        .screenSpace.occlusion.slices         = base.screenSpace.occlusion.slices
+        .screenSpace.occlusion.steps          = base.screenSpace.occlusion.steps
+        .screenSpace.reflections.enabled      = base.screenSpace.reflections.enabled
+        .screenSpace.reflections.resolution   = base.screenSpace.reflections.resolution
+        .screenSpace.reflections.iterations   = base.screenSpace.reflections.iterations
         .screenSpace.reflections.samples      = base.screenSpace.reflections.samples
         .screenSpace.reflections.maxRoughness = base.screenSpace.reflections.maxRoughness
         .screenSpace.reflections.thickness    = base.screenSpace.reflections.thickness
-        .globalIllumination.enabled         = false
-        .globalIllumination.raysPerProbe    = base.globalIllumination.raysPerProbe
-        .globalIllumination.rayBudget       = base.globalIllumination.rayBudget
-        .tracedReflections                  = base.tracedReflections
-        .shadows.traced.enabled             = false
-        .shadows.virtual.enabled            = false
+        .globalIllumination.enabled           = false
+        .globalIllumination.raysPerProbe      = base.globalIllumination.raysPerProbe
+        .globalIllumination.rayBudget         = base.globalIllumination.rayBudget
+        .tracedReflections                    = base.tracedReflections
+        .shadows.traced.enabled               = false
+        .shadows.virtual.enabled              = false
 
         // The direct light: the shadow budgets and the contact shadows of the structs' defaults.
         .contactShadows.enabled      = base.contactShadows.enabled

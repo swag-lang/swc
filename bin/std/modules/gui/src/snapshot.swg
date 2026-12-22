@@ -29,30 +29,30 @@ private impl ViewSnapshot
         registerDefaultStrings(ref .app.resources)
         let theme = Memory.new!{Theme}()
         theme.setupDefault(.app.renderer, ref .app.resources)
-        theme.colors = deref colors
-        theme.metrics.surfaceWnd_ShadowSize = 0
+        theme.colors                          = deref colors
+        theme.metrics.surfaceWnd_ShadowSize   = 0
         theme.metrics.surfaceWnd_CornerRadius = 0
-        .app.theme = theme
+        .app.theme                            = theme
         .app.style.own(theme)
         defer .app.releaseRenderResources()
 
         .surface.app = ref .app
         .surface.setDpiScaleRaw(1)
         .surface.position = {0, 0, cast(f32, width), cast(f32, height)}
-        .app.mainSurface = ref .surface
+        .app.mainSurface  = ref .surface
 
-        .root.itf = .root
+        .root.itf     = .root
         .root.surface = ref .surface
         .root.style.share(ref .app.style)
-        .root.position = .surface.position
+        .root.position        = .surface.position
         .root.backgroundStyle = .View
 
-        .frame.itf = .frame
+        .frame.itf     = .frame
         .frame.surface = ref .surface
         .frame.style.share(ref .app.style)
         .frame.position = .root.position
-        .surface.wnd = ref .frame
-        .frame.view = ref .root
+        .surface.wnd    = ref .frame
+        .frame.view     = ref .root
 
         .root.sendCreateEvent()
         .root.sendResizeEvent()

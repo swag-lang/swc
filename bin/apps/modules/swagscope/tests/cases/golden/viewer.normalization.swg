@@ -14,7 +14,7 @@ using Core, Gui, Pixel
     let emoji  = expect TypeFace.create("scope-fixture-emoji", #include("../../fixtures/ttf/font-fixture-emoji.ttf"))
     let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true, width: ViewerWindow.MinWidth, fallbackFaces: [cjk, arabic, emoji])
     isolateScopeFileSequence(window)
-    let font   = host.theme.createDefaultFont(16)
+    let font = host.theme.createDefaultFont(16)
     for c in [cast(rune, 0xD55C), 0xAD6D, 0xC5B4, 0x0627, 0x0644, 0x0639, 0x1F642]
     {
         Swag.require(font.resolveRune(c).glyphIndex(c) != 0, "the multilingual fixture needs its own glyphs")

@@ -347,7 +347,7 @@ impl Inflate
             outputEnd = (unwrap pump).outputEnd(.outputLimit)
         }
 
-        var count      = dest.count
+        var count = dest.count
         defer #fail
         {
             if .keepPrefix

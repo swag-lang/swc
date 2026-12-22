@@ -29,13 +29,13 @@ struct FrameRecord
     unjitteredViewProjection: Matrix4x4             // World to clip of this frame, without jitter, for the motion the G-buffer pass writes.
     previousViewProjection:   Matrix4x4             // World to clip of the previous frame, without jitter.
     environment:              EnvironmentRecord     // The environment the shading passes read.
-    transmissionSource:       [4] u32     // Transmission texture and sampler, then the linear backdrop RGB in UNORM16.
-    previousTransforms:       [4] u32     // Buffer table entry of the previous model transform of each instance slot ([[PreviousTransformTable]]).
-    fogProfile:                Vector4
-    fogExtra:                  Vector4
-    fogRadiance:               Vector4
-    fogAmbient:                Vector4
-    fogLights:                 [4] u32
+    transmissionSource:       [4] u32               // Transmission texture and sampler, then the linear backdrop RGB in UNORM16.
+    previousTransforms:       [4] u32               // Buffer table entry of the previous model transform of each instance slot ([[PreviousTransformTable]]).
+    fogProfile:               Vector4
+    fogExtra:                 Vector4
+    fogRadiance:              Vector4
+    fogAmbient:               Vector4
+    fogLights:                [4] u32
 }
 
 #assert(#sizeof(FrameRecord) <= GraphRecords.RecordBytes)
@@ -138,8 +138,8 @@ impl MaterialRecord
 struct DrawRecord
 {
     model:        Matrix4x4
-    normalMatrix: [3] Vector4   // Normal columns. Their first two W components hold invertibility and tangent handedness.
-    deformation:  [4] u32     // First joint element, joint count, first weight element, weight count.
+    normalMatrix: [3] Vector4     // Normal columns. Their first two W components hold invertibility and tangent handedness.
+    deformation:  [4] u32         // First joint element, joint count, first weight element, weight count.
 }
 
 #assert(#offsetof(DrawRecord.normalMatrix) == 64)

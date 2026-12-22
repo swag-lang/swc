@@ -38,7 +38,7 @@ struct WriterResource
     descriptor:     Array!{u8}
     parts:          Array!{u64}     // Size of each part.
     bytes:          Array!{u8}      // The parts, one after the other.
-    rawPrefixParts: u64            // Zero for ordinary storage, otherwise the parts read together before the individual raw parts.
+    rawPrefixParts: u64             // Zero for ordinary storage, otherwise the parts read together before the individual raw parts.
 }
 
 private struct ChunkInput

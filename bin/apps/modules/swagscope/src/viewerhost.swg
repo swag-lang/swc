@@ -332,20 +332,23 @@ private impl ViewerPluginHost
 
 impl Viewer.Host for ViewerPluginHost
 {
-    mtd impl isThumbnail()->bool             => .thumbnail
-    mtd impl isEmbedded()->bool              => .embedded
-    mtd impl application()->*Application     => .documentParent.app()
-    mtd impl contentParent()->*Wnd           => .documentParent
-    mtd impl fileName()->string              => .sourceFileName
+    mtd impl isThumbnail()->bool         => .thumbnail
+    mtd impl isEmbedded()->bool          => .embedded
+    mtd impl application()->*Application => .documentParent.app()
+    mtd impl contentParent()->*Wnd       => .documentParent
+    mtd impl fileName()->string          => .sourceFileName
+
     mtd impl contentBytes()->maybe [..] const u8
     {
         if let source = .sourceContent
         {
             return source.toSlice()
         }
+
         return null
     }
-    mtd impl icon()->Icon                    => .pluginIcon
+
+    mtd impl icon()->Icon => .pluginIcon
     mtd impl services()->Viewer.HostServices => .hostServices
 
     mtd impl createEmbedded(parent: *Wnd, readings: maybe *Wnd)->Viewer.Embedded

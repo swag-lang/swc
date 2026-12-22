@@ -269,7 +269,7 @@ impl BreadcrumbCtrl
             width += (.iconSize != 0 ? .iconSize : item.icon.sizeX) + .iconGap
         }
 
-        let font = nnFont(.font().regular)
+        let font  = nnFont(.font().regular)
         let label = Math.min(Painter.measureStringSnapped(item.name, font, deviceScale: .deviceScale()),
                              .themeMetrics().breadcrumb_MaxLabelWidth)
         return width + Math.ceil(label) + .padX
@@ -557,9 +557,9 @@ impl IWnd for BreadcrumbCtrl
             }
 
             let available = Math.max(it.bodyRect.right() - .padX - cx, 0)
-            let name = Painter.measureStringSnapped(it.name, font, deviceScale: .deviceScale()) > m.breadcrumb_MaxLabelWidth ?
-                       Painter.elideStringMiddle(it.name, font, available, .deviceScale()) :
-                       Painter.elideString(it.name, font, available, .deviceScale())
+            let name      = Painter.measureStringSnapped(it.name, font, deviceScale: .deviceScale()) > m.breadcrumb_MaxLabelWidth ?
+                            Painter.elideStringMiddle(it.name, font, available, .deviceScale()) :
+                            Painter.elideString(it.name, font, available, .deviceScale())
             painter.drawString(cx, font.opticalLineTop(it.bodyRect.vertCenter()), name, font, textColor)
 
             // Chevron (right-pointing), same orientation as the icon-button right arrow.

@@ -182,9 +182,9 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
     {
         let directory = cookDirectory()
         defer catch Directory.delete(directory, true)
-        var gate: CookWriteGate
+        var gate:   CookWriteGate
         var device: RecordingDevice
-        let gpu: IDevice = ref device
+        let gpu:    IDevice = ref device
         let target = expect gpu.createTarget({width: 64, height: 64})
         defer gpu.destroyTarget(target)
         var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})

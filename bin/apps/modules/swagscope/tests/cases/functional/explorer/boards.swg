@@ -250,7 +250,6 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     Swag.require(not probeEntry(ref other))
 }
 
-
 // The listing counts pages, tracks, cells, table lines, and archive members.
 #test
 {

@@ -4,7 +4,7 @@
 using Core
 
 func canLaunchIndexRestart()->bool => false
-func canPersistFileIndex()->bool => true
+func canPersistFileIndex()->bool   => true
 
 impl ViewerWorkspace
 {

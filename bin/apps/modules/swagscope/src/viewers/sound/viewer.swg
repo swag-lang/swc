@@ -126,14 +126,14 @@ func renderThumbnail(fileName: string, side: u32, colors: *const ThemeColors)->I
         return {}
     }
 
-    var sound = try openSound(fileName)
+    var sound  = try openSound(fileName)
     let frames = Math.min(sound.sampleFrameCount(), cast(u64, sound.sampleRateHz()) * 10)
     if not frames
     {
         return {}
     }
 
-    var tags = SoundTags.read(fileName, withPicture: true)
+    var tags   = SoundTags.read(fileName, withPicture: true)
     var sleeve = embeddedSleeve(ref tags)
     if not sleeve.isValid()
     {
@@ -148,17 +148,17 @@ func renderThumbnail(fileName: string, side: u32, colors: *const ThemeColors)->I
         let host: Viewer.Host = ref context
         let panel = Panel.create(host, load: false)
         panel.dockStyle = .Center
-        panel.sound = #move sound
-        panel.tags = #move tags
+        panel.sound     = #move sound
+        panel.tags      = #move tags
         if sleeve.isValid()
         {
             panel.cover = root.app().renderer.addImage(sleeve)
         }
 
-        panel.duration = panel.sound.durationInSeconds()
+        panel.duration          = panel.sound.durationInSeconds()
         panel.waveform.duration = panel.duration
-        panel.openFinished = true
-        panel.opened = true
+        panel.openFinished      = true
+        panel.opened            = true
         panel.waveform.samples.resize(Math.min(frames, WaveformPointCount))
         panel.buildWaveformInBackground(frames)
         panel.syncWaveform()
@@ -737,20 +737,20 @@ private impl IWnd for WaveformView
     // The times are the transport's to read.
     mtd impl onPaint(evt: *PaintEvent)
     {
-        let painter = evt.paintContext.painter
-        let colors  = .themeColors()
-        let room    = .clientRect()
-        let axis    = .axis()
-        let inspect = .showsInspection()
-        let subset  = .sceneSpan > 0 or inspect
-        let font    = .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
-        let ruler   = inspect and room.height >= font.height * 3 ? font.height + 5 : 0
-        let thumbnail = .panel?.thumbnail orelse false
-        let height  = .separateChannels or thumbnail ? room.height - ruler : Math.min(room.height - ruler, WaveHeight)
-        let bars    = Math.Rectangle{room.x, room.y, room.width, height}
-        let count   = .barCount()
-        let stride  = inspect ? room.width / cast(f32, count) : BarWidth + BarGap
-        let played  = .playedBars(axis.fraction(.sourcePosition))
+        let painter     = evt.paintContext.painter
+        let colors      = .themeColors()
+        let room        = .clientRect()
+        let axis        = .axis()
+        let inspect     = .showsInspection()
+        let subset      = .sceneSpan > 0 or inspect
+        let font        = .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
+        let ruler       = inspect and room.height >= font.height * 3 ? font.height + 5 : 0
+        let thumbnail   = .panel?.thumbnail orelse false
+        let height      = .separateChannels or thumbnail ? room.height - ruler : Math.min(room.height - ruler, WaveHeight)
+        let bars        = Math.Rectangle{room.x, room.y, room.width, height}
+        let count       = .barCount()
+        let stride      = inspect ? room.width / cast(f32, count) : BarWidth + BarGap
+        let played      = .playedBars(axis.fraction(.sourcePosition))
         let unplayedInk = thumbnail ? colors.softText : colors.strongLine
 
         painter.setParams(.Antialiased)
@@ -1165,10 +1165,10 @@ impl Panel
         var result: #returntype
         if .thumbnail
         {
-            let inset = theme.metrics.floating_Inset
-            let cover = .cover.isValid() ? Math.min(CoverSize, room.height / 3) : 0
+            let inset      = theme.metrics.floating_Inset
+            let cover      = .cover.isValid() ? Math.min(CoverSize, room.height / 3) : 0
             let waveHeight = room.height * (cover ? 0.32 : 0.62)
-            result.titleSize = .tags.title.isEmpty() ? 0 : TitleSize
+            result.titleSize   = .tags.title.isEmpty() ? 0 : TitleSize
             result.showCredits = not .credits().isEmpty()
 
             var textHeight: f32
@@ -1183,14 +1183,14 @@ impl Panel
             }
 
             let imageHeight = cover ? cover + TitleGap : 0
-            let top = Math.max(inset, (room.height - imageHeight - textHeight - waveHeight) * 0.5)
+            let top         = Math.max(inset, (room.height - imageHeight - textHeight - waveHeight) * 0.5)
             if cover
             {
                 result.cover = {Math.round((room.width - cover) * 0.5), top, cover, cover}
             }
 
             result.titleTop = top + imageHeight
-            result.wave = {inset, result.titleTop + textHeight, Math.max(1, room.width - 2 * inset), waveHeight}
+            result.wave     = {inset, result.titleTop + textHeight, Math.max(1, room.width - 2 * inset), waveHeight}
             return result
         }
 

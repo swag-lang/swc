@@ -113,8 +113,8 @@ using Core, Pixel, Video, Gui, Viewers
             let left = grid.localToSurface(Math.Point{tile.x + 2, tile.vertCenter()})
             for point in [top, left]
             {
-                let ink = shot.pixelColor(cast(s32, point.x), cast(s32, point.y))
-                let entry = ref explorer.entries[explorer.shown[row]]
+                let ink      = shot.pixelColor(cast(s32, point.x), cast(s32, point.y))
+                let entry    = ref explorer.entries[explorer.shown[row]]
                 let expected = entry.name == "Poster.mp4" ? window.themeColors().raised : Color.fromRgb(0, 80, 140)
                 Swag.require(ink == expected)
             }
@@ -152,7 +152,7 @@ using Core, Pixel, Video, Gui, Viewers
     explorer.forceBoard(true, .Grid)
     showBoard(ref host, window, "Artwork", "Transparent margins")
 
-    let modes: [3] ExplorerMode = [.Small, .Medium, .Large]
+    let modes:     [3] ExplorerMode = [.Small, .Medium, .Large]
     var lastWidth: f32
     for mode in modes
     {
@@ -163,9 +163,9 @@ using Core, Pixel, Video, Gui, Viewers
         lastWidth = grid.tileRect(0).width
         for row in 2
         {
-            let tile  = grid.tileRect(row)
-            let point = grid.localToSurface(Math.Point{tile.horzCenter(), tile.y + tile.height * 0.25})
-            let ink   = shot.pixelColor(cast(s32, point.x), cast(s32, point.y))
+            let tile        = grid.tileRect(row)
+            let point       = grid.localToSurface(Math.Point{tile.horzCenter(), tile.y + tile.height * 0.25})
+            let ink         = shot.pixelColor(cast(s32, point.x), cast(s32, point.y))
             let groundPoint = grid.localToSurface(Math.Point{tile.x + 5, tile.vertCenter()})
             Swag.require(ink != grid.themeColors().raised)
             Swag.require(shot.pixelColor(cast(s32, groundPoint.x), cast(s32, groundPoint.y)) == grid.themeColors().raised)

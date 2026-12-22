@@ -53,5 +53,6 @@ func createViewer(host: Viewer.Host)
                              style.followTheme     = not doc.paper
                              return style
                          },
-                         withOutline: false, decode: ref Document.decode)
+                         withOutline: false,
+                         decode: ref Document.decode)
 }

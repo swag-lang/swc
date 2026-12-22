@@ -63,17 +63,16 @@ func attentionBoard(host: *Testing.HeadlessHost, posters: bool)->*ViewerWindow
 #[Swag.TestTag("golden")]
 #test
 {
-    var host: Testing.HeadlessHost
+    var host:    Testing.HeadlessHost
     let window   = boardWindow(ref host, false, films: false, width: 1070, height: 330)
     let explorer = unwrap window.explorer
     let samples: [6] {name, file: string} = [
-        {"Map.jpg", "jpg/progressive.jpg"},
-        {"Wide title.png", "png/title.png"},
-        {"Recording.y4m", "y4m/sample.y4m"},
+        {"Map.jpg",          "jpg/progressive.jpg"},
+        {"Wide title.png",   "png/title.png"},
+        {"Recording.y4m",    "y4m/sample.y4m"},
         {"Field report.pdf", "pdf/mixed-text-scan.pdf"},
-        {"Field notes.odt", "odt/sample.odt"},
-        {"Long report.docx", "docx/internet-governance.docx"},
-    ]
+        {"Field notes.odt",  "odt/sample.odt"},
+        {"Long report.docx", "docx/internet-governance.docx"}]
 
     var service: ThumbnailService
     for sample in samples

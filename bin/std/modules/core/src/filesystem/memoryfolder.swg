@@ -65,6 +65,7 @@ impl MemoryFolder
                 fail Errors.BadParameterError{"invalid memory folder path component"}
             }
         }
+
         return Path.combine(.root, normalized)
     }
 }

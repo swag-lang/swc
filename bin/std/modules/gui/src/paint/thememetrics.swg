@@ -358,11 +358,11 @@ struct ThemeMetrics
         // The underline of the active tab, and the rule a checked tool marked on one edge carries.
         // It stops short of both ends by `tabItem_RailMargin`, half the air between two tabs of
         // words, so it underlines the words exactly.
-        tabItem_RailSize:   f32 = 2      // Thickness of the underline.
-        tabItem_RailMargin: f32 = 11     // Air the underline keeps at each end.
-        tabItem_WordGap:    f32 = 22     // Air between two tabs of words, half on each side of a word.
-        tabItem_MaxLabelWidth: f32 = 180 // Maximum width of a tab's name, excluding icons and padding.
-        breadcrumb_MaxLabelWidth: f32 = 240 // Maximum width of one path level's name, excluding icons and padding.
+        tabItem_RailSize:         f32 = 2       // Thickness of the underline.
+        tabItem_RailMargin:       f32 = 11      // Air the underline keeps at each end.
+        tabItem_WordGap:          f32 = 22      // Air between two tabs of words, half on each side of a word.
+        tabItem_MaxLabelWidth:    f32 = 180     // Maximum width of a tab's name, excluding icons and padding.
+        breadcrumb_MaxLabelWidth: f32 = 240     // Maximum width of one path level's name, excluding icons and padding.
 
         // The ring that says where the keyboard is: two pixels around the control, two pixels away
         // from it, so it never merges with the control's own edge or fill.

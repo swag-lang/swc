@@ -68,17 +68,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: redistributable fixtures match reference planes for each format added.
 - Related: std.video.005, std.video.046
 
-### std.video.010 — Decode the remaining VP9 profiles and track layouts
-
-- Evidence: every profile matches libvpx on its conformance vectors and plays from Matroska, WebM
-  and MP4, classic or fragmented, RGB included. A movie fragment that holds more than one track, as FFmpeg writes video with sound, is
-  refused for H.264 and VP9 alike. Reading coefficients takes about half of the instructions of a
-  noisy 1080p clip.
-  [FFmpeg VP9 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/vp9.c)
-- Next: read every track of a movie fragment.
-- Done when: a fragmented MP4 with sound seeks against the classic one.
-- Related: std.video.011, std.video.046, app.scope.binary.011
-
 ### std.video.011 — Decode timed AV1 in Matroska, WebM and MP4
 
 - Evidence: Matroska already advertises `.mkv` and `.webm` and retains timed laced packets.
@@ -90,7 +79,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   configuration through Matroska and ISO BMFF and preserve existing audio timing.
 - Done when: independent AV1 WebM and MP4 fixtures decode and seek against reference planes,
   audio remains synchronized, and Scope discovers the playback support.
-- Related: std.video.010, std.video.045, app.scope.binary.011
+- Related: std.video.045, app.scope.binary.011
 
 ### std.video.013 — Reduce H.264 multi-slice scheduling waits
 
@@ -186,12 +175,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   widening, register pressure or spills dominate the retained kernel.
 - Done when: remaining prediction, residual, reconstruction and deblocking choices are
   measured, byte-exact, and fit the maintained pixel budget. Close if none is profitable.
-
-### std.video.035 — Matroska signed discard padding is not trimmed per packet
-
-- Evidence: negative `DiscardPadding` is ignored, and positive padding is subtracted only from the last lace even when it spans earlier audio packets. The audio packet contract exposes only stream-edge trims, so the current video module cannot skip decoded samples at an arbitrary packet edge.
-- Next: add leading and trailing decoded-frame trims to the packetized audio contract, apply them in the Matroska packet table, and verify positive and negative padding across laced and later blocks against decoded PCM references.
-- Done when: signed padding removes the stated samples from each affected block without changing the timeline of surrounding audio.
 
 ### std.video.038 — Index additional Annex B parameter changes across seeks
 
@@ -336,44 +319,45 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   an SDR conversion matches a reference chart with documented defaults for unspecified values.
 - Related: std.video.009, std.pixel.001, std.pixel.003, app.scope.video.007
 
-### std.video.047 — Report playable tracks before choosing a decoder
+### std.video.047 — Describe the tracks of every container before opening it
 
-- Evidence: `Reader.open` selects a container by its first bytes, whatever the extension says.
-  `Reader.tryDetectFormat` still answers only for an MP4 or Matroska whose track descriptions fit
-  its 4096-byte prefix, and `canOpen` by extension alone. The Matroska reader can probe track
-  support and open playable sound when an enabled picture codec is unavailable; ISO BMFF cannot.
-  FFmpeg probes container headers and exposes stream information separately from opening a decoder.
+- Evidence: `Reader.readTracks` lists the tracks of ISO BMFF and Matroska files and says which ones
+  play, and both open with their sound when no picture codec is supported. AVI, transport and program
+  streams do not describe their tracks. The probe judges the codec and the setup the container
+  keeps: a profile that the setup headers alone rule out is reported as playable. An unplayable
+  track gives no reason beyond its codec identifier, and MP4 Vorbis has the `mp4a` of AAC.
+  Swag Scope shows the sound of such a Matroska file, and still refuses such an MP4.
   [FFmpeg demuxing API](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/avformat.h)
-- Next: define a bounded probe over a file that reports per-track codec and playback
-  availability. Let callers open a supported audio track when the picture is unavailable,
-  including audio-only ISO BMFF.
-- Done when: renamed data is classified consistently before opening, and an unsupported picture
-  track leaves supported sound playable with a clear reason for the picture limitation.
+- Next: let Swag Scope choose its viewer with `readTracks` for both containers. Then describe the
+  tracks of the program that a transport stream reader selects.
+- Done when: an MP4 with unsupported pictures plays its sound in Swag Scope with the reason, and
+  transport streams list their sound and subtitle tracks with codec and language.
 - Related: std.audio.025, app.scope.video.020
 
-### std.video.048 — Complete MPEG transport stream sound and long-capture opening
+### std.video.048 — Complete MPEG transport stream tracks and seeks in long captures
 
-- Evidence: the reader indexes one program in a single pass at open, which costs the reading time
-  of the whole file before the first picture. LATM sound has no decoder in the audio module, so
-  some broadcast programs open silent. TrueHD tracks that interleave AC-3, AAC
-  that FFmpeg stores as private data in `.m2ts`, and DVB or PGS subtitles are not offered. A
-  program that changes its sequence parameters or picture track fails to open.
-- Next: decode the first pictures from a bounded prefix and finish the index in the background, as
-  the Matroska reader does. Add LATM framing to the audio module, then its stream type here.
-- Done when: a capture of several gigabytes shows its first picture without a full read, and a DVB
-  broadcast with LATM sound plays in sync.
-- Related: std.video.038, std.video.049, std.video.053
+- Evidence: a long capture shows its first picture from its first 8 MiB, and a background pass indexes
+  the rest. A seek past the part already read waits for that pass, which on a network share costs
+  the reading time of everything before the target. HE-AAC sound plays its AAC-LC core when the
+  stream signals the extension implicitly, and is left out when it does so explicitly. TrueHD tracks
+  that interleave AC-3, and AAC that FFmpeg stores as private data in `.m2ts`, are not offered. A
+  program that changes its sequence parameters or picture track plays up to the change in a long
+  file, and fails to open in a short one.
+- Next: decode a picture near a wanted time from the clock references around it, before its rank is
+  known. Then start a new decoder where the sequence parameters change.
+- Done when: a capture of several gigabytes shows a picture near its end without a full read, and a
+  recording that changes its sequence parameters plays through.
+- Related: std.video.038, std.video.049, std.video.053, std.audio.022
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
   streams, Matroska and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
-  stream has been decoded. Opening reads the whole file before the first
-  picture. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture
+  stream has been decoded. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture
   dimensions fails. The interlaced frames state no field order to a consumer.
-- Next: run the conformance streams, then publish the field order with the frame, and finish the index in the background.
-- Done when: the conformance streams match their references, and a DVD title
-  shows its first picture without a full read.
+- Next: run the conformance streams, then publish the field order with the frame.
+- Done when: the conformance streams match their references, and a consumer
+  weaves or separates the fields of an interlaced frame in the stated order.
 - Related: std.video.048
 
 ### std.video.050 — Check ProRes decoding against Apple-encoded material
@@ -414,18 +398,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   placement fixture matches reference layout, and unavailable syntax has a source-linked diagnostic.
 - Related: app.scope.subtitle.002, app.scope.subtitle.005, app.scope.video.008
 
-### std.video.053 — Read bitmap subtitle tracks and the remaining embedded text
+### std.video.053 — Read the remaining embedded subtitles
 
-- Evidence: Matroska exposes SRT and ASS/SSA-family text, and classic MP4 sample tables expose
-  `tx3g` and `wvtt`. Bitmap subtitles cannot use `Subtitle.Track`'s string payload. A movie
-  fragment that holds text fails the whole file, and Matroska `S_TEXT/WEBVTT` and MP4 `stpp`
-  tracks are left out. MP4 text is read sample by sample at open, which costs one round trip per
-  cue across a network share.
+- Evidence: Matroska exposes SRT and ASS/SSA-family text, and PGS, VobSub and DVB pictures; MP4
+  exposes `tx3g` and `wvtt`; transport streams expose DVB and Blu-ray PGS pictures. Matroska
+  `S_TEXT/WEBVTT`, MP4 `stpp` and MP4 VobSub (`mp4s`) tracks, the subpictures of DVD program streams,
+  closed captions and teletext are left out. No application draws the picture tracks yet. MP4 text
+  is read sample by sample at open, which costs one round trip per cue across a network share.
   [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: specify an optional bounded bitmap presentation and validate one Matroska PGS track before
-  adding DVB subtitles. Then read `S_TEXT/WEBVTT` through the WebVTT cue path MP4 uses.
-- Done when: bitmap fixtures expose the correct track, overlay content and time range after linear
-  playback and a random seek, and a fragmented MP4 with text plays with its cues.
+- Next: draw `Subtitle.PictureTrack` cues in Swag Scope, then read `S_TEXT/WEBVTT` through the
+  WebVTT cue path MP4 uses.
+- Done when: a player shows the picture cues of a Matroska film after a random seek, and WebVTT
+  tracks give the same cues from Matroska and MP4.
 - Related: std.video.051, std.video.052, app.scope.video.008
 
 ### std.video.054 — Open video from caller-owned byte streams

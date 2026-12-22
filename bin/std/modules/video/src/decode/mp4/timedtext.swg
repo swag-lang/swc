@@ -1,6 +1,6 @@
-//! Format: Timed text carried by ISO Base Media File Format (MP4/M4V/MOV) sample tables.
+//! Format: Timed text carried by ISO Base Media File Format (MP4/M4V/MOV) sample tables and movie fragments.
 //! Supported: 3GPP timed text (`tx3g`) in UTF-8 or marked UTF-16, and WebVTT (`wvtt`) with cue identifiers, settings, and cues continued across samples. QuickTime `text` samples are read for chapter titles.
-//! Not supported: Text styles, boxes, karaoke and scrolling, TTML (`stpp`), bitmap subtitles, and text in movie fragments.
+//! Not supported: Text styles, boxes, karaoke and scrolling, TTML (`stpp`), and bitmap subtitles.
 //! Role: This file turns text samples into subtitle tracks on the picture timeline. Text is optional: a track that cannot be read is left out, and a damaged sample is a discarded cue.
 //
 #global namespace Mp4

@@ -407,9 +407,9 @@ impl HevcStream
         let sample = cast(u64, .sampleAtRank[rank])
         var sync   = sample
 
-        // A raw leading picture sorts before its own access point. Start at an
+        // A leading picture sorts before its own access point. Start at an
         // earlier point so a seek preserves every intervening display rank.
-        while sync > 0 and (.syncFlags[sync] == 0 or (.readsAnnexB and .rankOfSample[sync] > rank))
+        while sync > 0 and (.syncFlags[sync] == 0 or .rankOfSample[sync] > rank)
         {
             sync -= 1
         }
@@ -435,6 +435,8 @@ impl HevcStream
                 .laneSetEpoch[lane] = 0
             }
 
+            // Leading pictures left out after one access point are shown when decoding starts earlier.
+            .dropped.clear()
             .nextDecode = sync
         }
         else

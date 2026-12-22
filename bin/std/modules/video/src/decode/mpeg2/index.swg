@@ -106,6 +106,26 @@ impl PictureIndex
         try .readSetup(source)
     }
 
+    // Leaves out the last group of a stream that goes on, whose pictures are not all there.
+    //
+    // The pictures stored before an intra picture are shown before the ones stored after it, so
+    // what is left keeps its rank. Returns false when nothing is left.
+    mtd keepWholeGroups()->bool
+    {
+        var count = .units.count
+        while count
+        {
+            count -= 1
+            if .units[count].kind == PictureIntra
+            {
+                break
+            }
+        }
+
+        .units.resize(count)
+        return count != 0
+    }
+
     // Takes one start code at `offset`, where the source stands.
     private mtd visit(source: *ByteSource, offset: u64, code: u8) fail
     {

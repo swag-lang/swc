@@ -3253,6 +3253,65 @@ the same license as this repository.
 | `ffmpeg-ts-two-programs.ts` | 13,160 | `94f7e215a95c1f0f3d64b01929540fa524059d1d789e60fa35e8794dc1da739a` |
 | `ffmpeg-ts-two-programs.sha256` | 320 | `3cf479e4c0c608f931b3b8c5457e511cc11555b81b1d45ca5fdd98a8a4c16c9a` |
 
+`ffmpeg-ts-avc-latm.ts` carries its AAC sound in LATM elements, one out of twenty of which states the
+configuration. FFmpeg 6.1.1 generated it:
+
+```sh
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=2 \
+  -f lavfi -i "aevalsrc='0.4*sin(2*PI*(200+900*t)*t)':s=32000:d=2" \
+  -c:v libx264 -preset veryslow -crf 38 -g 12 -bf 0 -pix_fmt yuv420p -threads 1 \
+  -c:a aac -aac_pns 0 -b:a 32k -ac 1 -bitexact -mpegts_flags latm -f mpegts ffmpeg-ts-avc-latm.ts
+```
+
+`fate-ts-latm-stereo-to-5.1.ts` is a cut of `aac/latm_stereo_to_51.ts` from the FFmpeg FATE suite,
+<https://fate-suite.ffmpeg.org/aac/>: its first two packets, which hold the tables, and packets
+100 to 378. The broadcast turns from stereo to 5.1 sound after 75 frames. The `.pcm` files hold
+2,048 sample frames of FFmpeg's decode, from frame 30,000 and from frame 74,752.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-ts-avc-latm.ts` | 32,336 | `ef9a6bf100f106d12ced1d4965b1d53d37cb68d41240896666381e5008837ad9` |
+| `ffmpeg-ts-avc-latm.pcm` | 4,096 | `1a893006126a3a2dbaf9760fb38850d49c2849cc679fbdaaf8e09cdc7620e600` |
+| `fate-ts-latm-stereo-to-5.1.ts` | 52,828 | `68aa68a6b53649c2c4e759b87bb3630e6be463071d4b6a77ef4c3551572c5bf3` |
+| `fate-ts-latm-stereo-to-5.1.pcm` | 8,192 | `9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47` |
+
+`progressive.swg` makes files longer than 32 MiB by repeating `ffmpeg-ts-avc-open-gop-wrap.ts`,
+`ffmpeg-mpeg2-ac3.vob` and `generated-mpeg2-frames.m2v` in the temporary directory.
+
+### MP4 fragments with several tracks
+
+FFmpeg 6.1.1 encoded 40 pictures of `testsrc2=size=96x64:rate=25:duration=1.6` beside the mono
+sweep `aevalsrc='0.4*sin(2*PI*(200+900*t)*t)':s=32000:d=1.6` into a classic MP4, with
+`-threads 1 -pix_fmt yuv420p` and bit-exact flags, then copied it with `-c copy -movflags` and the
+flags below. Every movie fragment holds the samples of all its tracks.
+
+`fate-frag-recording-negative-cts.mov` is `mov/frag-recording-negative-cts.mov` of the FFmpeg FATE
+suite, <https://fate-suite.ffmpeg.org/mov/>, unchanged: 20 H.264 pictures of 64x64 as QuickTime
+records them. Ten are in classic sample tables and ten in a fragment that comes after its media data.
+
+Each `.sha256` file holds the digest of the three planes of every picture as FFmpeg decodes them,
+and each `.pcm` file 2,048 samples of FFmpeg's decode of the sound, from sample 30,000 after the
+first picture on.
+
+| Local file | What it holds | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `ffmpeg-fragments-h264-aac-text.mp4` | `-c:v libx264 -preset veryslow -crf 36 -g 12 -bf 2 -c:a aac -aac_pns 0 -b:a 32k -c:s mov_text`, fragmented with `frag_keyframe+delay_moov+default_base_moof+global_sidx` | 19,017 | `b98aa4ad55505e0ff7497c516a5bda36a68ecaf8954440b589be8da9f1b006d8` |
+| `ffmpeg-fragments-h264-aac-text.sha256` | Its pictures | 1,280 | `f8184b60c1136d7fbb8926947238223deaf65f048bd5be4bf234a86f7fb8a8fb` |
+| `ffmpeg-fragments-h264-aac-text.pcm` | Its sound | 4,096 | `86646d056df74864805e33d60b387c84201ca40945181b0be1241f13275df257` |
+| `ffmpeg-fragments-hevc-ac3.mp4` | `-c:v libx265 -preset veryslow -crf 36 -x265-params keyint=12:min-keyint=12 -tag:v hvc1 -c:a ac3 -b:a 48k`, fragmented with `dash+delay_moov -frag_duration 300000`; its groups are open | 18,916 | `58a1d3ddb0951a2adebafe3a66262ece78b52053f65f2255c80a09fb31039793` |
+| `ffmpeg-fragments-hevc-ac3.sha256` | Its pictures | 1,280 | `a30f28a01e990730f9151bc0b388614e210b376216b2cd801c1df16e2305bf94` |
+| `ffmpeg-fragments-hevc-ac3.pcm` | Its sound | 4,096 | `83357ee28d970b8cd74616d163cdb418cb46f8d1bf9adef4f61e97797b975d64` |
+| `ffmpeg-fragments-vp9-mp3.mp4` | `-c:v libvpx-vp9 -deadline good -cpu-used 0 -crf 50 -b:v 0 -g 12 -c:a libmp3lame -b:a 32k`, fragmented with `frag_keyframe+delay_moov+omit_tfhd_offset` | 17,784 | `3e5c390eac3f71a11e1e217febf0072772e330268a2515310c00df5ce1c3ed02` |
+| `ffmpeg-fragments-vp9-mp3.sha256` | Its pictures | 1,280 | `fc19936443cb7dc5ccabf96ffd601ccffd2bb567242007e050ddaea4153f912f` |
+| `ffmpeg-fragments-vp9-mp3.pcm` | Its sound | 4,096 | `a5c61b94354d598dd702d12f88f515457d51114518701e1fd3421fcf9863deff` |
+| `ffmpeg-fragments-mpeg2-mp2.mp4` | `-c:v mpeg2video -qscale:v 20 -g 12 -bf 2 -c:a mp2 -b:a 48k`, fragmented with `frag_keyframe+empty_moov+delay_moov` | 24,684 | `cc559fa555b1c12820a7eca38987ede268dfbd342feca86feed37e68b76bdbe3` |
+| `ffmpeg-fragments-mpeg2-mp2.sha256` | Its pictures | 1,280 | `438d32bc38379059ab455418420fef5b3969fc08911bae85facd58bcd3aaa26a` |
+| `ffmpeg-fragments-mpeg2-mp2.pcm` | Its sound | 4,096 | `7b63136839aed9d85ee62c7e2c0bcf9b8d36d1453e93cbc5849e14ab7c89b5a6` |
+| `fate-frag-recording-negative-cts.mov` | The FATE file | 7,945 | `f984fb26b9345276912b599959e2cba7061e06f2374a1c0aa616ae417dda306e` |
+| `fate-frag-recording-negative-cts.sha256` | Its pictures | 640 | `e62799f93a0c5e7f37095b077ede91861152293d4bc3d592e1eb7bbe5716f791` |
+
+The `ffmpeg-fragments-` files are synthetic and use the license of this repository.
+
 ## MPEG-1 and MPEG-2 video
 
 The `generated-mpeg2-*.m2v` streams come from a random bitstream writer: it draws macroblock types,
@@ -3317,3 +3376,83 @@ picture of the alpha the stream was made from, rounded to 8 bits.
 | `generated-prores-4444.mov` | 41x30, 6 frames with 8-bit alpha | 3,830 | `894d4713b0f43eb6007dc5de29e42e29283cacba634832e9f26fd914e2ec0518` |
 
 All of them are synthetic and use the license of this repository.
+
+### Matroska discard padding
+
+FFmpeg 6.1.1 encoded the sound and its small picture track:
+
+```sh
+A="aevalsrc=0.4*sin(2*PI*(200+600*t)*t)+0.1*sin(2*PI*900*t):s=16000:d=0.8"
+ffmpeg -f lavfi -i testsrc2=s=32x32:r=5:d=0.8 -f lavfi -i "$A" -c:v mpeg4 -q:v 25 \
+  -c:a flac -frame_size 320 -sample_fmt s16 -bitexact flac.mkv
+ffmpeg -f lavfi -i testsrc2=s=32x32:r=5:d=0.8 -f lavfi -i "$A" -c:v mpeg4 -q:v 25 \
+  -c:a aac -aac_pns 0 -b:a 48k -bitexact aac.mkv
+```
+
+A script then stored the unchanged sound packets again, one or three (`-laced`, Xiph lacing) to a
+block group, and added a `DiscardPadding` to the groups the test names. The `.pcm` files are
+FFmpeg's decode of `flac.mkv` and `aac.mkv`, without padding. FFmpeg's decode of the two padded files
+with one packet to a block drops the same samples and keeps the times of the others. It applies the
+padding of a laced block to every packet of it, where the Matroska specification pads the block.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `ffmpeg-flac-padding.mkv` | 9866 | `0857d5c3ea9e74c12f8c5077697243abd3189155eb348f780f284896a08d2698` |
+| `ffmpeg-flac-padding-laced.mkv` | 9624 | `fd119f38aa91b1f97a6afd2c2d54089a97bab34ce1b9c58142a6d8360dbb2032` |
+| `ffmpeg-aac-padding.mkv` | 5701 | `ef5c8a06df4bbd55a0a383d0820f9d61657bbde35382605c9c8e15e280a4ec82` |
+| `ffmpeg-flac-padding.pcm` | 25600 | `958f8d35ed9bcff6ec8de241d1cbefd4cb50565880183664798837d112fc3d2e` |
+| `ffmpeg-aac-padding.pcm` | 28672 | `ede17d895a39db5ab91c512775a069dd48a10eb9befb05b3b8f95b8fd91a3ea4` |
+
+### Subtitles stored as pictures
+
+The `fate-` files hold subtitles of the FFmpeg FATE suite, <https://fate-suite.ffmpeg.org/sub/>. FFmpeg
+6.1.1 copied them (`-c:s copy`) beside `testsrc2=s=32x32` encoded with `-c:v mpeg2video -q:v 20`. A
+script compressed the VobSub packets with zlib and stated it in `ContentEncodings`, as Matroska
+writers do; FFmpeg reads the result.
+
+A script wrote the display sets of the `generated-` PGS files as a `.sup` stream, which FFmpeg
+copied into both containers. They use a palette change alone, an object in three segments, forced
+objects and an acquisition point. Another one wrote the DVB pages into the packets of a copied Matroska
+file: pixel strings of 2, 4 and 8 bits with and without map tables, the default color tables, short
+and full color entries, a color that keeps the background, and a display definition with a window.
+
+The tests hold the presentation times and, for each cue, the CRC-32 of the canvas with the rectangles
+of `avcodec_decode_subtitle2` of FFmpeg 6.1.1 drawn on it (`compute_clut=0` for DVB). FFmpeg
+does not advance over a run of the color that keeps the background, so the generated runs of it come
+last in their rows.
+
+| File | Content | Bytes | SHA-256 |
+|---|---|---:|---|
+| `fate-pgs.mkv` | `sub/pgs_sub.sup`: one display set of 1920x1080, and a second one that lost its end | 50,256 | `18d3f3ffc5242506dd5ecf34a8045a8edcbd0670eea1f037599877317cbafdf9` |
+| `generated-pgs.mkv` | Six display sets of 320x200 beside `testsrc2` | 7,854 | `e2003cf0de3b49da41ef455f8ad1398bd2ddbd2e27cd0378f5740dc28971f231` |
+| `generated-ts-pgs.m2ts` | The same sets, copied with `-mpegts_m2ts_mode 1 -f mpegts` | 24,576 | `55a15b88af9ca77b5a6d6d3b330e67e970c914c2f49868b4b39f3d20a752e99f` |
+| `fate-vobsub-zlib.mkv` | `sub/vobsub.idx` from 183 s for 7.2 s, its packets compressed | 8,386 | `402c8d7f565c16bd3c3cda5661c6701004a5b8ca64a7418163ba754060f11d53` |
+| `fate-dvb-subtitles.mkv` | `sub/dvbsubtest_filter.ts`: its subtitles up to 17.6 s | 6,953 | `71bf64d16a63a6c4852b92c1f2035f5e8e6939f105c25052b52ba2f7f5d83136` |
+| `fate-ts-dvb-subtitles.ts` | The same subtitles in a transport stream | 24,628 | `303f744ce8bdc9ca02a2fbe7e0e227455527e7543a56809c498ca26a3d33c3b6` |
+| `generated-dvb-subtitles.mkv` | Six pages with regions of 2, 4 and 8 bits | 8,630 | `5cfc63c43191bbb8a9438283f2de3448b1eb57a56da9bba2b7d8d40a2d0d28c4` |
+
+### Tracks without a decoder
+
+QuickTime Animation pictures beside two AAC tracks, and H.264 beside Vorbis and AAC, all from FFmpeg
+6.1.1:
+
+```bash
+in="-f lavfi -i testsrc2=s=32x32:r=5:d=1.5 -f lavfi -i sine=440:r=16000:d=1.5 -f lavfi -i sine=700:r=16000:d=1.5"
+tags="-metadata:s:a:0 language=eng -metadata:s:a:1 language=fra -bitexact"
+rle="-map 0 -map 1 -map 2 -c:v qtrle -pix_fmt rgb24 -c:a aac -aac_pns 0 -b:a 24k $tags"
+ffmpeg $in $rle ffmpeg-animation-aac.mov
+ffmpeg $in $rle -movflags +frag_keyframe+empty_moov+default_base_moof -frag_duration 500000 \
+  ffmpeg-fragments-animation-aac.mov
+ffmpeg $in -map 0 -map 1 -map 2 -c:v libx264 -c:a:0 libvorbis -c:a:1 aac -b:a 24k $tags \
+  ffmpeg-h264-vorbis-aac.mp4
+```
+
+The `.pcm` file holds the first 24,000 samples of FFmpeg's decode of the second sound track of
+`ffmpeg-animation-aac.mov`.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `ffmpeg-animation-aac.mov` | 14,606 | `0c420c8fdfbeaed3fe7252c12ac4bb47719b6770435e7633be47493b5a0636a0` |
+| `ffmpeg-fragments-animation-aac.mov` | 15,427 | `619eaac3b002811303cf3b4c5321200678b96f5926b0a75f2deb8336b107a2c0` |
+| `ffmpeg-h264-vorbis-aac.mp4` | 13,584 | `199b3e30b9363f4ea36f2582379c8a08c250ee2d34fdcbf0c393d7ff0c06b267` |
+| `ffmpeg-animation-aac.pcm` | 48,000 | `ceebaadc3a01e5c26cedb867d9eca88ebd680247fdf1fe266ffd15c3fed9666b` |

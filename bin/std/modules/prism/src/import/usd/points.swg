@@ -26,11 +26,7 @@ impl SceneReader
         let usesColor = bound.material == NoMaterial or bound.readsDisplayColor
         let colors    = usesColor ? builder.primvar("displayColor", 3, domain) : Primvar{}
         let opacities = usesColor ? builder.primvar("displayOpacity", 1, domain) : Primvar{}
-        var widths: Primvar
-        if let attribute = element.property("widths")
-        {
-            widths = Primvar.read(attribute, null, 1, .Vertex, domain, builder.timeStart)
-        }
+        let widths    = builder.pointValues(element, "widths", 1, domain)
 
         let corners:   [4] Vector3 = [{1, 1, 1}, {1, -1, -1}, {-1, 1, -1}, {-1, -1, 1}]
         let faces:     [12] u32    = [0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2]

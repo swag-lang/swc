@@ -1124,31 +1124,17 @@ impl Explorer
 
     mtd hasKindFilter()->bool => .kindFilter != .All or .additionalKindFilters != 0
 
-    private mtd matchesFileKind(key: string, glyph: s32, filter: ExplorerKindFilter)->bool
+    private mtd matchesFileKind(key: string, icon: ThemeIcons, filter: ExplorerKindFilter)->bool
     {
         switch filter
         {
-        case .Videos:
-            return glyph == cast(s32, ThemeIcons.FileVideo)
-
-        case .Images:
-            return glyph == cast(s32, ThemeIcons.FileImage)
-
-        case .Audio:
-            return glyph == cast(s32, ThemeIcons.FileAudio)
-
-        case .Subtitles:
-            return key == "subtitle"
-
-        case .Archives:
-            return glyph == cast(s32, ThemeIcons.FileArchive)
-
-        case .Documents:
-            return glyph == cast(s32, ThemeIcons.FileCode) or
-                   (glyph == cast(s32, ThemeIcons.File) and key != "binary")
-
-        default:
-            return false
+        case .Videos:    return icon == .FileVideo
+        case .Images:    return icon == .FileImage
+        case .Audio:     return icon == .FileAudio
+        case .Subtitles: return key == "subtitle"
+        case .Archives:  return icon == .FileArchive
+        case .Documents: return icon == .FileCode or (icon == .File and key != "binary")
+        default:         return false
         }
     }
 
@@ -1506,7 +1492,7 @@ impl Explorer
         for index in .shown
         {
             let entry = ref .entries[index]
-            if entry.directory or .theme().fileGlyph(entry.name, false, 16).index != cast(s32, ThemeIcons.FileAudio)
+            if entry.directory or entry.readName(ref .window.index).icon != .FileAudio
             {
                 continue
             }
@@ -2060,7 +2046,7 @@ impl Explorer
         .details.task.cancel()
         .watchRefreshAt = 0
         .watchReload    = false
-        .load.start(.requested, .requestedFolder, .sortColumn, .descending, me, ref .window.archivePreviews)
+        .load.start(.requested, .requestedFolder, .sortColumn, .descending, me, ref .window.archivePreviews, ref .window.index)
     }
 
     mtd requestListingDetails()
@@ -2939,26 +2925,22 @@ impl Explorer
                 result.weight += entry.size
             }
 
-            let kind = .theme().fileGlyph(entry.name, false, 16).index
-
-            var pluginIndex: u64
-            if .window.index.namePlugin(entry.viewerFileName(), ref pluginIndex) and
-               .window.index.plugins[pluginIndex].key == "video"
+            let facts = entry.readName(ref .window.index)
+            if facts.plugin != Swag.U64.Max and .window.index.plugins[facts.plugin].key == "video"
             {
                 videoPlugins += 1
             }
 
-            let audioFile = albumAudio(entry.name)
-            if audioFile or Reader.canOpen(entry.name)
+            if facts.media
             {
                 result.hasMedia = true
             }
 
-            if kind == cast(s32, ThemeIcons.FileVideo)
+            if facts.icon == .FileVideo
             {
                 result.films += 1
             }
-            else if kind == cast(s32, ThemeIcons.FileAudio)
+            else if facts.icon == .FileAudio
             {
                 result.tracks += 1
                 if entry.music.title.isEmpty()
@@ -3063,15 +3045,14 @@ impl Explorer
             return not .search.active or .isKindFilterEnabled(.Folders)
         }
 
-        var pluginIndex: u64
-        if not .window.index.namePlugin(entry.viewerFileName(), ref pluginIndex)
+        let facts = entry.readName(ref .window.index)
+        if facts.plugin == Swag.U64.Max
         {
             return false
         }
 
-        let key   = .window.index.plugins[pluginIndex].key
-        let glyph = .theme().fileGlyph(entry.name, false, 16).index
-        if .kindFilter != .All and .matchesFileKind(key, glyph, .kindFilter)
+        let key = .window.index.plugins[facts.plugin].key
+        if .kindFilter != .All and .matchesFileKind(key, facts.icon, .kindFilter)
         {
             return true
         }
@@ -3080,7 +3061,7 @@ impl Explorer
                                                      filter != .kindFilter and
                                                      (.additionalKindFilters & .kindFilterBit(filter)) != 0
         {
-            if .matchesFileKind(key, glyph, filter)
+            if .matchesFileKind(key, facts.icon, filter)
             {
                 return true
             }
@@ -5296,7 +5277,7 @@ impl ExplorerGrid
         for index, at in explorer.shown
         {
             let entry = ref explorer.entries[index]
-            if entry.directory or .theme().fileGlyph(entry.name, false, 16).index != cast(s32, ThemeIcons.FileAudio)
+            if entry.directory or entry.readName(ref explorer.window.index).icon != .FileAudio
             {
                 continue
             }

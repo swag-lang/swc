@@ -153,12 +153,11 @@ struct Decoder
     cbfLuma:    Array!{u8}
     motion:     Array!{PuMotion}
     edgeFlags:  Array!{u8}     // Bit 0 a transform edge, bit 1 a prediction edge.
-    // Sample adaptive offset parameters, and the deblocked picture the filter reads.
-    sao:              Array!{SaoParameters}
-    saoUsed:          bool
-    saoSource:        Array!{u16}
-    saoSourceChromaB: Array!{u16}
-    saoSourceChromaR: Array!{u16}
+    // Sample adaptive offset parameters, and what the filter keeps while it works in place.
+    sao:      Array!{SaoParameters}
+    saoUsed:  bool
+    saoLines: Array!{u16}        // Deblocked lines of each component.
+    saoRuns:  Array!{SaoRun}     // Blocks of the row being filtered, for each half of the picture.
 
     // Coefficient and prediction scratch, reused by every transform block.
     coefficients:         [32 * 32] s16

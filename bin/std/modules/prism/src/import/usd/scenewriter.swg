@@ -31,6 +31,8 @@ struct SceneWriter
     textureDirectory: String     // Directory of the texture files, relative to the layer.
     tree:             NodeTree
     clip:             ClipTracks
+    objects:          ObjectTracks     // Channels of the clip that drive lights, cameras and materials.
+    materialChannels: Array!{*const AnimationChannel}     // Those of the material being written.
     layer:            Layer
     textures:         Array!{PackageFile}         // Encoded texture files, named relative to the layer.
     texturePaths:     Array!{String}              // File of each scene image, empty until a material reads it.
@@ -89,6 +91,7 @@ impl SceneWriter
         if index < .scene.animations.count
         {
             try checkAnimation(deref .scene, index)
+            try checkLosses(deref .scene, index, .tree)
             clip = ref .scene.animations[index]
         }
         else if index != 0 and index != NoAnimation
@@ -96,7 +99,8 @@ impl SceneWriter
             fail Errors.BadParameterError{Errors.mkString(Format.toString("USD export selects missing animation %", index))}
         }
 
-        .clip = ClipTracks.create(deref .scene, clip, .options.timeCodesPerSecond)
+        .clip    = ClipTracks.create(deref .scene, clip, .options.timeCodesPerSecond)
+        .objects = ObjectTracks.create(clip)
     }
 
     private mtd writeStageMetadata()
@@ -251,12 +255,12 @@ impl SceneWriter
 
             if node.light != NoLight
             {
-                .writeLight(prim, .scene.lights[node.light], worlds[index])
+                .writeLight(prim, node.light, worlds[index])
             }
 
             if node.camera != NoCamera
             {
-                .writeCamera(prim, .scene.cameras[node.camera], worlds[index])
+                .writeCamera(prim, node.camera, worlds[index])
             }
         }
     }
@@ -386,13 +390,21 @@ impl SceneWriter
         }
     }
 
+    private mtd writeCamera(parent, index: u32, world: Matrix4x4)
+    {
+        let camera = ref .scene.cameras[index]
+        let prim   = .addPrim(parent, camera.name, "Camera", "Camera")
+        let scales = inverseScales(world)
+        authorCamera(ref .layer.prims[prim], camera, scales)
+        .animateCamera(prim, index, scales)
+    }
+
+    // Authors the attributes of `camera`, always the same ones in the same order.
+    //
     // USD measures the film of a camera in tenths of a scene unit. Cameras look along -Z in both.
     // As for lights, Prism distances ignore the scale of the node and those of USD do not.
-    private mtd writeCamera(parent: u32, camera: Camera, world: Matrix4x4)
+    func authorCamera(prim: *Prim, camera: Camera, scales: [3] f32)
     {
-        let index  = .addPrim(parent, camera.name, "Camera", "Camera")
-        let prim   = ref .layer.prims[index]
-        let scales = inverseScales(world)
         var width  = camera.xMagnify * 20 * scales[0]
         var height = camera.yMagnify * 20 * scales[1]
         var far    = camera.farPlane
@@ -414,25 +426,32 @@ impl SceneWriter
         prim.author("clippingRange", "float2", scalarValue!{Vector2}(.Vec2f, {camera.nearPlane * scales[2], far * scales[2]}))
     }
 
-    // Writes a light with the photometry of UsdLux: the intensity is the luminance in nits of the
-    // emitting surface, and `normalize` divides it by the area of that surface.
+    private mtd writeLight(parent, index: u32, world: Matrix4x4)
+    {
+        const TypeNames = ["DistantLight", "SphereLight", "SphereLight", "CylinderLight", "RectLight", "DiskLight"]
+
+        let light  = ref .scene.lights[index]
+        let prim   = .addPrim(parent, light.name, "Light", TypeNames[cast(u32, light.kind)])
+        let scales = inverseScales(world)
+        authorLight(ref .layer.prims[prim], light, scales, .objects.drives(.Light, index, .LightRadius))
+        .animateLight(prim, index, scales)
+    }
+
+    // Authors the attributes of `light` with the photometry of UsdLux: the intensity is the
+    // luminance in nits of the emitting surface, and `normalize` divides it by the area of that
+    // surface. They are always the same ones in the same order at every time of a clip.
     //
-    // Prism sizes ignore the scale of the node, whose world transform is `world`; those of USD
-    // do not, so they are divided by it. The range, and the second face of an area light, have no
-    // counterpart.
-    private mtd writeLight(parent: u32, light: Light, world: Matrix4x4)
+    // Prism sizes ignore the scale of the node; those of USD do not, so they are multiplied by
+    // `scales`, its inverse. The range, and the second face of an area light, have no counterpart.
+    // A light whose radius is animated is not a punctual one, even when it starts without size.
+    func authorLight(prim: *Prim, light: Light, scales: [3] f32, isResized: bool)
     {
         func addFloat(prim: *Prim, name: string, value: f32)
         {
             prim.author(name, "float", scalarValue!{f32}(.Float, value))
         }
 
-        const TypeNames = ["DistantLight", "SphereLight", "SphereLight", "CylinderLight", "RectLight", "DiskLight"]
-
-        let index  = .addPrim(parent, light.name, "Light", TypeNames[cast(u32, light.kind)])
-        let prim   = ref .layer.prims[index]
         let radius = Math.max(light.radius, 0)
-        let scales = inverseScales(world)
 
         var intensity = light.intensity
         switch light.kind
@@ -447,7 +466,7 @@ impl SceneWriter
             // A sphere of luminance I / (pi r^2) and of area 4 pi r^2.
             intensity *= 4
             addFloat(prim, "inputs:radius", radius * scales[0])
-            if radius == 0
+            if radius == 0 and not isResized
             {
                 prim.author("treatAsPoint", "bool", scalarValue!{bool}(.Bool, true))
             }
@@ -459,7 +478,7 @@ impl SceneWriter
             intensity = radius > 0 ? light.luminance() * Math.ConstF32.TwoPi * radius * length : 4 * light.intensity
             addFloat(prim, "inputs:length", length * scales[0])
             addFloat(prim, "inputs:radius", radius * scales[1])
-            if radius == 0
+            if radius == 0 and not isResized
             {
                 prim.author("treatAsLine", "bool", scalarValue!{bool}(.Bool, true))
             }

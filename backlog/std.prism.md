@@ -1228,7 +1228,9 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 - Evidence: `Prism.Usd.Importer` composes a stage and builds a scene from it. Subdivision surfaces
   are drawn as their control mesh. Curves, dome lights, UDIM tiles, blend-shape inbetweens and
-  animated visibility, lights, cameras and mesh points are left out. The prototypes of a skinned
+  animated visibility and mesh points are left out. Animated shader inputs that would change the
+  texels of an image, turn texture coordinates or set a constant occlusion are left out by name, and
+  the size of a light keeps the scale its node has at the start. The prototypes of a skinned
   point instancer keep their rest pose. The crate reader drops array edits and the value types it
   does not know without a message. The prim and value limits of the readers are fixed, and do not
   follow `ImportOptions`: a stage of four million prims takes about 6 GB.
@@ -1246,9 +1248,11 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Evidence: `Prism.Usd.encode` writes one animation clip and `UsdPreviewSurface` networks. Sheen,
   iridescence, anisotropy, volume, dispersion, transmission color and material variants are lost:
   the colored light under the tinted glass of `duo-split.glb` turns white after a round trip. A
-  scene that instances a skinned mesh is refused.
+  scene that instances a skinned mesh is refused, and so is a clip that animates one of those layers
+  or a light range: the message names the property.
 - Next: write an OpenPBR MaterialX network beside the preview surface, which the importer already
-  reads in part, and material variants as a variant set.
+  reads in part, and material variants as a variant set. Then write the animated layers there
+  instead of refusing them.
 - Done when: `duo-split.glb` renders the same image after a round trip, and a scene with an
   instanced skinned mesh exports.
 - Related: std.prism.194

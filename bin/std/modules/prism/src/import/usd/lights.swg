@@ -2,6 +2,34 @@
 
 using Core, Core.Math
 
+// What stays the same while a light changes in time.
+struct LightTraits
+{
+    isSpot: bool     // Whether its cone shows: the kind of a scene light is fixed.
+
+    // Whether its radius or length changes. It then gives less light as it shrinks, where a light
+    // without size at any time is a punctual one.
+    isResized: bool
+}
+
+impl LightTraits
+{
+    func read(element: *const Prim, start: f64)->LightTraits
+    {
+        var result: #returntype
+        result.isSpot = isNarrowed(element, start)
+        for ref property in element.properties where property.sampleCount() > 1
+        {
+            switch property.name.toString()
+            {
+            case "inputs:radius", "radius", "inputs:length", "length": result.isResized = result.isResized or property.varies()
+            }
+        }
+
+        return result
+    }
+}
+
 // Reads the light `prim`, whose node has the transform `world` to world space.
 //
 // UsdLux and the scene agree on where lights shine: along -Z for the distant, rect and disk lights,
@@ -18,13 +46,20 @@ using Core, Core.Math
 // of a scene node does not change the size of its light, where that of a USD prim does.
 func readLight(builder: *const SceneBuilder, prim: u32, world: Affine)->Light
 {
+    let element = ref builder.stage.prims[prim]
+    let code    = builder.timeStart
+    var result: #returntype = lightAt(element, builder.metersPerUnit, world, code, LightTraits.read(element, code))
+    result.name = builder.nameOf(prim)
+    return result
+}
+
+// Returns the values the light `element` has at `code`, in a stage of `units` meters.
+func lightAt(element: *const Prim, units: f64, world: Affine, code: f64, traits: LightTraits)->Light
+{
     const Pi = Math.ConstF64.Pi
-    let element      = ref builder.stage.prims[prim]
-    let code         = builder.timeStart
     let exposure     = inputAt(element, "exposure", code, 0)
     let isNormalized = inputAt(element, "normalize", code, 0) != 0
     var result: #returntype
-    result.name = builder.nameOf(prim)
 
     var color = inputColor(element, code)
     if inputAt(element, "enableColorTemperature", code, 0) != 0
@@ -38,7 +73,6 @@ func readLight(builder: *const SceneBuilder, prim: u32, world: Affine)->Light
     let scaleX = world.axisScale(0)
     let scaleY = world.axisScale(1)
     let scaleZ = world.axisScale(2)
-    let units  = builder.metersPerUnit
     var level  = Math.max(inputAt(element, "intensity", code, element.typeName == "DistantLight" ? 50000 : 1), 0_f64) * Math.pow(2_f64, exposure)
 
     switch element.typeName.toString()
@@ -65,7 +99,10 @@ func readLight(builder: *const SceneBuilder, prim: u32, world: Affine)->Light
         result.kind   = .Rect
         result.width  = cast(f32, width)
         result.height = cast(f32, height)
-        narrow(element, code, ref result, ref level, area)
+        if traits.isSpot
+        {
+            narrow(element, code, ref result, ref level, area)
+        }
 
     case "DiskLight":
         let radius = Math.abs(inputAt(element, "radius", code, 0.5)) * Math.sqrt(scaleX * scaleY)
@@ -77,13 +114,17 @@ func readLight(builder: *const SceneBuilder, prim: u32, world: Affine)->Light
 
         result.kind   = .Disk
         result.radius = cast(f32, radius)
-        narrow(element, code, ref result, ref level, area)
+        if traits.isSpot
+        {
+            narrow(element, code, ref result, ref level, area)
+        }
 
     case "CylinderLight":
         var radius = Math.abs(inputAt(element, "radius", code, 0.5)) * Math.sqrt(scaleY * scaleZ)
         let length = Math.abs(inputAt(element, "length", code, 1)) * scaleX
         let side   = 2 * Pi * radius * length
-        if inputAt(element, "treatAsLine", code, 0) != 0 or side == 0
+        let isLine = inputAt(element, "treatAsLine", code, 0) != 0
+        if isLine or (side == 0 and not traits.isResized)
         {
             // The side shrinks with the radius: its flux tends to pi times the normalized level.
             level  *= (isNormalized or side == 0 ? units * units : side) / 4
@@ -93,7 +134,7 @@ func readLight(builder: *const SceneBuilder, prim: u32, world: Affine)->Light
         {
             // The caps of a tube are round and emit as its side does.
             let surface = side + 4 * Pi * radius * radius
-            level *= (isNormalized ? surface * units * units / side : surface) / 4
+            level *= (isNormalized ? units * units * (side > 0 ? surface / side : 1) : surface) / 4
         }
 
         result.kind   = .Tube
@@ -105,10 +146,14 @@ func readLight(builder: *const SceneBuilder, prim: u32, world: Affine)->Light
         let isPoint = inputAt(element, "treatAsPoint", code, 0) != 0 or radius == 0
 
         // The area of the sphere is four times the one of the disk it looks like.
-        level         *= isNormalized or radius == 0 ? units * units / 4 : Pi * radius * radius
+        let isPunctual = radius == 0 and not traits.isResized
+        level         *= isNormalized or isPunctual ? units * units / 4 : Pi * radius * radius
         result.kind   = .Point
         result.radius = isPoint ? 0 : cast(f32, radius)
-        narrow(element, code, ref result, ref level, 1)
+        if traits.isSpot
+        {
+            narrow(element, code, ref result, ref level, 1)
+        }
     }
 
     result.intensity = cast(f32, level)
@@ -122,15 +167,10 @@ func readLight(builder: *const SceneBuilder, prim: u32, world: Affine)->Light
 
 // Turns a light that `UsdLuxShapingAPI` narrows to a cone into a spot, the only shape with one in
 // the scene. A surface of `area` and luminance `level` shines with their product along its axis,
-// like a sphere of the same section.
+// like a sphere of the same section. A cone that opens beyond a half-space keeps its edge there.
 private func narrow(element: *const Prim, code: f64, light: *Light, level: *f64, area: f64)
 {
-    let angle = inputAt(element, "shaping:cone:angle", code, 90)
-    if angle <= 0 or angle >= 90
-    {
-        return
-    }
-
+    let angle    = Math.clamp(inputAt(element, "shaping:cone:angle", code, 90), 0_f64, 90_f64)
     let softness = Math.saturate(inputAt(element, "shaping:cone:softness", code, 0))
     light.outerConeAngle = Angle.fromDegrees(cast(f32, angle))
     light.innerConeAngle = Angle.fromDegrees(cast(f32, angle * (1 - softness)))
@@ -143,10 +183,30 @@ private func narrow(element: *const Prim, code: f64, light: *Light, level: *f64,
     light.kind = .Spot
 }
 
+// Reports whether `UsdLuxShapingAPI` narrows the light `element` to a cone at `code`.
+func isNarrowed(element: *const Prim, code: f64)->bool
+{
+    let angle = inputAt(element, "shaping:cone:angle", code, 90)
+    return angle > 0 and angle < 90
+}
+
 // Returns the light parameter `name`, which older files author without its namespace.
 private func inputAt(element: *const Prim, name: string, code, fallback: f64)->f64
 {
-    return element.numberAt(Format.toString("inputs:%", name), code, element.numberAt(name, code, fallback))
+    const Namespace = "inputs:"
+    for ref property in element.properties where property.name.count == Namespace.count + name.count
+    {
+        if property.name.startsWith(Namespace) and property.name.endsWith(name)
+        {
+            let numbers = property.numbersAt(code)
+            if not numbers.isEmpty() and Math.isFinite(numbers[0])
+            {
+                return numbers[0]
+            }
+        }
+    }
+
+    return element.numberAt(name, code, fallback)
 }
 
 private func inputColor(element: *const Prim, code: f64)->Vector3

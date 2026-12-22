@@ -15,6 +15,7 @@ struct MaterialReader
     images:  TextureImages
     bound:   Array!{BoundMaterial}
     indices: HashTable!{u64, u32}     // Index in `bound` by material prim and sidedness.
+    tracks:  HashTable!{u32, Array!{AnimationChannel}}     // Channels of each animated material prim, for its scene materials.
 }
 
 // Turns the look of one material into slots and factors.
@@ -25,6 +26,9 @@ struct MaterialAssembly
     sources:       Array!{u32}     // Image source of each read of the graph, `NoImage` when it is unusable.
     material:      Material
     texCoordNames: Array!{String}
+    range:         SurfaceRange          // What the animated inputs reach.
+    pose:          maybe *const MaterialAssembly     // The material at rest, whose images this one reads at another time.
+    placed:        Array!{TexelTerm}     // Channels of the textures of an animated material, in the order they are placed.
 }
 
 impl MaterialReader
@@ -58,8 +62,13 @@ impl MaterialReader
         }
         else
         {
-            var assembly = MaterialAssembly{reader: me, graph: {builder: .builder}}
+            var assembly = MaterialAssembly{reader: me, graph: {builder: .builder, code: .builder.timeStart}}
             assembly.assemble(source)
+            if assembly.range.isAnimated
+            {
+                .tracks.add(source, try assembly.animate(source))
+            }
+
             result.texCoordNames     = #move assembly.texCoordNames
             result.readsDisplayColor = assembly.graph.readsDisplayColor
             material = #move assembly.material
@@ -68,6 +77,11 @@ impl MaterialReader
         material.doubleSided = isDoubleSided
         result.material      = cast(u32, .builder.scene.materials.count)
         .builder.scene.materials.add(#move material)
+        if let tracks = .tracks.tryFind(source)
+        {
+            .builder.attach(result.material, tracks.value)
+        }
+
         .indices.add(key, cast(u32, .bound.count))
         .bound.add(result)
         return result
@@ -88,12 +102,13 @@ impl MaterialReader
     }
 }
 
-private impl MaterialAssembly
+impl MaterialAssembly
 {
     mtd assemble(prim: u32)
     {
         .material.name = .reader.builder.nameOf(prim)
-        var surface = .readSurface(prim)
+        let surface = .readSurface(prim)
+        .range = .rangeOf(prim, surface)
 
         // Find the files first: an input whose texture is unusable becomes a constant.
         for read in .graph.reads
@@ -101,7 +116,14 @@ private impl MaterialAssembly
             .sources.add(.reader.images.open(read.path))
         }
 
-        let plain = Surface{}
+        .placeSurface(surface)
+    }
+
+    // Turns `source` into the factors and the textures of the material.
+    mtd placeSurface(source: Surface)
+    {
+        var surface = source
+        let plain   = Surface{}
         surface.baseColor          = .usable(surface.baseColor, plain.baseColor)
         surface.opacity            = .usable(surface.opacity, plain.opacity)
         surface.metallic           = .usable(surface.metallic, plain.metallic)
@@ -200,7 +222,9 @@ private impl MaterialAssembly
     // Describes component `index` of `signal` as a channel of a texture slot.
     mtd term(signal: Signal, index: u32, isColor: bool)->TexelTerm
     {
-        if not signal.isTextured() or signal.scale[index] == 0
+        // An animated factor that starts at zero still needs its texture.
+        let isHidden = signal.scale[index] == 0 and not (.range.isAnimated and signal.offset[index] == 0)
+        if not signal.isTextured() or isHidden
         {
             return {isUsed: true, scale: 0, offset: signal.offset[index]}
         }
@@ -215,15 +239,32 @@ private impl MaterialAssembly
     // Makes `slot` read `terms`, at the coordinates of read `read`. Reports whether it could.
     mtd place(slot: TextureSlot, terms: [4] TexelTerm, read: u32, isColor: bool)->bool
     {
-        let image = .reader.images.imageFor(terms, isColor)
-        if image == NoImage
+        if .range.isAnimated
         {
-            return false
+            .placed.add(terms)
         }
 
         let source = ref .graph.reads[read]
         var reference: TextureRef
-        reference.texture   = .reader.images.textureFor(image, source.wrapS, source.wrapT)
+        if .pose
+        {
+            reference = .pose.material.textures[cast(u32, slot)]
+            if not reference.isPresent()
+            {
+                return false
+            }
+        }
+        else
+        {
+            let image = .reader.images.imageFor(terms, isColor)
+            if image == NoImage
+            {
+                return false
+            }
+
+            reference.texture = .reader.images.textureFor(image, source.wrapS, source.wrapT)
+        }
+
         reference.transform = source.coordinates.toTextureTransform()
         reference.texCoord  = cast(u32, .texCoordNames.count)
         for name, index in .texCoordNames where deref name == source.coordinates.primvar
@@ -257,7 +298,7 @@ private impl MaterialAssembly
     {
         var terms: [4] TexelTerm
         terms[channel] = .term(signal, 0, false)
-        let factor = splitFactor(ref terms[channel], 1)
+        let factor = splitFactor(ref terms[channel], 1, .range.isAnimated)
         if terms[channel].source != NoImage
         {
             discard .place(slot, terms, signal.read, false)
@@ -276,7 +317,7 @@ private impl MaterialAssembly
         for i in 3_u32
         {
             terms[i]   = .term(signal, i, true)
-            factors[i] = splitFactor(ref terms[i], Swag.F32.Max)
+            factors[i] = splitFactor(ref terms[i], Swag.F32.Max, .range.isAnimated)
             isTextured = isTextured or terms[i].source != NoImage
         }
 
@@ -305,7 +346,7 @@ private impl MaterialAssembly
             isOpaque = images.isOpaque(alpha.source)
         }
 
-        if isOpaque
+        if isOpaque and not .range.clears
         {
             let color = .placeColor(.BaseColor, surface.baseColor)
             .material.baseColor = {color.x, color.y, color.z, 1}
@@ -319,7 +360,7 @@ private impl MaterialAssembly
             .material.alphaCutoff = surface.opacityThreshold
         }
 
-        var factor   = splitFactor(ref alpha, 1)
+        var factor   = splitFactor(ref alpha, 1, .range.isAnimated)
         let isShared = isTextured and
                        base.isTextured() and
                        alpha.channel == 3 and
@@ -345,8 +386,8 @@ private impl MaterialAssembly
         var terms: [4] TexelTerm
         terms[1]            = .term(surface.roughness, 0, false)
         terms[2]            = .term(surface.metallic, 0, false)
-        .material.roughness = splitFactor(ref terms[1], 1)
-        .material.metallic  = splitFactor(ref terms[2], 1)
+        .material.roughness = splitFactor(ref terms[1], 1, .range.isAnimated)
+        .material.metallic  = splitFactor(ref terms[2], 1, .range.isAnimated)
 
         let hasRoughness = terms[1].source != NoImage
         let hasMetallic  = terms[2].source != NoImage
@@ -390,7 +431,7 @@ private impl MaterialAssembly
     mtd placeEmissive(surface: Surface)
     {
         let color = .placeColor(.Emissive, surface.emissive)
-        let peak  = Math.max(1, Math.max(color.x, Math.max(color.y, color.z)))
+        let peak  = Math.max(.range.emissivePeak, Math.max(color.x, Math.max(color.y, color.z)))
         .material.emissive         = color / peak
         .material.emissiveStrength = Math.max(surface.emissiveStrength, 0) * peak
     }
@@ -463,14 +504,16 @@ private impl MaterialAssembly
     // Places the layers over the metallic-roughness core.
     mtd placeLayers(surface: Surface)
     {
-        if surface.clearcoat.isTextured() or surface.clearcoat.offset[0] > 0
+        if .range.isCoated or surface.clearcoat.isTextured() or surface.clearcoat.offset[0] > 0
         {
             .material.clearcoat.factor      = .placeScalar(.Clearcoat, 0, surface.clearcoat)
             .material.clearcoat.roughness   = .placeScalar(.ClearcoatRoughness, 1, surface.clearcoatRoughness)
             .material.clearcoat.normalScale = .placeNormal(.ClearcoatNormal, surface.clearcoatNormal)
         }
 
-        if surface.sheenColor.isTextured() or surface.sheenColor.color() != Vector3.Zero
+        if .range.hasSheen or
+           surface.sheenColor.isTextured() or
+           surface.sheenColor.color() != Vector3.Zero
         {
             .material.sheen.color     = .placeColor(.SheenColor, surface.sheenColor)
             .material.sheen.roughness = .placeScalar(.SheenRoughness, 3, surface.sheenRoughness)
@@ -485,14 +528,15 @@ private impl MaterialAssembly
 }
 
 // Takes out of `term` the factor a material multiplies the texel by, so that the image can often
-// be used as it is. A black constant leaves the channel free, since the factor hides it.
-private func splitFactor(term: *TexelTerm, maximum: f32)->f32
+// be used as it is. A black constant leaves the channel free, since the factor hides it, unless
+// `isAnimated` lets the factor grow.
+private func splitFactor(term: *TexelTerm, maximum: f32, isAnimated: bool)->f32
 {
     if term.source == NoImage
     {
         let factor = Math.max(term.offset, 0)
         term.offset = 1
-        term.isUsed = factor != 0
+        term.isUsed = factor != 0 or isAnimated
         return factor
     }
 

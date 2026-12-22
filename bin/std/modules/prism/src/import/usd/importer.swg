@@ -27,6 +27,7 @@ func buildScene(stage: Layer, source: IAssetSource, options: ImportOptions)->Sce
 
     var reader = SceneReader.create(ref builder)
     try reader.run()
+    builder.publishAnimation()
     try finishSkeletons(ref builder)
     return #move builder.scene
 }
@@ -69,6 +70,12 @@ The scene then holds the stage at its `startTimeCode`:
 - Materials, skeletons and blend shapes.
 - The animation of transforms, skeletons and blend shapes, as one clip. A transform stack that is not
   a translation, a rotation and a scale is sampled, and loses its shear if it has one.
+- In the same clip, the time samples of lights, cameras and constant shader inputs, converted as the
+  values at rest are: an exposure becomes an intensity, a focal length a field of view. Keyframes
+  are added where the conversion bends, and what USD holds is held. The kind of a light, the
+  projection of a camera, the images of a material and the turn of their coordinates do not change;
+  their time samples are listed in [[Prism.Scene.ignoredExtensions]]. The size of a light does not
+  follow an animated scale.
 
 Curves, patches, volumes, dome lights and the other prim types without a counterpart are listed once
 in [[Prism.Scene.ignoredExtensions]], by their schema, as in `UsdGeomBasisCurves`.

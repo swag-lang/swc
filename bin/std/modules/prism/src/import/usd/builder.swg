@@ -41,6 +41,8 @@ struct SceneBuilder
     // place of its prototype, so inherited bindings and primvars are found on the way up.
     primStack: Array!{u32}
 
+    animation: PropertyAnimation     // Channels of the lights, cameras and materials read so far.
+
     vertexCount: u64     // Vertices built so far, held under `ImportOptions.maxVertices`.
     indexCount:  u64     // Indices built so far, held under `ImportOptions.maxIndices`.
 }

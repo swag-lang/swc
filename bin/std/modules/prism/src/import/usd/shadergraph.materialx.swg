@@ -137,7 +137,7 @@ impl ShaderGraph
     }
 
     // Returns the component of its input that an extraction node gives.
-    private mtd const extractedComponent(prim: u32, node, output: string)->u32
+    private mtd extractedComponent(prim: u32, node, output: string)->u32
     {
         var name = output
         if Utf8.startsWith(node, "extract")

@@ -104,6 +104,15 @@ struct ShaderGraph
     reads:   Array!{TextureRead}
     readsDisplayColor: bool
     steps:   u32
+    code:    f64     // Time code the inputs are read at.
+    sampled: Array!{SampledInput}     // Inputs with time samples met so far.
+}
+
+// An input whose attribute has time samples.
+struct SampledInput
+{
+    property: *const Property
+    varies:   bool     // Whether its samples differ.
 }
 
 impl CoordinateMap
@@ -185,12 +194,17 @@ impl ShaderGraph
     }
 
     // Returns the constant text of input `name` of shader `prim`, or `fallback`.
-    mtd const inputText(prim: u32, name, fallback: string)->string
+    mtd inputText(prim: u32, name, fallback: string)->string
     {
         if let property = .inputAttribute(prim, name)
         {
             if let value = constantValue(property) where value.text().count > 0
             {
+                if .isAnimated(property)
+                {
+                    .builder.ignore(Format.toString("UsdShade.%.timeSamples", property.name))
+                }
+
                 return value.text()
             }
         }
@@ -199,10 +213,16 @@ impl ShaderGraph
     }
 
     // Returns the first number of the constant value of input `name`, or `fallback`.
-    mtd const inputNumber(prim: u32, name: string, fallback: f64, index: u64 = 0)->f64
+    mtd inputNumber(prim: u32, name: string, fallback: f64, index: u64 = 0)->f64
     {
         if let property = .inputAttribute(prim, name)
         {
+            if .isAnimated(property)
+            {
+                let numbers = property.numbersAt(.code)
+                return index < numbers.count and Math.isFinite(numbers[index]) ? numbers[index] : fallback
+            }
+
             if let value = constantValue(property) where index < value.count() * elementLayout(value.type).count
             {
                 let number = value.number(index)
@@ -314,8 +334,31 @@ impl ShaderGraph
             return {}
         }
 
+        if .isAnimated(property)
+        {
+            return constantSignal(property, property.numbersAt(.code))
+        }
+
         let value = constantValue(property)
         return value == null ? Signal{} : constantSignal(property, value)
+    }
+
+    // Reports whether the value of an attribute changes in time, and keeps the answer.
+    mtd isAnimated(property: *const Property)->bool
+    {
+        if property.sampleCount() < 2
+        {
+            return false
+        }
+
+        for input in .sampled where input.property == property
+        {
+            return input.varies
+        }
+
+        let varies = property.varies()
+        .sampled.add({property, varies})
+        return varies
     }
 
     // Evaluates output `output` of shader `prim`.
@@ -402,7 +445,7 @@ impl ShaderGraph
 
     // Returns the color space of the file of texture node `prim`: the one the node names, else
     // the one its asset attribute does.
-    mtd const colorSpaceOf(prim: u32, name: string)->SourceColorSpace
+    mtd colorSpaceOf(prim: u32, name: string)->SourceColorSpace
     {
         switch name
         {
@@ -566,11 +609,29 @@ func shaderId(prim: *const Prim)->String
     return id == null ? String{} : String.from(id.value.text())
 }
 
-// Makes a signal of the constant `value` of `property`: one number fills every component.
+// Makes a signal of the constant `value` of `property`, empty for a value of another kind.
 private func constantSignal(property: *const Property, value: *const Value)->Signal
 {
     let count = elementLayout(value.type).count
-    if count == 0 or count > 4 or value.count() == 0
+    if count > 4 or value.count() == 0
+    {
+        return {}
+    }
+
+    var numbers: Array!{f64}
+    for index in count
+    {
+        numbers.add(value.number(index))
+    }
+
+    return constantSignal(property, numbers)
+}
+
+// Makes a signal of the one to four `numbers` of `property`: one number fills every component.
+private func constantSignal(property: *const Property, numbers: Array!{f64})->Signal
+{
+    let count = numbers.count
+    if count == 0 or count > 4
     {
         return {}
     }
@@ -578,7 +639,7 @@ private func constantSignal(property: *const Property, value: *const Value)->Sig
     var result = Signal{offset: [0, 0, 0, 1], isAuthored: true}
     for i in 4 where count == 1 or i < count
     {
-        let number = value.number(count == 1 ? 0 : i)
+        let number = numbers[count == 1 ? 0 : i]
         result.offset[i] = Math.isFinite(number) ? cast(f32, number) : 0
     }
 

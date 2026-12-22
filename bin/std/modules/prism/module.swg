@@ -62,7 +62,7 @@ no longer needs the answer.
 
 USD imports the composed stage: sublayers, references, payloads, variants and instances, then
 meshes, basic shapes, `UsdPreviewSurface` and common MaterialX surfaces, lights, cameras, skeletons
-and transform animation. A subdivision surface is drawn as its control mesh.
+and one animation clip, which moves nodes, lights, cameras and materials. A subdivision surface is drawn as its control mesh.
 [[Prism.Usd.Importer]] lists what a scene keeps, and [[Prism.Scene.ignoredExtensions]] what it left
 out. [[Prism.Usd.save]] writes a scene of any origin as a USD text, binary or package file.
 

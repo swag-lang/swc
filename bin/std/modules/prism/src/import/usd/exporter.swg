@@ -28,6 +28,13 @@ public struct ExportOptions
 // that carry nothing else: they are in its `Skeleton`. Names become USD identifiers, and the
 // original stays in `displayName`. Geometry that several nodes place is stored once.
 //
+// The clip animates nodes, lights, cameras and materials. An attribute that is not in proportion to
+// its property, such as a focal length, is sampled at every time code. Encoding fails with
+// [[Core.Errors.UnsupportedFormatError]], and names the property, when the clip changes one that has
+// no USD attribute: a light range, a layer or a texture that a preview surface has not, or the
+// transmission of a surface that blends. Export such a scene with another clip or
+// [[Prism.NoAnimation]].
+//
 // Materials become `UsdPreviewSurface` networks. That surface has no sheen, iridescence,
 // anisotropy, volume, dispersion, diffuse transmission, specular tint, clearcoat normal or
 // transmission texture. These are left out, and so are material variants, tangents, texture

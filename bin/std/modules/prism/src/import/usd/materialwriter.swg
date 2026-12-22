@@ -25,7 +25,9 @@ impl SceneWriter
             try checkExportCancellation()
             let prim = .addPrim(materials, material.name, "Material", "Material")
             .materialPaths.add(.layer.pathOf(prim))
+            .materialChannels = .objects.channelsOf(.Material, cast(u32, index))
             try .writeSurface(prim, material, .colored[index])
+            .animateMaterial(prim, material)
         }
     }
 
@@ -34,12 +36,13 @@ impl SceneWriter
     // vertex colors.
     private mtd findColored()
     {
-        for ref material in .scene.materials
+        for ref material, index in .scene.materials
         {
             let color = material.baseColor
             .colored.add(color.x == 1 and
                          color.y == 1 and
                          color.z == 1 and
+                         not .objects.tints(cast(u32, index)) and
                          not .hasImage(material.texture(.BaseColor)))
         }
 
@@ -91,39 +94,37 @@ impl SceneWriter
         .writeOpacity(shader, source, base)
 
         // Metalness, roughness, occlusion and normals.
-        let surface = try .writeTexture(material, source, .MetallicRoughness, scale: {1, source.roughness, source.metallic, 1})
+        let surface = try .writeTexture(material, source, .MetallicRoughness, scale: SurfaceInputs.reflectionScale(source))
         .writeInput(shader, "inputs:metallic", source.metallic, surface, "b")
         .writeInput(shader, "inputs:roughness", source.roughness, surface, "g")
 
-        let strength  = source.occlusionStrength
-        let occlusion = try .writeTexture(material, source, .Occlusion, scale: {strength, strength, strength, 1}, bias: {1 - strength, 1 - strength, 1 - strength, 0})
+        let occlusion = try .writeTexture(material, source, .Occlusion, scale: SurfaceInputs.occlusionScale(source), bias: SurfaceInputs.occlusionBias(source))
         if not occlusion.isEmpty()
         {
             .writeInput(shader, "inputs:occlusion", 1, occlusion, "r")
         }
 
-        let slope  = source.normalScale
-        let normal = try .writeTexture(material, source, .Normal, scale: {2 * slope, 2 * slope, 2, 1}, bias: {-slope, -slope, -1, 0})
+        let normal = try .writeTexture(material, source, .Normal, scale: SurfaceInputs.normalScale(source), bias: SurfaceInputs.normalBias(source))
         if not normal.isEmpty()
         {
             .layer.prims[shader].connect("inputs:normal", "normal3f", Format.toString("%.outputs:rgb", normal))
         }
 
         // Emission, refraction and coat.
-        let glow = source.emissive * source.emissiveStrength
+        let glow = SurfaceInputs.glow(source)
         var emissive: String
-        if glow != Vector3.Zero
+        if glow != Vector3.Zero or .animates(.Emissive) or .animates(.EmissiveStrength)
         {
-            emissive = try .writeTexture(material, source, .Emissive, scale: {glow.x, glow.y, glow.z, 1})
+            emissive = try .writeTexture(material, source, .Emissive, scale: SurfaceInputs.emissiveScale(source))
         }
 
         .writeInput(shader, "inputs:emissiveColor", glow, emissive, "rgb")
         .writeInput(shader, "inputs:ior", source.ior, "", "")
-        if source.clearcoat.factor > 0
+        if source.clearcoat.factor > 0 or .animates(.Clearcoat)
         {
             let coat      = source.clearcoat
-            let intensity = try .writeTexture(material, source, .Clearcoat, scale: {coat.factor, 1, 1, 1})
-            let roughness = try .writeTexture(material, source, .ClearcoatRoughness, scale: {1, coat.roughness, 1, 1})
+            let intensity = try .writeTexture(material, source, .Clearcoat, scale: SurfaceInputs.coatScale(source))
+            let roughness = try .writeTexture(material, source, .ClearcoatRoughness, scale: SurfaceInputs.coatRoughnessScale(source))
             .writeInput(shader, "inputs:clearcoat", coat.factor, intensity, "r")
             .writeInput(shader, "inputs:clearcoatRoughness", coat.roughness, roughness, "g")
         }
@@ -154,7 +155,7 @@ impl SceneWriter
     // the transmission cover the background.
     private mtd writeOpacity(shader: u32, source: Material, base: string)
     {
-        let isMasked = source.alphaMode == .Mask and source.alphaCutoff > 0
+        let isMasked = source.alphaMode == .Mask and (source.alphaCutoff > 0 or .animates(.AlphaCutoff))
         if isMasked
         {
             .writeInput(shader, "inputs:opacity", source.baseColor.w, base, "a")
@@ -169,11 +170,11 @@ impl SceneWriter
         }
 
         // Metals transmit nothing. The other inputs stay at their defaults for an opaque surface.
-        if source.transmission > 0 and
+        if (source.transmission > 0 or .animates(.Transmission)) and
            not .hasImage(source.texture(.Transmission)) and
            not source.unlit
         {
-            .writeInput(shader, "inputs:opacity", 1 - source.transmission * (1 - source.metallic), "", "")
+            .writeInput(shader, "inputs:opacity", SurfaceInputs.opacity(source), "", "")
         }
     }
 
@@ -259,7 +260,7 @@ impl SceneWriter
 
         var kind        = slot
         let name        = Reflection.enumName(TextureSlot, ref kind, fullyQualified: false)
-        let coordinates = .writeTexCoord(material, reference, name)
+        let coordinates = .writeTexCoord(material, reference, name, .animatesCoordinates(slot))
         let shader      = .addShader(material, name, "UsdUVTexture")
         let prim        = ref .layer.prims[shader]
         let isColor     = slot == .BaseColor or slot == .Emissive
@@ -292,8 +293,9 @@ impl SceneWriter
     }
 
     // Writes the prims that read the coordinates of `reference`, and returns the attribute that
-    // holds them. Textures of one material share the reader of a coordinate set.
-    private mtd writeTexCoord(material: u32, reference: TextureRef, textureName: string)->String
+    // holds them. Textures of one material share the reader of a coordinate set. `isMoving` keeps a
+    // transform that is the identity at rest.
+    private mtd writeTexCoord(material: u32, reference: TextureRef, textureName: string, isMoving: bool)->String
     {
         let set    = texCoordName(reference.texCoord)
         let name   = Format.toString("TexCoord_%", set)
@@ -312,24 +314,18 @@ impl SceneWriter
         }
 
         let result = Format.toString("%.outputs:result", .layer.pathOf(reader))
-        if reference.transform.isIdentity()
+        if reference.transform.isIdentity() and not isMoving
         {
             return result
         }
 
-        // The transform maps coordinates whose V points down. Between two flips of V, it keeps its
-        // scale, turns the other way round, and moves the origin from the top to the bottom.
-        let transform   = reference.transform
-        let scale       = transform.scale
-        let cosine      = transform.rotation.cos()
-        let sine        = transform.rotation.sin()
-        let translation = Vector2{transform.offset.x + sine * scale.y, 1 - transform.offset.y - cosine * scale.y}
-        let shader      = .addShader(material, Format.toString("%Transform", textureName), "UsdTransform2d")
-        let prim        = ref .layer.prims[shader]
+        let transform = reference.transform
+        let shader    = .addShader(material, Format.toString("%Transform", textureName), "UsdTransform2d")
+        let prim      = ref .layer.prims[shader]
         prim.connect("inputs:in", "float2", result)
         prim.author("inputs:rotation", "float", scalarValue!{f32}(.Float, transform.rotation.toDegrees()))
-        prim.author("inputs:scale", "float2", scalarValue!{Vector2}(.Vec2f, scale))
-        prim.author("inputs:translation", "float2", scalarValue!{Vector2}(.Vec2f, translation))
+        prim.author("inputs:scale", "float2", scalarValue!{Vector2}(.Vec2f, transform.scale))
+        prim.author("inputs:translation", "float2", scalarValue!{Vector2}(.Vec2f, SurfaceInputs.translation(transform)))
         prim.author("outputs:result", "float2", Value{})
         return Format.toString("%.outputs:result", .layer.pathOf(shader))
     }

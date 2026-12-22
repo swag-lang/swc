@@ -65,7 +65,7 @@ impl NumericArray
     }
 
     // Applies `+=`, `-=`, `*=`, or `/=` component by component with `value`.
-    func opAssign!{op: Swag.Operator}(me, value: NumericArray)
+    mtd opAssign!{op: Swag.Operator}(value: NumericArray)
         where op == .AddAssign or op == .SubAssign or op == .MulAssign or op == .DivAssign
     {
         for i in N
@@ -105,13 +105,8 @@ impl NumericArray
     #[Safety(.BoundCheck, false)]
     func from(values: T...)->NumericArray
     {
-        Swag.assert(values.count == N)
         var result: #returntype
-        for index in N
-        {
-            result.buf[index] = values[index]
-        }
-
+        result.set(values)
         return result
     }
 

@@ -82,10 +82,7 @@ private func prepareProcessStream(actions: *Linux.posix_spawn_file_actions_t, re
     }
 
     var pipes: [2] s32
-    if Linux.pipe2(pipes.buffer, Linux.O_CLOEXEC) != 0
-    {
-        try Errors.failLinuxError(Linux.errno())
-    }
+    try Errors.callLinux(null, Linux.pipe2(pipes.buffer, Linux.O_CLOEXEC))
 
     deref parentEnd = processPipeHandle(pipes[target == 0 ? 1 : 0])
     deref childEnd  = processPipeHandle(pipes[target == 0 ? 0 : 1])
@@ -99,29 +96,16 @@ private func prepareProcessStream(actions: *Linux.posix_spawn_file_actions_t, re
             return
         }
 
-        let replacement = Linux.fcntl(fd, Linux.F_DUPFD_CLOEXEC, 3_s32)
-        if replacement < 0
-        {
-            try Errors.failLinuxError(Linux.errno())
-        }
-
+        let replacement = try Errors.callLinux(null, Linux.fcntl(fd, Linux.F_DUPFD_CLOEXEC, 3_s32))
         closeProcessPipe(handle)
-        deref handle = processPipeHandle(replacement)
+        deref handle = processPipeHandle(cast(s32, replacement))
     }
 
     try normalize(parentEnd)
     try normalize(childEnd)
     let parent = processPipeDescriptor(deref parentEnd)
-    let flags  = Linux.fcntl(parent, Linux.F_GETFL)
-    if flags < 0
-    {
-        try Errors.failLinuxError(Linux.errno())
-    }
-
-    if Linux.fcntl(parent, Linux.F_SETFL, flags | Linux.O_NONBLOCK) < 0
-    {
-        try Errors.failLinuxError(Linux.errno())
-    }
+    let flags  = cast(s32, try Errors.callLinux(null, Linux.fcntl(parent, Linux.F_GETFL)))
+    try Errors.callLinux(null, Linux.fcntl(parent, Linux.F_SETFL, flags | Linux.O_NONBLOCK))
 
     try checkSpawnError(Linux.posix_spawn_file_actions_adddup2(actions, processPipeDescriptor(deref childEnd), target))
 }
@@ -200,22 +184,14 @@ internal func startProcessNative(info: StartInfo)->Process fail
         try Errors.failLinuxError(Linux.ENOMEM)
     }
 
-    let state     = cast(*LinuxProcessState, unwrap memory)
-    var published = false
-    defer
-    {
-        if not published
-        {
-            Linux.free(state)
-        }
-    }
+    let state = cast(*LinuxProcessState, unwrap memory)
+    defer #fail Linux.free(state)
 
     // Start the reaper before spawning, so no later close needs to allocate or start a thread.
     try ensureProcessReaperNative()
     try checkSpawnError(Linux.posix_spawnp(ref state.pid, arguments[0].storage(), ref actions, null, argv.storage(), nativeEnvironment))
     result.handle    = state
     result.processId = cast(u64, state.pid)
-    published        = true
     return result
 }
 
@@ -263,18 +239,10 @@ impl Process
 
         let fd = processPipeDescriptor(deref pipe)
         var available: s32
-        for
+        catch Errors.callLinux(null, Linux.ioctl(fd, Linux.FIONREAD, ref available))
         {
-            if Linux.ioctl(fd, Linux.FIONREAD, ref available) == 0
-            {
-                break
-            }
-
-            if Linux.errno() != Linux.EINTR
-            {
-                closeProcessPipe(pipe)
-                return
-            }
+            closeProcessPipe(pipe)
+            return
         }
 
         // Probe an empty pipe once to distinguish EOF from temporarily unavailable data.
@@ -282,11 +250,7 @@ impl Process
         var buffer: [4096] u8
         while remaining != 0
         {
-            let count = catch readProcessPipe(pipe, buffer[until Math.min(remaining, buffer.count)])
-            {
-                return
-            }
-
+            let count = catch readProcessPipe(pipe, buffer[until Math.min(remaining, buffer.count)]) { return; }
             if count == 0
             {
                 return
@@ -305,19 +269,8 @@ impl Process
         for
         {
             var status: s32
-            let result = Linux.waitpid(state.pid, ref status, blocking ? 0 : Linux.WNOHANG)
-            if result < 0
-            {
-                let error = Linux.errno()
-                if error == Linux.EINTR
-                {
-                    continue
-                }
-
-                try Errors.failLinuxError(error)
-            }
-
-            if result > 0 and (Linux.WIFEXITED(status) or Linux.WIFSIGNALED(status))
+            let result = try Errors.callLinux(null, Linux.waitpid(state.pid, ref status, blocking ? 0 : Linux.WNOHANG))
+            if result > 0 and hasProcessEnded(status)
             {
                 state.pid = 0
                 .status   = Linux.WIFEXITED(status) ? Linux.WEXITSTATUS(status) : 128 + Linux.WTERMSIG(status)
@@ -353,11 +306,7 @@ impl Process
             return
         }
 
-        let state = nativeProcess(.handle)
-        if Linux.kill(state.pid, Linux.SIGKILL) != 0
-        {
-            try Errors.failLinuxError(Linux.errno())
-        }
+        try Errors.callLinux(null, Linux.kill(nativeProcess(.handle).pid, Linux.SIGKILL))
     }
 
     // Returns false: Linux does not yet implement the process-tree accounting contract.
@@ -390,30 +339,8 @@ impl Process
         }
 
         let fd = processPipeDescriptor(.inputPipe)
-        var blocked, previous, pending: Linux.sigset_t
-        if Linux.sigemptyset(ref blocked) != 0 or Linux.sigaddset(ref blocked, Linux.SIGPIPE) != 0
-        {
-            try Errors.failLinuxError(Linux.errno())
-        }
-
-        try checkSpawnError(Linux.pthread_sigmask(Linux.SIG_BLOCK, ref blocked, ref previous))
-        defer discard Linux.pthread_sigmask(Linux.SIG_SETMASK, ref previous, null)
-        if Linux.sigpending(ref pending) != 0
-        {
-            try Errors.failLinuxError(Linux.errno())
-        }
-
-        let alreadyPending = Linux.sigismember(ref pending, Linux.SIGPIPE) == 1
-        var broken         = false
-        defer
-        {
-            if broken and not alreadyPending
-            {
-                var noWait: Linux.timespec
-                while Linux.sigtimedwait(ref blocked, null, ref noWait) < 0 and Linux.errno() == Linux.EINTR {}
-            }
-        }
-
+        var signals: BrokenPipeGuard
+        try checkSpawnError(signals.begin())
         var offset = 0_u64
         while offset < data.count
         {
@@ -438,7 +365,7 @@ impl Process
                     continue
                 }
 
-                broken = error == Linux.EPIPE
+                signals.discardBrokenPipe(error)
                 try Errors.failLinuxError(error)
             }
 

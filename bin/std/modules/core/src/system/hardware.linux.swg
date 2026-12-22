@@ -17,12 +17,7 @@ func processorCount()->u32
     var count = 0_u32
     for byte in mask
     {
-        var remaining = byte
-        while remaining
-        {
-            count     += 1
-            remaining &= remaining - 1
-        }
+        count += Math.countOnes(byte)
     }
 
     return count == 0 ? 1 : count

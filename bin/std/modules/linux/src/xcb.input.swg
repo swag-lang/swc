@@ -25,6 +25,50 @@ const XCB_EVENT_MASK_LEAVE_WINDOW   = 32_u32          // Native event-selection 
 const XCB_EVENT_MASK_POINTER_MOTION = 64_u32          // Native event-selection bit.
 const XCB_EVENT_MASK_FOCUS_CHANGE   = 2097152_u32     // Native event-selection bit.
 
+const XCB_MOD_MASK_SHIFT   = 1_u16        // Shift bit of a key and button state.
+const XCB_MOD_MASK_LOCK    = 2_u16        // Caps Lock bit of a key and button state.
+const XCB_MOD_MASK_CONTROL = 4_u16        // Control bit of a key and button state.
+const XCB_MOD_MASK_1       = 8_u16        // First extra modifier bit, usually Alt.
+const XCB_BUTTON_MASK_1    = 256_u16      // Left pointer button bit of a key and button state.
+const XCB_BUTTON_MASK_2    = 512_u16      // Middle pointer button bit of a key and button state.
+const XCB_BUTTON_MASK_3    = 1024_u16     // Right pointer button bit of a key and button state.
+
+const XCB_EXPOSE           = 12_u8     // Window contents need painting event opcode.
+const XCB_DESTROY_NOTIFY   = 17_u8     // Window destroyed event opcode.
+const XCB_CONFIGURE_NOTIFY = 22_u8     // Window size or position changed event opcode.
+const XCB_MAPPING_NOTIFY   = 34_u8     // Keyboard mapping changed event opcode.
+
+const XCB_EVENT_MASK_EXPOSURE         = 32768_u32       // Native event-selection bit.
+const XCB_EVENT_MASK_STRUCTURE_NOTIFY = 131072_u32      // Native event-selection bit.
+const XCB_EVENT_MASK_PROPERTY_CHANGE  = 4194304_u32     // Native event-selection bit.
+
+// Fields of the value list that creates a window or changes its attributes. The values follow the
+// order of these bits.
+
+const XCB_CW_BACK_PIXEL        = 2_u32        // Background pixel value.
+const XCB_CW_BORDER_PIXEL      = 8_u32        // Border pixel value.
+const XCB_CW_OVERRIDE_REDIRECT = 512_u32      // Whether the window escapes the window manager.
+const XCB_CW_EVENT_MASK        = 2048_u32     // Selected events.
+const XCB_CW_COLORMAP          = 8192_u32     // Colormap identifier.
+
+// Fields of the value list that configures a window. The values follow the order of these bits.
+
+const XCB_CONFIG_WINDOW_X      = 1_u16     // Horizontal position.
+const XCB_CONFIG_WINDOW_Y      = 2_u16     // Vertical position.
+const XCB_CONFIG_WINDOW_WIDTH  = 4_u16     // Width without the border.
+const XCB_CONFIG_WINDOW_HEIGHT = 8_u16     // Height without the border.
+
+// Predefined atoms, valid on every display without a query.
+
+const XCB_ATOM_ATOM            = 4_u32      // Type of a list of atoms.
+const XCB_ATOM_CARDINAL        = 6_u32      // Type of a list of unsigned integers.
+const XCB_ATOM_STRING          = 31_u32     // Type of Latin-1 text.
+const XCB_ATOM_WINDOW          = 33_u32     // Type of a list of window identifiers.
+const XCB_ATOM_WM_NAME         = 39_u32     // Property holding the window title.
+const XCB_ATOM_WM_NORMAL_HINTS = 40_u32     // Property holding the size limits of a window.
+const XCB_ATOM_WM_SIZE_HINTS   = 41_u32     // Type of the size limits of a window.
+const XCB_ATOM_WM_CLASS        = 67_u32     // Property naming the application of a window.
+
 // Native key press event packet.
 struct xcb_key_press_event_t
 {

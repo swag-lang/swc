@@ -6,7 +6,6 @@
 #global namespace Unicode
 
 #[Swag.Inline, Swag.ConstExpr]
-
 public
 {
     // Returns whether `c` is a Latin-1 code point, at most U+00FF.
@@ -17,7 +16,6 @@ public
 }
 
 #[Swag.ConstExpr]
-
 public
 {
     // Returns whether `c` is a digit.

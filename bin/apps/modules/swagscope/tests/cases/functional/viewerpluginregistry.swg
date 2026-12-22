@@ -37,7 +37,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     expect File.writeAllBytes(binaryFile, [0x89_u8, 0x50_u8, 0x4E_u8, 0x47_u8, 0_u8, 0xFF_u8])
 
     let registry = createViewerPluginRegistry()
-    Swag.require(registry.plugins.count == 28)
+    Swag.require(registry.plugins.count == 29)
     for plugin in registry.plugins
     {
         Swag.require(plugin.apiVersion == Viewer.ApiVersion and

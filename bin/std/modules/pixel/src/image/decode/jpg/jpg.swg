@@ -274,7 +274,13 @@ internal struct Decoder
         blockMcuY:   [MaxComponents] s32
         lastDcVal:   [MaxComponents] s32
 
-        baselineBlocks: [MaxBlocksPerMcu] BaselineBlock
+        baselineBlocks:   [MaxBlocksPerMcu] BaselineBlock
+        rowSource:        maybe *const Decoder         // Owns the tables and coefficients of a row worker.
+        rowLanes:         maybe *const JoinedLanes     // Sequential coefficients of a row worker.
+        laneMcuRow:       s32
+        previousScan:     maybe *ScanProgress     // Progress of the scan that this one refines.
+        scanProgress:     maybe *ScanProgress
+        previousScanRows: bool     // Whether both scans have the same rows.
 
         coefficients: [MaxComponents] CoeffBuf
         huffNum:      [MaxHuffTables] Array!{u8}
@@ -331,12 +337,13 @@ impl Decoder
         }
     }
 
-    mtd decodeGrayPixels(buf: [*] u8) fail
+    mtd decodeGrayPixels(buf: [*] u8, firstLine: s32 = 0, lineCount: s32 = 0) fail
     {
         let stride      = cast(u64, .imageSizeX)
+        let lines       = lineCount ? lineCount : .imageSizeY
         let direct      = .destBytesPerScanLine == .realDestBytesPerScanLine
-        var destination = buf + cast(u64, .imageSizeY - 1) * stride
-        for .imageSizeY
+        var destination = buf + cast(u64, .imageSizeY - 1 - firstLine) * stride
+        for lines
         {
             let source = try .decodeScanLine!{false}(direct ? destination : null)
             if source != destination
@@ -451,14 +458,24 @@ public func decodeRgbInto(target: *Image, bytes: [..] const u8, expectedWidth: s
         let overlaps    = source <= destination ? destination - source < bytes.count : source - destination < target.byteCount
         if not overlaps
         {
-            try decoder.decodePixels!{true}(target.pixels.storage())
+            let pixels = target.pixels.storage()
+            if not try decoder.decodeParallel!{true}(pixels, bytes, false)
+            {
+                try decoder.decodePixels!{true}(pixels)
+            }
+
             target.metadata.clear()
             return
         }
     }
 
     var result = Image.create(decoder.imageSizeX, decoder.imageSizeY, .RGB8)
-    try decoder.decodePixels!{true}(result.pixels.storage())
+    let pixels = result.pixels.storage()
+    if not try decoder.decodeParallel!{true}(pixels, bytes, false)
+    {
+        try decoder.decodePixels!{true}(pixels)
+    }
+
     deref target = #move result
 }
 
@@ -533,7 +550,12 @@ private func decodeCmykImage(bytes: [..] const u8, ranges: [4] Math.Vector2, col
     try options.checkImage(decoder.imageSizeX, decoder.imageSizeY, format)
     try decoder.start()
     var result = Image.create(decoder.imageSizeX, decoder.imageSizeY, format)
-    try decoder.decodePixels!{false}(result.pixels.storage())
+    let pixels = result.pixels.storage()
+    if not try decoder.decodeParallel!{false}(pixels, bytes, false)
+    {
+        try decoder.decodePixels!{false}(pixels)
+    }
+
     return #move result
 }
 
@@ -614,13 +636,10 @@ impl Decoder
 
         result.allocPixels()
 
-        if format == .Gray8
+        let pixels = result.pixels.storage()
+        if not try .decodeParallel!{false}(pixels, buffer, format == .Gray8)
         {
-            try .decodeGrayPixels(result.pixels.storage())
-        }
-        else if not try .decodeParallelRestarts(ref result, buffer)
-        {
-            try .decodePixels!{false}(result.pixels.storage())
+            try .decodeLines!{false}(pixels, format == .Gray8)
         }
 
         result.metadata = #move .metadata

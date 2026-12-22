@@ -165,7 +165,7 @@ impl Undo
 {
     // Marks the retained form renderings this command's replay changed (see FormCache).
     //
-    // Pure translations, reorderings, and grouping keep their pixels. Everything that
+    // Pure translations, rotations, reorderings, and grouping keep their pixels. Everything that
     // changes what a form paints re-renders it — and the image forms bake the capture
     // pixels under them, so a move re-renders those it moved, and a background change
     // re-renders them all.
@@ -191,7 +191,14 @@ impl Undo
             }
 
         case .SetTypedValue, .SetFormFromModel, .SetText, .SetFont,
-             .SetFontStyle, .SetImageInside, .ResetRotation:
+             .SetFontStyle, .SetImageInside:
+
+            // The retained layers are upright and turned as they are drawn.
+            if .kind == .SetTypedValue and .valRef!.name() == #nameof(BaseForm.rotate)
+            {
+                break
+            }
+
             foreachSelected!{BaseForm}(capture, .selection)
             {
                 capture.invalidateFormCache(itf)
@@ -200,8 +207,8 @@ impl Undo
         case .SetImage, .RestoreOrg, .Flatten, .FlattenAll:
             capture.invalidateImageFormCaches()
 
-        case .MoveCapture, .MoveToFront, .MoveToBack, .MoveForward, .MoveBackward,
-             .CreateForm, .DeleteSelection, .Group, .Ungroup, .SetTimeSpan, .SetTrim:
+        case .MoveCapture, .MoveToFront, .MoveToBack, .MoveForward, .MoveBackward, .CreateForm,
+             .DeleteSelection, .Group, .Ungroup, .SetTimeSpan, .SetTrim, .ResetRotation:
             break
         }
     }

@@ -239,21 +239,11 @@ impl FloatExt
         }
 
         // Write the digits of integer: the digits of rest are omitted.
-        var buf: [32] u8
-        var pos = buf.count
-
-        var v = integer
-        while v > 0
-        {
-            let v1 = v / 10
-            v        -= 10 * v1
-            pos      -= 1
-            buf[pos] = cast(u8, (v + '0'))
-            v        = v1
-        }
-
-        Memory.copy(d.d.buffer, ref buf[pos], buf.count - pos)
-        d.nd = cast(s64, buf.count - pos)
+        var buf: [24] u8
+        let end   = cast([*] u8, ref buf[0]) + buf.count
+        let start = writeAsciiDecimal(end, cast(u64, integer), false)
+        d.nd = end - start
+        Memory.copy(d.d.buffer, start, cast(u64, d.nd))
         d.dp = integerDigits + exp10
 
         // Emit digits for the fractional part. Each time, 10*fraction

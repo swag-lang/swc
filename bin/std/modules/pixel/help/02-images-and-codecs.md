@@ -36,6 +36,9 @@ transparent, or not a number in a floating-point image without alpha. Signed int
 64 bits become full floats: grayscale samples, such as elevations, keep their value, and RGB and alpha
 samples are divided by their largest value.
 
+SGI LogLuv pages become linear RGB floats with Rec. 709 primaries, and LogL pages become luminance
+floats. The 4-bit ThunderScan and 2-bit NeXT grayscale compressions are read as well.
+
 FITS images and grayscale TIFF measurements often lie far outside the displayable range.
 [[Pixel.DecodeOptions.useDisplayRange]] maps them to it, leaving aside the missing value that a TIFF
 page declares, and [[Pixel.readDisplayRange]] returns the original bounds.
@@ -313,7 +316,7 @@ for index in reader.info.frames.count
 | TIFF | Pages in the linked directory chain of classic TIFF and BigTIFF files |
 | ICO/CUR | Every PNG or supported DIB entry; the largest entry is the representative |
 | DDS/KTX2 | Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats |
-| OpenEXR | Each part's layers, views, remaining channels, and mipmap or ripmap levels, in every compression except HTJ2K |
+| OpenEXR | Each part's layers, views, remaining channels, and mipmap or ripmap levels |
 | PSD | The composite followed by nonempty raster layers; layer effects and masks are not rendered |
 | Other registered codecs | One representative image, without an additional interface requirement |
 

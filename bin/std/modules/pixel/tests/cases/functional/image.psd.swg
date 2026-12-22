@@ -355,3 +355,62 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
     let multichannel = multichannelOutcome.value()
     Swag.require((multichannel is UnsupportedFormatError))
 }
+
+// Several workers share the rows of a large composite. The stored form gives the reference.
+#test
+{
+    const Width  = 517_u32
+    const Height = 401_u32
+    for channels in [3_u16, 5]
+    {
+        var packed, lengths: ConcatBuffer
+        var raw = psdHeader(channels, Width, Height, 8, 3)
+        psdAddU16(ref raw, 0)
+        for channel in cast(u32, channels)
+        {
+            for y in Height
+            {
+                // Runs of 1 to 128 samples give every row its own packed length.
+                let start = packed.count()
+                let run   = 1 + (y * 7 + channel) % 128
+                var x: u32
+                while x < Width
+                {
+                    let count = Math.min(run, Width - x)
+                    let value = cast(u8, (x * 3 + y * 5 + channel * 40) & 255)
+                    packed.addNative(cast(u8, (257 - count) & 255))
+                    packed.addNative(value)
+                    for count
+                    {
+                        raw.addNative(value)
+                    }
+
+                    x += count
+                }
+
+                psdAddU16(ref lengths, cast(u16, packed.count() - start))
+            }
+        }
+
+        var bytes = psdHeader(channels, Width, Height, 8, 3)
+        psdAddU16(ref bytes, 1)
+        bytes.addBytes(lengths.toArray().toSlice())
+        let data = bytes.count()
+        bytes.addBytes(packed.toArray().toSlice())
+        let expected = expect Image.decode("raw.psd", raw.toArray().toSlice())
+        let actual   = expect Image.decode("packed.psd", bytes.toArray().toSlice())
+        assertImage(actual, cast(s32, Width), cast(s32, Height), channels == 3 ? .RGB8 : .RGBA8)
+        Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
+
+        // The first row now fills up before its packets end.
+        var damaged = bytes.toArray()
+        var errorOutcome: Swag.Error
+        for i in 8_u64
+        {
+            damaged[data + i * 2] = 129
+        }
+
+        catch { discard try Image.decode("damaged.psd", damaged.toSlice()) } into errorOutcome
+        Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+    }
+}

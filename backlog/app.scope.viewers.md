@@ -636,6 +636,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Performance traces | Chrome Trace Event `.json` / `.json.gz`, `.perfetto-trace`, `.pftrace` | timeline, event inspection, measured range analysis, scoped occurrence search, pinned and filtered tracks, frame timing diagnostics, counter charts with measured extrema, recorded links between tracks, and helper-backed native Perfetto import | standalone native import | [app.scope.trace.md](app.scope.trace.md) |
 | Crash dumps | `.dmp` | none | — | — |
 | Disk images | `.iso` `.vhd` | `.iso` through Archive; `.vhd` none | VHD, El Torito and UDF | [app.scope.archive.005](app.scope.archive.md) |
+| Shortcuts | `.lnk` `.url` `.website` `.desktop` `.webloc` `.inetloc` `.fileloc` | reading page with target, launch settings and recorded origin; target opened in Scope or the browser | — | — |
 | Unknown | any | size and entropy; signature only when recognized | — | — |
 
 ---

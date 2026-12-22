@@ -304,9 +304,9 @@ func stringCmp(str1: maybe string, str2: maybe string)->bool
     return __memoryEqualLarge(data1, data2, num1)
 }
 
-// Compares the content of two slices, and returns 'true' if they hold the same elements.
-// '==' between two slices of the same element type lowers to this call, so it answers the
-// same question as 'Swag.stringCmp' does for two strings.
+// Compares the content of two slices, and returns 'true' if they hold the same bytes.
+// '==' between two slices lowers to this call when their elements compare as bytes, so it
+// answers the same question as 'Swag.stringCmp' does for two strings.
 func __sliceCmp(data1, data2: maybe [*] const void, count1, count2, sizeOf: u64)->bool
 {
     if count1 != count2

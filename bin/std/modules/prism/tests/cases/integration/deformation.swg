@@ -368,7 +368,9 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     let frame = expect renderer.renderPicking(ref world, camera, target, {})
     Swag.require(renderer.deformation.palettes.count == 1)
 
-    var hits = 0_u32
+    // The picks upload their poses too, but the next frame measures its motion from this one.
+    let drawn = renderer.deformation.captured()
+    var hits  = 0_u32
     for y in 32
     {
         for x in 32
@@ -391,4 +393,48 @@ func expectedPalettes(renderer: *const Prism.Renderer, world: *const Prism.Rende
     }
 
     Swag.require(hits > 20)
+    let kept = renderer.deformation.captured()
+    Swag.require(kept.frame == drawn.frame and kept.previous == drawn.previous, "a pick replaced the poses of the last frame")
+}
+
+// The second camera of a batch draws the joints that the first one completed, so the same view
+// drawn twice gives the same picture, as posed as one drawn alone.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    let scene    = expect Prism.Scene.load(testFixturePath("skin-eight-influences-animated.gltf"))
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    expect renderer.upload(ref scene)
+    let rig = Prism.AnimationRig.create(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    var instance = Prism.AnimationInstance.create(ref rig)
+    instance.players.add(Prism.AnimationPlayer{clip: 0, time: 0.5})
+    instance.attach(ref world)
+
+    var camera: Prism.OrbitCamera
+    camera.yaw = Angle.fromDegrees(90)
+    camera.fit(world.bounds())
+    let first  = expect gpu.createTarget({width: 64, height: 64})
+    let second = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(first)
+    defer gpu.destroyTarget(second)
+    let views: [2] Prism.RenderView = [
+        {view: renderer.createView(), camera: camera, target: first,  settings: renderer.settings, background: {0, 0, 0, 1}},
+        {view: renderer.createView(), camera: camera, target: second, settings: renderer.settings, background: {0, 0, 0, 1}}]
+    for 3
+    {
+        expect renderer.renderViews(ref world, views)
+        Swag.require(renderer.deformation.palettes.count != 0)
+        let shared = compare(expect gpu.readTarget(first), expect gpu.readTarget(second))
+        Swag.require(shared.covered > 100 and shared.difference == 0, "the second view draws other joints")
+    }
+
+    let batched = expect gpu.readTarget(second)
+    expect renderer.render(ref world, camera, first, {0, 0, 0, 1})
+    let alone = compare(batched, expect gpu.readTarget(first))
+    Swag.require(alone.covered > 100 and alone.difference <= 2, "a shared pose differs from an uploaded one")
 }

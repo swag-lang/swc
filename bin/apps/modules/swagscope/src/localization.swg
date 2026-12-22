@@ -876,6 +876,8 @@ struct AppStrings
     help_DocxNextChange:               string = "Go to the next tracked change."
     help_DocxPreviousChange:           string = "Go to the previous tracked change."
     help_DocxGoToChange:               string = "Go to a tracked change by its number."
+    help_ShortcutOpenTarget:           string = "Show where the shortcut leads: a file or a folder in Swag Scope, an address in the browser."
+    help_ShortcutCopyTarget:           string = "Copy the path or the address the shortcut leads to."
     help_ExploreUp:                    string = "Go up to the parent folder."
     help_ExploreRefresh:               string = "Read the folder again."
     help_ExploreLocation:              string = "Type the path of the folder to show."

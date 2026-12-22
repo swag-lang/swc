@@ -197,8 +197,10 @@ private struct Descriptor
 // One compressed frame in the media-data boxes.
 struct FrameEntry
 {
-    offset: u64
-    size:   u64
+    offset:      u64
+    size:        u64
+    fieldOffset: u64     // Where the second field lives when the track stores it as its own sample.
+    fieldSize:   u64     // Its size in bytes, or zero.
 }
 
 // One complete sample described by a movie fragment.
@@ -2223,6 +2225,11 @@ impl IDecoder for Decoder
                 presentationEndTime = try layout.track.samplePresentationEnd(times.toSlice())
             }
 
+            if layout.track.isAvc
+            {
+                try layout.track.joinFields(source, ref frames, ref times)
+            }
+
             .presentationTimescale = layout.track.timescale
             .presentationTimes.reserve(times.count)
             if layout.track.isCodedVideo()
@@ -2484,7 +2491,13 @@ impl IDecoder for Decoder
                 samples.reserve(frames.count)
                 for frame, index in frames
                 {
-                    samples.add(SampleEntry{frame.offset, frame.size, times[index], syncFlags[index] != 0})
+                    samples.add(SampleEntry{
+                        offset: frame.offset,
+                        size: frame.size,
+                        presentationTime: times[index],
+                        isSync: syncFlags[index] != 0,
+                        fieldOffset: frame.fieldOffset,
+                        fieldSize: frame.fieldSize})
                 }
 
                 if layout.track.isMpeg2

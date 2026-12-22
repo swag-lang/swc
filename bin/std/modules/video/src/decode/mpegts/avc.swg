@@ -1,6 +1,6 @@
 //! Format: H.264/AVC access units inside an MPEG-2 transport stream.
 //! Supported: Frames and field pairs of any number of slices, with or without access unit delimiters, and random access at IDR pictures and at intra pictures with a recovery point.
-//! Not supported: Frames with a single field, and gradual decoder refresh as a random access point.
+//! Not supported: Frames with a single field, which are left out as damaged, and gradual decoder refresh as a random access point.
 //! Role: This file tells the picture index where H.264 pictures start and how they relate.
 //
 #global namespace MpegTs
@@ -135,19 +135,8 @@ impl AvcParser
             return .Part
         }
 
-        // The second field of a frame has the other parity and the same frame number, which
-        // counts from zero again after a first field that resets the order.
-        let isSecondField = .awaitsField and
-                            slice.header.structure == H264.StructureFrame - .slice.structure and
-                            slice.header.frameNum == (.fieldResets ? 0 : .slice.frameNum)
-
-        var resetsOrder = false
-        for operation in .probe.mmcoOps where operation.op == 5
-        {
-            resetsOrder = true
-            break
-        }
-
+        let isSecondField = .awaitsField and H264.completesFrame(.slice, slice.header, .fieldResets)
+        let resetsOrder   = .probe.resetsOrder()
         .probe.isRefPicture = isReference
         var order = 0_s32
         if resetsOrder

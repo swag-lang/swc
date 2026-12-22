@@ -16,6 +16,9 @@ internal struct X25519Field
     limbs: [5] u64
 }
 
+internal const X25519Zero: X25519Field = {limbs: [0, 0, 0, 0, 0]}
+internal const X25519One:  X25519Field = {limbs: [1, 0, 0, 0, 0]}
+
 private struct X25519Product
 {
     low, high: u64
@@ -240,16 +243,13 @@ internal func x25519Pow252Minus3(value: X25519Field)->X25519Field => x25519Power
 
 internal func x25519Decode(data: [..] const u8)->X25519Field
 {
-    #[Swag.Inline]
-    func loadWord(bytes: [*] const u8)->u64 => Math.littleEndianToNative(cast([*] const u64, bytes)[0])
-
     let bytes = data.buffer
     return {limbs: [
-        loadWord(bytes) & FieldLimbMask,
-        (loadWord(bytes + 6) >> 3) & FieldLimbMask,
-        (loadWord(bytes + 12) >> 6) & FieldLimbMask,
-        (loadWord(bytes + 19) >> 1) & FieldLimbMask,
-        (loadWord(bytes + 24) >> 12) & FieldLimbMask]}
+        Math.readLittleEndian!{u64}(bytes) & FieldLimbMask,
+        (Math.readLittleEndian!{u64}(bytes + 6) >> 3) & FieldLimbMask,
+        (Math.readLittleEndian!{u64}(bytes + 12) >> 6) & FieldLimbMask,
+        (Math.readLittleEndian!{u64}(bytes + 19) >> 1) & FieldLimbMask,
+        (Math.readLittleEndian!{u64}(bytes + 24) >> 12) & FieldLimbMask]}
 }
 
 internal func x25519Encode(value: X25519Field, destination: [..] u8)
@@ -291,7 +291,7 @@ private func x25519ConditionalSwap(left, right: *X25519Field, swap: u64)
     }
 }
 
-private func x25519ClampScalar(privateKey: [..] const u8)->[X25519KeySize] u8
+internal func x25519ClampScalar(privateKey: [..] const u8)->[X25519KeySize] u8
 {
     var result: #returntype
     Swag.memcpy(result.buffer, privateKey.buffer, X25519KeySize)
@@ -308,12 +308,21 @@ private func x25519ScalarMult(privateKey, publicCoordinate: [..] const u8)->[X25
     coordinate[31] &= 127
 
     var x1 = x25519Decode(coordinate)
-    var x2: X25519Field
-    x2.limbs[0] = 1
-    var z2: X25519Field
+    var x2 = X25519One
+    var z2 = X25519Zero
     var x3 = x1
-    var z3: X25519Field
-    z3.limbs[0] = 1
+    var z3 = X25519One
+    defer
+    {
+        Crypto.secureClear(scalar)
+        Crypto.secureClear(coordinate)
+        Crypto.secureClear(ref x1)
+        Crypto.secureClear(ref x2)
+        Crypto.secureClear(ref z2)
+        Crypto.secureClear(ref x3)
+        Crypto.secureClear(ref z3)
+    }
+
     var swap     = 0_u64
     var position = 255_u32
     while position
@@ -342,17 +351,10 @@ private func x25519ScalarMult(privateKey, publicCoordinate: [..] const u8)->[X25
 
     x25519ConditionalSwap(ref x2, ref x3, swap)
     x25519ConditionalSwap(ref z2, ref z3, swap)
-    let resultField = x25519Multiply(x2, x25519Invert(z2))
+    var shared = x25519Multiply(x2, x25519Invert(z2))
     var result: #returntype
-    x25519Encode(resultField, result)
-    Crypto.secureClear(scalar)
-    Crypto.secureClear(coordinate)
-    Crypto.secureClear(x1.limbs)
-    Crypto.secureClear(x2.limbs)
-    Crypto.secureClear(z2.limbs)
-    Crypto.secureClear(x3.limbs)
-    Crypto.secureClear(z3.limbs)
-    Crypto.secureClear(resultField.limbs)
+    x25519Encode(shared, result)
+    Crypto.secureClear(ref shared)
     return result
 }
 
@@ -399,7 +401,8 @@ func x25519SharedSecret(privateKey, peerPublicKey: [..] const u8, destination: [
         fail Errors.BadParameterError{"X25519 keys and outputs must be exactly 32 bytes"}
     }
 
-    let result  = x25519ScalarMult(privateKey, peerPublicKey)
+    var result = x25519ScalarMult(privateKey, peerPublicKey)
+    defer Crypto.secureClear(result)
     var nonzero = 0_u8
     for byte in result
     {
@@ -408,10 +411,8 @@ func x25519SharedSecret(privateKey, peerPublicKey: [..] const u8, destination: [
 
     if not nonzero
     {
-        Crypto.secureClear(result)
         fail Errors.BadParameterError{"X25519 peer key has low order"}
     }
 
-    Swag.memcpy(destination.buffer, ref result[0], X25519KeySize)
-    Crypto.secureClear(result)
+    Swag.memcpy(destination.buffer, result.buffer, X25519KeySize)
 }

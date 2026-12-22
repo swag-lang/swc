@@ -222,19 +222,19 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.014 — Explore embedded items through the standard viewers
 
-- Evidence: Explorer already has a listing and on-demand materialization path for archives.
-  Explorer addresses retain a native root, its revision, and the indexed container members.
-  An archive item can open in its own tab and the Explorer breadcrumb follows the parent
-  containers. Image and RTF readers accept verified encoded content directly. Binary's
+- Evidence: Explorer addresses retain a native root, its revision, and the indexed container
+  members. An archive item can open in its own tab or a linked content pane, and the Explorer
+  breadcrumb follows the parent containers. The archive worker publishes decoded members in
+  read-only Core memory files for nested archive readers and ordinary stream and mapping consumers.
+  The linked reader can step through the source listing and accept drops from it. Binary's
   Explore Contents action opens an SCC listing using stable chunk identifiers, with Capture
   preview PNGs routed to Picture and untyped chunks routed to Hex.
   The [format inventory and navigation contract](../docs/design/scope-containers.md) cover
   the rest of the viewer registry, including package parts, mail, PDF, media and model assets.
-- Next: pass a seekable content source to path-only readers and nested archive parsers. They
-  currently use a managed temporary file. Extend the entry action capabilities and use the
-  source address in persistent session history. Materialize a managed copy for explicit
-  external actions that need a filesystem path. Use SCC manifest references and roles to
-  resolve additional typed chunks and their siblings.
+- Next: resolve sibling resources of individual archive members and persist the source
+  address in session history. Keep actual file export and external application launches as
+  explicit operations. Use SCC manifest references and roles to resolve additional typed
+  chunks and their siblings.
   Expose PE icon groups as ICO entries with their image variants using the existing PE
   resource reader. [Microsoft icon resources](https://learn.microsoft.com/en-us/windows/win32/menurc/resource-file-formats#cursor-and-icon-resources)
   Reuse ISO directory browsing and evaluate read-only VHD and NTFS adapters at the same

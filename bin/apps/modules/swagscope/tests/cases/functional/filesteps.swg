@@ -330,6 +330,37 @@ func selectedPath(explorer: *Explorer)->string
     Swag.require(window.isExploring() and selectedPath(explorer) == "C.txt")
 }
 
+// Stepping among identically named entries uses their record positions.
+#test
+{
+    let folder = fileStepTestFolder()
+    defer discard catch Directory.delete(folder, recurse: true)
+    let archive = Path.combine(folder, "Duplicates.zip")
+    var members: [2] ZipFixtureEntry
+    for data, index in ["One", "Two"]
+    {
+        members[index].name = "Note.txt"
+        members[index].plain.add(data)
+        members[index].packed = members[index].plain
+    }
+
+    expect File.writeAllBytes(archive, buildZipEntries(members).toSlice())
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, archive, false)
+    defer host.shutdown()
+    let listing = unwrap window.explorer
+    completeExplorer(ref host, listing)
+    openArchiveMember(ref host, listing, listing.shown[0])
+    completeQueuedViewerFile(ref host, window)
+    let original = expect File.readAllText(window.currentFile)
+    Swag.require(window.fileSequence().displayed == 0)
+    window.navigate(1)
+    completeArchiveMemberOpen(ref host, listing)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.fileSequence().displayed == 1 and not window.fileSequence().canStep(1))
+    Swag.require((expect File.readAllText(window.currentFile)) != original)
+}
+
 // Archive listings use the same linked cell as native Explorer, including drops and file steps.
 #test
 {
@@ -362,6 +393,15 @@ func selectedPath(explorer: *Explorer)->string
     let rightExplorer = unwrap right.explorer
     completeExplorer(ref host, rightExplorer)
     Swag.require(left.isExploring() and right.isExploring() and rightExplorer.listing.isArchive and right.linkedFileSource == left)
+    workspace.selectView(scene.viewInCell(1))
+    rightExplorer.activate(rightExplorer.shown[0])
+    completeArchiveMemberOpen(ref host, rightExplorer)
+    completeQueuedViewerFile(ref host, right)
+    Swag.require(right.fileSequence().canStep(1))
+    right.navigate(1)
+    completeArchiveMemberOpen(ref host, rightExplorer)
+    completeQueuedViewerFile(ref host, right)
+    Swag.require(Utf8.endsWith(right.logicalFile(), "/B.txt") and left.isExploring())
     Swag.require(host.dropFilesOnWnd(right, [neighbor.toString()]) == .Copy)
     completeQueuedViewerFile(ref host, right)
     Swag.require(right.linkedFileSource == left and right.currentFile == neighbor)

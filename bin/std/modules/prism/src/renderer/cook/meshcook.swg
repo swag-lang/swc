@@ -248,7 +248,8 @@ impl MeshCook
     // run cooks the primitive again.
     mtd const write(cooked: CookedMesh, dag: CookedClusterDag, cache: *Cook.Cache)->bool
     {
-        let bytes = .pack(cooked, dag)
+        var writer = .packWriter(cooked, dag)
+        let bytes  = writer.finish()
         cache.publish(cooker(), .key, bytes.toSlice())
         return not dag.groups.isEmpty() and File.exists(cache.localPath(cooker(), .key).toString())
     }
@@ -260,14 +261,14 @@ impl MeshCook
             return
         }
 
-        var bytes = .pack(cooked, dag)
+        var writer = .packWriter(cooked, dag)
         if not context.isCancelled()
         {
-            context.publication = cache.enqueuePublication(cooker(), .key, #move bytes)
+            context.publication = cache.enqueuePublication(cooker(), .key, ref writer, context)
         }
     }
 
-    private mtd const pack(cooked: CookedMesh, dag: CookedClusterDag)->Array!{u8}
+    private mtd const packWriter(cooked: CookedMesh, dag: CookedClusterDag)->Streaming.Pack.Writer
     {
         var writer = Streaming.Pack.Writer.create(cooker().producer(), .key.value64())
         if not dag.groups.isEmpty()
@@ -286,7 +287,7 @@ impl MeshCook
             writer.add(cast(u32, CookedSection.MeshBuffers), Resource, parts.toSlice(), descriptor.toSlice())
         }
 
-        return writer.finish()
+        return #move writer
     }
 }
 

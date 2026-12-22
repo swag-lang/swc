@@ -164,77 +164,6 @@ private impl Cursor
     }
 }
 
-private func srgbToLinear(value: f32)->f32
-{
-    if value <= 0.04045
-    {
-        return value / 12.92
-    }
-
-    return Math.pow((value + 0.055) / 1.055, 2.4)
-}
-
-// Replaces the points of a cloud, which a scene cannot draw, with one small tetrahedron each,
-// centred on the point and sized from the spacing the cloud has, so it reads as a cloud at any
-// distance. A point keeps its color; the normal of a corner points away from the centre.
-private func markPoints(cloud: Primitive, options: ImportOptions)->Primitive fail
-{
-    let count = cloud.positions.count
-    if count * 4 > options.maxVertices or count * 12 > options.maxIndices or count * 4 > Swag.U32.Max
-    {
-        fail limitError("PLY point cloud exceeds the limit of % vertices once drawn", options.maxVertices)
-    }
-
-    var low  = cloud.positions[0]
-    var high = low
-    for point in cloud.positions
-    {
-        low  = {Math.min(low.x, point.x), Math.min(low.y, point.y), Math.min(low.z, point.z)}
-        high = {Math.max(high.x, point.x), Math.max(high.y, point.y), Math.max(high.z, point.z)}
-    }
-
-    let diagonal = (high - low).length()
-    var radius   = 0.01_f32
-    if diagonal > 0
-    {
-        let spacing = diagonal / Math.pow(cast(f32, count), 1.0 / 3.0)
-        radius = Math.clamp(spacing * 0.35, diagonal * 0.0005, diagonal * 0.02)
-    }
-
-    let corners: [4] Vector3 = [{1, 1, 1}, {1, -1, -1}, {-1, 1, -1}, {-1, -1, 1}]
-    let faces:   [12] u32    = [0, 1, 2, 0, 3, 1, 0, 2, 3, 1, 3, 2]
-    var result:  Primitive
-    result.positions.reserve(count * 4)
-    result.normals.reserve(count * 4)
-    result.indices.reserve(count * 12)
-    for point, index in cloud.positions
-    {
-        let first = cast(u32, index * 4)
-        for corner in corners
-        {
-            let direction = corner.normalized()
-            result.positions.add(point + direction * radius)
-            result.normals.add(direction)
-            if not cloud.colors.isEmpty()
-            {
-                result.colors.add(cloud.colors[index])
-            }
-        }
-
-        for face in faces
-        {
-            result.indices.add(first + face)
-        }
-
-        if index % CancellationElements == CancellationElements - 1
-        {
-            try checkImportCancellation("PLY")
-        }
-    }
-
-    return #move result
-}
-
 private func parse(bytes: [..] const u8, options: ImportOptions)->Scene fail
 {
     if bytes.count > options.maxInputBytes
@@ -380,6 +309,7 @@ private func parse(bytes: [..] const u8, options: ImportOptions)->Scene fail
     cursor.encoding = encoding
 
     var primitive: Primitive
+    var cutter:    PolygonCutter
     var hasNormals = false
     var hasColors  = false
     var readIndex  = 0_u64
@@ -478,9 +408,9 @@ private func parse(bytes: [..] const u8, options: ImportOptions)->Scene fail
                 {
                     // Colors are 8-bit sRGB unless the file stores floats, which are already in 0..1.
                     let scale: f32 = element.properties[cr].type == .F32 or element.properties[cr].type == .F64 ? 1 : 255
-                    primitive.colors.add({srgbToLinear(Math.clamp(cast(f32, values[cr]) / scale, 0, 1)),
-                                          srgbToLinear(Math.clamp(cast(f32, values[cg]) / scale, 0, 1)),
-                                          srgbToLinear(Math.clamp(cast(f32, values[cb]) / scale, 0, 1)),
+                    primitive.colors.add({linearFromSrgb(Math.clamp(cast(f32, values[cr]) / scale, 0, 1)),
+                                          linearFromSrgb(Math.clamp(cast(f32, values[cg]) / scale, 0, 1)),
+                                          linearFromSrgb(Math.clamp(cast(f32, values[cb]) / scale, 0, 1)),
                                           ca == Swag.U64.Max ? 1 : Math.clamp(cast(f32, values[ca]) / scale, 0, 1)})
                 }
 
@@ -532,16 +462,20 @@ private func parse(bytes: [..] const u8, options: ImportOptions)->Scene fail
                             corners[corner] = cast(u32, value)
                         }
 
-                        // Fan triangulation: exact for triangles and convex polygons.
-                        for corner in 2 until size
+                        var outline: Array!{Vector3}
+                        for corner in size
                         {
-                            if primitive.indices.count + 3 > options.maxIndices
-                            {
-                                fail limitError("PLY scene exceeds the limit of % triangle indices", options.maxIndices)
-                            }
+                            outline.add(primitive.positions[corners[corner]])
+                        }
 
-                            primitive.indices.add(corners[0])
-                            primitive.indices.add(corners[corner - 1])
+                        cutter.cut(outline.toSlice())
+                        if primitive.indices.count + cutter.triangles.count > options.maxIndices
+                        {
+                            fail limitError("PLY scene exceeds the limit of % triangle indices", options.maxIndices)
+                        }
+
+                        for corner in cutter.triangles
+                        {
                             primitive.indices.add(corners[corner])
                         }
                     }
@@ -571,7 +505,7 @@ private func parse(bytes: [..] const u8, options: ImportOptions)->Scene fail
 
     if primitive.indices.isEmpty()
     {
-        primitive = try markPoints(primitive, options)
+        primitive = try markPoints(ref primitive, "PLY", options)
     }
 
     if options.maxNodes == 0

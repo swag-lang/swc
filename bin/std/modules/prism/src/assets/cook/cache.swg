@@ -216,6 +216,7 @@ struct CacheTier
     executor:     Executor
     work:         Work
     mutex:        Mutex
+    space:        Condition
     jobs:         Array!{*TierJob}
     running:      bool
     offlineUntil: u64     // Ticks of the monotonic clock until which the tier is skipped.
@@ -404,17 +405,13 @@ impl Cache
         discard .put(fileName(cooker, key), pack)
     }
 
-    // Queues a streaming pack if the cache has room. A decoder never waits for admission.
-    internal mtd enqueuePublication(cooker: Cooker, key: Key, pack: #move Array!{u8})->Publication
+    // Called by a decode worker outside the loader lock. The writer reserves capacity
+    // before the final pack allocation. Rendering only polls the returned receipt.
+    internal mtd enqueuePublication(cooker: Cooker, key: Key, writer: *Streaming.Pack.Writer, context: maybe *Streaming.DecodeContext = null)->Publication
     {
-        if pack.isEmpty()
-        {
-            return {}
-        }
-
         for tier in .tiers where tier.access != .Read
         {
-            return .writes.enqueue(me, fileName(cooker, key), #move pack)
+            return .writes.enqueue(me, fileName(cooker, key), writer, context)
         }
 
         return {}
@@ -892,18 +889,19 @@ internal impl Cache
     }
 
     // Writes the file `name` to every writable tier.
-    mtd put(name: string, bytes: [..] const u8, boundedShared = false)->bool
+    mtd put(name: string, bytes: [..] const u8)->bool
+    {
+        let committed = .putLocal(name, bytes)
+        .putShared(name, bytes, false)
+        return committed
+    }
+
+    mtd putLocal(name: string, bytes: [..] const u8)->bool
     {
         var committed = false
-        for tier in .tiers where tier.access != .Read
+        for tier in .tiers where tier.access != .Read and not tier.shared
         {
             let path = Path.combine(tier.path, name)
-            if tier.shared
-            {
-                .postShared(tier, path, bytes, boundedShared)
-                continue
-            }
-
             if let before = .beforeLocalWrite
             {
                 before(name)
@@ -1065,25 +1063,38 @@ internal impl Cache
         return null
     }
 
-    // Writes `bytes` to the file `path` of a shared tier, in the background.
+    mtd putShared(name: string, bytes: [..] const u8, bounded: bool)
+    {
+        for tier in .tiers where tier.access != .Read and tier.shared
+        {
+            .postShared(tier, Path.combine(tier.path, name), bytes, bounded)
+        }
+    }
+
+    // Only the background pack writer waits for room. A timed-out tier stops
+    // accepting writes until its normal retry window opens.
     mtd postShared(tier: *CacheTier, path: string, bytes: [..] const u8, bounded: bool)
     {
-        if tier.isOffline()
-        {
-            return
-        }
-
         if bounded
         {
             tier.mutex.lock()
             defer tier.mutex.unlock()
-            if not canQueuePack(tier.queuedWrites, tier.queuedBytes, bytes.count)
+            while not canQueuePack(tier.queuedWrites, tier.queuedBytes, bytes.count) and tier.offlineUntil <= monotonicMilliseconds()
+            {
+                tier.space.wait(ref tier.mutex)
+            }
+
+            if tier.offlineUntil > monotonicMilliseconds()
             {
                 return
             }
 
             tier.queuedWrites += 1
             tier.queuedBytes  += bytes.count
+        }
+        else if tier.isOffline()
+        {
+            return
         }
 
         let job = Memory.new!{TierJob}()
@@ -1116,6 +1127,7 @@ impl CacheTier
         .mutex.lock()
         defer .mutex.unlock()
         .offlineUntil = monotonicMilliseconds() + milliseconds
+        .space.wakeAll()
     }
 
     // Queues a job and wakes the thread of the tier when it sleeps.
@@ -1168,6 +1180,7 @@ impl CacheTier
                 .mutex.lock()
                 .queuedWrites -= 1
                 .queuedBytes  -= current.charge
+                .space.wakeAll()
                 .mutex.unlock()
             }
 

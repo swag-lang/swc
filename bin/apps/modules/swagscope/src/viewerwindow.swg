@@ -188,6 +188,7 @@ struct ViewerWindow
     openingRequest:          u64
     openingFile:             ViewerClassifiedFile
     pendingMember:           String
+    pendingMemberRecord:     u64 = Swag.U64.Max
     pendingContent:          Array!{u8}
     hasPendingContent:       bool
     currentContent:          Array!{u8}
@@ -197,6 +198,7 @@ struct ViewerWindow
     pendingFileStep:         bool
     pendingReuseFolder:      bool
     committedMember:         String
+    committedMemberRecord:   u64 = Swag.U64.Max
     folderFilesPath:         String
     explorerFiles:           Array!{String}
     memberResumePoints:      Array!{ViewerResumePoint}

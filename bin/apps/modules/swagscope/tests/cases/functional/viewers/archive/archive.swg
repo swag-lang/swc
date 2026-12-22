@@ -110,16 +110,19 @@ func buildZipLinkFixture()->Array!{u8}
     return buildZipEntries(entries[0 until entries.count])
 }
 
-// Embedded SVG and RTF use their normal readers with the original bytes and no prepared file.
+// Embedded SVG, PDF and RTF use their normal readers without a filesystem entry.
 #test
 {
-    var entries: [2] ZipFixtureEntry
+    var entries: [3] ZipFixtureEntry
     entries[0].name = "art.svg"
     entries[0].plain.add("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"12\"><rect width=\"18\" height=\"12\" fill=\"red\"/></svg>")
     entries[0].packed = entries[0].plain
     entries[1].name = "note.rtf"
     entries[1].plain.add("{\\rtf1\\ansi Embedded note}")
     entries[1].packed = entries[1].plain
+    entries[2].name = "pages.pdf"
+    entries[2].plain = expect File.readAllBytes(scopeTestFixturePath("pdf/sample.pdf"))
+    entries[2].packed = entries[2].plain
     let path = Gui.Testing.tempFilePath("scope-archive-content-", ".zip")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
@@ -131,25 +134,38 @@ func buildZipLinkFixture()->Array!{u8}
     window.openExplorer(path)
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
-    for ref entry, index in entries
+    for ref entry in entries
     {
+        var index = Swag.U64.Max
+        for ref candidate, position in explorer.entries where candidate.name == entry.name
+        {
+            index = position
+            break
+        }
+        Swag.require(index != Swag.U64.Max)
         openArchiveMember(ref host, explorer, index)
         completeQueuedViewerFile(ref host, window)
         let opened = expect File.readAllBytes(window.currentFile)
         Swag.require(Slice.equals(opened.toSlice(), entry.plain.toSlice()))
         Swag.require(window.logicalFile() == Format.toString("%/%", path, entry.name))
         Swag.require(not Directory.exists(unwrap Path.directoryName(window.currentFile)))
-        if index == 0
+        if entry.name == "art.svg"
         {
             Swag.require(window.currentView is Picture.Panel)
             let picture = assume cast(*Picture.Panel, window.currentView)
             Swag.require(picture.failure.kind == .None and picture.facts.width == "18")
         }
-        else
+        else if entry.name == "note.rtf"
         {
             Swag.require(window.currentView is Rtf.Panel)
             let note = assume cast(*Rtf.Panel, window.currentView)
             Swag.require(Utf8.contains(note.document.html, "Embedded note"))
+        }
+        else
+        {
+            Swag.require(window.currentView is PdfDocument.Panel)
+            let pdf = assume cast(*PdfDocument.Panel, window.currentView)
+            Swag.require(pdf.pdfView.pageCount() != 0)
         }
         window.openExplorer(path)
         completeExplorer(ref host, explorer)
@@ -198,6 +214,13 @@ func buildZipLinkFixture()->Array!{u8}
     workspace.selectScene(0)
     workspace.selectScene(1)
     Swag.require(workspace.activeDocument() == document and not document.isExploring())
+    document.runFileAction(TabCommands.OpenItem, document.currentFile)
+    let another = workspace.activeDocument()
+    let anotherSource = unwrap another.explorer
+    completeExplorer(ref host, anotherSource)
+    completeArchiveMemberOpen(ref host, anotherSource)
+    completeQueuedViewerFile(ref host, another)
+    Swag.require(workspace.scenes.count == 3 and another.logicalFile() == document.logicalFile())
 }
 
 private struct ArchiveFailureCapture

@@ -262,11 +262,12 @@ private struct DeferredAudio
     output: String
 }
 
-// An EPUB package extracted to a bounded disposable folder for the HTML reader.
+// An EPUB package with bounded in-memory resources for the HTML reader.
 struct Book
 {
     chapters:                 Array!{Chapter}
     root:                     String
+    resources:                File.MemoryFolder
     navigation:               Navigation
     footnotes:                FootnoteCatalog
     metadata:                 BookMetadata
@@ -286,14 +287,6 @@ struct Book
 
 impl Book
 {
-    mtd opDrop()
-    {
-        if not .root.isEmpty()
-        {
-            discard catch Directory.delete(.root, recurse: true)
-        }
-    }
-
     // Audio entries retain the ordering imposed by the archive reader.
     private mtd const findAudio(path: string)->maybe *const DeferredAudio
     {
@@ -346,22 +339,21 @@ impl Book
         return deferred and not File.exists(deferred.output)
     }
 
-    // Expands a single narration track from the opened revision. Only the playback worker writes
-    // to this cache, and the archive extractor removes incomplete output on failure.
-    mtd const materializeAudio(fileName, path: string) fail
+    // Decodes one narration track from the opened revision. The worker publishes the file only
+    // once the archive has validated it.
+    mtd materializeAudio(fileName, path: string) fail
     {
         if let audio = .findAudio(path)
         {
             if not File.exists(audio.output)
             {
-                try Directory.create(unwrap Path.directoryName(audio.output), recurse: true)
-                try Archive.Zip.extractEntry(fileName, ref audio.member, audio.output,
-                                             expectedVersion: .sourceVersion)
+                var bytes = try Archive.Zip.loadEntry(fileName, ref audio.member, expectedVersion: .sourceVersion)
+                try .resources.add(audio.output.toString()[.root.count + 1 to], #move bytes)
             }
         }
     }
 
-    // Reads the package's declared document order, then extracts its safe local resources.
+    // Reads the package's declared document order and publishes its safe local resources in memory.
     // The opening task can stop between resources. An empty book indicates cancellation.
     func load(fileName: string, report: maybe ReportOpenProgress = null)->Book fail
     {
@@ -421,9 +413,8 @@ impl Book
             report({phase: .ExtractingResources, percent: 0})
         }
 
-        let root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swagscope-epub-%", Guid64.random()))
-        try Directory.create(root)
-        result.root = #move root
+        result.resources = try File.MemoryFolder.create()
+        result.root      = result.resources.path()
         var eagerBytes = archive.uncompressedSize
         if deferAudio
         {
@@ -474,10 +465,8 @@ impl Book
                 }
             }
 
-            let output = Path.combine(result.root, safe)
-            let parent = unwrap Path.directoryName(output)
-            try Directory.create(parent, recurse: true)
-            try Archive.Zip.extractEntry(fileName, entry, output)
+            var bytes = try Archive.Zip.loadEntry(fileName, entry, expectedVersion: result.sourceVersion)
+            try result.resources.add(safe, #move bytes)
             completed += entry.uncompressedSize
             if report
             {

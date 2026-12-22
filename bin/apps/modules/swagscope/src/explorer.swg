@@ -3662,7 +3662,7 @@ impl Explorer
 
     // Retains archive ancestry without the presentation spaces used by displayPath.
     // Path operations consume this name; filesystem operations still consume the temporary file.
-    mtd logicalPath(path: string)->string
+    mtd const logicalPath(path: string)->string
     {
         for file in .temporaryFiles where file.file == path
         {
@@ -3828,7 +3828,7 @@ impl Explorer
         return not entry.directory and not entry.archiveLink and not .listing.archive.isDebian()
     }
 
-    mtd readerEntryPath(index: u64)->String
+    mtd const readerEntryPath(index: u64)->String
     {
         let path = .entries[index].path
         if .listing.isContainer()
@@ -3839,12 +3839,12 @@ impl Explorer
         return String.from(path)
     }
 
-    mtd revealReader(path: string)
+    mtd revealReader(path: string, record = Swag.U64.Max)
     {
         for index, row in .shown where .isReaderEntry(index)
         {
             let entry = .readerEntryPath(index)
-            if .listing.isContainer() ? entry == path : Path.equals(entry, path)
+            if .listing.isContainer() ? entry == path and (record == Swag.U64.Max or .entries[index].archiveIndex == record) : Path.equals(entry, path)
             {
                 .revealRow(row)
                 return
@@ -3856,7 +3856,7 @@ impl Explorer
     {
         .selected = index
         .window.explorerFiles = .visibleFiles
-        .window.queueArchiveMember(.readerEntryPath(index), fileStep)
+        .window.queueArchiveMember(.readerEntryPath(index), .entries[index].archiveIndex, fileStep)
         .pendingOpen       = index
         .pendingOpenAction = null
         .requestPreview()

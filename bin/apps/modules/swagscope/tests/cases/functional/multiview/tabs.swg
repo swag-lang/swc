@@ -280,8 +280,9 @@ using Core, Gui, Pixel
     let grid     = workspace.mediaTransport
     let newTab   = workspace.newTabButton
     let viewAs   = document.viewerCaptionButton
+    let recent   = document.recentCaptionButton
 
-    Swag.require(grid.isVisible() and grid.isEnabled() and viewAs.isVisible())
+    Swag.require(grid.isVisible() and grid.isEnabled() and viewAs.isVisible() and recent.isVisible())
     var point = grid.presentationRect().center()
     host.surface.surfaceToScreen(ref point)
     Swag.require(host.mouseTargetAt(point) == grid, "The painted grid button must receive the click")
@@ -293,7 +294,8 @@ using Core, Gui, Pixel
     let tabRect = workspace.tabs.surfaceRect()
     let addRect = newTab.surfaceRect()
     Swag.require(Math.abs(addRect.x - tabRect.right() - SceneTabs.Gap) < 1)
-    Swag.require(Math.abs(grid.presentationRect().right() + gap - viewAs.presentationRect().x) < 0.01)
+    Swag.require(Math.abs(grid.presentationRect().right() + gap - recent.presentationRect().x) < 0.01)
+    Swag.require(Math.abs(recent.presentationRect().right() + gap - viewAs.presentationRect().x) < 0.01)
 
     host.keyPress(.Right, .CtrlAlt)
     Swag.require(scene.viewInCell(1) == 0)

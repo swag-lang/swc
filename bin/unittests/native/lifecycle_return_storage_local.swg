@@ -518,3 +518,58 @@ func storageTrimmed()->StorageText
     let text = storageTrimmed()
     Swag.require(text.len == 5 and text.buf[0] == 83 and text.buf[4] == 101)
 }
+
+// The body of a 'case' closes its scope like any block: a return after the switch does not
+// release the local a case built in the result.
+#[Swag.NoInline]
+func storageCase(kind: s64)->StorageTracked
+{
+    switch kind
+    {
+    case 1:
+        var result: StorageTracked
+        result.value = 1
+        return result
+    }
+
+    return storageBuilt(kind)
+}
+
+#test
+{
+    resetStorageHooks()
+    scope
+    {
+        let x = storageCase(StorageSeed - 4)
+        let y = storageCase(StorageSeed)
+        Swag.require(x.value == 1 and y.value == 5)
+    }
+    expectStorageHooks(0, 0, 2)
+}
+
+// Locals declared after a switch still belong to the enclosing block, so moving one elides as usual.
+#[Swag.NoInline]
+func storageAfterCases(kind: s64)->StorageTracked
+{
+    switch kind
+    {
+    case 1:
+        StorageSink = 1
+    case 2:
+        StorageSink = 2
+    }
+
+    var source = storageBuilt(kind)
+    var target: StorageTracked
+    target = #move source
+    return target
+}
+
+#test
+{
+    scope
+    {
+        let x = storageAfterCases(StorageSeed)
+        Swag.require(x.value == 5)
+    }
+}

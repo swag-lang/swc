@@ -170,6 +170,7 @@ impl Decoder
         if not header.dependent
         {
             try .applyReferencePictureSet(ref header, sps)
+            .sliceParams[.sliceIndex].refPoc = .refList.poc
         }
 
         if deferPicture

@@ -76,14 +76,16 @@ func filterChromaVerticalPair(line: [*] u16, stride: s64, tc, maximum: s32)
 #[Swag.Inline]
 private func holdNear(original, value, limit: Simd.S16x8)->Simd.S16x8 => Math.max(Math.min(value, original + limit), original - limit)
 
-// The deblocking parameters of one slice, which the loop filter needs long after the slice that
-// carried them was parsed.
+// What the loop filters need of one slice, long after the slice that carried it was parsed.
 struct SliceDeblock
 {
     disabled:               bool
     loopFilterAcrossSlices: bool
     betaOffsetDiv2:         s8
     tcOffsetDiv2:           s8
+
+    // Order count of each reference. The same index can name another picture in the next slice.
+    refPoc: [ListCount, MaxRefPics] s32
 }
 
 // The bits of the per-block edge grid: which of a block's two leading edges start a transform or
@@ -352,20 +354,37 @@ impl Decoder
             return 1
         }
 
-        // Blocks of one prediction unit share its whole record, which settles most of the others.
         let motionQ = ref .motion[indexQ]
         let motionP = ref .motion[indexP]
-        if motionQ.isSame(motionP)
+        let sliceQ  = .sliceOfBlock(indexQ)
+        let sliceP  = .sliceOfBlock(indexP)
+
+        // Blocks of one prediction unit share its whole record, which settles most of the others.
+        if sliceQ == sliceP and motionQ.isSame(motionP)
         {
             return 0
         }
 
-        return .motionDiffers(motionQ, motionP) ? 1_u32 : 0_u32
+        return motionDiffers(motionQ, motionP, ref .sliceParams[sliceQ], ref .sliceParams[sliceP]) ? 1_u32 : 0_u32
+    }
+
+    // Returns which entry of `sliceParams` covers a four-sample block.
+    private mtd const sliceOfBlock(index: u64)->u64
+    {
+        if .sliceParams.count == 1
+        {
+            return 0
+        }
+
+        let width = cast(u64, .gridWidth)
+        let x     = cast(s32, (index % width) << MinBlockLog2)
+        let y     = cast(s32, (index / width) << MinBlockLog2)
+        return .ctbSliceIndex[.ctbAddressRs(x, y)]
     }
 
     // Reports whether two prediction blocks differ enough for the edge between them to be
-    // filtered, clause 8.7.2.4.
-    private mtd const motionDiffers(left, right: *const PuMotion)->bool
+    // filtered, clause 8.7.2.4. Each side names its references through its own slice.
+    private func motionDiffers(left, right: *const PuMotion, leftSlice, rightSlice: *const SliceDeblock)->bool
     {
         var leftPoc, rightPoc: [2] s32
         var leftCount, rightCount = 0_u32
@@ -373,13 +392,13 @@ impl Decoder
         {
             if (cast(u32, left.predFlags) & (1_u32 << list)) != 0
             {
-                leftPoc[leftCount] = .refList.poc[list, cast(u32, left.refIdx[list])]
+                leftPoc[leftCount] = leftSlice.refPoc[list, cast(u32, left.refIdx[list])]
                 leftCount += 1
             }
 
             if (cast(u32, right.predFlags) & (1_u32 << list)) != 0
             {
-                rightPoc[rightCount] = .refList.poc[list, cast(u32, right.refIdx[list])]
+                rightPoc[rightCount] = rightSlice.refPoc[list, cast(u32, right.refIdx[list])]
                 rightCount += 1
             }
         }
@@ -399,7 +418,7 @@ impl Decoder
 
             let leftList  = (left.predFlags & 1) != 0 ? 0_u32 : 1_u32
             let rightList = (right.predFlags & 1) != 0 ? 0_u32 : 1_u32
-            return .motionFar(left, leftList, right, rightList)
+            return motionFar(left, leftList, right, rightList)
         }
 
         if not leftCount
@@ -417,21 +436,21 @@ impl Decoder
         if leftPoc[0] == leftPoc[1]
         {
             // Both vectors point at the same picture, so both pairings have to be close.
-            let straight = .motionFar(left, 0, right, 0) or .motionFar(left, 1, right, 1)
-            let crossed  = .motionFar(left, 0, right, 1) or .motionFar(left, 1, right, 0)
+            let straight = motionFar(left, 0, right, 0) or motionFar(left, 1, right, 1)
+            let crossed  = motionFar(left, 0, right, 1) or motionFar(left, 1, right, 0)
             return straight and crossed
         }
 
         if sameOrder
         {
-            return .motionFar(left, 0, right, 0) or .motionFar(left, 1, right, 1)
+            return motionFar(left, 0, right, 0) or motionFar(left, 1, right, 1)
         }
 
-        return .motionFar(left, 0, right, 1) or .motionFar(left, 1, right, 0)
+        return motionFar(left, 0, right, 1) or motionFar(left, 1, right, 0)
     }
 
     // Reports whether two motion vectors differ by a whole sample or more.
-    private mtd const motionFar(left: *const PuMotion, leftList: u32, right: *const PuMotion, rightList: u32)->bool
+    private func motionFar(left: *const PuMotion, leftList: u32, right: *const PuMotion, rightList: u32)->bool
     {
         let dx = Math.abs(cast(s32, left.mv[leftList, 0]) - cast(s32, right.mv[rightList, 0]))
         let dy = Math.abs(cast(s32, left.mv[leftList, 1]) - cast(s32, right.mv[rightList, 1]))

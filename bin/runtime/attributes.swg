@@ -210,8 +210,13 @@ namespace Swag
     // struct Tree
     // {
     //     #[Swag.Owns]
-    //     root:   *Node    // released by the tree
-    //     parent: *Tree    // a back-reference, not owned
+    //     root:   maybe *Node     // Released by the tree.
+    //     parent: maybe *Tree     // A back-reference, not owned.
+    // }
+    //
+    // impl Tree
+    // {
+    //     mtd opDrop() { Core.Memory.delete(.root) }
     // }
     // ```
     // The field must be a pointer, and the struct must declare an `opDrop`: that is where

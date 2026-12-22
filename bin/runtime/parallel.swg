@@ -95,7 +95,7 @@ struct ParallelChunk
 // must not depend on either. Every partition observes the caller's cancellation state through
 // [[Swag.isCancelled]]; a request does not stop the range by itself. The body can execute on the
 // caller or a worker, so everything it reaches must be owned by that partition or safe to share.
-// The caller's frame stays alive for the whole call, which makes an `&` capture of a local valid.
+// The caller's frame stays alive for the whole call, which makes a `ref` capture of a local valid.
 //
 // Cost observations can keep short work on the caller or reduce the number of partitions.
 // With fewer than two workers, and under compile-time execution, all work stays on the caller.
@@ -193,28 +193,12 @@ private func parallelRange(begin, end: u64, body: func||(u64, u64), entry: u64)
     // Amortize the clock reads on repeated short loops. A stale observation can only change
     // placement; every call still executes its complete range and joins all accepted work.
     let measure = profile and (profile.observations.add(1) & 15) == 0
-    if count / grain < 2
-    {
-        let started = measure ? __hostMonotonicTicks() : 0_u64
-        body(first, end)
-        if measure
-        {
-            discard recordParallelCost(profile, count, __hostMonotonicTicks() - started)
-        }
 
-        return
-    }
-
-    let workers = workerCount()
-    var chunks  = cast(u64, workers)
-    if chunks > count
+    // Asking for the worker count starts the pool, which a range worth one partition must not do.
+    var chunks = count / grain
+    if chunks > 1
     {
-        chunks = count
-    }
-
-    if chunks > count / grain
-    {
-        chunks = count / grain
+        chunks = Swag.min(chunks, cast(u64, workerCount()))
     }
 
     if chunks <= 1
@@ -310,7 +294,6 @@ private func runParallelChunk(chunk: *ParallelChunk)->u64
         return 0
     }
 
-    let safeBody  = body orelse func(begin, end: u64) {}
     var completed = 0_u64
     var first     = dispatch.next.load()
     while first < dispatch.end
@@ -325,7 +308,7 @@ private func runParallelChunk(chunk: *ParallelChunk)->u64
             continue
         }
 
-        safeBody(first, last)
+        body(first, last)
         completed += count
         first     = dispatch.next.load()
     }

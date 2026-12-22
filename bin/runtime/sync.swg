@@ -67,9 +67,11 @@ impl RWLock
 //
 // ```swag
 // mutex.lock()
-// while not ready { waitForSignal() }
-//     condition.wait(&mutex)
-// mutex.unlock()
+// defer mutex.unlock()
+// while not ready
+// {
+//     condition.wait(ref mutex)
+// }
 // ```
 struct Condition
 {

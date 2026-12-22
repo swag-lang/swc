@@ -968,6 +968,12 @@ help_VideoLoopStart  Commencer une boucle à l’instant courant.
 help_VideoLoopEnd  Terminer la boucle à l’instant courant.
 help_VideoEditLoopRange  Saisir le début et la fin de la boucle.
 help_VideoUndoSeek  Revenir à l’instant d’avant le dernier saut.
+help_VideoRedoSeek  Revenir à l’instant quitté par un retour en arrière.
+help_VideoChapters  Ouvrir la liste des chapitres.
+help_VideoGoToChapter  Aller à un chapitre de la vidéo par son numéro.
+help_VideoSelectEdition  Choisir la table de chapitres de la vidéo à suivre.
+help_VideoPreviousChapter  Revenir au début du chapitre, ou au précédent.
+help_VideoNextChapter  Passer au début du chapitre qui suit.
 help_VideoPlaybackHelp  Afficher les touches qui commandent la lecture.
 help_VideoAudioTrack  Ouvrir la liste des pistes audio.
 help_VideoTracks  Ouvrir la liste des pistes audio et des sous-titres.

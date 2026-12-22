@@ -221,7 +221,7 @@ private func x25519Power!{Secret: bool}(value: X25519Field, inverse: bool)->X255
     {
         #static if Secret
         {
-            Crypto.secureClear(Swag.makeSlice(ref powers, 1))
+            Crypto.secureClear(ref powers)
         }
     }
 

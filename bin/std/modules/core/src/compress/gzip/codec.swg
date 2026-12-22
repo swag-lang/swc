@@ -215,12 +215,12 @@ impl Gzip
 
         let fields  = buffer.buffer + trailer
         let decoded = result.toSlice()[start to]
-        if readLe32(fields + 4) != cast #wrap (u32, decoded.count)
+        if Math.readLittleEndian!{u32}(fields + 4) != cast #wrap (u32, decoded.count)
         {
             fail InvalidFormatError{"gzip size does not match the trailer"}
         }
 
-        let crc = readLe32(fields)
+        let crc = Math.readLittleEndian!{u32}(fields)
         if crc != Hash.Crc32.compute(decoded)
         {
             fail InvalidFormatError{"gzip CRC-32 does not match the trailer"}

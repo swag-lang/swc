@@ -897,7 +897,7 @@ private func reserveVp8WithAlpha(result: *ConcatBuffer, image: *const Image, vp8
     let chunks   = Encoder.riffChunkSize(ExtendedBytes) + Encoder.riffChunkSize(alphaBytes) + Encoder.riffChunkSize(vp8Bytes)
     let start    = try Encoder.reserveRiff(result, chunks)
     let extended = Encoder.writeRiffChunkHeader(start, WEBP_FOURCC_VP8X, ExtendedBytes)
-    Encoder.writeU32(extended, WEBP_FEATURE_ALPHA)
+    Math.writeLittleEndian!{u32}(extended, WEBP_FEATURE_ALPHA)
     let widthMinusOne  = cast(u32, width - 1)
     let heightMinusOne = cast(u32, height - 1)
     extended[4] = cast(u8, (widthMinusOne & 255))

@@ -2,7 +2,7 @@
 
 Usage: tool.py <command> [options]
 Workspace commands: std, apps, examples, reference, scripts, build, format, docs.
-Validation commands: tests, unittests, coverage, goldens, vault.
+Validation commands: tests, unittests, coverage, batches, goldens, vault.
 Host commands: compiler, setup, wsl, linux-tests, linux-host, package-linux.
 Use dm immediately after a workspace or validation command to select the DevMode compiler.
 Use `tool.py tests [dm] [functional|goldens|smoke|integrations] [swc options]` to run a pass.
@@ -31,6 +31,7 @@ COMPILER_SUITES = ('cpp', *SOURCE_SUITES, 'workspace')
 TEST_PASSES = ('functional', 'goldens', 'smoke', 'integrations')
 COMPILER_TOOLS = ('build', 'format', 'docs', 'scripts', 'coverage', 'vault')
 HOST_TOOLS = {
+    'batches': 'test-batches.py',
     'wsl': 'linux.py',
     'linux-tests': 'linux-tests.py',
     'linux-host': 'linux-host.py',

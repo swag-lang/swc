@@ -357,7 +357,7 @@ internal func decode(output: [..] u8, buffer: [..] const u8, start: u64) fail
         var word: u64
         if buffer.count - offset >= 4
         {
-            word = readLe32(encoded)
+            word = Math.readLittleEndian!{u32}(encoded)
         }
         else if width == 1
         {

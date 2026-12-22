@@ -41,11 +41,6 @@ private struct Output
     position: u64
 }
 
-#[Swag.Inline]
-private func readU16(source: [*] const u8)->u16 => cast(u16, source[0]) | (cast(u16, source[1]) << 8)
-
-private func readU32(source: [*] const u8)->u32 => cast(u32, readU16(source)) | (cast(u32, readU16(source + 2)) << 16)
-
 private impl Cursor
 {
     #[Swag.Inline]
@@ -72,13 +67,13 @@ private impl Cursor
             return prefix
         }
 
-        let word = try readU16(.take(2))
+        let word = try Math.readLittleEndian!{u16}(.take(2))
         if word < 0x8000
         {
             return word
         }
 
-        return (cast(u64, word & 0x7FFF) << 16) | try readU16(.take(2))
+        return (cast(u64, word & 0x7FFF) << 16) | try Math.readLittleEndian!{u16}(.take(2))
     }
 }
 
@@ -91,8 +86,8 @@ private impl Palette
             fail InvalidFormatError{"WPG palette header is truncated"}
         }
 
-        let start = cast(u64, readU16(bytes.buffer))
-        let count = cast(u64, readU16(bytes.buffer + 2))
+        let start = cast(u64, Math.readLittleEndian!{u16}(bytes.buffer))
+        let count = cast(u64, Math.readLittleEndian!{u16}(bytes.buffer + 2))
         if start >= 256 or count > 256 - start or count > (bytes.count - 4) / channels
         {
             fail InvalidFormatError{"WPG palette range exceeds the record"}
@@ -128,19 +123,21 @@ private impl Bitmap
 {
     func read(buffer: [..] const u8)->Bitmap fail
     {
-        if buffer.count < HeaderSize or readU32(buffer.buffer) != Signature or buffer[9] != 0x16
+        if buffer.count < HeaderSize or
+           Math.readLittleEndian!{u32}(buffer.buffer) != Signature or
+           buffer[9] != 0x16
         {
             fail InvalidFormatError{"WPG header is invalid or truncated"}
         }
 
-        let offset = cast(u64, readU32(buffer.buffer + 4))
+        let offset = cast(u64, Math.readLittleEndian!{u32}(buffer.buffer + 4))
         if offset < HeaderSize or offset >= buffer.count
         {
             fail InvalidFormatError{"WPG record offset is outside the file"}
         }
 
         let version = buffer[10]
-        if (version != 1 and version != 2) or readU16(buffer.buffer + 12) != 0
+        if (version != 1 and version != 2) or Math.readLittleEndian!{u16}(buffer.buffer + 12) != 0
         {
             fail UnsupportedFormatError{"unsupported WPG version or encrypted file"}
         }
@@ -190,9 +187,9 @@ private impl Bitmap
             }
 
             let dimensions = start + dimensionsOffset
-            let width      = cast(s32, readU16(dimensions))
-            let height     = cast(s32, readU16(dimensions + 2))
-            var bits       = readU16(dimensions + 4)
+            let width      = cast(s32, Math.readLittleEndian!{u16}(dimensions))
+            let height     = cast(s32, Math.readLittleEndian!{u16}(dimensions + 2))
+            var bits       = Math.readLittleEndian!{u16}(dimensions + 4)
             var compressed = true
             if v2
             {
@@ -207,7 +204,7 @@ private impl Bitmap
                 bits       = Depths[format]
                 compressed = method == 1
             }
-            else if kind == 0x14 and readU16(start)
+            else if kind == 0x14 and Math.readLittleEndian!{u16}(start)
             {
                 fail UnsupportedFormatError{"WPG1 bitmap transformations are unsupported"}
             }

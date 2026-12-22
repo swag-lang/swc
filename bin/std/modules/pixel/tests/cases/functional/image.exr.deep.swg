@@ -170,7 +170,7 @@ func assertDeepSamples(samples: Exr.DeepSamples, names: [..] const string, first
     var offset = 8_u64
     var part   = expect Exr.Part.parse(bytes.toSlice(), ref offset, false, false, {})
     discard expect part.readChunkTable(bytes.count, offset)
-    let chunk = Exr.readU64(bytes.storage() + part.tableOffset)
+    let chunk = Math.readLittleEndian!{u64}(bytes.storage() + part.tableOffset)
 
     // Fields: row, table size, packed size, unpacked size, then the table itself.
     const Edits: [5] u64 = [0, 6, 14, 20, 30]

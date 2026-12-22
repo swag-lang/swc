@@ -38,7 +38,8 @@ metadata record. [[Pixel.Tiff.EncodeOptions]] selects no compression, PackBits, 
 The OpenEXR encoder keeps full-float samples and writes every other format as half floats.
 [[Pixel.Exr.EncodeOptions]] selects its compression, which is off by default. `Rle`, `Zips`, `Zip`,
 `Piz` and `Zstd` are lossless. `Pxr24` rounds full floats to 24 bits, and `B44` and `B44A` store half
-floats at a fixed rate with a small loss.
+floats at a fixed rate with a small loss. `Dwaa` and `Dwab` make the smallest files: they round the
+frequencies of color channels, by an amount that `dwaLevel` sets, and keep alpha and other channels exact.
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file

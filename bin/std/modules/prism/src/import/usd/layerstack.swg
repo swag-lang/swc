@@ -26,6 +26,7 @@ struct LayerStack
     layers:    Array!{StackLayer}
     relocates: Relocates
     timeCodesPerSecond: f64
+    variables: u32     // What the expressions of its layers use, an index in `LayerSet.variableSets`.
 }
 
 // The prim specification of a site in one layer of its stack.
@@ -45,17 +46,22 @@ struct ChildKey
 #[Swag.NoCopy]
 struct LayerSet
 {
-    root:         *const Layer     // Layer 0. The other ones are `loaded`.
-    source:       IAssetSource
-    limits:       ReadLimits
-    loaded:       Array!{Layer}
-    layersByPath: HashTable!{String, u32}
-    wideChildren: Array!{HashTable!{ChildKey, u32}}     // Children of the prims that have many, by layer.
-    stacks:       Array!{LayerStack}
-    layerStacks:  Array!{u32}     // Stack each layer roots, `NoLayer` until it is needed.
-    primCount:    u64
-    missing:      Array!{String}
-    reported:     HashSet!{String}
+    root:           *const Layer     // Layer 0. The other ones are `loaded`.
+    source:         IAssetSource
+    limits:         ReadLimits
+    loaded:         Array!{Layer}
+    layersByPath:   HashTable!{String, u32}
+    wideChildren:   Array!{HashTable!{ChildKey, u32}}     // Children of the prims that have many, by layer.
+    stacks:         Array!{LayerStack}
+    stacksByRoot:   HashTable!{u64, u32}     // Stack of a root layer and its variables.
+    variableSets:   Array!{Array!{DictionaryEntry}}     // Expression variables, sorted by name. The first set is empty.
+    variableKeys:   HashTable!{String, u32}
+    expressionWork: u64     // Steps of the expressions evaluated so far.
+    variableBytes:  u64     // Length of `variableKeys`.
+    stackedLayers:  u64     // Layers over all the stacks.
+    primCount:      u64
+    missing:        Array!{String}
+    reported:       HashSet!{String}
 }
 
 // Returns the offset that applies `inner` and then `outer`.
@@ -76,6 +82,8 @@ impl LayerSet
     func create(root: *const Layer, source: IAssetSource, limits: ReadLimits)->LayerSet
     {
         var result = LayerSet{root: root, source: source, limits: limits}
+        result.variableSets.add({})
+        result.variableKeys.add("", 0)
         result.registerLayer(root)
         result.layersByPath.add(anchorAsset("", root.identifier), 0)
         return result
@@ -107,7 +115,6 @@ impl LayerSet
         }
 
         .wideChildren.add(#move children)
-        .layerStacks.add(NoLayer)
         .primCount += layer.prims.count
     }
 
@@ -166,15 +173,103 @@ impl LayerSet
         return index
     }
 
-    // Returns the stack that `layer` roots.
-    mtd stackOf(layer: u32)->u32 fail
+    // Returns the expression variables of the stack that `layer` roots, for an arc of a stack that has
+    // those of `outer`, which win. Those of the sublayers do not count.
+    private mtd variablesOf(layer, outer: u32)->u32 fail
     {
-        if .layerStacks[layer] != NoLayer
+        let field = .layer(layer).field("expressionVariables")
+        if not field or field.entries.isEmpty()
         {
-            return .layerStacks[layer]
+            return outer
+        }
+
+        var merged: Array!{DictionaryEntry} = .variableSets[outer]
+        var known:  HashSet!{String}
+        for ref entry in merged
+        {
+            known.add(entry.name)
+        }
+
+        for ref entry in field.entries where not known.contains(entry.name)
+        {
+            known.add(entry.name)
+            merged.add(deref entry)
+        }
+
+        merged.sort(func(a, b) => a.name <=> b.name)
+        var key: String
+        for ref entry in merged
+        {
+            key += Format.toString("%:%:%:%:", entry.name.count, entry.name, cast(u32, entry.value.type), entry.value.isArray)
+            for ref text in entry.value.strings
+            {
+                key += Format.toString("%:%,", text.count, deref text)
+            }
+
+            for byte in entry.value.bytes
+            {
+                key += Format.toString("%,", byte)
+            }
+        }
+
+        if let same = .variableKeys.tryFind(key)
+        {
+            return same.value
+        }
+
+        let result = cast(u32, .variableSets.count)
+        .variableBytes += key.count
+        if result >= MaxLayers or .variableBytes > .limits.maxValueBytes
+        {
+            fail limitError("USD layer \"%\" brings too many expression variables", .layer(layer).identifier)
+        }
+
+        .variableSets.add(#move merged)
+        .variableKeys.add(key, result)
+        return result
+    }
+
+    // Returns the asset path or the variant that `text` gives, which can be an expression, and
+    // whether it is one that gives a string. An expression that gives `None` gives an empty one.
+    mtd evaluate(text: string, variables, layer: u32, result: *String)->bool
+    {
+        if not isExpression(text)
+        {
+            deref result = text
+            return true
+        }
+
+        deref result = catch evaluateExpression(text, .variableSets[variables].toSlice(), ref .expressionWork) as error
+        {
+            .report("layer \"%\": %: %", .layer(layer).identifier, Errors.message(error), text)
+            result.clear()
+            return false
+        }
+
+        return true
+    }
+
+    // Returns the path of the asset that a layer refers to, empty for none.
+    mtd assetPath(text: string, variables, layer: u32)->String
+    {
+        var path: String
+        discard .evaluate(text, variables, layer, ref path)
+        return path.isEmpty() ? path : anchorAsset(.layer(layer).identifier, path)
+    }
+
+    // Returns the stack that `layer` roots, for an arc of a stack that has the expression variables
+    // `outer`.
+    mtd stackOf(layer: u32, outer = 0_u32)->u32 fail
+    {
+        let variables = try .variablesOf(layer, outer)
+        let key       = (cast(u64, layer) << 32) | variables
+        if let known = .stacksByRoot.tryFind(key)
+        {
+            return known.value
         }
 
         var stack: LayerStack
+        stack.variables = variables
         var chain: Array!{u32}
         stack.timeCodesPerSecond = .timeCodesPerSecond(layer)
         try .addToStack(ref stack, layer, {}, ref chain)
@@ -182,7 +277,13 @@ impl LayerSet
 
         let index = cast(u32, .stacks.count)
         .stacks.add(#move stack)
-        .layerStacks[layer] = index
+        .stacksByRoot.add(key, index)
+        .stackedLayers += .stacks[index].layers.count
+        if .stackedLayers > .limits.maxPrims
+        {
+            fail limitError("USD layer \"%\" is in too many layer stacks", .layer(layer).identifier)
+        }
+
         return index
     }
 
@@ -232,7 +333,7 @@ impl LayerSet
 
         for index in .layer(layer).subLayers.count
         {
-            let path  = anchorAsset(.layer(layer).identifier, .layer(layer).subLayers[index].asset)
+            let path  = .assetPath(.layer(layer).subLayers[index].asset, stack.variables, layer)
             var inner = validOffset(.layer(layer).subLayers[index].offset)
             let child = path.isEmpty() ? NoLayer : try .load(path)
             if child == NoLayer

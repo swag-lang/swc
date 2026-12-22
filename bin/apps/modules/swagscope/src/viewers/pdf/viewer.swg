@@ -1889,11 +1889,11 @@ impl Panel
             let displayedSize = Format.toString("% × % pt", pagePointText(size.x), pagePointText(size.y))
             let media         = pageBoxText(geometry.mediaBox)
             sheet.addReading(texts().ui_DisplayedSize, displayedSize, copyValue: displayedSize)
-            sheet.addReading("MediaBox", media, copyValue: media)
+            sheet.addReading("MediaBox", media, copyValue: media, mono: true)
             if geometry.hasCropBox
             {
                 let crop = pageBoxText(geometry.cropBox)
-                sheet.addReading("CropBox", crop, copyValue: crop)
+                sheet.addReading("CropBox", crop, copyValue: crop, mono: true)
             }
 
             addPageBoxReading(sheet, "BleedBox", geometry.bleedBox)

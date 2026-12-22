@@ -2,7 +2,9 @@
 
 using Core, Core.Math
 
-// A perspective camera that turns around a target point, the usual camera of a model viewer.
+// A camera that turns around a target point, the usual camera of a model viewer.
+//
+// It is a perspective camera, or an orthographic one while `halfHeight` is positive.
 //
 // Yaw turns around the world Y axis and pitch lifts the camera above the horizon. At zero yaw
 // and pitch the camera looks along -Z, the glTF front view.
@@ -16,6 +18,7 @@ struct OrbitCamera
         pitch:       Angle         // Elevation above the horizon, within ±89 degrees.
         verticalFov: Angle = Angle.fromDegrees(45)     // Vertical field of view.
         sceneRadius: f32   = 1     // Radius of what is shown, which places the depth range.
+        halfHeight:  f32           // Half the height an orthographic view shows, in world units, 0 for a perspective view.
     }
 }
 
@@ -24,7 +27,17 @@ impl OrbitCamera
     // Largest elevation, short of the pole where the view direction would align with the up axis.
     const MaxPitch = 89_f32
 
-    // Frames `bounds` entirely, keeping the current yaw and pitch.
+    // Scene radii from the target to the eye of a framed orthographic view: the near plane, two
+    // radii in front of the target, stays in front of the eye.
+    private const OrthographicDistance = 2.2_f32
+
+    // Reports whether sizes do not depend on distance in this view.
+    mtd const isOrthographic()->bool => .halfHeight > 0
+
+    // Returns half the height the view shows at `depth` in front of the camera, in world units.
+    mtd const halfHeightAt(depth: f32)->f32 => .isOrthographic() ? .halfHeight : depth * Math.tan(.verticalFov.radians * 0.5)
+
+    // Frames `bounds` entirely, keeping the current yaw, pitch and projection.
     mtd fit(bounds: Bounds)
     {
         if bounds.isEmpty()
@@ -38,14 +51,22 @@ impl OrbitCamera
             .sceneRadius = Math.max(bounds.radius(), 1e-4)
         }
 
+        if .isOrthographic()
+        {
+            .halfHeight = .sceneRadius * 1.1
+            .distance   = .sceneRadius * OrthographicDistance
+            return
+        }
+
         .distance = .sceneRadius / Math.sin(.verticalFov.radians * 0.5) * 1.1
     }
 
-    // Fits the entire box into a perspective viewport at the current yaw, pitch and field of view.
+    // Fits the entire box into the viewport at the current yaw, pitch and field of view.
     //
     // `aspect` is the viewport width divided by its height. `fill` is the fraction of each
     // viewport dimension available to the box, in (0, 1]. The camera looks at the box center and
-    // moves in until a corner reaches the allowed frame or the box needs clearance in depth.
+    // moves in until a corner reaches the allowed frame or the box needs clearance in depth. An
+    // orthographic view changes its height instead.
     // Returns false and leaves the camera unchanged if a valid frame cannot be computed.
     mtd tryFit(bounds: Bounds, aspect: f32, fill = 1_f32)->bool
     {
@@ -74,6 +95,7 @@ impl OrbitCamera
         let axes     = .axes()
         var distance = 0_f32
         var front    = 0_f32
+        var extent   = 0_f32
 
         // Each corner has depth `distance - back`. At that depth both screen axes must fit.
         for index in 8
@@ -83,11 +105,12 @@ impl OrbitCamera
             let width  = Math.abs(offset.dot(axes.right)) / horizontal
             let height = Math.abs(offset.dot(axes.up)) / vertical
             front    = Math.max(front, back)
+            extent   = Math.max(extent, Math.max(width, height))
             distance = Math.max(distance, back + Math.max(width, height))
         }
 
         // Leave room for the near clip plane even when the box is a line along the view axis.
-        distance = Math.max(distance, front + radius * 0.02)
+        distance = .isOrthographic() ? radius * OrthographicDistance : Math.max(distance, front + radius * 0.02)
         let eyeDistance = (target + axes.back * distance - target).length()
         if not Math.isFinite(eyeDistance) or
            Math.isZeroEpsilon(eyeDistance) or
@@ -96,17 +119,23 @@ impl OrbitCamera
             return false
         }
 
+        if .isOrthographic()
+        {
+            // The extent is a depth of the perspective frame. A box seen edge-on still needs a height.
+            .halfHeight = Math.max(extent * Math.tan(halfFov), radius * 1e-3)
+        }
+
         .target      = target
         .distance    = distance
         .sceneRadius = radius
         return true
     }
 
-    // Frames the scene from its first visible perspective camera, or from the bounds.
+    // Frames the scene from its first visible camera, or from the bounds.
     //
     // Pass a camera index to select a different authored view. The orbit keeps the authored
-    // position, heading and vertical field of view, and uses world +Y as up. Returns whether
-    // an authored camera was used.
+    // position, heading, and vertical field of view or magnification, and uses world +Y as up.
+    // Returns whether an authored camera was used.
     #[Swag.Discardable]
     mtd fitScene(scene: *const Scene, cameraIndex = NoCamera)->bool => .fitSceneBounds(scene, scene.bounds(), cameraIndex)
 
@@ -123,13 +152,13 @@ impl OrbitCamera
         for node, index in scene.nodes where reached[index] and node.camera < scene.cameras.count
         {
             let camera = ref scene.cameras[node.camera]
-            if camera.kind != .Perspective or (cameraIndex != NoCamera and node.camera != cameraIndex)
+            if cameraIndex != NoCamera and node.camera != cameraIndex
             {
                 continue
             }
 
             let focus = .target
-            if .applyAuthoredPose(ref transforms[index], camera.verticalFov, ref focus)
+            if .lookThrough(ref transforms[index], camera, ref focus)
             {
                 return true
             }
@@ -138,7 +167,14 @@ impl OrbitCamera
         return false
     }
 
-    internal mtd applyAuthoredPose(transform: *const Matrix4x4, verticalFov: Angle, focus: maybe *const Vector3 = null)->bool
+    // Looks from the camera `camera` that `transform` places, along its local -Z axis, with its
+    // field of view or magnification and world +Y as up.
+    //
+    // Give it [[Prism.AnimationInstance.nodeWorld]] and [[Prism.AnimationInstance.camera]] each frame
+    // to follow a camera that a clip animates. The target stays `distance` away, or beside `focus`.
+    // The depth range still comes from `sceneRadius`, and the aspect from the viewport.
+    // Returns false, changing nothing, for a transform that gives no direction.
+    mtd lookThrough(transform: *const Matrix4x4, camera: *const Camera, focus: maybe *const Vector3 = null)->bool
     {
         let eye  = transform.transformPoint({})
         let back = eye - transform.transformPoint({0, 0, -1})
@@ -149,9 +185,14 @@ impl OrbitCamera
 
         let direction = back.normalized()
         let elevation = Math.toDegrees(Math.asin(Math.clamp(direction.y, -1, 1)))
-        .yaw         = Angle.fromRadians(Math.atan2(direction.x, direction.z))
-        .pitch       = Angle.fromDegrees(Math.clamp(elevation, -MaxPitch, MaxPitch))
-        .verticalFov = verticalFov
+        .yaw        = Angle.fromRadians(Math.atan2(direction.x, direction.z))
+        .pitch      = Angle.fromDegrees(Math.clamp(elevation, -MaxPitch, MaxPitch))
+        .halfHeight = camera.kind == .Orthographic ? Math.max(Math.abs(camera.yMagnify), 1e-6) : 0
+        if camera.kind == .Perspective
+        {
+            .verticalFov = camera.verticalFov
+        }
+
         if focus
         {
             .distance = Math.max((eye - deref focus).dot(direction), .sceneRadius * 0.1)
@@ -159,6 +200,22 @@ impl OrbitCamera
 
         .target = eye - .offset()
         return true
+    }
+
+    // Switches between a perspective and an orthographic view of the same height at the target.
+    //
+    // A view that turns to perspective moves along its axis to keep that height.
+    mtd setOrthographic(orthographic: bool)
+    {
+        if orthographic != .isOrthographic()
+        {
+            let height = .halfHeightAt(.distance)
+            .halfHeight = orthographic ? height : 0
+            if not orthographic
+            {
+                .distance = height / Math.tan(.verticalFov.radians * 0.5)
+            }
+        }
     }
 
     // Turns the camera around the target by `yaw` and `pitch`.
@@ -169,8 +226,16 @@ impl OrbitCamera
     }
 
     // Moves the camera toward the target when `factor` is below one, away from it above one.
+    //
+    // An orthographic view shows less or more height instead, from the same place.
     mtd dolly(factor: f32)
     {
+        if .isOrthographic()
+        {
+            .halfHeight = Math.clamp(.halfHeight * factor, .sceneRadius * 0.001, .sceneRadius * 100)
+            return
+        }
+
         .distance = Math.clamp(.distance * factor, .sceneRadius * 0.01, .sceneRadius * 100)
     }
 
@@ -207,6 +272,12 @@ impl OrbitCamera
     mtd const projectionMatrix(aspect: f32)->Matrix4x4
     {
         let range = .depthRange()
+        if .isOrthographic()
+        {
+            let halfWidth = .halfHeight * aspect
+            return Matrix4x4.createOrthographic(-halfWidth, halfWidth, -.halfHeight, .halfHeight, range.nearPlane, range.farPlane)
+        }
+
         return Matrix4x4.createPerspective(.verticalFov.radians, aspect, range.nearPlane, range.farPlane)
     }
 }

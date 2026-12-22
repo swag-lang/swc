@@ -84,8 +84,9 @@ struct View
     handoff:           maybe *WorldHandoff            // Where frames take their world from; null to extract it from the scene.
     mutex:             Swag.Mutex                     // Guards every field below.
 
-    startupFailed:    bool             // Terminal failure before the view could process requests.
-    scene:            maybe *Scene     // Scene waiting to be uploaded, owned.
+    startupFailed:    bool                // Terminal failure before the view could process requests.
+    scene:            maybe *Scene        // Scene waiting to be uploaded, owned.
+    variant:          u32 = NoVariant     // Material variant of the following frames.
     wanted:           FrameRequest
     settings:         RenderSettings = HighQualitySettings     // Settings of following requests, those of `High` until [[Prism.View.setRenderSettings]].
     uploaded:         RenderSettings     // Settings the shown scene was uploaded with.
@@ -229,8 +230,28 @@ impl View
             Memory.delete(.scene)
         }
 
-        .scene = owned
+        .scene   = owned
+        .variant = NoVariant
         .wake.signal()
+    }
+
+    // Draws the frames requested from now on with material variant `variant` of the scene last
+    // given to [[Prism.View.setScene]], an index in its [[Prism.Scene.variants]], or with its own
+    // materials for `NoVariant`, as a new scene does.
+    //
+    // Geometry and textures stay as they are. A variant the scene does not have fails the next
+    // frame.
+    mtd setVariant(variant: u32)
+    {
+        Sync.scopedLock(ref .mutex)
+        .variant = variant
+    }
+
+    // Returns the material variant of the frames requested from now on, or `NoVariant`.
+    mtd currentVariant()->u32
+    {
+        Sync.scopedLock(ref .mutex)
+        return .variant
     }
 
     // Asks for a frame of `width` by `height` pixels seen from `camera`, cleared to `background`.
@@ -783,6 +804,7 @@ internal impl View
         // The scene is kept for later updates; frames draw from the world extracted from it, or
         // from the one an attached hand-off carries.
         var scene:         Scene
+        var shownVariant = NoVariant
         var worlds:        ViewWorlds
         var output:        ViewOutput
         var pickRequests:  Array!{PickRequest}
@@ -905,6 +927,7 @@ internal impl View
             var request:        FrameRequest
             var requested          = false
             var relight            = false
+            var variant:        u32
             var profiling          = true
             var sharedSlot:     u32
             var uploadSettings: RenderSettings
@@ -916,6 +939,7 @@ internal impl View
                 Sync.scopedLock(ref view.mutex)
                 newScene       = view.scene
                 view.scene     = null
+                variant        = view.variant
                 uploadSettings = view.settings
                 request        = view.wanted
                 if softwareInteractive
@@ -1091,6 +1115,14 @@ internal impl View
                 Memory.delete(newScene)
                 work.scene    = ref scene
                 work.settings = uploadSettings
+                shownVariant  = NoVariant
+            }
+
+            if variant != shownVariant
+            {
+                shownVariant = variant
+                work.shown   = ref scene
+                work.variant = variant
             }
 
             // Bake the new environment, or go back to the studio.

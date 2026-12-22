@@ -583,7 +583,7 @@ void main()
     vec4 shaded = vec4(0.0, 0.0, 0.0, -1.0);
     if (loadSurface(passTables.x, index, s))
     {
-        vec3 wo = normalize(eye - s.position);
+        vec3 wo = traceTowardCamera(s.position);
         Reservoir own = loadReservoir(passTables.z, index);
         Reservoir r   = emptyReservoir();
         vec3 contribution, toLight;

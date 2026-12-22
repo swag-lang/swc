@@ -2,26 +2,27 @@
 
 using Core, Pixel
 
-// The information sheet a key opens: the readings of what the window shows, floating at its
-// trailing edge.
+// The information a key opens: the readings of what the window shows, beside the work or over it.
 //
-// This is the sheet of the charter (`I`): the surface ground on the floating corner,
-// [[Gui.ThemeMetrics.infoSheet_Width]] wide, [[Gui.ThemeMetrics.floating_Inset]] from the
-// trailing and bottom edges of its parent and clear of the window chrome at the top. It holds
-// what an information band used to show, and only while the reader asks for it: a title on up to
-// two lines, a mono line of identity led by the glyph of the file it describes, the figures the
-// reader came for set large and light on one line, at most one primary action right under them,
-// which a secondary one may follow, then section labels, readings as a label and a value, tracks,
-// a paragraph, a note, links in Arc, and footnotes saying where the readings came from.
+// This is the sheet of the charter (`I`). Docked in a pane its host gives it, it stands beside
+// the work and can stay open, on the ground of the window behind one hairline. Floating, it takes
+// the surface ground on the floating corner, [[Gui.ThemeMetrics.infoSheet_Width]] wide and
+// [[Gui.ThemeMetrics.floating_Inset]] from the trailing and bottom edges of its parent. Both hold
+// the same things, set the same way: a title on up to two lines and a line of identity beside the
+// tile of the file it describes, the figures the reader came for, the tags that sort it, at most
+// one primary action right under them, which a secondary one may follow, then section labels,
+// readings as a label and a value, tracks, a paragraph, a note, links in Arc, and footnotes
+// saying where the readings came from.
 //
-// The sheet speaks in the neutral inks. Its only hue is the file-kind glyph of its identity line;
-// Arc marks a link and the page shown, and Voltage the primary action. Sections are separated by
-// air alone. A picture of what the sheet describes — a poster, a cover, a capture — may head it.
+// Words and figures take the neutral inks. The hue of the kind of file described tints what
+// surrounds them: a wash at the top of the sheet, the tile, the grounds of the figures and the
+// tags, and the mark before each section label. A subject without a kind takes Arc. Arc also
+// marks a link and the page shown, and Voltage the primary action. A picture of what the sheet describes — a poster, a cover, a capture — may head it.
 // When media readings and technical readings would make one long sheet,
 // [[Gui.InfoSheet.beginPage]] separates them, and their names stand as tabs on the top line.
 //
-// The sheet floats over the work ([[Gui.DockStyle.Float]]) and stays hidden until
-// [[Gui.InfoSheet.open]]; the application binds the key that toggles it. Describe the content
+// The sheet floats over the work ([[Gui.DockStyle.Float]]) until [[Gui.InfoSheet.setDocked]], and
+// stays hidden until [[Gui.InfoSheet.open]]; the application binds the key that toggles it. Describe the content
 // again with [[Gui.InfoSheet.clear]] and the `add` methods whenever what the window shows changes.
 //
 // ```swag
@@ -30,7 +31,7 @@ using Core, Pixel
 //     .setTitle("viewerchrome.swg")
 //     .setIdentity("swagscope / src")
 //     .addFact("612", "lines")
-//     .addReading("Encoding", "UTF-8", mono: false)
+//     .addReading("Encoding", "UTF-8")
 //     .addReading("Size", "24.1 KB")
 // }
 //
@@ -45,12 +46,13 @@ struct InfoSheet
         readonly
         {
             title:     String                // Title of the sheet, set large and bold.
-            identity:  String                // Mono line of identity under the title: a path, a format, a date.
+            identity:  String                // Line of identity under the title: a path, a format, a date.
             action:    maybe *PushButton     // The one primary action of the sheet, when it has one.
             secondary: maybe *PushButton     // The action beside the primary one, when it has one.
             picture:   Texture               // Picture heading the sheet, borrowed from its owner; invalid for none.
             beside:    bool                  // Whether the picture stands at the left of the title, as a poster or a cover does.
             pageIndex: u32                   // Zero-based page currently shown when the sheet has pages.
+            docked:    bool                  // Whether the sheet fills the pane of its parent instead of floating over it.
         }
 
         sigCloseRequested: SigArray!{func||(*InfoSheet)}     // Emitted when the reader presses the sheet's close button.
@@ -79,6 +81,7 @@ struct InfoSheet
 internal enum InfoSheetBlockKind
 {
     Fact
+    Tag
     Reading
     Section
     Text
@@ -110,6 +113,11 @@ internal struct InfoSheetBlock
     page:      u32             // Page containing this block.
 }
 
+// Strength of the hue of the subject in what it tints.
+private const WashOpacity = 0.16
+private const ChipOpacity = 0.14
+private const TileOpacity = 0.22
+
 impl IWnd for InfoSheet
 {
     mtd impl onLayout()
@@ -122,19 +130,23 @@ impl IWnd for InfoSheet
 
         let metrics = .themeMetrics()
         let bounds  = parent.clientRect()
-        let inset   = metrics.floating_Inset
-        let width   = Math.min(metrics.infoSheet_Width, bounds.width - 2 * inset)
+        let inset   = .docked ? 0 : metrics.floating_Inset
+        let width   = .docked ? bounds.width : Math.min(metrics.infoSheet_Width, bounds.width - 2 * inset)
 
         // The host can reserve a top row while document search is open.
-        let top = bounds.y + Math.max(inset, parent.stripInset()) + .margin.y
+        let top = bounds.y + (.docked ? 0 : Math.max(inset, parent.stripInset())) + .margin.y
         .contentHeight = .measureBody(width)
         let available = Math.max(bounds.bottom() - inset - .margin.w - top, 0)
-        let height    = .fillHeight ? available : Math.min(.contentHeight, available)
+        let height    = .docked or .fillHeight ? available : Math.min(.contentHeight, available)
         .scrollOffset = Math.clamp(.scrollOffset, 0, Math.max(.contentHeight - height, 0))
         let left      = bounds.right() - inset - width
         let closeSize = metrics.embInfo_CloseSize
         let closeX    = width - .controlInset() - closeSize
-        liftFloating(me)
+        if not .docked
+        {
+            liftFloating(me)
+        }
+
         .setPosition(Math.Rectangle{left, top, width, height})
         .closeButton.setPosition(Math.Rectangle{closeX, .controlTop(), closeSize, closeSize})
 
@@ -163,7 +175,10 @@ impl IWnd for InfoSheet
 
     mtd impl onBeforePaint(evt: *PaintEvent)
     {
-        paintFloatingShadow(me, evt.paintContext.painter, .clientRect(), .themeMetrics().corner_Floating)
+        if not .docked
+        {
+            paintFloatingShadow(me, evt.paintContext.painter, .clientRect(), .themeMetrics().corner_Floating)
+        }
     }
 
     mtd impl onPaint(evt: *PaintEvent)
@@ -176,7 +191,9 @@ impl IWnd for InfoSheet
         let pad     = metrics.infoSheet_Padding
         let scale   = .deviceScale()
 
-        paintFloatingGround(me, painter, body, metrics.corner_Floating)
+        let hue = InfoSheet.subjectHue(me, .subjectFile, .subjectDirectory)
+
+        InfoSheet.paintGround(me, painter, body, hue, .docked, .scrollOffset)
         painter.pushClippingRect(body)
         defer painter.popClippingRect()
 
@@ -218,6 +235,18 @@ impl IWnd for InfoSheet
             }
         }
 
+        // Without a picture, the glyph of the subject heads the sheet on a tile of its hue.
+        if .hasTile()
+        {
+            let side  = metrics.infoSheet_TileSize
+            let tile  = Math.Rectangle{x, y, side, side}
+            let glyph = theme.fileGlyph(.subjectFile, .subjectDirectory, metrics.infoSheet_TileGlyph)
+            painter.setParams(.Antialiased)
+            painter.fillRoundRect(tile, metrics.corner_Control, metrics.corner_Control, hue.withAlphaF32(TileOpacity))
+            glyph.paint(painter, Math.round(tile.horzCenter() - glyph.sizeX * 0.5), Math.round(tile.vertCenter() - glyph.sizeY * 0.5), hue)
+            headX = x + side + metrics.infoSheet_BlockGap
+        }
+
         let titleFont = .titleFont()
         for index in .titleLines.count
         {
@@ -225,22 +254,21 @@ impl IWnd for InfoSheet
             y += titleFont.height
         }
 
-        // The identity is led by the glyph of the kind of file the sheet describes, the one hue
-        // of the sheet.
-        let monoFont = theme.createDefaultFontFs(metrics.defaultFontSize - 1)
+        // Beside a picture, the identity is led by the glyph the tile would have held.
+        let smallFont = .footFont()
         if not .identity.isEmpty()
         {
             let lineTop = y + metrics.infoSheet_LineGap
-            let centerY = lineTop + monoFont.height * 0.5
+            let centerY = lineTop + smallFont.height * 0.5
             var textX   = headX
-            if not .subjectFile.isEmpty()
+            if not .subjectFile.isEmpty() and not .hasTile()
             {
                 let glyph = theme.fileGlyph(.subjectFile, .subjectDirectory, .identityGlyphSize())
                 glyph.paint(painter, headX, Math.round(centerY - glyph.sizeY * 0.5), colors.faintText)
                 textX += glyph.sizeX + metrics.infoSheet_LineGap * 1.5
             }
 
-            discard paintTextLine(painter, textX, centerY, .identity, monoFont, colors.faintText, right - textX, scale)
+            discard paintTextLine(painter, textX, centerY, .identity, smallFont, colors.softText, right - textX, scale)
         }
 
         let bodyFont  = theme.createDefaultFont(metrics.defaultFontSize)
@@ -262,10 +290,25 @@ impl IWnd for InfoSheet
             switch block.kind
             {
             case .Fact:
-                let left = x + block.left
-                let used = paintTextLine(painter, left, centerY, block.value, factFont, colors.text, right - left, scale)
+                let left = x + block.left + metrics.infoSheet_ChipPaddingX
+                let edge = x + block.left + block.width - metrics.infoSheet_ChipPaddingX
+                painter.setParams(.Antialiased)
+                painter.fillRoundRect(Math.Rectangle{x + block.left, top, block.width, block.height},
+                                      metrics.corner_Control,
+                                      metrics.corner_Control,
+                                      hue.withAlphaF32(ChipOpacity))
+                let used = paintTextLine(painter, left, centerY, block.value, factFont, colors.text, edge - left + 1, scale)
                 let unit = left + used + metrics.iconText_Margin * 0.5
-                discard paintTextLine(painter, unit, centerY, block.label, monoFont, colors.faintText, right - unit, scale)
+                discard paintTextLine(painter, unit, centerY, block.label, smallFont, colors.softText, edge - unit + 1, scale)
+
+            case .Tag:
+                painter.setParams(.Antialiased)
+                painter.fillRoundRect(Math.Rectangle{x + block.left, top, block.width, block.height},
+                                      block.height * 0.5,
+                                      block.height * 0.5,
+                                      hue.withAlphaF32(TileOpacity))
+                let left = x + block.left + metrics.infoSheet_ChipPaddingX
+                discard paintTextLine(painter, left, centerY, block.label, smallFont, colors.text, block.width - 2 * metrics.infoSheet_ChipPaddingX + 1, scale)
 
             case .Reading:
 
@@ -285,7 +328,7 @@ impl IWnd for InfoSheet
                 }
 
             case .Section:
-                SectionLabel.paint(me, painter, Math.Rectangle{x, top, width, block.height}, block.label)
+                InfoSheet.paintSection(me, painter, Math.Rectangle{x, top, width, block.height}, block.label, hue)
 
             case .Text:
                 var text: RichString
@@ -298,13 +341,13 @@ impl IWnd for InfoSheet
 
             case .Track:
                 let lineCenter = top + metrics.infoSheet_LineHeight * 0.5
-                discard paintTextLine(painter, x, lineCenter, block.number, monoFont, colors.faintText, block.valueLeft, scale)
+                discard paintTextLine(painter, x, lineCenter, block.number, smallFont, colors.faintText, block.valueLeft, scale)
                 let nameX = x + block.valueLeft
                 discard paintTextLine(painter, nameX, lineCenter, block.label, bodyFont, colors.text, right - nameX, scale)
                 if not block.value.isEmpty()
                 {
-                    let measures = top + metrics.infoSheet_LineHeight + monoFont.height * 0.5 - metrics.infoSheet_LineGap
-                    discard paintTextLine(painter, nameX, measures, block.value, monoFont, colors.softText, right - nameX, scale)
+                    let measures = top + metrics.infoSheet_LineHeight + smallFont.height * 0.5 - metrics.infoSheet_LineGap
+                    discard paintTextLine(painter, nameX, measures, block.value, smallFont, colors.softText, right - nameX, scale)
                 }
 
             case .Note:
@@ -328,7 +371,7 @@ impl IWnd for InfoSheet
                 painter.drawRoundRect(rect, metrics.corner_Control, metrics.corner_Control, colors.line, metrics.separator_HairlineSize)
 
             case .Footnote:
-                let lineHeight = monoFont.height
+                let lineHeight = smallFont.height
                 discard paintTextLine(painter, x, top + lineHeight * 0.5, block.label, .footFont(), colors.faintText, width, scale)
                 if not block.value.isEmpty()
                 {
@@ -515,6 +558,81 @@ impl InfoSheet
         return result
     }
 
+    // Stands the sheet in the whole of its parent when `docked` is true, or floats it over its
+    // parent, as it starts.
+    //
+    // A docked sheet is a pane beside the work: it takes the ground of the window behind one
+    // hairline, casts no shadow, and appears at once. Its host gives it the pane as its parent,
+    // and keeps it clear of the window chrome with the top margin.
+    mtd setDocked(docked: bool)
+    {
+        if .docked == docked
+        {
+            return
+        }
+
+        .docked = docked
+        .invalidatePadding = {}
+        .itf.onLayout()
+    }
+
+    // Returns the hue a sheet describing `fileName` takes: the one of its kind of file, or Arc for
+    // a kind that has none.
+    //
+    // A surface that shows readings of its own calls this with [[Gui.InfoSheet.paintGround]] and
+    // [[Gui.InfoSheet.paintSection]], so that every panel of information looks the same.
+    func subjectHue(wnd: *Wnd, fileName: string, directory = false)->Color
+    {
+        if fileName.count
+        {
+            let color = wnd.theme().fileGlyph(fileName, directory).color
+            if color.a
+            {
+                return color
+            }
+        }
+
+        return wnd.themeColors().arc
+    }
+
+    // Draws the ground of a panel of information in `body`, washed at the top with `hue`.
+    //
+    // A `docked` one takes the ground of the window behind a hairline on its leading edge; a
+    // floating one takes the surface on its ringed corner, without the shadow its window casts. The
+    // wash fades as the content is `scrolled` away under it, by that many logical pixels.
+    func paintGround(wnd: *Wnd, painter: *Painter, body: Math.Rectangle, hue: Color, docked: bool, scrolled = 0.0_f32)
+    {
+        let metrics = wnd.themeMetrics()
+        let colors  = wnd.themeColors()
+        let height  = metrics.infoSheet_TintHeight
+        let opacity = WashOpacity * Math.clamp(1 - scrolled / height, 0, 1)
+        let wash    = Brush.createLinearGradient(0, body.y, 0, body.y + height, hue.withAlphaF32(opacity), hue.withAlphaF32(0))
+        if docked
+        {
+            painter.fillRect(body, colors.wnd_Bk)
+            painter.fillRect(body, wash)
+            painter.fillRect(body.x, body.y, metrics.separator_HairlineSize, body.height, colors.line)
+            return
+        }
+
+        paintFloatingGround(wnd, painter, body, metrics.corner_Floating)
+        painter.setParams(.Antialiased)
+        painter.fillRoundRect(body, metrics.corner_Floating, metrics.corner_Floating, wash)
+    }
+
+    // Draws the section label `label` of a panel of information in `rect`, behind a mark of `hue`
+    // hanging in the air at its left.
+    func paintSection(wnd: *Wnd, painter: *Painter, rect: Math.Rectangle, label: string, hue: Color)
+    {
+        let metrics = wnd.themeMetrics()
+        let height  = cast(f32, metrics.sectionLabel_FontSize)
+        let mark    = Math.Rectangle{rect.x - metrics.infoSheet_Padding * 0.5, Math.round(rect.vertCenter() - height * 0.5),
+                                     metrics.infoSheet_MarkWidth, height}
+        painter.setParams(.Antialiased)
+        painter.fillRoundRect(mark, mark.width * 0.5, mark.width * 0.5, hue)
+        SectionLabel.paint(wnd, painter, rect, label)
+    }
+
     // Uses all available height when `fill` is true, keeping the panel stable across pages and asynchronous updates.
     //
     // The default fits the content. Both modes keep the floating insets and the host's top and
@@ -527,17 +645,30 @@ impl InfoSheet
 
     // Shows the sheet at the trailing edge of its parent.
     //
-    // It arrives from the edge it stands against.
+    // A floating sheet arrives from the edge it stands against; a docked one appears with its pane.
     mtd open()
     {
+        if .docked
+        {
+            .show()
+            .itf.onLayout()
+            return
+        }
+
         .itf.onLayout()
         .bringToFront()
         discard .app().animator.arrive(me, {.themeMetrics().motion_EdgeTravel, 0})
     }
 
-    // Hides the sheet: it is gone for the hand at once and fades out.
+    // Hides the sheet: it is gone for the hand at once, and a floating one fades out.
     mtd close()
     {
+        if .docked
+        {
+            .hide()
+            return
+        }
+
         discard .app().animator.leave(me)
     }
 
@@ -566,7 +697,8 @@ impl InfoSheet
 
     // Names the file or folder the sheet describes.
     //
-    // The glyph of its kind leads the identity line; an empty file name removes the glyph.
+    // The glyph of its kind stands on a tile beside the title, or leads the identity line beside a
+    // picture, and its hue tints the sheet. An empty file name removes the glyph.
     mtd setSubjectFile(fileName: string, directory = false)
     {
         .subjectFile      = fileName
@@ -574,7 +706,7 @@ impl InfoSheet
         .invalidate()
     }
 
-    // Sets the mono line of identity written under the title.
+    // Sets the line of identity written under the title.
     mtd setIdentity(identity: string)
     {
         .identity = identity
@@ -628,9 +760,9 @@ impl InfoSheet
         .relayout()
     }
 
-    // Appends a figure the reader came for, set large and light, with an optional faint unit.
+    // Appends a figure the reader came for, set large and light, with an optional soft unit.
     //
-    // The figures of a page stand on one line under the title, in the order they were added,
+    // The figures of a page stand on their tinted grounds, in a row under the title, in the order they were added,
     // wherever they were added among the other readings: a viewer adds what its file is about and
     // the window adds the size after it.
     // A nonempty `copyValue` lets readers select this figure by click or arrow keys and copy it
@@ -646,11 +778,22 @@ impl InfoSheet
         .relayout()
     }
 
-    // Appends a reading: a soft label and its value, in the fixed-width face when it is a measure.
+    // Appends a tag that sorts the subject, such as a genre.
+    //
+    // The tags of a page stand in a row under its figures, in the order they were added.
+    mtd addTag(text: string)
+    {
+        .blocks.add(InfoSheetBlock{kind: .Tag, label: text, page: .writingPage})
+        .relayout()
+    }
+
+    // Appends a reading: a soft label and its value.
+    //
+    // Set `mono` for a value read character by character, such as a digest or an offset.
     //
     // A value wider than its column runs on the lines below it. A nonempty `copyValue` makes
     // the reading selectable and sets the exact clipboard text, as in [[Gui.InfoSheet.addFact]].
-    mtd addReading(label: string, value: string, mono = true, copyValue: string = "")
+    mtd addReading(label: string, value: string, mono = false, copyValue: string = "")
     {
         .blocks.add(InfoSheetBlock{kind: .Reading, label: label, value: value, copyValue, mono: mono, page: .writingPage})
         if copyValue.count and .writingPage == .pageIndex
@@ -668,7 +811,7 @@ impl InfoSheet
         .relayout()
     }
 
-    // Appends a track of a section: its faint number, its name, and its measures in mono under it.
+    // Appends a track of a section: its faint number, its name, and its measures under it.
     mtd addTrack(number, name: string, measures: string = "")
     {
         .blocks.add(InfoSheetBlock{kind: .Track, number: number, label: name, value: measures, page: .writingPage})
@@ -915,7 +1058,8 @@ impl InfoSheet
         }
 
         // The title, the identity and the figures, beside the picture when it stands beside them.
-        let headLeft  = beside ? .besideSize().x + pad * 0.5 : 0
+        let tileSize  = .hasTile() ? metrics.infoSheet_TileSize : 0
+        let headLeft  = beside ? .besideSize().x + pad * 0.5 : tileSize ? tileSize + metrics.infoSheet_BlockGap : 0
         let headWidth = inner - headLeft
         let titleFont = .titleFont()
         let controls  = .pages.count > 1 or not .closeButton.isLocallyVisible() ? 0 : metrics.embInfo_CloseSize + .controlInset() - pad
@@ -923,49 +1067,24 @@ impl InfoSheet
         var headY = y + cast(f32, .titleLines.count) * titleFont.height
         if not .identity.isEmpty()
         {
-            headY += metrics.infoSheet_LineGap + theme.createDefaultFontFs(metrics.defaultFontSize - 1).height
+            headY += metrics.infoSheet_LineGap + .footFont().height
         }
 
-        let factFont   = .factFont()
-        let unitFont   = theme.createDefaultFontFs(metrics.defaultFontSize - 1)
-        let factHeight = factFont.height
-        let factGap    = metrics.infoSheet_BlockGap + metrics.infoSheet_LineGap
-        var factX      = 0_f32
-        var factTop    = headY + metrics.infoSheet_LineGap * 2
-        var hasFacts   = false
-        for ref block in .blocks where block.page == .pageIndex and block.kind == .Fact
-        {
-            var factWidth = Painter.measureString(block.value, factFont).width
-            if not block.label.isEmpty()
-            {
-                factWidth += metrics.iconText_Margin * 0.5 + Painter.measureString(block.label, unitFont).width
-            }
-
-            factWidth = Math.ceil(factWidth)
-            if factX > 0 and factX + factWidth > headWidth
-            {
-                factX   = 0
-                factTop += factHeight
-            }
-
-            block.left   = headLeft + factX
-            block.top    = factTop
-            block.width  = factWidth
-            block.height = factHeight
-            factX        += factWidth + factGap
-            hasFacts     = true
-        }
-
-        if hasFacts
-        {
-            headY = factTop + factHeight
-        }
-
-        y = beside ? Math.max(headY, .headTop + .besideSize().y) : headY
+        // The figures stand beside an upright or square picture, and across the sheet under a tile
+        // or a wide frame, which leaves them no height beside it.
+        let upright = beside and .picture.height >= .picture.width
+        headY = Math.max(headY, y + (beside and not upright ? .besideSize().y : tileSize))
+        let factLeft = upright ? headLeft : 0
+        let factEnd  = .placeChips(.Fact, factLeft, inner, headY + metrics.infoSheet_LineGap * 2)
+        let hasFacts = factEnd != 0
+        headY = Math.max(headY, factEnd)
+        y     = beside ? Math.max(headY, .headTop + .besideSize().y) : headY
+        let tagEnd = .placeChips(.Tag, 0, inner, y + metrics.infoSheet_LineGap * 2)
+        y = Math.max(y, tagEnd)
 
         // What follows the head is separated from it by a block of air, and nothing ends on one.
         var trailingGap = 0_f32
-        if .titleLines.count or not .identity.isEmpty() or hasFacts or beside
+        if .titleLines.count or not .identity.isEmpty() or hasFacts or tagEnd or beside or tileSize
         {
             y += metrics.infoSheet_BlockGap
             trailingGap = metrics.infoSheet_BlockGap
@@ -992,7 +1111,7 @@ impl InfoSheet
             valueLeft = Math.max(valueLeft, Math.ceil(Painter.measureString(block.label, bodyFont).width + metrics.iconText_Margin * 2))
         }
 
-        for ref block in .blocks where block.page == .pageIndex and block.kind != .Fact
+        for ref block in .blocks where block.page == .pageIndex and block.kind != .Fact and block.kind != .Tag
         {
             // Readings that follow a paragraph or a note keep the air a paragraph is given.
             block.left = 0
@@ -1031,7 +1150,7 @@ impl InfoSheet
                 block.height    = metrics.infoSheet_LineHeight
                 if not block.value.isEmpty()
                 {
-                    block.height += theme.createDefaultFontFs(metrics.defaultFontSize - 1).height
+                    block.height += footFont.height
                 }
 
             case .Text, .Note:
@@ -1049,7 +1168,7 @@ impl InfoSheet
 
             case .Footnote:
                 y += first ? 0 : metrics.infoSheet_BlockGap
-                let lineHeight = unitFont.height
+                let lineHeight = footFont.height
                 block.valueLeft = 0
                 block.valueTop  = 0
                 block.width     = 0
@@ -1089,6 +1208,46 @@ impl InfoSheet
 
         return Math.ceil(y - trailingGap + pad)
     }
+
+    // Places the figures or the tags of the page in rows from `top`, between `left` and `right`,
+    // and returns their bottom, or zero when the page has none.
+    private mtd placeChips(kind: InfoSheetBlockKind, left, right, top: f32)->f32
+    {
+        let metrics = .themeMetrics()
+        let small   = .footFont()
+        let figures = .factFont()
+        let height  = Math.ceil((kind == .Fact ? figures.height : small.height) + 2 * metrics.infoSheet_ChipPaddingY)
+        var x       = left
+        var y       = top
+        var bottom  = 0_f32
+        for ref block in .blocks where block.page == .pageIndex and block.kind == kind
+        {
+            var width = Painter.measureString(block.label, small).width
+            if kind == .Fact
+            {
+                width += Painter.measureString(block.value, figures).width + (block.label.isEmpty() ? 0 : metrics.iconText_Margin * 0.5)
+            }
+
+            width = Math.min(Math.ceil(width + 2 * metrics.infoSheet_ChipPaddingX), Math.max(right - left, 0))
+            if x > left and x + width > right
+            {
+                x = left
+                y += height + metrics.infoSheet_ChipGap
+            }
+
+            block.left   = x
+            block.top    = y
+            block.width  = width
+            block.height = height
+            x            += width + metrics.infoSheet_ChipGap
+            bottom       = y + height
+        }
+
+        return bottom
+    }
+
+    // Reports whether the glyph of the subject heads the sheet on its tile: no picture does.
+    private mtd hasTile()->bool => not .subjectFile.isEmpty() and not (.picture.isValid() and .picturePage == .pageIndex)
 
     private mtd scrollBy(delta: f32)
     {

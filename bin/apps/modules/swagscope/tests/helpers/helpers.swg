@@ -466,6 +466,15 @@ func openFramedViewerWindow(host: *Testing.HeadlessHost, fileName: string, light
     return window
 }
 
+// Gives the information dates that do not follow the checkout: a fixed change, and no creation or
+// access time.
+func pinInformationDates(window: *ViewerWindow)
+{
+    window.information.entry.modified = "2026-01-01 12:00"
+    window.fileWatch.current.info.creationTime   = {}
+    window.fileWatch.current.info.lastAccessTime = {}
+}
+
 // Lets the model viewer apply the pointer actions waiting for a pick.
 func finishModelNavigation(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView)
 {
@@ -602,4 +611,23 @@ func clickScopeContextRadiusWhenShown(host: *Testing.HeadlessHost, radius: u64)
             }
         }
     }
+}
+
+// Waits for the render thread of `view` to present at least `frames` images.
+func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView, frames = 1_u64)->Pixel.Image
+{
+    discard host.render(window)
+    for 500
+    {
+        if view.framesShown >= frames
+        {
+            break
+        }
+
+        Threading.Thread.sleep(10_ms)
+        host.runFrames(1)
+    }
+
+    Swag.require(view.framesShown >= frames and view.texture.isValid())
+    return host.render(window)
 }

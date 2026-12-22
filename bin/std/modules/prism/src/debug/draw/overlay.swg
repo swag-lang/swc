@@ -810,9 +810,7 @@ private impl Overlay
     // in an orthographic projection, whose clip W is constant.
     func clipDepth(context: *const OverlayContext)->f32
     {
-        let m = context.viewProjection.m
-        let perspective = m[0, 3] != 0 or m[1, 3] != 0 or m[2, 3] != 0
-        return perspective ? context.nearPlane * 0.5 : -Swag.F32.Max
+        return context.isOrthographic() ? -Swag.F32.Max : context.nearPlane * 0.5
     }
 }
 

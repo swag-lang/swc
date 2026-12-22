@@ -4,7 +4,7 @@
 using Core
 
 // The container number of a member that a reader takes out of a document rather than an archive.
-const ContentsContainer = 5_u8
+const ContentsContainer = 6_u8
 
 // Pages searched for a picture before deciding whether a document offers its contents.
 const ContentsProbePages = 48_u64

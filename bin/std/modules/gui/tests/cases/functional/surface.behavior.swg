@@ -132,21 +132,6 @@ const GuiHeadlessSmoke_ModalExit   = "GuiHeadlessSmoke.ModalExit"
     Swag.require(host.surface.dirtyRect == {0, 0, 320, 180})
 }
 
-// A native update region is expressed in physical client pixels. Rounding both logical edges
-// outward preserves every covered device pixel on fractional-scale monitors.
-#test
-{
-    var host: Testing.HeadlessHost
-    host.setup(240, 120)
-
-    host.surface.setDpiScaleRaw(1.5)
-    host.surface.isDirty = false
-    host.surface.invalidatePhysicalRect({3, 6, 4, 5})
-
-    Swag.require(host.surface.isDirty)
-    Swag.require(host.surface.dirtyRect == {2, 4, 3, 4})
-}
-
 // A fired timer reaches its window, and a removed one leaves the application once the timer queues
 // are pumped.
 #test

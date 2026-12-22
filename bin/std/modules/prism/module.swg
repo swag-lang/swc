@@ -63,7 +63,8 @@ no longer needs the answer.
 USD imports the composed stage: sublayers, references, payloads, variants and instances, then
 meshes, subdivision surfaces brought to their limit, curves, basic shapes, `UsdPreviewSurface` and
 common MaterialX surfaces with their UDIM tiles, material variants, lights, dome lights, cameras,
-skeletons, blend shapes, and the animation of transforms, visibility and mesh points.
+skeletons, blend shapes, and the animation of transforms, visibility, mesh points, lights, cameras
+and materials.
 [[Prism.Usd.Importer]] lists what a scene keeps, and [[Prism.Scene.ignoredExtensions]] what it left
 out. [[Prism.Usd.save]] writes a scene of any origin as a USD text, binary or package file.
 
@@ -150,6 +151,12 @@ player.advance(elapsedSeconds, scene.animations[0].duration())
 let players: [1] Prism.AnimationPlayer = [player]
 view.setAnimation(players)
 ```
+
+[[Prism.SceneCameras]] keeps the cameras of a scene, perspective and orthographic, with the clips
+that move them or change their optics. An [[Prism.OrbitCamera]] whose `halfHeight` is positive shows
+an orthographic view.
+
+[[Prism.View.setVariant]] shows the scene with the materials of one of its [[Prism.Scene.variants]].
 
 To pose many copies of a scene in one [[Prism.RenderWorld]], build one [[Prism.AnimationRig]] from
 it, one [[Prism.AnimationInstance]] per copy, and evaluate them with an [[Prism.Animator]], which

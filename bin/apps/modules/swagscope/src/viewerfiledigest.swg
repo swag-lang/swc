@@ -104,8 +104,7 @@ impl ViewerInformation
 
         if not .window.infoSheet.isLocallyVisible()
         {
-            .window.infoSheet.open()
-            .window.sheetToggled(true)
+            .window.openInformation()
         }
 
         .window.refreshInformation()
@@ -163,7 +162,7 @@ impl ViewerInformation
         else if not .digest.value.text.isEmpty()
         {
             let value = .digest.value.text.toString()
-            sheet.addReading("SHA-256", Format.toString("%\n%", value[until 32], value[32 to]))
+            sheet.addReading("SHA-256", Format.toString("%\n%", value[until 32], value[32 to]), mono: true)
             sheet.addLink(texts.cmd_CopySha256, ViewerCommands.CopySha256)
         }
     }

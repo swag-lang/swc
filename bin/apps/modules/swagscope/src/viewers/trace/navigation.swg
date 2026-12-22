@@ -24,7 +24,7 @@ impl Navigation
     func create(parent: *Wnd, path: string)->*Navigation
     {
         let size        = parent.themeMetrics()
-        let height      = themeActionButtonSize(size) + size.action_Gap + size.inspector_RowGap
+        let height      = themeActionButtonSize(size) + TraceSpacing + size.inspector_RowGap
         with let result = Wnd.create!{Navigation}(parent, "scope.trace.navigation", {0, 0, 0, height})
         {
             .dockStyle = .Top
@@ -64,7 +64,7 @@ impl Navigation
         let title     = Painter.measureString(.fileTitle, .titleFont).width +
                         Painter.measureString(.fileSuffix, .suffixFont).width
         let format   = Painter.measureString(.format, .formatFont).width
-        let textRoom = Math.min(Math.max(title, format) + 3 * size.action_Gap, available * 0.45)
+        let textRoom = Math.min(Math.max(title, format) + 3 * TraceSpacing, available * 0.45)
         let width    = Math.min(2 * ViewerWindow.SearchFieldWidth + 2 * height, available - textRoom)
         return {right - width, .actionsTop(height), width, height}
     }
@@ -128,8 +128,7 @@ private impl IWnd for Navigation
         let painter    = evt.paintContext.painter
         let colors     = .themeColors()
         let box        = .clientRect()
-        let size       = .themeMetrics()
-        let gap        = size.action_Gap
+        let gap        = TraceSpacing
         let search     = .searchSlot()
         let width      = Math.max(0, search.x - box.x - 2 * gap)
         let labelGap   = gap * 0.5

@@ -16,25 +16,6 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     captured.detail = diagnostic.detail
 }
 
-// Waits for the render thread of `view` to present at least `frames` images.
-func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView, frames = 1_u64)->Image
-{
-    discard host.render(window)
-    for 500
-    {
-        if view.framesShown >= frames
-        {
-            break
-        }
-
-        Threading.Thread.sleep(10_ms)
-        host.runFrames(1)
-    }
-
-    Swag.require(view.framesShown >= frames and view.texture.isValid())
-    return host.render(window)
-}
-
 // A glTF scene opens in the model viewer, which reports its structure and shows the rendered
 // models over the view ground.
 #[Swag.TestTag("integration.renderer.vulkan")]

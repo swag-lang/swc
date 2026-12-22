@@ -331,7 +331,8 @@ impl ScreenSpaceLighting
         // hundredth of the far depth.
         let projection = camera.projection.m
         let view       = camera.view.m
-        let near       = Math.max(projection[3, 2] / (projection[2, 2] - 1), far * 1e-2)
+        let nearPlane  = projection[2, 3] == 0 ? (projection[3, 2] + 1) / projection[2, 2] : projection[3, 2] / (projection[2, 2] - 1)
+        let near       = Math.max(nearPlane, far * 1e-2)
         .fogBounds = {near, far}
         return {volume: integrated, words: [0, .linear.index, slices, cast #bit (u32, far)],
                 view: {-view[0, 2], -view[1, 2], -view[2, 2], near}}

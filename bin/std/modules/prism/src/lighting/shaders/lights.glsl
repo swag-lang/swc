@@ -940,7 +940,8 @@ float lightVirtualLevelOf(uint record, float footprint)
 float lightVirtualLevelAt(uint record, vec3 worldPosition)
 {
     vec4 eye = uintBitsToFloat(lightTexel(record + 3u));
-    return lightVirtualLevelOf(record, distance(worldPosition, eye.xyz) * eye.w);
+    // A negative scale is the footprint of every pixel of an orthographic view.
+    return lightVirtualLevelOf(record, eye.w < 0.0 ? -eye.w : distance(worldPosition, eye.xyz) * eye.w);
 }
 
 int lightVirtualLevel(uint record, vec3 worldPosition)

@@ -142,3 +142,32 @@ func names(values: [..] const string)->Array!{String}
     d[1] = String.from("y")
     Swag.require(c != d)
 }
+
+// Whole SIMD vectors answer one value, although '==' between two vectors answers one mask per lane.
+#test
+{
+    let one: Simd.F32x4 = [1, 2, 3, 4]
+    let two: Simd.F32x4 = [1, 2, 3, 5]
+
+    var a, b: Array!{Simd.F32x4}
+    a.add(one)
+    b.add(one)
+    Swag.require(a == b)
+    b[0] = two
+    Swag.require(a != b)
+
+    var c, d: Deque!{Simd.F32x4}
+    c.pushBack(one)
+    d.pushBack(two)
+    Swag.require(c != d)
+
+    var e, f: List!{Simd.F32x4}
+    e.addBack(one)
+    f.addBack(one)
+    Swag.require(e == f)
+
+    var g, h: HashTable!{s32, Simd.F32x4}
+    g.add(1, one)
+    h.add(1, two)
+    Swag.require(g != h)
+}

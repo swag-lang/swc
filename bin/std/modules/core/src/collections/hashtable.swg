@@ -208,7 +208,7 @@ impl HashTable
         for ref key, value in me
         {
             let entry = other.tryFind(deref key)
-            if not entry or entry.value != deref value
+            if not entry or not Slice.equalValues(entry.value, deref value)
             {
                 return false
             }

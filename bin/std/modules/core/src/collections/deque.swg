@@ -36,7 +36,7 @@ impl Deque
             return false
         }
 
-        for index in .count where deref .opIndexPtr(index) != deref other.opIndexPtr(index)
+        for index in .count where not Slice.equalValues(me[index], other[index])
         {
             return false
         }

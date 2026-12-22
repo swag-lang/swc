@@ -154,7 +154,7 @@ impl List
         var right = other.head
         while left and right
         {
-            if left.value != right.value
+            if not Slice.equalValues(left.value, right.value)
             {
                 return false
             }

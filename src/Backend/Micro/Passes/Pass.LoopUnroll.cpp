@@ -4,6 +4,7 @@
 #include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -536,36 +537,25 @@ namespace
 
         void jump(MicroCond condition, uint64_t labelId) const
         {
-            MicroInstrOperand args[3] = {};
-            args[0].cpuCond           = condition;
-            args[1].opBits            = MicroOpBits::B32;
-            args[2].valueU64          = labelId;
+            const auto args = MicroOperands::jump(condition, MicroOpBits::B32, labelId);
             emit(MicroInstrOpcode::JumpCond, args);
         }
 
         void label(uint64_t labelId) const
         {
-            MicroInstrOperand args[1] = {};
-            args[0].valueU64          = labelId;
+            const auto args = MicroOperands::value(labelId);
             emit(MicroInstrOpcode::Label, args);
         }
 
         void binaryImm(MicroReg reg, MicroOp operation, uint64_t value) const
         {
-            MicroInstrOperand args[4] = {};
-            args[0].reg               = reg;
-            args[1].opBits            = MicroOpBits::B64;
-            args[2].microOp           = operation;
-            args[3].setImmediateValue(ApInt(value, 64));
+            const auto args = MicroOperands::regOpImm(reg, MicroOpBits::B64, operation, ApInt(value, 64));
             emit(MicroInstrOpcode::OpBinaryRegImm, args);
         }
 
         void compareImm(MicroReg reg, uint64_t value) const
         {
-            MicroInstrOperand args[3] = {};
-            args[0].reg               = reg;
-            args[1].opBits            = MicroOpBits::B64;
-            args[2].setImmediateValue(ApInt(value, 64));
+            const auto args = MicroOperands::regImm(reg, MicroOpBits::B64, ApInt(value, 64));
             emit(MicroInstrOpcode::CmpRegImm, args);
         }
     };
@@ -722,43 +712,26 @@ namespace
             storage.insertDerivedBefore(operands, before, op, args);
         };
         const auto emitImmediate = [&](MicroInstrRef before, MicroReg dst, uint32_t imm) {
-            MicroInstrOperand args[3] = {};
-            args[0].reg               = dst;
-            args[1].opBits            = MicroOpBits::B32;
-            args[2].setImmediateValue(ApInt(imm, 32));
+            const auto args = MicroOperands::regImm(dst, MicroOpBits::B32, ApInt(imm, 32));
             insert(before, MicroInstrOpcode::LoadRegImm, args);
         };
         const auto emitBinary = [&](MicroInstrRef before, MicroReg dst, MicroReg src, MicroOp op, MicroOpBits bits) {
-            MicroInstrOperand args[4] = {};
-            args[0].reg               = dst;
-            args[1].reg               = src;
-            args[2].opBits            = bits;
-            args[3].microOp           = op;
+            const auto args = MicroOperands::regRegOp(dst, src, bits, op);
             insert(before, MicroInstrOpcode::OpBinaryRegReg, args);
         };
         const auto emitShuffle = [&](MicroInstrRef before, MicroReg dst, MicroReg src, uint8_t control) {
-            MicroInstrOperand args[4] = {};
-            args[0].reg               = dst;
-            args[1].reg               = src;
-            args[2].opBits            = MicroOpBits::B128;
-            args[3].valueU64          = control;
+            const auto args = MicroOperands::regMem(dst, src, MicroOpBits::B128, control);
             insert(before, MicroInstrOpcode::VecShuffleRegRegImm, args);
         };
         const auto emitCopy = [&](MicroInstrRef before, MicroReg dst, MicroReg src, MicroOpBits bits) {
-            MicroInstrOperand args[3] = {};
-            args[0].reg               = dst;
-            args[1].reg               = src;
-            args[2].opBits            = bits;
+            const auto args = MicroOperands::regReg(dst, src, bits);
             insert(before, MicroInstrOpcode::LoadRegReg, args);
         };
 
-        MicroInstrOperand groupLabel[1] = {};
-        groupLabel[0].valueU64          = groupId;
+        const auto groupLabel = MicroOperands::value(groupId);
         insert(bodyRef, MicroInstrOpcode::Label, groupLabel);
 
-        MicroInstrOperand clear[2] = {};
-        clear[0].reg               = index;
-        clear[1].opBits            = MicroOpBits::B128;
+        auto clear = MicroOperands::reg(index, MicroOpBits::B128);
         insert(headerRef, MicroInstrOpcode::ClearReg, clear);
         for (uint32_t laneIndex = 1; laneIndex < 4; ++laneIndex)
         {
@@ -828,8 +801,7 @@ namespace
         {
             // The vector loop stops before its first incomplete group. Keep the
             // original scalar loop for the remaining one to seven elements.
-            MicroInstrOperand tailLabel[1] = {};
-            tailLabel[0].valueU64          = tailId;
+            const auto tailLabel = MicroOperands::value(tailId);
             insert(afterRef, MicroInstrOpcode::Label, tailLabel);
             MicroInstrOperand tailCmp[3] = {scalarCmp[0], scalarCmp[1], scalarCmp[2]};
             insert(afterRef, MicroInstrOpcode::CmpRegImm, tailCmp);
@@ -847,8 +819,7 @@ namespace
             tailJump[1]                   = jumpBits;
             tailJump[2].valueU64          = tailId;
             insert(afterRef, MicroInstrOpcode::JumpCond, tailJump);
-            MicroInstrOperand doneLabel[1] = {};
-            doneLabel[0].valueU64          = doneId;
+            const auto doneLabel = MicroOperands::value(doneId);
             insert(afterRef, MicroInstrOpcode::Label, doneLabel);
         }
 
@@ -1146,11 +1117,7 @@ namespace
         const MicroInstrOperand scalarLatch[3] = {latch[0], latch[1], latch[2]};
         MicroInstrOperand       vectorLatch[3] = {latch[0], latch[1], latch[2]};
         vectorLatch[1].reg                     = vectorEnd;
-        MicroInstrOperand addSum[4]            = {};
-        addSum[0].reg                          = sum;
-        addSum[1].reg                          = pointer;
-        addSum[2].opBits                       = sumBits;
-        addSum[3].microOp                      = MicroOp::Add;
+        const auto addSum                      = MicroOperands::regRegOp(sum, pointer, sumBits, MicroOp::Add);
 
         struct InvariantAddress
         {
@@ -1185,10 +1152,9 @@ namespace
             const auto groupEntry = partiallyUnrollIndexedLoop(context, storage, operands, builder, order, relocsBySlot, header, jump, scalarId);
             if (groupEntry.isValid())
             {
-                shortId                    = builder.createLabel().get();
-                MicroInstrOperand label[1] = {};
-                label[0].valueU64          = shortId;
-                entryRef                   = storage.insertDerivedBefore(operands, groupEntry, MicroInstrOpcode::Label, label);
+                shortId          = builder.createLabel().get();
+                const auto label = MicroOperands::value(shortId);
+                entryRef         = storage.insertDerivedBefore(operands, groupEntry, MicroInstrOpcode::Label, label);
             }
         }
 
@@ -1198,27 +1164,15 @@ namespace
         const uint64_t    reduceId = signedAddress || groupedDwords ? builder.createLabel().get() : 0;
         const LoopEmitter emitter{storage, operands, entryRef};
         const auto        emitCopy = [&](MicroReg dst, MicroReg src, MicroOpBits bits) {
-            MicroInstrOperand args[3] = {};
-            args[0].reg               = dst;
-            args[1].reg               = src;
-            args[2].opBits            = bits;
+            const auto args = MicroOperands::regReg(dst, src, bits);
             emitter.emit(MicroInstrOpcode::LoadRegReg, args);
         };
         const auto emitBinary = [&](MicroReg dst, MicroReg lhs, MicroReg rhs, MicroOp operation) {
-            MicroInstrOperand args[5] = {};
-            args[0].reg               = dst;
-            args[1].reg               = lhs;
-            args[2].reg               = rhs;
-            args[3].opBits            = MicroOpBits::B128;
-            args[4].microOp           = operation;
+            const auto args = MicroOperands::regRegRegOp(dst, lhs, rhs, MicroOpBits::B128, operation);
             emitter.emit(MicroInstrOpcode::OpBinaryRegRegReg, args);
         };
         const auto emitShuffle = [&](MicroReg dst, MicroReg src, uint8_t lanesControl) {
-            MicroInstrOperand args[4] = {};
-            args[0].reg               = dst;
-            args[1].reg               = src;
-            args[2].opBits            = MicroOpBits::B128;
-            args[3].valueU64          = lanesControl;
+            const auto args = MicroOperands::regMem(dst, src, MicroOpBits::B128, lanesControl);
             emitter.emit(MicroInstrOpcode::VecShuffleRegRegImm, args);
         };
 
@@ -1250,22 +1204,11 @@ namespace
         {
             // A B32 offset can wrap even though the loop counter is B64.
             // Check count <= 2^31 - origin before using a linear address.
-            MicroInstrOperand extend[4] = {};
-            extend[0].reg               = pointer;
-            extend[1].reg               = signedIndex->origin;
-            extend[2].opBits            = MicroOpBits::B64;
-            extend[3].opBits            = MicroOpBits::B32;
+            const auto extend = MicroOperands::regRegExtend(pointer, signedIndex->origin, MicroOpBits::B64, MicroOpBits::B32);
             emitter.emit(MicroInstrOpcode::LoadSignedExtRegReg, extend);
-            MicroInstrOperand limit[3] = {};
-            limit[0].reg               = vectorEnd;
-            limit[1].opBits            = MicroOpBits::B64;
-            limit[2].setImmediateValue(ApInt(uint64_t{1} << 31, 64));
+            const auto limit = MicroOperands::regImm(vectorEnd, MicroOpBits::B64, ApInt(uint64_t{1} << 31, 64));
             emitter.emit(MicroInstrOpcode::LoadRegImm, limit);
-            MicroInstrOperand subtract[4] = {};
-            subtract[0].reg               = vectorEnd;
-            subtract[1].reg               = pointer;
-            subtract[2].opBits            = MicroOpBits::B64;
-            subtract[3].microOp           = MicroOp::Subtract;
+            const auto subtract = MicroOperands::regRegOp(vectorEnd, pointer, MicroOpBits::B64, MicroOp::Subtract);
             emitter.emit(MicroInstrOpcode::OpBinaryRegReg, subtract);
             const MicroInstrOperand upperBound[3] = {scalarLatch[1], vectorLatch[1], scalarLatch[2]};
             emitter.emit(MicroInstrOpcode::CmpRegReg, upperBound);
@@ -1284,11 +1227,7 @@ namespace
         }
 
         emitCopy(vectorEnd, bound, MicroOpBits::B64);
-        MicroInstrOperand endMask[4] = {};
-        endMask[0].reg               = vectorEnd;
-        endMask[1].opBits            = MicroOpBits::B64;
-        endMask[2].microOp           = MicroOp::And;
-        endMask[3].setImmediateValue(ApInt(~(lanes - 1), 64));
+        const auto endMask = MicroOperands::regOpImm(vectorEnd, MicroOpBits::B64, MicroOp::And, ApInt(~(lanes - 1), 64));
         emitter.emit(MicroInstrOpcode::OpBinaryRegImm, endMask);
 
         if (filtered)
@@ -1298,10 +1237,7 @@ namespace
             if (!equality)
             {
                 // Flipping the sign bit maps unsigned order to signed order.
-                MicroInstrOperand bias[3] = {};
-                bias[0].reg               = pointer;
-                bias[1].opBits            = MicroOpBits::B32;
-                bias[2].setImmediateValue(ApInt(0x80000000u, 32));
+                const auto bias = MicroOperands::regImm(pointer, MicroOpBits::B32, ApInt(0x80000000u, 32));
                 emitter.emit(MicroInstrOpcode::LoadRegImm, bias);
                 emitCopy(sign, pointer, MicroOpBits::B32);
                 emitShuffle(sign, sign, 0);
@@ -1312,9 +1248,7 @@ namespace
         {
             if ((bytes && reg == sumHi) || ((qwords || groupedDwords) && reg == zero))
                 continue;
-            MicroInstrOperand clear[2] = {};
-            clear[0].reg               = reg;
-            clear[1].opBits            = MicroOpBits::B128;
+            const auto clear = MicroOperands::reg(reg, MicroOpBits::B128);
             emitter.emit(MicroInstrOpcode::ClearReg, clear);
         }
 
@@ -1410,11 +1344,7 @@ namespace
             // qword load also covers short rows and any remaining wide tail.
             emitter.label(narrowId);
             emitCopy(vectorEnd, bound, MicroOpBits::B64);
-            MicroInstrOperand remaining[4] = {};
-            remaining[0].reg               = vectorEnd;
-            remaining[1].reg               = counter;
-            remaining[2].opBits            = MicroOpBits::B64;
-            remaining[3].microOp           = MicroOp::Subtract;
+            const auto remaining = MicroOperands::regRegOp(vectorEnd, counter, MicroOpBits::B64, MicroOp::Subtract);
             emitter.emit(MicroInstrOpcode::OpBinaryRegReg, remaining);
             emitter.compareImm(vectorEnd, narrowLanes);
             emitter.jump(MicroCond::Below, reduceId);
@@ -1437,10 +1367,7 @@ namespace
         {
             // The full loop consumed a multiple of eight. This bit selects
             // a complete group of four before entering the scalar tail.
-            MicroInstrOperand test[3] = {};
-            test[0].reg               = bound;
-            test[1].opBits            = MicroOpBits::B64;
-            test[2].setImmediateValue(ApInt(narrowLanes, 64));
+            const auto test = MicroOperands::regImm(bound, MicroOpBits::B64, ApInt(narrowLanes, 64));
             emitter.emit(MicroInstrOpcode::TestRegImm, test);
             emitter.jump(MicroCond::Equal, reduceId);
             emitWidenedDwords(narrowLanes);
@@ -1459,8 +1386,7 @@ namespace
         if (shortId != scalarId || outOfLine)
             emitter.jump(MicroCond::Unconditional, scalarId);
 
-        MicroInstrOperand doneLabel[1] = {};
-        doneLabel[0].valueU64          = doneId;
+        const auto doneLabel = MicroOperands::value(doneId);
         storage.insertDerivedBefore(operands, afterRef, MicroInstrOpcode::Label, doneLabel);
         builder.invalidateControlFlowGraph();
         context.passChanged = true;
@@ -1648,27 +1574,16 @@ namespace
             emitter.emit(MicroInstrOpcode::LoadAddrAmcRegMem, args);
         };
         const auto emitBinary = [&](MicroReg dst, MicroReg lhs, MicroReg rhs, MicroOp operation) {
-            MicroInstrOperand args[5] = {};
-            args[0].reg               = dst;
-            args[1].reg               = lhs;
-            args[2].reg               = rhs;
-            args[3].opBits            = vectorBits;
-            args[4].microOp           = operation;
+            const auto args = MicroOperands::regRegRegOp(dst, lhs, rhs, vectorBits, operation);
             emitter.emit(MicroInstrOpcode::OpBinaryRegRegReg, args);
         };
 
         const auto emitCompareCounter = [&](MicroReg end) {
-            MicroInstrOperand compare[3] = {};
-            compare[0].reg               = counter;
-            compare[1].reg               = end;
-            compare[2].opBits            = MicroOpBits::B64;
+            const auto compare = MicroOperands::regReg(counter, end, MicroOpBits::B64);
             emitter.emit(MicroInstrOpcode::CmpRegReg, compare);
         };
         const auto emitEnd = [&](MicroReg end, uint64_t lanes) {
-            MicroInstrOperand copyBound[3] = {};
-            copyBound[0].reg               = end;
-            copyBound[1].reg               = bound;
-            copyBound[2].opBits            = MicroOpBits::B64;
+            const auto copyBound = MicroOperands::regReg(end, bound, MicroOpBits::B64);
             emitter.emit(MicroInstrOpcode::LoadRegReg, copyBound);
             emitter.binaryImm(end, MicroOp::And, ~(lanes - 1));
         };
@@ -1705,11 +1620,7 @@ namespace
         emitAddress(pointerC, accessC, 1, 2);
         emitAddress(pointerB, accessB, 1, 2);
         {
-            MicroInstrOperand distance[4] = {};
-            distance[0].reg               = pointerC;
-            distance[1].reg               = pointerB;
-            distance[2].opBits            = MicroOpBits::B64;
-            distance[3].microOp           = MicroOp::Subtract;
+            const auto distance = MicroOperands::regRegOp(pointerC, pointerB, MicroOpBits::B64, MicroOp::Subtract);
             emitter.emit(MicroInstrOpcode::OpBinaryRegReg, distance);
         }
         emitter.binaryImm(pointerC, MicroOp::Subtract, 1);
@@ -1719,11 +1630,7 @@ namespace
         emitEnd(groupEnd, groupLanes);
         emitEnd(singleEnd, singleLanes);
         {
-            MicroInstrOperand broadcast[4] = {};
-            broadcast[0].reg               = splat;
-            broadcast[1].reg               = scalar;
-            broadcast[2].opBits            = vectorBits;
-            broadcast[3].microOp           = bits == MicroOpBits::B64 ? MicroOp::VecBroadcast64 : MicroOp::VecBroadcast32;
+            const auto broadcast = MicroOperands::regRegOp(splat, scalar, vectorBits, bits == MicroOpBits::B64 ? MicroOp::VecBroadcast64 : MicroOp::VecBroadcast32);
             emitter.emit(MicroInstrOpcode::VecUnaryRegReg, broadcast);
         }
 
@@ -1747,8 +1654,7 @@ namespace
         emitter.emit(MicroInstrOpcode::CmpRegReg, remaining);
         emitter.jump(MicroCond::AboveOrEqual, doneId);
 
-        MicroInstrOperand doneLabel[1] = {};
-        doneLabel[0].valueU64          = doneId;
+        const auto doneLabel = MicroOperands::value(doneId);
         storage.insertDerivedBefore(operands, afterRef, MicroInstrOpcode::Label, doneLabel);
         builder.invalidateControlFlowGraph();
         context.passChanged = true;
@@ -3464,32 +3370,19 @@ namespace
 
         const LoopEmitter emitter{storage, operands, headerRef};
         const auto        emitBinaryReg = [&](MicroReg dst, MicroReg src, MicroOp operation) {
-            MicroInstrOperand args[4] = {};
-            args[0].reg               = dst;
-            args[1].reg               = src;
-            args[2].opBits            = MicroOpBits::B64;
-            args[3].microOp           = operation;
+            const auto args = MicroOperands::regRegOp(dst, src, MicroOpBits::B64, operation);
             emitter.emit(MicroInstrOpcode::OpBinaryRegReg, args);
         };
         const auto emitCompareReg = [&](MicroReg lhs, MicroReg rhs) {
-            MicroInstrOperand args[3] = {};
-            args[0].reg               = lhs;
-            args[1].reg               = rhs;
-            args[2].opBits            = MicroOpBits::B64;
+            const auto args = MicroOperands::regReg(lhs, rhs, MicroOpBits::B64);
             emitter.emit(MicroInstrOpcode::CmpRegReg, args);
         };
         const auto emitCopy = [&](MicroReg dst, MicroReg src) {
-            MicroInstrOperand args[3] = {};
-            args[0].reg               = dst;
-            args[1].reg               = src;
-            args[2].opBits            = MicroOpBits::B64;
+            const auto args = MicroOperands::regReg(dst, src, MicroOpBits::B64);
             emitter.emit(MicroInstrOpcode::LoadRegReg, args);
         };
         const auto emitLoadImm = [&](MicroReg dst, uint64_t value) {
-            MicroInstrOperand args[3] = {};
-            args[0].reg               = dst;
-            args[1].opBits            = MicroOpBits::B64;
-            args[2].setImmediateValue(ApInt(value, 64));
+            const auto args = MicroOperands::regImm(dst, MicroOpBits::B64, ApInt(value, 64));
             emitter.emit(MicroInstrOpcode::LoadRegImm, args);
         };
         const auto emitLea = [&](MicroReg dst, MicroReg base, MicroReg index, uint64_t scale, int64_t disp) {
@@ -3560,11 +3453,7 @@ namespace
             // base + sext(r) * size, valid while sext(r) + bound - 1 stays within 32 signed bits.
             const MicroReg extended = freshInt();
             {
-                MicroInstrOperand args[4] = {};
-                args[0].reg               = extended;
-                args[1].reg               = bases[i].lin;
-                args[2].opBits            = MicroOpBits::B64;
-                args[3].opBits            = MicroOpBits::B32;
+                const auto args = MicroOperands::regRegExtend(extended, bases[i].lin, MicroOpBits::B64, MicroOpBits::B32);
                 emitter.emit(MicroInstrOpcode::LoadSignedExtRegReg, args);
             }
             const MicroReg limit = freshInt();
@@ -3656,11 +3545,7 @@ namespace
                     emitLea(address, load.base, load.index, load.scale, load.disp);
                 else
                 {
-                    MicroInstrOperand args[4] = {};
-                    args[0].reg               = address;
-                    args[1].reg               = load.base;
-                    args[2].opBits            = MicroOpBits::B64;
-                    args[3].valueU64          = static_cast<uint64_t>(load.disp);
+                    const auto args = MicroOperands::regMem(address, load.base, MicroOpBits::B64, static_cast<uint64_t>(load.disp));
                     emitter.emit(MicroInstrOpcode::LoadAddrRegMem, args);
                 }
                 emitBinaryReg(address, pointerOf(storeIndex), MicroOp::Subtract);
@@ -3704,11 +3589,8 @@ namespace
                     emitter.binaryImm(repeated, MicroOp::MultiplyUnsigned, pattern);
                     source = repeated;
                 }
-                const MicroReg    moved   = freshFloat();
-                MicroInstrOperand args[3] = {};
-                args[0].reg               = moved;
-                args[1].reg               = source;
-                args[2].opBits            = narrow ? MicroOpBits::B32 : bits;
+                const MicroReg moved = freshFloat();
+                const auto     args  = MicroOperands::regReg(moved, source, narrow ? MicroOpBits::B32 : bits);
                 emitter.emit(MicroInstrOpcode::LoadRegReg, args);
                 source = moved;
             }
@@ -3721,12 +3603,8 @@ namespace
                 args[0].reg = source;
                 emitter.emit(MicroInstrOpcode::LoadRegImm, args);
             }
-            splatRegs[i]                   = freshFloat();
-            MicroInstrOperand broadcast[4] = {};
-            broadcast[0].reg               = splatRegs[i];
-            broadcast[1].reg               = source;
-            broadcast[2].opBits            = vectorBits;
-            broadcast[3].microOp           = bits == MicroOpBits::B64 ? MicroOp::VecBroadcast64 : MicroOp::VecBroadcast32;
+            splatRegs[i]         = freshFloat();
+            const auto broadcast = MicroOperands::regRegOp(splatRegs[i], source, vectorBits, bits == MicroOpBits::B64 ? MicroOp::VecBroadcast64 : MicroOp::VecBroadcast32);
             emitter.emit(MicroInstrOpcode::VecUnaryRegReg, broadcast);
         }
 
@@ -3757,17 +3635,10 @@ namespace
         const MicroReg unsignedBias = usesUnsignedBias ? freshFloat() : MicroReg::invalid();
         if (usesUnsignedBias)
         {
-            MicroInstrOperand clear[2] = {};
-            clear[0].reg               = unsignedBias;
-            clear[1].opBits            = vectorBits;
+            const auto clear = MicroOperands::reg(unsignedBias, vectorBits);
             emitter.emit(MicroInstrOpcode::ClearReg, clear);
 
-            MicroInstrOperand ones[5] = {};
-            ones[0].reg               = unsignedBias;
-            ones[1].reg               = unsignedBias;
-            ones[2].reg               = unsignedBias;
-            ones[3].opBits            = vectorBits;
-            ones[4].microOp           = MicroOp::VecCmpEq64;
+            const auto ones = MicroOperands::regRegRegOp(unsignedBias, unsignedBias, unsignedBias, vectorBits, MicroOp::VecCmpEq64);
             emitter.emit(MicroInstrOpcode::OpBinaryRegRegReg, ones);
 
             MicroInstrOperand shift[5] = {};
@@ -3779,12 +3650,7 @@ namespace
             emitter.emit(MicroInstrOpcode::OpBinaryRegRegImm, shift);
         }
         const auto bias = [&](MicroReg dst, MicroReg src, MicroOpBits width) {
-            MicroInstrOperand args[5] = {};
-            args[0].reg               = dst;
-            args[1].reg               = src;
-            args[2].reg               = unsignedBias;
-            args[3].opBits            = width;
-            args[4].microOp           = MicroOp::VecXor;
+            const auto args = MicroOperands::regRegRegOp(dst, src, unsignedBias, width, MicroOp::VecXor);
             emitter.emit(MicroInstrOpcode::OpBinaryRegRegReg, args);
         };
 
@@ -3802,26 +3668,16 @@ namespace
                 source = freshInt();
                 emitLoadImm(source, reduction.scalarOp == MicroOp::And ? ~uint64_t{0} : 0);
             }
-            const MicroReg    moved   = freshFloat();
-            MicroInstrOperand args[3] = {};
-            args[0].reg               = moved;
-            args[1].reg               = source;
-            args[2].opBits            = bits;
+            const MicroReg moved = freshFloat();
+            const auto     args  = MicroOperands::regReg(moved, source, bits);
             emitter.emit(MicroInstrOpcode::LoadRegReg, args);
-            MicroInstrOperand broadcast[4] = {};
-            broadcast[0].reg               = accRegs[r][0];
-            broadcast[1].reg               = moved;
-            broadcast[2].opBits            = vectorBits;
-            broadcast[3].microOp           = bits == MicroOpBits::B64 ? MicroOp::VecBroadcast64 : MicroOp::VecBroadcast32;
+            const auto broadcast = MicroOperands::regRegOp(accRegs[r][0], moved, vectorBits, bits == MicroOpBits::B64 ? MicroOp::VecBroadcast64 : MicroOp::VecBroadcast32);
             emitter.emit(MicroInstrOpcode::VecUnaryRegReg, broadcast);
             if (reduction.usesBias())
                 bias(accRegs[r][0], accRegs[r][0], vectorBits);
             for (uint32_t i = 1; i < groupRegs; ++i)
             {
-                MicroInstrOperand copy[3] = {};
-                copy[0].reg               = accRegs[r][i];
-                copy[1].reg               = accRegs[r][0];
-                copy[2].opBits            = vectorBits;
+                const auto copy = MicroOperands::regReg(accRegs[r][i], accRegs[r][0], vectorBits);
                 emitter.emit(MicroInstrOpcode::LoadRegReg, copy);
             }
         }
@@ -3829,12 +3685,7 @@ namespace
         const MicroReg reductionMask    = usesReductionMask ? freshFloat() : MicroReg::invalid();
         const MicroReg biasedLane       = needsBiasedCopy ? freshFloat() : MicroReg::invalid();
         const auto     combineReduction = [&](const Reduction& reduction, MicroReg dst, MicroReg src, MicroOpBits width) {
-            MicroInstrOperand args[5] = {};
-            args[0].reg               = dst;
-            args[1].reg               = dst;
-            args[2].reg               = src;
-            args[3].opBits            = width;
-            args[4].microOp           = reduction.vecOp;
+            auto args = MicroOperands::regRegRegOp(dst, dst, src, width, reduction.vecOp);
             if (!reduction.usesMask())
             {
                 emitter.emit(MicroInstrOpcode::OpBinaryRegRegReg, args);
@@ -3882,12 +3733,7 @@ namespace
                         }
                         case Statement::Kind::Binary:
                         {
-                            MicroInstrOperand args[5] = {};
-                            args[0].reg               = laneRegs[statement.lane][i];
-                            args[1].reg               = operandReg(statement.lhs, i);
-                            args[2].reg               = operandReg(statement.rhs, i);
-                            args[3].opBits            = vectorBits;
-                            args[4].microOp           = statement.op;
+                            const auto args = MicroOperands::regRegRegOp(laneRegs[statement.lane][i], operandReg(statement.lhs, i), operandReg(statement.rhs, i), vectorBits, statement.op);
                             emitter.emit(MicroInstrOpcode::OpBinaryRegRegReg, args);
                             break;
                         }
@@ -3979,11 +3825,7 @@ namespace
             {
                 if (control == 0xB1 && bits == MicroOpBits::B64)
                     break;
-                MicroInstrOperand args[4] = {};
-                args[0].reg               = swapped;
-                args[1].reg               = total;
-                args[2].opBits            = MicroOpBits::B128;
-                args[3].valueU64          = control;
+                const auto args = MicroOperands::regMem(swapped, total, MicroOpBits::B128, control);
                 emitter.emit(MicroInstrOpcode::VecShuffleRegRegImm, args);
                 combineReduction(reduction, total, swapped, MicroOpBits::B128);
             }
@@ -3992,27 +3834,17 @@ namespace
             MicroReg scalar = total;
             if (!reduction.reg.isVirtualFloat())
             {
-                scalar                    = freshInt();
-                MicroInstrOperand args[3] = {};
-                args[0].reg               = scalar;
-                args[1].reg               = total;
-                args[2].opBits            = bits;
+                scalar          = freshInt();
+                const auto args = MicroOperands::regReg(scalar, total, bits);
                 emitter.emit(MicroInstrOpcode::LoadRegReg, args);
             }
             if (reduction.select != ReductionSelect::None)
             {
-                MicroInstrOperand args[3] = {};
-                args[0].reg               = reduction.reg;
-                args[1].reg               = scalar;
-                args[2].opBits            = bits;
+                const auto args = MicroOperands::regReg(reduction.reg, scalar, bits);
                 emitter.emit(MicroInstrOpcode::LoadRegReg, args);
                 continue;
             }
-            MicroInstrOperand args[4] = {};
-            args[0].reg               = reduction.reg;
-            args[1].reg               = scalar;
-            args[2].opBits            = bits;
-            args[3].microOp           = reduction.scalarOp;
+            const auto args = MicroOperands::regRegOp(reduction.reg, scalar, bits, reduction.scalarOp);
             emitter.emit(MicroInstrOpcode::OpBinaryRegReg, args);
         }
         {
@@ -4021,8 +3853,7 @@ namespace
         }
         emitter.jump(doneCond, doneId);
 
-        MicroInstrOperand doneLabel[1] = {};
-        doneLabel[0].valueU64          = doneId;
+        const auto doneLabel = MicroOperands::value(doneId);
         storage.insertDerivedBefore(operands, afterRef, MicroInstrOpcode::Label, doneLabel);
         builder.invalidateControlFlowGraph();
         context.passChanged = true;
@@ -4127,63 +3958,36 @@ namespace
             pending.push_back(std::move(instr));
         };
         const auto emitCmp = [&](MicroReg lhs, MicroReg rhs) {
-            MicroInstrOperand args[3] = {};
-            args[0].reg               = lhs;
-            args[1].reg               = rhs;
-            args[2].opBits            = MicroOpBits::B64;
+            const auto args = MicroOperands::regReg(lhs, rhs, MicroOpBits::B64);
             insert(MicroInstrOpcode::CmpRegReg, args);
         };
         const auto emitJump = [&](MicroCond cond, uint64_t target) {
-            MicroInstrOperand args[3] = {};
-            args[0].cpuCond           = cond;
-            args[1].opBits            = MicroOpBits::B32;
-            args[2].valueU64          = target;
+            const auto args = MicroOperands::jump(cond, MicroOpBits::B32, target);
             insert(MicroInstrOpcode::JumpCond, args);
         };
         const auto emitRegReg = [&](MicroInstrOpcode op, MicroReg dst, MicroReg src, MicroOpBits bits) {
-            MicroInstrOperand args[3] = {};
-            args[0].reg               = dst;
-            args[1].reg               = src;
-            args[2].opBits            = bits;
+            const auto args = MicroOperands::regReg(dst, src, bits);
             insert(op, args);
         };
         const auto emitBinary = [&](MicroReg dst, MicroReg src, MicroOp op, MicroOpBits bits) {
-            MicroInstrOperand args[4] = {};
-            args[0].reg               = dst;
-            args[1].reg               = src;
-            args[2].opBits            = bits;
-            args[3].microOp           = op;
+            const auto args = MicroOperands::regRegOp(dst, src, bits, op);
             insert(MicroInstrOpcode::OpBinaryRegReg, args);
         };
         const auto emitImm = [&](MicroReg dst, uint64_t value) {
-            MicroInstrOperand args[3] = {};
-            args[0].reg               = dst;
-            args[1].opBits            = MicroOpBits::B64;
-            args[2].setImmediateValue(ApInt(value, 64));
+            const auto args = MicroOperands::regImm(dst, MicroOpBits::B64, ApInt(value, 64));
             insert(MicroInstrOpcode::LoadRegImm, args);
         };
         const auto emitLabel = [&](uint64_t id) {
-            MicroInstrOperand args[1] = {};
-            args[0].valueU64          = id;
+            const auto args = MicroOperands::value(id);
             insert(MicroInstrOpcode::Label, args);
         };
 
         // Build 0x0A bytes in a vector without a task-owned constant relocation.
-        MicroInstrOperand scalarNeedle[3] = {};
-        scalarNeedle[0].reg               = lane;
-        scalarNeedle[1].opBits            = MicroOpBits::B32;
-        scalarNeedle[2].setImmediateValue(ApInt(0x0A0A0A0A, 32));
+        const auto scalarNeedle = MicroOperands::regImm(lane, MicroOpBits::B32, ApInt(0x0A0A0A0A, 32));
         insert(MicroInstrOpcode::LoadRegImm, scalarNeedle);
-        MicroInstrOperand needleMove[3] = {};
-        needleMove[0].reg               = needles;
-        needleMove[1].reg               = lane;
-        needleMove[2].opBits            = MicroOpBits::B32;
+        const auto needleMove = MicroOperands::regReg(needles, lane, MicroOpBits::B32);
         insert(MicroInstrOpcode::LoadRegReg, needleMove);
-        MicroInstrOperand needleBroadcast[4] = {};
-        needleBroadcast[0].reg               = needles;
-        needleBroadcast[1].reg               = needles;
-        needleBroadcast[2].opBits            = MicroOpBits::B128;
-        needleBroadcast[3].valueU64          = 0;
+        const auto needleBroadcast = MicroOperands::regMem(needles, needles, MicroOpBits::B128, 0);
         insert(MicroInstrOpcode::VecShuffleRegRegImm, needleBroadcast);
 
         emitLabel(groupId);
@@ -4208,42 +4012,21 @@ namespace
         loadOps[1].reg               = ptr;
         loadOps[2].opBits            = MicroOpBits::B128;
         insert(MicroInstrOpcode::LoadVecRegMem, loadOps);
-        MicroInstrOperand vectorOps[5] = {};
-        vectorOps[0].reg               = bytes;
-        vectorOps[1].reg               = bytes;
-        vectorOps[2].reg               = needles;
-        vectorOps[3].opBits            = MicroOpBits::B128;
-        vectorOps[4].microOp           = MicroOp::VecCmpEq8;
+        const auto vectorOps = MicroOperands::regRegRegOp(bytes, bytes, needles, MicroOpBits::B128, MicroOp::VecCmpEq8);
         insert(MicroInstrOpcode::OpBinaryRegRegReg, vectorOps);
-        MicroInstrOperand maskOps[4] = {};
-        maskOps[0].reg               = mask;
-        maskOps[1].reg               = bytes;
-        maskOps[2].opBits            = MicroOpBits::B128;
-        maskOps[3].microOp           = MicroOp::VecMoveMaskB;
+        const auto maskOps = MicroOperands::regRegOp(mask, bytes, MicroOpBits::B128, MicroOp::VecMoveMaskB);
         insert(MicroInstrOpcode::VecUnaryRegReg, maskOps);
         emitImm(lane, 0);
         emitCmp(mask, lane);
         emitJump(MicroCond::NotEqual, foundId);
         emitImm(lane, 16);
-        MicroInstrOperand addOps[4] = {};
-        addOps[0].reg               = counter;
-        addOps[1].reg               = lane;
-        addOps[2].opBits            = MicroOpBits::B64;
-        addOps[3].microOp           = MicroOp::Add;
+        const auto addOps = MicroOperands::regRegOp(counter, lane, MicroOpBits::B64, MicroOp::Add);
         insert(MicroInstrOpcode::OpBinaryRegReg, addOps);
         emitJump(MicroCond::Unconditional, groupId);
         emitLabel(foundId);
-        MicroInstrOperand scanOps[4] = {};
-        scanOps[0].reg               = lane;
-        scanOps[1].reg               = mask;
-        scanOps[2].opBits            = MicroOpBits::B64;
-        scanOps[3].microOp           = MicroOp::BitScanForward;
+        const auto scanOps = MicroOperands::regRegOp(lane, mask, MicroOpBits::B64, MicroOp::BitScanForward);
         insert(MicroInstrOpcode::OpBinaryRegReg, scanOps);
-        MicroInstrOperand addLaneOps[4] = {};
-        addLaneOps[0].reg               = counter;
-        addLaneOps[1].reg               = lane;
-        addLaneOps[2].opBits            = MicroOpBits::B64;
-        addLaneOps[3].microOp           = MicroOp::Add;
+        const auto addLaneOps = MicroOperands::regRegOp(counter, lane, MicroOpBits::B64, MicroOp::Add);
         insert(MicroInstrOpcode::OpBinaryRegReg, addLaneOps);
         emitJump(MicroCond::Unconditional, exitId);
         emitLabel(scalarId);
@@ -4385,29 +4168,18 @@ namespace
         const MicroInstrOperand originalCmp[3]  = {cmpOps[0], cmpOps[1], cmpOps[2]};
         const MicroInstrOperand originalStep[4] = {stepOps[0], stepOps[1], stepOps[2], stepOps[3]};
 
-        MicroInstrOperand boundCheck[3] = {};
-        boundCheck[0].reg               = bound;
-        boundCheck[1].opBits            = MicroOpBits::B64;
-        boundCheck[2].setImmediateValue(ApInt(limits.partialFactor, 64));
+        const auto boundCheck = MicroOperands::regImm(bound, MicroOpBits::B64, ApInt(limits.partialFactor, 64));
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::CmpRegImm, boundCheck);
         MicroInstrOperand shortJump[3] = {};
         shortJump[0].cpuCond           = MicroCond::Below;
         shortJump[1]                   = jumpBits;
         shortJump[2].valueU64          = headerId;
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::JumpCond, shortJump);
-        MicroInstrOperand limitCopy[3] = {};
-        limitCopy[0].reg               = limit;
-        limitCopy[1].reg               = bound;
-        limitCopy[2].opBits            = MicroOpBits::B64;
-        const auto        groupEntry   = storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::LoadRegReg, limitCopy);
-        MicroInstrOperand limitSub[4]  = {};
-        limitSub[0].reg                = limit;
-        limitSub[1].opBits             = MicroOpBits::B64;
-        limitSub[2].microOp            = MicroOp::Subtract;
-        limitSub[3].setImmediateValue(ApInt(limits.partialFactor - 1, 64));
+        const auto limitCopy  = MicroOperands::regReg(limit, bound, MicroOpBits::B64);
+        const auto groupEntry = storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::LoadRegReg, limitCopy);
+        const auto limitSub   = MicroOperands::regOpImm(limit, MicroOpBits::B64, MicroOp::Subtract, ApInt(limits.partialFactor - 1, 64));
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::OpBinaryRegImm, limitSub);
-        MicroInstrOperand groupLabel[1] = {};
-        groupLabel[0].valueU64          = groupId;
+        const auto groupLabel = MicroOperands::value(groupId);
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::Label, groupLabel);
 
         for (uint64_t copy = 0; copy < limits.partialFactor; ++copy)
@@ -4431,10 +4203,7 @@ namespace
         MicroInstrOperand groupStep[4] = {originalStep[0], originalStep[1], originalStep[2], originalStep[3]};
         groupStep[3].setImmediateValue(ApInt(limits.partialFactor, 64));
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::OpBinaryRegImm, groupStep);
-        MicroInstrOperand groupCmp[3] = {};
-        groupCmp[0].reg               = counter;
-        groupCmp[1].reg               = limit;
-        groupCmp[2].opBits            = MicroOpBits::B64;
+        const auto groupCmp = MicroOperands::regReg(counter, limit, MicroOpBits::B64);
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::CmpRegReg, groupCmp);
         MicroInstrOperand groupJump[3] = {};
         groupJump[0].cpuCond           = MicroCond::Below;
@@ -4447,8 +4216,7 @@ namespace
         exitJump[1]                   = jumpBits;
         exitJump[2].valueU64          = exitId;
         storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::JumpCond, exitJump);
-        MicroInstrOperand exitLabel[1] = {};
-        exitLabel[0].valueU64          = exitId;
+        const auto exitLabel = MicroOperands::value(exitId);
         storage.insertDerivedBefore(operands, afterRef, MicroInstrOpcode::Label, exitLabel);
 
         builder.invalidateControlFlowGraph();
@@ -4559,21 +4327,12 @@ namespace
         initOps[2].setImmediateValue(ApInt(0, getNumBits(bits)));
         stepOps[2].microOp = MicroOp::Add;
 
-        MicroInstrOperand bound[3];
-        bound[0].reg    = counter;
-        bound[1].opBits = bits;
-        bound[2].setImmediateValue(ApInt(trips, getNumBits(bits)));
+        const auto bound = MicroOperands::regImm(counter, bits, ApInt(trips, getNumBits(bits)));
         storage.insertDerivedBefore(operands, order[latch], MicroInstrOpcode::CmpRegImm, bound);
-        MicroInstrOperand jump[3];
-        jump[0].cpuCond  = MicroCond::Below;
-        jump[1].opBits   = jumpBits;
-        jump[2].valueU64 = headerLabel;
+        const auto jump = MicroOperands::jump(MicroCond::Below, jumpBits, headerLabel);
         storage.insertDerivedBefore(operands, order[latch], MicroInstrOpcode::JumpCond, jump);
 
-        MicroInstrOperand zero[3];
-        zero[0].reg    = counter;
-        zero[1].opBits = bits;
-        zero[2].setImmediateValue(ApInt(0, getNumBits(bits)));
+        const auto zero = MicroOperands::regImm(counter, bits, ApInt(0, getNumBits(bits)));
         storage.insertDerivedBefore(operands, order[latch + 2], MicroInstrOpcode::LoadRegImm, zero);
 
         storage.erase(order[latch]);
@@ -4652,11 +4411,7 @@ namespace
         const uint64_t           headerLabel = jumpOps[2].valueU64;
         const MicroReg           counter     = loop.counter;
 
-        MicroInstrOperand add[4];
-        add[0].reg     = counter;
-        add[1].opBits  = bits;
-        add[2].microOp = MicroOp::Add;
-        add[3].setImmediateValue(ApInt(loop.step, getNumBits(bits)));
+        const auto add = MicroOperands::regOpImm(counter, bits, MicroOp::Add, ApInt(loop.step, getNumBits(bits)));
         if (loop.temporary.isValid())
             storage.insertDerivedBefore(operands, order[latch], MicroInstrOpcode::OpBinaryRegImm, add);
         MicroInstrOperand bound[3];
@@ -4664,17 +4419,11 @@ namespace
         bound[1].opBits = bits;
         bound[2].setImmediateValue(ApInt(loop.bound, getNumBits(bits)));
         storage.insertDerivedBefore(operands, order[latch], MicroInstrOpcode::CmpRegImm, bound);
-        MicroInstrOperand jump[3];
-        jump[0].cpuCond  = MicroCond::Below;
-        jump[1].opBits   = jumpBits;
-        jump[2].valueU64 = headerLabel;
+        const auto jump = MicroOperands::jump(MicroCond::Below, jumpBits, headerLabel);
         storage.insertDerivedBefore(operands, order[latch], MicroInstrOpcode::JumpCond, jump);
         if (temporary.isValid())
         {
-            MicroInstrOperand copy[3];
-            copy[0].reg    = temporary;
-            copy[1].reg    = counter;
-            copy[2].opBits = bits;
+            const auto copy = MicroOperands::regReg(temporary, counter, bits);
             storage.insertDerivedBefore(operands, order[latch + 1], MicroInstrOpcode::LoadRegReg, copy);
         }
 
@@ -5040,21 +4789,15 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                     }
                     if (haveSumInit)
                     {
-                        const uint64_t    progression  = trips * (2 * initValue + (trips - 1) * step) / 2;
-                        const uint64_t    updatedSum   = bodyOps[3].microOp == MicroOp::Add ? initialSum + progression : initialSum - progression;
-                        const uint64_t    finalSum     = sumBits == MicroOpBits::B32 ? static_cast<uint32_t>(updatedSum) : updatedSum;
-                        const uint32_t    sumWidth     = sumBits == MicroOpBits::B32 ? 32 : 64;
-                        const uint32_t    counterWidth = counterBits == MicroOpBits::B32 ? 32 : 64;
-                        MicroInstrOperand resultOps[3] = {};
-                        resultOps[0].reg               = accumulator;
-                        resultOps[1].opBits            = sumBits;
-                        resultOps[2].setImmediateValue(ApInt(finalSum, sumWidth));
+                        const uint64_t progression  = trips * (2 * initValue + (trips - 1) * step) / 2;
+                        const uint64_t updatedSum   = bodyOps[3].microOp == MicroOp::Add ? initialSum + progression : initialSum - progression;
+                        const uint64_t finalSum     = sumBits == MicroOpBits::B32 ? static_cast<uint32_t>(updatedSum) : updatedSum;
+                        const uint32_t sumWidth     = sumBits == MicroOpBits::B32 ? 32 : 64;
+                        const uint32_t counterWidth = counterBits == MicroOpBits::B32 ? 32 : 64;
+                        const auto     resultOps    = MicroOperands::regImm(accumulator, sumBits, ApInt(finalSum, sumWidth));
                         storage.insertDerivedBefore(operands, bodyRef, MicroInstrOpcode::LoadRegImm, resultOps);
 
-                        MicroInstrOperand exitOps[3] = {};
-                        exitOps[0].reg               = counter;
-                        exitOps[1].opBits            = counterBits;
-                        exitOps[2].setImmediateValue(ApInt(initValue + trips * step, counterWidth));
+                        const auto exitOps = MicroOperands::regImm(counter, counterBits, ApInt(initValue + trips * step, counterWidth));
                         storage.insertDerivedBefore(operands, order[jccOrdinal - 2], MicroInstrOpcode::LoadRegImm, exitOps);
                         storage.erase(bodyRef);
                         storage.erase(order[jccOrdinal - 2]);
@@ -5390,10 +5133,7 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                 }
                 else
                 {
-                    MicroInstrOperand counterOps[3];
-                    counterOps[0].reg    = copyCounter;
-                    counterOps[1].opBits = counterBits;
-                    counterOps[2].setImmediateValue(ApInt(initValue + k * step, getNumBits(counterBits)));
+                    const auto counterOps = MicroOperands::regImm(copyCounter, counterBits, ApInt(initValue + k * step, getNumBits(counterBits)));
                     storage.insertDerivedBefore(operands, addRef, MicroInstrOpcode::LoadRegImm, counterOps);
                 }
 
@@ -5429,13 +5169,9 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                         const MicroReg  pointer = newOps[0].reg;
                         const uint32_t* nameIt  = currentName.find(pointer.packed);
                         SWC_ASSERT(nextFreshInt < MicroReg::K_MAX_INDEX);
-                        const MicroReg    fresh = MicroReg::virtualIntReg(nextFreshInt++);
-                        const uint64_t    delta = newOps[2].microOp == MicroOp::Add ? newOps[3].valueU64 : 0 - newOps[3].valueU64;
-                        MicroInstrOperand address[4];
-                        address[0].reg      = fresh;
-                        address[1].reg      = nameIt ? MicroReg::fromPacked(*nameIt) : pointer;
-                        address[2].opBits   = MicroOpBits::B64;
-                        address[3].valueU64 = delta;
+                        const MicroReg fresh   = MicroReg::virtualIntReg(nextFreshInt++);
+                        const uint64_t delta   = newOps[2].microOp == MicroOp::Add ? newOps[3].valueU64 : 0 - newOps[3].valueU64;
+                        const auto     address = MicroOperands::regMem(fresh, nameIt ? MicroReg::fromPacked(*nameIt) : pointer, MicroOpBits::B64, delta);
                         storage.insertDerivedBefore(operands, addRef, MicroInstrOpcode::LoadAddrRegMem, address);
                         currentName.getOrInsert(pointer.packed) = fresh.packed;
                         continue;
@@ -5506,18 +5242,12 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                     const uint32_t* nameIt = currentName.find(pointer.packed);
                     if (!nameIt)
                         continue;
-                    MicroInstrOperand copyOps[3];
-                    copyOps[0].reg    = pointer;
-                    copyOps[1].reg    = MicroReg::fromPacked(*nameIt);
-                    copyOps[2].opBits = MicroOpBits::B64;
+                    const auto copyOps = MicroOperands::regReg(pointer, MicroReg::fromPacked(*nameIt), MicroOpBits::B64);
                     storage.insertDerivedBefore(operands, addRef, MicroInstrOpcode::LoadRegReg, copyOps);
                 }
 
                 // Post-loop readers of the counter see its exit value.
-                MicroInstrOperand exitOps[3];
-                exitOps[0].reg    = counter;
-                exitOps[1].opBits = counterBits;
-                exitOps[2].setImmediateValue(ApInt(initValue + trips * step, getNumBits(counterBits)));
+                const auto exitOps = MicroOperands::regImm(counter, counterBits, ApInt(initValue + trips * step, getNumBits(counterBits)));
                 storage.insertDerivedBefore(operands, addRef, MicroInstrOpcode::LoadRegImm, exitOps);
 
                 storage.erase(addRef);

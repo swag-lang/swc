@@ -2,6 +2,7 @@
 #include "Backend/Micro/Passes/Pass.StrengthReduction.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -296,28 +297,17 @@ namespace
         {
             if (!nextVirtualIntRegIndex)
                 nextVirtualIntRegIndex = MicroPassHelpers::computeNextVirtualIntRegIndex(context);
-            const MicroReg    inverseReg = MicroReg::virtualIntReg(nextVirtualIntRegIndex++);
-            MicroInstrOperand loadOps[3];
-            loadOps[0].reg    = inverseReg;
-            loadOps[1].opBits = MicroOpBits::B64;
-            loadOps[2].setImmediateValue(ApInt(inverse, 64));
+            const MicroReg inverseReg = MicroReg::virtualIntReg(nextVirtualIntRegIndex++);
+            const auto     loadOps    = MicroOperands::regImm(inverseReg, MicroOpBits::B64, ApInt(inverse, 64));
             storage.insertDerivedBefore(operands, instRef, MicroInstrOpcode::LoadRegImm, loadOps);
-            MicroInstrOperand mulOps[4];
-            mulOps[0].reg     = value;
-            mulOps[1].reg     = inverseReg;
-            mulOps[2].opBits  = MicroOpBits::B64;
-            mulOps[3].microOp = MicroOp::MultiplySigned;
+            const auto mulOps = MicroOperands::regRegOp(value, inverseReg, MicroOpBits::B64, MicroOp::MultiplySigned);
             storage.insertDerivedBefore(operands, instRef, MicroInstrOpcode::OpBinaryRegReg, mulOps);
             storage.erase(instRef);
         }
 
         if (shift)
         {
-            MicroInstrOperand rotateOps[4];
-            rotateOps[0].reg     = value;
-            rotateOps[1].opBits  = opBits;
-            rotateOps[2].microOp = MicroOp::RotateRight;
-            rotateOps[3].setImmediateValue(ApInt(shift, bits));
+            const auto rotateOps = MicroOperands::regOpImm(value, opBits, MicroOp::RotateRight, ApInt(shift, bits));
             storage.insertDerivedBefore(operands, cmpRef, MicroInstrOpcode::OpBinaryRegImm, rotateOps);
         }
 
@@ -351,61 +341,36 @@ namespace
 
         void emitLoadImm(MicroReg reg, uint64_t value) const
         {
-            MicroInstrOperand ops[3];
-            ops[0].reg    = reg;
-            ops[1].opBits = opBits;
-            ops[2].setImmediateValue(ApInt(value, getNumBits(opBits)));
+            const auto ops = MicroOperands::regImm(reg, opBits, ApInt(value, getNumBits(opBits)));
             storage->insertDerivedBefore(*operands, beforeRef, MicroInstrOpcode::LoadRegImm, ops);
         }
 
         void emitCopy(MicroReg dst, MicroReg src) const
         {
-            MicroInstrOperand ops[3];
-            ops[0].reg    = dst;
-            ops[1].reg    = src;
-            ops[2].opBits = opBits;
+            const auto ops = MicroOperands::regReg(dst, src, opBits);
             storage->insertDerivedBefore(*operands, beforeRef, MicroInstrOpcode::LoadRegReg, ops);
         }
 
         void emitOpRegImm(MicroReg reg, MicroOp op, uint64_t value) const
         {
-            MicroInstrOperand ops[4];
-            ops[0].reg     = reg;
-            ops[1].opBits  = opBits;
-            ops[2].microOp = op;
-            ops[3].setImmediateValue(ApInt(value, getNumBits(opBits)));
+            const auto ops = MicroOperands::regOpImm(reg, opBits, op, ApInt(value, getNumBits(opBits)));
             storage->insertDerivedBefore(*operands, beforeRef, MicroInstrOpcode::OpBinaryRegImm, ops);
         }
 
         void emitOpRegReg(MicroReg dst, MicroReg src, MicroOp op) const
         {
-            MicroInstrOperand ops[4];
-            ops[0].reg     = dst;
-            ops[1].reg     = src;
-            ops[2].opBits  = opBits;
-            ops[3].microOp = op;
+            const auto ops = MicroOperands::regRegOp(dst, src, opBits, op);
             storage->insertDerivedBefore(*operands, beforeRef, MicroInstrOpcode::OpBinaryRegReg, ops);
         }
 
         // wideReg = (wideReg * multiplier) >> shift, in 64 bits.
         void emitMultiplyShift64(MicroReg wideReg, MicroReg magicReg, uint64_t multiplier, MicroOp shiftOp, uint32_t shift) const
         {
-            MicroInstrOperand loadOps[3];
-            loadOps[0].reg    = magicReg;
-            loadOps[1].opBits = MicroOpBits::B64;
-            loadOps[2].setImmediateValue(ApInt(multiplier, 64));
+            const auto loadOps = MicroOperands::regImm(magicReg, MicroOpBits::B64, ApInt(multiplier, 64));
             storage->insertDerivedBefore(*operands, beforeRef, MicroInstrOpcode::LoadRegImm, loadOps);
-            MicroInstrOperand mulOps[4];
-            mulOps[0].reg     = wideReg;
-            mulOps[1].reg     = magicReg;
-            mulOps[2].opBits  = MicroOpBits::B64;
-            mulOps[3].microOp = MicroOp::MultiplySigned;
+            const auto mulOps = MicroOperands::regRegOp(wideReg, magicReg, MicroOpBits::B64, MicroOp::MultiplySigned);
             storage->insertDerivedBefore(*operands, beforeRef, MicroInstrOpcode::OpBinaryRegReg, mulOps);
-            MicroInstrOperand shiftOps[4];
-            shiftOps[0].reg     = wideReg;
-            shiftOps[1].opBits  = MicroOpBits::B64;
-            shiftOps[2].microOp = shiftOp;
-            shiftOps[3].setImmediateValue(ApInt(shift, 64));
+            const auto shiftOps = MicroOperands::regOpImm(wideReg, MicroOpBits::B64, shiftOp, ApInt(shift, 64));
             storage->insertDerivedBefore(*operands, beforeRef, MicroInstrOpcode::OpBinaryRegImm, shiftOps);
         }
 
@@ -423,13 +388,9 @@ namespace
         // dst = (sext(dst) * sext(multiplier)) >> shift, arithmetic, in 64 bits.
         void emitWideSignedHigh32(MicroReg dst, uint64_t multiplier, uint32_t shift) const
         {
-            const MicroReg    wideReg  = allocVirtualReg();
-            const MicroReg    magicReg = allocVirtualReg();
-            MicroInstrOperand extendOps[4];
-            extendOps[0].reg    = wideReg;
-            extendOps[1].reg    = dst;
-            extendOps[2].opBits = MicroOpBits::B64;
-            extendOps[3].opBits = MicroOpBits::B32;
+            const MicroReg wideReg   = allocVirtualReg();
+            const MicroReg magicReg  = allocVirtualReg();
+            const auto     extendOps = MicroOperands::regRegExtend(wideReg, dst, MicroOpBits::B64, MicroOpBits::B32);
             storage->insertDerivedBefore(*operands, beforeRef, MicroInstrOpcode::LoadSignedExtRegReg, extendOps);
             emitMultiplyShift64(wideReg, magicReg, static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(multiplier))), MicroOp::ShiftArithmeticRight, shift);
             emitCopy(dst, wideReg);
@@ -499,16 +460,9 @@ namespace
             const MicroReg roundedReg = allocVirtualReg();
             emitCopy(roundedReg, dividend);
             emitOpRegImm(roundedReg, MicroOp::Add, (1ull << log2Divisor) - 1);
-            MicroInstrOperand cmpOps[3];
-            cmpOps[0].reg    = dividend;
-            cmpOps[1].opBits = opBits;
-            cmpOps[2].setImmediateValue(ApInt(uint64_t{0}, getNumBits(opBits)));
+            const auto cmpOps = MicroOperands::regImm(dividend, opBits, ApInt(uint64_t{0}, getNumBits(opBits)));
             storage->insertDerivedBefore(*operands, beforeRef, MicroInstrOpcode::CmpRegImm, cmpOps);
-            MicroInstrOperand selectOps[4];
-            selectOps[0].reg     = roundedReg;
-            selectOps[1].reg     = dividend;
-            selectOps[2].cpuCond = MicroCond::GreaterOrEqual;
-            selectOps[3].opBits  = opBits;
+            const auto selectOps = MicroOperands::regRegCond(roundedReg, dividend, MicroCond::GreaterOrEqual, opBits);
             storage->insertDerivedBefore(*operands, beforeRef, MicroInstrOpcode::LoadCondRegReg, selectOps);
             return roundedReg;
         }

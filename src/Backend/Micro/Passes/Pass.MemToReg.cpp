@@ -4,6 +4,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -1913,10 +1914,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 }
                 else
                 {
-                    MicroInstrOperand moveOps[3];
-                    moveOps[0].reg    = scalar;
-                    moveOps[1].reg    = vector;
-                    moveOps[2].opBits = narrowing.bytes == 8 ? MicroOpBits::B64 : MicroOpBits::B32;
+                    const auto moveOps = MicroOperands::regReg(scalar, vector, narrowing.bytes == 8 ? MicroOpBits::B64 : MicroOpBits::B32);
                     storage.insertDerivedBefore(operands, narrowing.ref, MicroInstrOpcode::LoadRegReg, moveOps);
                 }
 
@@ -2780,12 +2778,8 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
     const auto vectorLaneSource = [&](MicroReg vector, uint64_t at, MicroOpBits bits, MicroInstrRef before) {
         if (!at)
             return vector;
-        const MicroReg    lane = MicroReg::virtualFloatReg(nextVirtualFloatRegIndex++);
-        MicroInstrOperand shuffleOps[4];
-        shuffleOps[0].reg      = lane;
-        shuffleOps[1].reg      = vector;
-        shuffleOps[2].opBits   = MicroOpBits::B128;
-        shuffleOps[3].valueU64 = bits == MicroOpBits::B64 ? 0xEE : at / 4;
+        const MicroReg lane       = MicroReg::virtualFloatReg(nextVirtualFloatRegIndex++);
+        const auto     shuffleOps = MicroOperands::regMem(lane, vector, MicroOpBits::B128, bits == MicroOpBits::B64 ? 0xEE : at / 4);
         storage.insertDerivedBefore(operands, before, MicroInstrOpcode::VecShuffleRegRegImm, shuffleOps);
         return lane;
     };
@@ -2846,16 +2840,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 field      = MicroReg::virtualIntReg(nextVirtualIntRegIndex++);
                 fieldShift = shift;
                 floatFields.fill(MicroReg::invalid());
-                MicroInstrOperand copyOps[3];
-                copyOps[0].reg    = field;
-                copyOps[1].reg    = word;
-                copyOps[2].opBits = MicroOpBits::B64;
+                const auto copyOps = MicroOperands::regReg(field, word, MicroOpBits::B64);
                 storage.insertDerivedBefore(operands, afterWrite, MicroInstrOpcode::LoadRegReg, copyOps);
-                MicroInstrOperand shiftOps[4];
-                shiftOps[0].reg     = field;
-                shiftOps[1].opBits  = MicroOpBits::B64;
-                shiftOps[2].microOp = MicroOp::ShiftRight;
-                shiftOps[3].setImmediateValue(ApInt(shift, 64));
+                const auto shiftOps = MicroOperands::regOpImm(field, MicroOpBits::B64, MicroOp::ShiftRight, ApInt(shift, 64));
                 storage.insertDerivedBefore(operands, afterWrite, MicroInstrOpcode::OpBinaryRegImm, shiftOps);
             }
 
@@ -2870,11 +2857,8 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             MicroReg& floatField = floatFields[acc.bits == MicroOpBits::B64 ? 1 : 0];
             if (!floatField.isValid())
             {
-                floatField = MicroReg::virtualFloatReg(nextVirtualFloatRegIndex++);
-                MicroInstrOperand moveOps[3];
-                moveOps[0].reg    = floatField;
-                moveOps[1].reg    = field;
-                moveOps[2].opBits = acc.bits;
+                floatField         = MicroReg::virtualFloatReg(nextVirtualFloatRegIndex++);
+                const auto moveOps = MicroOperands::regReg(floatField, field, acc.bits);
                 storage.insertDerivedBefore(operands, afterWrite, MicroInstrOpcode::LoadRegReg, moveOps);
             }
             rewriteSlotAccess(storage, operands, acc, floatField);
@@ -2911,12 +2895,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     // This is a narrowing move. A plain 128-bit copy can be
                     // coalesced with the 256-bit source by later passes, which
                     // would expose the upper bits cleared by the load.
-                    MicroInstrOperand lowOps[5];
-                    lowOps[0].reg     = read->ops(operands)[0].reg;
-                    lowOps[1].reg     = vector;
-                    lowOps[2].reg     = vector;
-                    lowOps[3].opBits  = MicroOpBits::B128;
-                    lowOps[4].microOp = MicroOp::VecAnd;
+                    const auto lowOps = MicroOperands::regRegRegOp(read->ops(operands)[0].reg, vector, vector, MicroOpBits::B128, MicroOp::VecAnd);
                     read->opsRef      = operands.append(lowOps);
                     read->op          = MicroInstrOpcode::OpBinaryRegRegReg;
                     read->numOperands = 5;
@@ -2950,11 +2929,8 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             {
                 const MicroReg laneSource = vectorLaneSource(vector, at, acc.bits, afterWrite);
 
-                lane = MicroReg::virtualIntReg(nextVirtualIntRegIndex++);
-                MicroInstrOperand moveOps[3];
-                moveOps[0].reg    = lane;
-                moveOps[1].reg    = laneSource;
-                moveOps[2].opBits = acc.bits;
+                lane               = MicroReg::virtualIntReg(nextVirtualIntRegIndex++);
+                const auto moveOps = MicroOperands::regReg(lane, laneSource, acc.bits);
                 storage.insertDerivedBefore(operands, afterWrite, MicroInstrOpcode::LoadRegReg, moveOps);
             }
 
@@ -2970,11 +2946,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
         const uint64_t    wordMask = record.bytes == 8 ? ~0ull : 0xFFFFFFFFull;
 
         const auto insertBinaryImm = [&](const MicroInstrRef before, const MicroOp op, const uint64_t value) {
-            MicroInstrOperand binOps[4];
-            binOps[0].reg     = word;
-            binOps[1].opBits  = wordBits;
-            binOps[2].microOp = op;
-            binOps[3].setImmediateValue(ApInt(value & wordMask, getNumBits(wordBits)));
+            const auto binOps = MicroOperands::regOpImm(word, wordBits, op, ApInt(value & wordMask, getNumBits(wordBits)));
             storage.insertDerivedBefore(operands, before, MicroInstrOpcode::OpBinaryRegImm, binOps);
         };
 
@@ -2999,17 +2971,10 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     rewriteSlotAccess(storage, operands, acc, word);
                     continue;
                 }
-                const MicroReg    field = MicroReg::virtualIntReg(nextVirtualIntRegIndex++);
-                MicroInstrOperand copyOps[3];
-                copyOps[0].reg    = field;
-                copyOps[1].reg    = word;
-                copyOps[2].opBits = wordBits;
+                const MicroReg field   = MicroReg::virtualIntReg(nextVirtualIntRegIndex++);
+                const auto     copyOps = MicroOperands::regReg(field, word, wordBits);
                 storage.insertDerivedBefore(operands, acc.ref, MicroInstrOpcode::LoadRegReg, copyOps);
-                MicroInstrOperand shiftOps[4];
-                shiftOps[0].reg     = field;
-                shiftOps[1].opBits  = wordBits;
-                shiftOps[2].microOp = MicroOp::ShiftRight;
-                shiftOps[3].setImmediateValue(ApInt(shift, getNumBits(wordBits)));
+                const auto shiftOps = MicroOperands::regOpImm(field, wordBits, MicroOp::ShiftRight, ApInt(shift, getNumBits(wordBits)));
                 storage.insertDerivedBefore(operands, acc.ref, MicroInstrOpcode::OpBinaryRegImm, shiftOps);
                 rewriteSlotAccess(storage, operands, acc, field);
                 continue;
@@ -3037,10 +3002,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 const uint64_t value = (imm << shift) & fieldMask;
                 if (value && wordZero)
                 {
-                    MicroInstrOperand loadOps[3];
-                    loadOps[0].reg    = word;
-                    loadOps[1].opBits = wordBits;
-                    loadOps[2].setImmediateValue(ApInt(value, getNumBits(wordBits)));
+                    const auto loadOps = MicroOperands::regImm(word, wordBits, ApInt(value, getNumBits(wordBits)));
                     storage.insertDerivedBefore(operands, acc.ref, MicroInstrOpcode::LoadRegImm, loadOps);
                 }
                 else if (value)
@@ -3048,44 +3010,29 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             }
             else
             {
-                const MicroReg    part = MicroReg::virtualIntReg(nextVirtualIntRegIndex++);
-                MicroInstrOperand extendOps[4];
-                extendOps[0].reg    = part;
-                extendOps[1].reg    = src;
-                extendOps[2].opBits = wordBits;
-                extendOps[3].opBits = acc.bits;
+                const MicroReg part      = MicroReg::virtualIntReg(nextVirtualIntRegIndex++);
+                auto           extendOps = MicroOperands::regRegExtend(part, src, wordBits, acc.bits);
                 if (count == 4)
                 {
                     // A 32-bit copy clears the upper half.
                     extendOps[2].opBits = MicroOpBits::B32;
-                    storage.insertDerivedBefore(operands, acc.ref, MicroInstrOpcode::LoadRegReg, std::span<const MicroInstrOperand>(extendOps, 3));
+                    storage.insertDerivedBefore(operands, acc.ref, MicroInstrOpcode::LoadRegReg, std::span(extendOps).first(3));
                 }
                 else
                     storage.insertDerivedBefore(operands, acc.ref, MicroInstrOpcode::LoadZeroExtRegReg, extendOps);
                 if (shift)
                 {
-                    MicroInstrOperand shiftOps[4];
-                    shiftOps[0].reg     = part;
-                    shiftOps[1].opBits  = wordBits;
-                    shiftOps[2].microOp = MicroOp::ShiftLeft;
-                    shiftOps[3].setImmediateValue(ApInt(shift, getNumBits(wordBits)));
+                    const auto shiftOps = MicroOperands::regOpImm(part, wordBits, MicroOp::ShiftLeft, ApInt(shift, getNumBits(wordBits)));
                     storage.insertDerivedBefore(operands, acc.ref, MicroInstrOpcode::OpBinaryRegImm, shiftOps);
                 }
                 if (wordZero)
                 {
-                    MicroInstrOperand copyOps[3];
-                    copyOps[0].reg    = word;
-                    copyOps[1].reg    = part;
-                    copyOps[2].opBits = wordBits;
+                    const auto copyOps = MicroOperands::regReg(word, part, wordBits);
                     storage.insertDerivedBefore(operands, acc.ref, MicroInstrOpcode::LoadRegReg, copyOps);
                 }
                 else
                 {
-                    MicroInstrOperand orOps[4];
-                    orOps[0].reg     = word;
-                    orOps[1].reg     = part;
-                    orOps[2].opBits  = wordBits;
-                    orOps[3].microOp = MicroOp::Or;
+                    const auto orOps = MicroOperands::regRegOp(word, part, wordBits, MicroOp::Or);
                     storage.insertDerivedBefore(operands, acc.ref, MicroInstrOpcode::OpBinaryRegReg, orOps);
                 }
             }

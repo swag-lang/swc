@@ -2,6 +2,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroSsaState.h"
@@ -552,9 +553,7 @@ bool SlpVectorize::exposeScalarValues(MicroPassContext& context)
         auto* instruction = context.instructions->ptr(rewrite.reference);
         if (rewrite.clearDestination)
         {
-            MicroInstrOperand clear[2];
-            clear[0].reg    = rewrite.operands[0].reg;
-            clear[1].opBits = MicroOpBits::B64;
+            const auto clear = MicroOperands::reg(rewrite.operands[0].reg, MicroOpBits::B64);
             context.instructions->insertDerivedBefore(*context.operands, rewrite.reference, MicroInstrOpcode::ClearReg, clear);
             instruction = context.instructions->ptr(rewrite.reference);
         }
@@ -571,14 +570,9 @@ bool SlpVectorize::exposeScalarValues(MicroPassContext& context)
     }
     for (const ScalarExitCopy& copy : exitCopies)
     {
-        MicroInstrOperand clear[2];
-        clear[0].reg    = copy.destination;
-        clear[1].opBits = MicroOpBits::B64;
+        const auto clear = MicroOperands::reg(copy.destination, MicroOpBits::B64);
         context.instructions->insertDerivedBefore(*context.operands, copy.before, MicroInstrOpcode::ClearReg, clear);
-        MicroInstrOperand move[3];
-        move[0].reg    = copy.destination;
-        move[1].reg    = copy.source;
-        move[2].opBits = MicroOpBits::B64;
+        const auto move = MicroOperands::regReg(copy.destination, copy.source, MicroOpBits::B64);
         context.instructions->insertDerivedBefore(*context.operands, copy.before, MicroInstrOpcode::LoadRegReg, move);
     }
     context.builder->invalidateControlFlowGraph();
@@ -716,19 +710,14 @@ namespace
                     }
                 if (callBetween)
                     continue;
-                const auto        lowReg      = lo[0].reg;
-                const auto        highReg     = hi[0].reg;
-                const auto        destination = pack[0].reg;
-                const auto        firstInput  = a[1].reg;
-                const auto        secondInput = b[1].reg;
-                const auto        vector      = MicroReg::virtualFloatReg(next++);
-                const auto        upper       = MicroReg::virtualFloatReg(next++);
-                MicroInstrOperand subtract[5] = {};
-                subtract[0].reg               = vector;
-                subtract[1].reg               = firstInput;
-                subtract[2].reg               = secondInput;
-                subtract[3].opBits            = MicroOpBits::B128;
-                subtract[4].microOp           = MicroOp::VecSubF64;
+                const auto lowReg      = lo[0].reg;
+                const auto highReg     = hi[0].reg;
+                const auto destination = pack[0].reg;
+                const auto firstInput  = a[1].reg;
+                const auto secondInput = b[1].reg;
+                const auto vector      = MicroReg::virtualFloatReg(next++);
+                const auto upper       = MicroReg::virtualFloatReg(next++);
+                const auto subtract    = MicroOperands::regRegRegOp(vector, firstInput, secondInput, MicroOpBits::B128, MicroOp::VecSubF64);
                 context.instructions->insertDerivedBefore(*context.operands, low.instRef, MicroInstrOpcode::OpBinaryRegRegReg, subtract);
                 MicroInstrOperand extract[5] = {};
                 extract[0].reg               = upper;
@@ -752,10 +741,7 @@ namespace
                                 ops[operand].reg = replacement.second;
                     }
                 }
-                MicroInstrOperand copy[3] = {};
-                copy[0].reg               = destination;
-                copy[1].reg               = vector;
-                copy[2].opBits            = MicroOpBits::B128;
+                const auto copy = MicroOperands::regReg(destination, vector, MicroOpBits::B128);
                 context.instructions->insertDerivedBefore(*context.operands, packRef, MicroInstrOpcode::LoadRegReg, copy);
                 context.instructions->erase(packRef);
                 context.instructions->erase(low.instRef);
@@ -900,15 +886,10 @@ namespace
             const auto* name = names.find(ssa.reachingValueId(reg, second.reference));
             return name ? *name : reg;
         };
-        const MicroReg    left   = MicroReg::virtualFloatReg(next++);
-        const MicroReg    right  = MicroReg::virtualFloatReg(next++);
-        const MicroReg    result = MicroReg::virtualFloatReg(next++);
-        MicroInstrOperand binary[5];
-        binary[0].reg     = left;
-        binary[1].reg     = first.left;
-        binary[2].reg     = renamed(second.left);
-        binary[3].opBits  = MicroOpBits::B128;
-        binary[4].microOp = MicroOp::VecUnpackLo64;
+        const MicroReg left   = MicroReg::virtualFloatReg(next++);
+        const MicroReg right  = MicroReg::virtualFloatReg(next++);
+        const MicroReg result = MicroReg::virtualFloatReg(next++);
+        auto           binary = MicroOperands::regRegRegOp(left, first.left, renamed(second.left), MicroOpBits::B128, MicroOp::VecUnpackLo64);
         context.instructions->insertDerivedBefore(*context.operands, first.reference, MicroInstrOpcode::OpBinaryRegRegReg, binary);
         if (first.divide)
         {
@@ -925,11 +906,7 @@ namespace
         }
         else
         {
-            MicroInstrOperand unary[4];
-            unary[0].reg     = result;
-            unary[1].reg     = left;
-            unary[2].opBits  = MicroOpBits::B128;
-            unary[3].microOp = MicroOp::VecSqrtF64;
+            const auto unary = MicroOperands::regRegOp(result, left, MicroOpBits::B128, MicroOp::VecSqrtF64);
             context.instructions->insertDerivedBefore(*context.operands, first.reference, MicroInstrOpcode::VecUnaryRegReg, unary);
         }
         uint32_t value;

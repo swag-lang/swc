@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroOperands.h"
 
 #if SWC_HAS_UNITTEST
 
@@ -4174,12 +4175,9 @@ SWC_TEST_BEGIN(InstCombine_LowBitTestReusesShiftCarry)
             builder.emitSetCondReg(flag, MicroCond::Equal);
         else
             builder.emitLoadCondRegReg(odd, half, selectCond, MicroOpBits::B64);
-        const MicroInstrRef readerRef  = builder.instructions().lastInstructionRef();
-        MicroInstrOperand   testOps[3] = {};
-        testOps[0].reg                 = value;
-        testOps[1].opBits              = MicroOpBits::B32;
-        testOps[2].setImmediateValue(ApInt(1, 64));
-        builder.instructions().insertDerivedBefore(builder.operands(), readerRef, MicroInstrOpcode::TestRegImm, std::span(testOps, 3));
+        const MicroInstrRef readerRef = builder.instructions().lastInstructionRef();
+        const auto          testOps   = MicroOperands::regImm(value, MicroOpBits::B32, ApInt(1, 64));
+        builder.instructions().insertDerivedBefore(builder.operands(), readerRef, MicroInstrOpcode::TestRegImm, testOps);
         builder.emitLoadMemReg(base, 8, variant == Case::SetccReader ? flag : odd, variant == Case::SetccReader ? MicroOpBits::B8 : MicroOpBits::B64);
         builder.emitRet();
 

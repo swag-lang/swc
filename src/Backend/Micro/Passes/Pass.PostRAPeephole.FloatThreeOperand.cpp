@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -823,10 +824,7 @@ namespace PostRaPeephole
             fused[3].opBits            = accumulate.bits;
             fused[4].microOp           = fusedOp;
             fused[5].valueU64          = loadOps[3].valueU64;
-            MicroInstrOperand copy[3]  = {};
-            copy[0].reg                = factor;
-            copy[1].reg                = product;
-            copy[2].opBits             = MicroOpBits::B128;
+            const auto copy            = MicroOperands::regReg(factor, product, MicroOpBits::B128);
             if (hasConformanceIssue(ctx, MicroInstrOpcode::OpTernaryRegRegMem, fused) ||
                 (!intoProduct && hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, copy)))
                 return false;
@@ -917,17 +915,9 @@ namespace PostRaPeephole
             const uint32_t    numLoad  = load->op == MicroInstrOpcode::LoadRegMem ? 4 : 7;
             for (uint32_t k = 0; k < numLoad; ++k)
                 moved[k] = loadOps[k];
-            moved[0].reg               = product;
-            MicroInstrOperand fused[5] = {};
-            fused[0].reg               = product;
-            fused[1].reg               = multiply.left;
-            fused[2].reg               = multiply.right;
-            fused[3].opBits            = accumulate.bits;
-            fused[4].microOp           = fusedOp;
-            MicroInstrOperand copy[3]  = {};
-            copy[0].reg                = factor;
-            copy[1].reg                = product;
-            copy[2].opBits             = MicroOpBits::B128;
+            moved[0].reg     = product;
+            const auto fused = MicroOperands::regRegRegOp(product, multiply.left, multiply.right, accumulate.bits, fusedOp);
+            const auto copy  = MicroOperands::regReg(factor, product, MicroOpBits::B128);
             if (hasConformanceIssue(ctx, load->op, std::span{moved, numLoad}) ||
                 hasConformanceIssue(ctx, MicroInstrOpcode::OpTernaryRegRegReg, fused) ||
                 (!intoProduct && hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, copy)))
@@ -1934,17 +1924,13 @@ namespace PostRaPeephole
             if (consumerOps[2].opBits != opBits || !consumerOps[1].reg.isAnyInt())
                 return false;
 
-            MicroInstrOperand newOps[4] = {};
-            newOps[0].reg               = base;
-            newOps[1].reg               = consumerOps[1].reg;
-            newOps[2].opBits            = opBits;
-            newOps[3].valueU64          = loadOps[3].valueU64;
-            if (hasConformanceIssue(ctx, MicroInstrOpcode::CmpMemReg, std::span{newOps, 4}))
+            const auto newOps = MicroOperands::regMem(base, consumerOps[1].reg, opBits, loadOps[3].valueU64);
+            if (hasConformanceIssue(ctx, MicroInstrOpcode::CmpMemReg, newOps))
                 return false;
             if (!ctx.claimAll({loadRef, opRef}))
                 return false;
 
-            ctx.emitRewrite(opRef, MicroInstrOpcode::CmpMemReg, std::span{newOps, 4}, true);
+            ctx.emitRewrite(opRef, MicroInstrOpcode::CmpMemReg, newOps, true);
             ctx.emitErase(loadRef);
             return true;
         }
@@ -2340,13 +2326,9 @@ namespace PostRaPeephole
         if (!loadFound || !ctx.claimAll({opRef}))
             return false;
 
-        MicroInstrOperand newOps[4] = {};
-        newOps[0].reg               = dst;
-        newOps[1].reg               = dst;
-        newOps[2].opBits            = opBits;
-        newOps[3].microOp           = ops[3].microOp;
+        const auto newOps = MicroOperands::regRegOp(dst, dst, opBits, ops[3].microOp);
 
-        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegReg, std::span{newOps, 4});
+        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegReg, newOps);
         return true;
     }
 
@@ -2468,13 +2450,8 @@ namespace PostRaPeephole
         if (!ctx.claimAll({copyRef, opRef}))
             return false;
 
-        MicroInstrOperand newOps[5] = {};
-        newOps[0].reg               = dst;
-        newOps[1].reg               = src;
-        newOps[2].opBits            = copyBits;
-        newOps[3].microOp           = MicroOp::MultiplySigned;
-        newOps[4].valueU64          = value;
-        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegRegImm, std::span{newOps, 5}, true);
+        const auto newOps = MicroOperands::regMemOp(dst, src, copyBits, MicroOp::MultiplySigned, value);
+        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegRegImm, newOps, true);
         ctx.emitErase(copyRef);
         return true;
     }
@@ -2506,13 +2483,8 @@ namespace PostRaPeephole
         if (!ctx.claimAll({copyRef, opRef}))
             return false;
 
-        MicroInstrOperand newOps[5] = {};
-        newOps[0].reg               = dst;
-        newOps[1].reg               = src;
-        newOps[2].opBits            = copyBits;
-        newOps[3].microOp           = rotOps[2].microOp;
-        newOps[4].valueU64          = rotOps[3].valueU64;
-        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegRegImm, std::span{newOps, 5}, true);
+        const auto newOps = MicroOperands::regMemOp(dst, src, copyBits, rotOps[2].microOp, rotOps[3].valueU64);
+        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegRegImm, newOps, true);
         ctx.emitErase(copyRef);
         return true;
     }
@@ -2600,13 +2572,8 @@ namespace PostRaPeephole
         if (useCopy && !ctx.claimAll({copyRef}))
             return false;
 
-        MicroInstrOperand newOps[5] = {};
-        newOps[0].reg               = intoTarget ? target : other;
-        newOps[1].reg               = source;
-        newOps[2].reg               = other;
-        newOps[3].opBits            = narrow ? MicroOpBits::B32 : MicroOpBits::B64;
-        newOps[4].microOp           = MicroOp::AndNot;
-        ctx.emitRewrite(nextRef, MicroInstrOpcode::OpBinaryRegRegReg, std::span{newOps, 5}, true);
+        const auto newOps = MicroOperands::regRegRegOp(intoTarget ? target : other, source, other, narrow ? MicroOpBits::B32 : MicroOpBits::B64, MicroOp::AndNot);
+        ctx.emitRewrite(nextRef, MicroInstrOpcode::OpBinaryRegRegReg, newOps, true);
         ctx.emitErase(notRef);
         if (zextRef.isValid())
             ctx.emitErase(zextRef);
@@ -2651,13 +2618,8 @@ namespace PostRaPeephole
         if (!ctx.claimAll({mulRef, copyRef}))
             return false;
 
-        MicroInstrOperand newOps[5] = {};
-        newOps[0].reg               = dst;
-        newOps[1].reg               = src;
-        newOps[2].opBits            = copyBits;
-        newOps[3].microOp           = MicroOp::MultiplySigned;
-        newOps[4].valueU64          = value;
-        ctx.emitRewrite(mulRef, MicroInstrOpcode::OpBinaryRegRegImm, std::span{newOps, 5}, true);
+        const auto newOps = MicroOperands::regMemOp(dst, src, copyBits, MicroOp::MultiplySigned, value);
+        ctx.emitRewrite(mulRef, MicroInstrOpcode::OpBinaryRegRegImm, newOps, true);
         ctx.emitErase(copyRef);
         return true;
     }
@@ -2913,14 +2875,9 @@ namespace PostRaPeephole
         if (!ctx.claimAll({copyRef, opRef}))
             return false;
 
-        MicroInstrOperand newOps[5] = {};
-        newOps[0].reg               = dst;
-        newOps[1].reg               = src;
-        newOps[2].opBits            = MicroOpBits::B128;
-        newOps[3].microOp           = shiftOp;
-        newOps[4].valueU64          = shiftValue;
+        const auto newOps = MicroOperands::regMemOp(dst, src, MicroOpBits::B128, shiftOp, shiftValue);
 
-        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegRegImm, std::span{newOps, 5}, true);
+        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegRegImm, newOps, true);
         ctx.emitErase(copyRef);
         return true;
     }

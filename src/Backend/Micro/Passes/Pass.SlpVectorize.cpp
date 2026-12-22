@@ -3,6 +3,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -2270,11 +2271,7 @@ namespace
         const std::string_view stored = fn.context->taskContext->cstMgr().addPayloadBuffer(std::string_view{bytes.data(), bytes.size()}, &segmentRef,
                                                                                            K_MICRO_128_BIT_BYTES);
 
-        std::array<MicroInstrOperand, 4> loadOps;
-        loadOps[0].reg              = dst;
-        loadOps[1].reg              = MicroReg::instructionPointer();
-        loadOps[2].opBits           = MicroOpBits::B128;
-        loadOps[3].valueU64         = 0;
+        const auto          loadOps = MicroOperands::regMem(dst, MicroReg::instructionPointer(), MicroOpBits::B128, 0);
         const MicroInstrRef loadRef = fn.storage->insertDerivedBefore(*fn.operands, beforeRef, MicroInstrOpcode::LoadRegMem, loadOps);
 
         MicroRelocation relocation;
@@ -2845,101 +2842,59 @@ namespace
                 case PlanInstr::Kind::LoadVec:
                 case PlanInstr::Kind::LoadBroadcast:
                 {
-                    const bool                       broadcast = planInstr.kind == PlanInstr::Kind::LoadBroadcast;
-                    std::array<MicroInstrOperand, 4> ops;
-                    ops[0].reg      = planRegs[planInstr.dst];
-                    ops[1].reg      = rootRegs[planInstr.rootKey];
-                    ops[2].opBits   = broadcast ? fn.shape.bits() : MicroOpBits::B128;
-                    ops[3].valueU64 = planInstr.baseOffset;
+                    const bool broadcast = planInstr.kind == PlanInstr::Kind::LoadBroadcast;
+                    const auto ops       = MicroOperands::regMem(planRegs[planInstr.dst], rootRegs[planInstr.rootKey], broadcast ? fn.shape.bits() : MicroOpBits::B128, planInstr.baseOffset);
                     fn.storage->insertDerivedBefore(*fn.operands, insertionRef, broadcast ? MicroInstrOpcode::LoadRegMem : MicroInstrOpcode::LoadVecRegMem, ops);
                     if (broadcast)
                     {
-                        MicroInstrOperand shuffle[4];
-                        shuffle[0].reg      = planRegs[planInstr.dst];
-                        shuffle[1].reg      = planRegs[planInstr.dst];
-                        shuffle[2].opBits   = MicroOpBits::B128;
-                        shuffle[3].valueU64 = fn.shape.bytes == 4 ? 0 : 0x44;
+                        const auto shuffle = MicroOperands::regMem(planRegs[planInstr.dst], planRegs[planInstr.dst], MicroOpBits::B128, fn.shape.bytes == 4 ? 0 : 0x44);
                         fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::VecShuffleRegRegImm, shuffle);
                     }
                     break;
                 }
                 case PlanInstr::Kind::StoreVec:
                 {
-                    std::array<MicroInstrOperand, 4> ops;
-                    ops[0].reg      = rootRegs[planInstr.rootKey];
-                    ops[1].reg      = planRegs[planInstr.src];
-                    ops[2].opBits   = MicroOpBits::B128;
-                    ops[3].valueU64 = planInstr.baseOffset;
+                    const auto ops = MicroOperands::regMem(rootRegs[planInstr.rootKey], planRegs[planInstr.src], MicroOpBits::B128, planInstr.baseOffset);
                     fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::StoreVecMemReg, ops);
                     break;
                 }
                 case PlanInstr::Kind::Copy:
                 {
-                    std::array<MicroInstrOperand, 3> ops;
-                    ops[0].reg    = planRegs[planInstr.dst];
-                    ops[1].reg    = planRegs[planInstr.src];
-                    ops[2].opBits = MicroOpBits::B128;
+                    const auto ops = MicroOperands::regReg(planRegs[planInstr.dst], planRegs[planInstr.src], MicroOpBits::B128);
                     fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::LoadRegReg, ops);
                     break;
                 }
                 case PlanInstr::Kind::BinaryRegReg:
                 {
-                    std::array<MicroInstrOperand, 4> ops;
-                    ops[0].reg     = planRegs[planInstr.dst];
-                    ops[1].reg     = planRegs[planInstr.src];
-                    ops[2].opBits  = MicroOpBits::B128;
-                    ops[3].microOp = planInstr.op;
+                    const auto ops = MicroOperands::regRegOp(planRegs[planInstr.dst], planRegs[planInstr.src], MicroOpBits::B128, planInstr.op);
                     fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::OpBinaryRegReg, ops);
                     break;
                 }
                 case PlanInstr::Kind::BinaryRegImm:
                 {
-                    std::array<MicroInstrOperand, 4> ops;
-                    ops[0].reg     = planRegs[planInstr.dst];
-                    ops[1].opBits  = MicroOpBits::B128;
-                    ops[2].microOp = planInstr.op;
-                    ops[3].setImmediateValue(ApInt(planInstr.imm, 64));
+                    const auto ops = MicroOperands::regOpImm(planRegs[planInstr.dst], MicroOpBits::B128, planInstr.op, ApInt(planInstr.imm, 64));
                     fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::OpBinaryRegImm, ops);
                     break;
                 }
                 case PlanInstr::Kind::GatherPair:
                 {
-                    MicroInstrOperand ops[5];
-                    ops[0].reg     = planRegs[planInstr.dst];
-                    ops[1].reg     = planInstr.scalarReg;
-                    ops[2].reg     = planInstr.scalarReg2;
-                    ops[3].opBits  = MicroOpBits::B128;
-                    ops[4].microOp = MicroOp::VecUnpackLo64;
+                    const auto ops = MicroOperands::regRegRegOp(planRegs[planInstr.dst], planInstr.scalarReg, planInstr.scalarReg2, MicroOpBits::B128, MicroOp::VecUnpackLo64);
                     if (fn.encoder && fn.encoder->supportsNonDestructiveFloatBinary())
                         fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::OpBinaryRegRegReg, ops);
                     else
                     {
-                        MicroInstrOperand copy[3];
-                        copy[0].reg    = planRegs[planInstr.dst];
-                        copy[1].reg    = planInstr.scalarReg;
-                        copy[2].opBits = MicroOpBits::B128;
+                        const auto copy = MicroOperands::regReg(planRegs[planInstr.dst], planInstr.scalarReg, MicroOpBits::B128);
                         fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::LoadRegReg, copy);
-                        MicroInstrOperand unpack[4];
-                        unpack[0].reg     = planRegs[planInstr.dst];
-                        unpack[1].reg     = planInstr.scalarReg2;
-                        unpack[2].opBits  = MicroOpBits::B128;
-                        unpack[3].microOp = MicroOp::VecUnpackLo64;
+                        const auto unpack = MicroOperands::regRegOp(planRegs[planInstr.dst], planInstr.scalarReg2, MicroOpBits::B128, MicroOp::VecUnpackLo64);
                         fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::OpBinaryRegReg, unpack);
                     }
                     break;
                 }
                 case PlanInstr::Kind::Broadcast:
                 {
-                    MicroInstrOperand copy[3];
-                    copy[0].reg    = planRegs[planInstr.dst];
-                    copy[1].reg    = planInstr.scalarReg;
-                    copy[2].opBits = fn.shape.bits();
+                    const auto copy = MicroOperands::regReg(planRegs[planInstr.dst], planInstr.scalarReg, fn.shape.bits());
                     fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::LoadRegReg, copy);
-                    MicroInstrOperand shuffle[4];
-                    shuffle[0].reg      = planRegs[planInstr.dst];
-                    shuffle[1].reg      = planRegs[planInstr.dst];
-                    shuffle[2].opBits   = MicroOpBits::B128;
-                    shuffle[3].valueU64 = fn.shape.bytes == 4 ? 0 : 0x44;
+                    const auto shuffle = MicroOperands::regMem(planRegs[planInstr.dst], planRegs[planInstr.dst], MicroOpBits::B128, fn.shape.bytes == 4 ? 0 : 0x44);
                     fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::VecShuffleRegRegImm, shuffle);
                     break;
                 }
@@ -2947,9 +2902,7 @@ namespace
                 {
                     if (!planInstr.imm)
                     {
-                        MicroInstrOperand clear[2];
-                        clear[0].reg    = planRegs[planInstr.dst];
-                        clear[1].opBits = MicroOpBits::B128;
+                        const auto clear = MicroOperands::reg(planRegs[planInstr.dst], MicroOpBits::B128);
                         fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::ClearReg, clear);
                         break;
                     }
@@ -2969,25 +2922,15 @@ namespace
                     SWC_ASSERT(fn.nextVirtualIntRegIndex < MicroReg::K_MAX_INDEX);
                     const MicroReg scalar = MicroReg::virtualIntReg(fn.nextVirtualIntRegIndex++);
                     {
-                        std::array<MicroInstrOperand, 3> ops;
-                        ops[0].reg    = scalar;
-                        ops[1].opBits = fn.shape.bits();
-                        ops[2].setImmediateValue(ApInt(planInstr.imm, getNumBits(fn.shape.bits())));
+                        const auto ops = MicroOperands::regImm(scalar, fn.shape.bits(), ApInt(planInstr.imm, getNumBits(fn.shape.bits())));
                         fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::LoadRegImm, ops);
                     }
                     {
-                        std::array<MicroInstrOperand, 3> ops;
-                        ops[0].reg    = planRegs[planInstr.dst];
-                        ops[1].reg    = scalar;
-                        ops[2].opBits = fn.shape.bits();
+                        const auto ops = MicroOperands::regReg(planRegs[planInstr.dst], scalar, fn.shape.bits());
                         fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::LoadRegReg, ops);
                     }
                     {
-                        std::array<MicroInstrOperand, 4> ops;
-                        ops[0].reg      = planRegs[planInstr.dst];
-                        ops[1].reg      = planRegs[planInstr.dst];
-                        ops[2].opBits   = MicroOpBits::B128;
-                        ops[3].valueU64 = fn.shape.bytes == 4 ? 0 : 0x44;
+                        const auto ops = MicroOperands::regMem(planRegs[planInstr.dst], planRegs[planInstr.dst], MicroOpBits::B128, fn.shape.bytes == 4 ? 0 : 0x44);
                         fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::VecShuffleRegRegImm, ops);
                     }
                     break;
@@ -3028,38 +2971,21 @@ namespace
 
                     if (fn.encoder && fn.encoder->supportsNonDestructiveFloatBinary())
                     {
-                        std::array<MicroInstrOperand, 5> ops;
-                        ops[0].reg     = planRegs[planInstr.dst];
-                        ops[1].reg     = planRegs[planInstr.src];
-                        ops[2].reg     = maskReg;
-                        ops[3].opBits  = MicroOpBits::B128;
-                        ops[4].microOp = MicroOp::VecPermB;
+                        const auto ops = MicroOperands::regRegRegOp(planRegs[planInstr.dst], planRegs[planInstr.src], maskReg, MicroOpBits::B128, MicroOp::VecPermB);
                         fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::OpBinaryRegRegReg, ops);
                     }
                     else
                     {
-                        std::array<MicroInstrOperand, 3> copyOps;
-                        copyOps[0].reg    = planRegs[planInstr.dst];
-                        copyOps[1].reg    = planRegs[planInstr.src];
-                        copyOps[2].opBits = MicroOpBits::B128;
+                        const auto copyOps = MicroOperands::regReg(planRegs[planInstr.dst], planRegs[planInstr.src], MicroOpBits::B128);
                         fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::LoadRegReg, copyOps);
-                        std::array<MicroInstrOperand, 4> permOps;
-                        permOps[0].reg     = planRegs[planInstr.dst];
-                        permOps[1].reg     = maskReg;
-                        permOps[2].opBits  = MicroOpBits::B128;
-                        permOps[3].microOp = MicroOp::VecPermB;
+                        const auto permOps = MicroOperands::regRegOp(planRegs[planInstr.dst], maskReg, MicroOpBits::B128, MicroOp::VecPermB);
                         fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::OpBinaryRegReg, permOps);
                     }
                     break;
                 }
                 case PlanInstr::Kind::BinaryRegRegReg:
                 {
-                    std::array<MicroInstrOperand, 5> ops;
-                    ops[0].reg     = planRegs[planInstr.dst];
-                    ops[1].reg     = planRegs[planInstr.src];
-                    ops[2].reg     = planRegs[planInstr.src2];
-                    ops[3].opBits  = MicroOpBits::B128;
-                    ops[4].microOp = planInstr.op;
+                    const auto ops = MicroOperands::regRegRegOp(planRegs[planInstr.dst], planRegs[planInstr.src], planRegs[planInstr.src2], MicroOpBits::B128, planInstr.op);
                     fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::OpBinaryRegRegReg, ops);
                     break;
                 }
@@ -3076,21 +3002,13 @@ namespace
                 }
                 case PlanInstr::Kind::VecUnary:
                 {
-                    std::array<MicroInstrOperand, 4> ops;
-                    ops[0].reg     = planRegs[planInstr.dst];
-                    ops[1].reg     = planRegs[planInstr.src];
-                    ops[2].opBits  = MicroOpBits::B128;
-                    ops[3].microOp = planInstr.op;
+                    const auto ops = MicroOperands::regRegOp(planRegs[planInstr.dst], planRegs[planInstr.src], MicroOpBits::B128, planInstr.op);
                     fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::VecUnaryRegReg, ops);
                     break;
                 }
                 case PlanInstr::Kind::Shuffle:
                 {
-                    std::array<MicroInstrOperand, 4> ops;
-                    ops[0].reg      = planRegs[planInstr.dst];
-                    ops[1].reg      = planRegs[planInstr.src];
-                    ops[2].opBits   = MicroOpBits::B128;
-                    ops[3].valueU64 = planInstr.imm;
+                    const auto ops = MicroOperands::regMem(planRegs[planInstr.dst], planRegs[planInstr.src], MicroOpBits::B128, planInstr.imm);
                     fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::VecShuffleRegRegImm, ops);
                     break;
                 }

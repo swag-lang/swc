@@ -5,6 +5,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -652,16 +653,9 @@ namespace
                 rootedOps[6].valueU64          = 0;
                 if (subtractFixed)
                 {
-                    MicroInstrOperand copy[3];
-                    copy[0].reg    = rooted;
-                    copy[1].reg    = outerBase;
-                    copy[2].opBits = MicroOpBits::B64;
+                    const auto copy = MicroOperands::regReg(rooted, outerBase, MicroOpBits::B64);
                     storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::LoadRegReg, copy);
-                    MicroInstrOperand subtract[4];
-                    subtract[0].reg     = rooted;
-                    subtract[1].reg     = fixed;
-                    subtract[2].opBits  = MicroOpBits::B64;
-                    subtract[3].microOp = MicroOp::Subtract;
+                    const auto subtract = MicroOperands::regRegOp(rooted, fixed, MicroOpBits::B64, MicroOp::Subtract);
                     storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::OpBinaryRegReg, subtract);
                 }
                 else

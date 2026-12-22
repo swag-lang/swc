@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroOperands.h"
 
 #if SWC_HAS_UNITTEST
 
@@ -186,13 +187,9 @@ SWC_TEST_BEGIN(PostRAPeephole_GrowingRewritePreservesAdjacentOperands)
     const MicroInstrRef neighborRef = builder.instructions().lastInstructionRef();
 
     PostRaPeephole::Context rewrite;
-    rewrite.storage             = &builder.instructions();
-    rewrite.operands            = &builder.operands();
-    MicroInstrOperand extend[4] = {};
-    extend[0].reg               = value;
-    extend[1].reg               = source;
-    extend[2].opBits            = MicroOpBits::B32;
-    extend[3].opBits            = MicroOpBits::B16;
+    rewrite.storage   = &builder.instructions();
+    rewrite.operands  = &builder.operands();
+    const auto extend = MicroOperands::regRegExtend(value, source, MicroOpBits::B32, MicroOpBits::B16);
     rewrite.emitRewrite(copyRef, MicroInstrOpcode::LoadZeroExtRegReg, extend);
     MicroPeephole::applyAction(rewrite, rewrite.actions.front());
 
@@ -9585,11 +9582,8 @@ SWC_TEST_BEGIN(PostRAPeephole_CanonicalMaskTestPreservesObservations)
                 builder.emitOpBinaryRegRegReg(vector, left, right, compare, MicroOpBits::B128);
                 builder.emitVecUnaryRegReg(mask, vector, MicroOp::VecMoveMaskB, MicroOpBits::B128);
                 builder.emitSetCondReg(result, MicroCond::NotEqual);
-                const auto        setRef  = builder.instructions().lastInstructionRef();
-                MicroInstrOperand test[3] = {};
-                test[0].reg               = mask;
-                test[1].opBits            = MicroOpBits::B32;
-                test[2].setImmediateValue(ApInt(variant >= 4 ? 0 : 0xAAAA, 32));
+                const auto setRef = builder.instructions().lastInstructionRef();
+                const auto test   = MicroOperands::regImm(mask, MicroOpBits::B32, ApInt(variant >= 4 ? 0 : 0xAAAA, 32));
                 builder.instructions().insertDerivedBefore(builder.operands(), setRef, variant >= 4 ? MicroInstrOpcode::CmpRegImm : MicroInstrOpcode::TestRegImm, test);
                 if (variant == 2)
                     builder.emitLoadMemReg(base, 40, mask, MicroOpBits::B32);
@@ -9673,11 +9667,8 @@ SWC_TEST_BEGIN(PostRAPeephole_AllEqualVectorMaskPreservesObservations)
                 builder.emitOpBinaryRegRegReg(vector, left, right, compare, MicroOpBits::B128);
                 builder.emitVecUnaryRegReg(mask, vector, MicroOp::VecMoveMaskB, MicroOpBits::B128);
                 builder.emitSetCondReg(result, MicroCond::NotEqual);
-                const auto        setRef  = builder.instructions().lastInstructionRef();
-                MicroInstrOperand test[3] = {};
-                test[0].reg               = mask;
-                test[1].opBits            = MicroOpBits::B32;
-                test[2].setImmediateValue(ApInt(0xFFFF, 32));
+                const auto setRef = builder.instructions().lastInstructionRef();
+                const auto test   = MicroOperands::regImm(mask, MicroOpBits::B32, ApInt(0xFFFF, 32));
                 builder.instructions().insertDerivedBefore(builder.operands(), setRef, MicroInstrOpcode::CmpRegImm, test);
                 if (variant == 4)
                     builder.emitLoadMemReg(base, 48, vector, MicroOpBits::B128);

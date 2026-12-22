@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Backend/Micro/Passes/Pass.ConstantFolding.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -987,11 +988,8 @@ namespace
             uint32_t nextInt = 0;
             MicroPassHelpers::computeNextVirtualRegIndices(*context.passContext, nextInt, context.nextFloat);
         }
-        const MicroReg    negated = MicroReg::virtualFloatReg(context.nextFloat++);
-        MicroInstrOperand immOps[3];
-        immOps[0].reg      = negated;
-        immOps[1].opBits   = opBits;
-        immOps[2].valueU64 = rhsBits ^ floatBitsOfNegativeZero(opBits);
+        const MicroReg negated = MicroReg::virtualFloatReg(context.nextFloat++);
+        const auto     immOps  = MicroOperands::regImm(negated, opBits, rhsBits ^ floatBitsOfNegativeZero(opBits));
         context.storage->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadRegImm, immOps);
         rhsSlot = negated;
         outErase.push_back(def.instRef);
@@ -1072,12 +1070,9 @@ namespace
             }
             if (op == MicroOp::FloatMultiply && lhs.value == floatBitsOfTwo(opBits))
             {
-                MicroInstrOperand copyOps[3];
-                copyOps[0].reg    = ops[0].reg;
-                copyOps[1].reg    = ops[1].reg;
-                copyOps[2].opBits = opBits;
-                ops[1].reg        = ops[0].reg;
-                ops[3].microOp    = MicroOp::FloatAdd;
+                const auto copyOps = MicroOperands::regReg(ops[0].reg, ops[1].reg, opBits);
+                ops[1].reg         = ops[0].reg;
+                ops[3].microOp     = MicroOp::FloatAdd;
                 context.storage->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadRegReg, copyOps);
                 return true;
             }

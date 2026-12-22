@@ -3,6 +3,7 @@
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstrInfo.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroReg.h"
 #include "Compiler/CodeGen/Core/CodeGenCallHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenFunctionHelpers.h"
@@ -1178,9 +1179,7 @@ MicroReg CodeGen::vectorZeroRegister()
         return vectorZeroReg_;
     }
 
-    std::array<MicroInstrOperand, 2> clearOps;
-    clearOps[0].reg              = vectorZeroReg_;
-    clearOps[1].opBits           = MicroOpBits::B128;
+    const auto          clearOps = MicroOperands::reg(vectorZeroReg_, MicroOpBits::B128);
     const MicroInstrRef clearRef = instrs.insertSyntheticBefore(builder().operands(), beforeRef, MicroInstrOpcode::ClearReg, clearOps);
     builder().inheritSourceWarningPolicy(clearRef, beforeRef);
     return vectorZeroReg_;
@@ -2154,7 +2153,7 @@ Result CodeGen::emitDeferredActionsDownTo(size_t stopScopeIndex)
     return emitDeferredActionsFrom(deferScopes_.size() - 1, deferScopes_.back().actions.size(), stopScopeIndex, true);
 }
 
-Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::* ownerField, AstNodeRef ownerRef)
+Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::*ownerField, AstNodeRef ownerRef)
 {
     if (!hasDeferredStatements_)
         return Result::Continue;

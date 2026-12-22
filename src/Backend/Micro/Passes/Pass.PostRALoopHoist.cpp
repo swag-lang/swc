@@ -4,6 +4,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -1368,11 +1369,7 @@ namespace
                 }
                 if (dominates)
                 {
-                    MicroInstrOperand write[4] = {};
-                    write[0].reg               = conv.stackPointer;
-                    write[1].reg               = source;
-                    write[2].opBits            = MicroOpBits::B64;
-                    write[3].valueU64          = slot.range.lo;
+                    const auto write = MicroOperands::regMem(conv.stackPointer, source, MicroOpBits::B64, slot.range.lo);
                     for (const MicroInstrRef before : writeBacks)
                         storage.insertDerivedBefore(operands, before, MicroInstrOpcode::LoadMemReg, write);
                     for (const MicroInstrRef access : slot.accesses)
@@ -1416,11 +1413,7 @@ namespace
                 continue;
             std::iter_swap(available.begin() + selected, candidate);
             ++selected;
-            MicroInstrOperand seed[4] = {};
-            seed[0].reg               = cached;
-            seed[1].reg               = conv.stackPointer;
-            seed[2].opBits            = MicroOpBits::B64;
-            seed[3].valueU64          = slot.range.lo;
+            const auto seed = MicroOperands::regMem(cached, conv.stackPointer, MicroOpBits::B64, slot.range.lo);
             for (const MicroInstrRef before : seeds)
                 storage.insertDerivedBefore(operands, before, MicroInstrOpcode::LoadRegMem, seed);
             // Private spill homes cannot be changed by a callee. Restore
@@ -1430,11 +1423,7 @@ namespace
                 if (needsRestore(call))
                     storage.insertDerivedBefore(operands, refs[call + 1], MicroInstrOpcode::LoadRegMem, seed);
             }
-            MicroInstrOperand write[4] = {};
-            write[0].reg               = conv.stackPointer;
-            write[1].reg               = cached;
-            write[2].opBits            = MicroOpBits::B64;
-            write[3].valueU64          = slot.range.lo;
+            const auto write = MicroOperands::regMem(conv.stackPointer, cached, MicroOpBits::B64, slot.range.lo);
             if (needsWriteBack)
                 for (const MicroInstrRef before : writeBacks)
                     storage.insertDerivedBefore(operands, before, MicroInstrOpcode::LoadMemReg, write);
@@ -1444,10 +1433,7 @@ namespace
                 auto*       ops  = inst->ops(operands);
                 if (writeThrough && inst->op == MicroInstrOpcode::LoadMemReg)
                 {
-                    MicroInstrOperand copy[3] = {};
-                    copy[0].reg               = cached;
-                    copy[1].reg               = ops[1].reg;
-                    copy[2].opBits            = MicroOpBits::B64;
+                    const auto copy = MicroOperands::regReg(cached, ops[1].reg, MicroOpBits::B64);
                     storage.insertDerivedBefore(operands, ref, MicroInstrOpcode::LoadRegReg, copy);
                     continue;
                 }
@@ -2157,11 +2143,7 @@ namespace
 
         for (const CachedReload& reload : cachedReloads)
         {
-            MicroInstrOperand ops[4] = {};
-            ops[0].reg               = reload.reg;
-            ops[1].reg               = reload.base;
-            ops[2].opBits            = reload.bits;
-            ops[3].valueU64          = reload.offset;
+            const auto ops = MicroOperands::regMem(reload.reg, reload.base, reload.bits, reload.offset);
             storage.insertDerivedBefore(operands, reload.beforeRef, MicroInstrOpcode::LoadRegMem, ops);
         }
 
@@ -2192,22 +2174,13 @@ namespace
             // already left the value in it.
             if (promo.seedBeforeRef.isValid())
             {
-                MicroInstrOperand seedOps[4] = {};
-                seedOps[0].reg               = promo.reg;
-                seedOps[1].reg               = promo.base;
-                seedOps[2].opBits            = promo.bits;
-                seedOps[3].valueU64          = promo.offset;
-                storage.insertDerivedBefore(operands, promo.seedBeforeRef, MicroInstrOpcode::LoadRegMem, std::span(seedOps, 4));
+                const auto seedOps = MicroOperands::regMem(promo.reg, promo.base, promo.bits, promo.offset);
+                storage.insertDerivedBefore(operands, promo.seedBeforeRef, MicroInstrOpcode::LoadRegMem, seedOps);
             }
 
             // Write it back once, at the start of the block every exit reaches.
-
-            MicroInstrOperand backOps[4] = {};
-            backOps[0].reg               = promo.base;
-            backOps[1].reg               = promo.reg;
-            backOps[2].opBits            = promo.bits;
-            backOps[3].valueU64          = promo.offset;
-            storage.insertDerivedBefore(operands, promo.writeBackBefore, MicroInstrOpcode::LoadMemReg, std::span(backOps, 4));
+            const auto backOps = MicroOperands::regMem(promo.base, promo.reg, promo.bits, promo.offset);
+            storage.insertDerivedBefore(operands, promo.writeBackBefore, MicroInstrOpcode::LoadMemReg, backOps);
 
             storage.erase(promo.loadRef);
             storage.erase(promo.storeRef);
@@ -2215,12 +2188,8 @@ namespace
 
         for (const SunkStore& store : sunkStores)
         {
-            MicroInstrOperand ops[4] = {};
-            ops[0].reg               = store.base;
-            ops[1].reg               = store.source;
-            ops[2].opBits            = store.bits;
-            ops[3].valueU64          = store.offset;
-            storage.insertDerivedBefore(operands, store.writeBackBefore, MicroInstrOpcode::LoadMemReg, std::span(ops, 4));
+            const auto ops = MicroOperands::regMem(store.base, store.source, store.bits, store.offset);
+            storage.insertDerivedBefore(operands, store.writeBackBefore, MicroInstrOpcode::LoadMemReg, ops);
             storage.erase(store.storeRef);
         }
 
@@ -2562,11 +2531,7 @@ namespace
                     if (hasRelocatedUse)
                         continue;
 
-                    MicroInstrOperand loadOps[4] = {};
-                    loadOps[0].reg               = scratch;
-                    loadOps[1].reg               = base;
-                    loadOps[2].opBits            = ops[2].opBits;
-                    loadOps[3].valueU64          = offset;
+                    const auto loadOps = MicroOperands::regMem(scratch, base, ops[2].opBits, offset);
                     storage.insertDerivedBefore(operands, refs[entryReadIndex], MicroInstrOpcode::LoadRegMem, loadOps);
                     foldedRefs.push_back(refs[entryReadIndex]);
                     for (const MicroInstrRef foldedRef : foldedRefs)
@@ -2855,10 +2820,7 @@ namespace
                 if (redirects.empty())
                     continue;
 
-                MicroInstrOperand loadOps[3] = {};
-                loadOps[0].reg               = held;
-                loadOps[1].opBits            = group.value > 0xFFFFFFFFull ? MicroOpBits::B64 : MicroOpBits::B32;
-                loadOps[2].setImmediateValue(ApInt(group.value, 64));
+                const auto loadOps = MicroOperands::regImm(held, group.value > 0xFFFFFFFFull ? MicroOpBits::B64 : MicroOpBits::B32, ApInt(group.value, 64));
                 storage.insertDerivedBefore(operands, refs[header], MicroInstrOpcode::LoadRegImm, loadOps);
 
                 for (const Redirect& redirect : redirects)

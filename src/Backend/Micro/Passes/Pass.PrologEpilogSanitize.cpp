@@ -3,6 +3,7 @@
 #include "Backend/ABI/ABICall.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -325,10 +326,7 @@ namespace
 
         constexpr auto setupOpcode = MicroInstrOpcode::LoadRegReg;
 
-        MicroInstrOperand setFrameOps[3];
-        setFrameOps[0].reg    = conv.framePointer;
-        setFrameOps[1].reg    = conv.stackPointer;
-        setFrameOps[2].opBits = MicroOpBits::B64;
+        const auto setFrameOps = MicroOperands::regReg(conv.framePointer, conv.stackPointer, MicroOpBits::B64);
 
         context.instructions->insertSyntheticBefore(*context.operands, insertBeforeRef, setupOpcode, setFrameOps);
 
@@ -953,7 +951,7 @@ namespace
         std::ranges::stable_sort(blocks, std::ranges::greater{}, &Block::uses);
 
         // Try every number of blocks below the locals that can still leave one of them near.
-        const uint64_t localsSize = homesOffset - localsOffset;
+        const uint64_t localsSize  = homesOffset - localsOffset;
         const auto     blockOffset = [&](const size_t index, const size_t below) {
             return localsOffset + index * blockSize + (index < below ? 0 : localsSize);
         };
@@ -1220,11 +1218,7 @@ namespace
         // anchor is taken from the list as it now stands.
         const MicroInstrRef reserveAnchor = context.instructions->findNextInstructionRef(order[bodyBase]);
         SWC_ASSERT(reserveAnchor.isValid());
-        MicroInstrOperand reserveOps[4];
-        reserveOps[0].reg     = conv.stackPointer;
-        reserveOps[1].opBits  = MicroOpBits::B64;
-        reserveOps[2].microOp = MicroOp::Subtract;
-        reserveOps[3].setImmediateValue(ApInt(reserve, 64));
+        const auto reserveOps = MicroOperands::regOpImm(conv.stackPointer, MicroOpBits::B64, MicroOp::Subtract, ApInt(reserve, 64));
         context.instructions->insertSyntheticBefore(*context.operands, reserveAnchor, MicroInstrOpcode::OpBinaryRegImm, reserveOps);
         return true;
     }
@@ -2259,10 +2253,7 @@ namespace
             storage.ptr(branchRef)->ops(operands)[2].valueU64 = labelOps[0].valueU64;
             if (sharedReturn->source != conv.intReturn)
             {
-                MicroInstrOperand copyOps[3];
-                copyOps[0].reg    = conv.intReturn;
-                copyOps[1].reg    = sharedReturn->source;
-                copyOps[2].opBits = MicroOpBits::B64;
+                const auto copyOps = MicroOperands::regReg(conv.intReturn, sharedReturn->source, MicroOpBits::B64);
                 storage.insertSyntheticBefore(operands, retRef, MicroInstrOpcode::LoadRegReg, copyOps);
             }
         }
@@ -2302,10 +2293,9 @@ namespace
         MicroInstrRef insertBefore = fallthroughRef;
         if (!exitIsTarget || windows)
         {
-            const uint64_t    frameId = context.builder->createLabel().get();
-            MicroInstrOperand labelOps[1];
-            labelOps[0].valueU64 = frameId;
-            insertBefore         = exitIsTarget ? fallthroughRef : targetRef;
+            const uint64_t frameId  = context.builder->createLabel().get();
+            const auto     labelOps = MicroOperands::value(frameId);
+            insertBefore            = exitIsTarget ? fallthroughRef : targetRef;
             storage.insertSyntheticBefore(operands, insertBefore, MicroInstrOpcode::Label, labelOps);
             storage.ptr(branchRef)->ops(operands)[2].valueU64 = frameId;
         }
@@ -2322,10 +2312,7 @@ namespace
         {
             for (const MicroInstrRef testRef : testRefs)
                 renameRegister(context, testRef, rename.saved, rename.scratch);
-            MicroInstrOperand copyOps[3];
-            copyOps[0].reg    = rename.saved;
-            copyOps[1].reg    = rename.scratch;
-            copyOps[2].opBits = MicroOpBits::B64;
+            const auto copyOps = MicroOperands::regReg(rename.saved, rename.scratch, MicroOpBits::B64);
             storage.insertSyntheticBefore(operands, insertBefore, MicroInstrOpcode::LoadRegReg, copyOps);
         }
         for (const MicroInstrRef writeRef : sunkWrites)
@@ -2476,15 +2463,11 @@ namespace
                     targetLabels.assign(tails.size(), UINT32_MAX);
                 if (targetLabels[j] == UINT32_MAX)
                 {
-                    targetLabels[j]               = context.builder->createLabel().get();
-                    MicroInstrOperand labelOps[1] = {};
-                    labelOps[0].valueU64          = targetLabels[j];
+                    targetLabels[j]     = context.builder->createLabel().get();
+                    const auto labelOps = MicroOperands::value(targetLabels[j]);
                     context.instructions->insertDerivedBefore(*context.operands, tails[j].refs.front(), MicroInstrOpcode::Label, labelOps);
                 }
-                MicroInstrOperand jumpOps[3] = {};
-                jumpOps[0].cpuCond           = MicroCond::Unconditional;
-                jumpOps[1].opBits            = MicroOpBits::B32;
-                jumpOps[2].valueU64          = targetLabels[j];
+                const auto jumpOps = MicroOperands::jump(MicroCond::Unconditional, MicroOpBits::B32, targetLabels[j]);
                 context.instructions->insertDerivedBefore(*context.operands, tails[i].refs.front(), MicroInstrOpcode::JumpCond, jumpOps);
                 for (const MicroInstrRef ref : tails[i].refs)
                     context.instructions->erase(ref);

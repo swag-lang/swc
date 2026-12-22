@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/Passes/Pass.InstructionCombine.Internal.h"
@@ -800,17 +801,10 @@ namespace InstructionCombine
             return false;
         const MicroReg scaledIndex = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
 
-        MicroInstrOperand copy[3] = {};
-        copy[0].reg               = scaledIndex;
-        copy[1].reg               = index;
-        copy[2].opBits            = MicroOpBits::B64;
+        const auto copy = MicroOperands::regReg(scaledIndex, index, MicroOpBits::B64);
         ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegReg, copy);
 
-        MicroInstrOperand shift[4] = {};
-        shift[0].reg               = scaledIndex;
-        shift[1].opBits            = MicroOpBits::B64;
-        shift[2].microOp           = MicroOp::ShiftLeft;
-        shift[3].valueU64          = static_cast<uint64_t>(std::countr_zero(scale) - 3);
+        const auto shift = MicroOperands::regOpImm(scaledIndex, MicroOpBits::B64, MicroOp::ShiftLeft, static_cast<uint64_t>(std::countr_zero(scale) - 3));
         ctx.emitInsertBefore(ref, MicroInstrOpcode::OpBinaryRegImm, shift);
 
         MicroInstrOperand address[8] = {};
@@ -926,10 +920,7 @@ namespace InstructionCombine
 
         if (peel.source.isValid())
         {
-            MicroInstrOperand newCopy[3] = {};
-            newCopy[0].reg               = scaled;
-            newCopy[1].reg               = peel.source;
-            newCopy[2].opBits            = MicroOpBits::B64;
+            const auto newCopy = MicroOperands::regReg(scaled, peel.source, MicroOpBits::B64);
             ctx.emitRewrite(copy.instRef, MicroInstrOpcode::LoadRegReg, newCopy);
         }
         else
@@ -1018,10 +1009,7 @@ namespace InstructionCombine
             }
             else
             {
-                MicroInstrOperand copy[3] = {};
-                copy[0].reg               = reg;
-                copy[1].reg               = defOps[1].reg;
-                copy[2].opBits            = MicroOpBits::B64;
+                const auto copy = MicroOperands::regReg(reg, defOps[1].reg, MicroOpBits::B64);
                 ctx.emitRewrite(def.instRef, MicroInstrOpcode::LoadRegReg, copy);
             }
 
@@ -1528,13 +1516,9 @@ namespace InstructionCombine
             !ctx.claimAll({loadRef, midIt.current, storeIt.current}, true))
             return false;
 
-        MicroInstrOperand newOps[4] = {};
-        newOps[0].reg               = MicroReg::instructionPointer();
-        newOps[1].opBits            = midOps[1].opBits;
-        newOps[2].microOp           = midOps[2].microOp;
-        newOps[3].valueU64          = 0;
-        storeReloc->instructionRef  = midIt.current;
-        loadReloc->instructionRef   = MicroInstrRef::invalid();
+        const auto newOps          = MicroOperands::regOpImm(MicroReg::instructionPointer(), midOps[1].opBits, midOps[2].microOp, 0);
+        storeReloc->instructionRef = midIt.current;
+        loadReloc->instructionRef  = MicroInstrRef::invalid();
         ctx.emitRewrite(midIt.current, MicroInstrOpcode::OpUnaryMem, newOps, /*allocNewBlock=*/true);
         ctx.emitErase(loadRef);
         ctx.emitErase(storeIt.current);

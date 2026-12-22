@@ -2,6 +2,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroStorage.h"
@@ -468,14 +469,8 @@ namespace PostRaPeephole
         if (!ctx.claimAll({storeRef, overwriteRef, reloadRef}))
             return false;
 
-        MicroInstrOperand save[3]    = {};
-        save[0].reg                  = destination;
-        save[1].reg                  = source;
-        save[2].opBits               = MicroOpBits::B64;
-        MicroInstrOperand replace[3] = {};
-        replace[0].reg               = source;
-        replace[1].reg               = replacement;
-        replace[2].opBits            = MicroOpBits::B64;
+        const auto save    = MicroOperands::regReg(destination, source, MicroOpBits::B64);
+        const auto replace = MicroOperands::regReg(source, replacement, MicroOpBits::B64);
         ctx.emitRewrite(overwriteRef, MicroInstrOpcode::LoadRegReg, save);
         ctx.emitRewrite(reloadRef, MicroInstrOpcode::LoadRegReg, replace);
         return true;
@@ -513,11 +508,8 @@ namespace PostRaPeephole
                 if (!ctx.claimAll({storeRef, scanRef}))
                     return false;
 
-                MicroInstrOperand newOps[3] = {};
-                newOps[0].reg               = scanOps[0].reg;
-                newOps[1].reg               = sourceReg;
-                newOps[2].opBits            = storeOps[2].opBits;
-                ctx.emitRewrite(scanRef, MicroInstrOpcode::LoadRegReg, std::span{newOps, 3});
+                const auto newOps = MicroOperands::regReg(scanOps[0].reg, sourceReg, storeOps[2].opBits);
+                ctx.emitRewrite(scanRef, MicroInstrOpcode::LoadRegReg, newOps);
                 return true;
             }
 

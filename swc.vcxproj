@@ -656,6 +656,7 @@
         <ClInclude Include="src\Support\Report\ScopedTimedLog.h"/>
         <ClInclude Include="src\Backend\Micro\MicroInstrInfo.h"/>
         <ClInclude Include="src\Backend\Micro\MicroLabelHelpers.h"/>
+        <ClInclude Include="src\Backend\Micro\MicroOperands.h"/>
         <ClInclude Include="src\Backend\Micro\MicroOptimizationLimits.h"/>
         <ClInclude Include="src\Backend\Micro\MicroPassHelpers.h"/>
         <ClInclude Include="src\Backend\Micro\MicroSsaState.h"/>

@@ -3,6 +3,7 @@
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroRelocation.h"
@@ -783,28 +784,16 @@ namespace
                 MicroInstrOperand* xorOps  = xorInst->ops(operands);
                 xorOps[3].microOp          = MicroOp::FloatAnd;
 
-                MicroInstrOperand ops[4];
-                ops[0].reg     = store.value;
-                ops[1].reg     = tracked.value;
-                ops[2].opBits  = tracked.bits;
-                ops[3].microOp = MicroOp::FloatXor;
+                const auto ops = MicroOperands::regRegOp(store.value, tracked.value, tracked.bits, MicroOp::FloatXor);
                 storage.insertDerivedBefore(operands, store.ref, MicroInstrOpcode::OpBinaryRegReg, ops);
             }
             else
             {
-                select = MicroReg::virtualFloatReg(nextFloatIndex++);
-                MicroInstrOperand copyOps[3];
-                copyOps[0].reg    = select;
-                copyOps[1].reg    = tracked.value;
-                copyOps[2].opBits = MicroOpBits::B128;
+                select             = MicroReg::virtualFloatReg(nextFloatIndex++);
+                const auto copyOps = MicroOperands::regReg(select, tracked.value, MicroOpBits::B128);
                 storage.insertDerivedBefore(operands, store.ref, MicroInstrOpcode::LoadRegReg, copyOps);
 
-                MicroInstrOperand blendOps[5];
-                blendOps[0].reg     = select;
-                blendOps[1].reg     = store.value;
-                blendOps[2].reg     = mask;
-                blendOps[3].opBits  = MicroOpBits::B128;
-                blendOps[4].microOp = MicroOp::VecBlendVB;
+                const auto blendOps = MicroOperands::regRegRegOp(select, store.value, mask, MicroOpBits::B128, MicroOp::VecBlendVB);
                 storage.insertDerivedBefore(operands, store.ref, MicroInstrOpcode::OpTernaryRegRegReg, blendOps);
             }
 
@@ -916,22 +905,15 @@ namespace
 
         for (const ArmLoad& load : candidate.loads)
         {
-            MicroInstrOperand ops[3];
-            ops[0].reg    = load.dst;
-            ops[1].reg    = load.source;
-            ops[2].opBits = MicroOpBits::B128;
+            const auto ops = MicroOperands::regReg(load.dst, load.source, MicroOpBits::B128);
             storage.insertDerivedBefore(operands, load.ref, MicroInstrOpcode::LoadRegReg, ops);
             storage.erase(load.ref);
         }
 
         {
-            MicroInstrOperand ops[3];
-            ops[0].cpuCond  = MicroCond::Unconditional;
-            ops[1].opBits   = jumpBits;
-            ops[2].valueU64 = joinId;
+            const auto ops = MicroOperands::jump(MicroCond::Unconditional, jumpBits, joinId);
             storage.insertDerivedBefore(operands, joinRef, MicroInstrOpcode::JumpCond, ops);
-            MicroInstrOperand labelOps[1];
-            labelOps[0].valueU64 = skipId;
+            const auto labelOps = MicroOperands::value(skipId);
             storage.insertDerivedBefore(operands, joinRef, MicroInstrOpcode::Label, labelOps);
         }
 

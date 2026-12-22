@@ -4,6 +4,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -634,18 +635,13 @@ namespace
             copy[2].opBits = forward.bits;
             if (forward.consumers.size() == 1 && forward.consumers.front().addRef.isValid())
             {
-                const ConsumerCopy&              consumer = forward.consumers.front();
-                std::array<MicroInstrOperand, 5> addOps   = {};
-                addOps[0].reg                             = consumer.dst;
-                addOps[1].reg                             = carried;
-                addOps[2].reg                             = forward.producerValue;
-                addOps[3].opBits                          = forward.bits;
-                addOps[4].microOp                         = MicroOp::FloatAdd;
-                MicroInstr* add                           = storage.ptr(consumer.addRef);
-                add->op                                   = MicroInstrOpcode::OpBinaryRegRegReg;
-                add->opsRef                               = operands.append(addOps);
-                add->numOperands                          = static_cast<uint8_t>(addOps.size());
-                updateAfter                               = consumer.addRef;
+                const ConsumerCopy& consumer = forward.consumers.front();
+                const auto          addOps   = MicroOperands::regRegRegOp(consumer.dst, carried, forward.producerValue, forward.bits, MicroOp::FloatAdd);
+                MicroInstr*         add      = storage.ptr(consumer.addRef);
+                add->op                      = MicroInstrOpcode::OpBinaryRegRegReg;
+                add->opsRef                  = operands.append(addOps);
+                add->numOperands             = static_cast<uint8_t>(addOps.size());
+                updateAfter                  = consumer.addRef;
             }
             else
             {

@@ -5,6 +5,7 @@
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
 #include "Backend/Micro/MicroInstrInfo.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
@@ -306,11 +307,7 @@ namespace
         const MicroReg      stackPointerReg = encoder.stackPointerReg();
         const MicroInstrRef firstRef        = beginIt.current;
 
-        std::array<MicroInstrOperand, 4> stackAdjustOps;
-        stackAdjustOps[0].reg      = stackPointerReg;
-        stackAdjustOps[1].opBits   = MicroOpBits::B64;
-        stackAdjustOps[2].microOp  = MicroOp::Subtract;
-        stackAdjustOps[3].valueU64 = frameSize;
+        auto stackAdjustOps = MicroOperands::regOpImm(stackPointerReg, MicroOpBits::B64, MicroOp::Subtract, frameSize);
         context.instructions->insertSyntheticBefore(*context.operands, firstRef, MicroInstrOpcode::OpBinaryRegImm, stackAdjustOps);
 
         stackAdjustOps[2].microOp = MicroOp::Add;
@@ -432,9 +429,7 @@ namespace
         // negative zero keeps its sign, and leave address relocations intact.
         if (inst.op == MicroInstrOpcode::LoadRegImm && ops[2].isImmediateZero())
         {
-            std::array<MicroInstrOperand, 2> clearOps;
-            clearOps[0].reg    = dstReg;
-            clearOps[1].opBits = opBits;
+            const auto clearOps = MicroOperands::reg(dstReg, opBits);
             context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::ClearReg, clearOps);
             removeInstruction(context, instRef);
             return;
@@ -462,11 +457,7 @@ namespace
                 DataSegmentRef         segmentRef;
                 const std::string_view stored = context.taskContext->cstMgr().addPayloadBuffer(std::string_view{payload, sizeof(payload)}, &segmentRef);
 
-                std::array<MicroInstrOperand, 4> ripLoadOps;
-                ripLoadOps[0].reg              = dstReg;
-                ripLoadOps[1].reg              = MicroReg::instructionPointer();
-                ripLoadOps[2].opBits           = opBits;
-                ripLoadOps[3].valueU64         = 0;
+                const auto          ripLoadOps = MicroOperands::regMem(dstReg, MicroReg::instructionPointer(), opBits, 0);
                 const MicroInstrRef ripLoadRef = context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadRegMem, ripLoadOps);
 
                 MicroRelocation relocation;
@@ -507,10 +498,7 @@ namespace
             }
         }
 
-        std::array<MicroInstrOperand, 3> moveOps;
-        moveOps[0].reg    = dstReg;
-        moveOps[1].reg    = scratchReg;
-        moveOps[2].opBits = opBits;
+        const auto moveOps = MicroOperands::regReg(dstReg, scratchReg, opBits);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadRegReg, moveOps);
 
         removeInstruction(context, instRef);
@@ -557,10 +545,7 @@ namespace
             addLiveConcreteForbiddenRegsAfterInstruction(context, instRef, accReg);
         }
 
-        std::array<MicroInstrOperand, 3> moveOps;
-        moveOps[0].reg    = accReg;
-        moveOps[1].reg    = address.indexReg;
-        moveOps[2].opBits = MicroOpBits::B64;
+        const auto moveOps = MicroOperands::regReg(accReg, address.indexReg, MicroOpBits::B64);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadRegReg, moveOps);
 
         const AddressOperation addIndex = {accReg, address.indexReg, accReg, address.dstBits, address.valueBits};
@@ -644,37 +629,22 @@ namespace
 
         if (scaledIndexReg != indexReg)
         {
-            std::array<MicroInstrOperand, 3> moveOps;
-            moveOps[0].reg    = scaledIndexReg;
-            moveOps[1].reg    = indexReg;
-            moveOps[2].opBits = MicroOpBits::B64;
+            const auto moveOps = MicroOperands::regReg(scaledIndexReg, indexReg, MicroOpBits::B64);
             context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadRegReg, moveOps);
         }
 
         if (mulValue != 1)
         {
-            std::array<MicroInstrOperand, 4> mulOps;
-            mulOps[0].reg      = scaledIndexReg;
-            mulOps[1].opBits   = MicroOpBits::B64;
-            mulOps[2].microOp  = MicroOp::MultiplySigned;
-            mulOps[3].valueU64 = mulValue;
+            const auto mulOps = MicroOperands::regOpImm(scaledIndexReg, MicroOpBits::B64, MicroOp::MultiplySigned, mulValue);
             context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::OpBinaryRegImm, mulOps);
         }
 
-        std::array<MicroInstrOperand, 4> addBaseOps;
-        addBaseOps[0].reg     = dstReg;
-        addBaseOps[1].reg     = dstReg == baseReg ? scaledIndexReg : baseReg;
-        addBaseOps[2].opBits  = MicroOpBits::B64;
-        addBaseOps[3].microOp = MicroOp::Add;
+        const auto addBaseOps = MicroOperands::regRegOp(dstReg, dstReg == baseReg ? scaledIndexReg : baseReg, MicroOpBits::B64, MicroOp::Add);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::OpBinaryRegReg, addBaseOps);
 
         if (addValue)
         {
-            std::array<MicroInstrOperand, 4> addImmOps;
-            addImmOps[0].reg      = dstReg;
-            addImmOps[1].opBits   = MicroOpBits::B64;
-            addImmOps[2].microOp  = MicroOp::Add;
-            addImmOps[3].valueU64 = addValue;
+            const auto addImmOps = MicroOperands::regOpImm(dstReg, MicroOpBits::B64, MicroOp::Add, addValue);
             context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::OpBinaryRegImm, addImmOps);
         }
 
@@ -683,70 +653,43 @@ namespace
 
     void insertMoveRegReg(const MicroPassContext& context, MicroInstrRef instRef, MicroReg dstReg, MicroReg srcReg, MicroOpBits opBits)
     {
-        std::array<MicroInstrOperand, 3> ops;
-        ops[0].reg    = dstReg;
-        ops[1].reg    = srcReg;
-        ops[2].opBits = opBits;
+        const auto ops = MicroOperands::regReg(dstReg, srcReg, opBits);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadRegReg, ops);
     }
 
     void insertLoadRegMem(const MicroPassContext& context, MicroInstrRef instRef, MicroReg dstReg, MicroReg memReg, uint64_t memOffset, MicroOpBits opBits)
     {
-        std::array<MicroInstrOperand, 4> ops;
-        ops[0].reg      = dstReg;
-        ops[1].reg      = memReg;
-        ops[2].opBits   = opBits;
-        ops[3].valueU64 = memOffset;
+        const auto ops = MicroOperands::regMem(dstReg, memReg, opBits, memOffset);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadRegMem, ops);
     }
 
     void insertLoadMemReg(const MicroPassContext& context, MicroInstrRef instRef, MicroReg memReg, uint64_t memOffset, MicroReg srcReg, MicroOpBits opBits)
     {
-        std::array<MicroInstrOperand, 4> ops;
-        ops[0].reg      = memReg;
-        ops[1].reg      = srcReg;
-        ops[2].opBits   = opBits;
-        ops[3].valueU64 = memOffset;
+        const auto ops = MicroOperands::regMem(memReg, srcReg, opBits, memOffset);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadMemReg, ops);
     }
 
     void insertBinaryRegReg(const MicroPassContext& context, MicroInstrRef instRef, MicroReg dstReg, MicroReg srcReg, MicroOp op, MicroOpBits opBits)
     {
-        std::array<MicroInstrOperand, 4> ops;
-        ops[0].reg     = dstReg;
-        ops[1].reg     = srcReg;
-        ops[2].opBits  = opBits;
-        ops[3].microOp = op;
+        const auto ops = MicroOperands::regRegOp(dstReg, srcReg, opBits, op);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::OpBinaryRegReg, ops);
     }
 
     void insertBinaryMemReg(const MicroPassContext& context, MicroInstrRef instRef, MicroReg memReg, uint64_t memOffset, MicroReg srcReg, MicroOp op, MicroOpBits opBits)
     {
-        std::array<MicroInstrOperand, 5> ops;
-        ops[0].reg      = memReg;
-        ops[1].reg      = srcReg;
-        ops[2].opBits   = opBits;
-        ops[3].microOp  = op;
-        ops[4].valueU64 = memOffset;
+        const auto ops = MicroOperands::regMemOp(memReg, srcReg, opBits, op, memOffset);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::OpBinaryMemReg, ops);
     }
 
     void insertCmpRegReg(const MicroPassContext& context, MicroInstrRef instRef, MicroReg lhsReg, MicroReg rhsReg, MicroOpBits opBits)
     {
-        std::array<MicroInstrOperand, 3> ops;
-        ops[0].reg    = lhsReg;
-        ops[1].reg    = rhsReg;
-        ops[2].opBits = opBits;
+        const auto ops = MicroOperands::regReg(lhsReg, rhsReg, opBits);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::CmpRegReg, ops);
     }
 
     void insertCmpMemReg(const MicroPassContext& context, MicroInstrRef instRef, MicroReg memReg, uint64_t memOffset, MicroReg rhsReg, MicroOpBits opBits)
     {
-        std::array<MicroInstrOperand, 4> ops;
-        ops[0].reg      = memReg;
-        ops[1].reg      = rhsReg;
-        ops[2].opBits   = opBits;
-        ops[3].valueU64 = memOffset;
+        const auto ops = MicroOperands::regMem(memReg, rhsReg, opBits, memOffset);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::CmpMemReg, ops);
     }
 
@@ -818,19 +761,12 @@ namespace
         }
         else if (originalOpcode == MicroInstrOpcode::TestMemImm)
         {
-            MicroInstrOperand test[4] = {};
-            test[0].reg               = originalReg;
-            test[1].reg               = scratchReg;
-            test[2].opBits            = opBits;
-            test[3].valueU64          = originalOffset;
+            const auto test = MicroOperands::regMem(originalReg, scratchReg, opBits, originalOffset);
             context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::TestMemReg, test);
         }
         else if (originalOpcode == MicroInstrOpcode::TestRegImm)
         {
-            MicroInstrOperand test[3] = {};
-            test[0].reg               = originalReg;
-            test[1].reg               = scratchReg;
-            test[2].opBits            = opBits;
+            const auto test = MicroOperands::regReg(originalReg, scratchReg, opBits);
             context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::TestRegReg, test);
         }
         else if (originalOpcode == MicroInstrOpcode::CmpRegImm)

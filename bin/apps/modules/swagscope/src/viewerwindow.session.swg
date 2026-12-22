@@ -223,8 +223,6 @@ impl ViewerWindow
         .pendingMember       = archiveMember
         .pendingMemberRecord = archiveRecord
         .pendingDocumentItem = false
-        .pendingContent      = {}
-        .hasPendingContent   = false
         .pendingFailure.clear()
         .pendingFileStep = fileStep
         .pendingEmpty.clear()
@@ -314,18 +312,6 @@ impl ViewerWindow
         }
     }
 
-    mtd finishEmbeddedContent(bytes: #move Array!{u8})
-    {
-        if .pendingMember.isEmpty()
-        {
-            return
-        }
-
-        .pendingContent    = #move bytes
-        .hasPendingContent = true
-        .finishArchiveMember(.pendingMember.toString())
-    }
-
     // An item a document holds without saying its type has nothing to report but its bytes. When no
     // viewer recognizes it, the bytes come before the report on the unknown format.
     private func preferBytes(choices: *Array!{ViewerPluginChoice})
@@ -346,13 +332,6 @@ impl ViewerWindow
 
     private mtd startFileClassification()
     {
-        if .hasPendingContent
-        {
-            .hasPendingContent = false
-            .choiceLoad.startContent(ref .index, .pendingFile, #move .pendingContent, me, .fileRequest)
-            return
-        }
-
         .choiceLoad.start(ref .index,
                           .pendingFile,
                           me,
@@ -465,7 +444,7 @@ impl ViewerWindow
             }
 
             .pendingFile.clear()
-            if not classified.embedded and .pendingMember.isEmpty()
+            if .pendingMember.isEmpty()
             {
                 .privacy.track(classified.absoluteFileName, classified.privacy)
             }
@@ -596,8 +575,6 @@ impl ViewerWindow
 
         .pendingFile.clear()
         .pendingMember.clear()
-        .pendingContent    = {}
-        .hasPendingContent = false
         .pendingFailure.clear()
         .pendingEmpty.clear()
         .reloading    = false
@@ -657,8 +634,6 @@ impl ViewerWindow
 
         .currentFile.clear()
         .committedMember.clear()
-        .currentContent    = {}
-        .hasCurrentContent = false
         .openingRequest    = 0
         .openingFile       = {}
         .explorerFiles.clear()
@@ -1303,19 +1278,9 @@ impl ViewerWindow
             .infoParent      = me.readingLine
             .commandParent   = me.viewerBar
             .sourceFileName  = me.openingRequest ? me.openingFile.absoluteFileName.toString() : me.currentFile.toString()
-            .sourceContent   = null
             .pluginIcon      = me.pluginIcon(plugin, themeActionIconSize(me.themeMetrics()))
             .window          = me
             .hostServices    = services
-        }
-
-        if .openingRequest and .openingFile.embedded
-        {
-            pluginHost.sourceContent = ref .openingFile.content
-        }
-        else if not .openingRequest and .hasCurrentContent
-        {
-            pluginHost.sourceContent = ref .currentContent
         }
 
         let host: Viewer.Host = ref pluginHost
@@ -1604,8 +1569,6 @@ impl ViewerWindow
         var classified = #move .openingFile
         .openingRequest        = 0
         .currentFile           = #move classified.absoluteFileName
-        .currentContent        = #move classified.content
-        .hasCurrentContent     = classified.embedded
         .committedMember       = .pendingMember.toString()
         .committedMemberRecord = .pendingMemberRecord
         .pendingMember.clear()

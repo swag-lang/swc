@@ -1,11 +1,12 @@
-"""Run the headless functional tests of std and application modules in parallel batches of files.
+"""Run the headless tests of std and application modules in parallel batches of files.
 
-Usage: tool.py batches [dm] [-bc release|devmode] [--module WORKSPACE/NAME] [--workers N]
+Usage: tool.py batches [dm] [-bc release|devmode] [--goldens] [--module WORKSPACE/NAME] [--workers N]
 
 One process per module stops at the first test that panics and hides every failure after it. This
 runner builds each test executable once, runs it over small batches of files, and resumes with the
 files that have not started after a failure. A single pass therefore reports every failing file.
-Goldens and integrations keep their own passes.
+The functional tests run by default and the goldens, in Release, with --goldens. Integrations keep
+their own pass.
 """
 
 import argparse
@@ -25,6 +26,7 @@ HOST_DIRECTORIES = {'integration', 'journeys', 'desktop'}
 MINIMUM_FREE_MEMORY = 1536 * 1024 * 1024
 MAXIMUM_BATCH = 12
 EVENT = re.compile(r'\[swag\.test\] event=(start|pass|fail) .*?name=(\S+)')
+GOLDEN = re.compile(r'Swag\.TestTag\(\s*"golden"\s*\)')
 TALLY = re.compile(r'\[swag\.test\] executed=\d+ failed=\d+')
 MESSAGE = re.compile(r'^message: (.*)$', re.MULTILINE)
 
@@ -49,15 +51,16 @@ def free_memory():
     return None
 
 
-def test_files(module, *, windows):
-    """List the module's headless test sources as paths relative to the module."""
+def test_files(module, *, windows, goldens=False):
+    """List the module's headless test sources, or those holding goldens, relative to the module."""
     foreign = '.linux.swg' if windows else '.win32.swg'
     files = []
     for source in sorted(module.rglob('*.swg')):
         relative = source.relative_to(module)
         if source.name.endswith(foreign) or HOST_DIRECTORIES.intersection(relative.parts[:-1]) or relative.parts[0].startswith('.'):
             continue
-        if re.search(r'^\s*#test\b', source.read_text(encoding='utf-8-sig', errors='replace'), re.MULTILINE):
+        text = source.read_text(encoding='utf-8-sig', errors='replace')
+        if re.search(r'^\s*#test\b', text, re.MULTILINE) and (not goldens or GOLDEN.search(text)):
             files.append(relative.as_posix())
     return files
 
@@ -102,7 +105,8 @@ def unstarted(files, started):
 
 
 class Runner:
-    def __init__(self, bin_root, configuration, workers, logs, timeout):
+    def __init__(self, bin_root, configuration, workers, logs, timeout, goldens=False):
+        self.goldens = goldens
         self.bin_root, self.configuration, self.workers = bin_root, configuration, workers
         self.logs, self.timeout = logs, timeout
         self.jobs = queue.Queue()
@@ -111,7 +115,7 @@ class Runner:
         self.passed, self.failures = {}, {}
 
     def add(self, workspace, module):
-        files = test_files(self.bin_root / workspace / 'modules' / module, windows=sys.platform == 'win32')
+        files = test_files(self.bin_root / workspace / 'modules' / module, windows=sys.platform == 'win32', goldens=self.goldens)
         self.passed[workspace, module], self.failures[workspace, module] = 0, 0
         for batch in batches(files, self.workers):
             self.jobs.put((workspace, module, batch))
@@ -123,7 +127,7 @@ class Runner:
                       (module + '.test' + suffix))
         # A path that starts at the module keeps 'mesh.swg' from selecting 'usd.mesh.swg'.
         selection = ['swag.test-file=' + normalize(f'modules/{module}/{file}') for file in files]
-        command = [str(executable), 'swag.test', 'swag.test-tag=!golden', *selection, 'swag.sandbox',
+        command = [str(executable), 'swag.test', 'swag.test-tag=' + ('golden' if self.goldens else '!golden'), *selection, 'swag.sandbox',
                    'swag.sandbox.corpus=' + str(self.bin_root / workspace)]
         try:
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -189,7 +193,8 @@ def select_modules(bin_root, names):
 def main(arguments=None):
     parser = argparse.ArgumentParser(prog='tool.py batches', description=__doc__.split('\n\n', 1)[1],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('-bc', '--build-cfg', choices=('release', 'devmode'), default='devmode')
+    parser.add_argument('-bc', '--build-cfg', choices=('release', 'devmode'))
+    parser.add_argument('--goldens', action='store_true', help='run the goldens, in Release')
     parser.add_argument('--module', action='append', default=[], metavar='WORKSPACE/NAME')
     parser.add_argument('--workers', type=int, default=max(1, min(5, (os.cpu_count() or 1) // 4)))
     parser.add_argument('--log-dir', type=Path, help='directory outside the checkout; temporary by default')
@@ -197,16 +202,19 @@ def main(arguments=None):
     arguments = list(sys.argv[1:] if arguments is None else arguments)
     devmode = arguments[:1] == ['dm']
     args = parser.parse_args(arguments[1:] if devmode else arguments)
+    if args.goldens and args.build_cfg == 'devmode':
+        raise ValueError('--goldens needs -bc release')
+    args.build_cfg = args.build_cfg or ('release' if args.goldens else 'devmode')
     if args.workers < 1 or args.timeout < 1:
         raise ValueError('--workers and --timeout need a positive count')
     root = Path(__file__).resolve().parent.parent
     logs = args.log_dir or Path(tempfile.mkdtemp(prefix='swag-batches-'))
     logs.mkdir(parents=True, exist_ok=True)
     begin = time.monotonic()
-    runner = Runner(root / 'bin', args.build_cfg, args.workers, logs, args.timeout)
+    runner = Runner(root / 'bin', args.build_cfg, args.workers, logs, args.timeout, args.goldens)
     broken = 0
     for workspace, module in select_modules(root / 'bin', args.module):
-        files = test_files(root / 'bin' / workspace / 'modules' / module, windows=sys.platform == 'win32')
+        files = test_files(root / 'bin' / workspace / 'modules' / module, windows=sys.platform == 'win32', goldens=args.goldens)
         if not files:
             continue
         # The executable holds every test, whatever the filter: one file is enough to build it.

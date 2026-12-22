@@ -193,10 +193,6 @@ struct ViewerWindow
     pendingMember:           String
     pendingMemberRecord:     u64  = Swag.U64.Max
     pendingDocumentItem:     bool     // Whether `pendingMember` is an item a document holds.
-    pendingContent:          Array!{u8}
-    hasPendingContent:       bool
-    currentContent:          Array!{u8}
-    hasCurrentContent:       bool
     pendingFailure:          String
     pendingFile:             String
     pendingFileStep:         bool

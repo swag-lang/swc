@@ -640,9 +640,10 @@ func createDelayedFile(host: Viewer.Host)
     let overlay = window.loadingOverlay
     Swag.require(overlay.isLocallyVisible() and overlay.label.text() == "Opening readme.txt", overlay.label.text())
 
-    var content: Array!{u8}
-    content.add("Read me\n")
-    window.finishEmbeddedContent(#move content)
+    let member = goldenTempFile("readme.txt")
+    defer discardIsolatedScopeFixture(member)
+    discard expect File.writeAllText(member, "Read me\n")
+    window.finishArchiveMember(member)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.pendingMember.isEmpty() and window.currentView != null)
 

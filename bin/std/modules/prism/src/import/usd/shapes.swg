@@ -242,7 +242,7 @@ impl SceneReader
         // The sides of a shape are not faces of a primvar: only a color for all of it applies.
         if bound.material == NoMaterial or bound.readsDisplayColor
         {
-            let domain    = PrimvarDomain{1, 1, 1}
+            let domain    = PrimvarDomain{1, 1, 1, 1}
             let colors    = builder.primvar("displayColor", 3, domain)
             let opacities = builder.primvar("displayOpacity", 1, domain)
             if colors.isPresent() or opacities.isPresent()

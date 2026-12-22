@@ -131,7 +131,13 @@ func buildMeshes(builder: *Usd.SceneBuilder) fail
                 primitive.positions.add({points[point * 3], points[point * 3 + 1], points[point * 3 + 2]})
             }
 
-            try Usd.skinPrimitive(builder, cast(u32, index), ref primitive, pointOf.toSlice())
+            let influences = try Usd.readInfluences(builder, cast(u32, index), points.count / 3)
+            if influences.isPresent()
+            {
+                try influences.deal(builder, cast(u32, index), ref primitive, pointOf.toSlice())
+            }
+
+            try Usd.addBlendShapes(builder, cast(u32, index), ref primitive, pointOf.toSlice())
             node.mesh = cast(u32, builder.scene.meshes.count)
             var mesh: Mesh
             mesh.primitives.add(#move primitive)

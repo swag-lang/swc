@@ -651,6 +651,7 @@ func addTextures(source: *MemorySource)
             rel material:binding = </Thing/Look>
             def Mesh "Body"
             {
+                uniform token subdivisionScheme = "none"
                 int[] faceVertexCounts = [3]
                 int[] faceVertexIndices = [0, 1, 2]
                 point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]

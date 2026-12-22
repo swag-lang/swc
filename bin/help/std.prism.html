@@ -5364,7 +5364,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ResolutionSettings_MinScale">ResolutionSettings.MinScale</a></td><td><p>Smallest render scale the renderer accepts.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Prism_Vulkan_Shader_CompilerLibraryName">Shader.CompilerLibraryName</a></td><td><p>File name of the shaderc library installed with the system packages.</p>
+<tr><td class="code-type"><a href="#Prism_Vulkan_Shader_CompilerLibraryName">Shader.CompilerLibraryName</a></td><td><p>File name of the shaderc library shipped with the Vulkan SDK.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Vulkan_Shader_SpirvMagic">Shader.SpirvMagic</a></td><td><p>The SPIR-V magic number, the first word of every module.</p>
 </td></tr>
@@ -7195,9 +7195,9 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <tr><td class="code-type"><a href="#Prism_VulkanDevice_opDrop">VulkanDevice.opDrop</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Prism_VulkanDevice_open">VulkanDevice.open</a></td><td><p>Creates a Vulkan device.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Prism_VulkanDevice_prepareComputePipeline">VulkanDevice.prepareComputePipeline</a></td><td><p>Starts building the compute pipeline of <span class="code-inline">desc</span> on the shared task pool, for a creation</p>
+<tr><td class="code-type"><a href="#Prism_VulkanDevice_prepareComputePipeline">VulkanDevice.prepareComputePipeline</a></td><td><p>Starts building the compute pipeline of <span class="code-inline">desc</span> off the calling thread, for a creation</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Prism_VulkanDevice_preparePipeline">VulkanDevice.preparePipeline</a></td><td><p>Starts building the pipeline of <span class="code-inline">desc</span> on the shared task pool, for a creation later.</p>
+<tr><td class="code-type"><a href="#Prism_VulkanDevice_preparePipeline">VulkanDevice.preparePipeline</a></td><td><p>Starts building the pipeline of <span class="code-inline">desc</span> on the threads that build pipelines, for a creation later.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_VulkanDevice_shaders">VulkanDevice.shaders</a></td><td><p>Returns the cache of the cooked shaders of the device.</p>
 </td></tr>
@@ -9950,7 +9950,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#Prism_Vulkan_Shader_CompilerLibraryName">Shader.CompilerLibraryName</a></td><td><p>File name of the shaderc library installed with the system packages.</p>
+<tr><td class="code-type"><a href="#Prism_Vulkan_Shader_CompilerLibraryName">Shader.CompilerLibraryName</a></td><td><p>File name of the shaderc library shipped with the Vulkan SDK.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_Vulkan_Shader_SpirvMagic">Shader.SpirvMagic</a></td><td><p>The SPIR-V magic number, the first word of every module.</p>
 </td></tr>
@@ -17240,7 +17240,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_ViewCookCount" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.ViewCookCount</span> <a class="api-item-permalink" href="#Prism_ViewCookCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/viewhud.swg#L385">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_ViewCookCount" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.ViewCookCount</span> <a class="api-item-permalink" href="#Prism_ViewCookCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/view/viewhud.swg#L386">src</a></div>
 <p>Counts resource preparation for one kind of asset in the current scene.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ViewCookCount</span></span></div>
 </section>
@@ -17650,9 +17650,9 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <tr><td class="code-type"><a href="#Prism_VulkanDevice_opDrop">opDrop</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Prism_VulkanDevice_open">open</a></td><td><p>Creates a Vulkan device.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Prism_VulkanDevice_prepareComputePipeline">prepareComputePipeline</a></td><td><p>Starts building the compute pipeline of <span class="code-inline">desc</span> on the shared task pool, for a creation</p>
+<tr><td class="code-type"><a href="#Prism_VulkanDevice_prepareComputePipeline">prepareComputePipeline</a></td><td><p>Starts building the compute pipeline of <span class="code-inline">desc</span> off the calling thread, for a creation</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Prism_VulkanDevice_preparePipeline">preparePipeline</a></td><td><p>Starts building the pipeline of <span class="code-inline">desc</span> on the shared task pool, for a creation later.</p>
+<tr><td class="code-type"><a href="#Prism_VulkanDevice_preparePipeline">preparePipeline</a></td><td><p>Starts building the pipeline of <span class="code-inline">desc</span> on the threads that build pipelines, for a creation later.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_VulkanDevice_shaders">shaders</a></td><td><p>Returns the cache of the cooked shaders of the device.</p>
 </td></tr>
@@ -33627,9 +33627,9 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MinScale</span> = <span class="SNum">0.25_</span><span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Prism_Vulkan_Shader_CompilerLibraryName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.CompilerLibraryName</span> <a class="api-item-permalink" href="#Prism_Vulkan_Shader_CompilerLibraryName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/api/shader/compiler.swg#L16">src</a></div>
-<p>File name of the shaderc library installed with the system packages.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">CompilerLibraryName</span>         = <span class="SStr">"libshaderc.so.1"</span></span></div>
+<div class="api-item api-item-const"><span id="Prism_Vulkan_Shader_CompilerLibraryName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.CompilerLibraryName</span> <a class="api-item-permalink" href="#Prism_Vulkan_Shader_CompilerLibraryName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/api/shader/compiler.swg#L9">src</a></div>
+<p>File name of the shaderc library shipped with the Vulkan SDK.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">CompilerLibraryName</span>         = <span class="SStr">"shaderc_shared.dll"</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Prism_Vulkan_Shader_SpirvMagic" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Shader.SpirvMagic</span> <a class="api-item-permalink" href="#Prism_Vulkan_Shader_SpirvMagic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/api/shader/reflection.swg#L93">src</a></div>
@@ -33937,9 +33937,9 @@ loader.<span class="SFct">release</span>(request)</span></div>
     description: <span class="SStr">"Read the pages the virtual shadow maps of the directional lights asked for, kept cached, drew, invalidated and evicted in the last completed frame."</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Prism_Vulkan_LoaderLibraryName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Vulkan.LoaderLibraryName</span> <a class="api-item-permalink" href="#Prism_Vulkan_LoaderLibraryName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/api/loader.swg#L14">src</a></div>
+<div class="api-item api-item-const"><span id="Prism_Vulkan_LoaderLibraryName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Vulkan.LoaderLibraryName</span> <a class="api-item-permalink" href="#Prism_Vulkan_LoaderLibraryName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/api/loader.swg#L9">src</a></div>
 <p>File name of the Vulkan loader installed with the driver.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">LoaderLibraryName</span> = <span class="SStr">"libvulkan.so.1"</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">LoaderLibraryName</span> = <span class="SStr">"vulkan-1.dll"</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Prism_Vulkan_VK_API_VERSION_1_0" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Vulkan.VK_API_VERSION_1_0</span> <a class="api-item-permalink" href="#Prism_Vulkan_VK_API_VERSION_1_0" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/api/version.swg#L8">src</a></div>
@@ -36628,7 +36628,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">data</span>(request: <span class="SCst"><a href="#Prism_Streaming_Request">Request</a></span>)-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Streaming_Loader_error" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.error</span> <a class="api-item-permalink" href="#Prism_Streaming_Loader_error" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/loader.swg#L693">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Streaming_Loader_error" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.error</span> <a class="api-item-permalink" href="#Prism_Streaming_Loader_error" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/loader.swg#L690">src</a></div>
 <p>Returns why a load failed, including the cause of a failed dependency, or empty otherwise. The message stays valid until the handle is released.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">error</span>(request: <span class="SCst"><a href="#Prism_Streaming_Request">Request</a></span>)-&gt;<span class="STpe">string</span></span></div>
 </section>
@@ -36639,7 +36639,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">instanceVersion</span>()-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Streaming_Loader_isIdle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.isIdle</span> <a class="api-item-permalink" href="#Prism_Streaming_Loader_isIdle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/loader.swg#L774">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Streaming_Loader_isIdle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.isIdle</span> <a class="api-item-permalink" href="#Prism_Streaming_Loader_isIdle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/loader.swg#L771">src</a></div>
 <p>Returns whether no load is queued, read or decoded.</p>
 <p>Every request is then ready, failed or released.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">isIdle</span>()-&gt;<span class="STpe">bool</span></span></div>
@@ -36680,7 +36680,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">process</span>()-&gt;*<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_Vulkan_Loader">Loader</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Streaming_Loader_pump" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.pump</span> <a class="api-item-permalink" href="#Prism_Streaming_Loader_pump" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/loader.swg#L790">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Streaming_Loader_pump" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.pump</span> <a class="api-item-permalink" href="#Prism_Streaming_Loader_pump" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/loader.swg#L787">src</a></div>
 <p>Advances the loads and appends to <span class="code-inline">delivered</span> every handle whose load became ready or failed since the last pump, most urgent first.</p>
 <p>This is the only place loads are delivered, on the thread of the caller. In manual mode it is also the only place they advance: it harvests the completed reads, runs the decodes on the calling thread and starts the next reads.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">pump</span>(delivered: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Prism_Streaming_Request">Request</a></span>})</span></div>
@@ -36720,7 +36720,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">state</span>(request: <span class="SCst"><a href="#Prism_Streaming_Request">Request</a></span>)-&gt;<span class="SCst"><a href="#Prism_Streaming_RequestState">RequestState</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Streaming_Loader_stats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.stats</span> <a class="api-item-permalink" href="#Prism_Streaming_Loader_stats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/loader.swg#L720">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Streaming_Loader_stats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.stats</span> <a class="api-item-permalink" href="#Prism_Streaming_Loader_stats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/loader.swg#L717">src</a></div>
 <p>Returns the counters of the loader.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">stats</span>()-&gt;<span class="SCst"><a href="#Prism_Streaming_LoaderStats">LoaderStats</a></span></span></div>
 </section>
@@ -36731,7 +36731,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">tryBatch</span>(action: <span class="SKwd">func</span>||() <span class="SKwd">fail</span>)-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Streaming_Loader_waitFor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.waitFor</span> <a class="api-item-permalink" href="#Prism_Streaming_Loader_waitFor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/loader.swg#L833">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Streaming_Loader_waitFor" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Loader.waitFor</span> <a class="api-item-permalink" href="#Prism_Streaming_Loader_waitFor" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/assets/streaming/loader.swg#L830">src</a></div>
 <p>Waits until the load of a handle is ready or failed, helping the runtime pool meanwhile.</p>
 <p>For callers that need a resource now, such as a thumbnail or a test. The load is still delivered by the next pump. In manual mode it pumps, appending nothing, until then.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">waitFor</span>(request: <span class="SCst"><a href="#Prism_Streaming_Request">Request</a></span>)</span></div>
@@ -37253,10 +37253,11 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">bounds</span>()-&gt;<span class="SCst"><a href="#Prism_Bounds">Bounds</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Primitive_generateTangents" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Primitive.generateTangents</span> <a class="api-item-permalink" href="#Prism_Primitive_generateTangents" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/geometry/mikktspace.swg#L28">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Primitive_generateTangents" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Primitive.generateTangents</span> <a class="api-item-permalink" href="#Prism_Primitive_generateTangents" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/geometry/mikktspace.swg#L30">src</a></div>
 <p>Generates the tangents of the primitive with MikkTSpace, from texture coordinate set <span class="code-inline">texCoordSet</span>.</p>
 <p>The tangent of a corner follows increasing U, averaged over the faces around its vertex that share a texture mapping orientation, each weighted by its angle at the vertex. The result is the one of the reference MikkTSpace implementation, so a normal map baked against it reads back unchanged. As in glTF, the bitangent is the cross product of the normal and the tangent multiplied by the tangent's W, and follows decreasing V. A primitive without normals, shaded flat, uses the normal of each face.</p>
 <p>A vertex whose corners receive different tangents, across a texture seam or a mirrored mapping, is split: each copy repeats every attribute of the vertex and <span class="code-inline">indices</span> refer to it. Returns false, and changes nothing, when <span class="code-inline">texCoordSet</span> does not hold one coordinate per vertex or an index lies beyond the vertices.</p>
+<p>Several threads share a large primitive, and the result does not depend on their number.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
 <span class="SKwd">mtd</span> <span class="SFct">generateTangents</span>(texCoordSet: <span class="STpe">u32</span> = <span class="SNum">0</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -37298,7 +37299,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">closeDevice</span>(device: <span class="SCst"><a href="#Prism_IDevice">IDevice</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_hasExtension" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Prism.hasExtension</span> <a class="api-item-permalink" href="#Prism_hasExtension" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L1144">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_hasExtension" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Prism.hasExtension</span> <a class="api-item-permalink" href="#Prism_hasExtension" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L1141">src</a></div>
 <p>Reports whether <span class="code-inline">extensions</span> holds the extension <span class="code-inline">name</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">hasExtension</span>(extensions: <span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Prism_Vulkan_VkExtensionProperties">VkExtensionProperties</a></span>}, name: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -37492,7 +37493,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">profiler</span>()-&gt;*<span class="SCst"><a href="#Prism_FrameProfiler">FrameProfiler</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_queueStreamedBaseMaterials" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.queueStreamedBaseMaterials</span> <a class="api-item-permalink" href="#Prism_Renderer_queueStreamedBaseMaterials" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.scene.swg#L342">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_queueStreamedBaseMaterials" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.queueStreamedBaseMaterials</span> <a class="api-item-permalink" href="#Prism_Renderer_queueStreamedBaseMaterials" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.scene.swg#L336">src</a></div>
 <p>Deferred geometry describes its vertex inputs before any buffers arrive. Prime the shared variants used by both the ordinary and visibility-buffer passes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">queueStreamedBaseMaterials</span>(scene: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_Scene">Scene</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
@@ -37687,7 +37688,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Prism_RenderSettings_setQuality" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RenderSettings.setQuality</span> <a class="api-item-permalink" href="#Prism_RenderSettings_setQuality" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/rendersettings.swg#L377">src</a></div>
 <p>Sets the rendering and post-processing budgets of <span class="code-inline">quality</span> while preserving exposure and background.</p>
-<p>The preset sets a pixel budget, a minimum scale and the sharpening of the upscaled frame. <a href="#Prism_DynamicResolution">Prism.DynamicResolution</a> starts at the largest size the target and budget allow. The minimum on each axis is 50% of that size for <span class="code-inline">Low</span>, 60% for <span class="code-inline">Medium</span>, 75% for <span class="code-inline">High</span> and 85% for <span class="code-inline">UltraHigh</span>. The first two aim for 60 frames per second, the next two for 30. <span class="code-inline">Reference</span> stays at the largest size.</p>
+<p>The preset sets a pixel budget, a minimum scale and the sharpening of the upscaled frame. <a href="#Prism_DynamicResolution">Prism.DynamicResolution</a> starts at the largest size the target and budget allow. The minimum on each axis is 50% of that size for <span class="code-inline">Low</span> and <span class="code-inline">High</span>, 60% for <span class="code-inline">Medium</span> and <span class="code-inline">UltraHigh</span>. The first two aim for 60 frames per second, the next two for 30. <span class="code-inline">Reference</span> stays at the largest size.</p>
 <p>Every level but <span class="code-inline">Reference</span> enables every technique that a scene or a device can make free when it has no use for it: probe and screen-space diffuse global illumination, subtle bloom at 0.025, metered exposure, volumetric scattering (which runs only where a medium exists, <a href="#Prism_VolumetricFogSettings_density">Prism.VolumetricFogSettings.density</a> or a <a href="#Prism_FogVolume">Prism.FogVolume</a>), emissive lighting (which traces only where a surface emits) and the GPU culling and light clusters (which run only on a device with compute and indirect draws). All but <span class="code-inline">Low</span> enable contact shadows, and <span class="code-inline">High</span> and <span class="code-inline">UltraHigh</span> enable temporal anti-aliasing, traced reflections and <a href="#Prism_FinalGatherMode_Adaptive">Prism.FinalGatherMode.Adaptive</a>. <span class="code-inline">High</span> and <span class="code-inline">UltraHigh</span> draw a single-sampled scene through the <span class="code-inline">visibilityBuffer</span> with the <span class="code-inline">softwareRaster</span> of small triangles, draw the clusters of streamed meshes through the <span class="code-inline">meshShaders</span>, and leave anti-aliasing to the temporal pass and the upscaler; a frame on a device without <span class="code-inline">DeviceFeatures.primitiveIds</span>, <span class="code-inline">DeviceFeatures.fragmentInt64Atomics</span> or <span class="code-inline">DeviceFeatures.meshShaders</span> draws through the forward pass, the hardware rasterizer or indexed draws instead. Each selects a ray-march resolution and sample budget appropriate to its frame-time target. <span class="code-inline">Reference</span> turns every effect that keeps a history, reads the clock or takes a different path on the GPU off, so that a frame depends on the scene and the camera alone. It turns dynamic resolution off, since it follows the clock. The traced sun shadow (<a href="#Prism_TracedShadowSettings">Prism.TracedShadowSettings</a>) belongs to no level yet, and <span class="code-inline">Reference</span> turns it off: its single ray per pixel is not yet steady enough. <span class="code-inline">Reference</span> also turns the <span class="code-inline">visibilityBuffer</span>, the <span class="code-inline">softwareRaster</span> and the <span class="code-inline">meshShaders</span> off. A caller that wants one sets it after the preset. <span class="code-inline">High</span> and <span class="code-inline">UltraHigh</span> shadow the sun through virtual shadow maps (<a href="#Prism_VirtualShadowSettings">Prism.VirtualShadowSettings</a>), whose pages follow the depth of the frames before; <span class="code-inline">Reference</span> keeps the cascades. Use this before uploading the scene so the renderer can build its traced geometry. Callers may override individual fields afterwards when a scene needs a different tradeoff. Devices clamp multisampling to a supported count.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setQuality</span>(quality: <span class="SCst"><a href="#Prism_RenderQuality">RenderQuality</a></span>)</span></div>
 </section>
@@ -38019,9 +38020,10 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decode</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, fileName: <span class="STpe">string</span>, baseDirectory: <span class="SKwd">maybe</span> <span class="STpe">string</span> = <span class="SKwd">null</span>, options: <span class="SCst"><a href="#Prism_ImportOptions">ImportOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Prism_Scene">Scene</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Scene_generateTangents" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.generateTangents</span> <a class="api-item-permalink" href="#Prism_Scene_generateTangents" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/geometry/mikktspace.swg#L146">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Scene_generateTangents" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.generateTangents</span> <a class="api-item-permalink" href="#Prism_Scene_generateTangents" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/geometry/mikktspace.swg#L130">src</a></div>
 <p>Generates MikkTSpace tangents for every primitive that has none and draws with a material that reads a tangent frame.</p>
 <p>A material reads one through a normal texture, a clearcoat normal texture or anisotropy, under its primitive's material or any variant (<a href="#Prism_Material_readsTangentFrame">Prism.Material.readsTangentFrame</a>). The coordinates are those of the first such material's <a href="#Prism_Material_tangentTexCoord">Prism.Material.tangentTexCoord</a>. Importers call it once the meshes and materials are read, as the glTF specification asks when a primitive has no <span class="code-inline">TANGENT</span> attribute; see <a href="#Prism_Primitive_generateTangents">Prism.Primitive.generateTangents</a>. A deferred primitive (<a href="#Prism_Primitive_deferred">Prism.Primitive.deferred</a>) records the set instead, and <a href="#Prism_PrimitiveFile_decode">Prism.PrimitiveFile.decode</a> generates its tangents when the file has none.</p>
+<p>Threads share the primitives, and the result does not depend on their number. When the work running it is asked to stop (<a href="swag.runtime.html#Swag_isCancelled">Swag.isCancelled</a>), the primitives not started yet are left without tangents.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">generateTangents</span>()</span></div>
 </section>
 <section class="api-symbol">
@@ -38874,43 +38876,43 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">toString</span>(name: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.close</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L309">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.close</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L308">src</a></div>
 <p>Waits for the device, then releases every resource, the device and the instance.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">close</span>(device: *<span class="SCst"><a href="#Prism_VulkanDevice">VulkanDevice</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.opDrop</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L332">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.opDrop</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L331">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.open</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L240">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.open</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L239">src</a></div>
 <p>Creates a Vulkan device.</p>
 <p>Fails when the system has no Vulkan loader, no device with the features Prism needs, or, with <span class="code-inline">validation</span>, no validation layer. Without shaderc, the device runs from the shaders its tiers hold, among them the baked set, and creating a pipeline whose shaders are in no tier fails, unless it names fallback shaders a tier holds.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">open</span>(options: <span class="SCst"><a href="#Prism_VulkanDeviceOptions">VulkanDeviceOptions</a></span> = {})-&gt;*<span class="SCst"><a href="#Prism_VulkanDevice">VulkanDevice</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_prepareComputePipeline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.prepareComputePipeline</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_prepareComputePipeline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/shadercook.swg#L403">src</a></div>
-<p>Starts building the compute pipeline of <span class="code-inline">desc</span> on the shared task pool, for a creation later, as <a href="#Prism_VulkanDevice_preparePipeline">Prism.VulkanDevice.preparePipeline</a> does for a graphics pipeline.</p>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_prepareComputePipeline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.prepareComputePipeline</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_prepareComputePipeline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/shadercook.swg#L383">src</a></div>
+<p>Starts building the compute pipeline of <span class="code-inline">desc</span> off the calling thread, for a creation later, as <a href="#Prism_VulkanDevice_preparePipeline">Prism.VulkanDevice.preparePipeline</a> does for a graphics pipeline.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">prepareComputePipeline</span>(desc: <span class="SCst"><a href="#Prism_ComputePipelineDesc">ComputePipelineDesc</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_preparePipeline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.preparePipeline</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_preparePipeline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/shadercook.swg#L365">src</a></div>
-<p>Starts building the pipeline of <span class="code-inline">desc</span> on the shared task pool, for a creation later.</p>
-<p>Its stages are found in a tier or compiled, then the driver builds the pipeline, with the variant of the attachments <span class="code-inline">desc</span> states, off the calling thread. Prepared pipelines enter the pool queue in order, one at a time. Decodes and other background work can queue between them while the workers compile several pipelines concurrently. <a href="#Prism_IDevice_createPipeline">Prism.IDevice.createPipeline</a> of the same stages and state takes the built pipeline or waits for a running job. Preparing fixed passes when the device opens moves their work before the first frame. A creation that comes before its job started builds the pipeline itself. A description already prepared and not yet created, or one the device cannot build, is skipped; its creation reports the error.</p>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_preparePipeline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.preparePipeline</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_preparePipeline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/shadercook.swg#L345">src</a></div>
+<p>Starts building the pipeline of <span class="code-inline">desc</span> on the threads that build pipelines, for a creation later.</p>
+<p>Its stages are found in a tier or compiled, then the driver builds the pipeline, with the variant of the attachments <span class="code-inline">desc</span> states, off the calling thread. Several pipelines build at once, in the order they were prepared, whatever the shared task pool is busy with. <a href="#Prism_IDevice_createPipeline">Prism.IDevice.createPipeline</a> of the same stages and state takes the built pipeline or waits for a running job. Preparing fixed passes when the device opens moves their work before the first frame. A creation that comes before its job started builds the pipeline itself. A description already prepared and not yet created, or one the device cannot build, is skipped; its creation reports the error.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">preparePipeline</span>(desc: <span class="SCst"><a href="#Prism_PipelineDesc">PipelineDesc</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_shaders" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.shaders</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_shaders" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L330">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_shaders" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.shaders</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_shaders" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L329">src</a></div>
 <p>Returns the cache of the cooked shaders of the device.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">shaders</span>()-&gt;*<span class="SCst"><a href="#Prism_ShaderCache">ShaderCache</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_stats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.stats</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_stats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L315">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_stats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.stats</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_stats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/device.swg#L314">src</a></div>
 <p>Returns the counters of the device.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">stats</span>()-&gt;<span class="SCst"><a href="#Prism_VulkanDeviceStats">VulkanDeviceStats</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_VulkanDevice_waitForShaderCooks" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.waitForShaderCooks</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_waitForShaderCooks" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/shadercook.swg#L328">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_VulkanDevice_waitForShaderCooks" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">VulkanDevice.waitForShaderCooks</span> <a class="api-item-permalink" href="#Prism_VulkanDevice_waitForShaderCooks" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/vulkan/shadercook.swg#L309">src</a></div>
 <p>Waits until the queued shader and pipeline cooks finish, the prepared pipelines (<a href="#Prism_VulkanDevice_preparePipeline">Prism.VulkanDevice.preparePipeline</a>) among them.</p>
 <p>A later frame publishes the cooked pipelines. Tools and tests can wait here explicitly.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">waitForShaderCooks</span>()</span></div>
@@ -46559,7 +46561,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "c|Prism.Vulkan.VK_TRUE|Prism_Vulkan_VK_TRUE|",
 "c|Prism.Vulkan.VK_UUID_SIZE|Prism_Vulkan_VK_UUID_SIZE|",
 "c|Prism.Vulkan.VK_WHOLE_SIZE|Prism_Vulkan_VK_WHOLE_SIZE|",
-"c|Prism.Vulkan.Shader.CompilerLibraryName|Prism_Vulkan_Shader_CompilerLibraryName|File name of the shaderc library installed with the system packages.",
+"c|Prism.Vulkan.Shader.CompilerLibraryName|Prism_Vulkan_Shader_CompilerLibraryName|File name of the shaderc library shipped with the Vulkan SDK.",
 "c|Prism.Vulkan.Shader.SpirvMagic|Prism_Vulkan_Shader_SpirvMagic|The SPIR-V magic number, the first word of every module.",
 "c|Prism.Vulkan.Shader.TargetEnvironment|Prism_Vulkan_Shader_TargetEnvironment|Target every compilation produces: the Vulkan version and the SPIR-V version, part of each",
 "c|Prism.Meshopt.BitsV0|Prism_Meshopt_BitsV0|Bits per delta for each header code: version 0, then version 1 under control modes 0 and 1.",
@@ -47686,8 +47688,8 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "f|Prism.VulkanDevice.close|Prism_VulkanDevice_close|Waits for the device, then releases every resource, the device and the instance.",
 "f|Prism.VulkanDevice.opDrop|Prism_VulkanDevice_opDrop|",
 "f|Prism.VulkanDevice.open|Prism_VulkanDevice_open|Creates a Vulkan device.",
-"f|Prism.VulkanDevice.prepareComputePipeline|Prism_VulkanDevice_prepareComputePipeline|Starts building the compute pipeline of desc on the shared task pool, for a creation",
-"f|Prism.VulkanDevice.preparePipeline|Prism_VulkanDevice_preparePipeline|Starts building the pipeline of desc on the shared task pool, for a creation later.",
+"f|Prism.VulkanDevice.prepareComputePipeline|Prism_VulkanDevice_prepareComputePipeline|Starts building the compute pipeline of desc off the calling thread, for a creation",
+"f|Prism.VulkanDevice.preparePipeline|Prism_VulkanDevice_preparePipeline|Starts building the pipeline of desc on the threads that build pipelines, for a creation later.",
 "f|Prism.VulkanDevice.shaders|Prism_VulkanDevice_shaders|Returns the cache of the cooked shaders of the device.",
 "f|Prism.VulkanDevice.stats|Prism_VulkanDevice_stats|Returns the counters of the device.",
 "f|Prism.VulkanDevice.waitForShaderCooks|Prism_VulkanDevice_waitForShaderCooks|Waits until the queued shader and pipeline cooks finish, the prepared pipelines",

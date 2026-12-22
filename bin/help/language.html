@@ -2104,6 +2104,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_003_006_operators_swg_Array_Comparison">Array Comparison</h3>
 <p>An array compares element by element, and each element compares the way its own type does, so an array and its elements never disagree. An array of <span class="code-inline">string</span> compares the text its elements view, and an array whose element owns an <span class="code-inline">opEquals</span> has that method called once per element. Elements with nothing of their own to say — numbers, pointers, enums — are still compared as one contiguous run of bytes. A struct member that is an array follows the same rule.</p>
+<p>A slice compares the elements it views in the same way, after the two counts: a slice over an array never disagrees with that array.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> readings: [<span class="SNum">2</span>] <span class="SCst">Tolerance</span> = [{value: <span class="SNum">10</span>}, {value: <span class="SNum">20</span>}]
@@ -2112,6 +2113,11 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(readings == nearby)     <span class="SCmt">// every element decides it is the same reading</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(readings != distant)
+
+    <span class="SKwd">let</span> readingView: [..] <span class="SKwd">const</span> <span class="SCst">Tolerance</span> = readings
+    <span class="SKwd">let</span> nearbyView:  [..] <span class="SKwd">const</span> <span class="SCst">Tolerance</span> = nearby
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(readingView == nearbyView)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(readingView != nearbyView[<span class="SNum">0</span> <span class="SLgc">to</span> <span class="SNum">0</span>])
 }</span></div>
 <h3 id="_003_006_operators_swg_Logical_Operators">Logical Operators</h3>
 <p>Logical operators evaluate expressions and return a boolean result. Swag uses <span class="code-inline">and</span>, <span class="code-inline">or</span> and <span class="code-inline">not</span> instead of <span class="code-inline">&amp;&amp;</span>, <span class="code-inline">||</span> and prefix <span class="code-inline">!</span> from C/C++.</p>
@@ -8436,6 +8442,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_008_001_init_swg_Arrays_-_Count-Based_Default_Initialization">Arrays - Count-Based Default Initialization</h3>
 <p>Reinitialize a specified number of elements in an array or memory block.</p>
+<p>'ref array' written in the call counts the elements of that array. Any other pointer counts whole values of the type it points to, even when that type is itself an array. <span class="code-inline">Swag.drop</span>, <span class="code-inline">Swag.postCopy</span> and <span class="code-inline">Swag.postMove</span> count the same way.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> x = [<span class="SNum">1</span>, <span class="SNum">2</span>]

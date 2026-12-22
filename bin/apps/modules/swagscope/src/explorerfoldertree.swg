@@ -4,8 +4,8 @@ using Core, Gui, Pixel
 
 private struct FolderTreeEntry
 {
-    path:             String
-    loaded:           bool
+    path:   String
+    loaded: bool
     specialDirectory: Env.SpecialDirectory
 }
 
@@ -21,25 +21,25 @@ private const FolderTreePlaceGroups = [ViewerHomePlaceGroup.Pinned, .Folders, .D
 // and loads the children of expanded branches on demand.
 struct ExplorerFolderTree
 {
-    using wnd: Wnd
+    using wnd:     Wnd
     late explorer: *Explorer
     late list:     *ListCtrl
 
-    private roots:        ViewerHomeFolders
-    private entries:      Array!{FolderTreeEntry}
-    private sections:     [FolderTreePlaceGroups.count] FolderTreeSection
-    private current:      String
+    private roots:         ViewerHomeFolders
+    private entries:       Array!{FolderTreeEntry}
+    private sections:      [FolderTreePlaceGroups.count] FolderTreeSection
+    private current:       String
     private fallbackDrive: String
-    private confirmed:    bool
-    private manualFold:   bool
-    private revealing:    bool
-    private updatingRows: bool
-    private pressed:      maybe *ListLine
-    private queued:       Array!{*ListLine}
-    private pending:      maybe *ListLine
-    private scan:         Viewer.BackgroundLoad!{Array!{File.FileInfo}}
-    private executor:     Swag.Executor
-    private retiring:     bool
+    private confirmed:     bool
+    private manualFold:    bool
+    private revealing:     bool
+    private updatingRows:  bool
+    private pressed:       maybe *ListLine
+    private queued:        Array!{*ListLine}
+    private pending:       maybe *ListLine
+    private scan:          Viewer.BackgroundLoad!{Array!{File.FileInfo}}
+    private executor:      Swag.Executor
+    private retiring:      bool
 }
 
 impl ExplorerFolderTree
@@ -60,12 +60,16 @@ impl ExplorerFolderTree
             .setIndentWidth(14)
             .setFirstColumnIconMargin(false)
             .updateFlags(add: .Ellipsis | .HotTrack | .ReserveExpandMargin | .PreserveSelectionOnEmptyClick)
-            .sigExpanded += func|tree|(_, line) { tree.enqueue(line) }
+            .sigExpanded += func|tree|(_, line)
+            {
+                tree.enqueue(line)
+            }
+
             .sigCollapsed += func|tree|(_, _)
             {
                 if not tree.updatingRows
                 {
-                    tree.revealing = false
+                    tree.revealing  = false
                     tree.manualFold = true
                 }
             }
@@ -79,7 +83,11 @@ impl ExplorerFolderTree
                 }
             }
 
-            .sigRightClicked += func|tree|(_, point) { tree.showContextMenu(tree.list.listView.localToSurface(point)) }
+            .sigRightClicked += func|tree|(_, point)
+            {
+                tree.showContextMenu(tree.list.listView.localToSurface(point))
+            }
+
             .listView.hookOnEvent = func|tree|(_, evt)
             {
                 if evt is MouseEvent as mouse
@@ -108,10 +116,10 @@ impl ExplorerFolderTree
 
         let history = .explorer.window.historyWindow()
         .roots.allPlaces       = true
-        .roots.useDrives        = history.home.useDrives
-        .roots.useSystemPlaces  = history.home.useSystemPlaces
-        .roots.pinned           = history.pinnedFolders
-        .roots.recent           = history.exploredFolders
+        .roots.useDrives       = history.home.useDrives
+        .roots.useSystemPlaces = history.home.useSystemPlaces
+        .roots.pinned          = history.pinnedFolders
+        .roots.recent          = history.exploredFolders
         if not history.systemPlaces.isEmpty()
         {
             .roots.system = history.systemPlaces
@@ -218,8 +226,7 @@ impl ExplorerFolderTree
         return result
     }
 
-    private mtd addLine(name: string, parent: maybe *ListLine = null, path: string = "", icon: Icon = {},
-                        specialDirectory = Env.SpecialDirectory.Temp, shortcut = false)->*ListLine
+    private mtd addLine(name: string, parent: maybe *ListLine = null, path: string = "", icon: Icon = {}, specialDirectory = Env.SpecialDirectory.Temp, shortcut = false)->*ListLine
     {
         let line    = .list.createLine(name, icon, parent)
         let expands = path.count != 0 and not shortcut
@@ -247,7 +254,9 @@ impl ExplorerFolderTree
             roots.add(section.heading)
         }
 
-        for row in previous.places where row and .entries[row.index].specialDirectory == place.specialDirectory and Path.equals(.entries[row.index].path, path)
+        for row in previous.places where row and
+                                         .entries[row.index].specialDirectory == place.specialDirectory and
+                                         Path.equals(.entries[row.index].path, path)
         {
             row.setItem(0, name, icon)
             section.places.add(row)
@@ -282,12 +291,12 @@ impl ExplorerFolderTree
 
     private mtd buildRoots()
     {
-        let selected = .list.selectedLine()
-        let focused  = .list.focusedLine()
+        let selected     = .list.selectedLine()
+        let focused      = .list.focusedLine()
         let previousPath = selected ? .entries[selected.index].path : String{}
         var sections: [FolderTreePlaceGroups.count] FolderTreeSection
-        var roots: Array!{maybe *ListLine}
-        var fallback = ViewerHomePlace{folder: .fallbackDrive, group: .Drives}
+        var roots:    Array!{maybe *ListLine}
+        var fallback     = ViewerHomePlace{folder: .fallbackDrive, group: .Drives}
         for ref place in .roots.found where place.group == .Drives and Path.equals(place.folder, fallback.folder)
         {
             fallback.folder.clear()
@@ -408,7 +417,7 @@ impl ExplorerFolderTree
         }
 
         // Find the closest navigable root. Recent folders are shortcuts into these branches.
-        var line: maybe *ListLine
+        var line:  maybe *ListLine
         var depth: u64
         for ref ancestor, index in ancestors
         {
@@ -447,7 +456,7 @@ impl ExplorerFolderTree
         {
             .list.expand(selected)
             let childPath = ancestors[depth - 1].toString()
-            var child = .rowAtPath(selected.lines.toSlice(), childPath)
+            var child     = .rowAtPath(selected.lines.toSlice(), childPath)
             if not child and .confirmed and .entries[selected.index].loaded
             {
                 // The Explorer may have opened a folder created after this branch was read.
@@ -464,7 +473,7 @@ impl ExplorerFolderTree
             }
 
             selected = child
-            depth -= 1
+            depth    -= 1
         }
 
         for row in .list.lineCount() where .list.lineAt(cast(u32, row)) == selected
@@ -511,7 +520,7 @@ impl ExplorerFolderTree
                 .executor.start(.Background)
             }
 
-            .pending = line
+            .pending       = line
             .scan.fileName = .entries[line.index].path
             let scan = ref .scan
             .scan.start(func|scan|()->Array!{File.FileInfo} fail
@@ -519,7 +528,9 @@ impl ExplorerFolderTree
                 var folders = try Directory.enumerate(scan.fileName, {wantFiles: false})
                 folders.sort(func(a, b)->s32 { return Text.compareNames(a.fullName, b.fullName) })
                 return #move folders
-            }, me, executor: ref .executor)
+            },
+                        me,
+                        executor: ref .executor)
             return
         }
     }
@@ -529,7 +540,7 @@ impl ExplorerFolderTree
         var folders: Array!{File.FileInfo}
         let reason = .scan.finish(ref folders)
         let line   = .pending
-        .pending   = null
+        .pending = null
         if not line or .retiring
         {
             .startNextScan()
@@ -544,7 +555,7 @@ impl ExplorerFolderTree
         }
 
         .entries[line.index].loaded = true
-        line.forceExpandMark = false
+        line.forceExpandMark        = false
         for ref folder in folders
         {
             let name = Path.fileName(folder.fullName) orelse folder.fullName.toString()
@@ -589,7 +600,7 @@ impl ExplorerFolderTree
             return false
         }
 
-        let row  = .list.rowAt(evt.surfacePos)
+        let row = .list.rowAt(evt.surfacePos)
         if row >= .list.lineCount()
         {
             .pressed = null
@@ -626,7 +637,7 @@ impl ExplorerFolderTree
             let path = .entries[line.index].path.toString()
             if path.count
             {
-                .explorer.window.showLocationMenu(path, position, directory: true, place: true)
+                .explorer.window.showLocationMenu(path, position, directory: true)
             }
         }
     }
@@ -673,5 +684,4 @@ impl IWnd for ExplorerFolderTree
 
         .executor.close()
     }
-
 }

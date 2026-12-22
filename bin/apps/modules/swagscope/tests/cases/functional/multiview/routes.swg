@@ -348,6 +348,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
         let at = home.localToSurface(Math.Point{x, rule.y})
         Swag.require(image.pixelColor(cast(s32, at.x), cast(s32, at.y)) == ink)
     }
+
     let seam = Math.Point{previous.right(), previous.bottom()}
     Swag.require(image.pixelColor(cast(s32, seam.x), cast(s32, previous.y + 10)) == line)
     Swag.require(image.pixelColor(cast(s32, previous.x + 10), cast(s32, seam.y)) == line)

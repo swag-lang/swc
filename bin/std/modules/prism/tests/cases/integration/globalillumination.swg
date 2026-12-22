@@ -658,7 +658,8 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu: IDevice = device
-    if not gpu.features().asyncCompute or not GlobalIllumination.isSupported(gpu) or
+    if not gpu.features().asyncCompute or
+       not GlobalIllumination.isSupported(gpu) or
        not ScreenSpaceLighting.supports(gpu.features())
     {
         return
@@ -676,12 +677,12 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     func renderScene(gpu: IDevice, scene: *const Scene, camera: OrbitCamera, target: TargetHandle, queue: QueueKind, hardwareBvh: bool)->Pixel.Image fail
     {
         var renderer = try giRenderer(gpu, [5, 6, 5], 0.5)
-        renderer.settings.emissiveLights                 = false
-        renderer.settings.screenSpace.enabled            = true
-        renderer.settings.screenSpace.occlusion.enabled  = false
+        renderer.settings.emissiveLights                  = false
+        renderer.settings.screenSpace.enabled             = true
+        renderer.settings.screenSpace.occlusion.enabled   = false
         renderer.settings.screenSpace.reflections.enabled = false
-        renderer.settings.screenSpace.diffuse.enabled    = false
-        renderer.settings.tracedReflections.enabled      = hardwareBvh
+        renderer.settings.screenSpace.diffuse.enabled     = false
+        renderer.settings.tracedReflections.enabled       = hardwareBvh
         try renderer.upload(scene)
         renderer.settings.tracedReflections.enabled = false
         var world: RenderWorld
@@ -724,13 +725,14 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     for path in paths
     {
         let hardwareBvh = path != 0
-        let compute = expect renderScene(gpu, ref scene, camera, target, .Compute, hardwareBvh)
+        let compute     = expect renderScene(gpu, ref scene, camera, target, .Compute, hardwareBvh)
         device.caps.asyncCompute = false
         defer device.caps.asyncCompute = true
         let graphics = expect renderScene(gpu, ref scene, camera, target, .Graphics, hardwareBvh)
         Swag.require(compute.pixels.toSlice() == graphics.pixels.toSlice(),
                      "asynchronous probe updates changed the image")
     }
+
     Swag.require(device.stats().stateMismatches == 0)
 }
 
@@ -1266,8 +1268,8 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     defer gpu.destroyTarget(target)
     let scene    = redWallYard()
     var renderer = expect giRenderer(gpu, Counts, 1)
-    renderer.settings.globalIllumination.raysPerProbe = 64
-    renderer.settings.globalIllumination.rayBudget    = Probes * 64
+    renderer.settings.globalIllumination.raysPerProbe     = 64
+    renderer.settings.globalIllumination.rayBudget        = Probes * 64
     renderer.settings.globalIllumination.useRadianceCache = false
     expect renderer.upload(scene)
     var world: RenderWorld
@@ -1284,7 +1286,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
         {
             Swag.require(not served[probe])
             served[probe] = true
-            remaining -= 1
+            remaining     -= 1
         }
 
         Swag.require(batch.full.count <= GroupsX, "the blend dispatch exceeded its group limit")
@@ -1300,8 +1302,8 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     Swag.require(dormant.full.isEmpty() and dormant.partial.count == GroupsY, "the fixed-ray trace exceeded its group limit")
 
     var cacheRenderer = expect giRenderer(gpu, Counts, 1)
-    cacheRenderer.settings.globalIllumination.raysPerProbe = 64
-    cacheRenderer.settings.globalIllumination.rayBudget    = Probes * 64
+    cacheRenderer.settings.globalIllumination.raysPerProbe     = 64
+    cacheRenderer.settings.globalIllumination.rayBudget        = Probes * 64
     cacheRenderer.settings.globalIllumination.useRadianceCache = true
     expect cacheRenderer.upload(scene)
     let cached = scheduledFrame(gpu, ref cacheRenderer, ref world, camera, target)

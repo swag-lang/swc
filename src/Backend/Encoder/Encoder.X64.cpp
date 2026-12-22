@@ -2399,7 +2399,9 @@ namespace
             const bool b0   = isExtendedReg(regX64);
             const bool b1   = isExtendedReg(mulX64);
             const bool b2   = !baseIsNoBase && isExtendedReg(baseX64);
-            if (wide || needsRexForByteReg(regX64) || b0 || b1 || b2)
+            // SIL and its siblings need the prefix only as byte operands; wider forms name ESI.
+            const bool byteReg = opBitsReg == MicroOpBits::B8 && needsRexForByteReg(regX64);
+            if (wide || byteReg || b0 || b1 || b2)
                 store.pushU8(getRex(wide, b0, b1, b2));
         }
 

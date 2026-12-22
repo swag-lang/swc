@@ -163,8 +163,8 @@ impl ShadowCulling
             .meshes.add(every)
         }
 
-        .source     = renderer.cullRevision
-        .revision   += 1
+        .source   = renderer.cullRevision
+        .revision += 1
     }
 
     mtd release(device: IDevice)
@@ -193,7 +193,8 @@ impl Renderer
     mtd prepareShadowSeeds(world: *const RenderWorld, frame: *const CameraFrame, enabled: bool) fail
     {
         let culling = ref .viewState.shadowCulling
-        culling.active = enabled and world.slotCount() != 0 and
+        culling.active = enabled and
+                         world.slotCount() != 0 and
                          .drawTable().cullRecords.count == world.slotCount() and
                          hasShadowRedraw(ref .shadows)
         if not culling.active
@@ -240,8 +241,10 @@ impl Renderer
     private mtd shadowSeedPipelines(primitive: u32)->ShadowSeedPipelines fail
     {
         let gpu = ref .primitives[primitive]
-        if .materials[gpu.material].filtersLight or not .seedsClusterCut(primitive) or
-           not gpu.indexCount or gpu.levelResident >= gpu.levelCount
+        if .materials[gpu.material].filtersLight or
+           not .seedsClusterCut(primitive) or
+           not gpu.indexCount or
+           gpu.levelResident >= gpu.levelCount
         {
             return {}
         }

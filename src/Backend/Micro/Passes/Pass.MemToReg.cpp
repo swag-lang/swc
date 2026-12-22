@@ -2462,7 +2462,11 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     const bool halfRead = vectorRead && acc.bits == MicroOpBits::B128 && (at == 0 || at == getNumBytes(MicroOpBits::B128));
                     const bool laneRead = !wide && isFieldReadOp(read->op) && (!valueReg.isValid() || valueReg.isAnyInt()) &&
                                           ((acc.bits == MicroOpBits::B32 && at % 4 == 0) || (acc.bits == MicroOpBits::B64 && at % 8 == 0));
-                    if (!fullRead && !halfRead && !laneRead)
+                    // A scalar float of the vector, as a field of a record of floats is.
+                    const bool floatLaneRead = !wide && valueReg.isVirtualFloat() &&
+                                               (read->op == MicroInstrOpcode::LoadRegMem || read->op == MicroInstrOpcode::OpBinaryRegMem || read->op == MicroInstrOpcode::OpBinaryRegRegMem) &&
+                                               (acc.bits == MicroOpBits::B32 || acc.bits == MicroOpBits::B64) && at % getNumBytes(acc.bits) == 0;
+                    if (!fullRead && !halfRead && !laneRead && !floatLaneRead)
                         return false;
 
                     const InstructionPosition readPosition = positions->getOrInsert(acc.ref.get());
@@ -2471,7 +2475,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     const auto nextWrite = std::ranges::lower_bound(versions, readPosition.ordinal, {}, &LaneSplit::ordinal);
                     if (nextWrite == versions.begin())
                         return false;
-                    splitRead |= halfRead || (laneRead && at != 0);
+                    splitRead |= halfRead || ((laneRead || floatLaneRead) && at != 0);
                     (nextWrite - 1)->reads.push_back(acc);
                 }
                 return true;
@@ -2920,15 +2924,27 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
         }
 
         // Eligibility admits only aligned 32- and 64-bit reads within one 16-byte vector.
+        std::array<MicroReg, 8> floatLanes{};
         std::array<MicroReg, 8> lanes{};
         for (const SlotAccess& acc : split.reads)
         {
-            const uint64_t at   = acc.offset - split.offset;
-            MicroReg&      lane = lanes[(at / 4) * 2 + (acc.bits == MicroOpBits::B64 ? 1 : 0)];
+            const uint64_t at         = acc.offset - split.offset;
+            const uint64_t laneIndex  = (at / 4) * 2 + (acc.bits == MicroOpBits::B64 ? 1 : 0);
+            MicroReg&      laneSource = floatLanes[laneIndex];
+            if (!laneSource.isValid())
+                laneSource = vectorLaneSource(vector, at, acc.bits, afterWrite);
+
+            // Read only now: extracting the lane may have moved the instructions.
+            const MicroInstr* read = storage.ptr(acc.ref);
+            if (slotValueRegister(read->op, read->ops(operands)).isVirtualFloat())
+            {
+                rewriteSlotAccess(storage, operands, acc, laneSource);
+                continue;
+            }
+
+            MicroReg& lane = lanes[laneIndex];
             if (!lane.isValid())
             {
-                const MicroReg laneSource = vectorLaneSource(vector, at, acc.bits, afterWrite);
-
                 lane               = MicroReg::virtualIntReg(nextVirtualIntRegIndex++);
                 const auto moveOps = MicroOperands::regReg(lane, laneSource, acc.bits);
                 storage.insertDerivedBefore(operands, afterWrite, MicroInstrOpcode::LoadRegReg, moveOps);

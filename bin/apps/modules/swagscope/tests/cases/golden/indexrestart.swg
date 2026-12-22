@@ -22,17 +22,17 @@ using Core, Gui, Gui.Testing
     lens.addCatalogSource(func|ref invocations|(catalog) fail
     {
         let action = Commands.Binding{spec: {name: IndexRestartCommand, title: appStrings().lens_RestartForIndex,
-                                              description: appStrings().help_RestartForIndex},
+                                             description: appStrings().help_RestartForIndex},
                                       invoke: func|ref invocations|(_, _, _) fail { invocations += 1 }}
         try catalog.join("scope.files", "File Index", [action])
     })
     let search = ref window.fileLensSearch
     search.timer = window.addTimer(100_ms)
     defer window.stopTimer(ref search.timer)
-    search.query = "report"
-    search.revision = fileIndexRevision()
-    search.pageQuery = search.query
-    search.resultsQuery = search.query
+    search.query         = "report"
+    search.revision      = fileIndexRevision()
+    search.pageQuery     = search.query
+    search.resultsQuery  = search.query
     search.results.count = 3
     search.page.add({path: "C:/Projects/Atlas/Field report.pdf"})
     search.page.add({path: "C:/Projects/Atlas/Quarterly report.docx"})

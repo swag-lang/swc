@@ -116,7 +116,7 @@ impl Panel
         }
     }
 
-    mtd canGoToBeginning()->bool           => .canPlay() and .playback.position() > 0
+    mtd canGoToBeginning()->bool => .canPlay() and .playback.position() > 0
     mtd canStepVolume(direction: s32)->bool => .canPlay() and (direction > 0 ? .playback.volume < 1 : .playback.volume > 0)
 
     mtd stepVolume(direction: s32)
@@ -248,13 +248,13 @@ impl Panel
     {
         with .transport
         {
-            .commands = host.createCommandGroup(CommandWidth)
-            .playModeButton = Viewer.PlaybackButton.create(.commands, me, me.services.playback)
+            .commands                 = host.createCommandGroup(CommandWidth)
+            .playModeButton           = Viewer.PlaybackButton.create(.commands, me, me.services.playback)
             .playModeButton.dockStyle = .Right
             .playModeButton.margin.x  = 8
 
             .muteButton = Viewer.createActionButton(.commands, .Volume, .Toggle)
-            .muteButton.dockStyle  = .Right
+            .muteButton.dockStyle = .Right
             .muteButton.setCheckIndicator(.Ink)
             .muteButton.sigCheckedChanged += func|view = me|(_) { view.sendCommandEvent("scope.midi.mute") }
 
@@ -458,14 +458,12 @@ impl Panel
         for ref lane in .roll.lanes
         {
             let track = lane.track
-            page.addToggle(.roll.trackName(track),
-                           isSolo ? .roll.mix.isSoloed(track) : .roll.mix.isMuted(track),
-                           func|view = me, track, isSolo|(isOn)
-                           {
-                               let number  = Format.toString("--track=%", track + 1)
-                               let enabled = isOn ? "--enabled=true" : "--enabled=false"
-                               view.sendCommandEvent(isSolo ? SoloTrack : MuteTrack, [number.toString(), enabled])
-                           })
+            page.addToggle(.roll.trackName(track), isSolo ? .roll.mix.isSoloed(track) : .roll.mix.isMuted(track), func|view = me, track, isSolo|(isOn)
+            {
+                let number  = Format.toString("--track=%", track + 1)
+                let enabled = isOn ? "--enabled=true" : "--enabled=false"
+                view.sendCommandEvent(isSolo ? SoloTrack : MuteTrack, [number.toString(), enabled])
+            })
         }
     }
 }

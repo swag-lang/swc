@@ -75,15 +75,21 @@ impl Inflate
         return pump.inputBase + decoder.stream.curByte
     }
 
-    private mtd refillBlock!{Streamed: bool}(pump: maybe *InflatePump, width: u8) fail
+    // Buffers at least `count` bits, or fails at the end of the input.
+    private mtd requireBits!{Streamed: bool}(pump: maybe *InflatePump, count: u8) fail
     {
         #static if Streamed
         {
-            try .refillStreamed(unwrap pump, width)
+            try .refillStreamed(unwrap pump, count - 1)
         }
         else
         {
-            .stream.refill(width)
+            .stream.refill(count - 1)
+        }
+
+        if .stream.numBits == 255 or .stream.numBits < count
+        {
+            fail InvalidFormatError{"truncated input"}
         }
     }
 

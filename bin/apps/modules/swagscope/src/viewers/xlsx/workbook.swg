@@ -423,11 +423,11 @@ private func appendSheet(result: *Sheet,
                 inInlineText = not token.empty
             }
             else if
-                    not requested and
-                    inCell and
-                    kind == "inlineStr" and
-                    token.isElement("r") and
-                    not token.empty
+                not requested and
+                inCell and
+                kind == "inlineStr" and
+                token.isElement("r") and
+                not token.empty
             {
                 inlineRun   = {first: value.count}
                 inInlineRun = true

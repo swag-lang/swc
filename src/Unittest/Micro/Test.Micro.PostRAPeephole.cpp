@@ -11522,6 +11522,55 @@ SWC_TEST_BEGIN(PostRAPeephole_NarrowsBooleanOrBeforeRebuiltByte)
 }
 SWC_TEST_END()
 
+// The vectorizer interleaves up to four copies of a loop: their products, then the loads of
+// their accumulators, then their sums. Every product still contracts with its own sum, in few
+// sweeps, unless a factor or the product is written in between.
+SWC_TEST_BEGIN(PostRAPeephole_InterleavedPackedProductsContract)
+{
+    constexpr uint32_t K_COPIES = 4;
+    for (uint32_t variant = 0; variant < 3; ++variant)
+    {
+        const MicroReg           base   = MicroReg::intReg(1);
+        const MicroReg           factor = MicroReg::floatReg(0);
+        MicroBuilder             builder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.math.fma   = variant != 1;
+        config.math.noNaN = true;
+        config.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2;
+        builder.setBackendBuildCfg(config);
+        builder.emitLoadVecRegMem(factor, base, 512, MicroOpBits::B256);
+        for (uint32_t copy = 0; copy < K_COPIES; ++copy)
+            builder.emitLoadVecRegMem(MicroReg::floatReg(1 + copy), base, copy * 32, MicroOpBits::B256);
+        for (uint32_t copy = 0; copy < K_COPIES; ++copy)
+            builder.emitOpBinaryRegRegReg(MicroReg::floatReg(1 + copy), factor, MicroReg::floatReg(1 + copy), MicroOp::VecMulF32, MicroOpBits::B256);
+        if (variant == 2)
+            builder.emitLoadVecRegMem(factor, base, 544, MicroOpBits::B256);
+        for (uint32_t copy = 0; copy < K_COPIES; ++copy)
+            builder.emitLoadVecRegMem(MicroReg::floatReg(6 + copy), base, 256 + copy * 32, MicroOpBits::B256);
+        for (uint32_t copy = 0; copy < K_COPIES; ++copy)
+            builder.emitOpBinaryRegRegReg(MicroReg::floatReg(1 + copy), MicroReg::floatReg(6 + copy), MicroReg::floatReg(1 + copy), MicroOp::VecAddF32, MicroOpBits::B256);
+        for (uint32_t copy = 0; copy < K_COPIES; ++copy)
+            builder.emitStoreVecMemReg(base, 256 + copy * 32, MicroReg::floatReg(1 + copy), MicroOpBits::B256);
+        builder.emitRet();
+
+        X64Encoder              encoder(ctx);
+        MicroPostRaPeepholePass pass;
+        MicroPassManager        passManager;
+        passManager.addPostRaOptimPass(pass);
+        MicroPassContext passContext;
+        passContext.callConvKind = CallConvKind::Swag;
+        SWC_RESULT(builder.runPasses(passManager, &encoder, passContext));
+
+        uint32_t fused = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+            fused += inst.op == MicroInstrOpcode::OpTernaryRegRegReg || inst.op == MicroInstrOpcode::OpTernaryRegRegMem ? 1 : 0;
+        if (fused != (variant == 0 ? K_COPIES : 0))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A long run of contractions settles within a few sweeps, not one site per sweep. The
 // products share their registers like the unrolled tail of an accumulation loop, so a site
 // can fuse only once the demand of the registers after it is known, and the copies that begin

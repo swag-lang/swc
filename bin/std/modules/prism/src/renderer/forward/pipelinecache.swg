@@ -235,20 +235,20 @@ impl ShaderKey
     {
         // Both the shadow filter and the pane depth tests distinguish
         // clear dielectric panes from diffuse or alpha-blended surfaces.
-        let pass = .pass()
-        let pane = pass == .ShadowFilter or (pass == .Transparent and .alphaMode() != .Blend)
+        let pass         = .pass()
+        let pane         = pass == .ShadowFilter or (pass == .Transparent and .alphaMode() != .Blend)
         let transmission = pane ? cast(u64, MaterialFeatures.Transmission) << FeatureShift : 0
-        let kept = transmission |
-                   (3_u64 << AlphaShift) |
-                   (7_u64 << PassShift) |
-                   AlphaCaptureBit |
-                   VisibilityBit |
-                   DeformedBit |
-                   PagedBit |
-                   FlatNormalBit |
-                   MultisampleBit |
-                   PrimitiveMask |
-                   LevelFadeBit
+        let kept         = transmission |
+                           (3_u64 << AlphaShift) |
+                           (7_u64 << PassShift) |
+                           AlphaCaptureBit |
+                           VisibilityBit |
+                           DeformedBit |
+                           PagedBit |
+                           FlatNormalBit |
+                           MultisampleBit |
+                           PrimitiveMask |
+                           LevelFadeBit
         return {.bits & kept}
     }
 
@@ -289,7 +289,7 @@ struct PipelineBlock
 {
     handles:   [PipelineCache.BlockSize] PipelineHandle
     keys:      [PipelineCache.BlockSize] ShaderKey
-    originals: [PipelineCache.BlockSize] u32      // Canonical index of an alias, or Missing.
+    originals: [PipelineCache.BlockSize] u32     // Canonical index of an alias, or Missing.
 }
 
 impl PipelineCache
@@ -344,7 +344,7 @@ impl PipelineCache
 
     mtd mirroredIndex(index: u32)->u32
     {
-        let key = ShaderKey{.key(index).bits | ShaderKey.MirroredBit}
+        let key   = ShaderKey{.key(index).bits | ShaderKey.MirroredBit}
         let found = .find(key)
         return found == Missing ? .add(key, {}, index) : found
     }
@@ -367,7 +367,7 @@ impl PipelineCache
     // Replaces the pipeline at `index`, which keeps its key, and returns the one it held.
     mtd replace(index: u32, pipeline: PipelineHandle)->PipelineHandle
     {
-        let block  = unwrap .blocks[index / BlockSize]
+        let block = unwrap .blocks[index / BlockSize]
         Swag.assert(block.originals[index % BlockSize] == Missing)
         let result = block.handles[index % BlockSize]
         block.handles[index % BlockSize] = pipeline

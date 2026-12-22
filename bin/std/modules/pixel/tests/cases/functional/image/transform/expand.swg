@@ -48,11 +48,11 @@ using Swag, Core
     let sourcePointer = ref source
     let rejectedWidth = Swag.catchPanic(func|sourcePointer, maximum|()
     {
-        discard (deref sourcePointer).expandedSize(maximum, 0, maximum, 0)
+        discard sourcePointer.expandedSize(maximum, 0, maximum, 0)
     })
     let rejectedHeight = Swag.catchPanic(func|sourcePointer, maximum|()
     {
-        discard (deref sourcePointer).expandedSize(0, maximum, 0, maximum)
+        discard sourcePointer.expandedSize(0, maximum, 0, maximum)
     })
     Swag.require(rejectedWidth.raised and rejectedHeight.raised)
 }

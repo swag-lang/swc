@@ -16,10 +16,10 @@ enum ThumbnailPresentation { Default, Fill, Page, Whole, Cover }
 // Relative placement along the trim axis, encoded once for the shapes Scope can display.
 struct ThumbnailFraming
 {
-    private offsets:  [5] u8
-    private valid:    bool
+    private offsets: [5] u8
+    private valid:   bool
     private artwork: Math.Rectangle
-    contain:          bool
+    contain:         bool
 }
 
 impl ThumbnailFraming
@@ -60,7 +60,8 @@ impl ThumbnailFraming
             }
         }
 
-        if right <= left or bottom <= top or
+        if right <= left or
+           bottom <= top or
            (left == 0 and top == 0 and right == image.width and bottom == image.height)
         {
             return {}
@@ -109,7 +110,7 @@ impl ThumbnailFraming
 
         let framing = analyze(image)
         var record: ImageMetadata
-        var text = String.from(Version)
+        var text    = String.from(Version)
         for offset in framing.offsets
         {
             text += Format.toString("%{X02}", offset)
@@ -136,7 +137,7 @@ impl ThumbnailFraming
             return result
         }
 
-        result.contain  = hasLabel(image, Viewers.Model.FramedThumbnailTag)
+        result.contain = hasLabel(image, Viewers.Model.FramedThumbnailTag)
         if result.contain
         {
             result.artwork = artworkBounds(image)
@@ -171,8 +172,7 @@ impl ThumbnailFraming
         return result
     }
 
-    private mtd const fitsWhole(width, height, aspect: f32, shape: ThumbnailShape,
-                                presentation: ThumbnailPresentation)->bool
+    private mtd const fitsWhole(width, height, aspect: f32, shape: ThumbnailShape, presentation: ThumbnailPresentation)->bool
     {
         if .contain
         {
@@ -217,13 +217,12 @@ impl ThumbnailFraming
         return {(width - cropWidth) * offset, (height - cropHeight) * offset, cropWidth, cropHeight}
     }
 
-    mtd const paint(host: *Wnd, painter: *Painter, texture: Texture, tile: Math.Rectangle, shape: ThumbnailShape,
-                    presentation = ThumbnailPresentation.Default)
+    mtd const paint(host: *Wnd, painter: *Painter, texture: Texture, tile: Math.Rectangle, shape: ThumbnailShape, presentation = ThumbnailPresentation.Default)
     {
         let explorer  = presentation != .Default
         let fullBleed = presentation == .Cover and not .contain
         let metrics   = host.themeMetrics()
-        var room = tile
+        var room      = tile
         if explorer and not fullBleed
         {
             room.inflate(-Math.min(metrics.fileTile_Inset, Math.min(tile.width, tile.height) * 0.09))
@@ -232,8 +231,8 @@ impl ThumbnailFraming
         let width  = cast(f32, texture.width)
         let height = cast(f32, texture.height)
         let aspect = room.width / room.height
-        let tint = Color.fromArgb(Argb.White)
-        var frame = room
+        let tint   = Color.fromArgb(Argb.White)
+        var frame  = room
         var source: Math.Rectangle
         if .fitsWhole(width, height, aspect, shape, presentation)
         {
@@ -255,7 +254,7 @@ impl ThumbnailFraming
             source = .crop(width, height, aspect, shape, presentation)
         }
 
-        let brush = Brush{type: .Texture, texture: texture, color: tint, uvMode: .FillSubRect, uvRect: source}
+        let brush  = Brush{type: .Texture, texture: texture, color: tint, uvMode: .FillSubRect, uvRect: source}
         let radius = explorer and not fullBleed ? metrics.corner_Chip : metrics.corner_Control
         painter.fillRoundRect(frame, radius, radius, brush)
     }

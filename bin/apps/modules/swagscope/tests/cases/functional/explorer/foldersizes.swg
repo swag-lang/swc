@@ -4,7 +4,7 @@ using Core, Gui, Swag
 
 #test
 {
-    let root = Testing.tempFilePath("scope-folder-sizes-", "")
+    let root  = Testing.tempFilePath("scope-folder-sizes-", "")
     let first = Path.combine(root, "first")
     let child = Path.combine(first, "nested")
     let empty = Path.combine(root, "empty")
@@ -33,9 +33,7 @@ using Core, Gui, Swag
     let incomplete = ExplorerFolderSizes.build(ref index, func()->bool => true)
     Swag.require(not incomplete.apply(root, entries.toSlice()))
 
-    while index.advance()
-    {
-    }
+    while index.advance() {}
     let complete = ExplorerFolderSizes.build(ref index, func()->bool => true)
     Swag.require(complete.apply(root, entries.toSlice()))
     Swag.require(entries[0].folderSize.complete and entries[0].folderSize.bytes == 10)

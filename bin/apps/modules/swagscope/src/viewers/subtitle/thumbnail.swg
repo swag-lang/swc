@@ -3,7 +3,7 @@
 
 using Core, Gui, Pixel, Video
 
-const PreviewSourceLimit       = 64 * 1024_u64
+const PreviewSourceLimit = 64 * 1024_u64
 
 // Reads complete leading records and uses the same timed-cue decoder as the reader.
 func loadPreviewTrack(fileName: string)->Subtitle.Track fail
@@ -65,12 +65,12 @@ func renderThumbnail(fileName: string, side: u32, colors: *const ThemeColors)->I
     const Width  = 480
     const Height = 360
     const Row    = 80.0
-    var canvas   = try ImageCanvas.create(Width, Height)
+    var canvas = try ImageCanvas.create(Width, Height)
     canvas.clear(colors.view_Bk)
-    let painter  = ref canvas.painter
-    let fonts    = painter.renderer().fontCache()
-    let mono     = fonts.createFont(try embeddedTypeFace(true, .Regular), 13, .Bitmap)
-    let words    = fonts.createFont(try embeddedTypeFace(false, .Regular), 17, .Bitmap)
+    let painter = ref canvas.painter
+    let fonts   = painter.renderer().fontCache()
+    let mono    = fonts.createFont(try embeddedTypeFace(true, .Regular), 13, .Bitmap)
+    let words   = fonts.createFont(try embeddedTypeFace(false, .Regular), 17, .Bitmap)
     var format: RichStringFormat
     format.font.regular  = words
     format.palette       = [colors.text, colors.text, colors.text, colors.text]

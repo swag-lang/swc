@@ -22,6 +22,8 @@ struct SampleEntry
     startsSequence:       bool     // Pictures stored before this sync sample are not its references.
     undisplayedKeyBefore: bool     // The VP8 reference prefix contains a key picture.
     undisplayedBefore:    u32      // VP8 reference packets preceding a displayed picture.
+    fieldOffset:          u64      // Where the second field of the frame lives when it is stored apart.
+    fieldSize:            u64      // Its size in bytes, or zero when the unit is stored whole.
 }
 
 impl SampleEntry
@@ -33,11 +35,13 @@ impl SampleEntry
 // Reads one stored frame, putting back whatever the container took off its front.
 //
 // A writer that knows every frame of a track begins with the same bytes may store them once and
-// strip them, so what lies in the file is not the whole frame. A decoder is handed the frame.
+// strip them, so what lies in the file is not the whole frame. A decoder is handed the frame, and
+// both fields of one that the container stores as two samples.
 func readStoredFrame(source: *ByteSource, entry: SampleEntry, prefix: [..] const u8, payload: *Array!{u8}) fail
 {
     let count      = prefix.count
-    let totalCount = entry.size + count
+    let firstCount = entry.size + count
+    let totalCount = firstCount + (entry.fieldSize ? entry.fieldSize + count : 0)
     if payload.count != totalCount
     {
         // Every byte is filled below, so default-initializing a growing access unit only adds a
@@ -52,5 +56,15 @@ func readStoredFrame(source: *ByteSource, entry: SampleEntry, prefix: [..] const
     }
 
     try source.seek(entry.offset)
-    try source.readExact(payload.toSlice()[count until payload.count])
+    try source.readExact(payload.toSlice()[count until firstCount])
+    if entry.fieldSize
+    {
+        if count
+        {
+            Memory.copy(payload.storage() + firstCount, prefix.buffer, count)
+        }
+
+        try source.seek(entry.fieldOffset)
+        try source.readExact(payload.toSlice()[firstCount + count until totalCount])
+    }
 }

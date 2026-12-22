@@ -520,15 +520,15 @@ impl ViewerPrivacy
     // Serialize verified copies; filtering must not erase unresolved entries from the live window.
     mtd serializeState(serializer: *Serialization.Serializer)
     {
-        let window  = .window
+        let window = .window
         var recents: Array!{ViewerRecentFile}
         catch serializer.serialize("ViewerWindow.keepViewerRecent", ref window.keepViewerRecent)
         let now = Time.Timestamp.now().ticks
         if not serializer.isReading() and window.keepViewerRecent
         {
             for ref entry in window.viewerRecent where entry.opened <= now and
-                                                      now - entry.opened <= ViewerRecentLifetime and
-                                                      .mayPersist(entry.path)
+                                                       now - entry.opened <= ViewerRecentLifetime and
+                                                       .mayPersist(entry.path)
             {
                 recents.add(entry)
             }
@@ -542,8 +542,10 @@ impl ViewerPrivacy
 
         if serializer.isReading() and window.keepViewerRecent
         {
-            for ref entry in recents where entry.opened <= now and now - entry.opened <= ViewerRecentLifetime and
-                                          not entry.path.isEmpty() and not entry.viewer.isEmpty()
+            for ref entry in recents where entry.opened <= now and
+                                           now - entry.opened <= ViewerRecentLifetime and
+                                           not entry.path.isEmpty() and
+                                           not entry.viewer.isEmpty()
             {
                 window.viewerRecent.add(entry)
             }

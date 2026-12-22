@@ -54,7 +54,8 @@ impl ThumbnailService
 func renderThumbnail(registry: *const ViewerPluginRegistry,
                      path: string,
                      models: maybe *Viewers.Model.ThumbnailWorker = null,
-                     palette = ThumbnailPalette.Neutral, selected: string = "")->Image fail
+                     palette = ThumbnailPalette.Neutral,
+                     selected: string = "")->Image fail
 {
     let key = not selected.count ? registry.previewReader(path, path, "") : selected
     for ref plugin in registry.plugins where plugin.key == key
@@ -100,12 +101,12 @@ func thumbnailKindUsesTheme(key: string)->bool
 {
     switch key
     {
-    case "code", "text", "hex", "binary", "json", "xml", "ini", "toml", "docx", "rtf", "html", "epub",
-         "markdown", "notebook", "subtitle", "midi", "archive", "pptx", "odp", "odg", "xlsx", "ods", "table", "sound", "font", "trace":
+    case "code", "text", "hex", "binary", "json", "xml", "ini", "toml", "docx",
+         "rtf", "html", "epub", "markdown", "notebook", "subtitle", "midi", "archive",
+         "pptx", "odp", "odg", "xlsx", "ods", "table", "sound", "font", "trace":
         return true
 
-    default:
-        return false
+    default: return false
     }
 }
 
@@ -114,8 +115,7 @@ private func renderThemedThumbnail(key, path: string, side: u32, colors: *const 
     using Viewers
     switch key
     {
-    case "code", "text", "json", "xml", "ini", "toml":
-        return try renderSourceThumbnail(path, side, colors, highlight: key != "text")
+    case "code", "text", "json", "xml", "ini", "toml": return try renderSourceThumbnail(path, side, colors, highlight: key != "text")
     case "hex":      return try Hex.renderThumbnail(path, side, colors)
     case "binary":   return try Binary.renderThumbnail(path, side, colors)
     case "docx":     return try Docx.renderThumbnail(path, side, colors)

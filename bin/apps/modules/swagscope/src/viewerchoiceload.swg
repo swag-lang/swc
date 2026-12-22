@@ -119,10 +119,10 @@ impl ViewerChoiceLoad
     mtd startContent(index: *ViewerPluginRegistry, path: string, bytes: #move Array!{u8}, owner: *Wnd, request: u64)
     {
         Swag.assert(not .started)
-        .request = request
+        .request  = request
         .fileName = path
-        .index = index
-        .result = {absoluteFileName: String.from(path), exists: true, embedded: true, content: #move bytes}
+        .index    = index
+        .result   = {absoluteFileName: String.from(path), exists: true, embedded: true, content: #move bytes}
         let operation = me
         .submit(func|operation|()
         {

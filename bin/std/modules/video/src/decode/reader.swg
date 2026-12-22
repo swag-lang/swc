@@ -1,5 +1,5 @@
 //! Format: Format-neutral video decoder registry and reader.
-//! Supported: Decoder selection by extension or a registered signature, streamed frame decoding, metadata, seeking, and optional audio and subtitle tracks.
+//! Supported: Decoder selection by content or extension, streamed frame decoding, metadata, seeking, and optional audio and subtitle tracks.
 //! Not supported: This file does not parse a concrete video or container format.
 //! Role: This file owns decoder registration and the public reader that delegates to concrete format subfolders.
 //
@@ -91,6 +91,16 @@ interface IVideoSignatureProbe
 {
     // Reports whether `bytes` identifies a stream belonging to this decoder.
     mtd matchesSignature(bytes: [..] const u8)->bool
+}
+
+// Optional discovery of a container whose streams lie past the bounded prefix.
+//
+// Opening a file consults it when no signature is conclusive: the decoder then reads the file
+// itself and says what it cannot play. A decoder without it answers with its signature.
+interface IVideoContainerProbe
+{
+    // Reports whether `bytes` begins a container of this decoder, whatever it holds.
+    mtd matchesContainer(bytes: [..] const u8)->bool
 }
 
 // Internal capability for a container whose sample index is built on first decode.
@@ -265,6 +275,7 @@ struct Reader
         keyPictureDecoder: maybe IKeyPictureDecoder             // Optional clean-point-by-time capability.
         deferred:          maybe IDeferredDecoder               // Optional deferred sample-index capability.
         programDecoder:    maybe IProgramDecoder                // Optional multiplexed-program capability.
+        container:         maybe *const ContainerInfo           // What the container describes beside its media, owned by the decoder.
         decoderType:       maybe *const Swag.TypeInfoStruct     // Concrete decoder type, used to release it.
     }
 }
@@ -345,29 +356,68 @@ impl Reader
         return false
     }
 
-    private func findSignatureDecoder(bytes: [..] const u8)->maybe *const DecoderDesc
+    private func findSignatureDecoder(bytes: [..] const u8)->maybe *const DecoderDesc => findMatch(bytes, ref matchesSignature)
+
+    private func matchesSignature(codec: *const DecoderDesc, head: [..] const u8)->bool
+    {
+        let probe = Swag.makeInterface(null, codec.type, IVideoSignatureProbe)
+        return probe and probe.matchesSignature(head)
+    }
+
+    private func matchesContainer(codec: *const DecoderDesc, head: [..] const u8)->bool
+    {
+        let probe = Swag.makeInterface(null, codec.type, IVideoContainerProbe)
+        return probe ? probe.matchesContainer(head) : matchesSignature(codec, head)
+    }
+
+    // Returns the only registered decoder that recognizes the first bytes, or `null`.
+    private func findMatch(bytes: [..] const u8, matches: func(*const DecoderDesc, [..] const u8)->bool)->maybe *const DecoderDesc
     {
         let head = bytes[until Math.min(bytes.count, SignatureBytes)]
         var found:    maybe *const DecoderDesc
         let catalogs: [2] [..] const DecoderDesc = [BuiltinDecoders, decoders.toSlice()]
         for catalog in catalogs
         {
-            for ref codec in catalog
+            for ref codec in catalog where matches(codec, head)
             {
-                let probe = Swag.makeInterface(null, codec.type, IVideoSignatureProbe)
-                if probe and probe.matchesSignature(head)
+                if found
                 {
-                    if found
-                    {
-                        return null
-                    }
-
-                    found = codec
+                    return null
                 }
+
+                found = codec
             }
         }
 
         return found
+    }
+
+    // Chooses the decoder of a file from its name and first bytes.
+    //
+    // The content decides when it contradicts the extension of a built-in format. An application
+    // that registers a decoder for an extension keeps every file of that name.
+    private func selectDecoder(fileName: string, head: [..] const u8)->maybe *const DecoderDesc
+    {
+        var named: maybe *const DecoderDesc
+        for ref codec in BuiltinDecoders where codec.format.matches(fileName)
+        {
+            if matchesContainer(codec, head)
+            {
+                return codec
+            }
+
+            named = named orelse codec
+        }
+
+        if not named
+        {
+            if let registered = findDecoder(fileName)
+            {
+                return registered
+            }
+        }
+
+        return findSignatureDecoder(head) orelse findMatch(head, ref matchesContainer) orelse named
     }
 
     // Returns the registered decoder claiming `fileName`, or `null` when none does.
@@ -388,8 +438,8 @@ impl Reader
 
     // Opens `fileName` and reads its stream metadata.
     //
-    // The extension selects the decoder when known. Otherwise the reader looks for a unique
-    // registered signature. A fragmented MP4 scans each fragment header at open
+    // The first bytes select the decoder when they identify a container, so a renamed file or one
+    // without an extension still opens. Otherwise the extension does. A fragmented MP4 scans each fragment header at open
     // and recovers completed fragments when the final one is incomplete. Frame payloads remain
     // in the file and are read only when requested. The file stays open until the reader is closed.
     // Raw Motion JPEG indexes up to 1,048,576 pictures at open and assumes 25 frames per second.
@@ -431,8 +481,8 @@ impl Reader
 
     // Opens an encoded stream held in memory, without copying it.
     //
-    // `fileName` supplies an extension. With no recognized extension, `bytes` may supply a
-    // registered signature. No file is opened. `bytes` is borrowed and
+    // `fileName` supplies an extension for streams whose first bytes identify no container, as
+    // [[Video.Reader.open]] states. No file is opened. `bytes` is borrowed and
     // must stay valid and unchanged until the reader is closed. `pictureOnly` and `program` have
     // the meaning they have for [[Video.Reader.open]].
     func openMemory(fileName: string, bytes: [..] const u8, pictureOnly: bool = false, program: u32 = 0)->Reader fail
@@ -446,15 +496,10 @@ impl Reader
     // Selects the decoder for `fileName`, creates its instance, and opens the source with it.
     private mtd start(fileName: string, pictureOnly: bool, program: u32) fail
     {
-        var selected = findDecoder(fileName)
-        if not selected
-        {
-            var head: [SignatureBytes] u8
-            let count = try .source.read(head)
-            try .source.seek(0)
-            selected = findSignatureDecoder(head[until count])
-        }
-
+        var head: [SignatureBytes] u8
+        let count    = try .source.read(head)
+        let selected = selectDecoder(fileName, head[until count])
+        try .source.seek(0)
         if not selected
         {
             fail UnsupportedFormatError{"no video decoder matches the stream"}
@@ -493,6 +538,10 @@ impl Reader
         }
 
         .info = try .decoder.open(ref .source)
+        if not pictureOnly
+        {
+            .container = Swag.makeInterface(instance, selected.type, IContainerInfoDecoder)?.containerInfo()
+        }
     }
 
     // Releases the decoder instance and the source when the reader leaves scope.
@@ -522,6 +571,7 @@ impl Reader
             .keyPictureDecoder = null
             .deferred          = null
             .programDecoder    = null
+            .container         = null
             .decoderType       = null
         }
 
@@ -605,6 +655,88 @@ impl Reader
     // The returned track remains valid until the reader is closed. Its cues use the same media
     // timeline as [[Video.Reader.frameTimestamp]].
     mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track => .subtitleDecoder ? .subtitleDecoder.subtitleTrack(index) : null
+
+    // Returns the number of tracks the container declares, playable or not.
+    //
+    // Matroska and ISO-BMFF readers describe their tracks, chapters and attachments. The count is
+    // zero in every other format, and in a reader opened with `pictureOnly`. A malformed description
+    // is left out, and never prevents the stream from opening.
+    mtd const trackCount()->u32 => .container ? cast(u32, .container.tracks.count) : 0
+
+    // Returns the description of track `index` in container order, or `null` past the end.
+    //
+    // The description is owned by this reader, like those of the methods that follow.
+    mtd const track(index: u32)->maybe *const TrackInfo => index < .trackCount() ? ref .container!.tracks[index] : null
+
+    // Returns the description of the track behind [[Video.Reader.audioTrack]] `index`.
+    //
+    // Returns `null` past the end, when the container does not describe its tracks, and while a
+    // declared sound track holds no sound, since the others can no longer be told apart by index.
+    mtd const audioTrackInfo(index: u32)->maybe *const TrackInfo
+    {
+        // Sound tracks are published in the order of the container list, less those without a
+        // packet. A shorter list no longer says which ones it holds.
+        if not .container or
+           index >= .audioTrackCount() or
+           .audioTrackCount() != .container.soundTracks.count
+        {
+            return null
+        }
+
+        return .track(.container.soundTracks[index])
+    }
+
+    // Returns the description of the track behind [[Video.Reader.subtitleTrack]] `index`, or `null` past the end.
+    mtd const subtitleTrackInfo(index: u32)->maybe *const TrackInfo
+    {
+        if not .container or index >= .subtitleTrackCount()
+        {
+            return null
+        }
+
+        return .track(.container.subtitleTracks[index])
+    }
+
+    // Returns the number of chapters the container declares, nested ones included.
+    mtd const chapterCount()->u32 => .container ? cast(u32, .container.chapters.count) : 0
+
+    // Returns chapter `index`, or `null` past the end.
+    //
+    // Chapter times are on the timeline that sound and subtitle tracks share.
+    // [[Video.Reader.frameAtTime]] of a start is the first picture of the chapter.
+    mtd const chapter(index: u32)->maybe *const ChapterInfo => index < .chapterCount() ? ref .container!.chapters[index] : null
+
+    // Returns the number of files attached to the container.
+    mtd const attachmentCount()->u32 => .container ? cast(u32, .container.attachments.count) : 0
+
+    // Returns the description of attachment `index`, or `null` past the end.
+    //
+    // Opening a stream does not read the content of its attachments:
+    // see [[Video.Reader.readAttachment]].
+    mtd const attachment(index: u32)->maybe *const AttachmentInfo => index < .attachmentCount() ? ref .container!.attachments[index] : null
+
+    // Reads the content of attachment `index` from byte `offset`, and returns how many bytes were read.
+    //
+    // The count is smaller than `buffer` only when the content ends first, and zero at its end, so
+    // the caller's buffer bounds the memory a file can ask for. Reading leaves decoding where it
+    // is. Fails with [[Core.Errors.BadParameterError]] when there is no such attachment.
+    mtd readAttachment(index: u32, offset: u64, buffer: [..] u8)->u64 fail
+    {
+        let attached = .attachment(index)
+        if not attached
+        {
+            fail BadParameterError{"video container has no attachment at this index"}
+        }
+
+        if offset >= attached.sizeBytes
+        {
+            return 0
+        }
+
+        let count = Math.min(buffer.count, attached.sizeBytes - offset)
+        try .source.readStored(attached.offset + offset, buffer[until count])
+        return count
+    }
 
     // Returns the exact presentation time of frame `index` in seconds.
     //

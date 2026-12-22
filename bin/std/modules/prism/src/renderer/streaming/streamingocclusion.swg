@@ -337,7 +337,7 @@ impl IRenderPass for StreamingDepthPass
         Swag.assert(depth.isValid(), "streaming feedback needs a sampled depth descriptor")
         let tables: [4] u32 = [depth.index, .sampler.index, .slot.entry.index, .shift]
         let block = 1_u32 << .shift
-        let size: [4] u32 = [(layout.width + block - 1) / block, (layout.height + block - 1) / block, layout.tile / block, layout.columns]
+        let size:   [4] u32 = [(layout.width + block - 1) / block, (layout.height + block - 1) / block, layout.tile / block, layout.columns]
         commands.setPipeline(.pipeline)
         commands.setPushConstants(StreamingDepthConstants{tables, size})
         if layout.tile == block

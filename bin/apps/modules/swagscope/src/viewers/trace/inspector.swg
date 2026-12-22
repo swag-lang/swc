@@ -14,7 +14,7 @@ private struct InspectorRow
 
 private struct InspectorReadings
 {
-    using wnd: Wnd
+    using wnd:      Wnd
     late inspector: *Inspector
 }
 
@@ -33,10 +33,10 @@ struct Inspector
         titleFont, labelFont, monoFont, durationFont: *Font
     }
 
-    rows:        Array!{InspectorRow}
-    title:       String
-    hover:       u32 = NoIndex
-    ready:       bool
+    rows:  Array!{InspectorRow}
+    title: String
+    hover: u32 = NoIndex
+    ready: bool
 }
 
 impl Inspector
@@ -55,8 +55,8 @@ impl Inspector
 
         with result.close = Viewer.createReadingButton(result, .WndClose)
         {
-            .dockStyle   = .None
-            .toolTip     = texts().cmd_Clear
+            .dockStyle  = .None
+            .toolTip    = texts().cmd_Clear
             .sigPressed += func|view = result|(_) { view.sendCommandEvent(TraceCommands.Clear) }
         }
 
@@ -92,10 +92,10 @@ impl Inspector
             return
         }
 
-        let event = .timeline.document.event(location)
-        let track = ref .timeline.document.tracks[location.track]
+        let event   = .timeline.document.event(location)
+        let track   = ref .timeline.document.tracks[location.track]
         let details = catch .timeline.document.eventArguments(location) orelse Array!{EventArgument}{}
-        let name = .timeline.document.eventName(location)
+        let name    = .timeline.document.eventName(location)
         .title = name
         for field in ["asset_type", "asset", "read_bytes"]
         {
@@ -133,6 +133,7 @@ impl Inspector
                 .appendFrameReadings(timing)
             }
         }
+
         if Math.isFinite(event.value) and track.role != .Counter
         {
             .rows.add({label: String.from(texts().ui_Value), value: Format.toString("%", event.value)})
@@ -159,7 +160,9 @@ impl Inspector
         var hasDetails = false
         for ref detail in details
         {
-            if detail.name == "asset" or detail.name == "asset_type" or detail.name == "read_bytes" or
+            if detail.name == "asset" or
+               detail.name == "asset_type" or
+               detail.name == "read_bytes" or
                (detail.name == "frame_index" and event.frame >= 0)
             {
                 continue
@@ -240,15 +243,15 @@ impl Inspector
 
     private mtd appendFrameReadings(timing: *const FrameTiming)
     {
-        let words = texts()
+        let words    = texts()
         let document = ref .timeline.document
-        let stats = ref document.frameStats
+        let stats    = ref document.frameStats
         .rows.add({label: words.ui_FramePeriod, value: timing.periodUs > 0 ? timeText(timing.periodUs) : String.from(words.ui_TimingUnavailable)})
         if timing.gpuCount
         {
             .rows.add({label: words.ui_GpuExtent, value: timeText(timing.gpuEndUs - timing.gpuStartUs)})
             .rows.add({label: words.ui_GpuBusy, value: timeText(timing.gpuBusyUs)})
-            let mode = timing.clock.kind
+            let mode        = timing.clock.kind
             var calibration = String.from(words.ui_GpuClockUnknown)
             if mode == .Estimated
             {
@@ -260,6 +263,7 @@ impl Inspector
                               Format.toString(words.ui_GpuCalibratedDeviation, timeText(cast(f64, timing.clock.deviationNs) / 1000.0)) :
                               String.from(words.ui_GpuCalibrated)
             }
+
             .rows.add({label: words.ui_GpuClock, value: calibration})
         }
         else
@@ -277,7 +281,7 @@ impl Inspector
             }
         }
 
-        var heading = false
+        var heading   = false
         let spanEndUs = timing.startUs + timing.durationUs
         for index in stats.firstWaitAfter(timing.startUs) until stats.unlinkedWaits.count
         {
@@ -307,9 +311,9 @@ impl Inspector
             .rows.add({label: words.ui_FrameGpuPasses, heading: true})
             for ref link in stats.gpu[timing.gpuFirst until timing.gpuFirst + timing.gpuCount]
             {
-                let event = document.event(link.location)
-                let track = ref document.tracks[link.location.track]
-                let label = Format.toString("% · %", track.label, document.eventName(link.location))
+                let event    = document.event(link.location)
+                let track    = ref document.tracks[link.location.track]
+                let label    = Format.toString("% · %", track.label, document.eventName(link.location))
                 let interval = gpuIntervalText(event.start, event.end)
                 .rows.add({label: label, value: interval, target: link.location})
             }
@@ -341,9 +345,9 @@ impl Inspector
         let copy = texts()
         switch name
         {
-        case "asset_type":  return copy.ui_AssetType
-        case "read_bytes":  return copy.ui_BytesRead
-        default:           return name
+        case "asset_type": return copy.ui_AssetType
+        case "read_bytes": return copy.ui_BytesRead
+        default: return name
         }
     }
 
@@ -418,19 +422,19 @@ impl Inspector
         painter.drawString(left, y + size.action_Gap, heading, .monoFont, colors.softText)
         let title = Painter.elideStringMiddle(.title.isEmpty() ? texts().ui_Unnamed : .title.toString(), .titleFont, width)
         painter.drawString(left, y + row + size.action_Gap, title, .titleFont, colors.text)
-        let dot = size.corner_Control
-        let detail = track.displayDetail()
-        let tag = detail.isEmpty() ? String.from(track.label) : Format.toString("% · %", track.label, detail)
+        let dot       = size.corner_Control
+        let detail    = track.displayDetail()
+        let tag       = detail.isEmpty() ? String.from(track.label) : Format.toString("% · %", track.label, detail)
         let trackText = Painter.elideString(tag, .labelFont, Math.max(0, width - dot - 2 * size.action_Gap))
-        let tagY = y + 2 * row
+        let tagY      = y + 2 * row
         painter.fillRoundRect({left, tagY + (.labelFont.height - dot) * 0.5, dot, dot}, size.corner_Chip, size.corner_Chip, colors.series[track.palette])
         painter.drawString(left + dot + 2 * size.action_Gap, tagY, trackText, .labelFont, colors.softText)
 
         let durationY = y + 3 * row
         let isCounter = track.role == .Counter
-        let marker = .isFlowMarker(event)
-        let reading = isCounter ? counterValueText(event.value, track.counter.unit) :
-                      timeText(marker ? event.start : event.end - event.start)
+        let marker    = .isFlowMarker(event)
+        let reading   = isCounter ? counterValueText(event.value, track.counter.unit) :
+                        timeText(marker ? event.start : event.end - event.start)
         let label = isCounter ? texts().ui_Value : marker ? texts().ui_Start :
                     event.submissionEnd ? texts().ui_CpuSubmission : texts().ui_Duration
         painter.drawString(left, durationY, Painter.elideString(reading, .durationFont, width), .durationFont, colors.text)
@@ -478,10 +482,10 @@ impl Inspector
                 painter.fillRoundRect(bounds, size.corner_Chip, size.corner_Chip, colors.selection)
             }
 
-            let value = Painter.elideStringMiddle(reading.value, .monoFont, bounds.width * 0.56)
+            let value      = Painter.elideStringMiddle(reading.value, .monoFont, bounds.width * 0.56)
             let valueWidth = Painter.measureString(value, .monoFont).width
-            let field = Painter.elideString(reading.label, .labelFont, Math.max(0, bounds.width - valueWidth - size.action_Gap))
-            let frameLink = linked and reading.target.track != .timeline.selection.track
+            let field      = Painter.elideString(reading.label, .labelFont, Math.max(0, bounds.width - valueWidth - size.action_Gap))
+            let frameLink  = linked and reading.target.track != .timeline.selection.track
             painter.drawString(left, top, field, .labelFont, linked and not frameLink ? colors.link : colors.softText)
             painter.drawString(bounds.right() - valueWidth, top, value, .monoFont, frameLink ? colors.link : colors.text)
         }
@@ -508,10 +512,13 @@ private impl IWnd for Inspector
 
         switch evt.kind
         {
-        case .ThemeChanged: .refreshFonts()
+        case .ThemeChanged:
+            .refreshFonts()
+
         case .LanguageChanged:
             .close.toolTip = texts().cmd_Clear
             .frame.setText(texts().ui_FrameEvent)
+
         default:
             evt.accepted = false
             return
@@ -528,7 +535,6 @@ private impl IWnd for Inspector
             .paintDetails(evt.paintContext.painter, .timeline.selection)
         }
     }
-
 }
 
 private impl IWnd for InspectorReadings
@@ -580,7 +586,8 @@ private impl IWnd for InspectorReadings
                 return
             }
 
-        default: break
+        default:
+            break
         }
 
         evt.accepted = false

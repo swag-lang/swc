@@ -147,14 +147,14 @@ namespace
         switch (inst.op)
         {
             case MicroInstrOpcode::LoadAmcRegMem:
-                // [0] dst, [1] base, [2] index, [3] dst bits, [4] memory bits, [5] scale, [6] disp
-                if (ops[3].opBits != ops[4].opBits)
+                // [0] dst, [1] base, [2] index, [3] value bits, [4] address bits, [5] scale, [6] disp
+                if (ops[4].opBits != MicroOpBits::B64)
                     return false;
                 out.base  = ops[1].reg;
                 out.index = ops[2].reg;
                 out.scale = ops[5].valueU64;
                 out.disp  = ops[6].valueU64;
-                out.bits  = ops[4].opBits;
+                out.bits  = ops[3].opBits;
                 out.value = ops[0].reg;
                 break;
             case MicroInstrOpcode::LoadAmcMemReg:
@@ -612,7 +612,7 @@ namespace
             {
                 preload[0].reg    = carried;
                 preload[3].opBits = forward.bits;
-                preload[4].opBits = forward.bits;
+                preload[4].opBits = MicroOpBits::B64;
                 storage.insertDerivedBefore(operands, plan.labelRef, MicroInstrOpcode::LoadAmcRegMem, preload);
             }
             else

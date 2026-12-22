@@ -169,9 +169,11 @@
     <span class="SLgc">while</span> offset &lt; request.count
     {
         <span class="SKwd">let</span> sent = <span class="SKwd">try</span> connection.<span class="SFct">write</span>(request[offset <span class="SLgc">to</span>])
-        <span class="SLgc">if</span> sent == <span class="SNum">0</span> {
+        <span class="SLgc">if</span> sent == <span class="SNum">0</span>
+        {
             <span class="SKwd">fail</span> <span class="SCst"><a href="#Net_NetworkError">NetworkError</a></span>{<span class="SStr">"TCP stream stopped accepting bytes"</span>, code: <span class="SNum">0</span>}
         }
+
         offset += sent
     }
 }</span></div>
@@ -184,7 +186,8 @@
 {
     <span class="SKwd">let</span> target = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Net_Url">Url</a></span>.<span class="SFct">parseHttp</span>(<span class="SStr">"https://example.com/?q=swag"</span>)
     <span class="SKwd">let</span> response = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Net_Http">Http</a></span>.<span class="SFct">get</span>(target.host, target.port, target.path, target.secure)
-    <span class="SLgc">if</span> response.status == <span class="SNum">200</span> {
+    <span class="SLgc">if</span> response.status == <span class="SNum">200</span>
+    {
         <span class="SCst"><a href="std.core.html#namespace_Core_Console">Console</a></span>.<span class="SFct">println</span>(<span class="SKwd">cast</span>(<span class="STpe">string</span>, response.body.<span class="SFct">toSlice</span>()))
     }
 }</span></div>
@@ -196,9 +199,10 @@
 <span class="SFct">#main</span>
 {
     <span class="SKwd">var</span> peer = <span class="SKwd">try</span> <span class="SCst"><a href="#Net_WebSocket">WebSocket</a></span>.<span class="SFct">connect</span>(<span class="SStr">"example.com"</span>, <span class="SNum">80</span>, <span class="SStr">"/events"</span>)
-    <span class="SKwd">try</span> peer.<span class="SFct">sendFrame</span>(.<span class="SCst"><a href="#Net_WebSocketOpcode_Text">Text</a></span>, <span class="SKwd">cast</span>([..] <span class="SKwd">const</span> <span class="STpe">u8</span>, <span class="SStr">"hello"</span>))
+    <span class="SKwd">try</span> peer.<span class="SFct">sendFrame</span>(.<span class="SCst"><a href="#Net_WebSocketOpcode_Text">Text</a></span>, <span class="SStr">"hello"</span>)
     <span class="SKwd">let</span> frame = <span class="SKwd">try</span> peer.<span class="SFct">receiveFrame</span>()
-    <span class="SLgc">if</span> frame.opcode == .<span class="SCst"><a href="#Net_WebSocketOpcode_Text">Text</a></span> {
+    <span class="SLgc">if</span> frame.opcode == .<span class="SCst"><a href="#Net_WebSocketOpcode_Text">Text</a></span>
+    {
         <span class="SCst"><a href="std.core.html#namespace_Core_Console">Console</a></span>.<span class="SFct">println</span>(<span class="SKwd">cast</span>(<span class="STpe">string</span>, frame.payload.<span class="SFct">toSlice</span>()))
     }
 }</span></div>
@@ -1496,7 +1500,7 @@
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1196</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1197</div>
 </footer>
 </section>
 </main>

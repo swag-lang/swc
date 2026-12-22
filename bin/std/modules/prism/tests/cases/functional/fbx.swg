@@ -12,15 +12,16 @@ struct BinaryWriter
     bytes:    Array!{u8}
     version:  u32
     compress: bool
+    big:      bool     // Whether numbers start with their high byte.
 }
 
 impl BinaryWriter
 {
-    func create(version = NarrowVersion, compress = false)->BinaryWriter
+    func create(version = NarrowVersion, compress = false, big = false)->BinaryWriter
     {
-        var result = BinaryWriter{version: version, compress: compress}
+        var result = BinaryWriter{version: version, compress: compress, big: big}
         result.addText("Kaydara FBX Binary  ")
-        result.bytes.add([0_u8, 0x1A, 0])
+        result.bytes.add([0_u8, 0x1A, cast(u8, big)])
         result.add32(version)
         return result
     }
@@ -34,7 +35,8 @@ impl BinaryWriter
     {
         for index in size
         {
-            .bytes.add(cast(u8, (value >> cast(u32, index * 8)) & 0xFF))
+            let place = .big ? size - 1 - index : index
+            .bytes.add(cast(u8, (value >> cast(u32, place * 8)) & 0xFF))
         }
     }
 
@@ -61,7 +63,8 @@ impl BinaryWriter
     {
         for index in .offsetSize()
         {
-            .bytes[at + index] = cast(u8, (value >> cast(u32, index * 8)) & 0xFF)
+            let place = .big ? .offsetSize() - 1 - index : index
+            .bytes[at + index] = cast(u8, (value >> cast(u32, place * 8)) & 0xFF)
         }
     }
 
@@ -98,6 +101,19 @@ impl BinaryWriter
         .addInteger(cast #bit(u64, value), 8)
     }
 
+    mtd addReal(value: f64)
+    {
+        .bytes.add('D')
+        .addInteger(cast #bit(u64, value), 8)
+    }
+
+    // Adds a letter as binary files store it, in one byte.
+    mtd addLetter(value: u8)
+    {
+        .bytes.add('C')
+        .bytes.add(value)
+    }
+
     mtd addString(value: string)
     {
         .bytes.add('S')
@@ -111,9 +127,18 @@ impl BinaryWriter
         var codec:  Compress.ZLib
         var packed: Array!{u8}
         packed.add(content)
+        if .big
+        {
+            let size = content.count / count
+            for ref byte, index in packed
+            {
+                deref byte = content[index / size * size + size - 1 - index % size]
+            }
+        }
+
         if .compress
         {
-            packed = try codec.compress(content)
+            packed = try codec.compress(packed.toSlice())
         }
 
         .bytes.add(letter)
@@ -145,9 +170,9 @@ impl BinaryWriter
 }
 
 // Writes one triangle placed by one model.
-func triangle(version: u32, compress: bool)->Array!{u8} fail
+func triangle(version: u32, compress: bool, big = false)->Array!{u8} fail
 {
-    var writer  = BinaryWriter.create(version, compress)
+    var writer  = BinaryWriter.create(version, compress, big)
     let objects = writer.begin("Objects")
     writer.endValues(objects, 0)
 
@@ -215,15 +240,115 @@ const Ascii = """
 {
     Swag.require(Scene.canLoad("model.FBX"))
 
-    // Both record sizes and both array encodings read the same.
+    // Both record sizes, both array encodings and both byte orders read the same.
     for version in [NarrowVersion, WideVersion]
     {
-        for compress in [false, true]
+        for layout in 4
         {
-            let bytes = expect triangle(version, compress)
+            let bytes = expect triangle(version, compress: layout % 2 == 1, big: layout >= 2)
             let scene = expect Scene.decode(bytes.toSlice(), "part.fbx")
             requireTriangle(ref scene)
             Swag.require(scene.nodes[scene.nodes.count - 1].name == "Part")
+        }
+    }
+}
+
+// Writes the triangle as version 6.1 does: known by name, inside its model, one value at a time,
+// and moved by a take.
+func namedTriangle(big: bool)->Array!{u8}
+{
+    const Name = "Part\0\x01Model"
+    var writer  = BinaryWriter.create(6100, big: big)
+    let objects = writer.begin("Objects")
+    writer.endValues(objects, 0)
+    let model = writer.begin("Model")
+    writer.addString(Name)
+    writer.addString("Mesh")
+    writer.endValues(model, 2)
+    let vertices = writer.begin("Vertices")
+    for value in [0_f64, 0, 0, 2, 0, 0, 0, 3, 0]
+    {
+        writer.addReal(value)
+    }
+
+    writer.endValues(vertices, 9)
+    writer.end(vertices, hasChildren: false)
+    let polygons = writer.begin("PolygonVertexIndex")
+    for value in [0_s64, 1, -3]
+    {
+        writer.addLong(value)
+    }
+
+    writer.endValues(polygons, 3)
+    writer.end(polygons, hasChildren: false)
+    writer.end(model)
+    writer.end(objects)
+
+    let connections = writer.begin("Connections")
+    writer.endValues(connections, 0)
+    let connection = writer.begin("Connect")
+    writer.addString("OO")
+    writer.addString(Name)
+    writer.addString("Scene\0\x01Model")
+    writer.endValues(connection, 3)
+    writer.end(connection, hasChildren: false)
+    writer.end(connections)
+
+    let takes = writer.begin("Takes")
+    writer.endValues(takes, 0)
+    var starts: Array!{u64}
+    for level in [["Take", "Walk"], ["Model", Name], ["Channel", "Transform"], ["Channel", "T"], ["Channel", "X"]]
+    {
+        starts.add(writer.begin(level[0]))
+        writer.addString(level[1])
+        writer.endValues(starts.back(), 1)
+    }
+
+    // Two keys: a straight segment from 1 to 5.
+    let keys = writer.begin("Key")
+    writer.addLong(0)
+    writer.addReal(1)
+    writer.addLetter('L')
+    writer.addLong(46186158000)
+    writer.addReal(5)
+    writer.addLetter('L')
+    writer.endValues(keys, 6)
+    writer.end(keys, hasChildren: false)
+    for start in reversed(starts.count)
+    {
+        writer.end(starts[start])
+    }
+
+    writer.end(takes)
+    writer.addEmpty()
+    return writer.bytes
+}
+
+#test
+{
+    // A binary file of version 6.1 stores each number and each letter as a value of its own.
+    for big in [false, true]
+    {
+        let scene = expect Scene.decode(namedTriangle(big).toSlice(), "part.fbx")
+        requireTriangle(ref scene)
+        Swag.require(scene.nodes.count == 2 and scene.nodes[1].name == "Part")
+        let clip = ref scene.animations[0]
+        Swag.require(clip.name == "Walk" and clip.channels.count == 1 and clip.duration() == 1)
+        var position: [3] f32
+        sampleValues(ref clip.samplers[0], 0.5, position)
+        Swag.require(position[0] == 3)
+    }
+
+    // Damaged ones fail or give a scene.
+    let whole = namedTriangle(false)
+    for index in HeaderBytes until whole.count
+    {
+        discard catch Scene.decode(whole.toSlice()[until index], "cut.fbx")
+        for damage in [0_u8, 0x7F, 0xFF]
+        {
+            var bytes = whole
+            bytes[index] = damage
+            discard catch Scene.decode(bytes.toSlice(), "damaged.fbx")
         }
     }
 }
@@ -270,19 +395,15 @@ func requireLimit(bytes: [..] const u8)
 
 #test
 {
-    // Files older than version 7 and big-endian files are named as such.
-    for version in [6100_u32, 6999, 8000]
+    // Files older than version 6 are named as such.
+    for version in [5800_u32, 5999, 8000]
     {
         requireUnsupported((expect triangle(version, false)).toSlice())
     }
 
-    var big = expect triangle(NarrowVersion, false)
-    big[22] = 1
-    requireUnsupported(big.toSlice())
-
     var old = String.from(Ascii)
-    old.replace("FBX 7.4.0", "FBX 6.1.0")
-    old.replace("7400", "6100")
+    old.replace("FBX 7.4.0", "FBX 5.8.0")
+    old.replace("7400", "5800")
     requireUnsupported(cast([..] const u8, old.toString()))
 }
 

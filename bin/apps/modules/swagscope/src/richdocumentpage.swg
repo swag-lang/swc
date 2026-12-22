@@ -133,6 +133,7 @@ impl RichDocumentPage
         {
             result.load.start(host.fileName(), ref T.load, result)
         }
+
         host.setLifecycle(Viewer.loadLifecycle(result))
         return result
     }

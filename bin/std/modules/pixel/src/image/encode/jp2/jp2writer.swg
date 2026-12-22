@@ -509,9 +509,8 @@ private func encodePackets(output: *ConcatBuffer, plan: *const WritePlan, planes
 {
     let workers = useComponents and cast(u64, width) * height >= 96_000 ?
                   Math.min(plan.channels, Swag.workerCount()) : 1_u32
-    let allocator = workers > 1 ? Swag.getContext().allocator : null
-    let allocatorType: typeinfo = Swag.Allocator
-    if not allocator or Swag.kindOf(allocator) != allocatorType
+    let allocator = workers > 1 ? Memory.workerAllocator() : null
+    if not allocator
     {
         for c in plan.channels
         {
@@ -618,12 +617,10 @@ private func encodeTiles(output: *ConcatBuffer, image: *const Image, plan: *cons
     let scratch       = tilePixels * (plan.channels * 4 + 8)
     let budgetWorkers = cast(u32, ScratchBudget / scratch)
     let workers       = Math.min(Math.min(count, budgetWorkers), Math.min(Swag.workerCount(), MaxWorkers))
-    let allocator     = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
+    let allocator     = Memory.workerAllocator()
     if pixels < MinParallelPixels or
        workers < 2 or
-       not allocator or
-       Swag.kindOf(allocator) != allocatorType
+       not allocator
     {
         for tile in count
         {

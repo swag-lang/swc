@@ -96,7 +96,7 @@ func encode(color: [..] const u8)->Array!{u8} fail
     let material = paint(ref scene)
     Swag.require(material.name == "Paint" and material.metallic == 0)
     Swag.require(material.baseColor == Vector4{0.25, 0.5, 0.125, 0.75} and material.alphaMode == .Blend)
-    Swag.require(material.emissive == Vector3{2, 0, 0} and near(material.roughness, 0.5))
+    Swag.require(material.emissive == Vector3{2, 0, 0} and near(material.roughness, 0.707107))
     Swag.require(material.specular.color == Vector3{0.25, 0.25, 0.25})
 }
 
@@ -238,4 +238,62 @@ func encode(color: [..] const u8)->Array!{u8} fail
         Swag.require(result.texture(.BaseColor).isPresent() == (enabled == 1) and result.roughness == 0.125)
         Swag.require(result.baseColor == (enabled ? Vector4{1, 1, 1, 1} : Vector4{0, 1, 0, 1}))
     }
+}
+
+// Returns the first texel of the metalness and roughness image, and the material, of a 3ds Max
+// material with the gray 64 connected to `map`.
+func maxMaterial(properties, map: string)->{material: Material, pixel: Color}
+{
+    let gray    = expect encode([64_u8, 64, 64, 255])
+    let encoded = Base64.encode(gray.toSlice())
+    var others  = texture(50, "")
+    others.append(Format.toString("Video: 51, \"Video::V\", \"Clip\" {\nContent: , \"%\"\n}\n", encoded))
+    let scene    = expect decode(Format.toString("Properties70: {\n%\n}", properties), others, map.count ? Format.toString("C: \"OP\",50,40,\"%\"\nC: \"OO\",51,50", map).toString() : "")
+    let material = deref paint(ref scene)
+    let packed   = material.texture(.MetallicRoughness)
+    return {material, packed.isPresent() ? scene.images[scene.imageOf(packed)].pixelColor(0, 0) : Color{}}
+}
+
+#test
+{
+    // The material of 3ds Max states a roughness, or a glossiness when a switch is one, in its map too.
+    const Metal = "P: \"3dsMax|main|baseColor\", \"ColorAndAlpha\", \"\", \"A\",0.5,0.25,0,1\nP: \"3dsMax|main|metalness\", \"Float\", \"\", \"A\",0.5\nP: \"3dsMax|main|roughness\", \"Float\", \"\", \"A\",0.25\nP: \"3dsMax|main|useGlossiness\", \"Integer\", \"\", \"A\",%"
+    let rough = maxMaterial(Format.toString(Metal, 2), "")
+    let gloss = maxMaterial(Format.toString(Metal, 1), "")
+    Swag.require(rough.material.baseColor == Vector4{0.5, 0.25, 0, 1} and rough.material.metallic == 0.5)
+    Swag.require(rough.material.roughness == 0.25 and gloss.material.roughness == 0.75)
+    Swag.require(maxMaterial(Format.toString(Metal, 2), "3dsMax|main|Roughness_Map").pixel.g == 64)
+    Swag.require(maxMaterial(Format.toString(Metal, 1), "3dsMax|main|Roughness_Map").pixel.g == 191)
+
+    // The other material states the light its surface reflects straight on, 4 percent by default here.
+    const Reflective = "P: \"3dsMax|main|baseColor\", \"ColorAndAlpha\", \"\", \"A\",0.5,0.25,0,1\nP: \"3dsMax|main|Specular\", \"ColorAndAlpha\", \"\", \"A\",0.04,0.08,0,1\nP: \"3dsMax|main|glossiness\", \"Float\", \"\", \"A\",0.25\nP: \"3dsMax|main|useGlossiness\", \"Integer\", \"\", \"A\",1"
+    let specular = maxMaterial(Reflective, "")
+    Swag.require(specular.material.metallic == 0 and specular.material.roughness == 0.75)
+    Swag.require(specular.material.specular.color.distanceTo({1, 2, 0}) < 1.0e-4)
+
+    let physical = maxMaterial("""
+                               P: "3dsMax|Parameters|base_color", "Vector4D", "", "A",1,1,1,1
+                               P: "3dsMax|Parameters|roughness", "Float", "", "A",0.25
+                               P: "3dsMax|Parameters|roughness_inv", "Bool", "", "A",1
+                               P: "3dsMax|Parameters|coat_roughness", "Float", "", "A",0.5
+                               P: "3dsMax|Parameters|coat_roughness_inv", "Bool", "", "A",0
+                               """, "")
+    Swag.require(physical.material.roughness == 0.75 and physical.material.clearcoat.roughness == 0.5)
+}
+
+#test
+{
+    // A quarter turn combines with a scale that differs along the axes: the image, half as wide and
+    // a quarter as high as the square, turns around its lower-left corner.
+    let bytes   = expect encode([200_u8, 100, 50, 255])
+    let encoded = Base64.encode(bytes.toSlice())
+    var others  = texture(50, "Properties70: {\nP: \"Scaling\", \"Vector\", \"\", \"A\",0.5,0.25,1\nP: \"Rotation\", \"Vector\", \"\", \"A\",0,0,90\nP: \"Translation\", \"Vector\", \"\", \"A\",0.25,0,0\n}")
+    others.append(Format.toString("Video: 51, \"Video::V\", \"Clip\" {\nContent: , \"%\"\n}\n", encoded))
+    let scene     = expect decode("", others, "C: \"OP\",50,40,\"DiffuseColor\"\nC: \"OO\",51,50")
+    let transform = paint(ref scene).texture(.BaseColor).transform
+    let origin    = transform.apply({0.25, 1})
+    let right     = transform.apply({0.25, 0.5})
+    let top       = transform.apply({0, 1})
+    Swag.require(near(origin.x, 0) and near(origin.y, 1))
+    Swag.require(near(right.x, 1) and near(right.y, 1) and near(top.x, 0) and near(top.y, 0))
 }

@@ -129,14 +129,18 @@ namespace InstructionCombine
                     return MicroOpBits::B64;
                 return useOps[2].reg == reg ? useOps[4].opBits : MicroOpBits::Zero;
 
-            // A left shift by a constant pushes the top bits out: only the
-            // bits that stay are read.
+            // A left shift by a constant pushes the top bits out, and a mask clears the
+            // bits above its own highest one: only the bits that stay are read.
             case MicroInstrOpcode::OpBinaryRegImm:
-                if (useOps[0].reg == reg && (useOps[2].microOp == MicroOp::ShiftLeft || useOps[2].microOp == MicroOp::ShiftArithmeticLeft) &&
-                    !useOps[3].hasWideImmediateValue() && getNumBits(useOps[1].opBits) >= 32 && useOps[3].valueU64 > 0 &&
-                    useOps[3].valueU64 < getNumBits(useOps[1].opBits))
+                if (useOps[0].reg == reg && !useOps[3].hasWideImmediateValue() && getNumBits(useOps[1].opBits) >= 32)
                 {
-                    const uint64_t kept = getNumBits(useOps[1].opBits) - useOps[3].valueU64;
+                    const uint32_t width = getNumBits(useOps[1].opBits);
+                    const uint64_t value = useOps[3].valueU64;
+                    uint64_t       kept  = width;
+                    if ((useOps[2].microOp == MicroOp::ShiftLeft || useOps[2].microOp == MicroOp::ShiftArithmeticLeft) && value > 0 && value < width)
+                        kept = width - value;
+                    else if (useOps[2].microOp == MicroOp::And)
+                        kept = std::min<uint64_t>(width, std::bit_width(value));
                     return kept <= 8 ? MicroOpBits::B8 : kept <= 16 ? MicroOpBits::B16
                                                      : kept <= 32   ? MicroOpBits::B32
                                                                     : MicroOpBits::B64;
@@ -159,6 +163,13 @@ namespace InstructionCombine
                 if (useOps[1].reg == reg && useOps[0].reg != reg)
                     return partialDestination(MicroPassHelpers::binarySourceReadBits(useOps[3].microOp, useOps[2].opBits));
                 return partialDestination(useOps[2].opBits);
+
+            // The three-operand shift reads its count the same way, and writes its
+            // destination whole. The other three-operand forms are left unknown.
+            case MicroInstrOpcode::OpBinaryRegRegReg:
+                if (!reg.isAnyInt() || !MicroPassHelpers::isVariableScalarShiftOp(useOps[4].microOp))
+                    return MicroOpBits::Zero;
+                return useOps[1].reg == reg ? useOps[3].opBits : MicroOpBits::B8;
 
             case MicroInstrOpcode::LoadCondRegReg:
                 return partialDestination(useOps[3].opBits);

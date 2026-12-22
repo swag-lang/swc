@@ -53,7 +53,7 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
     for hidden in [false, true]
     {
         var host: Testing.HeadlessHost
-        let workspace  = testWorkspace(ref host, width: 1280, height: 720)
+        let workspace = testWorkspace(ref host, width: 1280, height: 720)
         defer host.shutdown()
         let window = workspace.primary
         window.openExplorer(scopeTestFixtureDirectory())

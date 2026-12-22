@@ -129,7 +129,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Done when: source and output color facts are inspectable, unspecified values state defaults,
   HDR/tone-map and deinterlace modes are explicit, overrides reset cleanly, and a test chart verifies
   range and matrix handling.
-- Related: std.pixel.001, std.pixel.image.019, std.pixel.003, std.video.006, std.video.046
+- Related: std.pixel.001, std.pixel.image.019, std.pixel.003, std.video.046
 
 ### app.scope.video.008 — Attached subtitles have no full track-management workflow
 

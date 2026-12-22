@@ -11,6 +11,8 @@ private const MaxSkinJoints = 1024 * 1024_u64
 // Entries over the material lists of all distinct meshes.
 private const MaxMaterialSlots = 16 * 1024 * 1024_u64
 
+private const LightTypeProperty = "LightType"
+
 // One `Model` object and the scene node it became.
 struct ModelEntry
 {
@@ -19,6 +21,9 @@ struct ModelEntry
     node:      u32 = Missing
     depth:     u32
     transform: ModelTransform
+    levels:    u32      // Child models seen so far, when the model is a group of levels of detail.
+    hasShown:  bool     // Whether one of them already stands for the group.
+    isHidden:  bool     // Whether the model is a level of detail that does not show.
 }
 
 // A mesh built from a geometry for one list of materials.
@@ -63,6 +68,7 @@ struct SceneBuilder
     placements: Array!{Placement}
     morphs:     Array!{MorphPlacement}
     slots:      u64     // Material slots the distinct meshes hold.
+    placed:     HashTable!{u32, Array!{u32}}     // Scene cameras or lights each attribute object became.
 }
 
 impl SceneBuilder
@@ -171,7 +177,8 @@ impl SceneBuilder
     // Adds one node per model, under a node that converts the space of the file when it differs.
     private mtd addNodes() fail
     {
-        var root = Missing
+        let graph = .graph
+        var root  = Missing
         if not .space.isIdentity()
         {
             root = try .addNode(.spaceNode(), Missing)
@@ -195,15 +202,40 @@ impl SceneBuilder
 
             with var node: Node
             {
-                .name        = me.graph.nameOf(entry.object)
+                .name        = graph.nameOf(entry.object)
                 .translation = local.position
                 .rotation    = local.rotation
                 .scale       = local.scale
-                .visible     = me.graph.realProperty(entry.object, "Visibility", 1) != 0
+                .visible     = graph.realProperty(entry.object, "Visibility", 1) != 0
+            }
+
+            if entry.parent != Missing and graph.classOf(.models[entry.parent].object) == "LodGroup"
+            {
+                entry.isHidden = not .takeLevel(ref .models[entry.parent])
+                node.visible   = node.visible and not entry.isHidden
             }
 
             entry.node = try .addNode(#move node, parentNode)
         }
+    }
+
+    // Counts one more level of detail of `group`, and returns whether it shows. A level always shows
+    // or hides when the file says so, and the nearest of the others stands for all of them.
+    private mtd const takeLevel(group: *ModelEntry)->bool
+    {
+        const Shown  = 1
+        const Hidden = 2
+        let attribute = .graph.childOf(group.object, .Attribute)
+        let name      = Format.toString("DisplayLevels|Level%", group.levels)
+        let display   = attribute == Missing ? 0 : .graph.integerProperty(attribute, name, 0)
+        group.levels += 1
+        if display == Shown or display == Hidden
+        {
+            return display == Shown
+        }
+
+        defer group.hasShown = true
+        return not group.hasShown
     }
 
     // Returns the node that takes the space of the file to Prism's.
@@ -241,9 +273,11 @@ impl SceneBuilder
             switch graph.objects[link.object].kind
             {
             case .Geometry:
-                if graph.classOf(link.object) == "Mesh"
+                switch graph.classOf(link.object)
                 {
-                    try .placeMesh(index, link.object, slots, geometric)
+                case "Mesh": try .placeMesh(index, link.object, slots, geometric)
+                case "Line", "NurbsCurve": .scene.skippedPrimitives += 1
+                default:     break
                 }
 
             case .Attribute:
@@ -304,7 +338,12 @@ impl SceneBuilder
         }
 
         let graph  = .graph
-        let source = try GeometrySource.read(graph, object, .options)
+        var source = try GeometrySource.read(graph, object, .options)
+        if graph.member(object, "LayerElementTangent") != Missing and .readsTangents(slots, ref source, try source.usedSlots(cast(u32, slots.count)))
+        {
+            try source.readTangents(graph.document, graph.objects[object].element)
+        }
+
         var partSlots: Array!{u32}
         var parts  = try source.build(cast(u32, slots.count), ref partSlots, ref .budget)
         var result = BuiltMesh{geometry: object, materials: slots}
@@ -324,7 +363,7 @@ impl SceneBuilder
 
             var mesh: Mesh
             mesh.name = graph.nameOf(object)
-            let targets = ShapeTarget.readAll(graph, object)
+            let targets = try ShapeTarget.readAll(graph, object)
             if not targets.isEmpty()
             {
                 var offsetSlots: Array!{u32}
@@ -333,7 +372,7 @@ impl SceneBuilder
                 {
                     try checkImportCancellation("FBX")
                     try target.apply(graph, parts.toSlice(), offsetSlots.toSlice(), ref .budget)
-                    mesh.weights.add(ShapeTarget.restWeight(graph, target.channel))
+                    mesh.weights.add(target.weightAt(ShapeTarget.restPercent(graph, target.channel)))
                 }
 
                 result.targets = targets
@@ -352,6 +391,22 @@ impl SceneBuilder
 
         .built.add(#move result)
         return cast(u32, .built.count - 1)
+    }
+
+    // Reports whether one of the materials `source` shows turns a texture along the tangents of its
+    // first coordinate set.
+    private mtd readsTangents(slots: Array!{u32}, source: *const GeometrySource, used: Array!{bool})->bool
+    {
+        for slot, index in slots where used[index]
+        {
+            let set = .materials.tangentSet(slot, source)
+            if set != Missing
+            {
+                return set == 0
+            }
+        }
+
+        return false
     }
 
     // Adds one skin per node placing a skinned mesh, once every bone has its node.
@@ -404,12 +459,15 @@ impl SceneBuilder
         case "Camera":
             node.rotation = Quaternion.fromAxisAngle(Vector3.UnitY, -Math.ConstF32.Pi / 2)
             node.camera   = cast(u32, .scene.cameras.count)
-            .scene.cameras.add(.cameraOf(attribute, node.name))
+            var camera = .cameraOf({graph, attribute})
+            camera.name = node.name
+            .scene.cameras.add(#move camera)
+            .place(attribute, node.camera)
 
         case "Light":
 
             // Kinds 3 and 4, area and volume lights, state no size Prism could use.
-            let kind = graph.integerProperty(attribute, "LightType", 0)
+            let kind = graph.integerProperty(attribute, LightTypeProperty, 0)
             if kind < 0 or kind > 2
             {
                 return
@@ -417,7 +475,10 @@ impl SceneBuilder
 
             node.rotation = Quaternion.fromAxisAngle(Vector3.UnitX, -Math.ConstF32.Pi / 2)
             node.light    = cast(u32, .scene.lights.count)
-            .scene.lights.add(.lightOf(attribute, kind, node.name))
+            var light = .lightOf({graph, attribute})
+            light.name = node.name
+            .scene.lights.add(#move light)
+            .place(attribute, node.light)
 
         default:
             return
@@ -426,40 +487,69 @@ impl SceneBuilder
         discard try .addNode(#move node, parent)
     }
 
-    private mtd const cameraOf(attribute: u32, name: string)->Camera
+    // Remembers that camera or light `index` of the scene comes from `attribute`.
+    private mtd place(attribute, index: u32)
     {
-        let graph = .graph
-        func number(graph: *const ObjectGraph, attribute: u32, name: string, fallback: f64)->f32
-            => cast(f32, graph.realProperty(attribute, name, fallback))
+        if not .placed.contains(attribute)
+        {
+            .placed.add(attribute, {})
+        }
 
-        let width     = number(graph, attribute, "AspectWidth", 0)
-        let height    = number(graph, attribute, "AspectHeight", 0)
+        .placed[attribute].add(index)
+    }
+
+    // Converts the camera that `reader` reads, without its name.
+    mtd const cameraOf(reader: PropertyReader)->Camera
+    {
+        func number(reader: PropertyReader, name: string, fallback: f64)->f32 => cast(f32, reader.real(name, fallback))
+
+        let width     = number(reader, "AspectWidth", 0)
+        let height    = number(reader, "AspectHeight", 0)
         let ratio     = width > 0 and height > 0 ? width / height : 0_f32
-        let nearPlane = number(graph, attribute, "NearPlane", 10) * .space.meters
-        let farPlane  = number(graph, attribute, "FarPlane", 4000) * .space.meters
-        var result    = Camera{name: String.from(name), aspect: ratio}
+        let nearPlane = number(reader, "NearPlane", 10) * .space.meters
+        let farPlane  = number(reader, "FarPlane", 4000) * .space.meters
+        var result    = Camera{aspect: ratio}
         result.nearPlane = nearPlane > 0 ? nearPlane : result.nearPlane
         result.farPlane  = farPlane > result.nearPlane ? farPlane : 0
+        if reader.integer("CameraProjectionType", 0) == 1
+        {
+            // A zoom of one is thirty units wide, except in the files of Blender, which writes meters.
+            const UnitsPerZoom = 30_f32
+            let unit = reader.graph.document.isFromBlender() ? 1 : UnitsPerZoom * .space.meters
+            let half = Math.max(number(reader, "OrthoZoom", 1) * unit / 2, 1e-4)
+            result.kind     = .Orthographic
+            result.xMagnify = half
+            result.yMagnify = half / (ratio > 0 ? ratio : 1)
+            result.farPlane = Math.max(farPlane, result.nearPlane * 2)
+            return result
+        }
 
         // The aperture mode says which of the redundant angles is the authored one.
         let half = func(degrees: f32)->f32 => Math.tan(Math.toRadians(Math.clamp(degrees, 0.01, 179)) / 2)
         var slope: f32     // Half the height of the view at a distance of one.
-        switch graph.integerProperty(attribute, "ApertureMode", 2)
+        var mode = reader.integer("ApertureMode", 2)
+        if reader.isAnimated("FocalLength")
+        {
+            // Applications animate the length and leave the mode alone.
+            mode = 3
+        }
+
+        switch mode
         {
         case 0:
-            slope = half(number(graph, attribute, "FieldOfViewY", 40))
+            slope = half(number(reader, "FieldOfViewY", 40))
 
         case 1:
-            slope = half(number(graph, attribute, "FieldOfView", 40)) / (ratio > 0 ? ratio : 1)
+            slope = half(number(reader, "FieldOfView", 40)) / (ratio > 0 ? ratio : 1)
 
         case 3:
             const MillimetersPerInch = 25.4_f32
-            let film  = number(graph, attribute, "FilmHeight", 0.612) * MillimetersPerInch
-            let focal = number(graph, attribute, "FocalLength", 35)
+            let film  = number(reader, "FilmHeight", 0.612) * MillimetersPerInch
+            let focal = number(reader, "FocalLength", 35)
             slope = film > 0 and focal > 0 ? film / 2 / focal : 0
 
         default:
-            slope = half(number(graph, attribute, "FieldOfView", 40))
+            slope = half(number(reader, "FieldOfView", 40))
         }
 
         if slope > 0
@@ -470,27 +560,28 @@ impl SceneBuilder
         return result
     }
 
-    private mtd const lightOf(attribute: u32, kind: s64, name: string)->Light
+    // Converts the light that `reader` reads, without its name.
+    mtd const lightOf(reader: PropertyReader)->Light
     {
-        let graph = .graph
+        let kind = reader.integer(LightTypeProperty, 0)
         with var result: #returntype
         {
-            .name      = name
             .kind      = kind == 0 ? .Point : kind == 1 ? .Directional : .Spot
-            .color     = graph.vectorProperty(attribute, "Color", {1, 1, 1})
-            .intensity = cast(f32, Math.max(graph.realProperty(attribute, "Intensity", 100), 0) / 100)
+            .color     = reader.color("Color", {1, 1, 1})
+            .intensity = cast(f32, Math.max(reader.real("Intensity", 100), 0) / 100)
         }
 
-        if graph.integerProperty(attribute, "EnableFarAttenuation", 0)
+        if reader.integer("EnableFarAttenuation", 0)
         {
-            result.range = Math.max(cast(f32, graph.realProperty(attribute, "FarAttenuationEnd", 0)) * .space.meters, 0)
+            result.range = Math.max(cast(f32, reader.real("FarAttenuationEnd", 0)) * .space.meters, 0)
         }
 
         // The file states full cone angles, and Prism angles from the axis.
         if result.kind == .Spot
         {
-            let outer = Math.clamp(cast(f32, graph.realProperty(attribute, "OuterAngle", 45)), 0.01, 179)
-            let inner = Math.clamp(cast(f32, graph.realProperty(attribute, "InnerAngle", 0)), 0, outer)
+            let isNamed = reader.graph.document.isNamed()
+            let outer   = Math.clamp(cast(f32, reader.real(isNamed ? "Cone angle" : "OuterAngle", 45)), 0.01, 179)
+            let inner   = Math.clamp(cast(f32, reader.real(isNamed ? "HotSpot" : "InnerAngle", 0)), 0, outer)
             result.outerConeAngle = Angle.fromDegrees(outer / 2)
             result.innerConeAngle = Angle.fromDegrees(inner / 2)
         }

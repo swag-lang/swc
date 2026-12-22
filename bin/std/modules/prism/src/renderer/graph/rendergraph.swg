@@ -1242,8 +1242,8 @@ private impl RenderGraph
         var stages    = ShaderStages.All
         switch passEntry.kind
         {
-        case .Graphics: stages = .Vertex | .Fragment
-        case .Compute:  stages = .Compute
+        case .Graphics:        stages = .Vertex | .Fragment
+        case .Compute:         stages = .Compute
         case .Copy, .Barriers: stages = .All
         }
 

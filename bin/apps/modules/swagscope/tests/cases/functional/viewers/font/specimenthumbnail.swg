@@ -54,7 +54,7 @@ using Core, Pixel, Gui
 // Each palette captures its own specimen surface and keeps it through the PNG cache.
 #test
 {
-    var service: ThumbnailService
+    var service:       ThumbnailService
     let source = scopeTestFixturePath("otf/cjk.otf")
     var encre, papier: ThemeColors
     encre.setDark()

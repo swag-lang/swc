@@ -128,11 +128,11 @@ private func traceReceiver(scene: *const RayScene, tlas, blas: [..] const BvhNod
 private struct FocusRay
 {
     truncated: bool
-    closest:  f32
-    budget:   u32 = 768
-    oneSided: bool     // The instance being traced draws no back faces.
-    extra:    u32      // Optional attributes carrying the vertex alpha of a masked draw.
-    cutoff:   f32
+    closest:   f32
+    budget:    u32 = 768
+    oneSided:  bool     // The instance being traced draws no back faces.
+    extra:     u32      // Optional attributes carrying the vertex alpha of a masked draw.
+    cutoff:    f32
 }
 
 private impl FocusRay
@@ -189,8 +189,8 @@ private impl FocusRay
         .budget -= 1
         if not node.count
         {
-            let a = .entry(ref nodes[node.first], origin, direction)
-            let b = .entry(ref nodes[node.first + 1], origin, direction)
+            let a     = .entry(ref nodes[node.first], origin, direction)
+            let b     = .entry(ref nodes[node.first + 1], origin, direction)
             let first = a <= b ? node.first : node.first + 1
             let last  = a <= b ? node.first + 1 : node.first
             .trace(scene, nodes, blas, first, origin, direction, top, Math.min(a, b))

@@ -388,7 +388,10 @@ impl Explorer
                 result.sortBy(column, result.sortColumn == column and not result.descending)
             }
 
-            .sigLayoutChanged += func|result|(_) { result.grid.adoptArchiveColumns() }
+            .sigLayoutChanged += func|result|(_)
+            {
+                result.grid.adoptArchiveColumns()
+            }
 
             .hide()
         }
@@ -3900,11 +3903,11 @@ impl Explorer
         }
     }
 
-    mtd openArchiveReader(index: u64, fileStep = false)
+    mtd openArchiveReader(index: u64, fileStep = false, playback = false, autoplayScene = false)
     {
         .selected = index
         .window.explorerFiles = .visibleFiles
-        .window.queueArchiveMember(.readerEntryPath(index), .entries[index].archiveIndex, fileStep)
+        .window.queueArchiveMember(.readerEntryPath(index), .entries[index].archiveIndex, fileStep, playback, autoplayScene)
         .pendingOpen       = index
         .pendingOpenAction = null
         .requestPreview()
@@ -5013,13 +5016,13 @@ impl ExplorerGrid
 
         // Keep the name and unpacked length first as the listing narrows. Information exposes
         // the member's complete metadata at any width.
-        let raw:         f32 = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
-        let date:        f32 = room >= 320 ? Math.clamp(Math.floor(room * 0.22), 112.0, 136.0) : 0
-        let packed:      f32 = room >= 480 ? Math.clamp(Math.floor(room * 0.23), 110.0, 164.0) : 0
-        let method:      f32 = room >= 712 ? 108.0 : 0
-        let permissions: f32 = room >= 832 ? 114.0 : 0
-        let name             = room - packed - raw - date - method - permissions
-        let shares: [6] f32 = [name, packed, raw, date, method, permissions]
+        let raw:         f32     = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
+        let date:        f32     = room >= 320 ? Math.clamp(Math.floor(room * 0.22), 112.0, 136.0) : 0
+        let packed:      f32     = room >= 480 ? Math.clamp(Math.floor(room * 0.23), 110.0, 164.0) : 0
+        let method:      f32     = room >= 712 ? 108.0 : 0
+        let permissions: f32     = room >= 832 ? 114.0 : 0
+        let name = room - packed - raw - date - method - permissions
+        let shares:      [6] f32 = [name, packed, raw, date, method, permissions]
 
         .fittingColumns = true
         defer .fittingColumns = false

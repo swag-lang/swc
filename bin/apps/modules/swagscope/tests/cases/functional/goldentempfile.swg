@@ -5,7 +5,7 @@ using Core
 #test
 {
     const Name = "two readings.txt"
-    let first  = goldenTempFile(Name)
+    let first = goldenTempFile(Name)
     defer discardIsolatedScopeFixture(first)
     let second = goldenTempFile(Name)
     defer discardIsolatedScopeFixture(second)

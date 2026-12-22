@@ -1777,6 +1777,69 @@ namespace InstructionCombine
         return true;
     }
 
+    namespace
+    {
+        // A general register loaded and then only moved into vector registers, possibly several
+        // times and further down the same straight line, becomes a new vector register the moves
+        // copy. Two parameters copied from one record field read it this way.
+        bool tryLoadIntoFloatForCopies(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst, const MicroReg vt, const MicroOpBits bits)
+        {
+            uint32_t valueId = 0;
+            if (!ctx.ssa->defValue(vt, loadRef, valueId))
+                return false;
+            const auto* value = ctx.ssa->valueInfo(valueId);
+            if (!value || value->uses.empty())
+                return false;
+
+            SmallVector<MicroInstrRef> claims;
+            claims.push_back(loadRef);
+            for (const auto& use : value->uses)
+            {
+                const MicroInstr* copy = use.isPhi() ? nullptr : ctx.storage->ptr(use.instRef);
+                if (!copy || copy->op != MicroInstrOpcode::LoadRegReg || ctx.isClaimed(use.instRef) || ctx.isRelocated(use.instRef))
+                    return false;
+                const MicroInstrOperand* ops = copy->ops(*ctx.operands);
+                if (!ops || ops[1].reg != vt || ops[2].opBits != bits || !ops[0].reg.isVirtualFloat() || ctx.builder->shouldPreserveVirtualCopy(ops[0].reg))
+                    return false;
+                claims.push_back(use.instRef);
+            }
+
+            // A call in between would have the vector register saved around it.
+            size_t        remaining = value->uses.size();
+            MicroInstrRef ref       = loadRef;
+            for (uint32_t step = 0; remaining; ++step)
+            {
+                ref                    = ctx.storage->findNextInstructionRef(ref);
+                const MicroInstr* inst = ref.isValid() ? ctx.storage->ptr(ref) : nullptr;
+                if (!inst || step >= MicroOptimizationLimits::InstructionCombineLoadFold::K_MAX_REREAD_WINDOW || MicroPassHelpers::endsStraightLine(*inst))
+                    return false;
+                if (std::ranges::find(claims, ref) != claims.end())
+                    --remaining;
+            }
+            ctx.ensureVirtualIndices();
+            if (ctx.nextVirtualFloatRegIndex >= MicroReg::K_MAX_INDEX)
+                return false;
+            for (const MicroInstrRef claim : claims)
+                ctx.claimed.insert(claim.get());
+
+            const MicroReg    loaded     = MicroReg::virtualFloatReg(ctx.nextVirtualFloatRegIndex++);
+            MicroInstrOperand loadOps[8] = {};
+            for (uint8_t idx = 0; idx < loadInst.numOperands; ++idx)
+                loadOps[idx] = loadInst.ops(*ctx.operands)[idx];
+            loadOps[0].reg = loaded;
+            ctx.emitRewrite(loadRef, loadInst.op, std::span{loadOps, loadInst.numOperands}, /*allocNewBlock=*/false);
+            for (size_t i = 1; i < claims.size(); ++i)
+            {
+                MicroInstrOperand moveOps[3];
+                moveOps[0].reg    = ctx.storage->ptr(claims[i])->ops(*ctx.operands)[0].reg;
+                moveOps[1].reg    = loaded;
+                moveOps[2].opBits = bits;
+                ctx.emitRewrite(claims[i], MicroInstrOpcode::LoadRegReg, moveOps);
+            }
+            return true;
+        }
+    }
+
     // A value loaded into a general register only to be moved into a vector
     // register is loaded into the vector register instead:
     //
@@ -1826,17 +1889,15 @@ namespace InstructionCombine
         // definition then moves up by one instruction, over nothing.
         const MicroInstrRef copyRef  = ctx.storage->findNextInstructionRef(loadRef);
         const MicroInstr*   copyInst = copyRef.isValid() ? ctx.storage->ptr(copyRef) : nullptr;
-        if (!copyInst || copyInst->op != MicroInstrOpcode::LoadRegReg)
-            return false;
+        if (!copyInst || copyInst->op != MicroInstrOpcode::LoadRegReg || !valueHasSingleUse(*ctx.ssa, vt, loadRef))
+            return tryLoadIntoFloatForCopies(ctx, loadRef, loadInst, vt, loadBits);
 
         const MicroInstrOperand* copyOps = copyInst->ops(*ctx.operands);
         if (!copyOps || copyOps[1].reg != vt || copyOps[2].opBits != loadBits)
-            return false;
+            return tryLoadIntoFloatForCopies(ctx, loadRef, loadInst, vt, loadBits);
 
         const MicroReg fd = copyOps[0].reg;
         if (!fd.isVirtualFloat() || ctx.builder->shouldPreserveVirtualCopy(fd))
-            return false;
-        if (!valueHasSingleUse(*ctx.ssa, vt, loadRef))
             return false;
 
         // The load is rewritten where it stands, so its relocation survives;

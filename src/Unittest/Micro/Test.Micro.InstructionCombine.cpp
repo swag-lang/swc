@@ -9076,6 +9076,87 @@ SWC_TEST_BEGIN(InstCombine_AbsoluteValueSignMask_KeepsOtherReaders)
 }
 SWC_TEST_END()
 
+// An integer load whose readers all move it into vector registers loads there itself. A reader
+// that needs the integer, a move of another width, or a call in between keeps the load.
+SWC_TEST_BEGIN(InstCombine_LoadReadOnlyByFloatMovesSkipsGeneralRegister)
+{
+    constexpr MicroReg base  = MicroReg::intReg(8);
+    constexpr MicroReg value = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index = MicroReg::virtualIntReg(2);
+
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (uint32_t variant = 0; variant < 5; ++variant)
+        {
+            const MicroReg left  = MicroReg::virtualFloatReg(1);
+            const MicroReg right = MicroReg::virtualFloatReg(2);
+            MicroBuilder   builder(ctx);
+            builder.emitLoadRegReg(index, MicroReg::intReg(9), MicroOpBits::B64);
+            if (variant == 1)
+                builder.emitLoadAmcRegMem(value, bits, base, index, 8, 16, MicroOpBits::B64);
+            else
+                builder.emitLoadRegMem(value, base, 16, bits);
+            const MicroInstrRef loadRef = builder.instructions().lastInstructionRef();
+            builder.emitLoadRegMem(left, base, 24, bits);
+            if (variant == 4)
+                builder.placeLabel(builder.createLabel());
+            builder.emitLoadRegReg(right, value, variant == 3 ? MicroOpBits::B128 : bits);
+            builder.emitOpBinaryRegReg(right, left, MicroOp::FloatAdd, bits);
+            builder.emitLoadRegReg(left, value, bits);
+            builder.emitOpBinaryRegReg(left, right, MicroOp::FloatMultiply, bits);
+            builder.emitLoadMemReg(base, 32, left, bits);
+            if (variant == 2)
+                builder.emitLoadMemReg(base, 40, value, bits);
+            builder.emitRet();
+
+            SWC_RESULT(runInstCombinePass(builder));
+            const MicroInstr* load = builder.instructions().ptr(loadRef);
+            if (!load || load->ops(builder.operands())[0].reg.isVirtualFloat() != (variant < 2))
+                return Result::Error;
+        }
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A mask of at most eight bits reads the low byte of its operand alone, so the byte copy in
+// front of it moves the whole register. A wider mask, or a byte mask that carries the rest of
+// the register to a wide reader, keeps the partial write.
+SWC_TEST_BEGIN(InstCombine_MaskBoundsTheBitsItsOperandNeeds)
+{
+    constexpr MicroReg base   = MicroReg::intReg(8);
+    constexpr MicroReg source = MicroReg::virtualIntReg(1);
+    constexpr MicroReg value  = MicroReg::virtualIntReg(2);
+
+    struct Case
+    {
+        MicroOpBits bits;
+        uint64_t    mask;
+        bool        widens;
+    };
+    for (const Case& test : {Case{MicroOpBits::B32, 0x7F, true}, Case{MicroOpBits::B32, 0x3F, true}, Case{MicroOpBits::B32, 0x1FF, false}, Case{MicroOpBits::B8, 0x7F, false}})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegMem(source, base, 0, MicroOpBits::B64);
+        builder.emitLoadRegMem(value, base, 8, MicroOpBits::B64);
+        builder.emitLoadRegReg(value, source, MicroOpBits::B8);
+        const MicroInstrRef copyRef = builder.instructions().lastInstructionRef();
+        builder.emitOpBinaryRegImm(value, ApInt(test.mask, 64), MicroOp::And, test.bits);
+        builder.emitLoadMemReg(base, 16, value, MicroOpBits::B64);
+        builder.emitLoadMemReg(base, 24, source, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+        const MicroInstr* copy = builder.instructions().ptr(copyRef);
+        if (!copy || (copy->ops(builder.operands())[2].opBits == MicroOpBits::B64) != test.widens)
+            return Result::Error;
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

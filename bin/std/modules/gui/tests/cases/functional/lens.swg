@@ -38,6 +38,36 @@ var LensDynamicCommandStorage: String
     Swag.require(lens.body().height == bodyHeight)
 }
 
+// Paging controls stay available when a source's last page fits on screen.
+#test
+{
+    let offset = Memory.new!{u64}()
+    defer Memory.delete(offset)
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    defer host.shutdown()
+    let lens = Lens.View.create(ref host.root)
+    lens.addSource(.File, func|offset|(results)
+    {
+        results.addSection("Files", 3).addEntry(Format.toString("Result %", deref offset + 1))
+        results.setPaging(deref offset, 1, 3, func|offset|(page) { deref offset = page })
+    })
+
+    lens.open("/pages")
+    Swag.require(lens.nextPage.isVisible() and lens.nextPage.isEnabled() and not lens.previousPage.isEnabled())
+    host.clickWnd(lens.nextPage)
+    Swag.require(deref offset == 1 and lens.chosenEntry()!.title == "Result 2")
+    var point = lens.localToSurface(lens.body().center())
+    lens.surface!.surfaceToScreen(ref point)
+    host.mouseWheel(point, -1)
+    Swag.require(deref offset == 2 and lens.chosenEntry()!.title == "Result 3")
+    Swag.require(lens.previousPage.isEnabled() and not lens.nextPage.isEnabled())
+    host.clickWnd(lens.previousPage)
+    Swag.require(deref offset == 1 and lens.chosenEntry()!.title == "Result 2")
+    host.keyPress(.Up)
+    Swag.require(deref offset == 0 and lens.chosenEntry()!.title == "Result 1")
+}
+
 func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
 {
     if evt is CommandStateEvent as state where state.kind == .Compute and state.id == LensDynamicCommandId

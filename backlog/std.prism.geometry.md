@@ -1304,19 +1304,3 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   coverage and the usual reversible fade or immediate switch
   completes once ready, with no synchronous pipeline build.
 - Related: std.prism.streaming.065, std.prism.streaming.147
-
-### std.prism.geometry.090 — Accelerate surface deviation checks in classic mesh cooks
-
-- Evidence: `sampledDeviation` scans the full reduced triangle list for
-  each of roughly 512 source samples before the cook accepts a level.
-  A 160,000-triangle level takes about 82 million point-to-triangle
-  tests. The [cumulative wave benchmark](../bench/render-benchmark/reports/cooking.md#cumulative-check-15-december-2026)
-  predates this check.
-- Next: time deviation separately from simplification in the Release
-  wave stress case and on a small mesh. Compare squared distances and a
-  triangle BVH built once per large level, including its build cost.
-  Keep the direct scan for small levels if it is faster.
-- Done when: dense classic cooks take less measured time and keep
-  the sampled distances, reported errors, and level acceptance of the
-  direct scan, including close to the cook error limit.
-- Related: std.prism.geometry.051

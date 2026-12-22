@@ -55,8 +55,12 @@ func closestOnTriangle(point, a, b, c: Vector3)->Vector3
 
 // Returns the distance from `point` to the surface of the triangles `indices` over `positions`.
 func distanceToSurface(point: Vector3, positions: [..] const Vector3, indices: [..] const u32)->f32
+    => scanSurface!{false}(point, positions, indices)
+
+private func scanSurface!{PRUNE: bool}(point: Vector3, positions: [..] const Vector3, indices: [..] const u32)->f32
 {
-    var best = Swag.F32.Max
+    var best         = Swag.F32.Max
+    var limitSquared = Swag.F32.Max
     for triangle in indices.count / 3
     {
         let triangleStart = triangle * 3
@@ -64,7 +68,23 @@ func distanceToSurface(point: Vector3, positions: [..] const Vector3, indices: [
         let second        = positions[indices[triangleStart + 1]]
         let third         = positions[indices[triangleStart + 2]]
         let nearest       = closestOnTriangle(point, first, second, third)
-        best = Math.min(best, (point - nearest).length())
+        let delta         = point - nearest
+        #static if PRUNE
+        {
+            let squared = delta.lengthSquared()
+            if squared > limitSquared and Math.isFinite(squared)
+            {
+                continue
+            }
+        }
+
+        best = Math.min(best, delta.length())
+        #static if PRUNE
+        {
+            // Leave room for rounding on both norms. Use the scaled length directly
+            // when squaring the best distance could lose precision near underflow.
+            limitSquared = best >= 1e-18_f32 ? best * best * 1.00001_f32 : Swag.F32.Max
+        }
     }
 
     return best
@@ -75,13 +95,38 @@ func distanceToSurface(point: Vector3, positions: [..] const Vector3, indices: [
 // points.
 func sampledDeviation(points, surface: [..] const Vector3, indices: [..] const u32, samples: u64)->f32
 {
-    var worst  = 0_f32
     let stride = Math.max(points.count / Math.max(samples, 1), 1)
-    var index  = 0_u64
-    while index < points.count
+    let count  = (points.count + stride - 1) / stride
+    if indices.count >= 1024 * 3 and count >= 32
     {
-        worst = Math.max(worst, distanceToSurface(points[index], surface, indices))
-        index += stride
+        // Keep the triangle order within each search and reduce the results in sample order.
+        const Run = 8_u64
+        var distances: Array!{f32}
+        distances.resize(count)
+        let source = points.buffer
+        let output = distances.storage()
+        parallel for |source, surface, indices, stride, count, output| run in (count + Run - 1) / Run
+        {
+            let begin = run * Run
+            for sample in begin until Math.min(begin + Run, count)
+            {
+                output[sample] = scanSurface!{true}(source[sample * stride], surface, indices)
+            }
+        }
+
+        var worst = 0_f32
+        for distance in distances
+        {
+            worst = Math.max(worst, distance)
+        }
+
+        return worst
+    }
+
+    var worst = 0_f32
+    for sample in count
+    {
+        worst = Math.max(worst, distanceToSurface(points[sample * stride], surface, indices))
     }
 
     return worst

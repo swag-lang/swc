@@ -222,10 +222,29 @@ struct Results
     }
 
     internal pending: bool
+    internal paging: ResultPaging
+}
+
+internal struct ResultPaging
+{
+    offset, size, total: u64
+    show: maybe func||(u64)
 }
 
 impl Results
 {
+    // Gives the collected rows a position in a larger result set.
+    //
+    // `offset` is the index of the first row, `size` is the page capacity, and `total` is
+    // the number of matching rows. One provider may supply paging for the collection.
+    // On navigation, `show` receives the new page offset to store before the Lens collects
+    // rows again. The provider can read that page from its existing results.
+    mtd setPaging(offset, size, total: u64, show: func||(u64))
+    {
+        Swag.assert(size and offset < total and offset % size == 0)
+        .paging = {offset, size, total, show}
+    }
+
     // Marks the current answer as incomplete, so an empty list does not report that nothing matches.
     //
     // A provider with work still running calls this while collecting results. When the work
@@ -268,6 +287,7 @@ impl Results
         .collectingShortcuts = collectingShortcuts
         .collectingCommands  = collectingCommands
         .pending             = false
+        .paging              = {}
         .sections.clear()
     }
 }

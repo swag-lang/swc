@@ -101,6 +101,9 @@ per-picture QP toward an average video rate. The reservoir smooths packet-size c
 not guarantee a per-frame bitrate or final file size; query
 `SoftwareRecording.videoQuantizationQp` to inspect the base QP selected for the latest video slot,
 and `SoftwareRecording.videoPacketByteCount` for the cumulative H.264 packet payload bytes accepted.
+`SoftwareRecording.videoEncodeLatency` and `SoftwareRecording.peakVideoEncodeLatency` tell whether
+encoding keeps up with the slots, and `SoftwareRecording.droppedFrameCount` how many slots the
+capture missed.
 
 ## Adding a format
 

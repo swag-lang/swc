@@ -99,13 +99,15 @@ The built-in formats cover these streams.
   intra blocks, exact inter copies for small screen movements, luma and chroma residuals,
   P-skip for unchanged blocks, and PCM fallback. QP zero retains exact output; an optional
   positive QP quantizes both IDR and P-picture residuals against locally reconstructed
-  neighbours and references. The fixed QP is not rate control.
+  neighbours and references, and predicts P pictures from blocks of 16×16 down to 8×8 samples
+  moved by quarter samples. The fixed QP is not rate control.
   [[Video.Mp4.SoftwareRecording]] joins RGB-to-NV12 conversion, software H.264 and AAC encoding,
   sequential frame slots, zero through four separately encoded sound tracks, arbitrary PCM
   chunks, AAC priming when audio is present, and fragmented MP4 finalization.
   Its optional [[Video.Mp4.SoftwareVideoRateControl]] adapts per-picture QP toward an average
-  video rate and reports the selected QP and cumulative H.264 packet bytes; it does not promise a
-  fixed packet size or file size.
+  video rate, starts a key frame at each scene cut, and reports the selected QP and cumulative
+  H.264 packet bytes; it does not promise a fixed packet size or file size. The recording also
+  reports how long its pictures take to encode and how many slots the capture missed.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,

@@ -3150,6 +3150,8 @@ private impl Decoder
             try probe.configure(video.videoConfiguration())
             .info.width  = cast(s32, probe.layer.width)
             .info.height = cast(s32, probe.layer.height)
+            aspectWidth  = probe.layer.sampleAspectWidth
+            aspectHeight = probe.layer.sampleAspectHeight
         }
         else if video.isHevcVideo()
         {

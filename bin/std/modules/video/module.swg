@@ -127,6 +127,8 @@ The built-in formats cover these streams.
   ([[Video.ChapterInfo]]). Matroska also lists attached files ([[Video.AttachmentInfo]]), read on
   demand through [[Video.Reader.readAttachment]]. A malformed chapter or attachment list is left
   out whole, and the media plays without it. Ordered Matroska editions are listed and not played.
+- A bare MPEG-4 Part 2 stream (`.m4e`, or any other extension when its content tells) is timed by the
+  clock of its own pictures.
 - IVF (`.ivf`) reads the VP8 and VP9 streams the reference encoders write, with their
   timestamps. Pictures stored only as references are decoded and not counted. A last picture the
   file cuts short is left out.

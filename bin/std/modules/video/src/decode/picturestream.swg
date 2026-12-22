@@ -31,18 +31,13 @@ func frameThreadProcessors()->u32
 // square pixels so callers can preserve the StreamInfo convention.
 func pictureDisplaySize(width, height: s32, aspectWidth, aspectHeight: u32)->{ width, height: s32 }
 {
-    if width <= 0 or height <= 0 or not aspectWidth or not aspectHeight
+    if width <= 0 or height <= 0 or not aspectWidth or not aspectHeight or aspectWidth == aspectHeight
     {
         return {width: 0, height: 0}
     }
 
     let codedWidth  = cast(u64, width) * aspectWidth
     let codedHeight = cast(u64, height) * aspectHeight
-    if codedWidth == codedHeight
-    {
-        return {width: 0, height: 0}
-    }
-
     if codedWidth > codedHeight
     {
         let displayWidth = (cast(u64, width) * aspectWidth + aspectHeight / 2) / aspectHeight
@@ -142,6 +137,8 @@ impl PictureStream
             .mpeg4.prefix.clear()
             .mpeg4.prefix.add(prefix)
             try .mpeg4.open(config, #move owned)
+            .sampleAspectWidth  = .mpeg4.decoder.layer.sampleAspectWidth
+            .sampleAspectHeight = .mpeg4.decoder.layer.sampleAspectHeight
 
         case PictureMpeg2:
             .mpeg2.prefix.clear()

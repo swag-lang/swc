@@ -50,6 +50,8 @@ impl CodedPictures
 
         case PictureMpeg4:
             try .mpeg4.open(config, #move frames)
+            .sampleAspectWidth  = .mpeg4.decoder.layer.sampleAspectWidth
+            .sampleAspectHeight = .mpeg4.decoder.layer.sampleAspectHeight
 
         default:
             try .avc.open(config, #move frames)

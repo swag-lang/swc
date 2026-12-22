@@ -44,6 +44,7 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
         let time = Format.toString("%{D02}:%{D02}", now.hour, now.minute)
         let font = wnd.theme().createDefaultFontFs(28)
         let text = Painter.measureString(time, font)
+
         // Fit all four corners of the label inside the innermost ring.
         let diagonal = Math.Vector2{text.width, text.height}.length()
         let diameter = 2 * (radius * InnerRingRatio - RingWidth)

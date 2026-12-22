@@ -215,6 +215,15 @@ const Fold = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\n"
     Swag.require(load(#stringof(Triangle, "f 1 2 3\n")).meshes[0].primitives[0].colors.isEmpty())
 }
 
+// The elements that a file with faces cannot show are counted, one per statement.
+#test
+{
+    Swag.require(load(#stringof(Triangle, "f 1 2 3\n")).skippedPrimitives == 0)
+    let mixed = load(#stringof(Triangle, "f 1 2 3\np 1\np 1 2 3\nl 1 2\nl 1 2 3 1\n"))
+    Swag.require(mixed.skippedPrimitives == 4 and mixed.triangleCount() == 1)
+    Swag.require(load(#stringof(Triangle, "p 1 2\n")).skippedPrimitives == 0)
+}
+
 // Files without faces show their points, or all their vertices.
 #test
 {

@@ -9,7 +9,11 @@ using Core, Gui, Swag, Viewers.DiskUsage
     expect Directory.create(root)
     defer discard catch Directory.delete(root, recurse: true)
     let cache = expect FileIndexCache.path(root)
-    defer if cache.count { discard catch File.delete(cache) }
+    defer if cache.count
+    {
+        discard catch File.delete(cache)
+    }
+
     expect File.writeAllText(Path.combine(root, "first.txt"), "one")
     expect File.writeAllText(Path.combine(root, "second.txt"), "two")
 
@@ -21,7 +25,8 @@ using Core, Gui, Swag, Viewers.DiskUsage
     let deadline = Time.monotonicMicroseconds() + 10_000_000
     while Time.monotonicMicroseconds() < deadline
     {
-        expect catalog.run("scope.files", "scope.files.indexStatus",
+        expect catalog.run("scope.files",
+                           "scope.files.indexStatus",
                            receive: func|result = ref status|(value) fail
                            {
                                deref result = try cast(IndexStatus, value)
@@ -30,13 +35,16 @@ using Core, Gui, Swag, Viewers.DiskUsage
         {
             break
         }
+
         Threading.Thread.sleep(1_ms)
     }
 
     Swag.require(not status.running and status.error.isEmpty())
     Swag.require(status.entries == 3 and status.failedDirectories == 0)
     var results: SearchResults
-    expect catalog.run("scope.files", "scope.files.search", ["--text", ".txt", "--limit", "1"],
+    expect catalog.run("scope.files",
+                       "scope.files.search",
+                       ["--text", ".txt", "--limit", "1"],
                        receive: func|result = ref results|(value) fail
                        {
                            deref result = try cast(SearchResults, value)
@@ -54,15 +62,17 @@ using Core, Gui, Swag, Viewers.DiskUsage
     {
         outcome = expect worker.run(ref request)
     }
+
     Swag.require(outcome.cached and worker.model.entries[0].files == 2)
 
     request.reset = true
-    outcome = expect worker.run(ref request)
+    outcome       = expect worker.run(ref request)
     request.reset = false
     while outcome.hasMore
     {
         outcome = expect worker.run(ref request)
     }
+
     Swag.require(not outcome.cached and worker.model.entries[0].files == 3)
 
     // An unverifiable saved index is served while a fresh scan runs.
@@ -71,7 +81,8 @@ using Core, Gui, Swag, Viewers.DiskUsage
     let reloadDeadline = Time.monotonicMicroseconds() + 10_000_000
     while Time.monotonicMicroseconds() < reloadDeadline
     {
-        expect catalog.run("scope.files", "scope.files.indexStatus",
+        expect catalog.run("scope.files",
+                           "scope.files.indexStatus",
                            receive: func|result = ref status|(value) fail
                            {
                                deref result = try cast(IndexStatus, value)
@@ -80,11 +91,15 @@ using Core, Gui, Swag, Viewers.DiskUsage
         {
             break
         }
+
         Threading.Thread.sleep(1_ms)
     }
+
     Swag.require(not status.running and status.error.isEmpty())
     results = {}
-    expect catalog.run("scope.files", "scope.files.search", ["--text", "newest"],
+    expect catalog.run("scope.files",
+                       "scope.files.search",
+                       ["--text", "newest"],
                        receive: func|result = ref results|(value) fail
                        {
                            deref result = try cast(SearchResults, value)
@@ -102,9 +117,9 @@ using Core, Gui, Swag, Viewers.DiskUsage
     expect Directory.create(nested, recurse: true)
     expect Directory.create(second)
     defer discard catch Directory.delete(scratch, recurse: true)
-    const FirstName = "one-scope-index-fixture.txt"
+    const FirstName  = "one-scope-index-fixture.txt"
     const SecondName = "two-scope-index-fixture.txt"
-    const MovieName = "scope-index-lens-tint.mp4"
+    const MovieName  = "scope-index-lens-tint.mp4"
     expect File.writeAllText(Path.combine(first, FirstName), "one")
     expect File.writeAllText(Path.combine(second, SecondName), "two")
     expect File.writeAllText(Path.combine(second, "scope-index-Perso"), "a file with the same name")
@@ -118,6 +133,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
                                realtime: true,
                                create: func(host) { host.attachView(Wnd.create!{Wnd}(host.contentParent())) }}
     var firstSession, secondSession, preview: ViewerSession
+
     func openSession(session: *ViewerSession, plugin: *const Viewer.Plugin, parent: *Wnd, thumbnail = false)
     {
         var pluginHost = ViewerPluginHost{session: session, thumbnail: thumbnail,
@@ -139,8 +155,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     {
         expect catalog.run("scope.files", "scope.files.index", ["--root", folder.toString(), "--refresh"])
         var status: IndexStatus
-        expect catalog.run("scope.files", "scope.files.indexStatus", ["--root", folder.toString()],
-                           receive: func|result = ref status|(value) fail { deref result = try cast(IndexStatus, value) })
+        expect catalog.run("scope.files", "scope.files.indexStatus", ["--root", folder.toString()], receive: func|result = ref status|(value) fail { deref result = try cast(IndexStatus, value) })
         Swag.require(status.paused and status.running and status.entries == 0)
     }
 
@@ -158,11 +173,14 @@ using Core, Gui, Swag, Viewers.DiskUsage
         Swag.require(Time.monotonicMicroseconds() < deadline)
         Threading.Thread.sleep(1_ms)
     }
+
     Swag.require(not fileIndexStatus("").paused)
     for folder, index in [first, second]
     {
         var results: SearchResults
-        expect catalog.run("scope.files", "scope.files.search", ["--root", folder.toString(), "--text", ".txt"],
+        expect catalog.run("scope.files",
+                           "scope.files.search",
+                           ["--root", folder.toString(), "--text", ".txt"],
                            receive: func|result = ref results|(value) fail { deref result = try cast(SearchResults, value) })
         Swag.require(results.count == 1 and results.paths.count == 1)
         Swag.require(Path.equals(results.paths[0], Path.combine(folder.toString(), index == 0 ? FirstName : SecondName)))
@@ -183,9 +201,10 @@ using Core, Gui, Swag, Viewers.DiskUsage
     for ref hit in page
     {
         Swag.require(not hit.directory)
-        foundFirst = foundFirst or Path.equals(hit.path, Path.combine(first, FirstName))
+        foundFirst  = foundFirst or Path.equals(hit.path, Path.combine(first, FirstName))
         foundSecond = foundSecond or Path.equals(hit.path, Path.combine(second, SecondName))
     }
+
     Swag.require(foundFirst and foundSecond)
     indexed.readPage(1, 1, ref page)
     Swag.require(page.count == 1)
@@ -225,12 +244,15 @@ using Core, Gui, Swag, Viewers.DiskUsage
         Swag.require(section.count == 2)
         for ref entry in section.entries where entry.title == SecondName
         {
-            Swag.require(entry.id == ViewerCommands.Open and entry.pathDetail and Path.equals(entry.detail, second))
+            Swag.require(entry.id == ViewerCommands.Open and
+                         entry.pathDetail and
+                         Path.equals(entry.detail, second))
             let fileGlyph = window.theme().fileGlyph(SecondName, false)
             Swag.require(entry.glyph.index == fileGlyph.index and entry.glyph.color == fileGlyph.color)
             displayed = true
         }
     }
+
     Swag.require(displayed)
 
     // Typing narrows the visible matches before the worker can publish a fresh answer.
@@ -244,7 +266,9 @@ using Core, Gui, Swag, Viewers.DiskUsage
     Swag.require(window.lens.results.entryCount() == 0)
     window.lens.setQuery("/two-scope-index-fixture")
     let secondMatch = unwrap window.lens.chosenEntry()
-    Swag.require(window.lens.results.entryCount() == 1 and secondMatch.title == SecondName and not secondMatch.disabled)
+    Swag.require(window.lens.results.entryCount() == 1 and
+                 secondMatch.title == SecondName and
+                 not secondMatch.disabled)
 
     while window.fileLensSearch.load.started
     {
@@ -252,6 +276,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
         host.pump()
         Threading.Thread.sleep(1_ms)
     }
+
     Swag.require(window.lens.results.sections[0]!.count == 1 and window.lens.chosenEntry()!.title == SecondName)
 
     window.lens.open("/no-such-indexed-file")
@@ -261,6 +286,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
         host.pump()
         Threading.Thread.sleep(1_ms)
     }
+
     Swag.require(window.lens.results.entryCount() == 1)
     for section in window.lens.results.sections
     {
@@ -286,11 +312,13 @@ using Core, Gui, Swag, Viewers.DiskUsage
         {
             return
         }
+
         let menu = host.capturedPopupMenu()
         if not menu
         {
             return
         }
+
         menuChecked = true
         let expected = window.createFileActionsMenu(file)
         defer expected.destroy()
@@ -300,8 +328,10 @@ using Core, Gui, Swag, Viewers.DiskUsage
             let action = unwrap expected.items[index]
             Swag.require(item!.id == action.id and item.separator == action.separator)
         }
+
         Swag.require(host.dismissPopupMenu())
     }
+
     host.keyPress(.F10, .Shift)
     host.app.sigFrame.clear()
     Swag.require(menuChecked and window.lens.isOpen())
@@ -318,9 +348,12 @@ using Core, Gui, Swag, Viewers.DiskUsage
         host.pump()
         Threading.Thread.sleep(1_ms)
     }
-    let movie = unwrap window.lens.chosenEntry()
+
+    let movie      = unwrap window.lens.chosenEntry()
     let movieGlyph = window.theme().fileGlyph(MovieName, false)
-    Swag.require(movie.title == MovieName and Path.equals(movie.detail, nested) and movie.glyph.index == movieGlyph.index)
+    Swag.require(movie.title == MovieName and
+                 Path.equals(movie.detail, nested) and
+                 movie.glyph.index == movieGlyph.index)
     Swag.require(movie.glyph.color == movieGlyph.color and movie.glyph.color.a != 0)
 
     window.lens.open("/scope-index-Perso/")
@@ -330,10 +363,13 @@ using Core, Gui, Swag, Viewers.DiskUsage
         host.pump()
         Threading.Thread.sleep(1_ms)
     }
-    let directory = unwrap window.lens.chosenEntry()
+
+    let directory   = unwrap window.lens.chosenEntry()
     let folderGlyph = window.theme().fileGlyph(directory.title, true)
     Swag.require(directory.title == "scope-index-Perso" and directory.id == ViewerCommands.Explore)
-    Swag.require(directory.glyph.index == folderGlyph.index and directory.glyph.color == folderGlyph.color and folderGlyph.color.a != 0)
+    Swag.require(directory.glyph.index == folderGlyph.index and
+                 directory.glyph.color == folderGlyph.color and
+                 folderGlyph.color.a != 0)
     Swag.require(window.lens.results.entryCount() == 5 and window.lens.results.sections[0]!.count == 5)
     host.keyPress(.Return)
     host.pump()
@@ -349,14 +385,14 @@ using Core, Gui, Swag, Viewers.DiskUsage
 {
     const Count = 2 * LensFilesAlone + 3
     const Query = "/scope-index-page-fixture"
-    let root = Testing.tempFilePath("scope-index-pages-", "")
+    let root  = Testing.tempFilePath("scope-index-pages-", "")
     let child = Path.combine(root, "subdirectory")
     expect Directory.create(child, recurse: true)
     defer discard catch Directory.delete(root, recurse: true)
     for index in Count
     {
         let folder = index % 2 ? root : child
-        let name = Format.toString("scope-index-page-fixture-%.txt", index)
+        let name   = Format.toString("scope-index-page-fixture-%.txt", index)
         expect File.writeAllText(Path.combine(folder, name), "page")
     }
 
@@ -386,7 +422,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     }
 
     let search = ref window.fileLensSearch
-    let first = String.from(window.lens.chosenEntry()!.title)
+    let first  = String.from(window.lens.chosenEntry()!.title)
     var seen: HashSet!{String}
     for page in 3
     {
@@ -397,8 +433,10 @@ using Core, Gui, Swag, Viewers.DiskUsage
             {
                 break
             }
+
             host.keyPress(.PageDown)
         }
+
         Swag.require(search.pageOffset == offset and not search.load.started)
         let section = unwrap window.lens.results.sections[0]
         Swag.require(section.count == Count and section.entries.count == Math.min(LensFilesAlone, Count - offset))
@@ -408,6 +446,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
             seen.add(entry.title)
         }
     }
+
     Swag.require(seen.count == Count)
     host.keyPress(.PageDown)
     Swag.require(search.pageOffset == 2 * LensFilesAlone and not search.load.started)
@@ -418,8 +457,10 @@ using Core, Gui, Swag, Viewers.DiskUsage
         {
             break
         }
+
         host.keyPress(.PageUp)
     }
+
     Swag.require(search.pageOffset == 0 and not search.load.started)
     Swag.require(window.lens.results.sections[0]!.entries[0].title == first)
 }

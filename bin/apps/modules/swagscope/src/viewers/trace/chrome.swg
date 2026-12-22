@@ -7,7 +7,7 @@ private const TraceArray = "traceEvents"
 
 private struct ChromeFlowStep
 {
-    time: f64
+    time:      f64
     key, node: u32
     incoming, outgoing: bool
 }
@@ -246,17 +246,17 @@ impl ChromeTrace
             return
         }
 
-        let pid = try readId(reader, "pid")
-        let source = pid.isEmpty() ? try readId(reader, "tid") : pid
-        let process = .builder.intern(source)
-        let id = (try reader.objectPropertySource("id2")) orelse ((try reader.objectPropertySource("id")) orelse "")
-        let scopeName = try readText(reader, "scope")
-        let unit = try readCounterText(reader, "unit")
+        let pid           = try readId(reader, "pid")
+        let source        = pid.isEmpty() ? try readId(reader, "tid") : pid
+        let process       = .builder.intern(source)
+        let id            = (try reader.objectPropertySource("id2")) orelse ((try reader.objectPropertySource("id")) orelse "")
+        let scopeName     = try readText(reader, "scope")
+        let unit          = try readCounterText(reader, "unit")
         let interpolation = try readCounterText(reader, "interpolation")
-        var args: Serialization.Read.Json
-        let nodes = try args.indexValues(raw, EventLimit + 1)
+        var args:        Serialization.Read.Json
+        let nodes         = try args.indexValues(raw, EventLimit + 1)
         var fieldReader: Serialization.Read.Json
-        var unitMap: Serialization.Read.Json
+        var unitMap:     Serialization.Read.Json
         try args.startRead(raw)
         try args.beginSection(.Unordered)
         let seriesUnits = (try args.objectPropertySource("units")) orelse ""
@@ -267,10 +267,10 @@ impl ChromeTrace
         }
 
         let defaultUnit = unit.isEmpty() ? try readCounterText(ref args, "unit") : unit
-        let mode = interpolation.isEmpty() ? try readCounterText(ref args, "interpolation") : interpolation
-        let nameId = .builder.intern(name)
-        let scopeId = .builder.intern(scopeName)
-        let streamId = .builder.intern(id)
+        let mode        = interpolation.isEmpty() ? try readCounterText(ref args, "interpolation") : interpolation
+        let nameId      = .builder.intern(name)
+        let scopeId     = .builder.intern(scopeName)
+        let streamId    = .builder.intern(id)
         for ref node in nodes where node.parent == 0 and (node.kind == .Number or node.kind == .Null)
         {
             try fieldReader.startRead(raw[node.keyStart until node.keyEnd])
@@ -281,16 +281,17 @@ impl ChromeTrace
             }
 
             let fieldId = .builder.intern(field)
+
             // Counter series occupy their own key space alongside ordinary event tracks.
             let series = Format.toString("%/%/%/%/%", process, nameId, scopeId, streamId, fieldId)
-            let key = (1_u64 << 63) | cast(u64, .builder.intern(series))
-            let index = .builder.track(key, process, "")
-            let track = ref .builder.document.tracks[index]
+            let key    = (1_u64 << 63) | cast(u64, .builder.intern(series))
+            let index  = .builder.track(key, process, "")
+            let track  = ref .builder.document.tracks[index]
             if track.role != .Counter
             {
                 let title = name.count ? name : texts().ui_CounterSeries
-                track.role = .Counter
-                track.label = field == "value" ? String.from(title) : Format.toString("% · %", title, field)
+                track.role          = .Counter
+                track.label         = field == "value" ? String.from(title) : Format.toString("% · %", title, field)
                 track.counter.field = field
             }
 
@@ -323,12 +324,12 @@ impl ChromeTrace
                             mode == "step" or mode == "step-after" ? CounterInterpolation.Step : CounterInterpolation.Samples
                 if track.counter.interpolationSet and track.counter.interpolation != style
                 {
-                    track.counter.interpolation = .Samples
+                    track.counter.interpolation         = .Samples
                     track.counter.interpolationConflict = true
                 }
                 else
                 {
-                    track.counter.interpolation = style
+                    track.counter.interpolation    = style
                     track.counter.interpolationSet = true
                 }
             }
@@ -347,7 +348,7 @@ impl ChromeTrace
 
     private mtd readFlow(reader: *Serialization.Read.Json, event: *Event, phase, name, category: string) fail
     {
-        let marker = phase == "s" or phase == "t" or phase == "f"
+        let marker   = phase == "s" or phase == "t" or phase == "f"
         var identity = try readId(reader, marker ? "id" : "bind_id")
         if not marker and identity.isEmpty()
         {
@@ -362,7 +363,7 @@ impl ChromeTrace
         }
 
         let scopeName = try readText(reader, "scope")
-        var process = NoIndex
+        var process   = NoIndex
         if marker
         {
             let scoped = (try reader.objectPropertySource("id2")) orelse ""
@@ -375,7 +376,7 @@ impl ChromeTrace
                 if identity.isEmpty()
                 {
                     identity = try readId(ref ids, "local")
-                    process = .builder.intern(try readId(reader, "pid"))
+                    process  = .builder.intern(try readId(reader, "pid"))
                 }
 
                 try ids.endSection()
@@ -388,9 +389,7 @@ impl ChromeTrace
         }
 
         // Separate legacy flow name/category and process-local IDs from bound slice IDs.
-        let key = Format.toString("%/%/%/%/%/%", marker, process, .builder.intern(scopeName),
-                                  marker ? .builder.intern(category) : NoIndex,
-                                  marker ? .builder.intern(name) : NoIndex, .builder.intern(canonicalFlowId(identity)))
+        let key = Format.toString("%/%/%/%/%/%", marker, process, .builder.intern(scopeName), marker ? .builder.intern(category) : NoIndex, marker ? .builder.intern(name) : NoIndex, .builder.intern(canonicalFlowId(identity)))
         event.flowNode = cast(u32, .seen - 1)
         .flowSteps.add({event.start, .builder.intern(key), event.flowNode, incoming, outgoing})
     }
@@ -445,7 +444,7 @@ impl ChromeTrace
             return
         }
 
-        let name     = try readText(reader, "name")
+        let name = try readText(reader, "name")
         if phase == "C"
         {
             try .readCounters(reader, name, start)
@@ -465,14 +464,29 @@ impl ChromeTrace
         {
             switch Latin1.trim(tag)
             {
-            case "frame":   event.isFrame = phase == "X" or phase == "B" or phase == "b" or phase == "i" or phase == "I" or phase == "R"
-            case "gpu":     event.gpuWork = true
-            case "wait":    event.wait = true
-            case "cpu":     cpu     = true
-            case "opening": opening = true
+            case "frame":
+                event.isFrame = phase == "X" or
+                                phase == "B" or
+                                phase == "b" or
+                                phase == "i" or
+                                phase == "I" or
+                                phase == "R"
+
+            case "gpu":
+                event.gpuWork = true
+
+            case "wait":
+                event.wait = true
+
+            case "cpu":
+                cpu = true
+
+            case "opening":
+                opening = true
             }
         }
-        let args     = (try reader.objectPropertySource("args")) orelse ""
+
+        let args = (try reader.objectPropertySource("args")) orelse ""
         if args.count and args[0] == '{'
         {
             if args.count > 2 and phase != "E" and phase != "e"
@@ -491,10 +505,13 @@ impl ChromeTrace
                 let mode = (try reader.objectPropertySource("gpu_calibrated")) orelse ""
                 if mode == "true" or mode == "false"
                 {
-                    let deviation = catch readNumber(reader, "gpu_clock_deviation_ns", Swag.U64.Max) orelse Swag.U64.Max
+                    let deviation    = catch readNumber(reader, "gpu_clock_deviation_ns", Swag.U64.Max) orelse Swag.U64.Max
                     let hasDeviation = deviation != Swag.U64.Max
+
                     // This recorded metadata combination describes the Prism submission span.
-                    event.submissionEnd = event.frame >= 0 and hasDeviation and (try reader.objectPropertySource("dropped_jobs")) != null
+                    event.submissionEnd = event.frame >= 0 and
+                                          hasDeviation and
+                                          (try reader.objectPropertySource("dropped_jobs")) != null
                     event.clockIndex = cast(u32, .builder.document.frameClocks.count)
                     let kind = mode == "true" ? FrameGpuClock.Calibrated : FrameGpuClock.Estimated
                     .builder.document.frameClocks.add({kind, hasDeviation ? deviation : 0, hasDeviation})

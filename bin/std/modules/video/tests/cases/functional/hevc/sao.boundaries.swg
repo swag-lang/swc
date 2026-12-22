@@ -115,6 +115,27 @@ impl SaoPicture
     }
 }
 
+// A block of an earlier slice obeys the slice that follows it across their boundary.
+#test
+{
+    for acrossSlices in [false, true]
+    {
+        var picture: SaoPicture
+        picture.initialize()
+        picture.decoder.sliceParams.add(Hevc.SliceDeblock{false, acrossSlices, 0, 0})
+        for block in 1 until 4
+        {
+            picture.decoder.ctbSliceAddr[block]  = 1
+            picture.decoder.ctbSliceIndex[block] = 1
+        }
+
+        picture.enableEdge(0, 0)
+        picture.frame.lumaAtMutable(32, 15)[0] = 110
+        picture.decoder.applySampleAdaptiveOffset()
+        Swag.require(picture.frame.lumaAtMutable(31, 15)[0] == (acrossSlices ? 102 : 100))
+    }
+}
+
 // A forbidden top edge still admits a corner whose diagonal neighbour is in the same slice.
 #test
 {

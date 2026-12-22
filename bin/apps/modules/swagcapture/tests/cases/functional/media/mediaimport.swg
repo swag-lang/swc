@@ -44,10 +44,10 @@ func writeImportVideo(path: string)
     capture.setTrim(100_000, 0)
     f.main.editorOptions.confirmLinkedOverwrite = false
     f.main.sendCommandEvent(ActionFile.UpdateLinkedImage)
-    let update = unwrap f.main.videoTrimJob
+    let update = unwrap f.main.mediaExportJob
     update.task.wait()
     f.gui.pump()
-    Swag.require(f.main.videoTrimJob == null)
+    Swag.require(f.main.mediaExportJob == null)
 
     var output = expect Mp4.openReader(path)
     defer output.close()
@@ -62,12 +62,12 @@ func writeImportVideo(path: string)
     defer discard catch File.delete(destination)
     discard expect File.writeAllText(destination, "previous destination")
     f.main.doSaveAsImage(destination)
-    let cancelled = f.main.videoTrimJob
+    let cancelled = f.main.mediaExportJob
     Swag.require(cancelled != null)
     f.main.sendCommandEvent(ActionFile.CancelCutExport)
     cancelled.task.wait()
     f.gui.pump()
-    Swag.require(f.main.videoTrimJob == null)
+    Swag.require(f.main.mediaExportJob == null)
     Swag.require(expect File.readAllText(destination) == "previous destination")
 }
 
@@ -130,10 +130,10 @@ func writeImportVideo(path: string)
     let outputVideo = Testing.tempFilePath("capture-private-export-", ".mp4")
     defer discard catch File.delete(outputVideo)
     f.main.doSaveAsImage(outputVideo)
-    let videoExport = unwrap f.main.videoTrimJob
+    let videoExport = unwrap f.main.mediaExportJob
     videoExport.task.wait()
     f.gui.pump()
-    Swag.require(f.main.videoTrimJob == null)
+    Swag.require(f.main.mediaExportJob == null)
     scope
     {
         var export = expect Mp4.openReader(outputVideo)
@@ -144,6 +144,7 @@ func writeImportVideo(path: string)
     f.main.sendCommandEvent(ActionCopyPaste.CopyAsImage)
     let payload = Clipboard.getFiles()
     Swag.require(payload.count == 1 and Path.equals(Path.directoryName(payload[0]) orelse "", root))
+    Swag.require(isCaptureVideoFile(payload[0]))
     scope
     {
         var copy = expect Mp4.openReader(payload[0])

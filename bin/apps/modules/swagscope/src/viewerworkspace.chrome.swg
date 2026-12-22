@@ -31,13 +31,13 @@ struct SceneTabs
 
 impl SceneTabs
 {
-    const Gap        = 2.0      // Air between two tabs.
-    const Leading    = 10.0     // Air before a name, and after it on a tab without its cross.
-    const CloseSize  = ViewerFileCaption.CloseSize
-    const CloseGap   = ViewerFileCaption.CloseGap
-    const GlyphSize  = 12.0     // The layout glyph before the name of a scene that is not a single view.
-    const GlyphGap   = 6.0
-    const MinWidth   = 84.0      // Narrowest an inactive tab gets before the rest go in the chip.
+    const Gap       = 2.0      // Air between two tabs.
+    const Leading   = 10.0     // Air before a name, and after it on a tab without its cross.
+    const CloseSize = ViewerFileCaption.CloseSize
+    const CloseGap  = ViewerFileCaption.CloseGap
+    const GlyphSize = 12.0     // The layout glyph before the name of a scene that is not a single view.
+    const GlyphGap  = 6.0
+    const MinWidth  = 84.0     // Narrowest an inactive tab gets before the rest go in the chip.
 
     func create(workspace: *ViewerWorkspace)->*SceneTabs
     {
@@ -59,8 +59,7 @@ impl SceneTabs
     mtd hasGlyph(scene: u64)->bool
     {
         let value = unwrap .workspace.scenes[scene]
-        return value.layout != .Single or value.views.count == 1 and
-               (not value.views[0].path.isEmpty() or value.views[0].showsPlaces())
+        return value.layout != .Single or value.views.count == 1 and (not value.views[0].path.isEmpty() or value.views[0].showsPlaces())
     }
 
     mtd isExplorerTab(scene: u64)->bool
@@ -90,14 +89,15 @@ impl SceneTabs
 
         let view      = ref value.views[0]
         let path      = view.path.toString()
-        let directory = .isExplorerTab(scene) or not view.location.paths.isEmpty() or
+        let directory = .isExplorerTab(scene) or
+                        not view.location.paths.isEmpty() or
                         (view.document?.isLocationViewer() orelse false)
         if directory
         {
             return .workspace.activeDocument().directoryGlyph(path, GlyphSize)
         }
 
-        var glyph   = .workspace.activeDocument().fileNameIcon(path, GlyphSize)
+        var glyph = .workspace.activeDocument().fileNameIcon(path, GlyphSize)
         glyph.color = .theme().fileGlyph(path, false, GlyphSize).color
         return glyph
     }
@@ -342,7 +342,9 @@ impl SceneTabs
         let menu  = MenuCtrl.createPopup(me, owner: owner)
         let scene = unwrap .workspace.scenes[index]
         var path, location: String
-        if scene.views.count == 1 and not scene.views[0].path.isEmpty() and not scene.views[0].showsPlaces()
+        if scene.views.count == 1 and
+           not scene.views[0].path.isEmpty() and
+           not scene.views[0].showsPlaces()
         {
             let view = ref scene.views[0]
             path     = view.path

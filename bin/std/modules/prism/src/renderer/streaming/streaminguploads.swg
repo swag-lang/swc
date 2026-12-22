@@ -140,13 +140,15 @@ internal impl Renderer
                 let mesh       = ref meshes.meshes[delivery.mesh]
                 let continuing = delivery.level == MeshStreaming.Whole and mesh.cookedDelivery == delivery.request
                 let level      = continuing ? mesh.resident - 1 : delivery.level
+
                 // A finer traced proxy still competes as detail once the camera has a drawable level.
                 let firstLevel = level == MeshStreaming.Whole or level + 1 == mesh.levels.count
-                let base       = firstLevel and not .primitives[mesh.primitive].indexCount and
+                let base       = firstLevel and
+                                 not .primitives[mesh.primitive].indexCount and
                                  not meshes.hasDrawableBase(delivery.mesh, ref .clusterTables)
-                let visible    = mesh.seen or mesh.shadow > 0
-                let detail     = level == MeshStreaming.Whole ? meshes.need(mesh) : meshes.levelPriority(mesh, level)
-                let urgent     = visible and base
+                let visible = mesh.seen or mesh.shadow > 0
+                let detail  = level == MeshStreaming.Whole ? meshes.need(mesh) : meshes.levelPriority(mesh, level)
+                let urgent  = visible and base
                 .streamUploads.add({StreamingUpload.rank(visible, base, mesh.coverage, mesh.priority, detail), cast(u32, index), false, urgent})
                 meshBaseReady = meshBaseReady or urgent
             }
@@ -170,6 +172,7 @@ internal impl Renderer
         let baseOnly     = capped and imageBaseReady and meshBaseReady
         var meshUploaded = 0_u64
         var blockedBase  = false
+
         // Maintenance or planning may consume the entire window. Allow
         // one visible base attempt, never an extra detail upload.
         var attempted = false

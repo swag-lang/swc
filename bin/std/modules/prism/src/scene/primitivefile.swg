@@ -109,7 +109,9 @@ internal impl PrimitiveFile
         }
 
         let attributes = ref .recipe.primitive.attributes
-        while extraSets < 3 and attributes.texCoord(extraSets + 1) != Gltf.Missing and (.recipe.texCoordSets & (2_u32 << extraSets))
+        while extraSets < 3 and
+              attributes.texCoord(extraSets + 1) != Gltf.Missing and
+              (.recipe.texCoordSets & (2_u32 << extraSets))
         {
             extraSets += 1
         }

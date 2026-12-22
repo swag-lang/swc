@@ -374,9 +374,9 @@ func checkCookedLevels(subdivisions: u32)
 // A ready classic refinement cannot take the only upload slot from a visible mesh's first draw.
 #test
 {
-    var files = documentFiles()
-    let path  = writeSpheresDocument(ref files, 2, 0)
-    let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var files    = documentFiles()
+    let path     = writeSpheresDocument(ref files, 2, 0)
+    let scene    = expect Scene.load(path.toString(), {deferMeshBuffers: true})
     var source: Streaming.MemorySource
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device, {quality: .Reference, streamOnUpload: false, cook: {enabled: false}})

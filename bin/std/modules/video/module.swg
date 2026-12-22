@@ -50,7 +50,7 @@ The built-in formats cover these streams.
   The planar layout does not carry chroma siting. Monochrome frames use neutral 4:2:0
   chroma planes. Use RGB output for 4:1:1. The format stores each frame uncompressed.
 - AVI (`.avi`) reads Motion JPEG, MPEG-4 Part 2, and uncompressed RGB555 16-bit or RGB 24-/32-bit
-  frames and exposes integer PCM and MPEG Layer III sound tracks. The reader follows OpenDML
+  frames and exposes integer PCM and MPEG Layer II and III sound tracks. The reader follows OpenDML
   frame indexes and `RIFF AVIX` continuations. The writer emits Motion JPEG in classic AVI
   while its frames and indexes fit in one 1 GiB RIFF, then uses OpenDML continuations. The
   header reserves 4,396 bytes for the OpenDML header and a superindex that addresses up to
@@ -63,7 +63,7 @@ The built-in formats cover these streams.
   through the requested frame.
 - ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
   H.264, H.265, and VP9 pictures, writes
-  Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer III audio from classic sample tables.
+  Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer II and III audio from classic sample tables.
   Motion JPEG output can write a pixel aspect ratio. [[Video.Mp4.FragmentedWriter]] separately
   writes already encoded H.264 packets as bounded fragments, optionally interleaved with up to four
   AAC-LC sound tracks, and can resume after the last complete fragment of a stopped recording.
@@ -99,13 +99,15 @@ The built-in formats cover these streams.
   intra blocks, exact inter copies for small screen movements, luma and chroma residuals,
   P-skip for unchanged blocks, and PCM fallback. QP zero retains exact output; an optional
   positive QP quantizes both IDR and P-picture residuals against locally reconstructed
-  neighbours and references. The fixed QP is not rate control.
+  neighbours and references, and predicts P pictures from blocks of 16×16 down to 8×8 samples
+  moved by quarter samples. The fixed QP is not rate control.
   [[Video.Mp4.SoftwareRecording]] joins RGB-to-NV12 conversion, software H.264 and AAC encoding,
   sequential frame slots, zero through four separately encoded sound tracks, arbitrary PCM
   chunks, AAC priming when audio is present, and fragmented MP4 finalization.
   Its optional [[Video.Mp4.SoftwareVideoRateControl]] adapts per-picture QP toward an average
-  video rate and reports the selected QP and cumulative H.264 packet bytes; it does not promise a
-  fixed packet size or file size.
+  video rate, starts a key frame at each scene cut, and reports the selected QP and cumulative
+  H.264 packet bytes; it does not promise a fixed packet size or file size. The recording also
+  reports how long its pictures take to encode and how many slots the capture missed.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
@@ -119,7 +121,7 @@ The built-in formats cover these streams.
   undisplayed pictures or show a stored picture again; only displayed pictures are counted. A
   picture that names no color matrix takes the one its container declares. The reader
   exposes every AAC-LC, AC-3,
-  independent E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, and Opus audio track with up to eight
+  independent E-AC-3, DTS Core, FLAC, MPEG Layer II and III, Vorbis, and Opus audio track with up to eight
   channels that its decoder supports. A picture
   track remuxed from a legacy file is read as well: such a track names its codec through a Video
   for Windows header, states its setup headers inside the stream rather than in the container, and
@@ -142,7 +144,7 @@ The built-in formats cover these streams.
   [[Video.Reader.requestCancel]]. Media payloads stay in the file.
 
 - MPEG program streams (`.mpg`, `.mpeg`, `.vob`, and `.m2p`) read the first MPEG-1 or MPEG-2 video
-  stream and expose its AC-3, DTS Core, MPEG Layer III, and ADTS AAC-LC sound tracks. Bare video
+  stream and expose its DVD linear PCM, AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC-LC sound tracks. Bare video
   streams (`.m2v`, `.m1v`, and `.mpv`) read the same way, and both forms are recognized from their
   content. Opening reads the file once and keeps a compact index; the media stays in the file.
   Pictures keep the times the program states, and otherwise follow from the frame rate and the
@@ -156,7 +158,7 @@ The built-in formats cover these streams.
   instead of being concealed, and so does a change of the picture dimensions.
 
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
-  MPEG-1, or MPEG-2 pictures and expose its ADTS AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer III sound tracks.
+  MPEG-1, or MPEG-2 pictures and expose its ADTS AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
   Packets of 188, 192, and 204 bytes are recognized from their content.
   [[Video.Reader.programCount]] and [[Video.Reader.program]] list the programs, and
   [[Video.Reader.open]] takes the number of the one to read. Opening reads the file once and keeps
@@ -171,7 +173,7 @@ The built-in formats cover these streams.
   constant dimensions. Each picture is a seek point. The reader indexes the picture boundaries
   at open and assumes 25 frames per second because the stream carries no timestamps.
 
-- H.264 Annex B (`.h264` and `.264`) indexes progressive pictures in a file or memory
+- H.264 Annex B (`.h264` and `.264`) indexes frames and field pairs in a file or memory
   stream. Opening scans start codes and slice headers. Seek and planar decode use the
   AVC picture order and preceding IDR. The stream begins at an IDR and uses a stable SPS.
   Memory management control operation 5 (MMCO 5) can restart picture order in any of the three POC types.
@@ -273,12 +275,16 @@ images and compatible external streams with square palette blocks and zero
 transform coefficients. It supports fixed or adaptive entropy models and retains
 full-range samples. Ten- and twelve-bit luma are normalized to Gray16.
 
-H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
+H.264 readers support 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive
 supports transform bypass at luma QP zero for monochrome and jointly coded colour.
 Separately coded colour planes are supported for CAVLC IDR pictures with one complete slice per plane.
 Planar output preserves the decoded chroma layout. Monochrome output provides neutral 4:2:0
 chroma planes and retains the source luma range.
+
+Interlaced H.264 streams give whole frames that interleave the lines of their two fields, without
+deinterlacing. Field pairs and macroblock-adaptive frames are both supported. A frame with one field
+is refused, and so is a container sample that holds one field of a pair.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

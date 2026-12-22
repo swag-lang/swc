@@ -46,17 +46,17 @@ namespace ELF
     struct Section
     {
         std::string_view name;
-        uint32_t    type         = 0;
-        uint32_t    link         = 0;
-        uint32_t    info         = 0;
-        uint64_t    flags        = 0;
-        uint64_t    address      = 0;
-        uint64_t    offset       = 0;
-        uint64_t    size         = 0;
-        uint64_t    align        = 1;
-        uint64_t    entrySize    = 0;
-        size_t      output       = 0;
-        uint64_t    contribution = 0;
+        uint32_t         type         = 0;
+        uint32_t         link         = 0;
+        uint32_t         info         = 0;
+        uint64_t         flags        = 0;
+        uint64_t         address      = 0;
+        uint64_t         offset       = 0;
+        uint64_t         size         = 0;
+        uint64_t         align        = 1;
+        uint64_t         entrySize    = 0;
+        size_t           output       = 0;
+        uint64_t         contribution = 0;
     };
 
     struct Symbol
@@ -70,8 +70,8 @@ namespace ELF
         uint64_t         size          = 0;
         bool             hiddenVersion = false;
         size_t           target        = SIZE_MAX;
-        uint8_t     binding() const { return info >> 4; }
-        uint8_t     type() const { return info & 15; }
+        uint8_t          binding() const { return info >> 4; }
+        uint8_t          type() const { return info & 15; }
     };
 
     struct Relocation

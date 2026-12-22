@@ -148,12 +148,14 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   and a stale file is refused.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.
 
-### compiler.frontend.018 — Keep the element type of array literals through a conditional
+### compiler.frontend.019 — A local lambda with an expression body returns a wrong struct
 
-- Evidence: `[0_u16, 1, 2]` is `[3] u16`, but with a runtime `f`,
-  `let b = f ? [0_u16, 1, 2] : [0_u16, 2, 3]` gives `b` the type `[3] s32`. The scalar form
-  `f ? 0_u16 : 1_u16` stays `u16`. Print `#stringof(#typeof(b))` to reproduce it.
-- Next: find where the conditional joins its two literal branches, and give the joined literal
-  the element type each branch has on its own.
-- Done when: a `sema` suite test checks the type of such a conditional, for equal element types
-  and for two that need promotion.
+- Evidence: with `struct P { a, b: u32, c: [3] u64 }`, the local
+  `let make = func(enc: u32)->P => {a: 7, b: enc}` compiles without a diagnostic, and the fields of
+  `make(9)` hold other values than 7 and 9. The same lambda written with a block and `return`, and a
+  named function with the same expression body, return the right struct. Seen through the JIT in
+  the devmode configuration.
+- Next: find where the expression body of a local lambda loses the hidden return pointer, or the
+  type of its struct literal, that the other two forms keep. Add a runtime test for each form.
+- Done when: the three forms return the same struct through the JIT and in native executables of
+  both configurations.

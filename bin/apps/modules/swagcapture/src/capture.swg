@@ -273,6 +273,9 @@ struct Capture
         // Encoded SCC thumbnail retained by the library until a visible cell needs pixels.
         previewBytes: Array!{u8}
 
+        // Names the state the last linked export wrote; an edit clears it.
+        exportStamp: u64
+
         changed:   bool
         mouseMode: MouseMode = .None
         editView:  maybe *EditView
@@ -346,12 +349,15 @@ struct CaptureDuplicateJob
 // An already rendered image is encoded and written without holding the interface thread.
 struct CaptureImageWriteJob
 {
-    task:   Swag.Task
-    image:  Image
-    source: String
-    target: String
-    linked: bool
-    error:  Swag.Error
+    task:        Swag.Task
+    image:       Image
+    source:      String
+    target:      String
+    linked:      bool
+    libraryItem: bool     // One item of an ordered library export.
+    stamp:       u64      // Matches `Capture.exportStamp` until the document is edited.
+    revision:    File.FileInfo     // The document file when the export started.
+    error:       Swag.Error
 }
 
 enum CaptureVideoExportMode
@@ -369,16 +375,6 @@ struct CaptureVideoExportProgress
     total:   u64
 }
 
-struct CaptureVideoExportSnapshot
-{
-    file:          String
-    linkedImage:   String
-    timeline:      CaptureTimeline
-    width, height: s32
-    privateSource: File.MountPrivacy
-    privateMode:   bool
-}
-
 // Copies an unchanged library recording while its export queue advances.
 struct CaptureVideoCopyJob
 {
@@ -386,20 +382,6 @@ struct CaptureVideoCopyJob
     source: String
     target: String
     error:  Swag.Error
-}
-
-// Owns the source, conversion settings, progress and unpublished result independently of the editor.
-struct CaptureVideoExportJob
-{
-    task:      Swag.Task
-    document:  String
-    target:    String
-    temporary: String
-    snapshot:  CaptureVideoExportSnapshot
-    quality:   VideoQuality
-    progress:  CaptureVideoExportProgress
-    replace:   bool
-    error:     Swag.Error
 }
 
 struct CaptureVideoRecoveryJob
@@ -438,19 +420,21 @@ struct CaptureFormImageChunk
 // One library edit owns its values until the file worker has written them.
 struct CaptureMetadataJob
 {
-    task:        Swag.Task
-    late owner:  *MainWnd
-    file:        String
-    title:       String
-    tags:        Array!{String}
-    favorite:    bool
-    rating:      u8
-    hasTitle:    bool
-    hasTags:     bool
-    hasFavorite: bool
-    hasRating:   bool
-    unlink:      bool
-    error:       Swag.Error
+    task:         Swag.Task
+    late owner:   *MainWnd
+    file:         String
+    title:        String
+    tags:         Array!{String}
+    favorite:     bool
+    rating:       u8
+    hasTitle:     bool
+    hasTags:      bool
+    hasFavorite:  bool
+    hasRating:    bool
+    unlink:       bool
+    link:         String     // The exported file that becomes the linked media, when not empty.
+    linkUpToDate: bool
+    error:        Swag.Error
 }
 
 // The file-writer lane. The automatic save owns one snapshot slot; library metadata edits wait
@@ -508,7 +492,7 @@ impl CaptureSaveQueue
         }
 
         let job = .metadataWaiting[0]
-        .metadataWaiting.removeAt(0)
+        .metadataWaiting.removeAtOrdered(0)
         .metadataPending = job
         job.owner.startMetadataTask(job)
     }
@@ -844,9 +828,20 @@ impl Capture
     // A recent capture keeps its decoded pixels, but no surface-owned GPU resources or view.
     mtd detachView()
     {
+        if let view = .editView
+        {
+            .releaseTextures(view.app())
+        }
+
+        .editView = null
+    }
+
+    // Releases what painting the capture left in the renderer of `app`.
+    mtd releaseTextures(app: *Application)
+    {
         if .backTexture.isValid()
         {
-            .editView!.app().renderer.removeTexture(ref .backTexture)
+            app.renderer.removeTexture(ref .backTexture)
         }
 
         while .formCaches.count
@@ -858,8 +853,6 @@ impl Capture
         {
             (assume cast(*FormImage, form)).releaseTexture()
         }
-
-        .editView = null
     }
 
     // Attaches the capture to `view`, and makes a drag of the canvas gizmo resize the canvas as

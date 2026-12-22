@@ -20,7 +20,7 @@ func renderThumbnail(path: string, side: u32, colors: *const ThemeColors)->Image
     const Width  = 480
     const Height = 360
     const Pitch  = 25.0
-    var canvas   = try ImageCanvas.create(Width, Height)
+    var canvas = try ImageCanvas.create(Width, Height)
     canvas.clear(colors.view_Bk)
     let painter = ref canvas.painter
     let face    = try embeddedTypeFace(true, .Regular)

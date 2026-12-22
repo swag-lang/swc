@@ -2101,7 +2101,9 @@ impl Renderer
         for mesh in .meshFirst.count - 1
         {
             for primitive in .meshFirst[mesh] until .meshFirst[mesh + 1] where primitive < seeds.count and
-                  seeds[primitive] and not .cullPrimitives[primitive] and .primitives[primitive].indexCount
+                                                                               seeds[primitive] and
+                                                                               not .cullPrimitives[primitive] and
+                                                                               .primitives[primitive].indexCount
             {
                 var restore = 3_u8
                 if published and .seedsClusterCut(primitive)
@@ -2113,7 +2115,8 @@ impl Renderer
                         for mirror in 2
                         {
                             let at = mesh * 2 + mirror
-                            if at < counts.count and counts[at] and
+                            if at < counts.count and
+                               counts[at] and
                                not try .pagedCameraReady(gpu, mirror != 0, false, false, frame.screenSpace)
                             {
                                 restore |= 1_u8 << mirror
@@ -2212,7 +2215,9 @@ impl Renderer
         var cut = ClusterCutView.of(view, meshIndex)
         cut.flags |= draws ? ClusterCutView.Draw : ClusterCutView.Measure
         cut.slot  = item.instance
-        if draws and not world.singular[item.instance] and not ShaderKey{.primitives[item.primitive].key}.has(ShaderKey.DoubleSidedBit)
+        if draws and
+           not world.singular[item.instance] and
+           not ShaderKey{.primitives[item.primitive].key}.has(ShaderKey.DoubleSidedBit)
         {
             cut.flags |= ClusterCutView.Cone
         }

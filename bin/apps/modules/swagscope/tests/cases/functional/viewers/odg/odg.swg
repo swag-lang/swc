@@ -201,18 +201,18 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
     Swag.require(parsedMaster != null and parsedMaster.value.style == "MasterPaint")
     let masterPaint = catalog.paint(parsedMaster.value.style, "drawing-page")
     Swag.require(masterPaint.fill == "223344")
-    let visible          = loadTestDrawing("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
-                                     styles,
-                                     "draw:style-name=\"DefaultPage\" draw:master-page-name=\"Default\"")
-    let hidden           = loadTestDrawing("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
-                                    styles,
-                                    "draw:style-name=\"HiddenPage\" draw:master-page-name=\"Default\"")
+    let visible = loadTestDrawing("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
+                                  styles,
+                                  "draw:style-name=\"DefaultPage\" draw:master-page-name=\"Default\"")
+    let hidden = loadTestDrawing("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
+                                 styles,
+                                 "draw:style-name=\"HiddenPage\" draw:master-page-name=\"Default\"")
     let backgroundHidden = loadTestDrawing("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
-                                              styles,
-                                              "draw:style-name=\"BackgroundHiddenPage\" draw:master-page-name=\"Default\"")
-    let objectsHidden    = loadTestDrawing("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
                                            styles,
-                                           "draw:style-name=\"ObjectsHiddenPage\" draw:master-page-name=\"Default\"")
+                                           "draw:style-name=\"BackgroundHiddenPage\" draw:master-page-name=\"Default\"")
+    let objectsHidden = loadTestDrawing("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
+                                        styles,
+                                        "draw:style-name=\"ObjectsHiddenPage\" draw:master-page-name=\"Default\"")
     Swag.require(visible.slides.count == 1)
     Swag.require(visible.slides[0].background == "223344")
     Swag.require(visible.slides[0].shapes.count == 2)
@@ -261,15 +261,15 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 // Master-page bitmap backgrounds remain visible as a stated simplification.
 #test
 {
-    let styles = """
+    let styles  = """
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink">
           <office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties page-width="25.4cm" page-height="19.05cm"/></style:page-layout></office:automatic-styles>
           <office:master-styles><style:master-page style:name="ImageMaster" style:page-layout-name="Layout"><style:background-image xlink:href="Pictures/background.png"/></style:master-page></office:master-styles>
         </office:document-styles>
         """
     let drawing = loadTestDrawing("""<draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""",
-                                styles,
-                                "draw:master-page-name=\"ImageMaster\"")
+                                  styles,
+                                  "draw:master-page-name=\"ImageMaster\"")
     Swag.require(drawing.slides[0].simplified)
 }
 
@@ -433,13 +433,13 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
     let canvas = drawing.slides[0].canvasHtml(drawing.width, drawing.height)
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(50.00% 0.00%"))
 
-    let concave     = loadTestDrawing("""<draw:regular-polygon draw:style-name="fill" draw:corners="7" draw:concave="true" svg:x="2cm" svg:y="2cm" svg:width="5cm" svg:height="4cm"/>""", styles)
+    let concave = loadTestDrawing("""<draw:regular-polygon draw:style-name="fill" draw:corners="7" draw:concave="true" svg:x="2cm" svg:y="2cm" svg:width="5cm" svg:height="4cm"/>""", styles)
     Swag.require(concave.slides[0].simplified and concave.slides[0].shapes[0].unsupported)
     Swag.require(Utf8.contains(concave.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
 
     var outlinedStyles: String = styles
     outlinedStyles.replace("draw:stroke=\"none\"", "draw:stroke=\"solid\" draw:stroke-color=\"#1f2937\"")
-    let outlined     = loadTestDrawing("""<draw:regular-polygon draw:style-name="fill" draw:corners="6" svg:x="2cm" svg:y="2cm" svg:width="5cm" svg:height="4cm"/>""", outlinedStyles)
+    let outlined = loadTestDrawing("""<draw:regular-polygon draw:style-name="fill" draw:corners="6" svg:x="2cm" svg:y="2cm" svg:width="5cm" svg:height="4cm"/>""", outlinedStyles)
     Swag.require(outlined.slides[0].simplified and outlined.slides[0].shapes[0].unsupported)
 }
 
@@ -499,7 +499,7 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 
     var strokedStyles: String = styles
     strokedStyles.replace("draw:stroke=\"none\"", "draw:stroke=\"solid\" draw:stroke-color=\"#1f2937\"")
-    let stroked     = loadTestDrawing("""<draw:custom-shape draw:style-name="fill" svg:x="1cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star5"/></draw:custom-shape>""", strokedStyles)
+    let stroked = loadTestDrawing("""<draw:custom-shape draw:style-name="fill" svg:x="1cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star5"/></draw:custom-shape>""", strokedStyles)
     Swag.require(stroked.slides[0].simplified and stroked.slides[0].shapes[0].unsupported)
     Swag.require(Utf8.contains(stroked.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
 }

@@ -72,8 +72,8 @@ impl Builder
     }
 
     // Adds a curve with a key per second, or at the `seconds` given. Every key shares `flags`, both
-    // `slopes` and the attribute `third`.
-    mtd addCurve(id, node: s64, component: string, values: [..] const f64, flags: u32, slopes: [2] f64 = [0, 0], third = 0_f64, seconds: [..] const s64 = [])
+    // `slopes` and the attribute `third`. `beyond` says what happens outside the keys.
+    mtd addCurve(id, node: s64, component: string, values: [..] const f64, flags: u32, slopes: [2] f64 = [0, 0], third = 0_f64, seconds: [..] const s64 = [], beyond = "")
     {
         var times:   String
         var numbers: String
@@ -100,9 +100,10 @@ impl Builder
                                             KeyAttrRefCount: *1 {
                                                 a: %
                                             }
+                                            %
                                         }
 
-                                        """, id, values.count, times, values.count, numbers, flags, slopes[0], slopes[1], third, values.count))
+                                        """, id, values.count, times, values.count, numbers, flags, slopes[0], slopes[1], third, values.count, beyond))
         .connect(id, node, component)
     }
 
@@ -288,8 +289,80 @@ func requireX(scene: Scene, time, x: f32)
 
     Swag.require(near(layered(""), {12, 0, 0}))
     Swag.require(near(layered("P: \"Weight\", \"Number\", \"\", \"A\",50"), {7, 0, 0}))
-    Swag.require(near(layered("P: \"Weight\", \"Number\", \"\", \"A\",50\nP: \"BlendMode\", \"enum\", \"\", \"\",1"), {6, 0, 0}))
+
+    // An override hides the lower layers whatever its weight, unless it lets them pass through.
+    Swag.require(near(layered("P: \"Weight\", \"Number\", \"\", \"A\",50\nP: \"BlendMode\", \"enum\", \"\", \"\",1"), {10, 0, 0}))
+    Swag.require(near(layered("P: \"Weight\", \"Number\", \"\", \"A\",50\nP: \"BlendMode\", \"enum\", \"\", \"\",2"), {6, 0, 0}))
     Swag.require(near(layered("P: \"Mute\", \"bool\", \"\", \"\",1"), {2, 0, 0}))
+}
+
+#test
+{
+    // The weight of a layer can be animated too, and its product with a moving value bends.
+    var builder: Builder
+    builder.addModel(20, 0, "Null")
+    builder.addStack()
+    builder.addLayer(102)
+    builder.addNode(110, 101, 20, "Lcl Translation")
+    builder.addNode(111, 102, 20, "Lcl Translation")
+    builder.addNode(112, 102, 102, "Weight")
+    builder.addCurve(120, 110, "d|X", [0, 4], Linear)
+    builder.addCurve(121, 111, "d|X", [0, 10], Linear)
+    builder.addCurve(122, 112, "d|Weight", [0, 100], Linear)
+    let scene   = expect builder.load()
+    let sampler = samplerOf(ref scene, .Translation)
+    Swag.require(near(valueAt(sampler, 0.5), {4.5, 0, 0}) and near(valueAt(sampler, 1), {14, 0, 0}))
+    Swag.require(valueAt(sampler, 0.25).distanceTo({1.625, 0, 0}) < 0.01)
+}
+
+// Returns where model 20 is after `time` seconds, in a clip from -3 to 4 seconds whose curve
+// rises from 0 to 2 in the first second and goes on as `type` says on both sides, `count` times.
+func beyond(type: string, count: s64, time: f32)->f32
+{
+    var builder: Builder
+    builder.addModel(20, 0, "Null")
+    builder.addStack(Format.toString("P: \"LocalStart\", \"KTime\", \"Time\", \"\",%\nP: \"LocalStop\", \"KTime\", \"Time\", \"\",%", Tick * -3, Tick * 4))
+    builder.addNode(110, 101, 20, "Lcl Translation")
+    let sides = Format.toString("Pre-Extrapolation: {\nType: %\nRepetition: %\n}\nPost-Extrapolation: {\nType: %\nRepetition: %\n}", type, count, type, count)
+    builder.addCurve(120, 110, "d|X", [0, 2], Linear, beyond: sides)
+    let scene = expect builder.load()
+    return valueAt(samplerOf(ref scene, .Translation), time + 3).x
+}
+
+#test
+{
+    // Outside its keys a curve holds, goes straight on, or repeats: as it is, from the value it
+    // reached, or back and forth.
+    func requireBeyond(type: string, count: s64, before, after, later: f32)
+    {
+        Swag.require(Math.abs(beyond(type, count, -0.25) - before) < Epsilon)
+        Swag.require(Math.abs(beyond(type, count, 1.25) - after) < Epsilon)
+        Swag.require(Math.abs(beyond(type, count, 3.75) - later) < Epsilon)
+    }
+
+    requireBeyond("C", -1, 0, 2, 2)
+    requireBeyond("K", -1, -0.5, 2.5, 7.5)
+    requireBeyond("R", -1, 1.5, 0.5, 1.5)
+    requireBeyond("A", -1, -0.5, 2.5, 7.5)
+    requireBeyond("M", -1, 0.5, 1.5, 0.5)
+
+    // After the last repetition the value stays.
+    requireBeyond("R", 1, 1.5, 0.5, 2)
+    requireBeyond("A", 1, -0.5, 2.5, 4)
+    requireBeyond("M", 1, 0.5, 1.5, 0)
+}
+
+#test
+{
+    // A short curve repeated over a very long clip is refused rather than unrolled.
+    var builder: Builder
+    builder.addModel(20, 0, "Null")
+    builder.addStack(Format.toString("P: \"LocalStop\", \"KTime\", \"Time\", \"\",%", 1_s64 << 60))
+    builder.addNode(110, 101, 20, "Lcl Translation")
+    builder.addCurve(120, 110, "d|X", [0, 2], Linear, beyond: "Post-Extrapolation: {\nType: R\nRepetition: -1\n}")
+    var error: Swag.Error
+    discard catch builder.load() into error
+    Swag.require(error.value() is Errors.OverflowError)
 }
 
 // Returns a square bound to two bones, the second one moved after the binding.
@@ -387,6 +460,64 @@ func deformed(scene: *const Scene, vertex: u32)->Vector3
     var weights: [2] f32
     sampleValues(sampler, 0.5, weights)
     Swag.require(sampler.components == 2 and Math.abs(weights[0] - 0.5) < Epsilon and weights[1] == 0.5)
+}
+
+// Returns a square with one blend shape channel, at `percent` at rest and from 0 to 100 percent in
+// one second, that owns a shape for each of `heights`.
+func inBetween(percent: f64, fullWeights: string, heights: [..] const f64)->Scene
+{
+    var builder: Builder
+    builder.objects.append(Geometry)
+    builder.objects.append("Deformer: 40, \"Deformer::B\", \"BlendShape\" {\n}\n")
+    builder.objects.append(Format.toString("Deformer: 41, \"SubDeformer::Up\", \"BlendShapeChannel\" {\nDeformPercent: %\nFullWeights: *% { a: % }\n}\n", percent, Tokenize.split(fullWeights, ",").count, fullWeights))
+    builder.addModel(20, 0, "Mesh")
+    builder.connect(10, 20)
+    builder.connect(40, 10)
+    builder.connect(41, 40)
+    for height, index in heights
+    {
+        let id = 50 + cast(s64, index)
+        builder.objects.append(Format.toString("Geometry: %, \"Geometry::S\", \"Shape\" {\nIndexes: *2 { a: 2,3 }\nVertices: *6 { a: 0,%,0,0,%,0 }\n}\n", id, height, height))
+        builder.connect(id, 41)
+    }
+
+    builder.addStack()
+    builder.addNode(110, 101, 41, "DeformPercent")
+    builder.addCurve(120, 110, "d|DeformPercent", [0, 100], Linear)
+    return expect builder.load()
+}
+
+// Returns how high `weights` raise vertex `vertex` of the mesh of `scene`.
+func raised(scene: *const Scene, weights: [..] const f32, vertex = 3_u32)->f32
+{
+    var result = 0_f32
+    for target, index in scene.meshes[0].primitives[0].targets
+    {
+        result += target.positions[vertex].y * weights[index]
+    }
+
+    return result
+}
+
+#test
+{
+    // Shapes in between show alone at their percentage, whatever their order in the file.
+    for sample in [[0_f64, 0], [25, 2], [50, 4], [75, 2.5], [100, 1], [150, -2]]
+    {
+        let scene = inBetween(sample[0], "100,50", [1, 4])
+        Swag.require(scene.meshes[0].weights.count == 2)
+        Swag.require(Math.abs(raised(ref scene, scene.meshes[0].weights.toSlice()) - cast(f32, sample[1])) < Epsilon)
+        if sample[0] <= 100
+        {
+            var weights: [2] f32
+            sampleValues(samplerOf(ref scene, .Weights), cast(f32, sample[0] / 100), weights)
+            Swag.require(Math.abs(raised(ref scene, weights) - cast(f32, sample[1])) < Epsilon)
+        }
+    }
+
+    // Blender writes the share each vertex takes in place of the percentages.
+    let shared = inBetween(100, "50,100", [4])
+    Swag.require(raised(ref shared, [1.0_f32], 2) == 2 and raised(ref shared, [1.0_f32], 3) == 4)
 }
 
 #test

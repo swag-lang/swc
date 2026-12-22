@@ -335,7 +335,7 @@ using Swag, Core, File
 #test
 {
     let root = Testing.tempFilePath("swag-filebrowser-field-", "")
-    let sub = Path.combine(root.toString(), "sub")
+    let sub  = Path.combine(root.toString(), "sub")
     expect Directory.create(sub.toString(), recurse: true)
     defer discard catch Directory.delete(root.toString(), recurse: true)
     discard expect File.writeAllText(Path.combine(root.toString(), "notes.md").toString(), "notes")
@@ -512,7 +512,7 @@ using Swag, Core, File
 // embedded browser. Enter changes the folder; choosing a row then returns that file's full path.
 #test
 {
-    let root = Testing.tempFilePath("swag-filedlg-navigation-", "")
+    let root   = Testing.tempFilePath("swag-filedlg-navigation-", "")
     let folder = Path.combine(root.toString(), "sub")
     expect Directory.create(folder.toString(), recurse: true)
     defer discard catch Directory.delete(root.toString(), recurse: true)

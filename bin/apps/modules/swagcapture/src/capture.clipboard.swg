@@ -17,18 +17,43 @@ impl MainWnd
                 }
 
                 try .copyPrivateCapture(capture)
+                .confirm(appStrings().msg_Copied)
             }
             else
             {
-                try capture.copyAll()
+                try .copyMedia(capture)
             }
         } as e
         {
             MessageDlg.error(unwrap .surface, appStrings().msg_FailedCopyCapture, e)
+        }
+    }
+
+    // Copies the whole picture at once, or exports the recording in the background to a file the
+    // clipboard then offers. The caller keeps `capture`.
+    internal mtd copyMedia(capture: *Capture) fail
+    {
+        if not capture.isTimed()
+        {
+            Cursor.activateWait()
+            Clipboard.addImage(capture.toImage())
+            .confirm(appStrings().msg_Copied)
             return
         }
 
-        .confirm(appStrings().msg_Copied)
+        if .mediaExportJob
+        {
+            fail InvalidFormatError{"another recording is being exported"}
+        }
+
+        // Every copy has its own file: an earlier one may still be pasted, or open in a player.
+        let folder = Path.combine(Env.getSpecialDirectory(.Temp).toString(), "Swag Capture")
+        try Directory.create(folder, recurse: true)
+        let source = capture.media == .Video ? capture.file.toString() : capture.displayName().toString()
+        var name   = Format.toString("%-%", Path.fileNameWithoutExtension(source) orelse "recording", Guid128.random())
+        name += capture.media == .Video ? ".mp4" : ".gif"
+        .reportProgress(appStrings().msg_CopyingRecording)
+        .startMediaExport(capture, Path.combine(folder, name), .Clipboard)
     }
 
     private mtd copyPrivateCapture(capture: *Capture) fail
@@ -53,7 +78,8 @@ impl MainWnd
             // The file clipboard needs a path that survives until paste. Keep the payload on
             // the same protected mount and retire it when the clipboard is replaced.
             let ext  = capture.media == .Video ? ".mp4" : ".gif"
-            let name = Format.toString(".swag-clipboard-%%", Guid128.random(), ext)
+            var name = Format.toString(".swag-clipboard-%", Guid128.random())
+            name += ext
             path = Path.combine(Path.directoryName(source), name)
         }
 
@@ -127,28 +153,6 @@ impl MainWnd
 
 impl Capture
 {
-    mtd copyAll() fail
-    {
-        if .isPrivate()
-        {
-            return
-        }
-
-        Cursor.activateWait()
-        if .media == .Video
-        {
-            try .copyVideo()
-        }
-        else if .isTimed()
-        {
-            try .copyAnimation()
-        }
-        else
-        {
-            Clipboard.addImage(.toImage())
-        }
-    }
-
     // Puts the selected forms on the clipboard as Swag Capture forms; the first plain picture
     // among them also goes as a bitmap for other applications.
     mtd copy()

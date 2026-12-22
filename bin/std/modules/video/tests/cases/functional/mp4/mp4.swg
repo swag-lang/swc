@@ -742,8 +742,8 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(rms <= 0.001_f64)
 }
 
-// MPEG audio object types may describe Layer I or II frames; reject those through std/audio's
-// explicit Layer III-only header validation instead of opening a misleading packet stream.
+// MPEG audio object types may describe Layer I frames; reject those through std/audio's header
+// validation instead of opening a misleading packet stream.
 #test
 {
     var bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-mp3.mp4"))
@@ -758,8 +758,8 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     }
 
     Swag.require(header + 1 < bytes.count)
-    bytes[header + 1] = (bytes[header + 1] & 0xF9) | 0x04
-    let path = videoTempPath("mp4-mpeg-layer-two", "mp4")
+    bytes[header + 1] = bytes[header + 1] | 0x06
+    let path = videoTempPath("mp4-mpeg-layer-one", "mp4")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
     var errOutcome: Swag.Error

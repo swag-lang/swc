@@ -313,8 +313,9 @@ struct MainWnd
     exportSource, exportDestination: String
     exportLinked:        bool
     imageWriteJob:       maybe *CaptureImageWriteJob
-    videoExportTimer:    maybe *Gui.Timer
-    videoTrimJob:        maybe *CaptureVideoExportJob
+    imageWritesWaiting:  Array!{*CaptureImageWriteJob}
+    mediaExportTimer:    maybe *Gui.Timer
+    mediaExportJob:      maybe *CaptureMediaExportJob
     videoRecoveryJob:    maybe *CaptureVideoRecoveryJob
     videoRecoveryFolder: String
     videoRecoveryCount:  u64
@@ -407,13 +408,13 @@ impl IWnd for MainWnd
         let imageWrite = .imageWriteJob
         if imageWrite and evt.task == ref imageWrite.task
         {
-            .finishLibraryImageWrite(imageWrite)
+            .finishImageWrite(imageWrite)
             return
         }
 
-        if let video = .videoTrimJob where evt.task == ref video.task
+        if let export = .mediaExportJob where evt.task == ref export.task
         {
-            .finishVideoExport(video)
+            .finishMediaExport(export)
             return
         }
 
@@ -458,16 +459,16 @@ impl IWnd for MainWnd
             return
         }
 
-        if evt.timer == .videoExportTimer
+        if evt.timer == .mediaExportTimer
         {
-            if .videoTrimJob
+            if .mediaExportJob
             {
                 .timeline?.layoutTrimControls()
-                .videoExportTimer = .addTimer(100_ms)
+                .mediaExportTimer = .addTimer(100_ms)
             }
             else
             {
-                .stopTimer(ref .videoExportTimer)
+                .stopTimer(ref .mediaExportTimer)
             }
 
             return
@@ -577,15 +578,7 @@ impl IWnd for MainWnd
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .closeResidentNotice()
-        .stopTimer(ref .videoExportTimer)
-        if let video = .videoTrimJob
-        {
-            .videoTrimJob = null
-            video.task.cancel()
-            video.task.wait()
-            discard catch File.delete(video.temporary)
-            Memory.delete(video)
-        }
+        .abandonMediaExport()
 
         if .videoRecoveryJob
         {
@@ -596,15 +589,7 @@ impl IWnd for MainWnd
             Memory.delete(job)
         }
 
-        if .imageWriteJob
-        {
-            let job = .imageWriteJob
-            .imageWriteJob = null
-            job.task.cancel()
-            job.task.wait()
-            Memory.delete(job)
-        }
-
+        .finishImageWritesNow()
         .stopTimer(ref .exportTimer)
         if .exportJob
         {
@@ -862,7 +847,7 @@ impl MainWnd
     // Loads a library document on a worker after the destination has been chosen.
     mtd requestLibraryExport(source: String, destination: String, linked: bool)
     {
-        if .exportJob or not .exportSource.isEmpty() or .imageWriteJob
+        if .exportBusy()
         {
             return
         }
@@ -928,185 +913,7 @@ impl MainWnd
 
         defer Memory.delete(capture)
         capture.editView = .editWnd.editView
-        if not linked and not capture.isTimed()
-        {
-            .startImageWrite(capture, destination)
-            return
-        }
-
         .saveLoadedAsImage(capture, destination, linked)
-    }
-
-    // Composes `capture` here, where its forms can use the renderer, then encodes and writes
-    // the picture to `destination` on a worker.
-    internal mtd startImageWrite(capture: *Capture, destination: String, linked = false)
-    {
-        var image = capture.toImage()
-        if not image.isValid()
-        {
-            .reportFailure(appStrings().msg_FailedSaveFile, destination)
-            return
-        }
-
-        let job = Memory.new!{CaptureImageWriteJob}()
-        job.image      = #move image
-        job.source     = capture.file
-        job.target     = destination
-        job.linked     = linked
-        .imageWriteJob = job
-        job.task.submit(func|job|()
-        {
-            catch saveCaptureImageFile(ref job.image, job.source, job.target) into job.error
-        },
-                        .taskNotifier(ref job.task))
-    }
-
-    private mtd finishLibraryImageWrite(job: *CaptureImageWriteJob)
-    {
-        .imageWriteJob = null
-        let destination = String.from(job.target)
-        let source      = String.from(job.source)
-        let linked      = job.linked
-        let failed      = not job.error.isEmpty()
-        Memory.delete(job)
-        let queued = .libraryMode and .libWnd.completeAsyncExport(source, failed)
-        if failed
-        {
-            if not queued
-            {
-                .reportFailure(appStrings().msg_FailedSaveFile, destination)
-            }
-        }
-        else
-        {
-            if linked
-            {
-                let editor = .editWnd.getCapture()
-                if editor and editor.file == source and Path.equals(editor.linkedImage, destination)
-                {
-                    editor.linkedUpToDate = true
-                    editor.changed        = true
-                    .saveCapture(editor)
-                    .updateRecent()
-                }
-            }
-
-            if not queued
-            {
-                .confirmSaved(destination)
-            }
-        }
-    }
-
-    mtd startVideoTrim(capture: *Capture, target: String, replace = false)
-    {
-        if .videoTrimJob
-        {
-            return
-        }
-
-        let job = Memory.new!{CaptureVideoExportJob}()
-        job.document  = capture.file
-        job.target    = target
-        job.temporary = captureExportTemporaryPath(target)
-        job.snapshot  = capture.videoExportSnapshot()
-        job.quality   = .captureOptions.recordVideoQuality
-        job.replace   = replace
-        .videoTrimJob = job
-        job.task.submit(func|job|()
-        {
-            var snapshot: Capture
-            snapshot.file                       = job.snapshot.file
-            snapshot.media                      = .Video
-            snapshot.timeline                   = job.snapshot.timeline
-            snapshot.linkedImage                = job.snapshot.linkedImage
-            snapshot.privateSource              = job.snapshot.privateSource
-            snapshot.width, snapshot.widthOrg   = job.snapshot.width
-            snapshot.height, snapshot.heightOrg = job.snapshot.height
-            snapshot.openMedia()
-            catch snapshot.exportVideoOnWorker(job.temporary, job.quality, ref job.progress) into job.error
-        },
-                        .taskNotifier(ref job.task))
-
-        .updateCommandState()
-        .timeline?.layoutTrimControls()
-        .videoExportTimer = .addTimer(100_ms)
-    }
-
-    private mtd finishVideoExport(job: *CaptureVideoExportJob)
-    {
-        .videoTrimJob = null
-        defer
-        {
-            discard catch File.delete(job.temporary)
-            Memory.delete(job)
-            .updateCommandState()
-            .timeline?.layoutTrimControls()
-        }
-
-        if job.task.isCancelled()
-        {
-            return
-        }
-
-        if not job.error.isEmpty()
-        {
-            if not (.libraryMode and .libWnd.completeAsyncExport(job.document, true))
-            {
-                .reportFailure(appStrings().msg_FailedSaveFile, job.target)
-            }
-
-            return
-        }
-
-        if job.snapshot.privateMode
-        {
-            let live = File.MountPrivacy.query(job.snapshot.linkedImage)
-            if live.channel != job.snapshot.privateSource.channel or
-               live.instance != job.snapshot.privateSource.instance or
-               not File.exists(job.snapshot.linkedImage)
-            {
-                return
-            }
-        }
-
-        catch File.move(job.target, job.temporary)
-        {
-            if not (.libraryMode and .libWnd.completeAsyncExport(job.document, true))
-            {
-                .reportFailure(appStrings().msg_FailedSaveFile, job.target)
-            }
-
-            return
-        }
-
-        if .libraryMode and .libWnd.completeAsyncExport(job.document, false)
-        {
-            return
-        }
-
-        let editor = .editWnd.getCapture()
-        if job.replace and
-           editor and
-           editor.isStoredIn(job.document) and
-           Path.equals(editor.linkedImage, job.target) and
-           editor.timeline.inPoint == job.snapshot.timeline.inPoint and
-           editor.timeline.outPoint == job.snapshot.timeline.outPoint
-        {
-            editor.linkedUpToDate = true
-            editor.changed        = true
-            .saveCapture(editor)
-            .updateRecent()
-        }
-
-        if job.snapshot.privateMode
-        {
-            .confirm(appStrings().msg_Saved)
-        }
-        else
-        {
-            .confirmSaved(job.target)
-        }
     }
 
     // Restores the saved state, once: the options, the placement of the window and the recent
@@ -1321,9 +1128,14 @@ impl MainWnd
     }
 
     // All library metadata writes share the automatic save's single file-writer lane.
-    mtd queueCaptureMetadata(file: String, title: maybe string = null, tags: maybe *const Array!{String} = null, favorite: maybe *const bool = null, rating: maybe *const u8 = null, unlink = false)
+    mtd queueCaptureMetadata(file: String, title: maybe string = null, tags: maybe *const Array!{String} = null, favorite: maybe *const bool = null, rating: maybe *const u8 = null, unlink = false, link: string = "", linkUpToDate = false)
     {
-        if title == null and not tags and not favorite and not rating and not unlink
+        if title == null and
+           not tags and
+           not favorite and
+           not rating and
+           not unlink and
+           link.count == 0
         {
             return
         }
@@ -1355,7 +1167,9 @@ impl MainWnd
             job.hasRating = true
         }
 
-        job.unlink = unlink
+        job.unlink       = unlink
+        job.link         = link
+        job.linkUpToDate = linkUpToDate
         g_CaptureSaves.adoptMetadata(job)
         if not .metadataTimer
         {
@@ -1371,7 +1185,7 @@ impl MainWnd
             let tags:     maybe *const Array!{String} = job.hasTags ? ref job.tags : null
             let favorite: maybe *const bool = job.hasFavorite ? ref job.favorite : null
             let rating:   maybe *const u8   = job.hasRating ? ref job.rating : null
-            catch Capture.updateFileMetadata(job.file, title, tags, favorite, rating, job.unlink) into job.error
+            catch Capture.updateFileMetadata(job.file, title, tags, favorite, rating, job.unlink, job.link, job.linkUpToDate) into job.error
         })
     }
 
@@ -1470,13 +1284,10 @@ impl MainWnd
 
         defer Memory.delete(loaded)
         loaded.editView = .editWnd.editView
-        catch loaded.copyAll()
+        catch .copyMedia(loaded)
         {
             .reportFailure(appStrings().msg_FailedCopyCapture, file)
-            return
         }
-
-        .confirm(appStrings().msg_Copied)
     }
 
     // Duplicates the stored document on a worker, preserving its encoded images.

@@ -8,15 +8,23 @@ private const MaxBakedValues = 64 * 1024 * 1024_u64
 // Pieces one span between two keys can be cut in.
 private const MaxPieces = 65536_f64
 
+// One layer of a stack, and how it applies over the lower ones.
+private struct LayerBlend
+{
+    object:   u32
+    percent:  f64       // Share of the layer when `curve` has no key.
+    curve:    Curve     // The share over time, in percent.
+    base:     bool      // Whether the layer replaces the values at rest.
+    replaces: bool      // Whether the layer overrides the lower ones instead of adding to them.
+}
+
 // The curves one layer gives to an animated property.
 private struct Track
 {
+    layer:    maybe *const LayerBlend     // Set on every track of a motion.
     curves:   Array!{Curve}     // One per component, without key where `constant` holds.
     constant: [3] f64
-    weight:   f32      // Share of the layer, from 0 to 1.
-    base:     bool     // Whether the track replaces the value at rest.
-    replaces: bool     // Whether an upper layer overrides the lower ones instead of adding to them.
-    additive: bool     // Whether an added layer adds scales, or Euler angles, instead of composing them.
+    additive: bool     // Whether scales, or Euler angles, blend as numbers instead of composing.
 }
 
 // An animated property of one object: its value at rest, and its tracks from the lower layer up.
@@ -30,7 +38,7 @@ private struct Motion
 private struct Source
 {
     motion: *const Motion
-    angle:  bool     // Whether its components are angles.
+    use:    CurveUse = .Number
 }
 
 private struct ModelMotion
@@ -48,6 +56,8 @@ private struct ClipBuilder
     builder:   *const SceneBuilder
     graph:     *const ObjectGraph
     remaining: *u64     // Numbers the clips of the scene may still hold.
+    repeats:   *u64     // Keys the repetitions of curves may still add to the scene.
+    layers:    Array!{LayerBlend}
     models:    Array!{ModelMotion}
     modelOf:   HashTable!{u32, u32}     // Index in `models` of each animated model.
     weights:   Array!{Motion}
@@ -62,10 +72,11 @@ func buildAnimations(builder: *const SceneBuilder)->Array!{Animation} fail
 {
     var result: #returntype
     var remaining = MaxBakedValues
+    var repeats   = MaxRepeatedKeys
     for ref object, index in builder.graph.objects where object.kind == .Stack
     {
         try checkImportCancellation("FBX")
-        var clip = ClipBuilder{builder: builder, graph: builder.graph, remaining: ref remaining}
+        var clip = ClipBuilder{builder: builder, graph: builder.graph, remaining: ref remaining, repeats: ref repeats}
         try clip.readStack(cast(u32, index))
         try clip.bakeModels()
         try clip.bakeWeights()
@@ -76,6 +87,16 @@ func buildAnimations(builder: *const SceneBuilder)->Array!{Animation} fail
     }
 
     return result
+}
+
+private impl LayerBlend
+{
+    // Returns the share of the layer at `time`, from 0 to 1.
+    mtd const weightAt(time: s64)->f32
+    {
+        let percent = .curve.keys.isEmpty() ? .percent : .curve.evaluate(time)
+        return cast(f32, Math.clamp(percent / 100, 0, 1))
+    }
 }
 
 private impl Motion
@@ -101,10 +122,12 @@ private impl Motion
         var result = .rest
         for ref track in .tracks
         {
-            let value = valueOf(track, time)
-            result = track.base ? value :
-                     track.replaces ? Vector3.lerp(result, value, track.weight) :
-                     result + value * track.weight
+            let value  = valueOf(track, time)
+            let layer  = unwrap track.layer
+            let weight = layer.weightAt(time)
+            result = layer.base ? value :
+                     layer.replaces ? Vector3.lerp(result, value, weight) :
+                     result + value * weight
         }
 
         return result
@@ -112,14 +135,32 @@ private impl Motion
 
     mtd const scaleAt(time: s64)->Vector3
     {
+        // Scales compose by products, so a share of one is a power of it.
+        func share(scale: Vector3, weight: f32)->Vector3
+        {
+            func component(value, weight: f32)->f32
+                => weight >= 1 ? value : value < 0 ? -Math.pow(-value, weight) : Math.pow(value, weight)
+            return {component(scale.x, weight), component(scale.y, weight), component(scale.z, weight)}
+        }
+
         var result = .rest
         for ref track in .tracks
         {
-            let value = valueOf(track, time)
-            result = track.base ? value :
-                     track.replaces ? Vector3.lerp(result, value, track.weight) :
-                     track.additive ? result + value * track.weight :
-                     result * Vector3.lerp({1, 1, 1}, value, track.weight)
+            let value  = valueOf(track, time)
+            let layer  = unwrap track.layer
+            let weight = layer.weightAt(time)
+            if layer.base
+            {
+                result = value
+            }
+            else if track.additive
+            {
+                result = layer.replaces ? Vector3.lerp(result, value, weight) : result + value * weight
+            }
+            else
+            {
+                result = (layer.replaces ? share(result, 1 - weight) : result) * share(value, weight)
+            }
         }
 
         return result
@@ -131,17 +172,21 @@ private impl Motion
         var result = eulerRotation(angles, order)
         for ref track in .tracks
         {
-            let value = valueOf(track, time)
-            if track.base or track.additive
+            let value  = valueOf(track, time)
+            let layer  = unwrap track.layer
+            let weight = layer.weightAt(time)
+            if layer.base or track.additive
             {
-                angles = track.base ? value : angles + value * track.weight
+                angles = layer.base ? value :
+                         layer.replaces ? Vector3.lerp(angles, value, weight) :
+                         angles + value * weight
                 result = eulerRotation(angles, order)
                 continue
             }
 
             let turn = eulerRotation(value, order)
-            result = track.replaces ? Quaternion.slerp(result, turn, track.weight) :
-                     result.multiply(Quaternion.slerp(Quaternion.Identity, turn, track.weight))
+            result = layer.replaces ? Quaternion.slerp(result, turn, weight) :
+                     result.multiply(Quaternion.slerp(Quaternion.Identity, turn, weight))
         }
 
         return result.normalized()
@@ -154,7 +199,6 @@ private impl ClipBuilder
     mtd readStack(stack: u32) fail
     {
         let graph = .graph
-        var first = true
         .clip.name = graph.nameOf(stack)
         for layer in graph.childrenOf(stack) where graph.objects[layer.object].kind == .Layer
         {
@@ -163,25 +207,25 @@ private impl ClipBuilder
                 continue
             }
 
-            let blend = graph.integerProperty(layer.object, "BlendMode", 0)
+            try .addLayer(layer.object)
+        }
+
+        // Tracks point at their layer, so the list is complete before the first one.
+        for ref layer in .layers
+        {
             for node in graph.childrenOf(layer.object) where graph.objects[node.object].kind == .CurveNode
             {
                 for target in graph.parentsOf(node.object) where target.property.count
                 {
-                    var track: Track
-                    track.weight   = cast(f32, Math.clamp(graph.realProperty(layer.object, "Weight", 100) / 100, 0, 1))
-                    track.base     = first
-                    track.replaces = blend != 0
-                    try .addTrack(layer.object, node.object, target, #move track)
+                    try .addTrack(node.object, target, {layer: layer})
                 }
             }
-
-            first = false
         }
 
         // The stack states the span to play. Without one, play from the first key to the last.
-        .start = Math.clamp(graph.integerProperty(stack, "LocalStart", 0), -MaxKeyTime, MaxKeyTime)
-        .stop  = Math.clamp(graph.integerProperty(stack, "LocalStop", 0), -MaxKeyTime, MaxKeyTime)
+        let span = graph.spanOf(stack)
+        .start = Math.clamp(span.start, -MaxKeyTime, MaxKeyTime)
+        .stop  = Math.clamp(span.stop, -MaxKeyTime, MaxKeyTime)
         if .stop <= .start
         {
             .start = Swag.S64.Max
@@ -198,6 +242,52 @@ private impl ClipBuilder
                 .growSpan(motion)
             }
         }
+    }
+
+    // Reads `layer` as the next layer of the stack, with the curve of its share when it has one.
+    mtd addLayer(layer: u32) fail
+    {
+        let graph = .graph
+        let blend = graph.integerProperty(layer, "BlendMode", 0)
+        with var result: LayerBlend
+        {
+            .object   = layer
+            .percent  = graph.realProperty(layer, "Weight", 100)
+            .base     = me.layers.isEmpty()
+            .replaces = blend != 0
+        }
+
+        // Mode 1 hides the lower layers whatever the share says.
+        if blend == 1
+        {
+            result.percent = 100
+            .layers.add(#move result)
+            return
+        }
+
+        for node in graph.childrenOf(layer) where node.property == "Weight" and graph.objects[node.object].kind == .CurveNode
+        {
+            result.percent = graph.realProperty(node.object, "d|Weight", result.percent)
+            result.curve   = try .readCurve(node.object, "d|Weight")
+            break
+        }
+
+        .layers.add(#move result)
+    }
+
+    // Reads the curve that feeds `component` of curve node `node`, without key when there is none.
+    mtd readCurve(node: u32, component: string)->Curve fail
+    {
+        let graph = .graph
+        var result: #returntype
+        for link in graph.childrenOf(node) where link.property == component and graph.objects[link.object].kind == .Curve
+        {
+            result = try Curve.read(graph, link.object)
+            break
+        }
+
+        try .charge(result.keys.count + 1)
+        return result
     }
 
     mtd growSpan(motion: *const Motion)
@@ -224,9 +314,10 @@ private impl ClipBuilder
     }
 
     // Reads curve node `node` as the next track of the property `target` names.
-    mtd addTrack(layer, node: u32, target: Link, track: #move Track) fail
+    mtd addTrack(node: u32, target: Link, track: #move Track) fail
     {
         let graph = .graph
+        let layer = track.layer!.object
         var motion:     maybe *Motion
         var components: [..] const string = ["d|X", "d|Y", "d|Z"]
         switch target.property
@@ -263,7 +354,7 @@ private impl ClipBuilder
             if not known
             {
                 .weightOf.add(target.object, cast(u32, .weights.count))
-                .weights.add({rest: {ShapeTarget.restWeight(graph, target.object) * 100, 0, 0}})
+                .weights.add({rest: {cast(f32, ShapeTarget.restPercent(graph, target.object)), 0, 0}})
             }
 
             motion = ref .weights[.weightOf[target.object]]
@@ -278,15 +369,8 @@ private impl ClipBuilder
         for name, index in components
         {
             // The curve node holds the value of a component without a curve.
-            var curve: Curve
-            for link in graph.childrenOf(node) where link.property == name and graph.objects[link.object].kind == .Curve
-            {
-                curve = try Curve.read(graph, link.object)
-                break
-            }
-
-            try .charge(curve.keys.count + 1)
-            track.constant[index] = graph.realProperty(node, name, rest[index])
+            var curve = try .readCurve(node, name)
+            track.constant[index] = graph.stillValue(node, name, rest[index])
             hasKeys = hasKeys or not curve.keys.isEmpty()
             track.curves.add(#move curve)
         }
@@ -350,7 +434,7 @@ private impl ClipBuilder
             sources.add({ref motion.translation})
             if entry.transform.hasPivots()
             {
-                sources.add({ref motion.rotation, true})
+                sources.add({ref motion.rotation, CurveUse.Angle})
                 sources.add({ref motion.scale})
             }
 
@@ -361,7 +445,7 @@ private impl ClipBuilder
             })
 
             sources.clear()
-            sources.add({ref motion.rotation, true})
+            sources.add({ref motion.rotation, CurveUse.Angle})
             try .bake(node, .Rotation, sources, [rest.rotation.x, rest.rotation.y, rest.rotation.z, rest.rotation.w], func|entry, motion|(time, values)
             {
                 let turn = poseAt(entry, motion, {1, 1, 1}, time).rotation
@@ -374,7 +458,7 @@ private impl ClipBuilder
             let isFollowing = parentScale.isAnimated()
             if isFollowing or restScale.x != restScale.y or restScale.y != restScale.z
             {
-                sources.add({ref motion.rotation, true})
+                sources.add({ref motion.rotation, CurveUse.Angle})
             }
 
             try .bake(node, .Scale, sources, [rest.scale.x, rest.scale.y, rest.scale.z], func|entry, motion, parentScale, restScale, isFollowing|(time, values)
@@ -396,23 +480,26 @@ private impl ClipBuilder
             var motions: Array!{u32}     // Index in `weights` of each target, or `Missing` for one at rest.
             for target in placement.targets
             {
-                rest.add(ShapeTarget.restWeight(.graph, target.channel))
+                rest.add(target.weightAt(ShapeTarget.restPercent(.graph, target.channel)))
                 let animated = .weightOf.tryFind(target.channel)
                 motions.add(animated ? animated.value : Missing)
                 if animated
                 {
-                    sources.add({ref .weights[animated.value]})
+                    // The weights of shapes in between bend where the percentage passes one of them.
+                    let isBent = target.start != Swag.F64.NegInf or target.stop != Swag.F64.Inf
+                    sources.add({ref .weights[animated.value], isBent ? CurveUse.Weight : .Number})
                 }
             }
 
-            let all    = ref .weights
-            let still  = ref rest
-            let chosen = ref motions
-            try .bake(placement.node, .Weights, sources, rest.toSlice(), func|all, still, chosen|(time, values)
+            let all     = ref .weights
+            let still   = ref rest
+            let chosen  = ref motions
+            let targets = ref placement.targets
+            try .bake(placement.node, .Weights, sources, rest.toSlice(), func|all, still, chosen, targets|(time, values)
             {
                 for motion, index in deref chosen
                 {
-                    values.add(motion == Missing ? still[index] : all[motion].vectorAt(time).x / 100)
+                    values.add(motion == Missing ? still[index] : targets[index].weightAt(all[motion].vectorAt(time).x))
                 }
             })
         }
@@ -432,12 +519,18 @@ private impl ClipBuilder
             {
                 for ref curve in track.curves
                 {
-                    curve.addTimes(ref keys, .start, .stop)
+                    try curve.addTimes(ref keys, .start, .stop, .repeats)
+                }
+
+                let layer = unwrap track.layer
+                if not layer.base
+                {
+                    try layer.curve.addTimes(ref keys, .start, .stop, .repeats)
                 }
             }
         }
 
-        if keys.isEmpty()
+        if not trackCount
         {
             return
         }
@@ -464,11 +557,17 @@ private impl ClipBuilder
             var pieces   = 1_f64
             for source in sources
             {
-                for ref track in source.motion.tracks
+                for ref track in source.motion.tracks where index != 0
                 {
-                    for ref curve in track.curves where index and not curve.keys.isEmpty()
+                    for ref curve in track.curves where not curve.keys.isEmpty()
                     {
-                        pieces = Math.max(pieces, curve.piecesBetween(previous, key, source.angle))
+                        pieces = Math.max(pieces, curve.piecesBetween(previous, key, source.use))
+                    }
+
+                    let layer = unwrap track.layer
+                    if not layer.base and not layer.curve.keys.isEmpty()
+                    {
+                        pieces = Math.max(pieces, layer.curve.piecesBetween(previous, key, .Weight))
                     }
                 }
             }

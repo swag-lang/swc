@@ -277,7 +277,7 @@ impl GlobalIllumination
         // The schedule addresses a single 32-byte record per ray. Keep
         // complete probe batches within the device's descriptor range.
         var layout = settings
-        let limit = device.features().maxStorageBufferBytes
+        let limit  = device.features().maxStorageBufferBytes
         if limit != 0
         {
             layout.rayBudget = cast(u32, Math.min(cast(u64, settings.rayBudget), limit / 32))
@@ -333,14 +333,15 @@ impl GlobalIllumination
 
         let irradiance = .volume.atlasSize(ProbeVolume.IrradianceTexels)
         let visibility = .volume.atlasSize(ProbeVolume.VisibilityTexels)
-        let lightDesc = TextureDesc{width: irradiance.width, height: irradiance.height, format: .Rgba16Float, mipmaps: false, storage: true}
-        let depthDesc = TextureDesc{width: visibility.width, height: visibility.height, format: .Rg16Float, mipmaps: false, storage: true}
+        let lightDesc  = TextureDesc{width: irradiance.width, height: irradiance.height, format: .Rgba16Float, mipmaps: false, storage: true}
+        let depthDesc  = TextureDesc{width: visibility.width, height: visibility.height, format: .Rg16Float, mipmaps: false, storage: true}
         var zeros: Array!{u8}
         switch device
         {
         case VulkanDevice as vulkan:
             .irradiance = try vulkan.createClearedColorTexture(lightDesc)
             .visibility = try vulkan.createClearedColorTexture(depthDesc)
+
         default:
             let lightBytes = cast(u64, irradiance.width) * irradiance.height * 8
             let depthBytes = cast(u64, visibility.width) * visibility.height * 4
@@ -357,7 +358,7 @@ impl GlobalIllumination
         // The data and the schedule start at zero: device memory is uninitialized and could hold
         // a valid-looking old probe, or cursors beyond the probes.
         // Two tables of transmitted light of 4096 cells, two texels per cell (probes.glsl).
-        let dataSize = cast(u64, .volume.storageCount()) * ProbeBytes + 2 * 4096 * 32
+        let dataSize     = cast(u64, .volume.storageCount()) * ProbeBytes + 2 * 4096 * 32
         let scheduleSize = (6 + (probes + 3) / 4 + .volume.raysPerProbe) * 16
         zeros.resize(Math.max(dataSize, scheduleSize))
 
@@ -462,6 +463,7 @@ impl GlobalIllumination
     {
         .volume.follow(eye, bounds)
         .volume.frame += 1
+
         // Leave one unused stamp between layouts. An earlier observation
         // then always predates the new layout, even before its first edit.
         .gatherFrame += .volume.frame == 1 ? 2 : 1
@@ -541,19 +543,20 @@ impl GlobalIllumination
 
         // The probes restart their irradiance blend at an edit, including a batch of streamed
         // geometry changes. Camera movement and the noise of a ray batch cannot restart it.
-        let lights             = Swag.makeSlice(cast([*] const u8, cast(*const void, scene.punctual.toSlice().buffer)), scene.punctual.count * #sizeof(TracedLight))
+        let lights = Swag.makeSlice(cast([*] const u8, cast(*const void, scene.punctual.toSlice().buffer)), scene.punctual.count * #sizeof(TracedLight))
         let worldToEnvironment = Swag.makeSlice(cast([*] const u8, ref scene.frame.environmentRotation), #sizeof(Matrix4x4))
+
         // Descriptor slots change when another view binds its own sky.
         // The device may recycle a discarded panorama's texture slot.
-        let cube = scene.environmentShown ? scene.environmentShown.contentKey : 0_u64
-        let sky: [2] u64 = [cube, cast(u64, cast #bit (u32, scene.frame.environment.x))]
-        let environment = Swag.makeSlice(cast([*] const u8, ref sky), #sizeof(sky))
-        let geometry           = Swag.makeSlice(cast([*] const u8, ref scene.revision), #sizeof(u64))
-        let instances          = scene.instances.toSlice()
-        let materials          = scene.materials.toSlice()
-        let instanceBytes      = Swag.makeSlice(cast([*] const u8, instances.buffer), instances.count * #sizeof(TracedInstance))
-        let materialBytes      = Swag.makeSlice(cast([*] const u8, materials.buffer), materials.count * #sizeof(TracedMaterial))
-        let placement          = Hash.xxHash64(instanceBytes, Hash.xxHash64(materialBytes, Hash.xxHash64(geometry)))
+        let cube          = scene.environmentShown ? scene.environmentShown.contentKey : 0_u64
+        let sky: [2] u64  = [cube, cast(u64, cast #bit (u32, scene.frame.environment.x))]
+        let environment   = Swag.makeSlice(cast([*] const u8, ref sky), #sizeof(sky))
+        let geometry      = Swag.makeSlice(cast([*] const u8, ref scene.revision), #sizeof(u64))
+        let instances     = scene.instances.toSlice()
+        let materials     = scene.materials.toSlice()
+        let instanceBytes = Swag.makeSlice(cast([*] const u8, instances.buffer), instances.count * #sizeof(TracedInstance))
+        let materialBytes = Swag.makeSlice(cast([*] const u8, materials.buffer), materials.count * #sizeof(TracedMaterial))
+        let placement     = Hash.xxHash64(instanceBytes, Hash.xxHash64(materialBytes, Hash.xxHash64(geometry)))
         if not .lightingKnown or placement != .placementHash
         {
             .placementHash  = placement
@@ -563,8 +566,8 @@ impl GlobalIllumination
         .constants.schedule[1] = .placementFrame
         .constants.schedule[2] = cast(u32, directMesh or scene.frame.counts[0] == 0)
         .constants.schedule[3] = cast(u32, scene.hasDiffuseSheets and scene.frame.counts[0] != 0)
-        let hash = Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights, cast(u64, directMesh)))))
-        let since     = .volume.frame - Math.min(.lightingFrame, .volume.frame)
+        let hash  = Hash.xxHash64(geometry, Hash.xxHash64(environment, Hash.xxHash64(worldToEnvironment, Hash.xxHash64(lights, cast(u64, directMesh)))))
+        let since = .volume.frame - Math.min(.lightingFrame, .volume.frame)
         if .lightingKnown and hash != .lightingHash
         {
             // Edits a few frames apart are one animation of the lighting.
@@ -707,7 +710,7 @@ impl GlobalIllumination
 
     private mtd handoff(graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: ProbeResources, top: GraphResource, name: string)
     {
-        let handoff = graph.addPass(name, .Barriers)
+        let handoff   = graph.addPass(name, .Barriers)
         let tracedTop = .traceRayQuery ? top : GraphResource{}
         for resource in [probes.constants, probes.rays, probes.schedule, probes.irradiance, probes.visibility,
                          probes.data, probes.cache, tracedTop] where resource.isValid()

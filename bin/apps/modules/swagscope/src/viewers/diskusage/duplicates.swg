@@ -23,54 +23,54 @@ struct DuplicateReport
 
 private struct DuplicateSize
 {
-    head: u32 = NoEntry
+    head:  u32 = NoEntry
     count: u32
 }
 
 private struct DuplicateMember
 {
-    bytes: u64
-    previous: u32 = NoEntry
-    following: u32 = NoEntry
-    digest: u32 = NoEntry
+    bytes:          u64
+    previous:       u32 = NoEntry
+    following:      u32 = NoEntry
+    digest:         u32 = NoEntry
     digestPosition: u32
-    revision: u32
-    tracked: bool
-    queued: bool
-    skipped: bool
+    revision:       u32
+    tracked:        bool
+    queued:         bool
+    skipped:        bool
 }
 
 private struct DuplicateDigest
 {
-    key: String
-    members: Array!{u32}
+    key:      String
+    members:  Array!{u32}
     position: u32 = NoEntry
 }
 
 private struct DuplicateTicket
 {
-    id: u32
+    id:       u32
     revision: u32
 }
 
 // The size buckets and the current file's digest survive a switch to another tab.
 struct DuplicateScan
 {
-    cursor: u64
-    sizes: HashTable!{u64, DuplicateSize}
-    members: Array!{DuplicateMember}
-    pending: Array!{DuplicateTicket}
-    next: u64
-    matches: HashTable!{String, u32}
-    digests: Array!{DuplicateDigest}
+    cursor:      u64
+    sizes:       HashTable!{u64, DuplicateSize}
+    members:     Array!{DuplicateMember}
+    pending:     Array!{DuplicateTicket}
+    next:        u64
+    matches:     HashTable!{String, u32}
+    digests:     Array!{DuplicateDigest}
     freeDigests: Array!{u32}
-    groups: Array!{u32}
-    skipped: u64
-    active: bool
-    version: File.Version
-    offset: u64
-    digest: Hash.Sha256
-    buffer: Array!{u8}
+    groups:      Array!{u32}
+    skipped:     u64
+    active:      bool
+    version:     File.Version
+    offset:      u64
+    digest:      Hash.Sha256
+    buffer:      Array!{u8}
 }
 
 impl DuplicateScan
@@ -87,6 +87,7 @@ impl DuplicateScan
         {
             return
         }
+
         let member = ref .members[id]
         if member.tracked
         {
@@ -99,25 +100,30 @@ impl DuplicateScan
             {
                 size.value.head = member.following
             }
+
             if member.following != NoEntry
             {
                 .members[member.following].previous = member.previous
             }
+
             size.value.count -= 1
             if not size.value.count
             {
                 .sizes.remove(member.bytes)
             }
+
             .removeDigest(id)
             if member.skipped
             {
                 .skipped -= 1
             }
         }
+
         if .active and .pending[.next].id == id
         {
             .completeCandidate()
         }
+
         deref member = {revision: member.revision + 1}
         .track(id, ref model.entries[id])
     }
@@ -128,20 +134,23 @@ impl DuplicateScan
         {
             return
         }
+
         let member = ref .members[id]
-        let size = .sizes.add(entry.bytes, DuplicateSize{}, updateValue: false)
-        member.tracked = true
-        member.bytes = entry.bytes
+        let size   = .sizes.add(entry.bytes, DuplicateSize{}, updateValue: false)
+        member.tracked   = true
+        member.bytes     = entry.bytes
         member.following = size.value.head
         if size.value.head != NoEntry
         {
             .members[size.value.head].previous = id
         }
+
         if size.value.count == 1
         {
             .enqueue(size.value.head)
         }
-        size.value.head = id
+
+        size.value.head  = id
         size.value.count += 1
         if size.value.count >= 2
         {
@@ -171,8 +180,11 @@ impl DuplicateScan
         }
 
         let deadline = Time.monotonicMicroseconds() + 16_000
-        var budget = 4 * 1024 * 1024_u64
-        while .next < .pending.count and budget and not Swag.isCancelled() and Time.monotonicMicroseconds() < deadline
+        var budget   = 4 * 1024 * 1024_u64
+        while .next < .pending.count and
+              budget and
+              not Swag.isCancelled() and
+              Time.monotonicMicroseconds() < deadline
         {
             let ticket = .pending[.next]
             let member = ref .members[ticket.id]
@@ -181,12 +193,14 @@ impl DuplicateScan
                 .next += 1
                 continue
             }
+
             let size = unwrap .sizes.tryFind(member.bytes)
             if size.value.count < 2 and not .active
             {
                 .completeCandidate()
                 continue
             }
+
             catch .readCandidate(ticket.id, ref model.entries[ticket.id], ref budget, deadline)
             {
                 .skipCandidate()
@@ -202,7 +216,7 @@ impl DuplicateScan
 
     private mtd readCandidate(id: u32, file: *const Entry, budget: *u64, deadline: u64) fail
     {
-        var stream = try File.openReadRegular(file.path)
+        var stream  = try File.openReadRegular(file.path)
         let version = try stream.version()
         if not .active
         {
@@ -213,7 +227,7 @@ impl DuplicateScan
             }
 
             .version = version
-            .active = true
+            .active  = true
         }
         else if not version.sameVersion(.version)
         {
@@ -225,14 +239,19 @@ impl DuplicateScan
         {
             .buffer.resize(256 * 1024)
         }
+
         if .offset
         {
             discard try stream.seek(.Begin, .offset)
         }
-        while .offset < file.bytes and deref budget and not Swag.isCancelled() and Time.monotonicMicroseconds() < deadline
+
+        while .offset < file.bytes and
+              deref budget and
+              not Swag.isCancelled() and
+              Time.monotonicMicroseconds() < deadline
         {
             let wanted = Math.min(Math.min(.buffer.count, deref budget), file.bytes - .offset)
-            let count = try stream.read(.buffer.toSlice()[until wanted])
+            let count  = try stream.read(.buffer.toSlice()[until wanted])
             if not count
             {
                 .skipCandidate()
@@ -240,9 +259,10 @@ impl DuplicateScan
             }
 
             .digest.update(.buffer.toSlice()[until count])
-            .offset += count
+            .offset      += count
             deref budget -= count
         }
+
         if .offset != file.bytes or Swag.isCancelled()
         {
             return
@@ -273,13 +293,14 @@ impl DuplicateScan
             {
                 .digests.resize(.digests.count + 1)
             }
+
             .digests[group].key = key
             discard .matches.add(String.from(key), group)
         }
 
         let bucket = ref .digests[group]
         let member = ref .members[id]
-        member.digest = group
+        member.digest         = group
         member.digestPosition = cast(u32, bucket.members.count)
         bucket.members.add(id)
         if bucket.members.count == 2
@@ -296,8 +317,9 @@ impl DuplicateScan
         {
             return
         }
+
         let bucket = ref .digests[member.digest]
-        let last = bucket.members.back()
+        let last   = bucket.members.back()
         bucket.members.removeAt(member.digestPosition)
         .members[last].digestPosition = member.digestPosition
         if bucket.members.count == 1 and bucket.position != NoEntry
@@ -326,7 +348,7 @@ impl DuplicateScan
     {
         .active = false
         .members[.pending[.next].id].queued = false
-        .next += 1
+        .next   += 1
         .offset = 0
         .digest = {}
     }

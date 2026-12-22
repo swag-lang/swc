@@ -345,16 +345,13 @@ public:
             if (freesForwardings_.empty())
                 freesForwardings_.reserve(freeForwardingEdgeIndices_.size());
             for (size_t i = freesForwardingsEdgeCursor_; i < freeForwardingEdgeIndices_.size(); ++i)
-            {
-                const SemaEscapeSummaryEdge& edge = escapeSummaryEdges_[freeForwardingEdgeIndices_[i]];
-                freesForwardings_.push_back({edge.caller, edge.callee, edge.callerParamIndex, edge.calleeParamIndex, edge.callerIndirect, edge.calleeIndirect});
-            }
+                freesForwardings_.emplace_back(escapeSummaryEdges_[freeForwardingEdgeIndices_[i]]);
             freesForwardingsEdgeCursor_ = freeForwardingEdgeIndices_.size();
         }
 
         const size_t pendingCount = fn(std::span{freesForwardings_});
         SWC_ASSERT(pendingCount <= freesForwardings_.size());
-        freesForwardings_.resize(pendingCount);
+        freesForwardings_.erase(freesForwardings_.begin() + static_cast<ptrdiff_t>(pendingCount), freesForwardings_.end());
     }
     uint64_t                           escapeSummaryEdgesVersion() const noexcept { return escapeSummaryEdgesVersion_.load(std::memory_order_acquire); }
     bool                               freesPropagationNeedsReturnSummaries() const noexcept { return guardedFreeForwardingEdgeCount_.load(std::memory_order_acquire) != 0; }

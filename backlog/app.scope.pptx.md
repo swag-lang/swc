@@ -148,6 +148,8 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 - Evidence: slides and notes share a panel and authored speaker text is available through the
   lens. The outline only filters slide titles and the shared presentation adapter does not
   register content search for either deck format.
+  `HtmlView` highlights a match only inside one text node, so a word split across two runs first
+  needs a small addition to the HTML engine.
 - Next: add a bounded index of visible slide text, stored alternative descriptions and notes,
   with targets that identify slide ID and text region.
 - Done when: PPTX and ODP can search slide text and notes independently, selecting a result opens

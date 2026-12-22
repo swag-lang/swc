@@ -22,6 +22,7 @@ const Mpeg4Cases = [
     Mpeg4Case{"ffmpeg-mpeg4-interlaced-quarter-sample.avi", 128, 128, 9, "C0C882781E7A04F29A87D7640B5F67C2"},
     Mpeg4Case{"ffmpeg-mpeg4-partitioned.avi", 128, 96, 6, "13D7D79009084D1A6C88F1E84F1AE5AD"},
     Mpeg4Case{"edited-mpeg4-reversible-codes.avi", 128, 96, 6, "13D7D79009084D1A6C88F1E84F1AE5AD"},
+    Mpeg4Case{"ffmpeg-mpeg4-group-times.avi", 64, 48, 34, "3401F98DB3FD59A1F841EE413F731948"},
     Mpeg4Case{"ffmpeg-libxvid-global-motion.avi", 128, 96, 7, "7C68D23AA0085998062E93DFBDB099E1"},
     Mpeg4Case{"ffmpeg-libxvid-global-motion-quarter-sample.avi", 128, 96, 7, "4FDD3C2B392012A0675CF8F35FF6746C"}]
 

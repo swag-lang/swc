@@ -145,6 +145,12 @@ impl Decoder
                 try .layer.readVideoObjectLayer(ref reader)
             }
 
+            if code == CodeGroupOfVop and header
+            {
+                var reader = BitReader.create(bytes[body until bytes.count])
+                .readGroupTime(ref reader)
+            }
+
             if code == CodeUserData
             {
                 .habits.read(bytes[body until nextStartCode(bytes, body)])
@@ -257,6 +263,20 @@ impl Decoder
         if .planesInSample > 1
         {
             .paddingOwed += 1
+        }
+    }
+
+    // Reads the time a group of planes states, clause 6.3.4: the next anchor counts its seconds from
+    // there. Some encoders leave it at zero, so it never takes the clock back.
+    private mtd readGroupTime(reader: *BitReader)
+    {
+        let hours   = reader.read(5)
+        let minutes = reader.read(6)
+        discard reader.bit()
+        let seconds = reader.read(6)
+        if not reader.overran()
+        {
+            .timeBase = Math.max(.timeBase, cast(s64, (hours * 60 + minutes) * 60 + seconds))
         }
     }
 

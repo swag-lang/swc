@@ -2062,6 +2062,9 @@ ffmpeg -r 25 -i gmc.m4v -c copy -map_metadata -1 -fflags +bitexact ffmpeg-libxvi
   written again with the codes of tables B.23 and B.24, 121 of them with escapes, and the volume header says
   so. FFmpeg decodes both files to the same samples.
   17,164 bytes, SHA-256: `c954ebbf2dd63297634d53f1c0ee144bc2fd8cf77aa27b62ca99041af72c0727`.
+- `ffmpeg-mpeg4-group-times.avi`: `testsrc2=s=64x48:r=25`, 34 pictures with `-bf 2 -g 7`, so that a
+  group of planes opens the second its pictures belong to and only its header says so.
+  14,396 bytes, SHA-256: `9a84bbbcaf5714421fe1684808a3459a53832468efeeb3d13d9527f8e6b36ff6`.
 - `ffmpeg-libxvid-global-motion.avi`: Xvid 1.3.7 with global motion of three warping points.
   17,330 bytes, SHA-256: `69baaad98f5fbbb4684a82a10376983ef34af49dd1ab5190bd6f2b43ac169191`.
 - `ffmpeg-libxvid-global-motion-quarter-sample.avi`: the same with `-flags +qpel+mv4`, where the

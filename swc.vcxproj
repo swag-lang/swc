@@ -657,6 +657,7 @@
         <ClInclude Include="src\Support\Report\ScopedTimedLog.h"/>
         <ClInclude Include="src\Backend\Micro\MicroInstrInfo.h"/>
         <ClInclude Include="src\Backend\Micro\MicroLabelHelpers.h"/>
+        <ClInclude Include="src\Backend\Micro\MicroOperands.h"/>
         <ClInclude Include="src\Backend\Micro\MicroOptimizationLimits.h"/>
         <ClInclude Include="src\Backend\Micro\MicroPassHelpers.h"/>
         <ClInclude Include="src\Backend\Micro\MicroSsaState.h"/>
@@ -670,7 +671,6 @@
         <ClInclude Include="src\Backend\ABI\CallConv.h"/>
         <ClInclude Include="src\Backend\ABI\Abi.SystemV.h"/>
         <ClInclude Include="src\Backend\ABI\CallConvKind.h"/>
-        <ClInclude Include="src\Backend\Encoder\EncoderTypes.h"/>
         <ClInclude Include="src\Backend\Micro\MicroInstr.Def.inc"/>
         <ClInclude Include="src\Backend\ABI\ABICall.h"/>
         <ClInclude Include="src\Backend\ABI\ABICall.SystemV.h"/>
@@ -773,7 +773,6 @@
         <ClInclude Include="src\Compiler\CodeGen\Core\CodeGen.h"/>
         <ClInclude Include="src\Compiler\CodeGen\Core\CodeGenCallHelpers.h"/>
         <ClInclude Include="src\Compiler\CodeGen\Core\CodeGenConstantHelpers.h"/>
-        <ClInclude Include="src\Compiler\CodeGen\Core\CodeGenCString.h"/>
         <ClInclude Include="src\Compiler\CodeGen\Core\CodeGenExprView.h"/>
         <ClInclude Include="src\Compiler\Sema\Constant\ConstantEnumType.h"/>
         <ClInclude Include="src\Unittest\Format\FormatRewriteCheck.h"/>
@@ -842,6 +841,7 @@
         <ClInclude Include="src\Format\FormatPassUtil.h"/>
         <ClInclude Include="src\Format\FormatJob.h"/>
         <ClInclude Include="src\Format\Formatter.h"/>
+        <ClInclude Include="src\Format\FormatNamedStyle.h"/>
         <ClInclude Include="src\Format\FormatOptions.h"/>
         <ClInclude Include="src\Format\FormatOptionsLoader.h"/>
         <ClInclude Include="src\Compiler\Lexer\Tokens.Def.inc"/>
@@ -1008,6 +1008,7 @@
         <ClInclude Include="src\Compiler\Sema\Helpers\SemaCloneTypes.h"/>
         <ClInclude Include="src\Compiler\Sema\Helpers\SemaClone.h"/>
         <ClInclude Include="src\Compiler\Sema\Helpers\SemaInline.h"/>
+        <ClInclude Include="src\Compiler\Sema\Helpers\SemaInlineFrames.h"/>
         <ClInclude Include="src\Compiler\Sema\Helpers\SemaReexpandExpr.h"/>
         <ClInclude Include="src\Compiler\Sema\Helpers\SemaEscapeTypes.h"/>
         <ClInclude Include="src\Compiler\Sema\Helpers\SemaEscape.h"/>
@@ -1043,6 +1044,7 @@
         <ClInclude Include="src\Support\Thread\Job.h"/>
         <ClInclude Include="src\Support\Thread\JobManager.h"/>
         <ClInclude Include="src\Support\Thread\RaceCondition.h"/>
+        <ClInclude Include="src\Support\Thread\ThreadIndex.h"/>
         <ClInclude Include="src\Compiler\SourceContent.h"/>
         <ClInclude Include="src\Compiler\SourceFile.h"/>
         <ClInclude Include="src\Compiler\Verify.h"/>

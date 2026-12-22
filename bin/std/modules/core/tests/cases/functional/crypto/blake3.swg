@@ -391,3 +391,21 @@ func assertBlake3OutputDigest(output: [..] const u8, expected: Hash.Sha256.Diges
         Swag.require(derivedStorage[0] == 0xA5 and derivedStorage[length + 1] == 0x5A)
     }
 }
+
+// A large update that starts inside a chunk hashes its complete chunks on the workers without a
+// whole subtree to align on.
+#test
+{
+    let data  = blake3Pattern(70000)
+    let bytes = data.toSlice()
+    var expected, actual: [32] u8
+    expect Hash.Blake3.compute(bytes, expected)
+    for split in [1_u64, 1024, 1025, 5000]
+    {
+        var hash = Hash.Blake3.create()
+        hash.update(bytes[until split])
+        hash.update(bytes[split to])
+        expect hash.finalize(actual)
+        Swag.require(actual == expected)
+    }
+}

@@ -21,7 +21,7 @@ using Core
     scheduler.executor.start()
     defer scheduler.executor.close()
     let streaming = MeshStreaming.create(null, false, ref scheduler)
-    defer Memory.delete(streaming)
+    defer MeshStreaming.close(streaming)
     streaming.meshes.resize(2)
     let stale = streaming.loader.request({source: ref files, resource: "old", size: prefix.count})
     let live  = streaming.loader.request({source: ref files, resource: "live", size: prefix.count})
@@ -89,7 +89,7 @@ using Core
     files.add("last", bytes.toSlice())
     let index     = expect Streaming.Pack.Index.parse(bytes.toSlice())
     let streaming = MeshStreaming.create(null, false)
-    defer Memory.delete(streaming)
+    defer MeshStreaming.close(streaming)
     streaming.meshes.resize(65)
     let mesh = ref streaming.meshes[64]
     mesh.stage = .Header

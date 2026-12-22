@@ -1,7 +1,6 @@
 #pragma once
 #include "Compiler/Parser/Ast/AstNode.h"
 #include "Compiler/Sema/Core/AttributeList.h"
-#include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.h"
 #include "Support/Core/Flags.h"
 #include "Support/Core/RefTypes.h"
@@ -10,6 +9,11 @@ SWC_BEGIN_NAMESPACE();
 
 class SymbolEnum;
 class SemaScope;
+class SymbolFunction;
+class SymbolImpl;
+class SymbolInterface;
+class SymbolMap;
+class SymbolVariable;
 class Ast;
 struct SemaInlinePayload;
 
@@ -174,10 +178,9 @@ public:
     SemaNamedScope* currentNamedScope() const { return namedScope_; }
     void            setCurrentNamedScope(SemaNamedScope* scope) { namedScope_ = scope; }
 
-    SemaFrameContextFlags contextFlags() const { return contextFlags_; }
-    bool                  hasContextFlag(SemaFrameContextFlagsE flag) const { return contextFlags_.has(flag); }
-    void                  addContextFlag(SemaFrameContextFlagsE flag) { contextFlags_.add(flag); }
-    void                  removeContextFlag(SemaFrameContextFlagsE flag) { contextFlags_.remove(flag); }
+    bool hasContextFlag(SemaFrameContextFlagsE flag) const { return contextFlags_.has(flag); }
+    void addContextFlag(SemaFrameContextFlagsE flag) { contextFlags_.add(flag); }
+    void removeContextFlag(SemaFrameContextFlagsE flag) { contextFlags_.remove(flag); }
 
     AstNodeRef syntaxScopeNodeRef() const { return syntaxScopeNodeRef_; }
     void       setSyntaxScopeNodeRef(AstNodeRef nodeRef) { syntaxScopeNodeRef_ = nodeRef; }
@@ -196,11 +199,6 @@ public:
 
     SemaScope* upLookupScope() const { return upLookupScope_; }
     void       setUpLookupScope(SemaScope* scope) { upLookupScope_ = scope; }
-
-    bool ignoreRuntimeAccess() const { return ignoreRuntimeAccess_; }
-    void setIgnoreRuntimeAccess(bool value) { ignoreRuntimeAccess_ = value; }
-    bool ignoreRedirectedLookupSymMaps() const { return ignoreRedirectedLookupSymMaps_; }
-    void setIgnoreRedirectedLookupSymMaps(bool value) { ignoreRedirectedLookupSymMaps_ = value; }
 
     const BreakContext& currentBreakContext() const { return breakable_; }
     void                setCurrentBreakContent(AstNodeRef nodeRef, BreakContextKind kind);
@@ -302,11 +300,9 @@ private:
     SymbolAccess     access_ = SymbolAccess::Internal;
     MemberAccessSpec memberAccess_;
     // Fill the access header instead of reserving an aligned word for each flag group.
-    bool globalCompilerIfEnabled_       = true;
-    bool bindingScoped_                 = false;
-    bool deferBody_                     = false;
-    bool ignoreRuntimeAccess_           = false;
-    bool ignoreRedirectedLookupSymMaps_ = false;
+    bool globalCompilerIfEnabled_ = true;
+    bool bindingScoped_           = false;
+    bool deferBody_               = false;
 
     const SymbolMap* memberAccessMap_ = nullptr;
 

@@ -93,6 +93,7 @@ struct ViewerWindow
         fullScreenCaptionButton:     *CaptionButton
         informationCaptionButton:    *CaptionButton
         viewerCaptionButton:         *CaptionButton
+        contentsCaptionButton:       *CaptionButton
         recentCaptionButton:         *CaptionButton
         explorerPaneCaptionButton:   *CaptionButton
         lens:                        *Lens.View
@@ -153,6 +154,7 @@ struct ViewerWindow
     loadingWantedSince:      u64     // Monotonic microseconds at which the current wait began asking for the mark; zero outside a wait.
     loadingShownSince:       u64     // Monotonic microseconds at which the mark was shown; zero while it is hidden.
     choiceLoad:              ViewerChoiceLoad
+    contentsProbe:           ViewerContentsProbe
     smokeTimer:              maybe *Timer
     searchEncoding:          Text.Encoding
     searchStream:            File.FileStream
@@ -189,10 +191,7 @@ struct ViewerWindow
     openingFile:             ViewerClassifiedFile
     pendingMember:           String
     pendingMemberRecord:     u64  = Swag.U64.Max
-    pendingContent:          Array!{u8}
-    hasPendingContent:       bool
-    currentContent:          Array!{u8}
-    hasCurrentContent:       bool
+    pendingDocumentItem:     bool     // Whether `pendingMember` is an item a document holds.
     pendingFailure:          String
     pendingFile:             String
     pendingFileStep:         bool
@@ -273,6 +272,7 @@ struct ViewerWindow
     musicChoices:              Array!{MusicChoice}
     onlineMovies:              bool = true
     onlineMusic:               bool = true
+    showHiddenItems:           bool     // Whether Explorers list hidden files and folders.
     leftPanelWidth:            f32
     rightPanelWidth:           f32
     fileDlgState:              FileDlgState
@@ -782,6 +782,13 @@ impl IWnd for ViewerWindow
             return
         }
 
+        if .contentsProbe.load.claim(evt)
+        {
+            .contentsProbe.finish(me)
+            .refreshExplorerCaption()
+            return
+        }
+
         if not .choiceLoad.claim(evt)
         {
             evt.accepted = false
@@ -928,6 +935,7 @@ impl IWnd for ViewerWindow
         catch evt.serializer.serialize("ViewerWindow.language", ref me.language)
         catch evt.serializer.serialize("ViewerWindow.onlineMovies", ref me.onlineMovies)
         catch evt.serializer.serialize("ViewerWindow.onlineMusic", ref me.onlineMusic)
+        catch evt.serializer.serialize("ViewerWindow.showHiddenItems", ref me.showHiddenItems)
         catch evt.serializer.serialize("ViewerWindow.leftPanelWidth", ref me.leftPanelWidth)
         catch evt.serializer.serialize("ViewerWindow.rightPanelWidth", ref me.rightPanelWidth)
         catch evt.serializer.serialize("ViewerWindow.folderSameKind", ref me.folderSameKind)
@@ -1309,6 +1317,7 @@ impl ViewerWindow
         .outlineCaptionButton.enable(selected)
         .returnExplorerCaptionButton.enable(selected)
         .viewerCaptionButton.enable(selected)
+        .contentsCaptionButton.enable(selected)
         .informationCaptionButton.enable(selected or (.workspace?.wantsComparisonSheet() orelse false))
         let exploring = .isExploring() and not .fullScreen
         let folder    = exploring and not .explorer!.showingPlaces()
@@ -1319,6 +1328,14 @@ impl ViewerWindow
         let archiveFile = folder and .explorer and .explorer.listing.isArchive and .explorer.listingMatchesRequest
         let openFile    = not .isExploring() and not .currentFile.isEmpty()
         .viewerCaptionButton.show((openFile or archiveFile) and not .fullScreen)
+
+        // One place goes into a document and comes back out of it.
+        let inContents = .exploredDocument().count != 0
+        .contentsCaptionButton.show((inContents or .holdsContents()) and not .fullScreen)
+        .contentsCaptionButton.setChecked(inContents)
+        .contentsCaptionButton.toolTip = Format.toString("% (%)",
+                                                         .captionFileAction(inContents ? text.cmd_ReadDocument : text.cmd_ExploreContents),
+                                                         Input.formatKeyShortcut(.Alt, .Down))
         .refreshRecentCaption()
         let linkedPane = .workspace?.canToggleExplorerPane(me) orelse false
         .explorerPaneCaptionButton.toolTip = text.scene_LinkedExplorer
@@ -2110,6 +2127,14 @@ impl ViewerWindow
                 .hide()
             }
 
+            with result.contentsCaptionButton = CaptionButton.create(result.surface, .ExploreFolder, ViewerCommands.ExploreContents)
+            {
+                .updateFlags(.Toggle)
+                .setCheckIndicator(.Frame)
+                .sigPressed += func|window = result|(_) { window.captionDocument().postCommandEvent(ViewerCommands.ExploreContents) }
+                .hide()
+            }
+
             with result.recentCaptionButton = CaptionButton.create(result.surface, .History)
             {
                 .updateFlags(.Toggle)
@@ -2131,6 +2156,7 @@ impl ViewerWindow
             result.fullScreenCaptionButton     = primary.fullScreenCaptionButton
             result.informationCaptionButton    = primary.informationCaptionButton
             result.viewerCaptionButton         = primary.viewerCaptionButton
+            result.contentsCaptionButton       = primary.contentsCaptionButton
             result.explorerPaneCaptionButton   = primary.explorerPaneCaptionButton
         }
 

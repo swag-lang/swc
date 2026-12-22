@@ -133,21 +133,13 @@ namespace
         if (paramRef.isInvalid())
             return;
 
-        const AstNode* paramNode = &sema.node(paramRef);
-        while (paramNode->is(AstNodeId::AttributeList))
-        {
-            paramRef  = paramNode->cast<AstAttributeList>().nodeBodyRef;
-            paramNode = &sema.node(paramRef);
-        }
+        const AstNode* paramNode = &sema.node(SemaHelpers::skipAttributeLists(sema.ast(), paramRef));
 
         if (paramNode->is(AstNodeId::VarDeclList))
         {
-            const auto vars = sema.ast().nodeSpan(paramNode->cast<AstVarDeclList>().spanChildrenRef);
-            for (auto chunk = vars.chunksBegin(); chunk != vars.chunksEnd(); ++chunk)
-            {
-                for (const AstNodeRef varRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                    appendFunctionParamDesc(sema, varRef, outParams);
-            }
+            const auto vars = sema.ast().nodeRefs(paramNode->cast<AstVarDeclList>().spanChildrenRef);
+            for (const AstNodeRef varRef : vars)
+                appendFunctionParamDesc(sema, varRef, outParams);
             return;
         }
 
@@ -837,14 +829,10 @@ namespace
         if (!sema.ast().hasSpan(body.spanChildrenRef))
             return;
 
-        const auto fields = sema.ast().nodeSpan(body.spanChildrenRef);
-        auto       chunk  = fields.chunksBegin();
-        outFields.reserve(chunk.total);
-        for (; chunk != fields.chunksEnd(); ++chunk)
-        {
-            for (const AstNodeRef fieldRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                appendFunctionParamDesc(sema, fieldRef, outFields);
-        }
+        const auto fields = sema.ast().nodeRefs(body.spanChildrenRef);
+        outFields.reserve(fields.size());
+        for (const AstNodeRef fieldRef : fields)
+            appendFunctionParamDesc(sema, fieldRef, outFields);
     }
 
     Result deduceFromAnonymousStructPattern(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, AstNodeRef patternRef, const TypeInfo& argType, AstNodeRef argExprRef, uint32_t callArgIndex, CastFailure* outFailure, DeductionMode mode)
@@ -1457,13 +1445,17 @@ namespace
         GenericCallArgMapping                              mapping;
     };
 
-    bool buildGenericCallShape(Sema& sema, GenericCallShape& outShape, const SymbolFunction& root, const AstFunctionDecl& decl, std::span<AstNodeRef> args, AstNodeRef ufcsArg)
+    bool buildGenericCallShape(Sema& sema, GenericCallShape& outShape, const SymbolFunction& root, std::span<AstNodeRef> args, AstNodeRef ufcsArg)
     {
+        const auto* decl = root.declAs<AstFunctionDecl>();
+        if (!decl)
+            return false;
+
         outShape.declSema = SemaDeclHelpers::tryCreateForSymbol(sema, root, outShape.declSemaHolder);
         if (!outShape.declSema)
             outShape.declSema = &sema;
 
-        collectFunctionParamDescsImpl(*outShape.declSema, root, decl, outShape.params);
+        collectFunctionParamDescsImpl(*outShape.declSema, root, *decl, outShape.params);
 
         const bool prependUfcsArg = ufcsArg.isValid() && (!root.isMethod() || genericFunctionParamsExposeReceiver(sema, outShape.params.span()));
         return buildGenericCallArgMapping(sema, outShape.params.span(), args, ufcsArg, prependUfcsArg, outShape.mapping);
@@ -1506,12 +1498,8 @@ namespace SemaGeneric
         if (outFailureArgIndex)
             *outFailureArgIndex = UINT32_MAX;
 
-        const auto* decl = root.declAs<AstFunctionDecl>();
-        if (!decl)
-            return Result::Continue;
-
         GenericCallShape shape;
-        if (!buildGenericCallShape(sema, shape, root, *decl, args, ufcsArg))
+        if (!buildGenericCallShape(sema, shape, root, args, ufcsArg))
             return Result::Continue;
 
         Sema*       declSema = shape.declSema;
@@ -1653,12 +1641,8 @@ namespace SemaGeneric
         if (std::ranges::none_of(genericParams, [](const GenericParamDesc& param) { return param.isErased(); }))
             return Result::Continue;
 
-        const auto* decl = root.declAs<AstFunctionDecl>();
-        if (!decl)
-            return Result::Continue;
-
         GenericCallShape shape;
-        if (!buildGenericCallShape(sema, shape, root, *decl, args, ufcsArg))
+        if (!buildGenericCallShape(sema, shape, root, args, ufcsArg))
             return Result::Continue;
 
         Sema*       declSema = shape.declSema;
@@ -1718,7 +1702,7 @@ namespace SemaGeneric
             return Result::Continue;
 
         GenericCallShape shape;
-        if (!buildGenericCallShape(sema, shape, function, *decl, args, ufcsArg))
+        if (!buildGenericCallShape(sema, shape, function, args, ufcsArg))
             return Result::Continue;
 
         Sema*       declSema = shape.declSema;

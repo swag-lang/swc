@@ -633,11 +633,12 @@ impl ViewerWorkspace
     func attachDocument(workspace: *ViewerWorkspace, view: *SceneView, remember: bool, viewerVisit = false)
     {
         let document = ViewerWindow.create(workspace, createViewerPluginRegistry(), workspace)
-        view.document         = document
-        document.focusPolicy  = .Click
-        document.playMode     = view.playMode
-        document.onlineMovies = workspace.primary.onlineMovies
-        document.onlineMusic  = workspace.primary.onlineMusic
+        view.document            = document
+        document.focusPolicy     = .Click
+        document.playMode        = view.playMode
+        document.onlineMovies    = workspace.primary.onlineMovies
+        document.onlineMusic     = workspace.primary.onlineMusic
+        document.showHiddenItems = workspace.primary.showHiddenItems
         document.applyFullScreenPresentation(workspace.primary.fullScreen)
         if view.readState
         {
@@ -947,7 +948,7 @@ impl ViewerWorkspace
         {
             for ref view in scene.views where view.document and
                                               (not view.document.committedMember.isEmpty() or
-                                               (view.sessionExplorer()?.listing.isContainer() orelse false))
+                                               (view.sessionExplorer()?.listing.isArchive orelse false))
             {
                 keepViews = true
                 break
@@ -1160,9 +1161,10 @@ impl ViewerWorkspace
             previous.closeInformation()
             previous.concealViewerBar()
             .vacancy = ViewerWindow.create(me, createViewerPluginRegistry(), me)
-            .vacancy.focusPolicy  = .Click
-            .vacancy.onlineMovies = .primary.onlineMovies
-            .vacancy.onlineMusic  = .primary.onlineMusic
+            .vacancy.focusPolicy     = .Click
+            .vacancy.onlineMovies    = .primary.onlineMovies
+            .vacancy.onlineMusic     = .primary.onlineMusic
+            .vacancy.showHiddenItems = .primary.showHiddenItems
             .vacancy.applyFullScreenPresentation(.primary.fullScreen)
             .vacancy.home.show()
             .vacancy.home.refresh()

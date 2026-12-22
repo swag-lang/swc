@@ -63,8 +63,90 @@ func childPath(path, name: string)->String
     return path == "/" ? String.join("/", name) : String.join(path, "/", name)
 }
 
+private const MaxScannedPairs = 32
+
+// Finds the rules of a map with many of them.
+private struct MapLookup
+{
+    map:      *const NamespaceMap
+    bySource: HashTable!{String, u32}
+    byTarget: HashTable!{String, u32}
+}
+
+private impl MapLookup
+{
+    func create(map: *const NamespaceMap)->MapLookup
+    {
+        var result = MapLookup{map: map}
+        for ref pair, index in map.pairs
+        {
+            result.bySource.add(pair.source, cast(u32, index))
+            result.byTarget.add(pair.target, cast(u32, index))
+        }
+
+        return result
+    }
+
+    // Returns the longest path of `table` that is `path` or above it, empty when there is none.
+    func closest(table: *const HashTable!{String, u32}, path: string)->string
+    {
+        var ancestor = path
+        while ancestor != "/" and not table.contains(ancestor)
+        {
+            ancestor = parentPath(ancestor)
+        }
+
+        return table.contains(ancestor) ? ancestor : ""
+    }
+
+    // Does what `NamespaceMap.translate` does for the path of a prim.
+    mtd const translate(path: string)->String
+    {
+        let source = closest(ref .bySource, path)
+        if not source.count
+        {
+            return {}
+        }
+
+        let rule   = ref .map.pairs[.bySource.getOrDefault(source, 0_u32)]
+        let result = NamespaceMap.ofPair(rule.source, rule.target).translate(path)
+        return closest(ref .byTarget, result).count > rule.target.count ? String{} : result
+    }
+}
+
 impl NamespaceMap
 {
+    // Does what `compose` does, without comparing each rule to all the others.
+    private func composeLarge(outer, inner: NamespaceMap)->NamespaceMap
+    {
+        let forward = MapLookup.create(ref outer)
+        let inverse = inner.inverse()
+        let back    = MapLookup.create(ref inverse)
+        var pairs: Array!{PathPair}
+        for ref pair in inner.pairs
+        {
+            pairs.add(PathPair{pair.source, forward.translate(pair.target)})
+        }
+
+        for ref pair in outer.pairs
+        {
+            pairs.add(PathPair{back.translate(pair.source), pair.target})
+        }
+
+        var result: #returntype
+        var known:  HashSet!{String}
+        for ref pair in pairs
+            where not pair.source.isEmpty() and
+                  not pair.target.isEmpty() and
+                  not known.contains(pair.source)
+        {
+            known.add(pair.source)
+            result.pairs.add(deref pair)
+        }
+
+        return result
+    }
+
     func ofPair(source, target: string)->NamespaceMap
     {
         var result: #returntype
@@ -148,6 +230,11 @@ impl NamespaceMap
     // Returns the map that applies `inner` and then `outer`.
     func compose(outer, inner: NamespaceMap)->NamespaceMap
     {
+        if outer.pairs.count + inner.pairs.count > MaxScannedPairs
+        {
+            return composeLarge(outer, inner)
+        }
+
         var result: #returntype
         for ref pair in inner.pairs
         {

@@ -463,11 +463,6 @@ void SymbolMap::getAllSymbols(SmallVector<const Symbol*, 4>& out, bool includeIg
     getAllSorted<SymbolKind::Invalid>(out, includeIgnored);
 }
 
-void SymbolMap::getAllFunctions(std::vector<const Symbol*>& out, bool includeIgnored) const
-{
-    getAllSorted<SymbolKind::Function>(out, includeIgnored);
-}
-
 void SymbolMap::getAllFunctions(SmallVector<const Symbol*, 4>& out, bool includeIgnored) const
 {
     getAllSorted<SymbolKind::Function>(out, includeIgnored);

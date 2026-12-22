@@ -1,14 +1,17 @@
 #global namespace Hash
 #global #[Swag.Safety(.Overflow, false)]
 
+internal const Sha256InitialState: [8] u32 = [
+    0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
+    0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19]
+
 // Computes a SHA-256 digest incrementally.
 public struct Sha256
 {
     internal
     {
-        data:  [64] u8
-        state: [8] u32 = [0x6A09E667, 0xBB67AE85, 0x3C6EF372, 0xA54FF53A,
-                          0x510E527F, 0x9B05688C, 0x1F83D9AB, 0x5BE0CD19]
+        data:       [64] u8
+        state:      [8] u32 = Sha256InitialState
         dataLength: u32
         bitLength:  u64
     }
@@ -35,82 +38,23 @@ impl Sha256
     }
 
     #[Swag.Inline]
-    mtd finalizeBlocks()
-    {
-        .bitLength         += .dataLength * 8
-        .data[.dataLength] = 0x80
-        var used = .dataLength + 1
-        if used > 56
-        {
-            Swag.memset(.data.buffer + used, 0, 64 - used)
-            .transformBlocks(.data, 1)
-            used = 0
-        }
-
-        Swag.memset(.data.buffer + used, 0, 56 - used)
-        cast([*] u64, .data.buffer)[7] = Math.nativeToBigEndian(.bitLength)
-        .transformBlocks(.data, 1)
-    }
-
-    #[Swag.Inline]
     mtd finishHmacInner()->[*] const u32
     {
-        .finalizeBlocks()
+        finalizeShaBlocks(me)
         return .state.buffer
     }
 
     // The keyed prefix occupies one block and the outer input is one digest.
     mtd finishHmacOuter!{DigestWords: u64}(digest: [*] const u32)->[*] const u32
     {
-        const DigestSize   = DigestWords * #sizeof(u32)
-        const LengthOffset = 56
-        const BitLength    = (64 + DigestSize) * 8
-        Crypto.writeSha2HmacDigest!{DigestWords}(digest, .data.buffer)
+        const DigestSize = DigestWords * #sizeof(u32)
+        const BitLength  = (ShaBlockSize + DigestSize) * 8
+        Crypto.writeSha2Digest!{DigestWords}(digest, .data.buffer)
         .data[DigestSize] = 0x80
-        Swag.memset(.data.buffer + DigestSize + 1, 0, LengthOffset - DigestSize - 1)
-        cast([*] u64, .data.buffer)[7] = Math.nativeToBigEndian(BitLength)
+        Swag.memset(.data.buffer + DigestSize + 1, 0, ShaLengthOffset - DigestSize - 1)
+        Math.writeBigEndian!{u64}(.data.buffer + ShaLengthOffset, BitLength)
         .transformBlocks(.data, 1)
         return .state.buffer
-    }
-
-    // The padding buffer is zero-filled and spans one or two blocks.
-    #[Swag.Inline]
-    mtd appendPadding(buffer: [..] const u8, padding: [*] u8, blocks: u64)
-    {
-        let bytes = buffer.count % 64
-        if bytes
-        {
-            Swag.memcpy(padding, buffer.buffer + (buffer.count - bytes), bytes)
-        }
-
-        padding[bytes] = 0x80
-        cast([*] u64, padding)[blocks * 8 - 1] = Math.nativeToBigEndian(buffer.count * 8)
-        .transformBlocks(padding, blocks)
-    }
-
-    mtd appendDoublePadding(buffer: [..] const u8)
-    {
-        var padding: [128] u8
-        .appendPadding(buffer, padding, 2)
-    }
-
-    mtd computeShort(buffer: [..] const u8)
-    {
-        // Read complete blocks directly and copy only the final partial block.
-        let blocks = buffer.count / 64
-        if blocks
-        {
-            .transformBlocks(buffer.buffer, blocks)
-        }
-
-        if buffer.count % 64 < 56
-        {
-            .appendPadding(buffer, .data, 1)
-        }
-        else
-        {
-            .appendDoublePadding(buffer)
-        }
     }
 
     mtd transformBlocks(buf: [*] const u8, blocks: u64)
@@ -421,7 +365,7 @@ public impl Sha256
     // Call [[reset]] before reusing this value after finalization.
     mtd finalize()->Digest
     {
-        .finalizeBlocks()
+        finalizeShaBlocks(me)
         return .state
     }
 
@@ -434,60 +378,15 @@ public impl Sha256
     // Includes `buffer` in the running digest.
     mtd update(buffer: [..] const u8)
     {
-        var remaining = buffer.count
-        if remaining == 0
-        {
-            return
-        }
-
-        var input = buffer.buffer
-
-        if .dataLength
-        {
-            let copied = Math.min(remaining, 64 - cast(u64, .dataLength))
-            Swag.memcpy(.data.buffer + .dataLength, input, copied)
-            .dataLength += cast(u32, copied)
-            if .dataLength < 64
-            {
-                return
-            }
-
-            .transformBlocks(.data, 1)
-            .bitLength  += 512
-            .dataLength = 0
-            input       += copied
-            remaining   -= copied
-        }
-
-        let blocks = remaining / 64
-        if blocks
-        {
-            .transformBlocks(input, blocks)
-            let processed = blocks * 64
-            .bitLength += processed * 8
-            input      += processed
-            remaining  -= processed
-        }
-
-        if remaining
-        {
-            Swag.memcpy(.data.buffer, input, remaining)
-            .dataLength = cast(u32, remaining)
-        }
+        updateShaBlocks(me, buffer)
     }
 
     // Computes the SHA-256 digest of `buffer` in one operation.
     func compute(buffer: [..] const u8)->Digest
     {
-        var v: Sha256
-        if buffer.count < 184
-        {
-            v.computeShort(buffer)
-            return v.state
-        }
-
-        v.update(buffer)
-        return v.finalize()
+        var hash: Sha256
+        computeShaBlocks(ref hash, buffer)
+        return hash.state
     }
 }
 
@@ -508,6 +407,10 @@ impl Sha224
 
     #[Swag.Inline]
     mtd finishHmacOuter(digest: [*] const u32)->[*] const u32 => .core.finishHmacOuter!{7}(digest)
+
+    // SHA-224 keeps the first seven words of the SHA-256 state.
+    #[Swag.Inline]
+    mtd const digest()->Digest => deref cast(*const Digest, .core.state.buffer)
 }
 
 public impl Sha224
@@ -538,7 +441,7 @@ public impl Sha224
     // Clears the current sequence state.
     mtd clear()
     {
-        Swag.memset(me, 0, #sizeof(Sha224))
+        Crypto.secureClear(me)
     }
 
     // Finalizes the current sequence and returns its 224-bit digest.
@@ -549,14 +452,8 @@ public impl Sha224
             .reset()
         }
 
-        let fullDigest = .core.finalize()
-        var result: #returntype
-        for index in result.count
-        {
-            result[index] = fullDigest[index]
-        }
-
-        return result
+        finalizeShaBlocks(ref .core)
+        return .digest()
     }
 
     // Computes the SHA-224 digest of `buffer` in one operation.
@@ -564,14 +461,7 @@ public impl Sha224
     {
         var hash: Sha224
         hash.reset()
-        if buffer.count < 184
-        {
-            hash.core.computeShort(buffer)
-            let prefix = cast(*const Digest, hash.core.state.buffer)
-            return deref prefix
-        }
-
-        hash.update(buffer)
-        return hash.finalize()
+        computeShaBlocks(ref hash.core, buffer)
+        return hash.digest()
     }
 }

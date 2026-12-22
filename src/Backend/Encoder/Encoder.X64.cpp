@@ -346,6 +346,22 @@ namespace
         return op.hasWideImmediateValue() ? canEncodeOpImmediate(op.wideImmediateValue(), opBits) : canEncodeOpImmediate(op.valueU64, opBits);
     }
 
+    // A stored immediate too large for its width is cut to it; a width no store has becomes a qword.
+    void setStoredImmediateIssue(MicroConformanceIssue& outIssue, uint8_t immediateIndex, uint8_t opBitsIndex, MicroOpBits opBits)
+    {
+        if (opBits != MicroOpBits::B8 && opBits != MicroOpBits::B16 && opBits != MicroOpBits::B32)
+        {
+            outIssue.kind             = MicroConformanceIssueKind::NormalizeOpBits;
+            outIssue.operandIndex     = opBitsIndex;
+            outIssue.normalizedOpBits = MicroOpBits::B64;
+            return;
+        }
+
+        outIssue.kind          = MicroConformanceIssueKind::ClampImmediate;
+        outIssue.operandIndex  = immediateIndex;
+        outIssue.valueLimitU64 = getBitsMask(opBits);
+    }
+
     // The four widths every integer form encodes. Anything else has to be normalized first, so
     // this records the issue and answers whether the caller should stop.
     bool requireStandardIntOpBits(MicroConformanceIssue& outIssue, MicroOpBits opBits, uint8_t operandIndex, MicroOpBits normalized = MicroOpBits::B64)
@@ -1798,25 +1814,8 @@ bool X64Encoder::queryConformanceIssue(MicroConformanceIssue& outIssue, const Mi
 
         if (!immediateIsEncodable)
         {
-            outIssue.kind         = MicroConformanceIssueKind::ClampImmediate;
-            outIssue.operandIndex = 3;
-            switch (ops[1].opBits)
-            {
-                case MicroOpBits::B8:
-                    outIssue.valueLimitU64 = 0xFF;
-                    return true;
-                case MicroOpBits::B16:
-                    outIssue.valueLimitU64 = 0xFFFF;
-                    return true;
-                case MicroOpBits::B32:
-                    outIssue.valueLimitU64 = 0xFFFFFFFF;
-                    return true;
-                default:
-                    outIssue.kind             = MicroConformanceIssueKind::NormalizeOpBits;
-                    outIssue.operandIndex     = 1;
-                    outIssue.normalizedOpBits = MicroOpBits::B64;
-                    return true;
-            }
+            setStoredImmediateIssue(outIssue, 3, 1, ops[1].opBits);
+            return true;
         }
     }
 
@@ -1832,25 +1831,8 @@ bool X64Encoder::queryConformanceIssue(MicroConformanceIssue& outIssue, const Mi
 
         if (!immediateIsEncodable)
         {
-            outIssue.kind         = MicroConformanceIssueKind::ClampImmediate;
-            outIssue.operandIndex = 7;
-            switch (ops[4].opBits)
-            {
-                case MicroOpBits::B8:
-                    outIssue.valueLimitU64 = 0xFF;
-                    return true;
-                case MicroOpBits::B16:
-                    outIssue.valueLimitU64 = 0xFFFF;
-                    return true;
-                case MicroOpBits::B32:
-                    outIssue.valueLimitU64 = 0xFFFFFFFF;
-                    return true;
-                default:
-                    outIssue.kind             = MicroConformanceIssueKind::NormalizeOpBits;
-                    outIssue.operandIndex     = 4;
-                    outIssue.normalizedOpBits = MicroOpBits::B64;
-                    return true;
-            }
+            setStoredImmediateIssue(outIssue, 7, 4, ops[4].opBits);
+            return true;
         }
     }
 

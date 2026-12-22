@@ -60,30 +60,28 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   normal end behavior.
 - Related: app.scope.audio.002
 
-### app.scope.video.004 — Chapters, editions, markers, and full seek history are absent
+### app.scope.video.004 — Temporary markers and sidecar chapter files are absent
 
-- Evidence: container chapters and Matroska editions are not surfaced. [mpv](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst)
-  offers edition selection. Return Before Last Jump
-  restores one deliberate seek's source position; repeated seeks have no back/forward history
-  or temporary bookmarks.
-- Next: normalize container chapters/editions and sidecar chapter files into a landmark track,
-  followed by session bookmarks and navigation history.
-- Done when: chapter list, previous/next, edition selection, temporary named markers, and
-  back/forward preserve exact times; invalid/overlapping chapters warn; and bookmarks export without
-  modifying the video.
+- Evidence: container chapters and Matroska editions mark the timeline and drive the chapter
+  commands, and deliberate seeks have a back and forward history. A reader cannot mark a time of
+  their own, and a chapter list stored beside the video is ignored. Ordered Matroska editions list
+  their chapters at source times; playback does not follow the order they author, and editions
+  are numbered because the container reader does not report their titles.
+- Next: read sidecar chapter files into the same `ChapterMarks`, then add named session markers
+  to it.
+- Done when: temporary named markers and sidecar chapters appear with the container's own at exact
+  times, and markers export without modifying the video.
 - Related: std.video.051
 
-### app.scope.video.005 — Timeline seeking has no thumbnails or buffered/decode-cost feedback
+### app.scope.video.005 — Timeline previews do not show their decode cost
 
-- Evidence: dragging shows a time position, seeking can show a loading overlay over the image,
-  and the timeline shades the known indexed prefix. Explorer thumbnail decoding is separate.
-  Hovering over the paused timeline in the published Big Buck Bunny excerpt shows a Seek tooltip
-  without a frame preview, keyframe marks, decode distance or seek-accuracy indication.
-- Next: build cancellable thumbnail tiles at keyframe-spaced landmarks with a strict memory and CPU
-  budget, then annotate pending and ready ranges.
-- Done when: hover and keyboard scrubbing preview nearby frames, obsolete requests cancel,
-  exact versus approximate results are labelled, sparse indexes remain usable, and playback has
-  priority over thumbnail work.
+- Evidence: hovering, dragging and a slow paused seek preview the picture near the time. A picture
+  is labelled exact only where the frame decodes alone, and pictures above 4096 × 2304 are not
+  previewed. The timeline draws neither the clean points nor the places already previewed, and a
+  decode in flight finishes its picture before a newer request starts.
+- Next: expose the clean-point times of an indexed container and mark the ready places.
+- Done when: the timeline tells ready ranges from costly ones, and a long decode stops as soon as
+  its preview is no longer wanted.
 
 ### app.scope.video.006 — Video geometry has no explicit transform controls
 

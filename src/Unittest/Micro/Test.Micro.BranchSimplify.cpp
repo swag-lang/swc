@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroOperands.h"
 
 #if SWC_HAS_UNITTEST
 
@@ -830,14 +831,7 @@ namespace
         builder.emitLoadRegImm(vOther, ApInt(0, 64), MicroOpBits::B64);
         builder.emitCmpRegImm(vIndex, ApInt(0, 32), MicroOpBits::B32);
         const MicroInstrRef placeholder = builder.instructions().lastInstructionRef();
-        MicroInstrOperand   compare[7]  = {};
-        compare[0].reg                  = vBase;
-        compare[1].reg                  = vIndex;
-        compare[2].opBits               = MicroOpBits::B32;
-        compare[3].opBits               = MicroOpBits::B64;
-        compare[4].valueU64             = 4;
-        compare[5].valueU64             = 0;
-        compare[6].setImmediateValue(ApInt(0, 32));
+        const auto          compare     = MicroOperands::amcImm(vBase, vIndex, MicroOpBits::B32, MicroOpBits::B64, 4, 0, ApInt(0, 32));
         builder.instructions().insertDerivedBefore(builder.operands(), placeholder, MicroInstrOpcode::CmpAmcImm, compare);
         builder.instructions().erase(placeholder);
         builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, labelRet);

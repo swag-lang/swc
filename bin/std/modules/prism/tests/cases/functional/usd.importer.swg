@@ -48,7 +48,7 @@ def Xform "World" (
     def Points "Cloud" { point3f[] points = [(0, 0, 0), (1, 1, 1)] }
     def SphereLight "Lamp" { float inputs:intensity = 3; float inputs:shaping:cone:angle = 30 }
     def Camera "Lens" { float focalLength = 35 }
-    def BasisCurves "Hair" {}
+    def HermiteCurves "Hair" {}
 }
 """
 
@@ -140,7 +140,7 @@ func checkIndices(scene: *const Scene)
     checkIndices(ref scene)
     Swag.require(scene.meshes.count == 5 and scene.lights.count == 1 and scene.cameras.count == 1)
     Swag.require(scene.animations.count == 1 and scene.lights[0].kind == .Spot)
-    Swag.require(scene.ignoredExtensions.count == 1 and scene.ignoredExtensions[0] == "UsdGeomBasisCurves")
+    Swag.require(scene.ignoredExtensions.count == 1 and scene.ignoredExtensions[0] == "UsdGeomHermiteCurves")
 
     discard catch reader.load(Everything, null, {maxInputBytes: 100}) as e
     {

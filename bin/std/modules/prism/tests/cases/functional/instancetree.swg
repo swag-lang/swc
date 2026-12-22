@@ -134,7 +134,7 @@ func clean(dirty: *DirtyRecords)
             var seed = 0x2545_F491_u64 + count
             for index in count
             {
-                seed = seed * 6364136223846793005 + 1442695040888963407
+                seed = seed * #wrap 6364136223846793005 + #wrap 1442695040888963407
                 let at     = cast(f32, index)
                 var center = Vector3{cast(f32, (seed >> 20) % 97) - 48, cast(f32, (seed >> 32) % 31) - 15, cast(f32, (seed >> 44) % 61) - 30}
                 switch layout

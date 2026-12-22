@@ -563,12 +563,7 @@ namespace
         const SemaNodeView        placeView    = codeGen.viewType(placeRef);
         if (placeView.type() && placeView.type()->isReference())
         {
-            MicroReg targetReg = placePayload.reg;
-            if (placePayload.isAddress())
-            {
-                targetReg = codeGen.nextVirtualIntRegister();
-                codeGen.builder().emitLoadRegMem(targetReg, placePayload.reg, 0, MicroOpBits::B64);
-            }
+            const MicroReg targetReg = codeGen.valueReg(placePayload);
 
             return CodeGenFunctionHelpers::emitMovedFromDefaultValue(codeGen, typeRef, targetReg);
         }

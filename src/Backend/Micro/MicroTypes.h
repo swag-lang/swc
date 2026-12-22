@@ -384,6 +384,22 @@ enum class MicroOp : uint8_t
     VecPermQ64,
 };
 
+// The two-operand integer operations every scalar width and every memory form has.
+inline bool isScalarAluOp(const MicroOp op)
+{
+    switch (op)
+    {
+        case MicroOp::Add:
+        case MicroOp::Subtract:
+        case MicroOp::And:
+        case MicroOp::Or:
+        case MicroOp::Xor:
+            return true;
+        default:
+            return false;
+    }
+}
+
 inline bool isScalarShiftOp(const MicroOp op)
 {
     switch (op)
@@ -398,6 +414,12 @@ inline bool isScalarShiftOp(const MicroOp op)
         default:
             return false;
     }
+}
+
+// The scalar shifts that drop the bits they push out, so not the rotations.
+inline bool isScalarDroppingShiftOp(const MicroOp op)
+{
+    return op == MicroOp::ShiftLeft || op == MicroOp::ShiftArithmeticLeft || op == MicroOp::ShiftRight || op == MicroOp::ShiftArithmeticRight;
 }
 
 // True for the scalar integer operations whose result does not depend on the

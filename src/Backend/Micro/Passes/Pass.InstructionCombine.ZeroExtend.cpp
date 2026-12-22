@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -658,10 +659,7 @@ namespace InstructionCombine
                 return;
             }
 
-            MicroInstrOperand moveOps[3];
-            moveOps[0].reg    = dst;
-            moveOps[1].reg    = src;
-            moveOps[2].opBits = MicroOpBits::B64;
+            const auto moveOps = MicroOperands::regReg(dst, src, MicroOpBits::B64);
             ctx.emitRewrite(ref, MicroInstrOpcode::LoadRegReg, moveOps);
         }
     }
@@ -1395,11 +1393,7 @@ namespace InstructionCombine
         if (!ctx.claimAll({ref}))
             return false;
 
-        MicroInstrOperand leaOps[4];
-        leaOps[0].reg      = ops[0].reg;
-        leaOps[1].reg      = base;
-        leaOps[2].opBits   = MicroOpBits::B64;
-        leaOps[3].valueU64 = defOps[3].valueU64;
+        const auto leaOps = MicroOperands::regMem(ops[0].reg, base, MicroOpBits::B64, defOps[3].valueU64);
         ctx.emitRewrite(ref, MicroInstrOpcode::LoadAddrRegMem, leaOps);
         return true;
     }
@@ -1495,25 +1489,14 @@ namespace InstructionCombine
         const MicroReg quotient = remainder ? MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++) : dividend;
         if (remainder)
         {
-            MicroInstrOperand copyOps[3];
-            copyOps[0].reg    = quotient;
-            copyOps[1].reg    = dividend;
-            copyOps[2].opBits = MicroOpBits::B64;
+            const auto copyOps = MicroOperands::regReg(quotient, dividend, MicroOpBits::B64);
             ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegReg, copyOps);
         }
 
-        MicroInstrOperand mulOps[4];
-        mulOps[0].reg     = quotient;
-        mulOps[1].opBits  = MicroOpBits::B64;
-        mulOps[2].microOp = MicroOp::MultiplySigned;
-        mulOps[3].setImmediateValue(ApInt(multiplier, 64));
+        const auto mulOps = MicroOperands::regOpImm(quotient, MicroOpBits::B64, MicroOp::MultiplySigned, ApInt(multiplier, 64));
         ctx.emitInsertBefore(ref, MicroInstrOpcode::OpBinaryRegImm, mulOps);
 
-        MicroInstrOperand shiftOps[4];
-        shiftOps[0].reg     = quotient;
-        shiftOps[1].opBits  = MicroOpBits::B64;
-        shiftOps[2].microOp = MicroOp::ShiftRight;
-        shiftOps[3].setImmediateValue(ApInt(shift, 64));
+        const auto shiftOps = MicroOperands::regOpImm(quotient, MicroOpBits::B64, MicroOp::ShiftRight, ApInt(shift, 64));
         if (!remainder)
         {
             ctx.emitRewrite(ref, MicroInstrOpcode::OpBinaryRegImm, shiftOps);
@@ -1523,18 +1506,10 @@ namespace InstructionCombine
 
         // The product of the quotient and the divisor never passes the
         // dividend, so the difference keeps the upper half clear.
-        MicroInstrOperand backOps[4];
-        backOps[0].reg     = quotient;
-        backOps[1].opBits  = MicroOpBits::B64;
-        backOps[2].microOp = MicroOp::MultiplySigned;
-        backOps[3].setImmediateValue(ApInt(divisor, 64));
+        const auto backOps = MicroOperands::regOpImm(quotient, MicroOpBits::B64, MicroOp::MultiplySigned, ApInt(divisor, 64));
         ctx.emitInsertBefore(ref, MicroInstrOpcode::OpBinaryRegImm, backOps);
 
-        MicroInstrOperand subOps[4];
-        subOps[0].reg     = dividend;
-        subOps[1].reg     = quotient;
-        subOps[2].opBits  = MicroOpBits::B64;
-        subOps[3].microOp = MicroOp::Subtract;
+        const auto subOps = MicroOperands::regRegOp(dividend, quotient, MicroOpBits::B64, MicroOp::Subtract);
         ctx.emitRewrite(ref, MicroInstrOpcode::OpBinaryRegReg, subOps);
         return true;
     }
@@ -1693,11 +1668,8 @@ namespace InstructionCombine
         const MicroOpBits copyBits = MicroOpBits::B64;
         if (!quotient.isValid())
         {
-            quotient = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
-            MicroInstrOperand copyOps[3];
-            copyOps[0].reg    = quotient;
-            copyOps[1].reg    = dividend;
-            copyOps[2].opBits = copyBits;
+            quotient           = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
+            const auto copyOps = MicroOperands::regReg(quotient, dividend, copyBits);
             ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegReg, copyOps);
 
             MicroInstrOperand divideOps[4];
@@ -1716,18 +1688,12 @@ namespace InstructionCombine
             }
             ctx.emitInsertBefore(ref, inst.op, divideOps);
 
-            MicroInstrOperand takeOps[3];
-            takeOps[0].reg    = laterDst;
-            takeOps[1].reg    = quotient;
-            takeOps[2].opBits = copyBits;
+            const auto takeOps = MicroOperands::regReg(laterDst, quotient, copyBits);
             ctx.emitRewrite(laterRef, MicroInstrOpcode::LoadRegReg, takeOps);
         }
 
-        const MicroReg    product = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
-        MicroInstrOperand productCopyOps[3];
-        productCopyOps[0].reg    = product;
-        productCopyOps[1].reg    = quotient;
-        productCopyOps[2].opBits = copyBits;
+        const MicroReg product        = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
+        const auto     productCopyOps = MicroOperands::regReg(product, quotient, copyBits);
         ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegReg, productCopyOps);
 
         MicroInstrOperand mulOps[4];
@@ -1746,11 +1712,7 @@ namespace InstructionCombine
         }
         ctx.emitInsertBefore(ref, inst.op, mulOps);
 
-        MicroInstrOperand subOps[4];
-        subOps[0].reg     = dividend;
-        subOps[1].reg     = product;
-        subOps[2].opBits  = bits;
-        subOps[3].microOp = MicroOp::Subtract;
+        const auto subOps = MicroOperands::regRegOp(dividend, product, bits, MicroOp::Subtract);
         ctx.emitRewrite(ref, MicroInstrOpcode::OpBinaryRegReg, subOps);
         return true;
     }

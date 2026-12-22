@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Encoder/Immediate.X64.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.ForwardRegTouch.h"
 #include "Backend/Micro/Passes/Pass.PostRAPeephole.Internal.h"
@@ -326,10 +327,8 @@ namespace PostRaPeephole
         if (!ctx.claimAll({defRef}))
             return false;
 
-        MicroInstrOperand clearOps[2];
-        clearOps[0].reg    = dst;
-        clearOps[1].opBits = bits;
-        ctx.emitRewrite(defRef, MicroInstrOpcode::ClearReg, std::span<const MicroInstrOperand>(clearOps, 2));
+        const auto clearOps = MicroOperands::reg(dst, bits);
+        ctx.emitRewrite(defRef, MicroInstrOpcode::ClearReg, clearOps);
         return true;
     }
 
@@ -373,10 +372,8 @@ namespace PostRaPeephole
         if (!ctx.claimAll({clearRef, copyRef}))
             return false;
 
-        MicroInstrOperand newOps[2];
-        newOps[0].reg    = dst;
-        newOps[1].opBits = bits;
-        ctx.emitRewrite(clearRef, MicroInstrOpcode::ClearReg, std::span<const MicroInstrOperand>(newOps, 2));
+        const auto newOps = MicroOperands::reg(dst, bits);
+        ctx.emitRewrite(clearRef, MicroInstrOpcode::ClearReg, newOps);
         ctx.emitErase(copyRef);
         return true;
     }

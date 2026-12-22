@@ -77,13 +77,7 @@ namespace
     MicroReg materializeParallelBound(CodeGen& codeGen, AstNodeRef nodeRef)
     {
         const CodeGenNodePayload& payload = codeGen.payload(codeGen.resolvedNodeRef(nodeRef));
-        const MicroReg            outReg  = codeGen.nextVirtualIntRegister();
-        if (payload.isAddress())
-            codeGen.builder().emitLoadRegMem(outReg, payload.reg, 0, MicroOpBits::B64);
-        else
-            codeGen.builder().emitLoadRegReg(outReg, payload.reg, MicroOpBits::B64);
-
-        return outReg;
+        return codeGen.copyValueReg(payload);
     }
 }
 

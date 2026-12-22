@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Pixel, Gui, Audio
+using Core, Pixel, Gui, Audio, Video
 
 // Swag writes these temporary peers before atomically publishing a finished file.
 func explorerTemporaryPeer(path: string)->bool
@@ -9,11 +9,22 @@ func explorerTemporaryPeer(path: string)->bool
     return (Utf8.startsWith(name, ".swag-export-") or Utf8.startsWith(name, ".swag-trim-")) and Path.hasExtension(name, ".tmp") or Utf8.startsWith(name, ".swag-clipboard-")
 }
 
+// What the name of a file says of it. The listing asks this of every row at each key of its filter,
+// so the name is read once.
+struct ExplorerNameFacts
+{
+    read:   bool
+    plugin: u64 = Swag.U64.Max     // The viewer the name selects, or `U64.Max` when it selects none.
+    icon:   ThemeIcons
+    media:  bool     // A film or a piece of music with online or tagged facts.
+}
+
 // One immediate child of a filesystem or archive location.
 struct ExplorerEntry
 {
     name:           String
     path:           String
+    location:       String     // The folder of a search result, written from where the search began.
     size:           u64
     folderSize:     ExplorerFolderSize
     creationStamp:  u64
@@ -29,7 +40,6 @@ struct ExplorerEntry
     archiveLink:    bool
     albumTrack:     String     // First direct audio file when this folder is an album.
     archiveIndex:   u64 = Swag.U64.Max
-    chunkId:        Guid128
     texture:        Texture
     framing:        ThumbnailFraming
     previewReader:  String
@@ -40,6 +50,7 @@ struct ExplorerEntry
     mosaic:         FolderMosaic           // What the picture of a folder shows of its first items.
     fileStoreId:    Guid128                // GUID of an indexed File Store item, or null for a native item.
     fileStoreText:  String                 // Searchable metadata copied from the File Store index.
+    nameFacts:      ExplorerNameFacts      // Read by [[readName]], on the listing worker when there is one.
 
     // What a cell of the mixed board shows of a file it has no picture of, and the facts it
     // writes under it, read beside the listing: a picture's size, a document's pages, the lines
@@ -77,6 +88,25 @@ struct ExplorerFileStoreBreadcrumb
 impl ExplorerEntry
 {
     mtd const viewerFileName()->string => .fileStoreId.isNull() ? .path.toString() : .name.toString()
+
+    // Returns what the name of this file says of it, reading the name the first time.
+    mtd readName(plugins: *const ViewerPluginRegistry)->*const ExplorerNameFacts
+    {
+        let facts = ref .nameFacts
+        if not facts.read
+        {
+            var plugin: u64
+            facts.read   = true
+            facts.plugin = plugins.namePlugin(.viewerFileName(), ref plugin) ? plugin : Swag.U64.Max
+            facts.icon   = Theme.fileIcon(.name)
+            facts.media  = albumAudio(.name) or Reader.canOpen(.name)
+        }
+
+        return facts
+    }
+
+    // Hidden by its attribute, or by the leading dot of its name.
+    mtd const isHidden()->bool => explorerHiddenName(.name, .attributes)
 
     mtd const sizeText()->String
     {
@@ -206,7 +236,10 @@ impl ExplorerEntry
         case 9:
             order = .lines == other.lines ? 0 : (.lines < other.lines ? -1 : 1)
 
-        case 10, 11, 12:
+        case 10:
+            order = Text.compareNames(.location, other.location)
+
+        case 11, 12, 13:
             if archive
             {
                 order = Viewers.Archive.compareMembers(.archiveMember(archive),
@@ -486,6 +519,29 @@ private func probeTable(entry: *ExplorerEntry)
     }
 }
 
+// Returns the entry a listing or a search shows for one file or folder of the file system.
+func explorerFileEntry(file: *const File.FileInfo)->ExplorerEntry
+{
+    with var entry: ExplorerEntry
+    {
+        .name          = Path.fileName(file.fullName) orelse file.fullName.toString()
+        .path          = file.fullName
+        .size          = file.size
+        .creationStamp = Hash.hash64(file.creationTime)
+        .modifiedStamp = Hash.hash64(file.lastWriteTime)
+        .directory     = file.isDirectory()
+        .modified      = file.lastWriteTime.toString(.DateTimeIsoHm)
+        .when          = file.lastWriteTime.toLocal()
+        .created       = file.creationTime.toString(.DateTimeIsoHm)
+        .accessed      = file.lastAccessTime.toString(.DateTimeIsoHm)
+        .createdWhen   = file.creationTime.toLocal()
+        .accessedWhen  = file.lastAccessTime.toLocal()
+        .attributes    = cast(u64, file.attributes)
+    }
+
+    return entry
+}
+
 // A listing is acquired off the GUI thread; archive folders are projected without extraction.
 struct ExplorerListing
 {
@@ -493,17 +549,14 @@ struct ExplorerListing
     entries:        Array!{ExplorerEntry}
     archive:        Viewers.Archive.Zip
     isArchive:      bool
-    chunkContainer: bool
-    chunkRevision:  File.Version
     isFileStore:    bool
     fileStorePath:  Array!{ExplorerFileStoreBreadcrumb}
 }
 
 impl ExplorerListing
 {
-    mtd const isContainer()->bool => .isArchive or .chunkContainer
-
-    mtd const sourceRevision()->File.Version => .chunkContainer ? .chunkRevision : .archive.sourceVersion
+    // Whether the page shows what a document holds, rather than an archive or a folder.
+    mtd const showsContents()->bool => .isArchive and .archive.contents != .None
 
     func load(path: string,
               pool: maybe *Viewers.Archive.PreviewPool = null,
@@ -528,35 +581,15 @@ impl ExplorerListing
         else if Directory.exists(path)
         {
             let files = try Directory.enumerate(path, {})
+            result.entries.reserve(files.count)
             for ref file in files where not explorerTemporaryPeer(file.fullName)
             {
-                with var entry: ExplorerEntry
-                {
-                    .name          = Path.fileName(file.fullName) orelse file.fullName.toString()
-                    .path          = file.fullName
-                    .size          = file.size
-                    .creationStamp = Hash.hash64(file.creationTime)
-                    .modifiedStamp = Hash.hash64(file.lastWriteTime)
-                    .directory     = file.isDirectory()
-                    .modified      = file.lastWriteTime.toString(.DateTimeIsoHm)
-                    .when          = file.lastWriteTime.toLocal()
-                    .created       = file.creationTime.toString(.DateTimeIsoHm)
-                    .accessed      = file.lastAccessTime.toString(.DateTimeIsoHm)
-                    .createdWhen   = file.creationTime.toLocal()
-                    .accessedWhen  = file.lastAccessTime.toLocal()
-                    .attributes    = cast(u64, file.attributes)
-                }
-
-                result.entries.add(#move entry)
+                result.entries.add(explorerFileEntry(file))
             }
-        }
-        else if Path.hasExtension(path, ".scc")
-        {
-            try loadSccEntries(path, ref result)
         }
         else
         {
-            result.archive   = try Viewers.Archive.Zip.loadForPreview(path, pool)
+            result.archive   = try Viewers.Archive.loadContents(path, pool)
             result.isArchive = true
         }
 

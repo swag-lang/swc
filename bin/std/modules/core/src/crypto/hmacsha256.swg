@@ -14,7 +14,7 @@ struct HmacSha256
 }
 
 #[Swag.Inline]
-internal func writeSha2HmacDigest!{Words: u64}(digest: [*] const u32, output: [*] u8)
+internal func writeSha2Digest!{Words: u64}(digest: [*] const u32, output: [*] u8)
 {
     let destination = cast([*] u32, output)
     Math.Simd.store(destination, Math.nativeToBigEndian(Math.Simd.load(digest)))
@@ -32,19 +32,23 @@ internal func writeSha2HmacDigest!{Words: u64}(digest: [*] const u32, output: [*
 }
 
 #[Swag.Inline]
-internal func sha2HmacDigestBytes!{Words: u64}(digest: [Words] u32)->[Words * #sizeof(u32)] u8
+internal func sha2DigestBytes!{Words: u64}(digest: [Words] u32)->[Words * #sizeof(u32)] u8
 {
     var result: #returntype
-    writeSha2HmacDigest!{Words}(digest.buffer, result.buffer)
+    writeSha2Digest!{Words}(digest.buffer, result.buffer)
     return result
 }
 
+// Hashes `data` with SHA-256 and returns the digest in network order.
 #[Swag.Inline]
-internal func xorSha2HmacPad!{Mask: u8}(pad: [*] u8)
+internal func sha256Bytes(data: [..] const u8)->[32] u8 => sha2DigestBytes!{8}(Hash.Sha256.compute(data))
+
+#[Swag.Inline]
+internal func xorSha2HmacPad!{Mask: u8, BlockSize: u64}(pad: [*] u8)
 {
     let mask = Math.Simd.splat(Mask)
     const Width = #sizeof(Math.Simd.U8x16)
-    for group in 64 / Width
+    for group in BlockSize / Width
     {
         let block = pad + group * Width
         Math.Simd.store(block, Math.Simd.load(block) ^ mask)
@@ -72,7 +76,7 @@ impl HmacSha256
         var pad: [64] u8
         if key.count > 64
         {
-            var hashed = sha2HmacDigestBytes!{8}(Hash.Sha256.compute(key))
+            var hashed = sha256Bytes(key)
             Swag.memcpy(ref pad[0], ref hashed[0], #sizeof(hashed))
             secureClear(hashed)
         }
@@ -82,13 +86,13 @@ impl HmacSha256
         }
 
         .inner.reset()
-        xorSha2HmacPad!{0x36}(pad.buffer)
+        xorSha2HmacPad!{0x36, Hash.ShaBlockSize}(pad.buffer)
         .inner.update(pad)
 
         .outer.reset()
 
         // Convert the inner pad into the outer pad in the same buffer.
-        xorSha2HmacPad!{0x36 ^ 0x5C}(pad.buffer)
+        xorSha2HmacPad!{0x36 ^ 0x5C, Hash.ShaBlockSize}(pad.buffer)
         .outer.update(pad)
         .initialized = true
 
@@ -111,7 +115,7 @@ impl HmacSha256
         let innerDigest = .inner.finishHmacInner()
         let outerDigest = .outer.finishHmacOuter!{8}(innerDigest)
         var result: #returntype
-        writeSha2HmacDigest!{8}(outerDigest, result.buffer)
+        writeSha2Digest!{8}(outerDigest, result.buffer)
         .clear()
         return result
     }
@@ -119,7 +123,7 @@ impl HmacSha256
     // Clears all keyed state held by this value.
     mtd clear()
     {
-        secureClear(Swag.makeSlice(cast([*] u8, me), #sizeof(HmacSha256)))
+        secureClear(me)
     }
 
     // Clears keyed state when this value leaves scope.

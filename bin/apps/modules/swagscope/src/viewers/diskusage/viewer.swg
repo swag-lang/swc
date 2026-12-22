@@ -339,9 +339,20 @@ impl Panel
                 }
             }
 
-            .sigLeftDoubleClicked += func|panel = me|(_, _) { panel.activateSelection() }
-            .sigExpanded  += func|panel = me|(_, line) { panel.toggleRow(line.index) }
-            .sigCollapsed += func|panel = me|(_, line) { panel.toggleRow(line.index) }
+            .sigLeftDoubleClicked += func|panel = me|(_, _)
+            {
+                panel.activateSelection()
+            }
+
+            .sigExpanded += func|panel = me|(_, line)
+            {
+                panel.toggleRow(line.index)
+            }
+
+            .sigCollapsed += func|panel = me|(_, line)
+            {
+                panel.toggleRow(line.index)
+            }
 
             .sigRightClicked += func|panel = me|(_, point)
             {
@@ -635,7 +646,7 @@ impl Panel
 
         let menu = MenuCtrl.createPopup(window, owner: window)
         menu.addItem(Action.Open)
-        window.addFileActions(menu)
+        window.addFileActions(menu, .selected.path)
         setPathMenuArguments(menu, .selected.path)
         discard menu.doModal(position, autoDestroy: true)
     }

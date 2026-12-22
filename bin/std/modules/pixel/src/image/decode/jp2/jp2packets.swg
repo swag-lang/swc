@@ -383,6 +383,50 @@ private func readContributions(block: *CodeBlock, bits: *PacketBits, style: u8, 
     }
 }
 
+// High-throughput blocks have one cleanup segment and one segment for both refinement passes.
+// Each group of three passes before the last cleanup stands for a bit plane without data.
+private func readHtContributions(block: *CodeBlock, bits: *PacketBits, pending: *Array!{Contribution}) fail
+{
+    var passes = try bits.passCount()
+    var empty: u32
+    if not block.passes
+    {
+        empty = (passes - 1) / 3
+        if empty >= block.bitPlanes
+        {
+            fail InvalidFormatError{"JPEG 2000 high-throughput block has too many coding passes"}
+        }
+
+        block.bitPlanes -= empty
+        passes -= empty * 3
+        block.segments.resize(2)
+    }
+    else if block.passes + passes > 3
+    {
+        fail UnsupportedFormatError{"JPEG 2000 high-throughput block has more than one cleanup pass"}
+    }
+
+    while try bits.read()
+    {
+        block.numLengthBits += 1
+        if block.numLengthBits > 24
+        {
+            fail InvalidFormatError{"JPEG 2000 segment length prefix is too large"}
+        }
+    }
+
+    while passes
+    {
+        let refinement = block.passes != 0
+        let part       = refinement ? passes : 1
+        let coded      = refinement ? part : empty * 3 + 1
+        let count      = try bits.field(block.numLengthBits + 31 - Swag.leadingZeros(coded))
+        pending.add({block, refinement ? 1 : 0, count})
+        block.passes += part
+        passes       -= part
+    }
+}
+
 private func readPacket(source: *Cursor, layout: *PacketResolution, precinct, layer: u32, coding: *const Coding, pending: *Array!{Contribution}, retain: bool) fail
 {
     if coding.sop and
@@ -429,7 +473,14 @@ private func readPacket(source: *Cursor, layout: *PacketResolution, precinct, la
                         block.bitPlanes = maximum + 1 - lowest
                     }
 
-                    try readContributions(block, ref bits, coding.style, layout.roiShift, pending)
+                    if coding.style & HighThroughput
+                    {
+                        try readHtContributions(block, ref bits, pending)
+                    }
+                    else
+                    {
+                        try readContributions(block, ref bits, coding.style, layout.roiShift, pending)
+                    }
                 }
             }
         }

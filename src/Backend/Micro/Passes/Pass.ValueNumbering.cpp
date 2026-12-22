@@ -4,6 +4,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -1426,10 +1427,7 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         auto next = MicroStorage::Iterator{&storage, preservation.afterRef};
         ++next;
         SWC_ASSERT(next.current.isValid());
-        std::array<MicroInstrOperand, 3> copy;
-        copy[0].reg    = preservation.kept;
-        copy[1].reg    = preservation.source;
-        copy[2].opBits = preservation.bits;
+        const auto copy = MicroOperands::regReg(preservation.kept, preservation.source, preservation.bits);
         storage.insertDerivedBefore(operands, next.current, MicroInstrOpcode::LoadRegReg, copy);
     }
     if (!preservations.empty() || !preloads.empty())

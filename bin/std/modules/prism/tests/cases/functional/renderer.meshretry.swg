@@ -57,7 +57,7 @@ impl Streaming.ISource for MeshReadSource
         let cooking   = scenario >= 2
         var cache: Cook.Cache
         let streaming = MeshStreaming.create(ref cache, cooking)
-        defer Memory.delete(streaming)
+        defer MeshStreaming.close(streaming)
         streaming.activity = ref activity
         let file = Memory.new!{PrimitiveFile}()
         deref file = deref primitive

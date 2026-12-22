@@ -433,13 +433,14 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let end     = layout.compressedOffset + layout.compressedSize
     let columns = (header.width + 7) / 8
     let rows    = (header.height + 7) / 8
-    var frame:    PlanarFrame
+    var frame:    Vp9.Surface
     var grid:     Vp9.BlockGrid
     var segments: Array!{u8}
     frame.resize(cast(s32, columns + 7) / 8 * 64, cast(s32, rows + 7) / 8 * 64)
     grid.resize(columns, rows)
     segments.resize(cast(u64, columns) * rows)
-    var state = Vp9.FrameState{layout: ref layout, frame: ref frame, grid: ref grid, segments: segments.storage(),
+    var state = Vp9.FrameState{layout: ref layout, frame: ref frame, planes: Vp9.framePlanes(ref frame), bitDepth: 8,
+                               grid: ref grid, segments: segments.storage(),
                                columns: columns, rows: rows, intraOnly: true}
     state.compressed = expect Vp9.readCompressedHeader(packet[layout.compressedOffset until end], ref layout, ref state.context)
     state.prepare()
@@ -461,9 +462,9 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
 
     var packed: [96] u8
     let edges = bytes.toSlice()[until 0]
-    Vp9.predictIntraDc8(packed.buffer, 8, 8, 8, edges, edges)
-    Vp9.predictIntraDc8(packed.buffer + 64, 4, 4, 4, edges, edges)
-    Vp9.predictIntraDc8(packed.buffer + 80, 4, 4, 4, edges, edges)
+    Vp9.predictIntraDc!{u8}(packed.buffer, 8, 8, 8, edges, edges, 8)
+    Vp9.predictIntraDc!{u8}(packed.buffer + 64, 4, 4, 4, edges, edges, 8)
+    Vp9.predictIntraDc!{u8}(packed.buffer + 80, 4, 4, 4, edges, edges, 8)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed)) == "817DBF600CACED6F1556C6690595F08F")
 }
 
@@ -487,7 +488,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     var pixels: [24] u8
     const Above = [31_u8, 34, 35, 36]
     const Left  = [18_u8, 20, 19, 21]
-    Vp9.predictIntraDc8(pixels.buffer, 6, 4, 4, Above, Left)
+    Vp9.predictIntraDc!{u8}(pixels.buffer, 6, 4, 4, Above, Left, 8)
     for row in 4_u64
     {
         Swag.require(pixels[row * 6 until row * 6 + 4] == [27_u8, 27, 27, 27])
@@ -501,7 +502,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-neutral-crop.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect decodeVp9Picture(packet)
-    Swag.require(frame.isValid() and frame.width == 137 and frame.height == 73)
+    Swag.require(isValidVp9Frame(ref frame) and frame.width == 137 and frame.height == 73)
     Swag.require(frame.strideLuma == 192 and frame.strideChroma == 96)
 
     let packed = packedVp9Frame(ref frame)
@@ -515,7 +516,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect decodeVp9Picture(packet)
-    Swag.require(frame.isValid() and frame.width == 96 and frame.height == 64)
+    Swag.require(isValidVp9Frame(ref frame) and frame.width == 96 and frame.height == 64)
     let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 9216)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "C6ED0146CBD6E0B0DBC525AF6B76E407")
@@ -527,7 +528,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossless-odd.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect decodeVp9Picture(packet)
-    Swag.require(frame.isValid() and frame.width == 137 and frame.height == 73)
+    Swag.require(isValidVp9Frame(ref frame) and frame.width == 137 and frame.height == 73)
     let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 15107)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "DC1CB4B959F404A2FEF1446CE2410345")
@@ -539,7 +540,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossless-640.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect decodeVp9Picture(packet)
-    Swag.require(frame.isValid() and frame.width == 640 and frame.height == 360)
+    Swag.require(isValidVp9Frame(ref frame) and frame.width == 640 and frame.height == 360)
     let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 345600)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "4A00A383B2F92D153FE427660C80BAEA")
@@ -565,7 +566,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-four-tiles.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect decodeVp9Picture(packet)
-    Swag.require(frame.isValid() and frame.width == 512 and frame.height == 192)
+    Swag.require(isValidVp9Frame(ref frame) and frame.width == 512 and frame.height == 192)
     let packed = packedVp9Frame(ref frame)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "5E2C805FE22660B3C3D54DF792C4F2A2")
 }
@@ -594,7 +595,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx4.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect decodeVp9Picture(packet)
-    Swag.require(frame.isValid() and frame.width == 8 and frame.height == 8)
+    Swag.require(isValidVp9Frame(ref frame) and frame.width == 8 and frame.height == 8)
     let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 96)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "20D8BEF1967A3B622CACC08908975996")
@@ -606,7 +607,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx4-texture.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect decodeVp9Picture(packet)
-    Swag.require(frame.isValid() and frame.width == 96 and frame.height == 64)
+    Swag.require(isValidVp9Frame(ref frame) and frame.width == 96 and frame.height == 64)
     let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 9216)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "CB9C5450A7FB61DF3E8B8D75A9744551")
@@ -626,7 +627,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
         let source = expect File.readAllBytes(videoFixturePath(Names[i]))
         let packet = expect ivfPacket(source.toSlice(), 0)
         let frame  = expect decodeVp9Picture(packet)
-        Swag.require(frame.isValid() and frame.width == Widths[i] and frame.height == Heights[i])
+        Swag.require(isValidVp9Frame(ref frame) and frame.width == Widths[i] and frame.height == Heights[i])
         let paddedSamples = Strides[i] * PaddedHeights[i]
         Swag.require(frame.strideLuma == Strides[i] and frame.strideChroma == Strides[i] / 2)
         Swag.require(frame.luma.count == paddedSamples and
@@ -663,7 +664,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx32-filtered-tile.ivf"))
     let bytes  = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect decodeVp9Picture(bytes)
-    Swag.require(frame.isValid() and frame.width == 97 and frame.height == 97)
+    Swag.require(isValidVp9Frame(ref frame) and frame.width == 97 and frame.height == 97)
     Swag.require(frame.strideLuma == 128 and frame.strideChroma == 64)
     let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 14211)
@@ -687,7 +688,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
         0x70, 0x00, 0x00, 0x00,
         0x2C, 0xD2, 0x38, 0x00, 0x00, 0x00]
     let frame = expect decodeVp9Picture(Packet)
-    Swag.require(frame.isValid() and frame.width == 16 and frame.height == 8)
+    Swag.require(isValidVp9Frame(ref frame) and frame.width == 16 and frame.height == 8)
     let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 192)
 
@@ -706,7 +707,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
         let source = expect File.readAllBytes(videoFixturePath(Names[i]))
         let packet = expect ivfPacket(source.toSlice(), 0)
         let frame  = expect decodeVp9Picture(packet)
-        Swag.require(frame.isValid() and frame.width == Sizes[i] and frame.height == Sizes[i])
+        Swag.require(isValidVp9Frame(ref frame) and frame.width == Sizes[i] and frame.height == Sizes[i])
         Swag.require(frame.strideLuma == 64 and frame.strideChroma == 32)
         let packed = packedVp9Frame(ref frame)
         let hash   = Hash.Md5.toString(Hash.Md5.compute(packed.toSlice()))
@@ -753,7 +754,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-tx4-filtered-odd.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect decodeVp9Picture(packet)
-    Swag.require(frame.isValid() and frame.width == 65 and frame.height == 24)
+    Swag.require(isValidVp9Frame(ref frame) and frame.width == 65 and frame.height == 24)
     let packed = packedVp9Frame(ref frame)
     Swag.require(packed.count == 2352)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "0760E82331589A7826EE8D82076E0BB8")
@@ -776,7 +777,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
         let source = expect File.readAllBytes(videoFixturePath(Names[index]))
         let packet = expect ivfPacket(source.toSlice(), 0)
         let frame  = expect decodeVp9Picture(packet)
-        Swag.require(frame.isValid() and frame.width == 320 and frame.height == 192)
+        Swag.require(isValidVp9Frame(ref frame) and frame.width == 320 and frame.height == 192)
         let packed = packedVp9Frame(ref frame)
         Swag.require(packed.count == 92160)
         Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[index])
@@ -843,7 +844,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
             Swag.require(displayed < Width.count and result)
             let picture = result
             Swag.require(picture.info.decodeIndex == Identity[displayed])
-            Swag.require(picture.frame().isValid() and
+            Swag.require(isValidVp9Frame(picture.frame()) and
                          picture.frame().width == Width[displayed] and
                          picture.frame().height == Height[displayed])
             Swag.require(picture.info.renderWidth == cast(u32, Width[displayed]) and picture.info.renderHeight == cast(u32, Height[displayed]))
@@ -1104,7 +1105,9 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     {
         let source = expect File.readAllBytes(videoFixturePath(Names[ordinal]))
         let frame  = expect decodeVp9Picture(expect ivfPacket(source.toSlice(), 0))
-        Swag.require(frame.isValid() and frame.width == Width[ordinal] and frame.height == Height[ordinal])
+        Swag.require(isValidVp9Frame(ref frame) and
+                     frame.width == Width[ordinal] and
+                     frame.height == Height[ordinal])
         let packed = packedVp9Frame(ref frame)
         Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[ordinal])
     }
@@ -1121,7 +1124,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
         let source = expect File.readAllBytes(videoFixturePath(Names[i]))
         let packet = expect ivfPacket(source.toSlice(), 0)
         let frame  = expect decodeVp9Picture(packet)
-        Swag.require(frame.isValid() and frame.width == 33 and frame.height == Heights[i])
+        Swag.require(isValidVp9Frame(ref frame) and frame.width == 33 and frame.height == Heights[i])
         Swag.require(frame.strideLuma == 64 and frame.strideChroma == 32)
         let packed = packedVp9Frame(ref frame)
         let hash   = Hash.Md5.toString(Hash.Md5.compute(packed.toSlice()))
@@ -1237,7 +1240,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     let source = expect File.readAllBytes(videoFixturePath("vp9-profile0-lossy-dc-grid16.ivf"))
     let packet = expect ivfPacket(source.toSlice(), 0)
     let frame  = expect decodeVp9Picture(packet)
-    Swag.require(frame.isValid() and frame.width == 448 and frame.height == 320)
+    Swag.require(isValidVp9Frame(ref frame) and frame.width == 448 and frame.height == 320)
     let packed = packedVp9Frame(ref frame)
     Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == "3CBE3AF4B988BE4F5934AD3267A7A368")
 }
@@ -1304,7 +1307,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     {
         let source = expect File.readAllBytes(videoFixturePath(Names[ordinal]))
         let frame  = expect decodeVp9Picture(expect ivfPacket(source.toSlice(), 0))
-        Swag.require(frame.isValid() and frame.width == 448 and frame.height == 320)
+        Swag.require(isValidVp9Frame(ref frame) and frame.width == 448 and frame.height == 320)
         let packed = packedVp9Frame(ref frame)
         Swag.require(Hash.Md5.toString(Hash.Md5.compute(packed.toSlice())) == Md5[ordinal])
     }
@@ -1336,8 +1339,8 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     var decoder: Vp9.Decoder
     let key    = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), 0)))
     let luma   = key.frame().luma.storage()
-    let matrix = key.frame().matrix
-    let studio = key.frame().studioRange
+    let matrix = key.frame().format.matrix
+    let studio = key.frame().format.studioRange
     var visible: Array!{u8}
     visible.add(packedVp9Frame(key.frame()).toSlice())
 
@@ -1367,7 +1370,7 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
         let picture = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), index)))
         Swag.require(picture.info.decodeIndex == index)
         Swag.require(picture.frame().width == 513 and picture.frame().height == 193)
-        Swag.require(picture.frame().matrix == matrix and picture.frame().studioRange == studio)
+        Swag.require(picture.frame().format.matrix == matrix and picture.frame().format.studioRange == studio)
         visible.add(packedVp9Frame(picture.frame()).toSlice())
     }
 
@@ -1392,21 +1395,21 @@ func firstKeyBlock(packet: [..] const u8)->Vp9.BlockInfo
     var decoder: Vp9.Decoder
     let key  = unwrap (expect decoder.decodeFrame(fullRange.toSlice()))
     let luma = key.frame().luma.storage()
-    Swag.require(not key.frame().studioRange)
+    Swag.require(not key.frame().format.studioRange)
 
     let intraSource = expect File.readAllBytes(videoFixturePath("vp9-profile0-intra-only.ivf"))
     let packet      = expect ivfPacket(intraSource.toSlice(), 1)
     let split       = expect Vp9.indexPacket(packet)
     Swag.require(not (expect decoder.decodeFrame(packet[until split.frameSizes[0]])))
     let hidden = unwrap (expect decoder.decodeFrame([0x8A_u8]))
-    Swag.require(hidden.info.decodeIndex == 1 and hidden.frame().studioRange)
+    Swag.require(hidden.info.decodeIndex == 1 and hidden.frame().format.studioRange)
 
     let inter   = expect ivfPacket(source.toSlice(), 1)
     let current = unwrap (expect decoder.decodeFrame(inter))
-    Swag.require(current.info.decodeIndex == 2 and current.frame().studioRange)
+    Swag.require(current.info.decodeIndex == 2 and current.frame().format.studioRange)
     Swag.require(vp9Digest(current.frame()) == "3EBB2132C4FB6B2475788C46D2FEF538")
     let retained = unwrap (expect decoder.decodeFrame([0x89_u8]))
-    Swag.require(retained.info.decodeIndex == 0 and not retained.frame().studioRange)
+    Swag.require(retained.info.decodeIndex == 0 and not retained.frame().format.studioRange)
     Swag.require(retained.frame().luma.storage() == luma)
 }
 
@@ -1711,8 +1714,8 @@ func assertVp9TileRetry(packet, truncated: [..] const u8, truncatedIndex: u32)
         let keyPixels      = packedVp9Frame(key.frame())
         let keyStorage     = [key.frame().luma.storage(), key.frame().chromaB.storage(), key.frame().chromaR.storage()]
         let keyDigest      = Hash.Md5.toString(Hash.Md5.compute(keyPixels.toSlice()))
-        let matrix         = key.frame().matrix
-        let studio         = key.frame().studioRange
+        let matrix         = key.frame().format.matrix
+        let studio         = key.frame().format.studioRange
         var previousDigest = keyDigest
         visible.add(keyPixels.toSlice())
 
@@ -1736,7 +1739,7 @@ func assertVp9TileRetry(packet, truncated: [..] const u8, truncatedIndex: u32)
             let frame = unwrap (expect decoder.decodeFrame(expect ivfPacket(source.toSlice(), index)))
             Swag.require(frame.info.decodeIndex == index)
             Swag.require(frame.frame().width == Width[fixture] and frame.frame().height == Height[fixture])
-            Swag.require(frame.frame().matrix == matrix and frame.frame().studioRange == studio)
+            Swag.require(frame.frame().format.matrix == matrix and frame.frame().format.studioRange == studio)
             let digest = vp9Digest(frame.frame())
             Swag.require((digest != previousDigest) == ((index & 1) != 0))
             previousDigest = digest

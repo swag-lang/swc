@@ -1002,9 +1002,11 @@ impl ViewerWindow
         if alone and not results.query.isEmpty() and not results.collectingCommands and not results.collectingShortcuts
         {
             .fileLensSearch.request(me, results.query)
-            if not .fileLensSearch.paths.isEmpty()
+            let indexed = ref .fileLensSearch.results
+            if not indexed.paths.isEmpty()
             {
-                .addFileSection(results, texts.lens_IndexedFiles, .fileLensSearch.paths.toSlice(), limit, remember: true)
+                .addFileSection(results, texts.lens_IndexedFiles, indexed.paths.toSlice(), limit, remember: true,
+                                total: cast(u32, Math.min(indexed.count, Swag.U32.Max)))
             }
             if not results.entryCount()
             {
@@ -1063,7 +1065,7 @@ impl ViewerWindow
     }
 
     // Adds the files of `files` whose name answers the query of `results` as one section of the lens.
-    private mtd addFileSection(results: *Lens.Results, label: string, files: [..] const String, limit: u64, remember: bool)
+    private mtd addFileSection(results: *Lens.Results, label: string, files: [..] const String, limit: u64, remember: bool, total = 0_u32)
     {
         var section: maybe *Lens.Section
         for one in files
@@ -1074,7 +1076,7 @@ impl ViewerWindow
             }
 
             let file = one.toString()
-            if file == .currentFile.toString()
+            if not total and file == .currentFile.toString()
             {
                 continue
             }
@@ -1088,7 +1090,7 @@ impl ViewerWindow
 
             if not section
             {
-                section = results.addSection(label)
+                section = results.addSection(label, total)
             }
 
             var pluginIndex = Swag.U64.Max
@@ -1096,6 +1098,7 @@ impl ViewerWindow
             {
                 .detail     = Path.directoryName(file) orelse ""
                 .monoDetail = true
+                .pathDetail = total != 0
                 .id         = remember ? ViewerCommands.Open : ViewerCommands.OpenSibling
                 .arguments.add(Format.toString("--path=%", file))
                 if me.index.namePlugin(file, ref pluginIndex)

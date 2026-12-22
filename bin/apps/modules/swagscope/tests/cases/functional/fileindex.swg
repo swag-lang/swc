@@ -101,8 +101,10 @@ using Core, Gui, Swag, Viewers.DiskUsage
     expect Directory.create(first, recurse: true)
     expect Directory.create(second)
     defer discard catch Directory.delete(scratch, recurse: true)
-    expect File.writeAllText(Path.combine(first, "one.txt"), "one")
-    expect File.writeAllText(Path.combine(second, "two.txt"), "two")
+    const FirstName = "one-scope-index-fixture.txt"
+    const SecondName = "two-scope-index-fixture.txt"
+    expect File.writeAllText(Path.combine(first, FirstName), "one")
+    expect File.writeAllText(Path.combine(second, SecondName), "two")
 
     var host: Testing.HeadlessHost
     host.setup(480, 320)
@@ -158,21 +160,30 @@ using Core, Gui, Swag, Viewers.DiskUsage
         expect catalog.run("scope.files", "scope.files.search", ["--root", folder.toString(), "--text", ".txt"],
                            receive: func|result = ref results|(value) fail { deref result = try cast(SearchResults, value) })
         Swag.require(results.count == 1 and results.paths.count == 1)
-        Swag.require(Path.equals(results.paths[0], Path.combine(folder.toString(), index == 0 ? "one.txt" : "two.txt")))
+        Swag.require(Path.equals(results.paths[0], Path.combine(folder.toString(), index == 0 ? FirstName : SecondName)))
     }
 
-    let indexed = findPublishedFiles(".txt", 64)
-    var foundFirst, foundSecond: bool
-    for path in indexed
+    expect startFileIndex(scratch, true)
+    while fileIndexStatus(scratch).running
     {
-        foundFirst = foundFirst or Path.equals(path.toString(), Path.combine(first, "one.txt"))
-        foundSecond = foundSecond or Path.equals(path.toString(), Path.combine(second, "two.txt"))
+        Swag.require(Time.monotonicMicroseconds() < deadline)
+        Threading.Thread.sleep(1_ms)
+    }
+
+    let indexed = findPublishedFiles("scope-index-fixture.txt", 64)
+    Swag.require(indexed.count == 2 and indexed.paths.count == 2)
+    var foundFirst, foundSecond: bool
+    for path in indexed.paths
+    {
+        foundFirst = foundFirst or Path.equals(path.toString(), Path.combine(first, FirstName))
+        foundSecond = foundSecond or Path.equals(path.toString(), Path.combine(second, SecondName))
     }
     Swag.require(foundFirst and foundSecond)
-    Swag.require(findPublishedFiles(".txt", 1).count == 1)
+    let bounded = findPublishedFiles("scope-index-fixture.txt", 1)
+    Swag.require(bounded.count == 2 and bounded.paths.count == 1)
 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
-    window.lens.open("/two.txt")
+    window.lens.open("/scope-index-fixture.txt")
     let lensDeadline = Time.monotonicMicroseconds() + 10_000_000
     while window.fileLensSearch.load.started
     {
@@ -184,9 +195,10 @@ using Core, Gui, Swag, Viewers.DiskUsage
     var displayed: bool
     for section in window.lens.results.sections where section!.label == appStrings().lens_IndexedFiles
     {
-        for ref entry in section.entries where entry.title == "two.txt"
+        Swag.require(section.count == 2)
+        for ref entry in section.entries where entry.title == SecondName
         {
-            Swag.require(entry.id == ViewerCommands.Open and Path.equals(entry.detail, second))
+            Swag.require(entry.id == ViewerCommands.Open and entry.pathDetail and Path.equals(entry.detail, second))
             displayed = true
         }
     }

@@ -162,7 +162,7 @@ func readIndexedVolumeMetadata(index: *FileIndex.Index, root: string)->bool
     return snapshot.storage and index.tryVolumeMetadata(ref snapshot.storage.index, stamp)
 }
 
-func searchIndexedFiles(text: string, limit: u64, root: string, countAll = true)->SearchResults fail
+func searchIndexedFiles(text: string, limit: u64, root: string)->SearchResults fail
 {
     let snapshot = g_FileIndexes.snapshot(root)
     let storage  = snapshot.storage
@@ -172,7 +172,7 @@ func searchIndexedFiles(text: string, limit: u64, root: string, countAll = true)
     }
 
     var ids: Array!{u32}
-    var result = SearchResults{count: storage.index.search(text, ref ids, limit, countAll)}
+    var result = SearchResults{count: storage.index.search(text, ref ids, limit)}
     for id in ids
     {
         result.paths.add(storage.index.path(id))
@@ -198,32 +198,102 @@ func hasPublishedFileIndex()->bool
     return false
 }
 
-func findPublishedFiles(text: string, limit: u64)->Array!{String}
+func findPublishedFiles(text: string, limit: u64)->SearchResults
 {
     let roots = g_FileIndexes.publishedRoots()
     var result: #returntype
-    for root in roots
+    var ids: Array!{u32}
+    var seen: HashSet!{String}
+    var childRoots: Array!{string}
+    for root, index in roots
     {
-        let matches = catch searchIndexedFiles(text, limit, root.toString(), countAll: false) orelse {}
-        for path in matches.paths
+        let rootPath = root.toString()
+        let snapshot = g_FileIndexes.snapshot(rootPath)
+        let storage = snapshot.storage
+        if not storage
         {
-            var duplicate: bool
-            for existing in result where Path.equals(existing.toString(), path.toString())
+            continue
+        }
+
+        childRoots.clear()
+        var hasParent: bool
+        for other, otherIndex in roots where otherIndex != index
+        {
+            let otherPath = other.toString()
+            if containsIndexedRoot(otherPath, rootPath)
             {
-                duplicate = true
+                hasParent = true
                 break
             }
-            if not duplicate
+            if containsIndexedRoot(rootPath, otherPath)
             {
-                result.addBorrowed(path)
-                if result.count >= limit
+                childRoots.add(otherPath)
+            }
+        }
+
+        // Disjoint indexes only need paths for rows the lens can display.
+        let overlaps = hasParent or not childRoots.isEmpty()
+        let matches = storage.index.search(text, ref ids, overlaps ? Swag.U64.Max : limit - result.paths.count)
+        if not overlaps
+        {
+            result.count += matches
+        }
+        for id in ids
+        {
+            if Swag.isCancelled()
+            {
+                return result
+            }
+            let path = storage.index.path(id)
+            if overlaps
+            {
+                var shared = hasParent
+                if not shared
                 {
-                    return result
+                    for child in childRoots where containsIndexedRoot(child, path)
+                    {
+                        shared = true
+                        break
+                    }
                 }
+                if shared
+                {
+                    let key = WINDOWS ? path.toUpper(.Unicode) : path
+                    let previous = seen.count
+                    seen.add(key)
+                    if seen.count == previous
+                    {
+                        continue
+                    }
+                }
+                result.count += 1
+            }
+            if result.paths.count < limit
+            {
+                result.paths.add(path)
             }
         }
     }
     return result
+}
+
+private func containsIndexedRoot(root, path: string)->bool
+{
+    var current = path
+    while current.count
+    {
+        if Path.equals(root, current)
+        {
+            return true
+        }
+        let parent = Path.directoryName(current) orelse ""
+        if parent == current
+        {
+            break
+        }
+        current = parent
+    }
+    return false
 }
 
 // A materialized realtime viewer holds one pause until its session is retired.
@@ -495,9 +565,9 @@ private impl FileIndexService
         discard privacy.refresh()
         .mutex.lock()
         let location = unwrap .find(root)
-        let snapshot = location.snapshot
+        let snapshot = location.snapshot.retain()
         let stale = location.stale
-        var stamp = location.stamp
+        let stamp = location.stamp
         if privacy.privateMode
         {
             location.checkAt = 0
@@ -510,12 +580,31 @@ private impl FileIndexService
 
         var last = Time.monotonicMicroseconds()
         let checkpoint = func|service = me, ref last|()->bool => service.checkpoint(ref last)
-        var replacement: FileIndex.Index
-        let replay = stale ? FileIndex.NameReplay.Rebuild :
-                     snapshot.storage.index.replayVolumeNames(ref stamp, ref replacement, checkpoint)
+        if not stale and .reconcileNames(location, root, ref snapshot, stamp, checkpoint)
+        {
+            return
+        }
         if not checkpoint()
         {
             return
+        }
+        .mutex.lock()
+        location.stale = true
+        location.checkAt = Time.monotonicMicroseconds() + 5_000_000
+        .mutex.unlock()
+        let rebuild = IndexRequest{path: root, warm: true, refresh: true, monitor: true}
+        .index(ref rebuild)
+    }
+
+    mtd reconcileNames(location: *IndexedLocation, root: string, snapshot: *const FileIndexSnapshot,
+                       publishedStamp: FileIndex.JournalStamp, checkpoint: FileIndex.Checkpoint)->bool
+    {
+        var stamp = publishedStamp
+        var replacement: FileIndex.Index
+        let replay = snapshot.storage!.index.replayVolumeNames(ref stamp, ref replacement, checkpoint)
+        if not checkpoint()
+        {
+            return false
         }
 
         switch #complete replay
@@ -523,8 +612,10 @@ private impl FileIndexService
         case .Current:
             .mutex.lock()
             location.stamp = stamp
+            location.stale = false
             location.checkAt = Time.monotonicMicroseconds() + 250_000
             .mutex.unlock()
+            return true
         case .Updated:
             let save = Time.monotonicMicroseconds() >= location.saveAt
             .publish(location, #move replacement, loaded: false, select: false)
@@ -537,13 +628,9 @@ private impl FileIndexService
                 }
                 location.saveAt = Time.monotonicMicroseconds() + 60_000_000
             }
+            return true
         case .Rebuild:
-            .mutex.lock()
-            location.stale = true
-            location.checkAt = Time.monotonicMicroseconds() + 5_000_000
-            .mutex.unlock()
-            let rebuild = IndexRequest{path: root, warm: true, refresh: true, monitor: true}
-            .index(ref rebuild)
+            return false
         }
     }
 
@@ -633,8 +720,8 @@ private impl FileIndexService
                 return
             }
             let namesOnly = index.isNamesOnly()
-            let current = not index.scanning() and (index.freshness() == .Current or
-                                                   (request.warm and namesOnly and index.tryRefreshVolumeNames(checkpoint)))
+            let current = not index.scanning() and index.freshness() == .Current
+            let stamp = index.journalStamp()
             .mutex.lock()
             location.stale = request.warm and not current
             .mutex.unlock()
@@ -647,9 +734,25 @@ private impl FileIndexService
                 }
                 return
             }
+            if request.warm and namesOnly
+            {
+                let cached = .snapshot(root)
+                if cached.storage and .reconcileNames(location, root, ref cached, stamp, checkpoint)
+                {
+                    if progress.count
+                    {
+                        discard catch File.delete(progress)
+                    }
+                    return
+                }
+            }
         }
         index = {}
         if request.cacheChanged
+        {
+            return
+        }
+        if not checkpoint()
         {
             return
         }
@@ -688,20 +791,22 @@ private impl FileIndexService
 
         if checkpoint()
         {
-            if not index.failures() or index.usesVolumeMetadata()
+            let save = not index.failures() or index.usesVolumeMetadata()
+            .publish(location, #move index, loaded: false, select: not request.monitor)
+            if save
             {
-                catch
+                let published = .snapshot(root)
+                if published.storage
                 {
-                    try FileIndexCache.save(ref index, root, checkpoint)
-                    if progress.count
+                    catch
                     {
-                        discard catch File.delete(progress)
+                        try FileIndexCache.save(ref published.storage.index, root, checkpoint)
+                        if progress.count
+                        {
+                            discard catch File.delete(progress)
+                        }
                     }
                 }
-            }
-            if checkpoint()
-            {
-                .publish(location, #move index, loaded: false, select: not request.monitor)
             }
         }
     }

@@ -4,11 +4,11 @@ using Core, Gui
 
 struct FileLensSearch
 {
-    load: Viewer.BackgroundLoad!{Array!{String}}
+    load: Viewer.BackgroundLoad!{SearchResults}
     timer: maybe *Timer
     query: String
     revision: u64
-    paths: Array!{String}
+    results: SearchResults
     warming: bool
 }
 
@@ -33,7 +33,10 @@ impl FileLensSearch
             return
         }
 
-        .paths.clear()
+        if .query != query
+        {
+            .results = {}
+        }
         if .load.started
         {
             .load.task.cancel()
@@ -42,7 +45,7 @@ impl FileLensSearch
 
         .query = query
         .revision = revision
-        .load.start(query, func(text)->Array!{String} fail => findPublishedFiles(text, LensFilesAlone), window)
+        .load.start(query, func(text)->SearchResults fail => findPublishedFiles(text, LensFilesAlone), window)
     }
 
     mtd tick(window: *ViewerWindow)
@@ -69,15 +72,15 @@ impl FileLensSearch
         }
 
         let cancelled = .load.task.isCancelled()
-        var paths: Array!{String}
-        discard .load.finishDiagnostic(ref paths)
+        var found: SearchResults
+        discard .load.finishDiagnostic(ref found)
         if cancelled
         {
             .query.clear()
         }
         else
         {
-            .paths = #move paths
+            .results = #move found
         }
         if .isSearching(window)
         {

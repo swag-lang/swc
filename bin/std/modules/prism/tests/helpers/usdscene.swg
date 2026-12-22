@@ -67,3 +67,32 @@ func facesOutward(primitive: *const Primitive)->bool
 
     return true
 }
+
+// Returns vertex `vertex` of mesh node `node`, morphed then skinned, in the world.
+func deformed(scene: *const Scene, node: u32, vertex: u64)->Vector3
+{
+    let placed    = ref scene.nodes[node]
+    let primitive = ref scene.meshes[placed.mesh].primitives[0]
+    let skin      = ref scene.skins[placed.skin]
+    let world     = scene.worldTransforms()
+    var point     = primitive.positions[vertex]
+    for ref target, index in primitive.targets where not target.positions.isEmpty()
+    {
+        point += target.positions[vertex] * placed.weights[index]
+    }
+
+    var result: Vector3
+    for ref set in primitive.influences
+    {
+        let weights         = set.weights[vertex]
+        let weight: [4] f32 = [weights.x, weights.y, weights.z, weights.w]
+        for slot in 4 where weight[slot] > 0
+        {
+            let joint  = set.joints[vertex * 4 + slot]
+            let matrix = skin.inverseBindMatrices[joint].multiplied(world[skin.joints[joint]])
+            result += matrix.transformPoint(point) * weight[slot]
+        }
+    }
+
+    return result
+}

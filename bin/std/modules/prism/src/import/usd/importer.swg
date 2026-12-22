@@ -66,7 +66,8 @@ The scene then holds the stage at its `startTimeCode`:
   one of the control mesh, or fewer when they are dense; with creases, corners, and joints and blend
   shapes. Their authored normals are left aside, as OpenUSD asks.
 - The parametric shapes, tessellated, and point clouds, as one small tetrahedron per point.
-- Point instancers, as nodes with instances.
+- Point instancers, as nodes with instances. The instances of a skinned prototype share its pose; the
+  lights, the cameras and the animated transforms of a prototype are left out, and listed.
 - Distant, sphere, rect, disk and cylinder lights, in photometric units, and cameras.
 - Materials, skeletons and blend shapes.
 - The animation of transforms, skeletons, blend shapes and mesh points, as one clip. A transform stack

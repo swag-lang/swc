@@ -114,8 +114,8 @@ func requireNear(actual, expected: f32, tolerance = 1e-3_f32)
         Swag.require(read.nodes[nodeNamed(read, "Bäume")].children.count == 3)
         Swag.require(not read.nodes[nodeNamed(read, "hidden")].visible)
 
-        // The two nodes that place the leaf share it; the reader keeps one more for the instancer.
-        Swag.require(read.meshes.count == 3)
+        // The two nodes that place the leaf share it with the instancer.
+        Swag.require(read.meshes.count == 2)
         for ref result in read.meshes
         {
             let source    = ref scene.meshes[result.name == "Leaf" ? 0 : 1].primitives[0]

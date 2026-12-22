@@ -16,11 +16,10 @@ struct SceneReader
     builder:                  *SceneBuilder
     materials:                MaterialReader
     cutter:                   PolygonCutter
-    isPlacingInstances:       bool     // Whether the meshes being read are prototypes of a point instancer.
     private animation:        Animation
     private channels:         HashTable!{u32, Array!{AnimationChannel}}     // Transform channels of each animated prim, for its next instances.
     private meshes:           HashTable!{String, u32}     // Meshes built so far, by `meshKey`.
-    private pointChannels:    HashTable!{u32, u32}        // Sampler of the target weights of each mesh with animated points.
+    pointChannels:            HashTable!{u32, u32}        // Sampler of the target weights of each mesh with animated points.
     private displayMaterials: HashTable!{u32, u32}        // Materials of the gprims without one, by their traits.
     private unitNode:         u32 = NoNode                // Node that converts the units and the axes of the stage, or `NoNode`.
     private visits:           u64
@@ -404,7 +403,7 @@ impl SceneReader
     private mtd const meshKey(prim: u32)->String
     {
         let builder = .builder
-        var result: #returntype = Format.toString("% %", prim, .isPlacingInstances)
+        var result: #returntype = Format.toString("%", prim)
         for ancestor, depth in builder.primStack where depth + 1 < builder.primStack.count
         {
             for ref property in builder.stage.prims[ancestor].properties
@@ -557,7 +556,7 @@ func isDrawable(typeName: string)->bool
 
 // Returns the schema of a prim type the importer does not read, or null for one with nothing to
 // draw.
-private func ignoredSchema(typeName: string)->maybe string
+func ignoredSchema(typeName: string)->maybe string
 {
     switch typeName
     {

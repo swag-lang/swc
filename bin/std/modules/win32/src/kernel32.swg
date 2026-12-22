@@ -120,6 +120,7 @@ const FSCTL_SET_SPARSE = 0x000900C4_u32
 const FSCTL_QUERY_USN_JOURNAL = 0x000900F4_u32
 const FSCTL_ENUM_USN_DATA = 0x000900B3_u32
 const FSCTL_READ_USN_JOURNAL = 0x000900BB_u32
+const FSCTL_READ_UNPRIVILEGED_USN_JOURNAL = 0x000903AB_u32
 
 // Input to FSCTL_ENUM_USN_DATA on NTFS.
 struct MFT_ENUM_DATA_V0
@@ -168,9 +169,12 @@ const GENERIC_ALL           = 0x10000000
 const FILE_READ_ATTRIBUTES  = 0x0080
 const FILE_WRITE_ATTRIBUTES = 0x0100
 const FILE_LIST_DIRECTORY   = 0x0001
+const FILE_TRAVERSE         = 0x0020
 
 const FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
 const FILE_FLAG_OVERLAPPED       = 0x40000000
+const FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+const VOLUME_NAME_NONE = 4_u32
 
 const PAGE_READONLY  = 0x02
 const PAGE_READWRITE = 0x04
@@ -488,9 +492,33 @@ struct FILE_ID_INFO
     }
 }
 
+enum FILE_ID_TYPE: s32
+{
+    FileIdType
+    ObjectIdType
+    ExtendedFileIdType
+    MaximumFileIdType
+}
+
+struct FILE_ID_DESCRIPTOR
+{
+    public
+    {
+        dwSize: DWORD
+        Type: FILE_ID_TYPE
+        using id: union
+        {
+            FileId: LARGE_INTEGER
+            ObjectId: GUID
+            ExtendedFileId: FILE_ID_128
+        }
+    }
+}
+
 #assert(#sizeof(FILE_BASIC_INFO) == 40)
 #assert(#sizeof(FILE_STANDARD_INFO) == 24)
 #assert(#sizeof(FILE_ID_INFO) == 24)
+#assert(#sizeof(FILE_ID_DESCRIPTOR) == 24)
 
 struct WIN32_FILE_ATTRIBUTE_DATA
 {
@@ -866,6 +894,7 @@ internal namespace Win32Priv
         func GetFileAttributesExW(lpFileName: LPCWSTR, fInfoLevelId: GET_FILEEX_INFO_LEVELS, lpFileInformation: LPVOID)->BOOL
         func CreateFileA(lpFileName: LPCSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE
         func CreateFileW(lpFileName: LPCWSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE
+        func OpenFileById(hVolumeHint: HANDLE, lpFileId: *FILE_ID_DESCRIPTOR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwFlagsAndAttributes: DWORD)->HANDLE
         func SetFilePointer(hFile: HANDLE, lDistanceToMove: LONG, lpDistanceToMoveHigh: PLONG, dwMoveMethod: DWORD)->DWORD
         func SetFilePointerEx(hFile: HANDLE, liDistanceToMove: LARGE_INTEGER, lpNewFilePointer: maybe *LARGE_INTEGER, dwMoveMethod: DWORD)->BOOL
         func GetFileInformationByHandleEx(hFile: HANDLE, fileInformationClass: FILE_INFO_BY_HANDLE_CLASS, lpFileInformation: LPVOID, dwBufferSize: DWORD)->BOOL
@@ -1501,6 +1530,16 @@ internal namespace Win32Priv
         {
             try failWinError(GetLastError())
         }
+    }
+
+    func OpenFileById(hVolumeHint: HANDLE, lpFileId: *FILE_ID_DESCRIPTOR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwFlagsAndAttributes: DWORD)->HANDLE fail
+    {
+        let h = Win32Priv.OpenFileById(hVolumeHint, lpFileId, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwFlagsAndAttributes)
+        if h == INVALID_HANDLE_VALUE
+        {
+            try failWinError(GetLastError())
+        }
+        return h
     }
 
     func FindFirstFileNameW(lpFileName: LPCWSTR, dwFlags: DWORD, stringLength: *DWORD, linkName: LPWSTR)->HANDLE fail

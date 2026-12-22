@@ -9,10 +9,11 @@ struct JournalChange
     {
         identity:       u64                 // File reference within the journal's volume.
         parentIdentity: u64                 // File reference of the event's parent directory.
-        name:           String              // Single UTF-8 path component.
+        name:           String              // Single UTF-8 path component, empty when the host withholds names.
         attributes:     File.FileAttributes // Attributes recorded by the host.
         namespaceChanged: bool              // Creation, deletion, rename, link, or reparse change.
         linksChanged:   bool                // The set of hard-link names may have changed.
+        previousName:   bool                // The event can refer to a removed or renamed old entry.
     }
 }
 
@@ -36,7 +37,7 @@ impl JournalStamp
     {
         if older.id and (older.id != .id or older.next < .next)
         {
-            return older
+            return {id: older.id, next: older.next, unnamed: .unnamed}
         }
         return deref me
     }
@@ -52,6 +53,10 @@ func openJournal(path: string)->JournalStamp => journalNative(path)
 // both values remain unchanged. Continue reading the same volume with the returned cursor.
 func readJournalChanges(path: string, cursor: *JournalStamp, changes: *Array!{JournalChange})->JournalRead
     => journalChangesNative(path, cursor, changes)
+
+// Resolves the current path of a file reference obtained from the NTFS journal.
+// Returns an empty string when the object has disappeared or the caller cannot read its metadata.
+func journalPath(volumePath: string, reference: u64)->String => journalPathNative(volumePath, reference)
 
 // Returns the 64-bit NTFS journal reference of an existing directory.
 // Returns zero when that directory cannot be identified.

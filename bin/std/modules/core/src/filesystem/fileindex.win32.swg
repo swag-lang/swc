@@ -76,7 +76,7 @@ func volumeLocationNative(path: string)->VolumeLocation
 }
 
 // Volume reads use existing access. Sandboxed runs never open a raw host volume.
-private func openVolume(mount: string)->HANDLE
+private func openVolume(mount: string, access: DWORD = cast(DWORD, GENERIC_READ))->HANDLE
 {
     if Env.isSandboxed()
     {
@@ -90,8 +90,22 @@ private func openVolume(mount: string)->HANDLE
     }
 
     let name = Utf16.toZeroTerminated(device.toString()[until device.count - 1])
-    return catch CreateFileW(name.buffer, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+    return catch CreateFileW(name.buffer, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                             null, OPEN_EXISTING, 0, null) orelse null
+}
+
+private func openJournalVolume(mount: string, unnamed: *bool)->HANDLE
+{
+    if not deref unnamed
+    {
+        let handle = openVolume(mount)
+        if handle
+        {
+            return handle
+        }
+        deref unnamed = true
+    }
+    return openVolume(mount, access: FILE_TRAVERSE)
 }
 
 private func readJournal(handle: HANDLE)->USN_JOURNAL_DATA_V0
@@ -114,7 +128,8 @@ func journalNative(root: string)->JournalStamp
         return {}
     }
 
-    let handle = openVolume(volumeMountPath(root))
+    var unnamed: bool
+    let handle = openJournalVolume(volumeMountPath(root), ref unnamed)
     if not handle
     {
         return {}
@@ -122,7 +137,7 @@ func journalNative(root: string)->JournalStamp
 
     defer CloseHandle(handle)
     let data = readJournal(handle)
-    return {id: data.UsnJournalID, next: data.NextUsn}
+    return {id: data.UsnJournalID, next: data.NextUsn, unnamed: unnamed}
 }
 
 private func journalContains(data: USN_JOURNAL_DATA_V0, stamp: JournalStamp)->bool
@@ -251,13 +266,59 @@ func directoryReferenceNative(path: string)->u64
     return reference
 }
 
+func journalPathNative(root: string, reference: u64)->String
+{
+    if not reference or Env.isSandboxed()
+    {
+        return {}
+    }
+    let mount = volumeMountPath(root)
+    let volume = openVolume(mount, access: FILE_TRAVERSE)
+    if not volume
+    {
+        return {}
+    }
+    defer CloseHandle(volume)
+    var id = FILE_ID_DESCRIPTOR{dwSize: cast(DWORD, #sizeof(FILE_ID_DESCRIPTOR)), Type: .FileIdType}
+    id.FileId = cast #bit (s64, reference)
+    let file = catch OpenFileById(volume, ref id, FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                  null, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT) { return {} }
+    defer CloseHandle(file)
+    var status: FILE_STANDARD_INFO
+    catch GetFileInformationByHandleEx(file, .FileStandardInfo, cast(LPVOID, ref status), #sizeof(status))
+    {
+        return {}
+    }
+    if status.DeletePending or not status.NumberOfLinks
+    {
+        return {}
+    }
+    var buffer: Array!{u16}
+    buffer.resize(512)
+    var count = GetFinalPathNameByHandleW(file, buffer.storage(), cast(u32, buffer.count), VOLUME_NAME_NONE)
+    if count >= buffer.count and count <= 32768
+    {
+        buffer.resize(count + 1)
+        count = GetFinalPathNameByHandleW(file, buffer.storage(), cast(u32, buffer.count), VOLUME_NAME_NONE)
+    }
+    if not count or count >= buffer.count or (buffer[0] != 92 and buffer[0] != 47)
+    {
+        return {}
+    }
+    let path = catch Path.absolute(Path.combine(mount, Utf8.fromUtf16(buffer.toSlice()[1 until count]))) { return {} }
+    let nativePath = Utf16.toZeroTerminated(path)
+    discard catch GetFileAttributesW(nativePath.buffer) { return {} }
+    return path
+}
+
 func journalChangesNative(root: string, stamp: *JournalStamp, changes: *Array!{JournalChange})->JournalRead
 {
     if not stamp.id
     {
         return .Unavailable
     }
-    let handle = openVolume(volumeMountPath(root))
+    var unnamed = stamp.unnamed
+    let handle = openJournalVolume(volumeMountPath(root), ref unnamed)
     if not handle
     {
         return .Unavailable
@@ -276,21 +337,24 @@ func journalChangesNative(root: string, stamp: *JournalStamp, changes: *Array!{J
     if stamp.next == fence.NextUsn
     {
         changes.clear()
+        stamp.unnamed = unnamed
         return .CaughtUp
     }
 
     var input = READ_USN_JOURNAL_DATA_V0{StartUsn: stamp.next, ReasonMask: Swag.U32.Max, UsnJournalID: stamp.id}
     var buffer: Array!{u8}
     buffer.resize(128 * 1024)
-    let bytes = readJournalPacket(handle, ref input, buffer.toSlice())
+    let operation = unnamed ? FSCTL_READ_UNPRIVILEGED_USN_JOURNAL : FSCTL_READ_USN_JOURNAL
+    let bytes = readJournalPacket(handle, ref input, buffer.toSlice(), operation)
     var pending: Array!{JournalChange}
-    if not bytes.count or not appendJournalChanges(bytes, ref pending)
+    if not bytes.count or not appendJournalChanges(bytes, ref pending, unnamed)
     {
         return .Gap
     }
 
     deref changes = #move pending
     stamp.next = input.StartUsn
+    stamp.unnamed = unnamed
     return stamp.next < fence.NextUsn ? .More : .CaughtUp
 }
 
@@ -339,10 +403,11 @@ private func readNameChanges(handle: HANDLE, stamp: *JournalStamp, changes: *Vol
     return true
 }
 
-private func readJournalPacket(handle: HANDLE, input: *READ_USN_JOURNAL_DATA_V0, buffer: [..] u8)->[..] const u8
+private func readJournalPacket(handle: HANDLE, input: *READ_USN_JOURNAL_DATA_V0, buffer: [..] u8,
+                              operation = FSCTL_READ_USN_JOURNAL)->[..] const u8
 {
     var returned: DWORD
-    if not DeviceIoControl(handle, FSCTL_READ_USN_JOURNAL, cast(LPVOID, input), #sizeof(READ_USN_JOURNAL_DATA_V0),
+    if not DeviceIoControl(handle, operation, cast(LPVOID, input), #sizeof(READ_USN_JOURNAL_DATA_V0),
                            buffer.buffer, cast(DWORD, buffer.count), ref returned, null) or
        returned < 8 or returned > buffer.count
     {
@@ -359,7 +424,7 @@ private func readJournalPacket(handle: HANDLE, input: *READ_USN_JOURNAL_DATA_V0,
     return bytes
 }
 
-func appendJournalChanges(bytes: [..] const u8, changes: *Array!{JournalChange})->bool
+func appendJournalChanges(bytes: [..] const u8, changes: *Array!{JournalChange}, allowUnnamed = false)->bool
 {
     if bytes.count < 8
     {
@@ -378,14 +443,22 @@ func appendJournalChanges(bytes: [..] const u8, changes: *Array!{JournalChange})
         let id = usnValue!{u64}(bytes, offset + 8)
         if (id & 0x0000FFFFFFFFFFFF_u64) >= 16
         {
-            var name: VolumeName
-            if not readVolumeName(bytes[offset until offset + length], ref name)
+            let record = bytes[offset until offset + length]
+            var name: String
+            if not allowUnnamed or usnValue!{u16}(record, 56)
             {
-                return false
+                var named: VolumeName
+                if not readVolumeName(record, ref named)
+                {
+                    return false
+                }
+                name = #move named.name
             }
-            let reason = usnValue!{u32}(bytes, offset + 40)
-            changes.add({identity: id, parentIdentity: name.parent, name: #move name.name, attributes: name.attributes,
-                         namespaceChanged: (reason & UsnNamespaceReasons) != 0, linksChanged: (reason & UsnHardLinkChange) != 0})
+            let reason = usnValue!{u32}(record, 40)
+            changes.add({identity: id, parentIdentity: usnValue!{u64}(record, 16), name: #move name,
+                         attributes: File.FileAttributes.fromDWORD(usnValue!{u32}(record, 52)),
+                         namespaceChanged: (reason & UsnNamespaceReasons) != 0, linksChanged: (reason & UsnHardLinkChange) != 0,
+                         previousName: (reason & (UsnFileDelete | UsnRenameOld)) != 0})
         }
         offset += length
     }

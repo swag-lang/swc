@@ -85,6 +85,7 @@ struct JournalStamp
     {
         id: u64
         next: s64
+        unnamed: bool
     }
 }
 

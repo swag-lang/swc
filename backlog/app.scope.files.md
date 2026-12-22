@@ -39,7 +39,8 @@ belong to platform.portability.108 and platform.portability.109.
   NTFS name changes are replayed after enumeration, when reopening a saved index, and
   during the session. A journal gap or an unresolved change marks the index stale and
   triggers a fresh name enumeration. Disk Usage replays its own bounded USN cursor into
-  the open analysis, updates changed paths and their ancestor totals, and retains duplicate
+  the open analysis with a standard or elevated Windows token. It resolves unnamed records
+  against the scanned paths and reads metadata under the caller's access rights. It retains duplicate
   hashes for unchanged files. A gap marks the analysis stale and leaves refresh explicit.
 - Next: Benchmark replay on accessible NTFS volumes, including journal wrap, busy volumes
   and paths under hard-linked files. Reduce the cost of republishing the shared name index

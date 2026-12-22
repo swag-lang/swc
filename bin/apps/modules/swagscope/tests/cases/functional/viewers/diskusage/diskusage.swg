@@ -720,15 +720,22 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     rootEntry.journal = 0
     rootEntry.reference = 100
     discard worker.live.volumes[0].directories.add(100, 1)
-    for ref entry in worker.model.entries.toSlice()[2 to]
+    var fileId = NoEntry
+    for ref entry, offset in worker.model.entries.toSlice()[2 to]
     {
         entry.journal = 0
+        if entry.name == "a.txt"
+        {
+            entry.reference = 200
+            fileId = cast(u32, offset + 2)
+        }
     }
+    Swag.require(fileId != NoEntry)
 
     let first = Path.combine(root, "a.txt")
     let originalCount = worker.model.entries.count
     expect File.writeAllText(first, "edited")
-    worker.live.volumes[0].changes.add({parentIdentity: 100, name: "a.txt"})
+    worker.live.volumes[0].changes.add({identity: 200, parentIdentity: 100})
     worker.live.apply(ref worker.model, 0, limit: 128)
     result = expect worker.run(ref request)
     while result.resultsPending
@@ -762,10 +769,14 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(result.projection.types[binary.value].bytes == 20)
     Swag.require(worker.model.pending.isEmpty())
 
+    Swag.require(worker.model.entries[fileId].path == first and worker.model.entries[fileId].reference != 0)
     expect File.delete(first)
+    Swag.require(not File.exists(first))
     worker.live.volumes[0].seen.clear()
-    worker.live.volumes[0].changes.add({parentIdentity: 100, name: "a.txt", namespaceChanged: true})
+    worker.live.volumes[0].changes.add({identity: worker.model.entries[fileId].reference, parentIdentity: 100,
+                                        namespaceChanged: true, previousName: true})
     worker.live.apply(ref worker.model, 0, limit: 128)
+    Swag.require(worker.model.entries[fileId].removed)
     result = expect worker.run(ref request)
     Swag.require(result.projection.root.files == 3 and result.projection.root.bytes == 26)
     Swag.require(result.projection.map[0].bytes == 26 and result.projection.duplicateGroups == 0)

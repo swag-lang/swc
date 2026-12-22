@@ -54,6 +54,14 @@ using Swag
         Swag.require(FileIndex.appendJournalChanges(buffer, ref journal))
         Swag.require(not journal[0].namespaceChanged and journal[0].identity == renamed)
         Swag.require(not FileIndex.appendJournalChanges(buffer[until 135], ref journal))
+
+        Memory.set(bytes + 64, 0, #sizeof(u32))
+        Memory.set(bytes + 128, 0, #sizeof(u32))
+        journal.clear()
+        Swag.require(not FileIndex.appendJournalChanges(buffer, ref journal))
+        Swag.require(FileIndex.appendJournalChanges(buffer, ref journal, allowUnnamed: true))
+        Swag.require(journal.count == 2 and journal[0].name.isEmpty() and journal[0].parentIdentity == parent)
+        Swag.require(journal[1].identity == deleted and journal[1].previousName)
     }
 }
 

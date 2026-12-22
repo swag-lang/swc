@@ -19,6 +19,8 @@ struct LiveVolume
     changes: Array!{FileIndex.JournalChange}
     seen: HashSet!{String}
     seenReferences: HashSet!{u64}
+    resolved: HashTable!{u64, String}
+    unknownParents: HashSet!{u32}
     state: LiveState
     more: bool
     incomplete: bool
@@ -68,7 +70,14 @@ impl LiveScan
         let id = model.entries[root].journal
         if id != NoEntry
         {
-            .volumes[id].cursor = .volumes[id].cursor.startingAt(stamp)
+            if stamp.isValid()
+            {
+                .volumes[id].cursor = .volumes[id].cursor.startingAt(stamp)
+            }
+            else
+            {
+                .volumes[id].incomplete = true
+            }
         }
     }
 
@@ -80,6 +89,10 @@ impl LiveScan
             return
         }
         let volume = ref .volumes[entry.journal]
+        if entry.parent != 0 and not model.entries[entry.parent].reference
+        {
+            volume.incomplete = true
+        }
         if not entry.directory
         {
             if entry.reference and entry.linkKey.count
@@ -96,7 +109,7 @@ impl LiveScan
         {
             discard volume.directories.add(entry.reference, id)
         }
-        else
+        else if entry.parent == 0
         {
             volume.incomplete = true
         }
@@ -147,6 +160,8 @@ impl LiveScan
             {
                 volume.seen.clear()
                 volume.seenReferences.clear()
+                volume.resolved.clear()
+                volume.unknownParents.clear()
                 let result = FileIndex.readJournalChanges(volume.mount.root, ref volume.cursor, ref volume.changes)
                 if result == .Gap or result == .Unavailable
                 {
@@ -184,8 +199,15 @@ impl LiveScan
             var path: String
             if parent != NoEntry
             {
-                path = Path.combine(model.entries[parent].path, change.name)
-                .reconcileOnce(model, index, parent, path, change.identity)
+                if change.name.isEmpty()
+                {
+                    path = .applyReference(model, index, parent, ref change)
+                }
+                else
+                {
+                    path = Path.combine(model.entries[parent].path, change.name)
+                    .reconcileOnce(model, index, parent, path, change.identity)
+                }
             }
             else if let directory = .volumes[index].directories.tryFind(change.identity)
             {
@@ -222,6 +244,84 @@ impl LiveScan
                 }
             }
         }
+    }
+
+    // The standard-user journal supplies references. Resolve new names first, then
+    // verify the old names still present in the model against the filesystem.
+    private mtd applyReference(model: *Model, volume, parent: u32, change: *const FileIndex.JournalChange)->String
+    {
+        var known: Array!{u32}
+        var unknown: Array!{u32}
+        for id in model.entries[parent].children
+        {
+            let reference = model.entries[id].reference
+            if reference == change.identity
+            {
+                known.add(id)
+            }
+            else if not reference and change.previousName
+            {
+                unknown.add(id)
+            }
+        }
+
+        var current: String
+        if change.namespaceChanged or known.isEmpty()
+        {
+            let found = .volumes[volume].resolved.tryFind(change.identity)
+            if found
+            {
+                current = found.value
+            }
+            else
+            {
+                current = FileIndex.journalPath(.volumes[volume].mount.root, change.identity)
+                discard .volumes[volume].resolved.add(change.identity, current)
+            }
+            if current.count
+            {
+                let directory = Path.directoryName(current) orelse ""
+                let name = Path.fileName(current) orelse ""
+                let owner = Path.equals(directory, model.entries[parent].path) ? parent :
+                            .volumes[volume].directories.tryFind(FileIndex.directoryReference(directory))?.value orelse NoEntry
+                if owner != NoEntry and name.count
+                {
+                    let local = Path.combine(model.entries[owner].path, name)
+                    .reconcileOnce(model, volume, owner, local, change.identity)
+                }
+            }
+        }
+
+        for id in known
+        {
+            let entry = ref model.entries[id]
+            if not entry.removed
+            {
+                let path = entry.path
+                .reconcileOnce(model, volume, entry.parent, path, change.identity)
+                if current.isEmpty() and not model.entries[id].removed
+                {
+                    current = path
+                }
+            }
+        }
+
+        // Early snapshots may contain names without a file reference. Only revisit
+        // those entries under the parent of an unmatched removal or old-name record.
+        if not unknown.isEmpty() and not .volumes[volume].unknownParents.contains(parent)
+        {
+            .volumes[volume].unknownParents.add(parent)
+            for id in unknown
+            {
+                let entry = ref model.entries[id]
+                if not entry.removed and (not entry.directory or not Directory.exists(entry.path))
+                {
+                    let path = entry.path
+                    .reconcileOnce(model, volume, entry.parent, path, 0)
+                }
+            }
+        }
+        return current
     }
 
     private mtd reconcileOnce(model: *Model, volume, parent: u32, path: string, reference: u64)

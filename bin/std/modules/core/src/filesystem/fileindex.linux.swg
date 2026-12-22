@@ -7,6 +7,8 @@ func journalNative(_: string)->JournalStamp => {}
 
 func journalChangesNative(_: string, _: *JournalStamp, _: *Array!{JournalChange})->JournalRead => .Unavailable
 
+func journalPathNative(_: string, _: u64)->String => {}
+
 func directoryReferenceNative(_: string)->u64 => 0
 
 func volumeLocationNative(_: string)->VolumeLocation => {}

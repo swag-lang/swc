@@ -43,7 +43,7 @@ impl Query
     mtd const matches(entry: *const Entry)->bool
     {
         return (not .hasTypeFilter or entry.extension == .typeFilter) and
-               (.text.isEmpty() or Utf8.indexOf(entry.path, .text, comparisonType: .Latin1NoCase) != Swag.U64.Max)
+               (.text.isEmpty() or Utf8.indexOf(entry.path, .text, 0, .Latin1NoCase) != Swag.U64.Max)
     }
 }
 

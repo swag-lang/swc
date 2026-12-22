@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Baseline and progressive Huffman-coded grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
-//! Not supported: Arithmetic coding, lossless JPEG, and unsupported chroma sampling layouts.
+//! Supported: Sequential, progressive and lossless grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Not supported: Arithmetic-coded lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns scan parsing, entropy decode, sampling, and color conversion.
 //
 #global namespace Jpg
@@ -641,13 +641,17 @@ impl Decoder
             return false
         }
 
-        if .progressiveFlag
+        if .progressiveFlag and not .sequentialFlag
         {
             try .validateProgressiveScan()
         }
 
         .calcMcuBlockOrder()
-        try .checkHuffTables()
+        if not .arithmeticFlag
+        {
+            try .checkHuffTables()
+        }
+
         try .checkQuantTables()
 
         if not .progressiveFlag and .decOptions.decodePixels
@@ -910,6 +914,20 @@ impl Decoder
 
         for i in MaxHuffTables where .huffNum[i].count and not .h[i].ready
         {
+            // Only a lossless scan has differences of sixteen bits.
+            var used: u64
+            for count in .huffNum[i]
+            {
+                used += count
+            }
+
+            if i < MaxHuffTables / 2 and
+               not .losslessFlag and
+               Slice.contains(.huffVal[i].toSlice()[until used], cast(u8, MaxLosslessCategory))
+            {
+                fail InvalidFormatError{"invalid JPEG DC Huffman symbol"}
+            }
+
             .makeHuffTable(i, ref .h[i])
             .h[i].ready = true
         }

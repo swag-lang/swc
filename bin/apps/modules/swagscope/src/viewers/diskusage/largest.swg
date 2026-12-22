@@ -39,7 +39,7 @@ struct LargestScan
 
 impl LargestScan
 {
-    mtd advance(model: *const Model, query: *const Query)
+    mtd advance(model: *const Model, query: *const Query, filter: *Text.NameFilter)
     {
         if not .cursor or
            .query.visibleRoot != query.visibleRoot or
@@ -63,7 +63,7 @@ impl LargestScan
             .cursor += 1
             if entry.removed or
                entry.directory or
-               not query.matches(entry) or
+               not query.matches(entry, filter) or
                not model.containsEntry(query.visibleRoot, id)
             {
                 continue

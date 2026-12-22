@@ -43,8 +43,8 @@ func fireflyScene()->Scene
     rotation.values.add(0)
     rotation.values.add(half)
     clip.samplers.add(#move rotation)
-    clip.channels.add(AnimationChannel{node: 0, path: .Translation, sampler: 0})
-    clip.channels.add(AnimationChannel{node: 0, path: .Rotation, sampler: 1})
+    clip.channels.add(AnimationChannel{target: 0, path: .Translation, sampler: 0})
+    clip.channels.add(AnimationChannel{target: 0, path: .Rotation, sampler: 1})
     result.animations.add(#move clip)
     return result
 }

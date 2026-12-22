@@ -639,3 +639,22 @@ func changeWorld(thread: *const Threading.Thread)
 
     Swag.require(applied == held)
 }
+
+// Animated materials reach the mirror when nothing moves, and a still source publishes nothing.
+#test
+{
+    var scene = rowScene(2)
+    var source, mirror: RenderWorld
+    source.extract(ref scene)
+    var handoff: WorldHandoff
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require(not mirror.material(3))
+
+    let shiny = Material{metallic: 0.25}
+    Swag.require(source.placeMaterial(3, ref shiny, 0))
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 1)
+    Swag.require((unwrap mirror.material(3)).metallic == 0.25)
+    Swag.require(mirror.materialRevision == source.materialRevision)
+    Swag.require(not source.placeMaterial(3, ref shiny, 0))
+    Swag.require(handoff.publish(ref source) and handoff.receive(ref mirror) == 0)
+}

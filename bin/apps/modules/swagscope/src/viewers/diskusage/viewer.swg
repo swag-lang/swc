@@ -629,7 +629,7 @@ impl Panel
         let window = viewerWindowFor(me)
         if .selected.directory
         {
-            window.showLocationMenu(.selected.path, position, directory: true, place: true, analyze: false)
+            window.showLocationMenu(.selected.path, position, directory: true, analyze: false)
             return
         }
 

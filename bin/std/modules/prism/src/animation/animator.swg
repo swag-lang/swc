@@ -6,7 +6,9 @@ using Core, Core.Math
 //
 // Instances are split into batches, one job per batch; each job poses its instances and writes
 // them into the render world. Jobs write disjoint instances, and a render world only writes the
-// ranges of the instances it is given, so no job waits for another. The graph and its storage
+// ranges of the instances it is given, so no job waits for another. Once they are done, the
+// instances and lights that clips show or hide are added and removed, and the animated materials
+// are set, instance after instance: the last one of a scene decides the materials they share. The graph and its storage
 // are kept from one call to the next: a frame that evaluates the same instances allocates
 // nothing.
 #[Swag.NoCopy]
@@ -61,6 +63,12 @@ impl Animator
         }
 
         try .graph.run()
+        for instance in instances
+        {
+            instance.settle(world)
+        }
+
+        world.recastShadows()
     }
 }
 

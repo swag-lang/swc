@@ -203,15 +203,21 @@ private impl Attribute
         let pieces = pieceCount(values.count)
         runPieces(pieces, func|values, pieces|(piece)
         {
-            for ref value in values[values.count * piece / pieces until values.count * (piece + 1) / pieces]
-            {
-                deref value = Math.isFinite(deref value) ? deref value : 0
-            }
+            zeroNotFinite(values[values.count * piece / pieces until values.count * (piece + 1) / pieces])
         })
     }
 
     #[Swag.Inline]
     mtd const vectorAt(offset: u32)->Vector3 => {.values[offset], .values[offset + 1], .values[offset + 2]}
+
+    // Does what `vectorAt` does without a temporary, which costs much where every corner is read.
+    #[Swag.Inline]
+    mtd const readVector(output: *Vector3, offset: u32)
+    {
+        output.x = .values[offset]
+        output.y = .values[offset + 1]
+        output.z = .values[offset + 2]
+    }
 
     // Gives every vector a length of one, or of zero. Returns whether one of them is zero.
     mtd normalize()->bool
@@ -224,8 +230,11 @@ private impl Attribute
             var isFound = false
             for ref vector in vectors[vectors.count * piece / pieces until vectors.count * (piece + 1) / pieces]
             {
-                deref vector = vector.normalizedOrZero()
-                isFound      = isFound or vector.isZero()
+                let unit = vector.normalizedOrZero()
+                vector.x = unit.x
+                vector.y = unit.y
+                vector.z = unit.z
+                isFound  = isFound or unit.isZero()
             }
 
             hasZero[piece] = isFound
@@ -324,14 +333,12 @@ impl GeometrySource
         }
 
         setSize(ref .points, values.count / 3)
-        for ref point, index in .points
+        if not areFinite(values.toSlice())
         {
-            deref point = {values[index * 3], values[index * 3 + 1], values[index * 3 + 2]}
-            if not point.isFinite()
-            {
-                fail invalidError("FBX geometry % has a vertex that is not finite", graph.idOf(.object))
-            }
+            fail invalidError("FBX geometry % has a vertex that is not finite", graph.idOf(.object))
         }
+
+        Memory.copy(.points.storage(), values.storage(), values.count * #sizeof(f32))
     }
 
     // Takes the runs of control points in `stored`: the polygons of a mesh, or its polylines. The last
@@ -570,7 +577,11 @@ impl GeometrySource
         if .normals.isPresent()
         {
             let offset = .normals.find(corner, point, polygon, isValid)
-            result.normal = offset == Missing ? {} : .normals.vectorAt(offset)
+            if offset != Missing
+            {
+                .normals.readVector(ref result.normal, offset)
+            }
+
             if result.normal.isZero() and deref isValid
             {
                 result.normal = .flatNormals[polygon]
@@ -585,21 +596,25 @@ impl GeometrySource
         if .colors.isPresent()
         {
             let offset = .colors.find(corner, point, polygon, isValid)
-            let values = ref .colors.values
-            result.color = offset == Missing ? {1, 1, 1, 1} : {values[offset], values[offset + 1], values[offset + 2], values[offset + 3]}
+            let values = .colors.values.toSlice()
+            result.color.x = offset == Missing ? 1 : values[offset]
+            result.color.y = offset == Missing ? 1 : values[offset + 1]
+            result.color.z = offset == Missing ? 1 : values[offset + 2]
+            result.color.w = offset == Missing ? 1 : values[offset + 3]
         }
 
         return result
     }
 
-    // Returns the coordinates of a corner in `set`. `isValid` turns false when there are none for it.
+    // Reads the coordinates of a corner in `set`. `isValid` turns false when there are none for it.
     #[Swag.Inline]
-    private mtd const texCoordAt(set: u64, corner, point, polygon: u32, isValid: *bool)->Vector2
+    private mtd const readTexCoord(output: *Vector2, set: u64, corner, point, polygon: u32, isValid: *bool)
     {
         // FBX measures V from the bottom. Prism's texture coordinates start at the top.
         let attribute = ref .texCoords[set]
         let offset    = attribute.find(corner, point, polygon, isValid)
-        return offset == Missing ? {} : {attribute.values[offset], 1 - attribute.values[offset + 1]}
+        output.x = offset == Missing ? 0 : attribute.values[offset]
+        output.y = offset == Missing ? 0 : 1 - attribute.values[offset + 1]
     }
 
     // Returns the tangent of a corner. Its W gives the binormal the side the file states.
@@ -647,10 +662,10 @@ impl GeometrySource
 
     // Reports whether corner `other` of the same control point has the attributes of a corner.
     #[Swag.Inline]
-    private mtd const isSame(corner: *const Corner, texCoords: [..] const Vector2, other: VertexSource, point: u32)->bool
+    private mtd const isSame(corner: *const Corner, texCoords: [..] const Vector2, source: VertexSource, point: u32)->bool
     {
         var isValid = true
-        let known   = .cornerAt(other.corner, point, other.polygon, ref isValid)
+        let known   = .cornerAt(source.corner, point, source.polygon, ref isValid)
         if (.normals.isPresent() and corner.normal != known.normal) or
            (.tangents.isPresent() and corner.tangent != known.tangent) or
            (.colors.isPresent() and corner.color != known.color)
@@ -658,9 +673,14 @@ impl GeometrySource
             return false
         }
 
-        for texCoord, set in texCoords where deref texCoord != .texCoordAt(set, other.corner, point, other.polygon, ref isValid)
+        for texCoord, set in texCoords
         {
-            return false
+            var other: Vector2
+            .readTexCoord(ref other, set, source.corner, point, source.polygon, ref isValid)
+            if texCoord.x != other.x or texCoord.y != other.y
+            {
+                return false
+            }
         }
 
         return true
@@ -779,7 +799,7 @@ private impl PartBuilder
                 let values  = source.cornerAt(corner, point, index, ref isValid)
                 for ref texCoord, set in texCoords
                 {
-                    deref texCoord = source.texCoordAt(set, corner, point, index, ref isValid)
+                    source.readTexCoord(texCoord, set, corner, point, index, ref isValid)
                 }
 
                 if not isValid
@@ -871,10 +891,10 @@ private impl PartBuilder
             for index in polygons[polygons.count * piece / starts.count until polygons.count * (piece + 1) / starts.count]
             {
                 let polygon = source.polygons[index]
-                positions.clear()
-                for corner in polygon.first until polygon.first + polygon.count
+                setSize(ref positions, polygon.count)
+                for ref position, corner in positions
                 {
-                    positions.add(source.points[source.corners[corner]])
+                    deref position = source.points[source.corners[polygon.first + corner]]
                 }
 
                 cutter.cut(positions.toSlice())
@@ -950,7 +970,7 @@ private impl PartBuilder
 
                 for ref set, index in primitive.texCoordSets
                 {
-                    set[vertex] = source.texCoordAt(index, corner, point, polygon, ref isValid)
+                    source.readTexCoord(ref set[vertex], index, corner, point, polygon, ref isValid)
                 }
             }
         })

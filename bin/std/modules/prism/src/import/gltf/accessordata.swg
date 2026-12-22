@@ -125,43 +125,149 @@ impl AccessorData
 
     // Appends every element to `target` as a vector of floats, `T` being a vector of as many
     // `f32` as the accessor has components, normalizing integer components when it says so.
-    //
-    // Float elements are copied as they are stored: in one block when tightly packed.
     mtd const appendVectors!{T}(target: *Array!{T})
     {
         const Components = cast(u32, #sizeof(T) / #sizeof(f32))
         Swag.assert(.components == Components)
         let first = target.count
         target.reserve(first + .count)
-        let destination = cast([*] u8, target.storage() + first)
+        let output = target.storage() + first
         defer target.count = first + .count
-
         #static if not BIG_ENDIAN
         {
-            if .componentType == ComponentFloat
+            // A copy of a constant size is faster than the one `readFloats` makes.
+            if .componentType == ComponentFloat and .stride != #sizeof(T)
             {
-                if .stride == #sizeof(T)
-                {
-                    Memory.copy(destination, .bytes.buffer, .count * #sizeof(T))
-                    return
-                }
-
                 for element in .count
                 {
-                    Memory.copy(destination + element * #sizeof(T), .bytes.buffer + element * .stride, #sizeof(T))
+                    Memory.copy(output + element, .bytes.buffer + element * .stride, #sizeof(T))
                 }
 
                 return
             }
         }
 
-        let lanes = cast([*] f32, destination)
+        .readFloats(cast([*] f32, output))
+    }
+
+    // Writes every component to `output` as a float, one element after the other, normalizing
+    // integer components when the accessor says so. Floats keep the bits they are stored with.
+    mtd const readFloats(output: [*] f32)
+    {
+        #static if not BIG_ENDIAN
+        {
+            switch .componentType
+            {
+            case ComponentFloat:         .copyFloats(output)
+            case ComponentUnsignedByte:  .convertFloats!{u8}(output)
+            case ComponentUnsignedShort: .convertFloats!{u16}(output)
+            case ComponentByte:          .convertFloats!{s8}(output)
+            case ComponentShort:         .convertFloats!{s16}(output)
+            default: .readFloatsFrom(output, 0)
+            }
+        }
+        else
+        {
+            .readFloatsFrom(output, 0)
+        }
+    }
+
+    // Writes the components of the elements from `first` on, one at a time.
+    private mtd const readFloatsFrom(output: [*] f32, first: u64)
+    {
+        for element in first until .count
+        {
+            for component in .components
+            {
+                output[element * .components + component] = .float(element, component)
+            }
+        }
+    }
+
+    private mtd const copyFloats(output: [*] f32)
+    {
+        let size = .components * #sizeof(f32)
+        if .stride == size
+        {
+            Memory.copy(output, .bytes.buffer, .count * size)
+            return
+        }
+
         for element in .count
         {
-            for component in Components
+            Memory.copy(output + element * .components, .bytes.buffer + element * .stride, size)
+        }
+    }
+
+    // Converts integer components of type `T`, four at a time.
+    private mtd const convertFloats!{T}(output: [*] f32)
+    {
+        // Packed elements are one run of components. Others are read one at a time, as a vector
+        // with components to spare: the next element overwrites them.
+        let size       = .components * #sizeof(T)
+        let isPacked   = .stride == size
+        let step       = isPacked ? 4_u64 : cast(u64, .components)
+        let stride     = isPacked ? 4 * #sizeof(T) : .stride
+        let components = .count * .components
+        var written    = 0_u64
+        var offset     = 0_u64
+        if step <= 4
+        {
+            const IsSigned = T == s8 or T == s16
+            const Scale    = T == u8 ? 255_f32 : T == u16 ? 65535_f32 : T == s8 ? 127_f32 : 32767_f32
+            let scale = Simd.splat(.normalized ? Scale : 1_f32)
+            let least = Simd.splat(.normalized ? -1_f32 : -32768_f32)
+            while components - written >= 4 and offset + 4 * #sizeof(T) <= .bytes.count
             {
-                lanes[element * Components + component] = .float(element, component)
+                var lanes = loadLanes!{T}(.bytes.buffer + offset) / scale
+                #static if IsSigned
+                {
+                    lanes = Math.max(lanes, least)
+                }
+
+                Simd.store(output + written, lanes)
+                written += step
+                offset  += stride
             }
+        }
+
+        .readFloatsFrom(output, written / .components)
+    }
+
+    // Appends the components of every element to `target`. They are unsigned integers of 8 or 16 bits.
+    mtd const appendJoints(target: *Array!{u16})
+    {
+        Swag.assert(.componentType == ComponentUnsignedByte or .componentType == ComponentUnsignedShort)
+        let first      = target.count
+        let components = .count * .components
+        target.reserve(first + components)
+        let destination = target.storage() + first
+        defer target.count = first + components
+
+        var written = 0_u64
+        #static if not BIG_ENDIAN
+        {
+            let size = componentSize(.componentType)
+            if .stride == .components * size
+            {
+                if size == 2
+                {
+                    Memory.copy(destination, .bytes.buffer, components * 2)
+                    return
+                }
+
+                while components - written >= 16
+                {
+                    Simd.store(destination + written, Simd.widen(Simd.load(.bytes.buffer + written)))
+                    written += 16
+                }
+            }
+        }
+
+        for index in written until components
+        {
+            let offset = index / .components * .stride + index % .components * componentSize(.componentType)
+            destination[index] = .componentType == ComponentUnsignedByte ? cast(u16, .bytes[offset]) : readU16(.bytes, offset)
         }
     }
 
@@ -175,31 +281,44 @@ impl AccessorData
         defer target.count = first + .count
 
         var largest = 0_u32
-        switch .componentType
+        var element = 0_u64
+        #static if not BIG_ENDIAN
         {
-        case ComponentUnsignedByte:
-            for element in .count
+            if .stride == componentSize(.componentType)
             {
-                let index = cast(u32, .bytes[element * .stride])
-                destination[element] = index
-                largest = Math.max(largest, index)
-            }
+                // Eight indices at a time.
+                var maximum = Simd.splatWide(0_u32)
+                while .count - element >= 8 and (element + 8) * .stride <= .bytes.count
+                {
+                    let source = .bytes.buffer + element * .stride
+                    var lanes: Simd.U32x8
+                    switch .componentType
+                    {
+                    case ComponentUnsignedByte:
+                        let word = deref cast(*const u64, source)
+                        lanes = Simd.widen(Simd.widenLow(cast #bit(Simd.U8x16, Simd.splat(word))))
 
-        case ComponentUnsignedShort:
-            for element in .count
-            {
-                let index = cast(u32, readU16(.bytes, element * .stride))
-                destination[element] = index
-                largest = Math.max(largest, index)
-            }
+                    case ComponentUnsignedShort:
+                        lanes = Simd.widen(Simd.load(cast([*] const u16, source)))
 
-        default:
-            for element in .count
-            {
-                let index = readU32(.bytes, element * .stride)
-                destination[element] = index
-                largest = Math.max(largest, index)
+                    default:
+                        lanes = Simd.loadWide(cast([*] const u32, source))
+                    }
+
+                    Simd.store(destination + element, lanes)
+                    maximum = Math.max(maximum, lanes)
+                    element += 8
+                }
+
+                largest = Simd.maximum(maximum)
             }
+        }
+
+        for rest in element until .count
+        {
+            let index = .index(rest)
+            destination[rest] = index
+            largest = Math.max(largest, index)
         }
 
         return largest
@@ -216,4 +335,41 @@ impl AccessorData
         default: return readU32(.bytes, offset)
         }
     }
+}
+
+// Reads four integer components as floats, exactly.
+#[Swag.Inline]
+private func loadLanes!{T}(source: [*] const u8)->Simd.F32x4
+{
+    var lanes: Simd.U32x4
+    #static if #sizeof(T) == 1
+    {
+        let word  = Simd.splat(deref cast(*const u32, source))
+        let bytes = cast #bit(Simd.U8x16, word)
+        #static if T == u8
+        {
+            lanes = Simd.widenLow(Simd.widenLow(bytes))
+        }
+        else
+        {
+            lanes = cast #bit(Simd.U32x4, Simd.widenLow(Simd.widenLow(cast #bit(Simd.S8x16, bytes))))
+        }
+    }
+    else
+    {
+        let words = Simd.splat(deref cast(*const u64, source))
+        #static if T == u16
+        {
+            lanes = Simd.widenLow(cast #bit(Simd.U16x8, words))
+        }
+        else
+        {
+            lanes = cast #bit(Simd.U32x4, Simd.widenLow(cast #bit(Simd.S16x8, words)))
+        }
+    }
+
+    // Added to 1.5 * 2^23, whose float spacing is one, the integer is the difference between two
+    // floats.
+    const Bias = 12582912_f32
+    return cast #bit(Simd.F32x4, lanes + cast #bit(u32, Bias)) - Bias
 }

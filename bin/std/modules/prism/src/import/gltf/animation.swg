@@ -33,18 +33,8 @@ impl Parser
             let jointData  = try .vertexAccessor(joints, "JOINTS", "unsigned byte or short VEC4", 4, .Uint8 | .Uint16, vertexCount, user)
             let weightData = try .vertexAccessor(weights, "WEIGHTS", "float or normalized unsigned VEC4", 4, .Float | .Unorm8 | .Unorm16, vertexCount, user)
             var influences: SkinInfluences
-            influences.joints.reserve(vertexCount * 4)
-            influences.weights.reserve(vertexCount)
-            for vertex in vertexCount
-            {
-                for component in 4
-                {
-                    influences.joints.add(cast(u16, jointData.float(vertex, cast(u32, component))))
-                }
-
-                influences.weights.add(weightData.vector4(vertex))
-            }
-
+            jointData.appendJoints(ref influences.joints)
+            weightData.appendVectors(ref influences.weights)
             result.influences.add(#move influences)
         }
 
@@ -58,31 +48,19 @@ impl Parser
             if attributes.position != Missing
             {
                 let data = try .vertexAccessor(attributes.position, "POSITION", "float VEC3", 3, .Float | quantizedPositions, vertexCount, targetUser)
-                target.positions.reserve(vertexCount)
-                for vertex in vertexCount
-                {
-                    target.positions.add(data.vector3(vertex))
-                }
+                data.appendVectors(ref target.positions)
             }
 
             if attributes.normal != Missing
             {
                 let data = try .vertexAccessor(attributes.normal, "NORMAL", "float VEC3", 3, .Float | quantizedVectors, vertexCount, targetUser)
-                target.normals.reserve(vertexCount)
-                for vertex in vertexCount
-                {
-                    target.normals.add(data.vector3(vertex))
-                }
+                data.appendVectors(ref target.normals)
             }
 
             if attributes.tangent != Missing
             {
                 let data = try .vertexAccessor(attributes.tangent, "TANGENT", "float VEC3", 3, .Float | quantizedVectors, vertexCount, targetUser)
-                target.tangents.reserve(vertexCount)
-                for vertex in vertexCount
-                {
-                    target.tangents.add(data.vector3(vertex))
-                }
+                data.appendVectors(ref target.tangents)
             }
 
             result.targets.add(#move target)
@@ -471,14 +449,8 @@ impl Parser
         }
 
         result.values.reserve(output.count * shape)
-        for element in output.count
-        {
-            for component in shape
-            {
-                result.values.add(output.float(element, component))
-            }
-        }
-
+        output.readFloats(result.values.storage())
+        result.values.count = output.count * shape
         return result
     }
 }

@@ -88,3 +88,14 @@ belong to platform.portability.108 and platform.portability.109.
   entries disappear from memory and disk, removable volumes keep their index while detached if
   the user wants it, and network volumes are only rescanned on a schedule the user sets.
 - Related: app.scope.files.003, app.scope.search.002
+
+### app.scope.files.006 — Restart in administrator mode from file search
+
+- Implementation: On Windows, file search offers `scope.files.restartAsAdministrator` when
+  volume enumeration encounters an access denial on local NTFS. The same executable reopens
+  the saved session and acknowledges its first window. The standard instance stays open on
+  cancellation or startup failure. Privileged file indexes are kept in process memory.
+- Verify on Windows: Confirm same-account UAC consent and cancellation, restoration of several
+  open tabs and a scoped Lens query, the switch from folder results to NTFS, and journal replay
+  after a rename. Keep the elevated index out of the standard user's cache.
+- Related: app.scope.files.003, platform.portability.108

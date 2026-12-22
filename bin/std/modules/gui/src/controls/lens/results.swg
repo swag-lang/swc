@@ -223,6 +223,14 @@ struct Results
 
     internal pending: bool
     internal paging: ResultPaging
+    internal notice: Notice
+}
+
+internal struct Notice
+{
+    text: String
+    action: String
+    command: String
 }
 
 internal struct ResultPaging
@@ -243,6 +251,14 @@ impl Results
     {
         Swag.assert(size and offset < total and offset % size == 0)
         .paging = {offset, size, total, show}
+    }
+
+    // Shows a caution between the query and its results. The separate button runs the
+    // named command through [[Gui.Lens.View.runCommand]] without changing the chosen result.
+    // The notice belongs to this query. The next collection starts without one.
+    mtd setNotice(text, action, command: string)
+    {
+        .notice = {text, action, command}
     }
 
     // Marks the current answer as incomplete, so an empty list does not report that nothing matches.
@@ -288,6 +304,7 @@ impl Results
         .collectingCommands  = collectingCommands
         .pending             = false
         .paging              = {}
+        .notice              = {}
         .sections.clear()
     }
 }

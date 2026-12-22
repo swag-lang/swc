@@ -13,6 +13,10 @@ struct FileLensSearch
     resultsQuery: String
     pageQuery: String
     pageOffset: u64
+    restoreQuery: String
+    restoreArgument: String
+    restoreCommand: String
+    restorePage: u64
     page: Array!{IndexedFile}
     warming: bool
 }
@@ -21,6 +25,11 @@ impl FileLensSearch
 {
     mtd request(window: *ViewerWindow, query: string)
     {
+        if .restoreQuery != query
+        {
+            .restoreQuery.clear()
+            .restoreArgument.clear()
+        }
         if .pageQuery != query
         {
             .pageQuery  = query
@@ -85,6 +94,8 @@ impl FileLensSearch
             .results = {}
             .resultsQuery.clear()
             .pageQuery.clear()
+            .restoreQuery.clear()
+            .restoreArgument.clear()
             if .load.started
             {
                 .load.task.cancel()
@@ -119,11 +130,20 @@ impl FileLensSearch
         {
             .results      = #move found
             .resultsQuery = .query
-            .showPage(.pageOffset)
+            let offset = not .restoreQuery.isEmpty() ? .restorePage : .pageOffset
+            .showPage(offset)
         }
         if searching
         {
             window.lens.refresh()
+            if not .restoreArgument.isEmpty() and window.lens.chooseCommand(.restoreCommand, .restoreArgument)
+            {
+                .restoreArgument.clear()
+            }
+            if .resultsQuery == .restoreQuery and .pageOffset == .restorePage and .restoreArgument.isEmpty()
+            {
+                .restoreQuery.clear()
+            }
         }
         return true
     }

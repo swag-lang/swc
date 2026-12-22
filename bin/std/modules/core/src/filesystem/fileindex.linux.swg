@@ -13,7 +13,7 @@ func directoryReferenceNative(_: string)->u64 => 0
 
 func volumeLocationNative(_: string)->VolumeLocation => {}
 
-func volumeNamesNative(_: string, _: *Array!{VolumeName}, _: *JournalStamp, _: maybe Checkpoint, _: string)->bool => false
+func volumeNamesNative(_: string, _: *Array!{VolumeName}, _: *JournalStamp, _: maybe Checkpoint, _: string, _: maybe *bool)->bool => false
 
 func volumeChangesNative(_: string, _: *JournalStamp, _: *VolumeChanges, _: maybe Checkpoint)->bool => false
 

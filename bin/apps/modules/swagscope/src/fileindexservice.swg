@@ -69,6 +69,7 @@ struct IndexStatus
     namesOnly: bool
     paused: bool
     volumeMetadata: bool
+    accessDenied: bool
     stale: bool
 }
 
@@ -143,6 +144,7 @@ private struct IndexedLocation
     loaded: bool
     warmed: bool
     folderScanTried: bool
+    accessDenied: bool
     folderSizes: ExplorerFolderSizes
     error: String
     stamp: FileIndex.JournalStamp
@@ -225,6 +227,8 @@ func startFileIndex(root: string, refresh: bool) fail
 }
 
 func fileIndexStatus(root: string)->IndexStatus => g_FileIndexes.status(root)
+
+func deniedFileIndexVolume()->String => g_FileIndexes.deniedVolume()
 
 func fileIndexPaused()->bool
 {
@@ -571,6 +575,17 @@ private impl FileIndexService
         return result
     }
 
+    mtd deniedVolume()->String
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        for location in .locations where location!.accessDenied
+        {
+            return location.root
+        }
+        return {}
+    }
+
     mtd status(root: string)->IndexStatus
     {
         .mutex.lock()
@@ -596,6 +611,7 @@ private impl FileIndexService
                 namesOnly: storage?.index.isNamesOnly() orelse false,
                 paused: .realtime != 0,
                 volumeMetadata: storage?.index.usesVolumeMetadata() orelse false,
+                accessDenied: location?.accessDenied orelse false,
                 stale: location?.stale orelse false}
     }
 
@@ -840,6 +856,7 @@ private impl FileIndexService
             previous = #move location.snapshot
             location.loaded = false
             location.folderScanTried = false
+            location.accessDenied = false
             location.folderSizes = {}
             .revision += 1
             .folderSizeRevision += 1
@@ -933,7 +950,16 @@ private impl FileIndexService
         }
 
         var folderCache: String
-        if not index.tryVolumeNames(root, checkpoint, progress)
+        var denied: bool
+        let enumerated = index.tryVolumeNames(root, checkpoint, progress, ref denied)
+        .mutex.lock()
+        if location.accessDenied != denied
+        {
+            location.accessDenied = denied
+            .revision += 1
+        }
+        .mutex.unlock()
+        if not enumerated
         {
             let retained = .snapshot(root)
             if request.searchFallback and retained.storage and not retained.storage.index.scanning()

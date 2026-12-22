@@ -76,7 +76,7 @@ func volumeLocationNative(path: string)->VolumeLocation
 }
 
 // Volume reads use existing access. Sandboxed runs never open a raw host volume.
-private func openVolume(mount: string, access: DWORD = cast(DWORD, GENERIC_READ))->HANDLE
+private func openVolume(mount: string, access: DWORD = cast(DWORD, GENERIC_READ), denied: maybe *bool = null)->HANDLE
 {
     if Env.isSandboxed()
     {
@@ -90,8 +90,29 @@ private func openVolume(mount: string, access: DWORD = cast(DWORD, GENERIC_READ)
     }
 
     let name = Utf16.toZeroTerminated(device.toString()[until device.count - 1])
-    return catch CreateFileW(name.buffer, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                            null, OPEN_EXISTING, 0, null) orelse null
+    catch
+    {
+        return try CreateFileW(name.buffer, access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                               null, OPEN_EXISTING, 0, null)
+    } as err
+    {
+        if denied
+        {
+            if err is Swag.SystemError as native
+            {
+                deref denied = native.errorID == ERROR_ACCESS_DENIED and isNtfs(mount)
+            }
+        }
+    }
+    return null
+}
+
+private func isNtfs(mount: string)->bool
+{
+    let name = Utf16.toZeroTerminated(mount)
+    var fs: [32] u16
+    return GetVolumeInformationW(name.buffer, null, 0, null, null, null, fs, 32) != 0 and
+           readVolumePath(fs) == "NTFS"
 }
 
 private func openJournalVolume(mount: string, unnamed: *bool)->HANDLE
@@ -152,7 +173,7 @@ private func usnValue!{T}(bytes: [..] const u8, offset: u64)->T
     return value
 }
 
-func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *JournalStamp, checkpoint: maybe Checkpoint, progressPath: string)->bool
+func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *JournalStamp, checkpoint: maybe Checkpoint, progressPath: string, denied: maybe *bool)->bool
 {
     if Env.isSandboxed() or not checkIndexWork(checkpoint)
     {
@@ -171,7 +192,7 @@ func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *Journ
         return false
     }
 
-    let handle = openVolume(mount)
+    let handle = openVolume(mount, denied: denied)
     if not handle
     {
         return false
@@ -218,8 +239,13 @@ func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *Journ
         if not DeviceIoControl(handle, FSCTL_ENUM_USN_DATA, cast(LPVOID, ref input), #sizeof(input),
                                buffer.buffer, cast(DWORD, buffer.count), ref returned, null)
         {
-            if GetLastError() != ERROR_HANDLE_EOF
+            let error = GetLastError()
+            if error != ERROR_HANDLE_EOF
             {
+                if denied and error == ERROR_ACCESS_DENIED
+                {
+                    deref denied = isNtfs(mount)
+                }
                 return false
             }
 

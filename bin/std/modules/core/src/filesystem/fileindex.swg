@@ -483,13 +483,18 @@ impl Index
     // The caller supplies an exclusively owned cache path and removes it after saving the
     // completed index. An empty path keeps progress in memory. An invalid or superseded cache
     // starts from the beginning. Changes since the initial batch are reconciled before publication.
-    mtd tryVolumeNames(root: string, checkpoint: maybe Checkpoint, progressPath: string)->bool
+    // If supplied, `denied` reports whether Windows refused access to a local NTFS volume.
+    mtd tryVolumeNames(root: string, checkpoint: maybe Checkpoint, progressPath: string, denied: maybe *bool = null)->bool
     {
+        if denied
+        {
+            deref denied = false
+        }
         let absolute = catch Path.absolute(root) { return false }
 
         var records: Array!{VolumeName}
         var stamp: JournalStamp
-        if not volumeNamesNative(absolute, ref records, ref stamp, checkpoint, progressPath)
+        if not volumeNamesNative(absolute, ref records, ref stamp, checkpoint, progressPath, denied)
         {
             return false
         }

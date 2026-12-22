@@ -144,6 +144,11 @@ shares these snapshots and labels saved results until Refresh Scan verifies
 them. A refresh also replaces the saved snapshot when all directories could
 be read.
 
+When Windows denies access to a local NTFS volume, a notice above the Lens results offers
+**Restart as Administrator**. Accept the Windows prompt to reopen the session and use
+the volume index. The old window stays open until the replacement finishes startup.
+The elevated instance holds its file index in memory.
+
 ## Analyze disk usage
 
 In Explorer, use **Analyze Space in This Folder** from the folder's context menu or the lens.

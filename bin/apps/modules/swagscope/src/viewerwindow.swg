@@ -793,7 +793,7 @@ impl IWnd for ViewerWindow
             .setFullScreen(false)
         }
 
-        if .isWorkspacePrimary()
+        if .isWorkspacePrimary() and not (.workspace?.indexRestart.handedOff orelse false)
         {
             if .workspace
             {

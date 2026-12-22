@@ -239,6 +239,10 @@ lens_Playback Lecture
 lens_Folder Dossier
 lens_InFolder Dans ce dossier
 lens_IndexedFiles Fichiers indexés
+lens_RestartForIndex Relancer en administrateur
+lens_FileIndexDenied Accès NTFS refusé sur %
+help_RestartForIndex Rouvrir cette session avec accès à l’index de fichiers NTFS
+ui_IndexRestartFailed Impossible de relancer Swag Scope en administrateur
 lens_LoadingIndex Chargement de l’index des fichiers…
 lens_NoIndexedMatches Aucun fichier indexé ne correspond
 lens_NoFileIndex Aucun index de fichiers disponible

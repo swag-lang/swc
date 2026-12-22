@@ -449,6 +449,10 @@ struct AppStrings
     lens_Folder:          string = "Folder"             // Lens section of the commands of the explored folder.
     lens_InFolder:        string = "In This Folder"     // Lens section listing the files beside the open one.
     lens_IndexedFiles:    string = "Indexed Files"
+    lens_RestartForIndex: string = "Restart as Administrator"
+    lens_FileIndexDenied: string = "NTFS access denied on %"
+    help_RestartForIndex: string = "Reopen this session with access to the NTFS file index"
+    ui_IndexRestartFailed: string = "Could not restart Swag Scope as administrator"
     lens_LoadingIndex:    string = "Loading the file index…"
     lens_NoIndexedMatches: string = "No indexed files match"
     lens_NoFileIndex:     string = "No file index available"

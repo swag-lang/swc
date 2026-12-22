@@ -158,6 +158,7 @@ impl ViewerWindow
     mtd registerViewCommands(catalog: *Commands.Catalog) fail
     {
         try registerFileIndexCommands(catalog)
+        try .registerIndexRestartCommand(catalog)
         try .registerLocationCommands(catalog)
         try .registerDocumentCommands(catalog)
         if .isExploring()
@@ -1023,7 +1024,8 @@ impl ViewerWindow
         let limit = alone ? LensFilesAlone : LensFilesBeside
         if alone and not results.query.isEmpty() and not results.collectingCommands and not results.collectingShortcuts
         {
-            .describeIndexedFiles(results)
+            let denied = me.workspace and me.workspace.canRestartForNtfs() ? deniedFileIndexVolume() : String{}
+            .describeIndexedFiles(results, denied)
             return
         }
         .addFileSection(results, texts.ui_Recent, .historyWindow().recent.toSlice(), limit, remember: true)
@@ -1073,7 +1075,7 @@ impl ViewerWindow
         }
     }
 
-    private mtd describeIndexedFiles(results: *Lens.Results)
+    mtd describeIndexedFiles(results: *Lens.Results, denied: string)
     {
         let texts  = appStrings()
         let search = ref .fileLensSearch
@@ -1084,6 +1086,11 @@ impl ViewerWindow
         let nameQuery = Lens.Query.create(query.name())
         let current = search.resultsQuery == results.query
         let count = current ? cast(u32, Math.min(search.results.count, Swag.U32.Max)) : 0_u32
+        if denied.count
+        {
+            results.setNotice(Format.toString(texts.lens_FileIndexDenied, denied), texts.lens_RestartForIndex, IndexRestartCommand)
+        }
+
         var matches: maybe *Lens.Section
         for ref item in search.page where current or query.matches(item.path, item.directory)
         {

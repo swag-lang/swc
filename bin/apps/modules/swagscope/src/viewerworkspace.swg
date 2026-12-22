@@ -417,6 +417,8 @@ struct ViewerWorkspace
     restoreScan:         ViewerPrivacyScan
     modelPreviews:       Viewers.Model.ThumbnailWorker
     saveAfterRestore:    bool
+    indexRestart:        IndexRestart
+    indexRestartSession: IndexRestartSession
     startupFiles:        Array!{String}
     automation:          bool
     startupWindow:       Math.Rectangle
@@ -1882,6 +1884,11 @@ impl IWnd for ViewerWorkspace
         }
 
         .primary.sendStateEvent(.Init)
+        if .indexRestartSession.active
+        {
+            .restoreIndexRestart()
+            return
+        }
         let files = #move .startupFiles
         if not .automation and not .primary.smokeRunning and .scenes.isEmpty()
         {
@@ -1925,6 +1932,11 @@ impl IWnd for ViewerWorkspace
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
+        if .indexRestart.timer and evt.timer == .indexRestart.timer
+        {
+            .pollIndexRestart()
+            return
+        }
         if evt.timer == .mediaTimer
         {
             .synchronizeMedia()
@@ -2059,6 +2071,7 @@ impl IWnd for ViewerWorkspace
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
+        .indexRestart.clear()
         .alignSound.task.cancel()
         .alignSound.wait()
         for scene in .scenes

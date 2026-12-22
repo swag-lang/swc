@@ -5,6 +5,11 @@
 #import("net", location: "swag@std")
 #import("prism", location: "swag@std")
 
+#static if #os == Swag.TargetOs.Windows
+{
+    #import("win32", location: "swag@std")
+}
+
 #run
 {
     with let cfg = unwrap Swag.compiler().getBuildCfg()

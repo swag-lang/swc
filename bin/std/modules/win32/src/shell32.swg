@@ -470,6 +470,29 @@ struct NOTIFYICONDATAW
     }
 }
 
+const SEE_MASK_NOCLOSEPROCESS = 0x00000040_u32
+const SEE_MASK_NOASYNC        = 0x00000100_u32
+
+// Parameters and result of [[Win32.ShellExecuteExW]].
+struct SHELLEXECUTEINFOW
+{
+    cbSize:       DWORD
+    fMask:        ULONG
+    hwnd:         HWND
+    lpVerb:       LPCWSTR
+    lpFile:       LPCWSTR
+    lpParameters: LPCWSTR
+    lpDirectory:  LPCWSTR
+    nShow:        INT
+    hInstApp:     HINSTANCE
+    lpIDList:     LPVOID
+    lpClass:      LPCWSTR
+    hkeyClass:    HKEY
+    dwHotKey:     DWORD
+    hMonitor:     HANDLE
+    hProcess:     HANDLE
+}
+
 struct NOTIFYICONIDENTIFIER
 {
     public
@@ -494,6 +517,7 @@ internal namespace Shell32Priv
         func Shell_NotifyIconW(dwMessage: DWORD, lpData: *NOTIFYICONDATAW)->BOOL
         func Shell_NotifyIconGetRect(identifier: *const NOTIFYICONIDENTIFIER, iconLocation: *RECT)->SHSTDAPI
         func ShellExecuteA(hwnd: HWND, lpOperation: LPCSTR, lpFile: LPCSTR, lpParameters: LPCSTR, lpDirectory: LPCSTR, nShowCmd: INT)->HINSTANCE
+        func ShellExecuteExW(pExecInfo: *SHELLEXECUTEINFOW)->BOOL
         func ShellExecuteW(hwnd: HWND, lpOperation: LPCWSTR, lpFile: LPCWSTR, lpParameters: LPCWSTR, lpDirectory: LPCWSTR, nShowCmd: INT)->HINSTANCE
     }
 }
@@ -597,6 +621,15 @@ const SHCNF_IDLIST       = 0x0000_u32
         }
 
         return result
+    }
+
+    // Launches the registered shell verb and reports the native failure code.
+    func ShellExecuteExW(info: *SHELLEXECUTEINFOW) fail
+    {
+        if not Shell32Priv.ShellExecuteExW(info)
+        {
+            try failWinError(GetLastError())
+        }
     }
 
     func ShellExecuteW(hwnd: HWND, lpOperation: LPCWSTR, lpFile: LPCWSTR, lpParameters: LPCWSTR, lpDirectory: LPCWSTR, nShowCmd: INT)->HINSTANCE fail

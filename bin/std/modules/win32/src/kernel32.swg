@@ -252,6 +252,8 @@ func MAKELANGID(p, s: WORD) => (s << 10) | p
 
 const WAIT_OBJECT_0  = 0x00000000
 const WAIT_ABANDONED = 0x00000080
+const EVENT_MODIFY_STATE = 0x0002_u32
+
 const WAIT_TIMEOUT   = 0x00000102
 const WAIT_FAILED    = 0xFFFFFFFF
 
@@ -780,6 +782,8 @@ const FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY = 4
     func GetLogicalDriveStringsA(nBufferLength: DWORD, lpBuffer: LPCSTR)->DWORD
     func GetLogicalDriveStringsW(nBufferLength: DWORD, lpBuffer: LPWSTR)->DWORD
     func GetDriveTypeW(lpRootPathName: LPCWSTR)->UINT
+    func GetVolumeInformationW(lpRootPathName: LPCWSTR, lpVolumeNameBuffer: LPWSTR, nVolumeNameSize: DWORD, lpVolumeSerialNumber: LPDWORD, lpMaximumComponentLength: LPDWORD, lpFileSystemFlags: LPDWORD, lpFileSystemNameBuffer: LPWSTR, nFileSystemNameSize: DWORD)->BOOL
+    func OpenEventW(dwDesiredAccess: DWORD, bInheritHandle: BOOL, lpName: LPCWSTR)->HANDLE
     func GetVolumePathNameW(lpszFileName: LPCWSTR, lpszVolumePathName: LPWSTR, cchBufferLength: DWORD)->BOOL
     func GetVolumeNameForVolumeMountPointW(lpszVolumeMountPoint: LPCWSTR, lpszVolumeName: LPWSTR, cchBufferLength: DWORD)->BOOL
 

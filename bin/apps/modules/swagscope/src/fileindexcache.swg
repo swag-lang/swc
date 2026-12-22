@@ -76,6 +76,10 @@ impl FileIndexCache
 
     func save(index: *const FileIndex.Index, root: string, checkpoint: maybe FileIndex.Checkpoint = null) fail
     {
+        if not canPersistFileIndex()
+        {
+            return
+        }
         let fileName = try FileIndexCache.path(root, namesOnly: index.isNamesOnly())
         if fileName.isEmpty()
         {
@@ -87,6 +91,10 @@ impl FileIndexCache
 
     func diskProgressPath(root: string, mft = false)->String fail
     {
+        if not canPersistFileIndex()
+        {
+            return {}
+        }
         var fileName = try FileIndexCache.path(root)
         if fileName.isEmpty()
         {
@@ -98,6 +106,10 @@ impl FileIndexCache
 
     func volumeProgressPath(root: string)->String fail
     {
+        if not canPersistFileIndex()
+        {
+            return {}
+        }
         let fileName = try FileIndexCache.path(root)
         return fileName.count ? Format.toString("%.mft-progress", fileName) : String{}
     }
@@ -110,7 +122,7 @@ impl FileIndexCache
 
     func saveFolderSearch(index: *const FileIndex.Index, fileName: string, checkpoint: FileIndex.Checkpoint) fail
     {
-        if not fileName.count
+        if not fileName.count or not canPersistFileIndex()
         {
             return
         }

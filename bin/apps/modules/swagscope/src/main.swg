@@ -139,6 +139,13 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
         return
     }
 
+    let restart = indexRestartArgument(Env.arguments())
+    if restart.count
+    {
+        try runIndexRestart(#move index, restart)
+        return
+    }
+
     let workspace = try createScopeWorkspace(#move index, {})
 
     // The file is queued before the window shows, so the first frame is the surface that

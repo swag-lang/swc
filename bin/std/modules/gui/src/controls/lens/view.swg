@@ -106,6 +106,9 @@ struct View
     catalogSources:    Array!{CatalogSource}           // Live command targets the lens lists and runs with its own commands.
     resultToast:       maybe *Toast                    // Shows what a command of a catalog target answered, created when first needed.
     sectionOrder:      Array!{u64}                     // Sections in the order they show, by index into the results.
+    noticeButton:      maybe *PushButton
+    noticeActionWidth: f32
+    noticeTextWidth:   f32
     scroll:            f32
     returnFocus:       maybe *Wnd
     hotPicture:        PictureHit
@@ -229,6 +232,7 @@ impl IWnd for View
 
         .setPosition(parent.clientRect())
         .placeInput()
+        .placeNotice()
         .placePaging()
     }
 
@@ -251,6 +255,7 @@ impl IWnd for View
         discard paintTextLine(painter, escX, body.y + metrics.lens_InputHeight * 0.5, escKey, small, colors.faintText)
         painter.fillRect(Math.Rectangle{body.x, body.y + metrics.lens_InputHeight, body.width, metrics.separator_HairlineSize}, colors.line)
 
+        .paintNotice(painter, body)
         let list = .listRect()
         painter.pushClippingRect(list)
         if .rows.isEmpty() and not .results.pending and .results.query.count > 0
@@ -897,6 +902,20 @@ impl View
     // Returns the query typed in the input, prefix included.
     mtd query()->string => .input.text()
 
+    // Returns the ordered selection endpoints in the query input.
+    mtd querySelection()->{first: u64, last: u64}
+    {
+        return {.input.selectionStartIndex(), .input.selectionEndIndex()}
+    }
+
+    // Selects a range of the query input and reveals its caret.
+    mtd setQuerySelection(first, last: u64)
+    {
+        let count = .input.text().count
+        .input.setSelection(Math.min(first, count), Math.min(last, count))
+        .input.revealCaret()
+    }
+
     // Asks every source and command for the rows of the query on screen again.
     mtd refresh()
     {
@@ -974,6 +993,7 @@ impl View
             }
         }
 
+        .updateNotice()
         .rankResults()
         .buildRows()
         .buildInlineChoices()
@@ -1139,6 +1159,25 @@ impl View
             .syncInlineSelection()
             .invalidate()
         }
+    }
+
+    // Selects a visible row with this command and its first argument.
+    // Returns false if the current results do not contain it.
+    mtd chooseCommand(id: WndId, firstArgument: string)->bool
+    {
+        for row, index in .rows where row.entry < row.section.entries.count and .isSelectable(index)
+        {
+            let entry = ref row.section.entries[row.entry]
+            if entry.commandId() == id and entry.arguments.count and entry.arguments[0] == firstArgument
+            {
+                .chosen        = index
+                .chosenPicture = 0
+                .revealChosen()
+                .invalidate()
+                return true
+            }
+        }
+        return false
     }
 
     // Returns the chosen row, or `null` when nothing is chosen.
@@ -1343,7 +1382,7 @@ private impl View
         case .PageUp:   .moveResultChoice(-page)
         case .PageDown: .moveResultChoice(page)
         case .Return:   .runChosen()
-        case .Tab:      return .completeCommandLine()
+        case .Tab:      return .focusNoticeAction() or .completeCommandLine()
         case .Escape:   .backOut()
         case .Left:     return .moveSegment(-1)
         case .Right:    return .moveSegment(1)
@@ -1743,7 +1782,7 @@ private impl View
         let inset    = metrics.floating_Inset
         let width    = Math.min(metrics.lens_Width, bounds.width - 2 * inset)
         let top      = parent ? restingTop(parent, bounds.height) : inset
-        let fixed    = metrics.lens_InputHeight + metrics.lens_FooterHeight + 2 * metrics.separator_HairlineSize
+        let fixed    = metrics.lens_InputHeight + metrics.lens_FooterHeight + 2 * metrics.separator_HairlineSize + .noticeHeight(width)
         let room     = Math.max(Math.min(bounds.height * metrics.lens_MaxHeightRatio, bounds.height - inset - top), fixed)
         if .results.prefix == .File
         {
@@ -1761,7 +1800,7 @@ private impl View
     {
         let metrics   = .themeMetrics()
         let body      = .body()
-        let top       = body.y + metrics.lens_InputHeight + metrics.separator_HairlineSize
+        let top       = body.y + metrics.lens_InputHeight + metrics.separator_HairlineSize + .noticeHeight(body.width)
         let bottom    = body.bottom() - metrics.lens_FooterHeight - metrics.separator_HairlineSize
         let available = Math.max(bottom - top, 0)
         let roomForPaging = available >= metrics.lens_RowHeight + metrics.quiet_Height

@@ -947,10 +947,10 @@ private impl EditBox
     #[Swag.Inline]
     {
         // Returns the first byte of the current selection.
-        mtd selectionStartIndex() => .selBeg <= .selEnd ? .selBeg : .selEnd
+        internal mtd selectionStartIndex() => .selBeg <= .selEnd ? .selBeg : .selEnd
 
         // Returns the last byte of the current selection.
-        mtd selectionEndIndex() => .selBeg <= .selEnd ? .selEnd : .selBeg
+        internal mtd selectionEndIndex() => .selBeg <= .selEnd ? .selEnd : .selBeg
     }
 
     // Deletes the current selection without emitting change notifications.

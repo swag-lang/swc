@@ -989,9 +989,8 @@ impl Encoder
         var partitions = 1_u32
         if count >= 6_000_000
         {
-            let allocator = Swag.getContext().allocator
-            let allocatorType: typeinfo = Swag.Allocator
-            if allocator and Swag.kindOf(allocator) == allocatorType
+            let allocator = Memory.workerAllocator()
+            if allocator
             {
                 partitions = Math.min(4_u32, Swag.workerCount())
             }
@@ -2120,11 +2119,9 @@ impl Encoder
         let estimated  = Math.min(cast(u64, MaxPartitions), pixels.count / PixelsPerPartition)
         let canSplit   = estimated >= 3 and pixels.count <= ScratchLimit / (2 * MaxLiteralBytes)
         let partitions = canSplit ? Math.min(estimated, cast(u64, Swag.workerCount())) : 1
-        let allocator  = Swag.getContext().allocator
-        let allocatorType: typeinfo = Swag.Allocator
+        let allocator  = Memory.workerAllocator()
         if partitions < 3 or
            not allocator or
-           Swag.kindOf(allocator) != allocatorType or
            not preferParallelPayload!{Alpha, Gray, Pixel, NarrowChroma}(pixels, alphaCodes)
         {
             writePixels!{true, false, Pixel, Alpha, Gray, NarrowChroma}(writer, pixels, channels, predictedAlphaCodes: alphaCodes)

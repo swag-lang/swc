@@ -578,3 +578,146 @@ func sphereDeviation(positions: [..] const Vector3, indices: [..] const u32)->f3
     Swag.require(mesh.firsts.toSlice() == Offsets[0 to])
     Swag.require(mesh.adjacency.toSlice() == Adjacent[0 to])
 }
+
+// Copies of a vertex that no triangle uses, as welding leaves them, hold no side of a seam: a grid
+// simplifies as it does without them, whichever copy its triangles use and however many there are.
+// A caller's lock on an unused copy still holds the position.
+#test
+{
+    const Side = 12_u32
+    let stride = Side + 1
+    let plane  = stride * stride
+    var single: Array!{Vector3}
+    for index in plane
+    {
+        single.add(Vector3{cast(f32, index % stride), cast(f32, index / stride), 0})
+    }
+
+    var faces: Array!{u32}
+    for y in Side
+    {
+        for x in Side
+        {
+            let a = y * stride + x
+            let b = a + stride
+            faces.add([a, a + 1, b + 1, a, b + 1, b])
+        }
+    }
+
+    var control = MeshSimplifier.create(single.toSlice(), faces.toSlice())
+    discard control.reduce(0, 1e-4)
+    Swag.require(control.triangles().count * 2 < faces.count)
+
+    for copies in [2_u32, 3, 4]
+    {
+        for used in copies
+        {
+            var points: Array!{Vector3}
+            for copies
+            {
+                points.add(single.toSlice())
+            }
+
+            var indices: Array!{u32}
+            for index in faces
+            {
+                indices.add(used * plane + index)
+            }
+
+            var mesh = MeshSimplifier.create(points.toSlice(), indices.toSlice())
+            discard mesh.reduce(0, 1e-4)
+            let triangles = mesh.triangles()
+            Swag.require(triangles.count == control.triangles().count, "an unused copy kept triangles")
+            for index, at in triangles
+            {
+                Swag.require(index == used * plane + control.triangles()[at])
+            }
+        }
+    }
+
+    // Vertex 5 * stride + 5 is inside the grid. Its unused copy carries the lock.
+    var points: Array!{Vector3}
+    points.add(single.toSlice())
+    points.add(single.toSlice())
+    let inside = 5 * stride + 5
+    var locks: Array!{bool}
+    locks.resize(points.count)
+    locks[plane + inside] = true
+    var mesh = MeshSimplifier.withPositions(points.toSlice())
+    mesh.initTriangles(faces.toSlice(), locks.toSlice())
+    discard mesh.reduce(0, 1e-4)
+    var kept = false
+    for index in mesh.triangles()
+    {
+        kept = kept or index == inside
+    }
+
+    Swag.require(kept, "a locked position moved")
+}
+
+// Bands of a grid that use two identical copies of each vertex cook to the levels of the grid with
+// one copy. Copies that differ in a texture coordinate still keep each triangle on its side.
+#test
+{
+    func bands(copies: u32, split: bool)->Primitive
+    {
+        const Side = 24_u32
+        let stride = Side + 1
+        var result:    #returntype
+        var texCoords: Array!{Vector2}
+        for copy in copies
+        {
+            for index in stride * stride
+            {
+                let x = cast(f32, index % stride)
+                let y = cast(f32, index / stride)
+                result.positions.add(Vector3{x, y, 0})
+                result.normals.add(Vector3.UnitZ)
+                texCoords.add(Vector2{x + (split ? copy * 100_f32 : 0), y})
+            }
+        }
+
+        result.texCoordSets.add(#move texCoords)
+        for y in Side
+        {
+            for x in Side
+            {
+                let a = (y / 4 % copies) * stride * stride + y * stride + x
+                let b = a + stride
+                result.indices.add([a, a + 1, b + 1, a, b + 1, b])
+            }
+        }
+
+        return result
+    }
+
+    let one    = bands(1, false)
+    let two    = bands(2, false)
+    let seam   = bands(2, true)
+    let single = MeshCook.cook(ref one)
+    let welded = MeshCook.cook(ref two)
+    let split  = MeshCook.cook(ref seam)
+    Swag.require(single.levels.count >= 2 and
+                 welded.levels.count == single.levels.count and
+                 split.levels.count >= 2)
+    for bytes, level in single.levels
+    {
+        let expected = expect geometryOf(bytes.toSlice())
+        let actual   = expect geometryOf(welded.levels[level].toSlice())
+        Swag.require(actual.view.indices.count == expected.view.indices.count, "identical copies kept triangles")
+    }
+
+    for bytes in split.levels
+    {
+        let geometry = expect geometryOf(bytes.toSlice())
+        let view     = geometry.view
+        for triangle in view.indices.count / 3
+        {
+            let first = view.vertices[view.indices[triangle * 3]].texCoord.x >= 50
+            for corner in 3
+            {
+                Swag.require((view.vertices[view.indices[triangle * 3 + corner]].texCoord.x >= 50) == first, "a triangle crosses the seam")
+            }
+        }
+    }
+}

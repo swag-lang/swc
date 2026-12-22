@@ -3,8 +3,8 @@
 
 using Core, Pixel
 
-private const OvercastSky   = #include("../../../datas/overcast-sky.hdr")
-private const RowsPerBlock  = 16
+private const OvercastSky  = #include("../../../datas/overcast-sky.hdr")
+private const RowsPerBlock = 16
 
 private const ExponentScale = #run
 {
@@ -72,6 +72,7 @@ private const PackedSky = #run
                     Swag.require((cast(f32, sample) + 0.5_f32) * ExponentScale[exponent] == pixel[channel])
                     row[channel * width + x] = sample
                 }
+
                 row[width * 3 + x] = exponent
             }
             else
@@ -100,7 +101,7 @@ private const PackedSky = #run
         Swag.require(offset + 4 + packed.count <= frozen.count)
         Memory.copy(frozen.buffer + offset, ref byteCount, 4)
         Memory.copy(frozen.buffer + offset + 4, packed.storage(), packed.count)
-        offset += 4 + packed.count
+        offset   += 4 + packed.count
         firstRow = end
     }
 
@@ -120,7 +121,7 @@ func builtInSky()->Image fail
         let count = cast(u64, Math.littleEndianToNative(cast([*] const u32, PackedSky.rows.buffer + offset)[0]))
         let rows  = Math.min(height - firstRow, RowsPerBlock)
         try Compress.Lz4.decompressInto(block[until rows * width * 4], PackedSky.rows[offset + 4 until offset + 4 + count])
-        offset += 4 + count
+        offset   += 4 + count
         firstRow += rows
 
         for y in rows
@@ -135,7 +136,7 @@ func builtInSky()->Image fail
                 pixel[0] = (cast(f32, red[x]) + 0.5_f32) * scale
                 pixel[1] = (cast(f32, green[x]) + 0.5_f32) * scale
                 pixel[2] = (cast(f32, blue[x]) + 0.5_f32) * scale
-                pixel += 3
+                pixel    += 3
             }
         }
     }

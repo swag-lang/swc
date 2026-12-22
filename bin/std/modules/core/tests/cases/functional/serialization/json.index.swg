@@ -50,7 +50,7 @@
 {
     const Source = "{\"meta\":{\"items\":[false]},\"items\":[1,2,3],\"tail\":true}"
     var reader: Serialization.Read.Json
-    var sum: s64
+    var sum:    s64
     let present = expect reader.visitArray(Source, "items", func|result = ref sum|(element) fail
     {
         deref result += try element.readNative!{s64}()

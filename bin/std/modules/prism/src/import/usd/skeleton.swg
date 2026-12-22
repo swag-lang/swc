@@ -421,7 +421,7 @@ private impl SkeletonBuilder
         case .Translation: target.translation = {start[0], start[1], start[2]}
         case .Rotation:    target.rotation = {start[0], start[1], start[2], start[3]}
         case .Scale:       target.scale = {start[0], start[1], start[2]}
-        case .Weights:     break
+        default:           break
         }
 
         if isMoving(ref sampler)
@@ -440,7 +440,11 @@ private impl SkeletonBuilder
         let source   = stage.prims[animation].property("blendShapes")
         let property = stage.prims[animation].property("blendShapeWeights")
         let count    = .builder.scene.meshes[.builder.scene.nodes[node].mesh].targetCount()
-        if names == null or source == null or property == null or names.value.strings.count != count
+        let shapes   = shapeWeightsOf(.builder, .builder.nodePrims[node])
+        if names == null or
+           source == null or
+           property == null or
+           names.value.strings.count != shapes.count
         {
             return
         }
@@ -452,25 +456,59 @@ private impl SkeletonBuilder
             return
         }
 
-        let limit = .builder.options.maxVertices
-        if count > limit / track.times.count
-        {
-            fail limitError("USD animation \"%\" has too many blend shape weights", path)
-        }
-
         var indices: HashTable!{String, u32}
         for name, index in source.value.strings
         {
             indices.add(deref name, cast(u32, index))
         }
 
-        var sampler = AnimationSampler{times: track.times, components: cast(u32, count)}
-        for ref key in track.keys
+        // Weight of the source that drives each shape, or `NoNode`.
+        var drivers: Array!{u32}
+        for name in names.value.strings
         {
-            for name in names.value.strings
+            let driver = indices.tryFind(deref name)
+            drivers.add(driver == null ? NoNode : driver.value)
+        }
+
+        // A weight that crosses an inbetween turns there, so the clip needs a keyframe.
+        let limit   = .builder.options.maxVertices / count
+        var sampler = AnimationSampler{components: cast(u32, count)}
+        var spread: Array!{f32}
+        var turns:  Array!{f32}
+        for ref key, index in track.keys
+        {
+            turns.clear()
+            let time     = track.times[index]
+            let previous = index ? index - 1 : 0_u64
+            let start    = track.times[previous]
+            for driver, shape in drivers where driver != NoNode
             {
-                let shape = indices.tryFind(deref name)
-                sampler.values.add(shape == null ? 0 : key[shape.value])
+                shapes[shape].addTurns(start, time, track.keys[previous][driver], key[driver], ref turns)
+            }
+
+            turns.add(time)
+            Slice.sort(turns.toSlice())
+            if sampler.times.count + turns.count > limit
+            {
+                fail limitError("USD animation \"%\" has too many blend shape weights", path)
+            }
+
+            for turn in turns
+            {
+                if not sampler.times.isEmpty() and turn <= sampler.times.back()
+                {
+                    continue
+                }
+
+                let blend = time > start ? (turn - start) / (time - start) : 1_f32
+                sampler.times.add(turn)
+                for driver, shape in drivers
+                {
+                    let weight = driver == NoNode ? 0_f32 : Math.lerp(track.keys[previous][driver], key[driver], blend)
+                    spread.resize(shapes[shape].targetCount())
+                    shapes[shape].spread(weight, spread.toSlice())
+                    sampler.values.add(spread.toSlice())
+                }
             }
         }
 

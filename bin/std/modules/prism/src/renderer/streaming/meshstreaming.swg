@@ -459,7 +459,9 @@ internal impl MeshStreaming
     // streaming. Frame graphs do not depend on these jobs completing.
     func loaderOf(submitOnWorker: bool)->Streaming.Loader => Streaming.Loader.create({maxReadsInFlight: 32,
                                                                                       decodePriority: .Normal,
-                                                                                      submitOnWorker: submitOnWorker}, "Mesh Loader", decodeWorkers: submitOnWorker ? Math.clamp(Hardware.processorCount() / 2, 1_u32, 8_u32) : 0)
+                                                                                      submitOnWorker: submitOnWorker},
+                                                                                     "Mesh Loader",
+                                                                                     decodeWorkers: submitOnWorker ? Math.clamp(Hardware.processorCount() / 2, 1_u32, 8_u32) : 0)
 
     // The loader goes first: its decodes read the files of `meshes`.
     mtd opDrop()
@@ -797,10 +799,18 @@ internal impl MeshStreaming
 
     // Releases every load of a primitive that is not resident. A queued delivery keeps its old
     // request handle and is skipped when the frame sees that the primitive no longer holds it.
+    //
+    // The loads leave in one batch, so none of them starts a read of another that is about to leave.
     mtd stop(index: u32)
     {
+        let streaming = me
+        .trackPublication(ref .meshes[index], {})
+        .loader.batch(func|streaming, index|() { streaming.releaseLoads(index) })
+    }
+
+    mtd releaseLoads(index: u32)
+    {
         let streamed = ref .meshes[index]
-        .trackPublication(streamed, {})
         .forget(streamed.head)
         .forget(streamed.request)
         streamed.head          = {}
@@ -813,7 +823,7 @@ internal impl MeshStreaming
             level.ready   = false
         }
 
-        for ref cluster in streamed.clusters.clusters
+        for ref cluster in streamed.clusters.clusters where cluster.request.isValid()
         {
             .loader.release(cluster.request)
             cluster.request = {}
@@ -861,12 +871,14 @@ internal impl MeshStreaming
         return false
     }
 
-    // Cooks a primitive again from its ranges, when its pack is missing, is not the one it needs,
-    // or a level of it could not be read.
+    // Cooks a primitive again from its ranges, when its pack is missing or is not the one it needs.
+    // The ranges are used as they are when nothing is cooked on demand.
     mtd recook(index: u32)
     {
+        let streamed = ref .meshes[index]
+        streamed.cook.enabled = streamed.cook.enabled and .onDemand
         .stop(index)
-        .loadWhole(index, true)
+        .loadWhole(index, streamed.cook.enabled)
     }
 
     // Cooks a primitive again when the pack it read is not one it can use, unless the pack is the
@@ -937,8 +949,8 @@ internal impl MeshStreaming
         mesh.levelRevision += 1
         mesh.levels        = #move header.levels
         .retireLevelPack(mesh)
-        mesh.pack          = header.pack
-        header.pack        = null
+        mesh.pack   = header.pack
+        header.pack = null
         if mesh.cuts and mesh.clusters.isEmpty()
         {
             mesh.clusters    = #move header.clusters
@@ -1092,8 +1104,10 @@ internal impl MeshStreaming
             return true
         }
 
-        return not mesh.clustersFailed and not mesh.clusters.isEmpty() and
-               tables.revision == .clusterRevision and index < tables.meshes.count and
+        return not mesh.clustersFailed and
+               not mesh.clusters.isEmpty() and
+               tables.revision == .clusterRevision and
+               index < tables.meshes.count and
                tables.meshes[index].groupCount == mesh.clusters.groups.count and
                tables.isResident(index, mesh.clusters.root())
     }
@@ -1109,6 +1123,7 @@ internal impl MeshStreaming
             if streamed.seen
             {
                 .visible += 1
+
                 // A new header can describe different levels while the previous buffers still draw.
                 let indexed = streamed.primitive < primitives.count and primitives[streamed.primitive].indexCount != 0
                 if not indexed and not .hasDrawableBase(index, tables)
@@ -1207,6 +1222,7 @@ internal impl MeshStreaming
     {
         .clusterBudget = .planScratch.planMeshes!{StreamedMesh}(.meshes.toSlice(), .active.items.toSlice(), budget, .wholeBytes, .levelError, .shadowError)
     }
+
     // Requests the levels the plan gives a primitive and it does not hold, coarsest first, at the
     // priorities of its current need; releases the loads of those finer, delivered or not. A
     // primitive that kept only some of the levels it cooked reads its pack again for the others.
@@ -1415,8 +1431,8 @@ internal impl MeshStreaming
     mtd stats()->MeshStreamingStats
     {
         var result: #returntype
-        result.primitives = cast(u32, .meshes.count)
-        result.active     = cast(u32, .active.items.count)
+        result.primitives   = cast(u32, .meshes.count)
+        result.active       = cast(u32, .active.items.count)
         result.pendingPacks = .pendingPacks
         for index in .active.items
         {
@@ -2036,9 +2052,9 @@ internal impl Renderer
         }
 
         // Before the first measure, the finest resident level.
-        let levels = .meshLevels.toSlice()[gpu.levelFirst until gpu.levelFirst + gpu.levelCount]
-        let scale  = .lodPixels > 0 ? .screenMeasure(world, instance, primitive, .lodEye, .lodDepth, .lodPixels, 1).scale : Swag.F32.Inf
-        let key    = (cast(u64, instance) << 32) | primitive
+        let levels     = .meshLevels.toSlice()[gpu.levelFirst until gpu.levelFirst + gpu.levelCount]
+        let scale      = .lodPixels > 0 ? .screenMeasure(world, instance, primitive, .lodEye, .lodDepth, .lodPixels, 1).scale : Swag.F32.Inf
+        let key        = (cast(u64, instance) << 32) | primitive
         let generation = world.generations[instance]
         var result: LevelChoice
         if advance
@@ -2118,6 +2134,7 @@ internal impl Renderer
         {
             box = world.primitiveBoxes[primitive].transformed(transform)
         }
+
         if box.isEmpty()
         {
             return result

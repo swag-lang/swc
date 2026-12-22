@@ -9,12 +9,16 @@ private const BindingPurposes: [3] string = ["preview", "", "full"]
 private const BindingPrefix    = "material:binding"
 private const CollectionPrefix = "material:binding:collection:"
 
+// The look of the stage without a variant.
+const NoVariant = Swag.U32.Max
+
 // Finds the material that applies to one prim of a composed stage.
 struct MaterialBinding
 {
     builder:   *const SceneBuilder
-    ancestors: Array!{u32}     // The prim, then its ancestors up to the root, instances in the place of their prototypes.
-    path:      String          // Path of the prim through those instances.
+    variant:   u32 = NoVariant     // Index in `SceneBuilder.variants` of the look to read.
+    ancestors: Array!{u32}         // The prim, then its ancestors up to the root, instances in the place of their prototypes.
+    path:      String              // Path of the prim through those instances.
 }
 
 impl MaterialBinding
@@ -32,6 +36,45 @@ impl MaterialBinding
         }
 
         return result
+    }
+
+    // Reports whether look `variant` changes something for the prim.
+    mtd const isChangedBy(variant: u32)->bool
+    {
+        for ancestor in .ancestors where .builder.variants[variant].bindings.contains(ancestor)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns the properties of `prim`, one of `ancestors`, that say how it looks.
+    mtd const propertiesOf(prim: u32)->[..] const Property
+    {
+        if .variant != NoVariant
+        {
+            if let changed = .builder.variants[.variant].bindings.tryFind(prim)
+            {
+                return changed.value.toSlice()
+            }
+        }
+
+        return .builder.stage.prims[prim].properties.toSlice()
+    }
+
+    // Reads `doubleSided` on the gprim: the prim itself, or the parent of a subset.
+    mtd const isDoubleSided()->bool
+    {
+        for ancestor in .ancestors.toSlice()[0 until Math.min(.ancestors.count, 2_u64)]
+        {
+            for ref property in .propertiesOf(ancestor) where property.name == "doubleSided"
+            {
+                return property.value.number(0) != 0
+            }
+        }
+
+        return false
     }
 
     // Returns the prim of the bound material, or `NoPrim`.
@@ -65,11 +108,11 @@ impl MaterialBinding
         var result = ""
         for ancestor in .ancestors
         {
-            let prim = ref .builder.stage.prims[ancestor]
+            let properties = .propertiesOf(ancestor)
 
             // On one prim, the first collection that holds the path beats the direct binding.
             var bound = false
-            for ref property in prim.properties where property.isRelationship and collectionPurpose(property.name) == purpose
+            for ref property in properties where property.isRelationship and collectionPurpose(property.name) == purpose
             {
                 if result.count and not isStronger(property)
                 {
@@ -90,7 +133,7 @@ impl MaterialBinding
                 continue
             }
 
-            if let direct = prim.property(directName) where direct.isRelationship
+            for ref direct in properties where direct.isRelationship and direct.name == directName
             {
                 let target = targetAt(direct, 0)
                 if target.count and (not result.count or isStronger(direct))

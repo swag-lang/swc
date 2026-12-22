@@ -42,6 +42,54 @@ func memberCompression(member: *const ZipEntry, compact = false)->String
     }
 }
 
+// Orders two members by one of the columns only an archive has. What a member does not record,
+// and a folder the archive does not record, come before every known value.
+func compareMembers(a, b: maybe *const ZipEntry, column: ExplorerColumn)->s32
+{
+    if not a or not b
+    {
+        return a ? 1 : (b ? -1 : 0)
+    }
+
+    switch column
+    {
+    case .Packed:
+        let known      = not a.isDirectory and memberHasPackedSize(a)
+        let otherKnown = not b.isDirectory and memberHasPackedSize(b)
+        if not known or not otherKnown
+        {
+            return known ? 1 : (otherKnown ? -1 : 0)
+        }
+
+        return a.compressedSize == b.compressedSize ? 0 : (a.compressedSize < b.compressedSize ? -1 : 1)
+
+    case .Method:
+
+        // Most members share one method. Only different ones need their names.
+        if a.method == b.method and
+           a.codec == b.codec and
+           a.container == b.container and
+           a.isGzip == b.isGzip and
+           a.isZstdTar == b.isZstdTar
+        {
+            return 0
+        }
+
+        return Text.compareNames(memberCompression(a, compact: true), memberCompression(b, compact: true))
+
+    case .Permissions:
+        if not a.unixModeKnown or not b.unixModeKnown
+        {
+            return a.unixModeKnown ? 1 : (b.unixModeKnown ? -1 : 0)
+        }
+
+        return a.unixMode == b.unixMode ? 0 : (a.unixMode < b.unixMode ? -1 : 1)
+
+    default:
+        return 0
+    }
+}
+
 // Formats exactly the recorded mode. A missing mode has no permission string.
 func memberPermissions(member: *const ZipEntry)->String
 {

@@ -70,19 +70,19 @@ internal struct RenderedViewFrame
 #[Swag.Opaque, Swag.NoCopy, Swag.ReflectPublic]
 struct View
 {
-    shaderCompiler: maybe Vulkan.Shader.ICompiler
-    thread:         Threading.Thread
-    deviceThread:   Swag.Executor     // Runs the device jobs of the frames and reads them back.
-    wake:           Sync.Event        // Signaled when the owner leaves work for the worker.
-    ready:          Sync.Event        // Signaled when the worker started, or published a frame.
-    pickReady:      Sync.Event        // Signaled when the worker answered a pick request.
-    activity:       ViewActivityLog
-    snapshot:       ProfileSnapshot
+    shaderCompiler:    maybe Vulkan.Shader.ICompiler
+    thread:            Threading.Thread
+    deviceThread:      Swag.Executor     // Runs the device jobs of the frames and reads them back.
+    wake:              Sync.Event        // Signaled when the owner leaves work for the worker.
+    ready:             Sync.Event        // Signaled when the worker started, or published a frame.
+    pickReady:         Sync.Event        // Signaled when the worker answered a pick request.
+    activity:          ViewActivityLog
+    snapshot:          ProfileSnapshot
     screenSpaceLightingSupported: Swag.AtomicFlag     // Published by the device thread.
-    firstPresentation: Swag.AtomicFlag     // The presenter has drawn a frame from this device.
-    handoffMutex:   Swag.Mutex     // Guards `handoff`; the worker holds it while it receives.
-    handoff:        maybe *WorldHandoff     // Where frames take their world from; null to extract it from the scene.
-    mutex:          Swag.Mutex     // Guards every field below.
+    firstPresentation: Swag.AtomicFlag                // The presenter has drawn a frame from this device.
+    handoffMutex:      Swag.Mutex                     // Guards `handoff`; the worker holds it while it receives.
+    handoff:           maybe *WorldHandoff            // Where frames take their world from; null to extract it from the scene.
+    mutex:             Swag.Mutex                     // Guards every field below.
 
     startupFailed:    bool             // Terminal failure before the view could process requests.
     scene:            maybe *Scene     // Scene waiting to be uploaded, owned.
@@ -707,6 +707,7 @@ internal impl View
         {
             return
         }
+
         discard Swag.setCurrentThreadName("Prism View")
         let view     = cast(*View, unwrap thread.userParam)
         let activity = ref view.activity
@@ -723,8 +724,9 @@ internal impl View
             })
         }
 
-        let device   = catch openObservedDevice({shaderFallbacks: view.fallbacks, shaderCompiler: view.shaderCompiler},
-                                                func|activity|() { reportViewActivity(activity, .Shaders) }, ref view.snapshot) as error
+        let device = catch openObservedDevice({shaderFallbacks: view.fallbacks, shaderCompiler: view.shaderCompiler},
+                                              func|activity|() { reportViewActivity(activity, .Shaders) },
+                                              ref view.snapshot) as error
         {
             view.failStartup(Format.toString("cannot open a graphics device: %", Errors.message(error)))
             return
@@ -741,7 +743,7 @@ internal impl View
 
         vulkan.shaderCache.viewActivity = activity
         let rendererStart = snapshotNow()
-        var renderer = catch Renderer.create(device, {deferMaterialPipelines: view.fallbacks}) as error
+        var renderer      = catch Renderer.create(device, {deferMaterialPipelines: view.fallbacks}) as error
         {
             view.failStartup(Format.toString("cannot prepare the 3D renderer: %", Errors.message(error)))
             return
@@ -1160,7 +1162,7 @@ internal impl View
                 {
                     catch
                     {
-                        try output.published.notifier.start(view, vulkan)
+                        try output.published.notifier.start(ref view.wake, vulkan)
                         try renderViewRequest(ref renderer,
                                               ref worlds,
                                               mirrored,
@@ -1208,7 +1210,7 @@ internal impl View
                         height = request.height
                     }
 
-                    try output.published.notifier.start(view, vulkan)
+                    try output.published.notifier.start(ref view.wake, vulkan)
                     frame.target   = target
                     frame.readback = true
                     output.published.reserveReadback()

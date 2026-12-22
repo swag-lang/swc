@@ -154,7 +154,7 @@ impl PointInfluences
     // its heaviest joints only.
     mtd const mixed(stencils: *const Stencils)->PointInfluences
     {
-        var result: #returntype
+        var result:  #returntype
         var sums:    Array!{f32}     // Weight of each joint in the row.
         var touched: Array!{u32}     // Joints with one.
         result.jointCount = .jointCount

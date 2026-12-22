@@ -14,9 +14,10 @@ using Core, Core.Math
 // pass keeps, and leaving its subtree out keeps whatever its slots' own tests would keep.
 //
 // When slots move, the boxes of their leaves and of the nodes above are taken again (refit). A
-// slot that becomes live outside the tree, a change of the number of slots, or boxes grown past
-// twice the area they had once built, builds the tree again, with a new generation: the
-// visibility the pass keeps per node is read only under the generation that wrote it.
+// slot that becomes live outside the tree, a slot of the tree dropped from the end of the table, or
+// boxes grown past twice the area they had once built, builds the tree again, with a new
+// generation: the visibility the pass keeps per node is read only under the generation that wrote
+// it. Slots the tree does not hold come and go at the end of the table without a new build.
 //
 // The pass reads the header, then two elements per node, the center with the first child, the
 // half extents with the number of children, then the slots of each leaf. A leaf's first child is
@@ -44,6 +45,7 @@ private struct InstanceTreeItem
 {
     center: Vector3
     slot:   u32
+    key:    u64     // Order along the axis being split, with the slot to tell equal centers apart.
 }
 
 impl InstanceTree
@@ -73,7 +75,7 @@ impl InstanceTree
     // otherwise.
     mtd update(records: [..] const CullRecord, dirty: *const DirtyRecords)
     {
-        var rebuild = dirty.whole or .leafOf.count != records.count or not .nodeCount
+        var rebuild = dirty.whole or not .nodeCount or not .resizeSlots(records)
         if not rebuild
         {
             for slot in dirty.indices where .leafOf[slot] == NoNode and holds(records[slot])
@@ -114,6 +116,30 @@ impl InstanceTree
         .dirty.markAll()
     }
 
+    // Follows a change of the number of slots, and returns whether the tree still stands: no new
+    // slot belongs to it, and it held none of the slots dropped.
+    private mtd resizeSlots(records: [..] const CullRecord)->bool
+    {
+        let count = .leafOf.count
+        for slot in records.count until count where .leafOf[slot] != NoNode
+        {
+            return false
+        }
+
+        for slot in count until records.count where holds(records[slot])
+        {
+            return false
+        }
+
+        .leafOf.resize(records.count)
+        for slot in count until records.count
+        {
+            .leafOf[slot] = NoNode
+        }
+
+        return true
+    }
+
     // Builds the tree of `records` anew.
     private mtd build(records: [..] const CullRecord)
     {
@@ -125,7 +151,7 @@ impl InstanceTree
             .leafOf[slot] = NoNode
             if holds(record)
             {
-                items.add({record.center, cast(u32, slot)})
+                items.add({center: record.center, slot: cast(u32, slot)})
             }
         }
 
@@ -389,12 +415,14 @@ impl InstanceTree
 
     // Orders `items` so that each run of `Fanout` slots, and each run of `Fanout` runs of the level
     // below at every level, holds a compact region: splits them along the longest axis of their
-    // centers, the first half holding whole subtrees of the largest level the items span.
+    // centers, the first half holding whole subtrees of the largest level the items span. A split
+    // needs the members of each half alone, not their order. The slots of a leaf follow the table.
     private func order(items: [..] InstanceTreeItem)
     {
         let leaves = (items.count + Fanout - 1) / Fanout
         if leaves <= 1
         {
+            Slice.sort(items, func(a, b: InstanceTreeItem)->s32 => a.slot <=> b.slot)
             return
         }
 
@@ -408,17 +436,11 @@ impl InstanceTree
 
         let size = high - low
         let axis = size.x >= size.y and size.x >= size.z ? 0_u32 : size.y >= size.z ? 1 : 2
-        Slice.sort(items, func|axis|(a, b: InstanceTreeItem)->s32
+        for ref item in items
         {
-            let left  = axis == 0 ? a.center.x : axis == 1 ? a.center.y : a.center.z
-            let right = axis == 0 ? b.center.x : axis == 1 ? b.center.y : b.center.z
-            if left != right
-            {
-                return left < right ? -1 : 1
-            }
-
-            return a.slot < b.slot ? -1 : a.slot > b.slot ? 1 : 0
-        })
+            let center = axis == 0 ? item.center.x : axis == 1 ? item.center.y : item.center.z
+            item.key = splitKey(center, item.slot)
+        }
 
         // The first half takes whole subtrees of the largest level below the one the items fill.
         var unit = 1_u64
@@ -429,7 +451,90 @@ impl InstanceTree
 
         let groups = (leaves + unit - 1) / unit
         let split  = Math.min((groups + 1) / 2 * unit * Fanout, items.count)
+        splitAt(items, split)
         order(items[0 until split])
         order(items[split until items.count])
+    }
+
+    // Returns a key that orders slots by `center`, then by `slot`. It is distinct for each slot and
+    // totally ordered whatever the bits of `center`.
+    #[Swag.Inline]
+    private func splitKey(center: f32, slot: u32)->u64
+    {
+        const Sign = 0x8000_0000_u32
+        let bits    = cast #bit (u32, center)
+        let ordered = bits == Sign ? Sign : bits & Sign ? ~bits : bits | Sign
+        return (cast(u64, ordered) << 32) | slot
+    }
+
+    // Moves the `split` items of the lowest keys to the front of `items`, in no order.
+    private func splitAt(items: [..] InstanceTreeItem, split: u64)
+    {
+        if split >= items.count
+        {
+            return
+        }
+
+        // Each step partitions the range that holds the boundary around a sampled key. Poor samples
+        // in a row fall back to a sort, which bounds the work.
+        var low   = 0_u64
+        var high  = items.count - 1
+        var steps = 0_u64
+        for var size = items.count; size; size >>= 1
+        {
+            steps += 2
+        }
+
+        while low < high
+        {
+            if not steps
+            {
+                Slice.sort(items[low to high], func(a, b: InstanceTreeItem)->s32 => a.key <=> b.key)
+                return
+            }
+
+            steps -= 1
+            let first  = items[low].key
+            let middle = items[low + (high - low) / 2].key
+            let last   = items[high].key
+            let pivot  = Math.max(Math.min(first, middle), Math.min(Math.max(first, middle), last))
+
+            // The pivot, then the items already exchanged, stop both scans inside the range.
+            var left  = cast(s64, low)
+            var right = cast(s64, high)
+            while left <= right
+            {
+                while items[left].key < pivot
+                {
+                    left += 1
+                }
+
+                while items[right].key > pivot
+                {
+                    right -= 1
+                }
+
+                if left <= right
+                {
+                    swap(ref items[left], ref items[right])
+                    left  += 1
+                    right -= 1
+                }
+            }
+
+            // Items between the two scans equal the pivot, which is then in its place.
+            if cast(s64, split) <= right
+            {
+                high = cast(u64, right)
+            }
+            else if cast(s64, split) >= left
+            {
+                low = cast(u64, left)
+            }
+            else
+            {
+                return
+            }
+        }
     }
 }

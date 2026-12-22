@@ -270,6 +270,10 @@ namespace
         ENCODE_CASE("sar_rip_imm1_b32", "D1 3D 00 00 00 00", b.emitOpBinaryMemImm(MicroReg::instructionPointer(), 0, ApInt(1, 64), MicroOp::ShiftArithmeticRight, MicroOpBits::B32); emitRipConstantRelocation(b););
         ENCODE_CASE("rol_rip_imm5_b64", "48 C1 05 00 00 00 00 05", b.emitOpBinaryMemImm(MicroReg::instructionPointer(), 0, ApInt(5, 64), MicroOp::RotateLeft, MicroOpBits::B64); emitRipConstantRelocation(b););
         ENCODE_CASE("ror_rip_imm1_b64", "48 D1 0D 00 00 00 00", b.emitOpBinaryMemImm(MicroReg::instructionPointer(), 0, ApInt(1, 64), MicroOp::RotateRight, MicroOpBits::B64); emitRipConstantRelocation(b););
+        ENCODE_CASE("load_amc_mem_reg_esi", "89 34 81", b.emitLoadAmcMemReg(RCX, RAX, 4, 0, MicroOpBits::B64, RSI, MicroOpBits::B32););
+        ENCODE_CASE("load_amc_mem_reg_sil", "40 88 34 01", b.emitLoadAmcMemReg(RCX, RAX, 1, 0, MicroOpBits::B64, RSI, MicroOpBits::B8););
+        ENCODE_CASE("load_amc_reg_mem_esi", "8B 34 81", b.emitLoadAmcRegMem(RSI, MicroOpBits::B32, RCX, RAX, 4, 0, MicroOpBits::B64););
+        ENCODE_CASE("load_amc_reg_mem_sil", "40 8A 34 01", b.emitLoadAmcRegMem(RSI, MicroOpBits::B8, RCX, RAX, 1, 0, MicroOpBits::B64););
         ENCODE_CASE("load_amc_mem_reg", "47 89 94 C5 00 01 00 00", b.emitLoadAmcMemReg(R13, R8, 8, 0x100, MicroOpBits::B64, R10, MicroOpBits::B32););
         ENCODE_CASE("load_amc_mem_reg_xmm3", "C4 81 79 D6 5C 0C 40", b.emitLoadAmcMemReg(R12, R9, 1, 0x40, MicroOpBits::B64, XMM3, MicroOpBits::B64););
         ENCODE_CASE("load_amc_mem_imm", "43 C7 44 85 24 34 12 00 00", b.emitLoadAmcMemImm(R13, R8, 4, 0x24, MicroOpBits::B64, ApInt(0x1234, 64), MicroOpBits::B32););

@@ -145,7 +145,7 @@ acting on an entry that proposes a boundary change.
 ### std.assets.002 — Batch OS reads on every platform
 
 - Evidence: `Prism.Streaming.FileSource` submits batches to an `io_uring` ring on Linux
-  (`src/streaming/filesource.linux.swg`) and to I/O threads of its own elsewhere; the loader and
+  (`src/assets/streaming/filesource.linux.swg`) and to I/O threads of its own elsewhere; the loader and
   the pack source above it do not change with the backend (std.prism.streaming.001, Stage 6). What
   remains, measured or designed there:
   - Windows: the Windows 11 I/O ring (`ioringapi.h`) behind the same `FileRing` contract in
@@ -301,7 +301,7 @@ acting on an entry that proposes a boundary change.
 - Done when: the newly visible base can advance without the
   cancelled reads reaching storage, and a read that already
   started retains its destination until I/O finishes.
-- Related: std.prism.streaming.085, std.prism.streaming.147
+- Related: std.prism.streaming.147
 
 ### std.assets.012 — Keep recently read files in the streaming handle cache
 

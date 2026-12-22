@@ -110,6 +110,8 @@ void X64UnwindLinux::prepare(MicroBuilder& builder, const CallConvKind callConv,
     if (blocks_.empty())
         return;
     blocks_.back().end = static_cast<uint32_t>(refs.size());
+    for (Block& block : blocks_)
+        block.releaseFirst = frameReleaseFirst(block);
     blocks_[0].entry   = initialState();
     blocks_[0].reached = blocks_[0].queued = true;
     std::vector<uint32_t> pending{0};
@@ -219,23 +221,52 @@ void X64UnwindLinux::transfer(State& state, const MicroInstr& inst, const MicroI
     SWC_FORCE_ASSERT(cfaOffset >= 0 && cfaOffset <= UINT32_MAX);
 }
 
-void X64UnwindLinux::emitState(const State& state, const uint32_t codeOffset)
+uint32_t X64UnwindLinux::frameReleaseFirst(const Block& block) const
 {
-    if (state.cfaReg == emitted_.cfaReg && state.frameDistance[state.cfaReg] == emitted_.frameDistance[emitted_.cfaReg] && state.saved == emitted_.saved)
+    if (instructions_[block.end - 1]->op != MicroInstrOpcode::Ret)
+        return block.end;
+    uint32_t first = block.end - 1;
+    for (; first > block.first; --first)
+    {
+        const MicroInstr& inst = *instructions_[first - 1];
+        if (inst.op == MicroInstrOpcode::Pop || inst.op == MicroInstrOpcode::Nop)
+            continue;
+        const auto* ops = inst.ops(*operands_);
+        if (inst.op != MicroInstrOpcode::OpBinaryRegImm || ops[0].reg != MicroReg::intReg(K_SP) || ops[2].microOp != MicroOp::Add)
+            break;
+    }
+    return first;
+}
+
+void X64UnwindLinux::emitState(const State& state, const uint32_t codeOffset, const bool releasing)
+{
+    // A register restored on the way to the return still has its value in its slot: nothing
+    // writes there before the frame is gone, and the ABI keeps signal handlers out of the red
+    // zone below the stack pointer. Its save rule therefore stays true up to the return.
+    constexpr int32_t redZoneEnd = -(8 + 128);
+    State             rules      = state;
+    if (releasing)
+    {
+        for (uint32_t slot = 0; slot < rules.saved.size(); ++slot)
+            if (!rules.saved[slot] && emitted_.saved[slot] >= redZoneEnd)
+                rules.saved[slot] = emitted_.saved[slot];
+    }
+
+    if (state.cfaReg == emitted_.cfaReg && state.frameDistance[state.cfaReg] == emitted_.frameDistance[emitted_.cfaReg] && rules.saved == emitted_.saved)
         return;
     frame_.advance(codeOffset);
     if (state.cfaReg != emitted_.cfaReg || state.frameDistance[state.cfaReg] != emitted_.frameDistance[emitted_.cfaReg])
         frame_.defineCfa(dwarfRegister(state.cfaReg), static_cast<uint32_t>(state.frameDistance[state.cfaReg]));
-    for (uint32_t slot = 0; slot < state.saved.size(); ++slot)
+    for (uint32_t slot = 0; slot < rules.saved.size(); ++slot)
     {
-        if (state.saved[slot] == emitted_.saved[slot])
+        if (rules.saved[slot] == emitted_.saved[slot])
             continue;
-        if (state.saved[slot])
-            frame_.saveRegister(dwarfRegister(slot), state.saved[slot]);
+        if (rules.saved[slot])
+            frame_.saveRegister(dwarfRegister(slot), rules.saved[slot]);
         else
             frame_.restoreRegister(dwarfRegister(slot));
     }
-    emitted_ = state;
+    emitted_ = rules;
 }
 
 void X64UnwindLinux::onInstructionEncoded(const MicroInstr& inst, const MicroInstrOperand* ops, const uint32_t codeStartOffset, const uint32_t codeEndOffset)
@@ -249,9 +280,12 @@ void X64UnwindLinux::onInstructionEncoded(const MicroInstr& inst, const MicroIns
     {
         if (cursor_ == block.first)
             current_ = block.entry;
-        emitState(current_, codeStartOffset);
+        // Another path may have released its registers before it joined at the block's start.
+        emitState(current_, codeStartOffset, cursor_ != block.first && cursor_ >= block.releaseFirst);
         transfer(current_, inst, ops);
-        emitState(current_, codeEndOffset);
+        // Nothing runs after a return: the next block states its own rules.
+        if (inst.op != MicroInstrOpcode::Ret)
+            emitState(current_, codeEndOffset, cursor_ + 1 >= block.releaseFirst);
     }
     ++cursor_;
 }

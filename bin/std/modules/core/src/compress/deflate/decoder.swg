@@ -37,7 +37,7 @@ internal
         4, 4, 4, 4,
         5, 5, 5, 5, 0, 0, 0]
 
-    const LengthDezigzag: [?] u8 = [
+    const CodeLengthOrder: [?] u8 = [
         16, 17, 18, 0,
         8, 7, 9, 6, 10,
         5, 11, 4, 12, 3,
@@ -50,27 +50,31 @@ internal
     const DistExtra: [32] u8 = [
         0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13, 0, 0]
 
-    const FixedLength: [288] u8 = [
-        8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
-        8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
-        8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
-        8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8,
-        8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
-        9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
-        9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
-        9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,
-        7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8, 8, 8, 8, 8]
+    // Bits that follow the code length symbols 16, 17 and 18 and count their repetitions.
+    const RepeatExtraBits = [2_u32, 3, 7]
 
-    const FixedDist: [32] u8 = [
-        5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]
+    // Code lengths of the fixed literal and length code.
+    const FixedLength = #run
+    {
+        var result: [288] u8
+        for symbol in result.count
+        {
+            result[symbol] = symbol < 144 ? 8 : symbol < 256 ? 9 : symbol < 280 ? 7 : 8
+        }
+
+        return result
+    }
+
+    // Code lengths of the fixed distance code.
+    const FixedDist = #run
+    {
+        var result: [32] u8
+        Memory.set(ref result[0], 5, #sizeof(result))
+        return result
+    }
 
     #[Swag.Inline]
-    func reverse16(n: u16, bits: u8)->u16
-    {
-        var r = Math.reverse(n)
-        r >>= 16 - bits
-        return r
-    }
+    func reverse16(n: u16, bits: u8)->u16 => Math.reverse(n) >> (16 - bits)
 
     struct HuffmanTable!{RootBits: u32, Entry = u16}
     {
@@ -163,6 +167,39 @@ internal
         }
     }
 
+    impl HuffmanTable
+    {
+        // Decodes a code too long for the direct lookup from the `available` low bits of `buffer`.
+        #[Swag.Inline]
+        mtd const findLongCode(buffer: u64, available: u32)->{ symbol: u16, width: u32 } fail
+        {
+            let prefix = Math.reverse(cast(u16, (buffer & 0xFFFF)))
+            var width  = RootBits + 1
+            while prefix >= .maxCode[width]
+            {
+                width += 1
+            }
+
+            if width >= 16
+            {
+                fail InvalidFormatError{"bad huffman code"}
+            }
+
+            if available < width
+            {
+                fail InvalidFormatError{"truncated input"}
+            }
+
+            let slot = (prefix >> (16 - width)) - .firstCode[width] + .firstSymbol[width]
+            if slot >= .size.count or .size[slot] != width
+            {
+                fail InvalidFormatError{"bad huffman code"}
+            }
+
+            return {symbol: .value[slot], width: width}
+        }
+    }
+
     alias DistanceDecodeTable = HuffmanTable!{DistanceBits, u64}
 }
 
@@ -220,7 +257,6 @@ impl Inflate
     // the symbol, and at most seven more bits specify a run of repeated code lengths.
     private mtd readCodeLengths!{Streamed: bool}(table: *const HuffmanTable!{CodeLengthBits}, lengths: [..] u8, pump: maybe *InflatePump) fail
     {
-        const RepeatExtra = [2_u32, 3, 7]
         var source    = unwrap .stream.stream
         var fastLimit = source.count >= 8 ? source.count - 7 : 0
         var buffer    = .stream.codeBuffer
@@ -287,7 +323,7 @@ impl Inflate
                 continue
             }
 
-            let extraBits = RepeatExtra[code - 16]
+            let extraBits = RepeatExtraBits[code - 16]
             let totalBits = codeBits + extraBits
             if bits < totalBits
             {
@@ -347,7 +383,7 @@ impl Inflate
             outputEnd = (unwrap pump).outputEnd(.outputLimit)
         }
 
-        var count      = dest.count
+        var count = dest.count
         defer #fail
         {
             if .keepPrefix
@@ -441,37 +477,10 @@ impl Inflate
             }
             else
             {
-                let k = reverse16(cast(u16, (cb & 0xFFFF)), 16)
-                var s = LiteralBits + 1
-                while k >= repeatHt.maxCode[s]
-                {
-                    s += 1
-                }
-
-                if s >= 16
-                {
-                    fail InvalidFormatError{"bad huffman code"}
-                }
-
-                if nb < s
-                {
-                    fail InvalidFormatError{"truncated input"}
-                }
-
-                let b1 = (k >> (16 - s)) - repeatHt.firstCode[s] + repeatHt.firstSymbol[s]
-                if b1 >= repeatHt.size.count
-                {
-                    fail InvalidFormatError{"bad huffman code"}
-                }
-
-                if repeatHt.size[b1] != s
-                {
-                    fail InvalidFormatError{"bad huffman code"}
-                }
-
-                cb    >>= s
-                nb    -= #wrap cast(u32, s)
-                value = repeatHt.value[b1]
+                let {symbol, width} = try repeatHt.findLongCode(cb, nb)
+                cb    >>= width
+                nb    -= #wrap width
+                value = symbol
             }
 
             if value < 256
@@ -610,46 +619,18 @@ impl Inflate
             }
             else
             {
-                let k = reverse16(cast(u16, (cb & 0xFFFF)), 16)
-                var s = DistanceBits + 1
-                while k >= repeatZ.maxCode[s]
-                {
-                    s += 1
-                }
-
-                if s >= 16
-                {
-                    fail InvalidFormatError{"bad huffman code"}
-                }
-
-                if nb < s
-                {
-                    fail InvalidFormatError{"truncated input"}
-                }
-
-                let b1 = (k >> (16 - s)) - repeatZ.firstCode[s] + repeatZ.firstSymbol[s]
-                if b1 >= repeatZ.size.count
-                {
-                    fail InvalidFormatError{"bad huffman code"}
-                }
-
-                if repeatZ.size[b1] != s
-                {
-                    fail InvalidFormatError{"bad huffman code"}
-                }
-
-                cb >>= s
-                nb -= #wrap cast(u32, s)
-                let dvalue = repeatZ.value[b1]
+                let {symbol, width} = try repeatZ.findLongCode(cb, nb)
+                cb >>= width
+                nb -= #wrap width
 
                 // RFC 1951 reserves distance symbols 30 and 31.
-                if dvalue >= 30
+                if symbol >= 30
                 {
                     fail InvalidFormatError{"bad distance"}
                 }
 
-                distance = cast(u64, DistBase[dvalue])
-                let dextra = cast(u32, DistExtra[dvalue])
+                distance = cast(u64, DistBase[symbol])
+                let dextra = cast(u32, DistExtra[symbol])
                 if dextra
                 {
                     if nb < dextra
@@ -663,12 +644,7 @@ impl Inflate
                 }
             }
 
-            if not distance or distance > windowSize
-            {
-                fail InvalidFormatError{"bad distance"}
-            }
-
-            if count - historyStart < distance
+            if not distance or distance > windowSize or distance > count - historyStart
             {
                 fail InvalidFormatError{"bad distance"}
             }
@@ -681,12 +657,11 @@ impl Inflate
             if count > outputEnd or length > outputEnd - count
             {
                 fail UnsupportedFormatError{"inflate output exceeds the configured limit"}
-
-                // One vector of slack past the match lets the copy below run in whole
-                // blocks and overshoot the last one; the overshoot is inside the buffer
-                // and the next symbol overwrites it.
             }
 
+            // One vector of slack past the match lets the copy below run in whole
+            // blocks and overshoot the last one; the overshoot is inside the buffer
+            // and the next symbol overwrites it.
             let writable = cap - count
             if length + #sizeof(Math.Simd.U8x16) > writable
             {
@@ -722,74 +697,67 @@ impl Inflate
                 literalEnd = Math.min(cap, outputEnd)
             }
 
-            let obuf = unwrap buf
-            var from = count - distance
-            if distance >= #sizeof(Math.Simd.U8x16)
+            copyMatchWithSlack(unwrap buf + count, distance, length, count)
+            count += length
+        }
+    }
+
+    // Copies a match whose output has room for one more vector, in whole blocks that can
+    // overshoot its end. `written` counts the output bytes before it.
+    #[Swag.Inline]
+    private func copyMatchWithSlack(output: [*] u8, distance, length, written: u64)
+    {
+        let source = output - distance
+        if distance >= #sizeof(Math.Simd.U8x16)
+        {
+            // A distance of at least one vector makes each unaligned load
+            // independent of the store paired with it.
+            var copied = 0_u64
+            while copied < length
             {
-                // A distance of at least one vector makes each unaligned load
-                // independent of the store paired with it.
-                let end = count + length
-                var dst = count
-                while dst < end
+                Math.Simd.store(output + copied, Math.Simd.load(source + copied))
+                copied += #sizeof(Math.Simd.U8x16)
+            }
+        }
+        else if distance >= 8
+        {
+            // Each eight-byte load finishes before the following store, including when
+            // later steps read the bytes produced by this match.
+            var copied = 0_u64
+            while copied < length
+            {
+                cast([*] u64, output + copied)[0] = cast([*] const u64, source + copied)[0]
+                copied += 8
+            }
+        }
+        else if distance == 1
+        {
+            Memory.set(output, source[0], length)
+        }
+        else if written >= 8
+        {
+            let seed    = cast([*] const u64, output - 8)[0]
+            let window  = cast #bit(Math.Simd.U8x16, Math.Simd.splat(seed))
+            let pattern = Math.Simd.shuffle(window, ShortMatchMasks[distance - 2])
+            var copied  = 0_u64
+            for
+            {
+                Math.Simd.store(output + copied, pattern)
+                if length - copied <= #sizeof(Math.Simd.U8x16)
                 {
-                    Math.Simd.store(obuf + dst, Math.Simd.load(obuf + from))
-                    dst  += #sizeof(Math.Simd.U8x16)
-                    from += #sizeof(Math.Simd.U8x16)
+                    break
                 }
 
-                count = end
+                copied += ShortMatchSteps[distance - 2]
             }
-            else if distance >= 8
+        }
+        else
+        {
+            // Overlapping: copy forward one byte at a time so each byte reads
+            // output the loop has already written.
+            for index in length
             {
-                // Each eight-byte load finishes before the following store, including when
-                // later steps read the bytes produced by this match.
-                let end = count + length
-                var dst = count
-                while dst < end
-                {
-                    cast([*] u64, obuf + dst)[0] = cast([*] const u64, obuf + from)[0]
-                    dst  += 8
-                    from += 8
-                }
-
-                count = end
-            }
-            else if distance == 1
-            {
-                Memory.set(obuf + count, obuf[count - 1], length)
-                count += length
-            }
-            else if count >= 8
-            {
-                let seed    = cast([*] const u64, (obuf + count - 8))[0]
-                let window  = cast #bit(Math.Simd.U8x16, Math.Simd.splat(seed))
-                let pattern = Math.Simd.shuffle(window, ShortMatchMasks[distance - 2])
-                let step    = ShortMatchSteps[distance - 2]
-                let end     = count + length
-                var dst     = count
-                for
-                {
-                    Math.Simd.store(obuf + dst, pattern)
-                    if end - dst <= #sizeof(Math.Simd.U8x16)
-                    {
-                        break
-                    }
-
-                    dst += step
-                }
-
-                count = end
-            }
-            else
-            {
-                // Overlapping: copy forward one byte at a time so each byte reads
-                // output the loop has already written.
-                for length
-                {
-                    obuf[count] = obuf[from]
-                    count       += 1
-                    from        += 1
-                }
+                output[index] = source[index]
             }
         }
     }
@@ -804,11 +772,7 @@ impl Inflate
         var codeLengthHt:    HuffmanTable!{CodeLengthBits}
         var lenCodes:        [286 + 32] u8
         var codeLengthSizes: [19] u8
-        try .refillBlock!{Streamed}(pump, 14)
-        if .stream.numBits == 255 or .stream.numBits < 14
-        {
-            fail InvalidFormatError{"truncated input"}
-        }
+        try .requireBits!{Streamed}(pump, 14)
 
         let hlit  = .stream.readBitsUnchecked(5) + 257
         let hdist = .stream.readBitsUnchecked(5) + 1
@@ -822,22 +786,17 @@ impl Inflate
         {
             if .stream.numBits < 3
             {
-                try .refillBlock!{Streamed}(pump, 2)
-                if .stream.numBits == 255 or .stream.numBits < 3
-                {
-                    fail InvalidFormatError{"truncated input"}
-                }
+                try .requireBits!{Streamed}(pump, 3)
             }
 
-            let s = cast(u8, .stream.readBitsUnchecked(3))
-            codeLengthSizes[LengthDezigzag[i]] = s
+            codeLengthSizes[CodeLengthOrder[i]] = cast(u8, .stream.readBitsUnchecked(3))
         }
 
         try codeLengthHt.init(codeLengthSizes)
         let ntot = hlit + hdist
-        try .readCodeLengths!{Streamed}(ref codeLengthHt, lenCodes[0 until ntot], pump)
-        try repeatHt.init(lenCodes[0 to hlit - 1])
-        try repeatZ.init(lenCodes[hlit to ntot - 1])
+        try .readCodeLengths!{Streamed}(ref codeLengthHt, lenCodes[until ntot], pump)
+        try repeatHt.init(lenCodes[until hlit])
+        try repeatZ.init(lenCodes[hlit until ntot])
         try .parseBlock!{LiteralBits, Streamed}(ref repeatHt, ref repeatZ, result, pump)
     }
 
@@ -900,11 +859,7 @@ impl Inflate
     {
         for
         {
-            try .refillBlock!{Streamed}(pump, 2)
-            if .stream.numBits == 255 or .stream.numBits < 3
-            {
-                fail InvalidFormatError{"truncated input"}
-            }
+            try .requireBits!{Streamed}(pump, 3)
 
             let final = .stream.readBitsUnchecked(1)
             let type  = .stream.readBitsUnchecked(2)
@@ -913,11 +868,7 @@ impl Inflate
             {
             case 0:
                 .stream.discardToNextByte()
-                try .refillBlock!{Streamed}(pump, 31)
-                if .stream.numBits == 255 or .stream.numBits < 32
-                {
-                    fail InvalidFormatError{"truncated input"}
-                }
+                try .requireBits!{Streamed}(pump, 32)
 
                 let uncompressedLen = cast(u16, .stream.readBitsUnchecked(16))
                 let lengthCheck     = cast(u16, .stream.readBitsUnchecked(16))

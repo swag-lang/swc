@@ -1,0 +1,207 @@
+//! Format: MPEG-1 and MPEG-2 video (ISO/IEC 11172-2 and 13818-2) decoder component.
+//! Supported: Indexed tracks whose samples each hold one frame, in any container, with reordered pictures and open groups.
+//! Not supported: Samples that hold a single field, and tracks that begin on a predicted picture.
+//! Role: This file owns an indexed track: display order, seeking, and decoding on demand.
+//
+#global namespace Mpeg2
+#global internal
+
+using Core, Core.Errors, Pixel
+
+// Drives an indexed MPEG-1 or MPEG-2 track independently of its container.
+//
+// A demuxer lists the access units in decoding order with their presentation times. A picture is
+// decoded when its display rank is asked for, together with whatever it depends on; a reference
+// decoded early stays in its frame until its own turn.
+#[Swag.NoCopy]
+struct Mpeg2Stream
+{
+    decoder:            Decoder
+    frames:             Array!{SampleEntry}     // Samples in decoding order.
+    sampleAtRank:       Array!{u32}             // Sample of each display rank, by presentation time.
+    payload:            Array!{u8}
+    packed:             PlanarFrame     // The planes a packed picture is converted from.
+    prefix:             Array!{u8}      // Bytes the container took off the front of every stored frame.
+    nextRank:           u64             // Display rank the next call returns.
+    origin:             u64             // Sample the decode in flight began with.
+    nextDecode:         u64             // Decoding-order sample the decoder is about to read.
+    started:            bool
+    width:              s32
+    height:             s32
+    sampleAspectWidth:  u32 = 1
+    sampleAspectHeight: u32 = 1
+}
+
+impl Mpeg2Stream
+{
+    // Configures the decoder from the sequence headers of the track and installs its samples.
+    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}) fail
+    {
+        try .decoder.configure(config)
+        .width  = cast(s32, .decoder.sequence.width)
+        .height = cast(s32, .decoder.sequence.height)
+
+        let aspect = .decoder.sequence.sampleAspect()
+        .sampleAspectWidth  = aspect.width
+        .sampleAspectHeight = aspect.height
+        try .replaceFrames(#move frames)
+    }
+
+    // Replaces the container window while keeping the configured decoder.
+    mtd replaceFrames(frames: #move Array!{SampleEntry}) fail
+    {
+        .frames = #move frames
+        .sampleAtRank.clear()
+        .rankFrames()
+        .nextRank = 0
+        .started  = false
+    }
+
+    // Extends the window with samples the reader has since indexed. A decode in flight goes on.
+    mtd appendFrames(frames: [..] const SampleEntry) fail
+    {
+        .frames.add(frames)
+        .rankFrames()
+    }
+
+    // Places the samples that have no rank yet, by presentation time. Equal times keep the order
+    // the container stated.
+    private mtd rankFrames()
+    {
+        .sampleAtRank.reserve(.frames.count)
+        for index in .sampleAtRank.count until .frames.count
+        {
+            var at = .sampleAtRank.count
+            while at > 0 and .timeAt(at - 1) > .frames[index].presentationTime
+            {
+                at -= 1
+            }
+
+            .sampleAtRank.insertAt(at, cast(u32, index))
+        }
+    }
+
+    private mtd const timeAt(rank: u64)->s64 => .frames[.sampleAtRank[rank]].presentationTime
+
+    mtd const presentationTimeAtRank(rank: u64)->s64 => rank < .frames.count ? .timeAt(rank) : 0
+
+    // Returns the first display rank at or after `rank` whose sample starts a clean decode, or
+    // the stream length when there is none.
+    mtd const syncRankAt(rank: u64)->u64
+    {
+        var scan = rank
+        while scan < .frames.count and not .frames[.sampleAtRank[scan]].isSync
+        {
+            scan += 1
+        }
+
+        return Math.min(scan, .frames.count)
+    }
+
+    // Positions the stream so the next decoded picture has display rank `rank`.
+    mtd seekTo(rank: u64) { .nextRank = rank }
+
+    // Pictures wait in the reference frames, which hold nothing else.
+    mtd releasePending() {}
+
+    // Returns the sample decoding has to begin with to reach `sample`.
+    //
+    // A picture shown before the intra picture it follows in the stream also predicts from the
+    // group before, so its decode begins one group earlier.
+    private mtd const decodeStart(sample: u64)->u64
+    {
+        let sync = .syncSampleBefore(sample)
+        if sync and .frames[sample].presentationTime < .frames[sync].presentationTime
+        {
+            return .syncSampleBefore(sync - 1)
+        }
+
+        return sync
+    }
+
+    private mtd const syncSampleBefore(sample: u64)->u64
+    {
+        var scan = sample
+        while scan and not .frames[scan].isSync
+        {
+            scan -= 1
+        }
+
+        return scan
+    }
+
+    // Decodes forward until the picture of the current rank is in a frame.
+    private mtd nextFrame(source: *ByteSource)->*const Frame fail
+    {
+        if .nextRank >= .frames.count
+        {
+            fail InvalidFormatError{"MPEG-2 stream has no picture at the requested position"}
+        }
+
+        let sample = cast(u64, .sampleAtRank[.nextRank])
+        if .started
+        {
+            if let ready = .decoder.find(sample)
+            {
+                return ready
+            }
+        }
+
+        // Decoding goes on from where it stands unless a later group gives a shorter way.
+        let start = .decodeStart(sample)
+        if not .started or start < .origin or sample < .nextDecode or start > .nextDecode
+        {
+            .decoder.reset()
+            .origin     = start
+            .nextDecode = start
+        }
+
+        // A sample that fails may have changed the reference frames first.
+        .started = false
+        while .nextDecode <= sample
+        {
+            try readStoredFrame(source, .frames[.nextDecode], .prefix.toSlice(), ref .payload)
+
+            // No other picture predicts from a bidirectional one, and those that open the group
+            // lack a reference when the decode began there.
+            var problem: Swag.Error
+            catch .decoder.decode(ref .payload, .nextDecode, skipsBidirectional: .nextDecode != sample) into problem
+            if not problem.value()
+            {
+                .nextDecode += 1
+                continue
+            }
+
+            // The second field of an intra frame can predict from the frame before, which only
+            // its macroblocks tell. The decode then has to begin one group earlier.
+            if .nextDecode != .origin or not .origin or not .decoder.lacksOlderFrame()
+            {
+                fail problem.value()
+            }
+
+            .origin     = .syncSampleBefore(.origin - 1)
+            .nextDecode = .origin
+            .decoder.reset()
+        }
+
+        .started = true
+        return unwrap .decoder.find(sample)
+    }
+
+    // Decodes the picture with the current display rank and hands over its planes unconverted.
+    mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+    {
+        let frame = try .nextFrame(source)
+        frame.writePlanar(ref .decoder.sequence, target)
+        .nextRank += 1
+    }
+
+    // Decodes the picture with the current display rank and converts it to packed colour.
+    mtd decodeNext(source: *ByteSource, target: *Image) fail
+    {
+        let frame = try .nextFrame(source)
+        frame.writePlanar(ref .decoder.sequence, ref .packed)
+        .packed.view().convertToRgb(target)
+        .nextRank += 1
+    }
+}

@@ -55,10 +55,10 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
     host.setup(820, 520)
     let session = openTestViewer(Table.viewerPlugin(), ref host.root, file, commandParent: ref host.root)
     Swag.require(session.view != null)
-    let view = assume cast(*Table.Panel, session.view)
-    var handlePreview = unwrap view.hookOnEvent
+    let view           = assume cast(*Table.Panel, session.view)
+    var handlePreview  = unwrap view.hookOnEvent
     var sawOpeningRows = false
-    var indexedRows = 0_u64
+    var indexedRows    = 0_u64
     view.hookOnEvent = func|ref handlePreview, view, ref sawOpeningRows, ref indexedRows|(wnd, event)->bool
     {
         let handled = handlePreview(wnd, event)
@@ -149,7 +149,7 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
     Swag.require(session.view != null and session.collectMatches != null and session.revealMatch != null)
     let view = assume cast(*Table.Panel, session.view)
     var handleProgress = unwrap view.hookOnEvent
-    var sortRequested = false
+    var sortRequested  = false
     view.hookOnEvent = func|ref handleProgress, view, ref sortRequested|(wnd, event)->bool
     {
         let handled = handleProgress(wnd, event)
@@ -200,7 +200,8 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
     Swag.require(Utf8.endsWith(matched.itemAt(2).name.text, "end-of-cell") and not matched.itemAt(2).name.isPlain())
     let copied = view.selectionText()
     Swag.require(Utf8.startsWith(copied, "target-final\t20000\tgroup0") and
-                 Utf8.endsWith(copied, "end-of-cell\n") and copied.count > Table.CellPreviewBytes)
+                 Utf8.endsWith(copied, "end-of-cell\n") and
+                 copied.count > Table.CellPreviewBytes)
     var image = host.render(ref host.root)
     Swag.require(image.isValid())
 
@@ -212,7 +213,9 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
     Swag.require(view.lineCount() == 1 and view.documentRow(0) == 20_000 and view.focusedRow() == 20_000)
     view.removeFilter(1)
     completeTableOrder(ref host, view)
-    Swag.require(view.lineCount() == 1_001 and view.documentRow(0) == 20_000 and view.documentRow(1_000) == 19_000)
+    Swag.require(view.lineCount() == 1_001 and
+                 view.documentRow(0) == 20_000 and
+                 view.documentRow(1_000) == 19_000)
 
     // The export streams those rows from the file, in the order shown.
     let written = Testing.tempFilePath("scope-table-large-export-", ".csv")
@@ -220,7 +223,9 @@ func completeTableOrder(host: *Testing.HeadlessHost, view: *Table.Panel)
     view.sendCommandEvent("scope.table.exportRows", ["--path", written.toString()])
     completeViewerBackgroundLoad(ref host, ref view.exportLoad)
     let kept = expect Table.parseDocument(expect File.readAllText(written), ',')
-    Swag.require(kept.rowCount() == 1_001 and kept.cell(kept.row(0), 1) == "20000" and kept.cell(kept.row(1_000), 1) == "19000")
+    Swag.require(kept.rowCount() == 1_001 and
+                 kept.cell(kept.row(0), 1) == "20000" and
+                 kept.cell(kept.row(1_000), 1) == "19000")
 
     // A stopped export leaves nothing at its destination.
     expect File.delete(written)

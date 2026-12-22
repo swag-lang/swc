@@ -459,7 +459,7 @@ func requireRestoredDetail(sharedOnly: bool)
     world.extract(ref scene)
 
     var device: RecordingDevice
-    let gpu: IDevice = ref device
+    let gpu:    IDevice = ref device
     let target = expect gpu.createTarget({width: 64, height: 64})
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
@@ -471,11 +471,11 @@ func requireRestoredDetail(sharedOnly: bool)
     expect renderer.upload(ref scene)
     drawMeshesUntil(ref renderer, ref world, camera, target, ref levelsSettled)
 
-    let streaming = unwrap renderer.meshStreaming
-    let cache     = unwrap renderer.cookCache
-    let pathInCache = cache.localPath(MeshCook.cooker(), streaming.meshes[0].cook.key)
-    let pack        = pathInCache.toString()
-    let valid     = expect File.readAllBytes(pack)
+    let streaming       = unwrap renderer.meshStreaming
+    let cache           = unwrap renderer.cookCache
+    let pathInCache     = cache.localPath(MeshCook.cooker(), streaming.meshes[0].cook.key)
+    let pack            = pathInCache.toString()
+    let valid           = expect File.readAllBytes(pack)
     let damaged: [4] u8 = [0, 1, 2, 3]
     for repaired in [true, false]
     {
@@ -516,11 +516,11 @@ private impl Renderer
     let path  = writeWavesDocument(ref files, 28, 0)
     var json  = String.from(expect File.readAllText(path))
     json.replace("\"NORMAL\": 1", "\"COLOR_0\": 1")
-    let colored = files.write("colored.gltf", json.toSlice())
-    let eager   = expect Scene.load(colored.toString())
-    let scene   = expect Scene.load(colored.toString(), {deferMeshBuffers: true})
-    let source  = ref eager.meshes[0].primitives[0]
-    let streams = GeometryStreams.build(source)
+    let colored  = files.write("colored.gltf", json.toSlice())
+    let eager    = expect Scene.load(colored.toString())
+    let scene    = expect Scene.load(colored.toString(), {deferMeshBuffers: true})
+    let source   = ref eager.meshes[0].primitives[0]
+    let streams  = GeometryStreams.build(source)
     let geometry = streams.view(source.indices.toSlice())
     Swag.require(geometry.hasColors and geometry.flatNormals)
     let cooked = MeshPageCook.build(source, geometryHead(source, streams), geometry)
@@ -549,7 +549,7 @@ private impl Renderer
             discard expect ClusterPage.check(page.toSlice())
         }
 
-        let bytes = page.toSlice()
+        let bytes   = page.toSlice()
         let request = streaming.loader.request({decode: func|bytes|(context: *Streaming.DecodeContext)
         {
             context.output.add(bytes)
@@ -572,14 +572,14 @@ private impl Renderer
 // Even a damaged page outside the initial cut must leave the decoded source drawable.
 #test
 {
-    var files = documentFiles()
-    let path  = writeWavesDocument(ref files, 48, 0.025)
-    let scene = expect Scene.load(path.toString())
-    let shape = ref scene.meshes[0].primitives[0]
+    var files   = documentFiles()
+    let path    = writeWavesDocument(ref files, 48, 0.025)
+    let scene   = expect Scene.load(path.toString())
+    let shape   = ref scene.meshes[0].primitives[0]
     let streams = GeometryStreams.build(shape)
-    let head = geometryHead(shape, streams)
-    let view = streams.view(shape.indices.toSlice())
-    var dag = MeshPageCook.build(shape, head, view)
+    let head    = geometryHead(shape, streams)
+    let view    = streams.view(shape.indices.toSlice())
+    var dag     = MeshPageCook.build(shape, head, view)
     Swag.require(not dag.parts.isEmpty())
     let groups   = dag.groups.toSlice()
     let clusters = dag.clusters.toSlice()

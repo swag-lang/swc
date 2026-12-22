@@ -207,8 +207,8 @@ private impl VertexWelder
         .slots = #move slots
     }
 
-    // Returns the drawn corner that made the vertex at `point` with the attributes `row`: `drawn`
-    // itself, the one of `corner`, when no vertex has them yet.
+    // Returns the vertex at `point` with the attributes `row`, one made for `corner`, the drawn
+    // corner `drawn`, when none has them.
     #[Swag.Safety(.BoundCheck | .Overflow, false)]
     mtd vertexOf(point: u32, corner: VertexCorner, drawn: u32, row: [..] const f32)->u32
     {
@@ -235,7 +235,7 @@ private impl VertexWelder
             let vertex = .slots[slot] - 1
             if .points[vertex] == point and isSame(.rows.storage() + vertex * .stride, row.buffer, .stride)
             {
-                return .firstSlots[vertex]
+                return vertex
             }
 
             slot = (slot + 1) & mask
@@ -246,7 +246,7 @@ private impl VertexWelder
         .firstSlots.add(drawn)
         .rows.add(row)
         .slots[slot] = cast(u32, .points.count)
-        return drawn
+        return cast(u32, .points.count - 1)
     }
 }
 
@@ -895,8 +895,14 @@ impl SceneReader
     // that need them. The work is cut in tasks, whose number changes nothing of the result.
     private mtd weldFaces(prim: u32, drawing: *const MeshDrawing, attributes: *const VertexAttributes, faces: [..] const u32, primitive: *Primitive) fail
     {
+        let topology = drawing.topology()
+        if faces.count <= BlockFaces and topology.corners.count < RangeCorners * 2
+        {
+            try .weldFewFaces(prim, drawing, attributes, faces, primitive)
+            return
+        }
+
         // Number the corners to draw.
-        let topology    = drawing.topology()
         var cornerCount = 0_u64
         var drawn       = DrawnFaces{topology: topology, faces: faces}
         drawn.isDrawn.resize(faces.count)
@@ -965,7 +971,8 @@ impl SceneReader
                     let corner = topology.faceStarts[face] + cast(u32, side)
                     let slot   = drawn.firstSlots[index] + cast(u32, side)
                     attributes.read(topology, face, point, corner, row.storage())
-                    vertices[slot] = welder.vertexOf(point, {face, corner}, slot, row.toSlice())
+                    let vertex = welder.vertexOf(point, {face, corner}, slot, row.toSlice())
+                    vertices[slot] = welder.firstSlots[vertex]
                 }
             }
         }
@@ -1015,6 +1022,63 @@ impl SceneReader
 
         // Tangents split vertices, so the joints and the targets that name points come first.
         try drawing.deform(.builder, prim, points.toSlice(), corners.toSlice(), primitive)
+    }
+
+    // Does what `weldFaces` does for a mesh too small to share, without the numbering that takes.
+    private mtd weldFewFaces(prim: u32, drawing: *const MeshDrawing, attributes: *const VertexAttributes, faces: [..] const u32, primitive: *Primitive) fail
+    {
+        let topology = drawing.topology()
+        var welder   = VertexWelder.create(attributes.stride())
+        var row:          Array!{f32}
+        var facePoints:   Array!{Vector3}
+        var faceVertices: Array!{u32}
+        row.resize(welder.stride)
+        for face in faces
+        {
+            let points = topology.cornersOf(face)
+            facePoints.clear()
+            for point in points
+            {
+                facePoints.add(topology.points[point])
+            }
+
+            .cutter.cut(facePoints.toSlice())
+            let triangles = ref .cutter.triangles
+            if triangles.isEmpty()
+            {
+                continue
+            }
+
+            faceVertices.clear()
+            for point, side in points
+            {
+                let corner = topology.faceStarts[face] + cast(u32, side)
+                attributes.read(topology, face, point, corner, row.storage())
+                faceVertices.add(welder.vertexOf(point, {face, corner}, corner, row.toSlice()))
+            }
+
+            for triangle in triangles.count / 3
+            {
+                let at = triangle * 3
+                primitive.indices.add(faceVertices[triangles[at]])
+                primitive.indices.add(faceVertices[triangles[at + (topology.isLeftHanded ? 2 : 1)]])
+                primitive.indices.add(faceVertices[triangles[at + (topology.isLeftHanded ? 1 : 2)]])
+            }
+        }
+
+        let vertexCount = welder.points.count
+        try .checkBudget(prim, vertexCount, primitive.indices.count)
+        primitive.positions.reserve(vertexCount)
+        attributes.allocate(vertexCount, primitive)
+        for point, vertex in welder.points
+        {
+            let start = vertex * welder.stride
+            primitive.positions.add(topology.points[point])
+            attributes.store(welder.rows[start until start + welder.stride], vertex, primitive)
+        }
+
+        // Tangents split vertices, so the joints and the targets that name points come first.
+        try drawing.deform(.builder, prim, welder.points.toSlice(), welder.corners.toSlice(), primitive)
     }
 
     // Cuts the block of faces that starts at `first` into triangles, and marks those that have some.

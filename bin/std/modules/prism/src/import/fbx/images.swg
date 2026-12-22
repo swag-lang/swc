@@ -76,8 +76,9 @@ impl ImageStore
     }
 
     // Returns one texture with the roughness of `roughness` in green and the metalness of
-    // `metalness` in blue. Either can be `Missing`; a channel without an image reads one.
-    mtd loadMetallicRoughness(metalness, roughness: u32)->PackedTexture
+    // `metalness` in blue. Either can be `Missing`; a channel without an image reads one. The
+    // roughness is one minus the image when it holds a glossiness.
+    mtd loadMetallicRoughness(metalness, roughness: u32, isGlossiness: bool)->PackedTexture
     {
         let metalSource = .sourceOf(metalness)
         let roughSource = .sourceOf(roughness)
@@ -86,9 +87,10 @@ impl ImageStore
             return {}
         }
 
-        let key    = Format.toString("metal % rough %", metalSource.key(), roughSource.key())
+        let use    = isGlossiness ? "gloss" : "rough"
+        let key    = Format.toString("metal % % %", metalSource.key(), use, roughSource.key())
         let found  = .packed.tryFind(key)
-        var result = found ? found.value : .pack(metalSource, roughSource)
+        var result = found ? found.value : .pack(metalSource, roughSource, isGlossiness)
         if not found
         {
             .packed.add(key, result)
@@ -278,7 +280,7 @@ impl ImageStore
     }
 
     // Packs two gray images in the channels glTF reads, at the size of the larger one.
-    private mtd pack(metalSource, roughSource: ImageSource)->PackedTexture
+    private mtd pack(metalSource, roughSource: ImageSource, isGlossiness: bool)->PackedTexture
     {
         func load(store: *ImageStore, source: ImageSource)->Pixel.Image
         {
@@ -293,45 +295,14 @@ impl ImageStore
 
         let metal  = load(me, metalSource)
         let rough  = load(me, roughSource)
-        let width  = Math.max(metal.width, rough.width)
-        let height = Math.max(metal.height, rough.height)
-        let limits = .decodeOptions()
-        if not metal.isValid() and not rough.isValid()
+        var levels = ScalarSource{image: ref rough, channel: .Red}
+        if isGlossiness
         {
-            return {}
+            levels.offset = 1
+            levels.scale  = -1
         }
 
-        catch limits.checkImage(width, height, .RGB8) { return {} }
-        var image = Pixel.Image.create(width, height, .RGB8)
-        for y in height
-        {
-            if Swag.isCancelled()
-            {
-                return {}
-            }
-
-            // Rows are stored bottom up and pixels are read top down.
-            let row = image.pixels.storage() + cast(u64, height - 1 - y) * cast(u64, image.rowStride)
-            for x in width
-            {
-                func sample(image: *const Pixel.Image, x, y, width, height: s32)->u8
-                {
-                    if not image.isValid()
-                    {
-                        return 255
-                    }
-
-                    return image.pixelColor(cast(s32, cast(s64, x) * image.width / width),
-                                            cast(s32, cast(s64, y) * image.height / height)).r
-                }
-
-                let pixel = row + cast(u64, x) * 3
-                pixel[0] = 255
-                pixel[1] = sample(ref rough, x, y, width, height)
-                pixel[2] = sample(ref metal, x, y, width, height)
-            }
-        }
-
+        var image = packMetallicRoughness({image: ref metal, channel: .Red}, levels, .decodeOptions())
         return {image: .addDerived(#move image), hasMetalness: metal.isValid(), hasRoughness: rough.isValid()}
     }
 
@@ -369,8 +340,9 @@ impl ImageStore
 // Returns how the coordinates of a mesh map to those of texture object `texture`.
 //
 // The file places the image over the surface: translated, turned and scaled in bottom-origin
-// coordinates. Reading a texel applies the inverse, here in Prism's top-origin coordinates. A turn
-// combined with a non-uniform scale has no equivalent in [[Prism.TextureTransform]] and is ignored.
+// coordinates. Reading a texel applies the inverse, here in Prism's top-origin coordinates. That turns
+// before it scales, the reverse of [[Prism.TextureTransform]]: with a scale that is not uniform, only
+// quarter turns have an equivalent, and another turn is ignored.
 private func placement(graph: *const ObjectGraph, texture: u32)->TextureTransform
 {
     let offset = graph.vectorProperty(texture, "Translation")
@@ -380,15 +352,23 @@ private func placement(graph: *const ObjectGraph, texture: u32)->TextureTransfor
         return {}
     }
 
-    let degrees = scale.x == scale.y ? graph.vectorProperty(texture, "Rotation").z : 0_f32
-    let sine    = Math.sin(Math.toRadians(degrees))
-    let cosine  = Math.cos(Math.toRadians(degrees))
-    let top     = 1 - offset.y
+    let stated   = graph.vectorProperty(texture, "Rotation").z
+    let isSquare = Math.round(stated / 90) * 90 == stated
+    let degrees  = scale.x == scale.y or isSquare ? stated : 0_f32
+    let sine     = Math.sin(Math.toRadians(degrees))
+    let cosine   = Math.cos(Math.toRadians(degrees))
+    let top      = 1 - offset.y
     var result: #returntype
     result.rotation = Angle.fromDegrees(-degrees)
     result.scale    = {1 / scale.x, 1 / scale.y}
-    result.offset   = {(sine * top - cosine * offset.x) / scale.x,
-                       1 - (sine * offset.x + cosine * top) / scale.y}
+    if isSquare and Math.abs(sine) > 0.5
+    {
+        // An odd quarter turn exchanges the axes the scale applies to.
+        result.scale = {1 / scale.y, 1 / scale.x}
+    }
+
+    result.offset = {(sine * top - cosine * offset.x) / scale.x,
+                     1 - (sine * offset.x + cosine * top) / scale.y}
     return result
 }
 

@@ -38,7 +38,7 @@ using Swag
     let infoPointer      = ref info
     let rejectedOverflow = Swag.catchPanic(func|infoPointer|()
     {
-        discard (deref infoPointer).format(cast(f64, Swag.U64.Max), 0)
+        discard infoPointer.format(cast(f64, Swag.U64.Max), 0)
     })
     Swag.require(rejectedOverflow.raised and rejectedOverflow.message() == "numeric value is too large at the requested precision")
 

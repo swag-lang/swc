@@ -6,6 +6,7 @@ private const MaxHeaderBytes  = 1024_u64 * 1024
 private const MaxProperties   = 256_u64
 private const MaxElements     = 64_u64
 private const MaxTextures     = 1024_u64
+private const MaxMaterials    = 4096_u64
 private const MaxExcerptBytes = 64_u64
 
 func invalidError(format: string, values: ...)->Errors.InvalidFormatError
@@ -64,10 +65,14 @@ enum Role: u32
     Blue
     Alpha
 
+    // Material values. The diffuse color uses the color roles.
+    Shininess     // Phong exponent.
+
     // Face values.
-    TextureNumber     // Index of the texture file drawn on the face.
-    Corners           // List of vertex indices.
-    CornerUvs         // List of two texture coordinates per corner.
+    TextureNumber      // Index of the texture file drawn on the face.
+    MaterialNumber     // Row of the material drawn on the face.
+    Corners            // List of vertex indices.
+    CornerUvs          // List of two texture coordinates per corner.
 }
 
 const RoleCount = cast(u32, Role.CornerUvs) + 1
@@ -78,6 +83,8 @@ enum ElementKind
     Vertex
     Face
     Strips     // Triangle strips, one list of vertex indices where -1 starts a new strip.
+    Grid       // Samples of a range scanner, one list of no or one vertex index each.
+    Material
 }
 
 // One property, or a run of neighbouring scalars that are skipped together.
@@ -109,6 +116,8 @@ struct Header
     encoding:  Encoding
     elements:  Array!{Element}
     textures:  Array!{String}     // Files named by `comment TextureFile` lines, in order.
+    columns:   u64     // Size of a range grid, zero when the file does not give it.
+    rows:      u64
     bodyStart: u64
 }
 
@@ -146,10 +155,12 @@ private func elementKind(name: string)->ElementKind
 {
     switch name
     {
-    case "vertex":    return .Vertex
-    case "face":      return .Face
-    case "tristrips": return .Strips
-    default:          return .Other
+    case "vertex":     return .Vertex
+    case "face":       return .Face
+    case "tristrips":  return .Strips
+    case "range_grid": return .Grid
+    case "material":   return .Material
+    default:           return .Other
     }
 }
 
@@ -194,10 +205,23 @@ private func roleOf(kind: ElementKind, name: string, isList: bool)->Role
     case .Vertex:
         return isList ? .None : vertexRole(name)
 
-    case .Face, .Strips:
+    case .Material:
+        switch name
+        {
+        case "opacity":        return isList ? .None : .Alpha
+        case "specular_power": return isList ? .None : .Shininess
+        default:               return isList ? .None : colorRole(name)
+        }
+
+    case .Face, .Strips, .Grid:
         if not isList
         {
-            return name == "texnumber" ? .TextureNumber : colorRole(name)
+            switch name
+            {
+            case "texnumber":      return .TextureNumber
+            case "material_index": return .MaterialNumber
+            default: return colorRole(name)
+            }
         }
 
         switch name
@@ -363,6 +387,11 @@ private impl Header
             fail invalidError("PLY header declares element \"%\" twice", name)
         }
 
+        if kind == .Material and parsed.value > MaxMaterials
+        {
+            fail limitError("PLY header exceeds the limit of % materials", MaxMaterials)
+        }
+
         .elements.add({kind: kind, count: parsed.value})
     }
 
@@ -408,6 +437,24 @@ private impl Header
         element.addProperty(name, type, countType)
     }
 
+    // Range scanners give the size of their grid in the general information of the file.
+    mtd readInfo(words: *Words)
+    {
+        let name   = words.next()
+        let value  = words.next()
+        let parsed = catch StrConv.parseU64(value) { return; }
+        if parsed.eat != value.count or parsed.ovf
+        {
+            return
+        }
+
+        switch name
+        {
+        case "num_cols": .columns = parsed.value
+        case "num_rows": .rows = parsed.value
+        }
+    }
+
     // Scanning tools name the image files of a textured mesh in comments.
     mtd readComment(words: *Words) fail
     {
@@ -427,6 +474,17 @@ private impl Header
 
 impl Header
 {
+    // Returns the number of materials the file holds.
+    mtd const materialCount()->u64
+    {
+        for element in .elements where element.kind == .Material
+        {
+            return element.count
+        }
+
+        return 0
+    }
+
     // Reads the header of `bytes`, whose lines end with LF, CRLF or CR alone.
     func parse(bytes: [..] const u8)->Header fail
     {
@@ -469,9 +527,12 @@ impl Header
                 continue
             }
 
-            // Unknown keywords, such as `obj_info`, carry nothing the scene needs.
+            // Unknown keywords carry nothing the scene needs.
             switch words.next()
             {
+            case "obj_info":
+                result.readInfo(ref words)
+
             case "comment":
                 try result.readComment(ref words)
 

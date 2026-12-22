@@ -146,7 +146,7 @@ func requireRows(view: *Table.Panel, rows: [..] const u32, loc: Swag.SourceCodeL
 // A cell offers its own value as a filter, spelled exactly.
 #test
 {
-    var host: Testing.HeadlessHost
+    var host:   Testing.HeadlessHost
     let view = openShipments(ref host)
     var frames: u32
     host.app.sigFrame += func|host = ref host, view, ref frames|(_)

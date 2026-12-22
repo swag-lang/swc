@@ -76,6 +76,7 @@ struct ShadowCulling
     revision:   u64              // Changes when the lists do.
     cpuSlots:   CpuCullSlots     // The slots whose casters the CPU culls.
     ordered:    Array!{u32}      // The same, in slot order.
+    orderedAt:  u64              // Membership of `cpuSlots` that `ordered` lists.
     seedsCut:   bool             // Whether the pass of the current frame seeds the cut.
     declared:   bool             // Whether the graph of the current frame declared the pass.
 
@@ -127,9 +128,14 @@ impl ShadowCulling
         let filter         = CullFilter{true, primitiveSlice, meshSlice, .revision}
         .cpuSlots.moving = true
         .cpuSlots.refresh(world, filter)
-        .ordered.clear()
-        .ordered.add(.cpuSlots.slots.toSlice())
-        .ordered.sort()
+        if .orderedAt != .cpuSlots.membership
+        {
+            .ordered.clear()
+            .ordered.add(.cpuSlots.slots.toSlice())
+            .ordered.sort()
+            .orderedAt = .cpuSlots.membership
+        }
+
         return {true, .ordered.toSlice(), primitiveSlice}
     }
 
@@ -157,8 +163,8 @@ impl ShadowCulling
             .meshes.add(every)
         }
 
-        .source     = renderer.cullRevision
-        .revision   += 1
+        .source   = renderer.cullRevision
+        .revision += 1
     }
 
     mtd release(device: IDevice)
@@ -172,8 +178,10 @@ impl ShadowCulling
         .buckets.clear()
         .ordinals.clear()
         .seeds.clear()
-        .source     = 0
-        .cpuSlots   = {}
+        .source   = 0
+        .cpuSlots = {}
+        .ordered.clear()
+        .orderedAt = 0
     }
 }
 
@@ -185,7 +193,8 @@ impl Renderer
     mtd prepareShadowSeeds(world: *const RenderWorld, frame: *const CameraFrame, enabled: bool) fail
     {
         let culling = ref .viewState.shadowCulling
-        culling.active = enabled and world.slotCount() != 0 and
+        culling.active = enabled and
+                         world.slotCount() != 0 and
                          .drawTable().cullRecords.count == world.slotCount() and
                          hasShadowRedraw(ref .shadows)
         if not culling.active
@@ -232,8 +241,10 @@ impl Renderer
     private mtd shadowSeedPipelines(primitive: u32)->ShadowSeedPipelines fail
     {
         let gpu = ref .primitives[primitive]
-        if .materials[gpu.material].filtersLight or not .seedsClusterCut(primitive) or
-           not gpu.indexCount or gpu.levelResident >= gpu.levelCount
+        if .materials[gpu.material].filtersLight or
+           not .seedsClusterCut(primitive) or
+           not gpu.indexCount or
+           gpu.levelResident >= gpu.levelCount
         {
             return {}
         }

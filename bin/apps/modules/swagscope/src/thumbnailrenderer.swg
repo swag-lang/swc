@@ -10,8 +10,7 @@ const RichThumbnailHtmlLimit      = 64 * 1024_u64
 const RichThumbnailParagraphLimit = 24_u64
 
 // Rasterizes the reader's opening viewport in its own colors and proportions.
-func renderRichDocumentThumbnail(html: string, maxSide: u32, viewport = Math.Point{680, 850},
-                                 colors: maybe *const Gui.ThemeColors = null)->Image fail
+func renderRichDocumentThumbnail(html: string, maxSide: u32, viewport = Math.Point{680, 850}, colors: maybe *const Gui.ThemeColors = null)->Image fail
 {
     if not maxSide or not Latin1.trim(html).count or html.count > 32 * 1024 * 1024 or Swag.isCancelled()
     {

@@ -16,6 +16,7 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   bindless tables.
 - `commands.swg`: state tracking, barriers and the translation of a `CommandList`.
 - `idevice.swg`: `impl IDevice for VulkanDevice`.
+- `framenotifier.swg`: the thread that wakes the owner of a device when its frames complete.
 
 ## Instance and device
 

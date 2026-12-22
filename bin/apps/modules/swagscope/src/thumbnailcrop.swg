@@ -23,12 +23,12 @@ impl ThumbnailCropAxis
         for edge, line in .edges
         {
             sum[line + 1] = sum[line] + edge
-            baseline = Math.min(baseline, edge)
+            baseline      = Math.min(baseline, edge)
         }
 
-        let span    = CropSampleSide * coverage
-        let travel  = CropSampleSide - span
-        var best    = -Swag.F32.Max
+        let span        = CropSampleSide * coverage
+        let travel      = CropSampleSide - span
+        var best        = -Swag.F32.Max
         var chosen: s32 = CropSampleSide / 2
         for step in 0 to CropSampleSide
         {
@@ -52,9 +52,9 @@ impl ThumbnailCropAxis
 
     private func interpolate(values: [..] const f32, position: f32)->f32
     {
-        let last = cast(s32, values.count) - 1
+        let last    = cast(s32, values.count) - 1
         let clamped = Math.clamp(position, 0, last)
-        let line = cast(s32, clamped)
+        let line    = cast(s32, clamped)
         return Math.lerp(values[line], values[Math.min(line + 1, last)], clamped - line)
     }
 }

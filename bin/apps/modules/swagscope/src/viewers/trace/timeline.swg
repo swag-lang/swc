@@ -45,37 +45,37 @@ struct Timeline
 {
     using wnd: Wnd
 
-    document:      Document
-    tracks:        Array!{TrackDisplay}
-    rows:          Array!{DisplayRow}
-    groups:        Array!{TrackGroup}
-    trackFilter:   String
-    pinnedHeight:  f32
-    pinnedRowCount: u64
-    pinnedOffset:  f32
-    dragPinned:    bool
-    revealedTrack: u32 = NoIndex
-    contentHeight: f32
-    visibleTracks: u32
-    trackAnchor:   u32 = NoIndex
-    start, span:   f64
-    selection:     Location
-    measurement:   TraceInterval
-    previewEnd:    f64
-    analyzeButton: maybe *PushButton
-    adjustEndpoint: bool
-    hovered:       Location
-    rowOffset:     f32
-    drag:          Drag
-    dragPoint:     Math.Point
-    dragTime:      f64
-    dragOffset:    f32
-    pendingPick:   Location
-    pickTimer:     maybe *Timer
-    moved:         bool
-    thumbnail:     bool
-    sigSelection:  SigArray!{func||(*Wnd)}
-    sigViewport:   SigArray!{func||(*Wnd)}
+    document:         Document
+    tracks:           Array!{TrackDisplay}
+    rows:             Array!{DisplayRow}
+    groups:           Array!{TrackGroup}
+    trackFilter:      String
+    pinnedHeight:     f32
+    pinnedRowCount:   u64
+    pinnedOffset:     f32
+    dragPinned:       bool
+    revealedTrack:    u32 = NoIndex
+    contentHeight:    f32
+    visibleTracks:    u32
+    trackAnchor:      u32 = NoIndex
+    start, span:      f64
+    selection:        Location
+    measurement:      TraceInterval
+    previewEnd:       f64
+    analyzeButton:    maybe *PushButton
+    adjustEndpoint:   bool
+    hovered:          Location
+    rowOffset:        f32
+    drag:             Drag
+    dragPoint:        Math.Point
+    dragTime:         f64
+    dragOffset:       f32
+    pendingPick:      Location
+    pickTimer:        maybe *Timer
+    moved:            bool
+    thumbnail:        bool
+    sigSelection:     SigArray!{func||(*Wnd)}
+    sigViewport:      SigArray!{func||(*Wnd)}
     sigAnalysisInput: SigArray!{func||(*Wnd)}
 
     late
@@ -203,7 +203,9 @@ impl Timeline
             }
         }
 
-        if previousReveal != NoIndex and previousReveal != location.track and not .tracks[previousReveal].shown
+        if previousReveal != NoIndex and
+           previousReveal != location.track and
+           not .tracks[previousReveal].shown
         {
             .sigAnalysisInput.call(me)
         }
@@ -259,16 +261,16 @@ impl Timeline
     private mtd startMeasurement(plot: Math.Rectangle, position: Math.Point)
     {
         let time = .measurementTime(plot, position.x)
-        .dragTime = time
-        .previewEnd = time
+        .dragTime       = time
+        .previewEnd     = time
         .adjustEndpoint = false
         .arrangeMeasureAction()
         let edge = .measurementEdge(plot, position)
         if edge != .None
         {
             .adjustEndpoint = true
-            .dragTime   = edge == .Start ? .measurement.endUs : .measurement.startUs
-            .previewEnd = edge == .Start ? .measurement.startUs : .measurement.endUs
+            .dragTime       = edge == .Start ? .measurement.endUs : .measurement.startUs
+            .previewEnd     = edge == .Start ? .measurement.startUs : .measurement.endUs
         }
     }
 
@@ -280,8 +282,8 @@ impl Timeline
             return .None
         }
 
-        let first = .xAt(plot, .measurement.startUs)
-        let last  = .xAt(plot, .measurement.endUs)
+        let first     = .xAt(plot, .measurement.startUs)
+        let last      = .xAt(plot, .measurement.endUs)
         let fromStart = first >= plot.x ? Math.abs(position.x - first) : Swag.F32.Max
         let fromEnd   = last <= plot.right() ? Math.abs(position.x - last) : Swag.F32.Max
         if Math.min(fromStart, fromEnd) > gap
@@ -300,10 +302,10 @@ impl Timeline
 
     mtd scrollRows(offset: f32, pinned = false)
     {
-        let area = .rowsArea(.plot(), pinned)
+        let area    = .rowsArea(.plot(), pinned)
         let content = pinned ? .pinnedHeight : .contentHeight - .pinnedHeight
         let current = pinned ? ref .pinnedOffset : ref .rowOffset
-        let next = Math.clamp(offset, 0, Math.max(0, content - area.height))
+        let next    = Math.clamp(offset, 0, Math.max(0, content - area.height))
         if next != deref current
         {
             deref current = next
@@ -314,8 +316,8 @@ impl Timeline
 
     private mtd scrollbar(pinned: bool)->Math.Rectangle
     {
-        let area = .rowsArea(.plot(), pinned)
-        let size = .themeMetrics()
+        let area    = .rowsArea(.plot(), pinned)
+        let size    = .themeMetrics()
         let content = pinned ? .pinnedHeight : .contentHeight - .pinnedHeight
         if area.height <= 0 or content <= area.height
         {
@@ -354,9 +356,9 @@ impl Timeline
             return {}
         }
 
-        let row     = .rows[rowIndex]
-        let track   = ref .document.tracks[row.track]
-        let time    = .timeAt(plot, position.x)
+        let row   = .rows[rowIndex]
+        let track = ref .document.tracks[row.track]
+        let time  = .timeAt(plot, position.x)
         if track.role == .Counter
         {
             return .counterHit(row.track, time, .span / plot.width * (2 * .themeMetrics().action_Gap))
@@ -378,7 +380,9 @@ impl Timeline
             }
 
             var inside = position.y >= band.top and position.y < band.top + band.height
-            if track.role == .Opening and event.start == event.end and event.flowNode >= .document.flows.nodes.count
+            if track.role == .Opening and
+               event.start == event.end and
+               event.flowNode >= .document.flows.nodes.count
             {
                 let center = .markerCenter(row, y, at)
                 inside = Math.abs(position.y - center) <= 2 * .themeMetrics().action_Gap
@@ -437,9 +441,9 @@ impl Timeline
             return Format.toString("%\n%  %{g} µs", name, counterValueText(event.value, track.counter.unit), event.start)
         }
 
-        var tip   = Format.toString("% · %",
-                                    name.count ? tipExcerpt(name, 256) : String.from(texts().ui_Unnamed),
-                                    timeText(event.end - event.start))
+        var tip = Format.toString("% · %",
+                                  name.count ? tipExcerpt(name, 256) : String.from(texts().ui_Unnamed),
+                                  timeText(event.end - event.start))
         if Math.isFinite(event.value)
         {
             tip += Format.toString("\n%  %", texts().ui_Value, event.value)
@@ -462,17 +466,17 @@ impl Timeline
             return false
         }
 
-        let plot  = .plot()
+        let plot = .plot()
         .dragPinned = position.y < .rowsArea(plot, true).bottom()
-        let area    = .rowsArea(plot, .dragPinned)
-        let thumb   = .scrollbar(.dragPinned)
+        let area  = .rowsArea(plot, .dragPinned)
+        let thumb = .scrollbar(.dragPinned)
         if thumb.height and position.x >= plot.right() and position.y >= plot.y
         {
             .drag = .Scrollbar
             if not thumb.contains(position)
             {
                 let fraction = (position.y - area.y) / area.height
-                let content = .dragPinned ? .pinnedHeight : .contentHeight - .pinnedHeight
+                let content  = .dragPinned ? .pinnedHeight : .contentHeight - .pinnedHeight
                 .scrollRows(fraction * content - area.height * 0.5, pinned: .dragPinned)
             }
         }
@@ -492,9 +496,9 @@ impl Timeline
         else if let index = .visibleRowAt(plot, position.y) where position.x < plot.x and index < .rows.count and .rows[index].row == NoIndex
         {
             let group = .tracks[.rows[index].track].group
-            let arg = Format.toString("--group=%", group)
+            let arg   = Format.toString("--group=%", group)
             .sendCommandEvent(TraceCommands.SetGroupCollapsed, [arg.toString(), .groups[group].collapsed ?
-                              "--collapsed=false" : "--collapsed=true"])
+                                                                "--collapsed=false" : "--collapsed=true"])
             return true
         }
         else if let track = .trackAt(position) where track != NoIndex
@@ -520,12 +524,13 @@ impl Timeline
         }
 
         .stopTimer(ref .pickTimer)
-        .dragPoint  = position
-        .dragTime   = .start
+        .dragPoint = position
+        .dragTime  = .start
         if .drag == .Measure
         {
             .startMeasurement(plot, position)
         }
+
         .dragOffset = .dragPinned ? .pinnedOffset : .rowOffset
         .moved      = false
         .clearHover()
@@ -560,8 +565,8 @@ impl Timeline
         switch .drag
         {
         case .Scrollbar where plot.height > 0:
-            let area = .rowsArea(plot, .dragPinned)
-            let travel = Math.max(1, area.height - .scrollbar(.dragPinned).height)
+            let area    = .rowsArea(plot, .dragPinned)
+            let travel  = Math.max(1, area.height - .scrollbar(.dragPinned).height)
             let content = .dragPinned ? .pinnedHeight : .contentHeight - .pinnedHeight
             .scrollRows(.dragOffset + delta.y * (content - area.height) / travel, pinned: .dragPinned)
 
@@ -679,7 +684,7 @@ impl Timeline
         }
         else
         {
-            let area = .rowsArea(plot, true)
+            let area   = .rowsArea(plot, true)
             let pinned = position.y >= area.y and position.y < area.bottom() and .pinnedHeight > area.height
             let offset = pinned ? .pinnedOffset : .rowOffset
             .scrollRows(offset - delta.y * .themeMetrics().inspector_RowGap / 12, pinned: pinned)
@@ -733,6 +738,7 @@ impl Timeline
             let icon = .theme().icon(.Filter, size.menuPopup_IconSize)
             icon.paint(painter, Math.round(plot.x - gap - icon.sizeX), Math.round(top), .trackFilter.isEmpty() ? colors.softText : colors.link)
         }
+
         if not .thumbnail
         {
             painter.drawString(left, y, count, .monoFont, colors.softText)
@@ -741,8 +747,8 @@ impl Timeline
         painter.fillRect({plot.x - 1, box.y, 1, plot.y - box.y}, colors.line)
         painter.pushClippingRect({plot.x, box.y, plot.width, plot.height + plot.y - box.y})
         defer painter.popClippingRect()
-        let hint = .measurementPreview(plot)
-        let action = .analyzeButton and .analyzeButton.isLocallyVisible() ? .analyzeButton.position : hint.bounds
+        let hint    = .measurementPreview(plot)
+        let action  = .analyzeButton and .analyzeButton.isLocallyVisible() ? .analyzeButton.position : hint.bounds
         let heading = Painter.elideString(texts().ui_Elapsed, .headingFont, Math.max(0, plot.width - 2 * gap))
         painter.drawString(plot.x + gap, top, heading, .headingFont, colors.softText)
 
@@ -773,11 +779,13 @@ impl Timeline
             {
                 painter.fillRect({x, plot.y, 1, plot.height}, colors.line.withAlphaF32(0.65))
                 painter.fillRect({x, plot.y - gap, 1, gap}, colors.strongLine)
-                let label = axisTimeText(time, step, .start >= 1_000_000.0)
-                let width = Painter.measureString(label, .monoFont).width
+                let label  = axisTimeText(time, step, .start >= 1_000_000.0)
+                let width  = Painter.measureString(label, .monoFont).width
                 let labelX = x + gap
                 if labelX + width <= plot.right() and
-                   (action.isEmpty() or labelX + width + gap <= action.x or labelX >= action.right() + gap)
+                   (action.isEmpty() or
+                    labelX + width + gap <= action.x or
+                    labelX >= action.right() + gap)
                 {
                     painter.drawString(labelX, y, label, .monoFont, colors.softText)
                 }
@@ -794,18 +802,21 @@ impl Timeline
         if not hint.bounds.isEmpty()
         {
             painter.fillRoundRect(hint.bounds, size.corner_Chip, size.corner_Chip, colors.selection)
-            painter.drawString(hint.bounds.x + gap, Math.round(hint.bounds.vertCenter() - .monoFont.height * 0.5),
-                               hint.label, .monoFont, colors.link)
+            painter.drawString(hint.bounds.x + gap,
+                               Math.round(hint.bounds.vertCenter() - .monoFont.height * 0.5),
+                               hint.label,
+                               .monoFont,
+                               colors.link)
         }
     }
 
     private mtd measurementBounds(plot: Math.Rectangle, measure: TraceInterval, width, height: f32)->Math.Rectangle
     {
         let first = .xAt(plot, measure.startUs)
-        let last = .xAt(plot, measure.endUs)
-        let left = Math.clamp(first, plot.x, plot.right())
+        let last  = .xAt(plot, measure.endUs)
+        let left  = Math.clamp(first, plot.x, plot.right())
         let right = Math.clamp(last, plot.x, plot.right())
-        let x = Math.round(Math.clamp((left + right - width) * 0.5, plot.x, plot.right() - width))
+        let x     = Math.round(Math.clamp((left + right - width) * 0.5, plot.x, plot.right() - width))
         return {x, plot.y - height, width, height}
     }
 
@@ -823,7 +834,7 @@ impl Timeline
             return {Math.Rectangle{}, String{}}
         }
 
-        let gap = .themeMetrics().action_Gap
+        let gap   = .themeMetrics().action_Gap
         let label = Painter.elideString(measurementText(measure), .monoFont, Math.max(0, plot.width - 2 * gap))
         let width = Math.min(plot.width, Painter.measureString(label, .monoFont).width + 2 * gap)
         return {.measurementBounds(plot, measure, width, .monoFont.height + gap), label}
@@ -833,19 +844,20 @@ impl Timeline
     {
         if let button = .analyzeButton
         {
-            let plot = .plot()
+            let plot    = .plot()
             let visible = .drag != .Measure and .measurement.hasDuration() and plot.width > 0 and plot.height > 0
             if visible
             {
-                let size = .themeMetrics()
-                let gap = size.action_Gap
-                let icon = .theme().icon(.Histogram, themeRowIconSize(size))
+                let size    = .themeMetrics()
+                let gap     = size.action_Gap
+                let icon    = .theme().icon(.Histogram, themeRowIconSize(size))
                 let padding = icon.sizeX + 5 * gap
-                let full = Format.toString("%  ·  %", measurementText(.measurement), texts().ui_Analyze)
-                let label = Painter.elideString(full, .labelFont, Math.max(0, plot.width - padding))
-                let width = Math.min(plot.width, Math.ceil(Painter.measureString(label, .labelFont).width) + padding)
-                let height = size.control_InspectorHeight - gap
-                var bounds = .measurementBounds(plot, .measurement, width, height)
+                let full    = Format.toString("%  ·  %", measurementText(.measurement), texts().ui_Analyze)
+                let label   = Painter.elideString(full, .labelFont, Math.max(0, plot.width - padding))
+                let width   = Math.min(plot.width, Math.ceil(Painter.measureString(label, .labelFont).width) + padding)
+                let height  = size.control_InspectorHeight - gap
+                var bounds  = .measurementBounds(plot, .measurement, width, height)
+
                 // Leave the ruler grips available even when both ends fit beneath the button.
                 bounds.y -= gap
                 if button.text() != label
@@ -865,16 +877,18 @@ impl Timeline
     private mtd measurementBand(plot: Math.Rectangle)->MeasurementBand
     {
         let measure = .displayedMeasurement()
-        if not measure.hasDuration() or plot.width < 1 or
-           measure.endUs <= .start or measure.startUs >= .start + .span
+        if not measure.hasDuration() or
+           plot.width < 1 or
+           measure.endUs <= .start or
+           measure.startUs >= .start + .span
         {
             return {}
         }
 
-        let x1 = Math.round(.xAt(plot, measure.startUs))
-        let x2 = Math.round(.xAt(plot, measure.endUs))
-        let top = plot.y
-        let left = Math.clamp(x1, plot.x, plot.right() - 1)
+        let x1    = Math.round(.xAt(plot, measure.startUs))
+        let x2    = Math.round(.xAt(plot, measure.endUs))
+        let top   = plot.y
+        let left  = Math.clamp(x1, plot.x, plot.right() - 1)
         let right = Math.min(plot.right(), Math.max(left + 1, x2))
         return {{left, top, right - left, plot.bottom() - top}, x1 >= plot.x, x2 <= plot.right()}
     }
@@ -887,8 +901,8 @@ impl Timeline
             return
         }
 
-        let arc = .themeColors().arc
-        let gap = .themeMetrics().action_Gap
+        let arc  = .themeColors().arc
+        let gap  = .themeMetrics().action_Gap
         let grip = Math.min(gap, box.width)
         if let button = .analyzeButton where button.isLocallyVisible()
         {
@@ -935,14 +949,16 @@ impl Timeline
             let height = row.height
             if row.row == NoIndex
             {
-                let icon = .theme().icon(.groups[.tracks[row.track].group].collapsed ? .ChevronRight : .ChevronDown, size.chevron_Size)
+                let icon  = .theme().icon(.groups[.tracks[row.track].group].collapsed ? .ChevronRight : .ChevronDown, size.chevron_Size)
                 let inset = .thumbnail ? 0 : size.menuPopup_IconSize + size.action_Gap
                 let title = Painter.elideString(track.group, .monoFont, Math.max(0, room - inset))
                 painter.fillRect({box.x, y, box.width, height}, colors.surface)
                 if not .thumbnail
                 {
-                    icon.paint(painter, Math.round(left + (size.menuPopup_IconSize - icon.sizeX) * 0.5),
-                               Math.round(y + (height - icon.sizeY) * 0.5), colors.softText)
+                    icon.paint(painter,
+                               Math.round(left + (size.menuPopup_IconSize - icon.sizeX) * 0.5),
+                               Math.round(y + (height - icon.sizeY) * 0.5),
+                               colors.softText)
                 }
 
                 painter.drawString(left + inset, y + (height - .monoFont.height) * 0.5, title, .monoFont, colors.softText)
@@ -974,10 +990,10 @@ impl Timeline
 
     private mtd paintRows(painter: *Painter, plot: Math.Rectangle)
     {
-        let colors = .themeColors()
-        let box    = .clientRect()
-        let size   = .themeMetrics()
-        let fixed  = .rowsArea(plot, true)
+        let colors   = .themeColors()
+        let box      = .clientRect()
+        let size     = .themeMetrics()
+        let fixed    = .rowsArea(plot, true)
         let scrolled = .rowsArea(plot, false)
         .paintRowHeaders(painter, plot, false)
         .paintRowHeaders(painter, plot, true)
@@ -986,6 +1002,7 @@ impl Timeline
         painter.fillRect({plot.x - 1, plot.y, 1, rows.height}, colors.line)
         painter.fillRect({box.x, rows.bottom(), box.width, 1}, colors.line)
         .paintRuler(painter, rows)
+
         // Keep the last pixel inside the panel's own outline when rows extend to the edge.
         var measurePlot = rows
         measurePlot.height = Math.max(0, Math.min(rows.bottom(), box.bottom() - 1) - rows.y)
@@ -1085,7 +1102,9 @@ impl Timeline
 
     private mtd paintPriority(row: DisplayRow, location: Location)->u64
     {
-        if location.track != row.track or not .document.contains(location) or .document.event(location).row != row.row
+        if location.track != row.track or
+           not .document.contains(location) or
+           .document.event(location).row != row.row
         {
             return Swag.U64.Max
         }
@@ -1122,18 +1141,17 @@ impl Timeline
         }
     }
 
-    private mtd paintEvents(painter: *Painter, plot: Math.Rectangle, row: DisplayRow, y: f32,
-                            paletteColors: *const EventPaintColors, linked: Location, selectedFrame: s64)
+    private mtd paintEvents(painter: *Painter, plot: Math.Rectangle, row: DisplayRow, y: f32, paletteColors: *const EventPaintColors, linked: Location, selectedFrame: s64)
     {
-        let colors  = .themeColors()
-        let size    = .themeMetrics()
-        let track   = ref .document.tracks[row.track]
-        let indexes = ref track.rows[row.row].events
-        let end     = .start + .span
-        let pixel   = .span / plot.width
-        let inset   = size.action_Gap
-        let band    = .eventBand(row, y)
-        let radius  = size.corner_Chip
+        let colors   = .themeColors()
+        let size     = .themeMetrics()
+        let track    = ref .document.tracks[row.track]
+        let indexes  = ref track.rows[row.row].events
+        let end      = .start + .span
+        let pixel    = .span / plot.width
+        let inset    = size.action_Gap
+        let band     = .eventBand(row, y)
+        let radius   = size.corner_Chip
         let priority = [.paintPriority(row, .selection), .paintPriority(row, .hovered), .paintPriority(row, linked)]
 
         var at = track.firstEndingAt(row.row, .start)
@@ -1157,7 +1175,9 @@ impl Timeline
             let palette  = .document.nameColors[event.name]
             let left     = Math.max(plot.x, .xAt(plot, event.start))
             let right    = Math.min(plot.right(), .xAt(plot, event.end))
-            if track.role == .Opening and event.start == event.end and event.flowNode >= .document.flows.nodes.count
+            if track.role == .Opening and
+               event.start == event.end and
+               event.flowNode >= .document.flows.nodes.count
             {
                 let center = .markerCenter(row, y, at)
                 let marker = selected ? colors.arc : hover ? paletteColors.hoverTints[palette] : colors.series[palette]
@@ -1177,8 +1197,8 @@ impl Timeline
 
             if event.flowNode < .document.flows.nodes.count and event.start == event.end
             {
-                let dot = 2 * inset
-                let color = selected or hover ? colors.arc : colors.series[palette]
+                let dot    = 2 * inset
+                let color  = selected or hover ? colors.arc : colors.series[palette]
                 let center = band.top + band.height * 0.5
                 painter.fillRoundRect({left - 2, center - inset, 4, dot}, radius, radius, color)
                 at += 1
@@ -1200,7 +1220,8 @@ impl Timeline
             let related = (row.track == linked.track and index == linked.event) or
                           (selectedFrame >= 0 and
                            track.role == .Queue and
-                           event.gpuWork and event.frame == selectedFrame)
+                           event.gpuWork and
+                           event.frame == selectedFrame)
             if not selected and related
             {
                 if box.width >= 2 * radius

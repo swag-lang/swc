@@ -219,7 +219,7 @@ acting on an entry that proposes a boundary change.
   indices, lowered to AVX2 `vpgatherdd`. Scatter, compress and expand have no surface. The
   earlier gather timings were taken while the SIMD wrappers were still cross-module calls,
   so they do not establish the operation's cost. They are not evidence behind the
-  gather-driven rejections in std.pixel.image.054 and std.video.018 either.
+  gather-driven rejections in std.pixel.image.054 either.
 - Next: time the inlined `vpgatherdd` against scalar lane loads on a hot-LUT
   microbenchmark and in one consumer, then specify bounds and aliasing semantics for
   indexed loads/stores and mask compaction/expansion, with a cost model allowed to pick
@@ -459,3 +459,12 @@ acting on an entry that proposes a boundary change.
   their observable behavior, and append, growth and teardown timings show no
   regression across trivial and managed element types.
 - Related: compiler.optimization.119
+
+### std.core.072 — Compare arrays by their elements
+
+- Evidence: `==` between two `Array!{s32}` that both hold 1, 2 and 3 returns false, while `==`
+  between their slices returns true. `Array` has no `opEquals`, so the operator compares its raw
+  fields, the buffer address included, without a diagnostic. `BitArray` compares its content.
+- Next: decide whether `Array` compares its elements or refuses `==`, then check the other
+  collections for the same trap.
+- Done when: `==` on a collection either compares its content or does not compile.

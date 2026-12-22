@@ -45,12 +45,7 @@ impl SceneWriter
 
         if entry.prototype.isEmpty()
         {
-            if .prototypes == NoPrim
-            {
-                .prototypes = .layer.addPrim(.root, PrototypesPrimName, "Scope", .Class)
-            }
-
-            let prototype = .addPrim(.prototypes, mesh.name, "Mesh", "Xform")
+            let prototype = .addPrototype(mesh.name)
             .writePrimitives(prototype, mesh, skin, targetNames)
             entry.prototype = .layer.pathOf(prototype)
         }
@@ -66,6 +61,17 @@ impl SceneWriter
         }
 
         return result
+    }
+
+    // Appends an empty prim named after `name` to the class that holds the shared geometry.
+    mtd addPrototype(name: string)->u32
+    {
+        if .prototypes == NoPrim
+        {
+            .prototypes = .layer.addPrim(.root, PrototypesPrimName, "Scope", .Class)
+        }
+
+        return .addPrim(.prototypes, name, "Mesh", "Xform")
     }
 
     // Writes the primitives of `mesh` under `parent`, named after their material when there are
@@ -126,16 +132,7 @@ impl SceneWriter
             .writeInfluences(prim, primitive)
         }
 
-        if primitive.material != NoMaterial
-        {
-            if .scene.materials[primitive.material].doubleSided
-            {
-                prim.author("doubleSided", "bool", scalarValue!{bool}(.Bool, true)).uniform = true
-            }
-
-            prim.applySchema("MaterialBindingAPI")
-            prim.authorRelationship("material:binding", [.materialPaths[primitive.material]])
-        }
+        .bindMaterial(index, primitive)
 
         // Morph targets are child prims, which moves the prims: `prim` is not valid beyond.
         .writeMorphTargets(index, primitive, targetNames)

@@ -142,8 +142,15 @@ impl TextureCook
     }
 
     // Cooks the levels of `image`: halved down to one texel, then encoded.
-    mtd const cook(image: Pixel.Image, encoder: maybe *VulkanBc7Encoder = null)->CookedLevels fail
+    //
+    // A cook whose `context` is cancelled stops before its next level and returns none.
+    mtd const cook(image: Pixel.Image, encoder: maybe *VulkanBc7Encoder = null, context: maybe *const Streaming.DecodeContext = null)->CookedLevels fail
     {
+        if context and context.isCancelled()
+        {
+            return {}
+        }
+
         var converted: Pixel.Image
         var level:     *const Pixel.Image = ref image
         if image.pixelFormat != .RGBA8
@@ -154,7 +161,7 @@ impl TextureCook
 
         if .candidate == .Bc1 and opaqueRgba(level) and (try previewBc1(level))
         {
-            var bc1 = try .cookLevels(level, .Bc1, null)
+            var bc1 = try .cookLevels(level, .Bc1, null, context)
             if bc1.levels.count
             {
                 return #move bc1
@@ -162,12 +169,13 @@ impl TextureCook
         }
 
         let format = .candidate == .Bc5 ? TextureFormat.Bc5 : .format
-        return try .cookLevels(level, format, encoder)
+        return try .cookLevels(level, format, encoder, context)
     }
 
     // Cooks one format for the entire chain. A BC1 attempt that exceeds the error limit
-    // returns no levels, so even the coarsest level uses the fallback.
-    private mtd const cookLevels(source: *const Pixel.Image, format: TextureFormat, encoder: maybe *VulkanBc7Encoder)->CookedLevels fail
+    // returns no levels, so even the coarsest level uses the fallback. A cancelled cook returns none
+    // either.
+    private mtd const cookLevels(source: *const Pixel.Image, format: TextureFormat, encoder: maybe *VulkanBc7Encoder, context: maybe *const Streaming.DecodeContext)->CookedLevels fail
     {
         var result: #returntype
         result.format = format
@@ -184,6 +192,11 @@ impl TextureCook
             var top = source.flipped()
             for count - 1
             {
+                if context and context.isCancelled()
+                {
+                    return {}
+                }
+
                 var next = halve(ref top, curve, topDown: true)
                 result.levels.add(#move top.pixels)
                 top = #move next
@@ -197,6 +210,11 @@ impl TextureCook
         var level = source
         for index in count
         {
+            if context and context.isCancelled()
+            {
+                return {}
+            }
+
             var bytes: Array!{u8}
 
             // The fast encoder shares endpoint parity across RGBA and can cross a mask cutoff.
@@ -444,21 +462,21 @@ private func filterOddRows(image: *const Pixel.Image, curve: maybe *const SrgbCu
     let source = image.pixels.toSlice().buffer
     for y in begin until end
     {
-        let top = y * height
+        let top    = y * height
         let bottom = top + height
         for x in targetW
         {
-            let left = x * width
+            let left  = x * width
             let right = left + width
             var codes: [4] u64
             var light: [3] f64
             for row in top / targetH until (bottom + targetH - 1) / targetH
             {
                 let pixels = source + row * cast(u64, image.rowStride)
-                let dy = Math.min(bottom, (row + 1) * targetH) - Math.max(top, row * targetH)
+                let dy     = Math.min(bottom, (row + 1) * targetH) - Math.max(top, row * targetH)
                 for col in left / targetW until (right + targetW - 1) / targetW
                 {
-                    let dx = Math.min(right, (col + 1) * targetW) - Math.max(left, col * targetW)
+                    let dx     = Math.min(right, (col + 1) * targetW) - Math.max(left, col * targetW)
                     let weight = dx * dy
                     for channel in 3
                     {
@@ -481,7 +499,7 @@ private func filterOddRows(image: *const Pixel.Image, curve: maybe *const SrgbCu
             for channel in 3
             {
                 let code = curve ? cast(u32, curve.toCode[cast(u64, light[channel] * 4096 / cast(f64, area) + 0.5)]) :
-                                   cast(u32, (codes[channel] + area / 2) / area)
+                           cast(u32, (codes[channel] + area / 2) / area)
                 pixel |= code << cast(u32, channel * 8)
             }
 
@@ -544,7 +562,7 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
 func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder)->TextureFormat fail
 {
     let image  = try Pixel.Image.decode(context.input)
-    let cooked = try cook.cook(image, encoder)
+    let cooked = try cook.cook(image, encoder, context)
     if context.isCancelled()
     {
         return cooked.format
@@ -666,7 +684,7 @@ internal impl ImageStreaming
         if lookup.isHit()
         {
             // A cook may have published the pack over a file the source still holds open.
-            image.cookPath = lookup.path
+            image.cookPath  = lookup.path
             image.localCook = (unwrap .cache).lookupUsesLocalFile(ref lookup)
             .source.reopen(image.cookPath)
             .requestCookedHead(image, Streaming.Pack.Alignment)
@@ -684,11 +702,7 @@ internal impl ImageStreaming
             return
         }
 
-        if not .onDemand or image.cook.key.isEmpty()
-        {
-            image.cook.enabled = false
-        }
-
+        image.cook.enabled = not image.cook.key.isEmpty()
         .recook(image)
     }
 
@@ -707,9 +721,10 @@ internal impl ImageStreaming
     }
 
     // Reads the whole file of an image and cooks it again, when its pack is missing or is not the
-    // one the image needs.
+    // one the image needs. The file is used as it is when nothing is cooked on demand.
     mtd recook(image: *StreamedImage)
     {
+        image.cook.enabled = image.cook.enabled and .onDemand
         .loader.release(image.head)
         image.head = {}
         .requestWhole(image)
@@ -726,7 +741,7 @@ internal impl ImageStreaming
             {
                 image.looking = false
                 .useCpuCookKey(image)
-                image.cook.enabled = .onDemand and not image.cook.key.isEmpty()
+                image.cook.enabled = not image.cook.key.isEmpty()
             }
 
             .recook(image)

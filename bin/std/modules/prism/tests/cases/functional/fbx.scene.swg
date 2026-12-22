@@ -389,3 +389,129 @@ func isInvalid(objects, connections: string)->bool
     let chain = document(objects, links)
     Swag.require(isLimited(cast([..] const u8, chain.toString()), {}))
 }
+
+#test
+{
+    // Of the levels of detail of a group, the first one shows, unless the file shows or hides a level.
+    // Lists the levels that show.
+    func levels(display: string)->String
+    {
+        var objects = Format.toString("Model: 20, \"Model::Group\", \"LodGroup\" {\n}\nNodeAttribute: 30, \"NodeAttribute::Group\", \"LodGroup\" {\nProperties70: {\n%\n}\n}\n", display)
+        var links   = String.from("C: \"OO\",20,0\nC: \"OO\",30,20\n")
+        for id in 21_s64 to 23
+        {
+            objects.append(model(id, ""))
+            links.append(Format.toString("C: \"OO\",%,20\n", id))
+        }
+
+        let scene = expect decode(objects, links)
+        var result: #returntype
+        for id in 21_s64 to 23
+        {
+            for node in scene.nodes where node.visible and node.name == Format.toString("M%", id)
+            {
+                result += Format.toString("%", id - 21)
+            }
+        }
+
+        return result
+    }
+
+    Swag.require(levels("") == "0")
+    let shown = levels("P: \"DisplayLevels|Level0\", \"enum\", \"\", \"\",2\nP: \"DisplayLevels|Level2\", \"enum\", \"\", \"\",1")
+    Swag.require(shown == "12")
+}
+
+// Returns the normals of the three faces around the corner shared by a unit cube cut open, with
+// the smoothing of `layer`. The faces look along -Z, -Y and -X.
+func smoothed(layer: string)->Array!{Vector3}
+{
+    let objects   = mesh("0,0,0,1,0,0,1,1,0,0,1,0,1,0,1,0,0,1,0,1,1", "0,3,2,-2,0,1,4,-6,0,5,6,-4", layer)
+    let scene     = expect decode(objects, PlaceOne)
+    let primitive = ref scene.meshes[0].primitives[0]
+    var result: #returntype
+    for face in 3
+    {
+        // The first corner of each face is that of the cube, and each face makes two triangles.
+        for corner in 6
+        {
+            let vertex = primitive.indices[face * 6 + corner]
+            if primitive.positions[vertex] == Vector3{}
+            {
+                result.add(primitive.normals.isEmpty() ? Vector3{} : primitive.normals[vertex])
+                break
+            }
+        }
+    }
+
+    Swag.require(result.count == 3)
+    return result
+}
+
+#test
+{
+    const Groups = "LayerElementSmoothing: 0 {\nMappingInformationType: \"ByPolygon\"\nReferenceInformationType: \"Direct\"\nSmoothing: *3 {\na: %\n}\n}"
+
+    // Without a common group the mesh stays flat or keeps sharp faces.
+    Swag.require(smoothed("")[0].isZero() and smoothed(Format.toString(Groups, "0,0,0"))[0].isZero())
+    let sharp = smoothed(Format.toString(Groups, "1,2,4"))
+    Swag.require(near(sharp[0], {0, 0, -1}) and near(sharp[1], {0, -1, 0}) and near(sharp[2], {-1, 0, 0}))
+
+    // Faces with a bit in common blend, and the third keeps its own normal.
+    let half  = Math.sqrt(0.5_f32)
+    let third = Math.sqrt(1.0_f32 / 3)
+    let pair  = smoothed(Format.toString(Groups, "1,3,4"))
+    Swag.require(near(pair[0], {0, -half, -half}) and
+                 near(pair[1], {0, -half, -half}) and
+                 near(pair[2], {-1, 0, 0}))
+
+    // One face links the groups of two others, here with the high bit written as a negative number.
+    let linked = smoothed(Format.toString(Groups, "1,-2147483647,-2147483648"))
+    Swag.require(near(linked[0], {-third, -third, -third}) and near(linked[2], {-third, -third, -third}))
+}
+
+#test
+{
+    // An edge is named by the corner that starts it. The face around it blend, and others do not.
+    const Edges = "Edges: *3 {\na: 3,0,8\n}\nLayerElementSmoothing: 0 {\nMappingInformationType: \"ByEdge\"\nReferenceInformationType: \"Direct\"\nSmoothing: *3 {\na: %\n}\n}"
+    let half = Math.sqrt(0.5_f32)
+    let pair = smoothed(Format.toString(Edges, "1,0,0"))
+    Swag.require(near(pair[0], {0, -half, -half}) and
+                 near(pair[1], {0, -half, -half}) and
+                 near(pair[2], {-1, 0, 0}))
+
+    var bad = String.from(Format.toString(Edges, "1,0,0"))
+    bad.replace("a: 3,0,8", "a: 99,0,8")
+    var error: Swag.Error
+    discard catch decode(mesh("0,0,0,1,0,0,0,1,0", "0,1,-3", bad), PlaceOne) into error
+    Swag.require(error.value() is Errors.InvalidFormatError)
+}
+
+#test
+{
+    // A normal map reads the tangents of the file, whose binormals tell its side. Without a map
+    // they are left out.
+    func layer(name, values: string)->String
+        => Format.toString("LayerElement%: 0 {\nMappingInformationType: \"ByVertice\"\nReferenceInformationType: \"Direct\"\n%s: *9 {\na: %\n}\n}\n", name, name, values)
+
+    var layers = layer("Normal", "0,0,1,0,0,1,0,0,1")
+    layers.append(layer("Tangent", "0,2,0,0,2,0,0,2,0"))
+    layers.append(layer("Binormal", "1,0,0,1,0,0,-1,0,0"))
+    layers.append("LayerElementUV: 0 {\nMappingInformationType: \"ByVertice\"\nReferenceInformationType: \"Direct\"\nUV: *6 {\na: 0,0,1,0,0,1\n}\n}\n")
+    let image   = Pixel.Image.create(1, 1, .RGBA8, [128_u8, 128, 255, 255])
+    let encoded = expect image.encode(".png")
+    var objects = mesh("0,0,0,1,0,0,0,1,0", "0,1,-3", layers)
+    objects.append("Material: 40, \"Material::M\", \"\" {\n}\nTexture: 50, \"Texture::T\", \"\" {\n}\n")
+    objects.append(Format.toString("Video: 51, \"Video::V\", \"Clip\" {\nContent: , \"%\"\n}\n", Base64.encode(encoded.toArray().toSlice())))
+    var links = String.from(PlaceOne)
+    links.append("\nC: \"OO\",40,20\n")
+    let plain = expect decode(objects, links)
+    Swag.require(plain.meshes[0].primitives[0].tangents.isEmpty())
+
+    links.append("C: \"OP\",50,40,\"NormalMap\"\nC: \"OO\",51,50\n")
+    let mapped   = expect decode(objects, links)
+    let tangents = mapped.meshes[0].primitives[0].tangents
+    Swag.require(tangents.count == 3 and
+                 tangents[0] == Vector4{0, 1, 0, -1} and
+                 tangents[2] == Vector4{0, 1, 0, 1})
+}

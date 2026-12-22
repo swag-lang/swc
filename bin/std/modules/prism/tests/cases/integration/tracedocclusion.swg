@@ -118,6 +118,7 @@ func occlusionReadsHistory(renderer: *const Prism.Renderer)->bool
         let after = device.stats()
         Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
     }
+
     device.waitForShaderCooks()
 
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})

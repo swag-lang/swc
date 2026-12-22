@@ -69,11 +69,10 @@ func readWoffDirectory(block: [..] const u8)->{ header: WoffHeader, tables: Arra
        result.header.flavor != TAG_OTTO
     {
         try fault(0x08)
-
-        // The reconstructed sfnt searchRange is stored in 16 bits, so at most 4095
-        // directory entries can be represented without overflowing it.
     }
 
+    // The reconstructed sfnt searchRange is stored in 16 bits, so at most 4095
+    // directory entries can be represented without overflowing it.
     if result.header.length != block.count or
        (try readU16(block, 14)) != 0 or
        not result.header.numTables or
@@ -168,10 +167,9 @@ func readWoffDirectory(block: [..] const u8)->{ header: WoffHeader, tables: Arra
     if expectedSfntSize != result.header.totalSfntSize
     {
         try fault(0x08)
-
-        // Check padding and overlap in file order. At a shared offset, visit empty blocks first.
     }
 
+    // Check padding and overlap in file order. At a shared offset, visit empty blocks first.
     physicalOrder.sort()
     var previousDataEnd = directoryEnd
     for entry in physicalOrder

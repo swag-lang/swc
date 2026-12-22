@@ -26,13 +26,7 @@ func readLight(builder: *const SceneBuilder, prim: u32, world: Affine)->Light
     var result: #returntype
     result.name = builder.nameOf(prim)
 
-    var color = inputColor(element, code)
-    if inputAt(element, "enableColorTemperature", code, 0) != 0
-    {
-        color = color * temperatureColor(inputAt(element, "colorTemperature", code, 6500))
-    }
-
-    result.color = color
+    result.color = emittedColor(element, code)
 
     // Sizes on each axis, in meters.
     let scaleX = world.axisScale(0)
@@ -144,9 +138,21 @@ private func narrow(element: *const Prim, code: f64, light: *Light, level: *f64,
 }
 
 // Returns the light parameter `name`, which older files author without its namespace.
-private func inputAt(element: *const Prim, name: string, code, fallback: f64)->f64
+func inputAt(element: *const Prim, name: string, code, fallback: f64)->f64
 {
     return element.numberAt(Format.toString("inputs:%", name), code, element.numberAt(name, code, fallback))
+}
+
+// Returns the linear color of the light prim `element`, its temperature included.
+func emittedColor(element: *const Prim, code: f64)->Vector3
+{
+    let color = inputColor(element, code)
+    if inputAt(element, "enableColorTemperature", code, 0) == 0
+    {
+        return color
+    }
+
+    return color * temperatureColor(inputAt(element, "colorTemperature", code, 6500))
 }
 
 private func inputColor(element: *const Prim, code: f64)->Vector3

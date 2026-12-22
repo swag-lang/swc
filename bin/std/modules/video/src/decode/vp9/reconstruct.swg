@@ -9,7 +9,7 @@ using Core, Core.Errors, Core.Math
 impl Tile
 {
     // Reconstructs a block whose coding choices are known. `columns` and `rows` count its visible 8x8 cells.
-    mtd reconstruct(block: *BlockInfo, columns, rows: u32) fail
+    mtd reconstruct!{T}(block: *BlockInfo, columns, rows: u32) fail
     {
         let state  = .state
         let inter  = block.isInter()
@@ -22,7 +22,7 @@ impl Tile
 
         if inter
         {
-            try .predictInter(block, width, rows)
+            try .predictInter!{T}(block, width, rows)
             if block.skip
             {
                 return
@@ -32,27 +32,30 @@ impl Tile
         var coded: bool
         for plane in 3_u32
         {
-            let scale     = plane ? 1_u32 : 2_u32
+            let output    = ref state.planes[plane]
+            let unitsX    = output.unitsX
+            let unitsY    = output.unitsY
             let transform = plane ? block.chromaTransform : block.transform
-            let output    = state.plane(plane)
-            let area      = PlaneArea{samples: output.samples + cast(u64, .search.row * scale * 4) * output.stride + .search.column * scale * 4,
-                                      stride: output.stride,
+            let samples   = cast([*] T, output.samples) + cast(u64, .search.row * unitsY * 4) * output.stride + .search.column * unitsX * 4
+            let area      = PlaneArea{stride: output.stride,
                                       plane: plane,
-                                      width: width * scale,
-                                      columns: columns * scale,
-                                      rows: rows * scale}
+                                      unitsX: unitsX,
+                                      unitsY: unitsY,
+                                      width: width * unitsX,
+                                      columns: columns * unitsX,
+                                      rows: rows * unitsY}
             if state.layout.quantization.lossless
             {
-                coded = (try .reconstructPlane!{u8, 1, true}(block, ref area, inter)) or coded
+                coded = (try .reconstructPlane!{T, u8, 1, true}(block, samples, ref area, inter)) or coded
                 continue
             }
 
             switch transform
             {
-            case 0:  coded = (try .reconstructPlane!{u8, 1, false}(block, ref area, inter)) or coded
-            case 1:  coded = (try .reconstructPlane!{u16, 2, false}(block, ref area, inter)) or coded
-            case 2:  coded = (try .reconstructPlane!{u32, 4, false}(block, ref area, inter)) or coded
-            default: coded = (try .reconstructPlane!{u64, 8, false}(block, ref area, inter)) or coded
+            case 0:  coded = (try .reconstructPlane!{T, u8, 1, false}(block, samples, ref area, inter)) or coded
+            case 1:  coded = (try .reconstructPlane!{T, u16, 2, false}(block, samples, ref area, inter)) or coded
+            case 2:  coded = (try .reconstructPlane!{T, u32, 4, false}(block, samples, ref area, inter)) or coded
+            default: coded = (try .reconstructPlane!{T, u64, 8, false}(block, samples, ref area, inter)) or coded
             }
         }
 
@@ -68,19 +71,20 @@ impl Tile
         let state  = .state
         let column = .search.column
         let row    = .search.row & 7
-        Memory.clear(state.aboveResiduals[0].storage() + column * 2, width * 2)
-        Memory.clear(state.aboveResiduals[1].storage() + column, width)
-        Memory.clear(state.aboveResiduals[2].storage() + column, width)
-        Memory.clear(ref .leftResiduals[0, row * 2], height * 2)
-        Memory.clear(ref .leftResiduals[1, row], height)
-        Memory.clear(ref .leftResiduals[2, row], height)
+        for plane in 3_u32
+        {
+            let unitsX = state.planes[plane].unitsX
+            let unitsY = state.planes[plane].unitsY
+            Memory.clear(state.aboveResiduals[plane].storage() + column * unitsX, width * unitsX)
+            Memory.clear(ref .leftResiduals[plane, row * unitsY], height * unitsY)
+        }
     }
 
     // Predicts and completes one plane from transforms of `Units` 4x4 units a side.
     //
     // `Contexts` packs the residual contexts of one transform side. Returns whether any transform holds
     // coefficients.
-    private mtd reconstructPlane!{Contexts, Units: u32, Lossless: bool}(block: *const BlockInfo, area: *const PlaneArea, inter: bool)->bool fail
+    private mtd reconstructPlane!{T, Contexts, Units: u32, Lossless: bool}(block: *const BlockInfo, samples: [*] T, area: *const PlaneArea, inter: bool)->bool fail
     {
         const Size      = 4 * Units
         const SizeIndex = Units == 1 ? 0_u32 : (Units == 2 ? 1_u32 : (Units == 4 ? 2_u32 : 3_u32))
@@ -89,12 +93,12 @@ impl Tile
         let plane     = area.plane
         let chroma    = plane != 0
         let kind      = cast(u32, chroma)
-        let scale     = chroma ? 1_u32 : 2_u32
-        let x         = .search.column * scale
-        let y         = .search.row * scale
-        let firstX    = .search.firstColumn * scale
+        let bitDepth  = state.bitDepth
+        let x         = .search.column * area.unitsX
+        let y         = .search.row * area.unitsY
+        let firstX    = .search.firstColumn * area.unitsX
         let above     = state.aboveResiduals[plane].storage() + x
-        let left      = cast([*] u8, ref .leftResiduals[plane, 0]) + (y & (8 * scale - 1))
+        let left      = cast([*] u8, ref .leftResiduals[plane, 0]) + (y & (8 * area.unitsY - 1))
         let quantizer = state.quantizers[block.segment, kind]
         let nodes     = ref state.context.coefficients[SizeIndex, kind, cast(u32, inter), 0, 0, 0]
         let counts    = ref .counts.coefficients[SizeIndex, kind, cast(u32, inter), 0, 0, 0]
@@ -105,13 +109,13 @@ impl Tile
             for cell in (area.columns + Units - 1) / Units
             {
                 let column    = cell * Units
-                let dst       = area.samples + cast(u64, row * 4) * area.stride + column * 4
+                let dst       = samples + cast(u64, row * 4) * area.stride + column * 4
                 var transform = IntraTransform.DctDct
                 if not inter
                 {
                     let mode       = chroma ? block.chromaMode : block.intraModes[Units == 1 ? (row & 1) * 2 + (column & 1) : 0]
                     let aboveRight = Units == 1 and column + 1 < min(area.width, area.columns)
-                    predictIntraSquare!{Size}(dst, area.stride, (area.columns - column) * 4, (area.rows - row) * 4, mode, y + row != 0, x + column != firstX, aboveRight)
+                    predictIntraSquare!{T, Size}(dst, area.stride, (area.columns - column) * 4, (area.rows - row) * 4, mode, y + row != 0, x + column != firstX, aboveRight, bitDepth)
                     if block.skip
                     {
                         continue
@@ -129,8 +133,8 @@ impl Tile
                 let scan          = Scans[cast(u32, transform)]
                 let coefficients  = .coefficients.buffer
                 let endOfBlock    = state.counting ?
-                                    (try readTransformCoefficients!{Size, true}(ref .reader, nodes, counts, scan, context, coefficients)) :
-                                    (try readTransformCoefficients!{Size, false}(ref .reader, nodes, null, scan, context, coefficients))
+                                    (try readTransformCoefficients!{Size, true}(ref .reader, nodes, counts, scan, context, bitDepth, coefficients)) :
+                                    (try readTransformCoefficients!{Size, false}(ref .reader, nodes, null, scan, context, bitDepth, coefficients))
                 deref aboveContexts = residualContexts!{Contexts, Units}(endOfBlock != 0, area.columns - column)
                 deref leftContexts  = residualContexts!{Contexts, Units}(endOfBlock != 0, area.rows - row)
                 if not endOfBlock
@@ -141,41 +145,51 @@ impl Tile
                 coded = true
                 #static if Lossless
                 {
-                    addLosslessResidual4(dst, area.stride, coefficients, endOfBlock)
+                    // A segment may code its own quantizer in a lossless picture. Four is the neutral one.
+                    if quantizer.dc != 4 or quantizer.ac != 4
+                    {
+                        for index in 16_u32
+                        {
+                            let factor = index ? quantizer.ac : quantizer.dc
+                            coefficients[index] = cast #wrap(s32, cast(s64, coefficients[index]) * factor) >> 2
+                        }
+                    }
+
+                    addLosslessResidual4!{T}(dst, area.stride, coefficients, endOfBlock, bitDepth)
                     Memory.clear(coefficients, 16 * 4)
                 }
                 else if Units == 1
                 {
                     if endOfBlock == 1 and transform == .DctDct
                     {
-                        addLossyDcResidual!{4}(dst, area.stride, coefficients[0], quantizer)
+                        addLossyDcResidual!{T, 4}(dst, area.stride, coefficients[0], quantizer, bitDepth)
                         coefficients[0] = 0
                         continue
                     }
 
-                    addLossyResidual4(dst, area.stride, coefficients, quantizer, transform)
+                    addLossyResidual4!{T}(dst, area.stride, coefficients, quantizer, transform, bitDepth)
                     Memory.clear(coefficients, 16 * 4)
                 }
                 else if Units == 2
                 {
                     if endOfBlock == 1 and transform == .DctDct
                     {
-                        addLossyDcResidual!{8}(dst, area.stride, coefficients[0], quantizer)
+                        addLossyDcResidual!{T, 8}(dst, area.stride, coefficients[0], quantizer, bitDepth)
                         coefficients[0] = 0
                         continue
                     }
 
-                    addLossyResidual8(dst, area.stride, coefficients, quantizer, transform)
+                    addLossyResidual8!{T}(dst, area.stride, coefficients, quantizer, transform, bitDepth)
                     Memory.clear(coefficients, 64 * 4)
                 }
                 else if Units == 4
                 {
-                    addLossyResidual16(dst, area.stride, coefficients, quantizer, transform, scan, endOfBlock)
+                    addLossyResidual16!{T}(dst, area.stride, coefficients, quantizer, transform, scan, endOfBlock, bitDepth)
                     Memory.clear(coefficients, coefficientRows16(scan, endOfBlock) * 16 * 4)
                 }
                 else
                 {
-                    addLossyResidual32(dst, area.stride, coefficients, quantizer, endOfBlock)
+                    addLossyResidual32!{T}(dst, area.stride, coefficients, quantizer, endOfBlock, bitDepth)
                     Memory.clear(coefficients, coefficientRows32(endOfBlock) * 32 * 4)
                 }
             }
@@ -185,7 +199,7 @@ impl Tile
     }
 
     // Predicts the visible rows of a block from its references.
-    private mtd predictInter(block: *const BlockInfo, width, rows: u32) fail
+    private mtd predictInter!{T}(block: *const BlockInfo, width, rows: u32) fail
     {
         for side in block.isCompound() ? 2_u32 : 1_u32
         {
@@ -197,30 +211,24 @@ impl Tile
 
             for plane in 3_u32
             {
+                let shiftX = .state.planes[plane].shiftX
+                let shiftY = .state.planes[plane].shiftY
                 if block.size >= Size8x8
                 {
-                    let unit = plane ? 4_u32 : 8_u32
-                    .predictPart(block, reference, plane, side, 0, 0, width * unit, rows * unit, block.vectors[0, side])
+                    .predictPart!{T}(block, reference, plane, side, 0, 0, (width * 8) >> shiftX, (rows * 8) >> shiftY, block.vectors[0, side])
+                    continue
                 }
-                else if plane
-                {
-                    // One chroma block covers the four luma quarters and takes the mean of their vectors.
-                    var row, column: s32
-                    for quarter in 4_u32
-                    {
-                        row    += block.vectors[quarter, side].row
-                        column += block.vectors[quarter, side].column
-                    }
 
-                    let mean = MotionVector{row: cast(s16, (row < 0 ? row - 2 : row + 2) / 4),
-                                            column: cast(s16, (column < 0 ? column - 2 : column + 2) / 4)}
-                    .predictPart(block, reference, plane, side, 0, 0, 4, 4, mean)
-                }
-                else
+                // The format numbers the 4x4 parts of a plane in a row, which names the wrong quarters for the
+                // lower part of chroma halved along its rows only. The parts still predict from those.
+                var part: u32
+                for y in 2_u32 >> shiftY
                 {
-                    for quarter in 4_u32
+                    for x in 2_u32 >> shiftX
                     {
-                        .predictPart(block, reference, plane, side, (quarter & 1) * 4, (quarter >> 1) * 4, 4, 4, block.vectors[quarter, side])
+                        let vector = meanVector(block, side, part, shiftX, shiftY)
+                        .predictPart!{T}(block, reference, plane, side, x * 4, y * 4, 4, 4, vector)
+                        part += 1
                     }
                 }
             }
@@ -228,27 +236,29 @@ impl Tile
     }
 
     // Predicts the part of a block at (`x`, `y`) samples from its corner.
-    private mtd predictPart(block: *const BlockInfo, reference: *const FrameReference, plane, side, x, y, width, height: u32, vector: MotionVector)
+    private mtd predictPart!{T}(block: *const BlockInfo, reference: *const FrameReference, plane, side, x, y, width, height: u32, vector: MotionVector)
     {
-        let shift       = plane ? 2_u32 : 3_u32     // Samples of the plane in one 8x8 cell.
-        let left        = cast(s32, (.search.column << shift) + x)
-        let top         = cast(s32, (.search.row << shift) + y)
-        let output      = .state.plane(plane)
-        let destination = output.samples + cast(u64, top) * output.stride + left
+        let output      = ref .state.planes[plane]
+        let cellX       = 8_s32 >> output.shiftX     // Samples of the plane in one 8x8 cell.
+        let cellY       = 8_s32 >> output.shiftY
+        let left        = cast(s32, .search.column * cellX + x)
+        let top         = cast(s32, .search.row * cellY + y)
+        let destination = cast([*] T, output.samples) + cast(u64, top) * output.stride + left
         let source      = ref reference.planes[plane]
         let filter      = block.interpolation
-        let unit        = plane ? 1_s32 : 2_s32     // Sixteenths of a sample in one unit of the vector.
+        let unitX       = cast(s32, output.unitsX)     // Sixteenths of a sample in one unit of the vector.
+        let unitY       = cast(s32, output.unitsY)
         if not reference.scaled
         {
-            let atX = left * 16 + vector.column * unit
-            let atY = top * 16 + vector.row * unit
+            let atX = left * 16 + vector.column * unitX
+            let atY = top * 16 + vector.row * unitY
             if side
             {
-                predictUnscaled!{true}(destination, output.stride, source, atX, atY, width, height, filter, ref .scratch)
+                predictUnscaled!{T, true}(destination, output.stride, source, atX, atY, width, height, filter, ref .scratch)
             }
             else
             {
-                predictUnscaled!{false}(destination, output.stride, source, atX, atY, width, height, filter, ref .scratch)
+                predictUnscaled!{T, false}(destination, output.stride, source, atX, atY, width, height, filter, ref .scratch)
             }
 
             return
@@ -257,15 +267,14 @@ impl Tile
         // A vector into a resampled reference first stays close to the frame, then follows its scale. The
         // offset of the block uses its luma position for every plane.
         let state       = .state
-        let cell        = 1_s32 << shift
-        let blockWidth  = cell * BlockColumns[block.size]
-        let blockHeight = cell * BlockRows[block.size]
-        let blockLeft   = cast(s32, .search.column) * cell
-        let blockTop    = cast(s32, .search.row) * cell
-        let endX        = cast(s32, state.columns) * cell - blockLeft - blockWidth
-        let endY        = cast(s32, state.rows) * cell - blockTop - blockHeight
-        let column      = clamp(vector.column * unit, (-blockLeft - blockWidth - 4) * 16, (endX + blockWidth + 4) * 16 - 16)
-        let row         = clamp(vector.row * unit, (-blockTop - blockHeight - 4) * 16, (endY + blockHeight + 4) * 16 - 16)
+        let blockWidth  = cellX * BlockColumns[block.size]
+        let blockHeight = cellY * BlockRows[block.size]
+        let blockLeft   = cast(s32, .search.column) * cellX
+        let blockTop    = cast(s32, .search.row) * cellY
+        let endX        = cast(s32, state.columns) * cellX - blockLeft - blockWidth
+        let endY        = cast(s32, state.rows) * cellY - blockTop - blockHeight
+        let column      = clamp(vector.column * unitX, (-blockLeft - blockWidth - 4) * 16, (endX + blockWidth + 4) * 16 - 16)
+        let row         = clamp(vector.row * unitY, (-blockTop - blockHeight - 4) * 16, (endY + blockHeight + 4) * 16 - 16)
         let offsetX     = reference.mapX(cast(s32, .search.column * 8 + x) * 16) & 15
         let offsetY     = reference.mapY(cast(s32, .search.row * 8 + y) * 16) & 15
         let atX         = cast(s64, reference.mapX(left)) * 16 + reference.mapX(column) + offsetX
@@ -274,21 +283,48 @@ impl Tile
         let stepY       = reference.mapY(16)
         if side
         {
-            predictScaled!{true}(destination, output.stride, source, atX, atY, stepX, stepY, width, height, filter, ref .scratch)
+            predictScaled!{T, true}(destination, output.stride, source, atX, atY, stepX, stepY, width, height, filter, ref .scratch)
         }
         else
         {
-            predictScaled!{false}(destination, output.stride, source, atX, atY, stepX, stepY, width, height, filter, ref .scratch)
+            predictScaled!{T, false}(destination, output.stride, source, atX, atY, stepX, stepY, width, height, filter, ref .scratch)
         }
     }
+}
+
+// Returns the mean motion of the quarters under one 4x4 part, starting at `quarter`.
+#[Swag.Inline]
+private func meanVector(block: *const BlockInfo, side, quarter, shiftX, shiftY: u32)->MotionVector
+{
+    if not shiftX and not shiftY
+    {
+        return block.vectors[quarter, side]
+    }
+
+    var row, column: s32
+    for y in 1_u32 << shiftY
+    {
+        for x in 1_u32 << shiftX
+        {
+            let vector = block.vectors[quarter + 2 * y + x, side]
+            row    += vector.row
+            column += vector.column
+        }
+    }
+
+    let count = 1_s32 << (shiftX + shiftY)
+    let half  = count / 2
+    return {row: cast(s16, (row < 0 ? row - half : row + half) / count),
+            column: cast(s16, (column < 0 ? column - half : column + half) / count)}
 }
 
 // The part of a plane that one block covers. Lengths count 4x4 units.
 private struct PlaneArea
 {
-    samples: [*] u8
     stride:  u32
     plane:   u32
+    unitsX:  u32     // In one 8x8 cell.
+    unitsY:  u32
     width:   u32     // Including what lies beyond the frame.
     columns: u32
     rows:    u32

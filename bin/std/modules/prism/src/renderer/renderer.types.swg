@@ -38,11 +38,12 @@ internal const PipelineSlots = 4 * (cast(u32, ShadingPass.VisibilityResolve) + 1
 // What the passes read for one material.
 internal struct GpuMaterial
 {
-    maps:         [TextureSlotCount] MaterialMap     // Table entries of each slot's texture and sampler.
-    key:          u64      // Shader key bits of the material.
-    viewTextures: u64      // Texture slot bits overridden by the current view.
-    transparent:  bool     // Whether it is drawn by the transparent pass.
-    filtersLight: bool     // Whether the shadow filter draws this material.
+    maps:          [TextureSlotCount] MaterialMap     // Table entries of each slot's texture and sampler.
+    key:           u64      // Shader key bits of the material.
+    viewTextures:  u64      // Texture slot bits overridden by the current view.
+    transparent:   bool     // Whether it is drawn by the transparent pass.
+    filtersLight:  bool     // Whether the shadow filter draws this material.
+    castsNoShadow: bool     // Whether light passes it without being filtered.
 }
 
 // Pipelines of one kept draw, as pipeline cache indices, and the level of detail it draws.
@@ -330,11 +331,11 @@ internal impl FrameJobs
 // The jobs that prepare the draws, the light grid and the shadow views of a view.
 internal struct PreparationJobs
 {
-    first:            [2] Threading.TaskNode     // The jobs that start it: the camera draws, then the light grid when the view is lit.
-    draws:            Threading.TaskNode         // The preparation of the camera draws.
-    lists:            Threading.TaskNode         // The last job that adds draws: the shadow casters, or the camera draws.
-    sort:             Threading.TaskNode
-    tracedShadowPlan: Threading.TaskNode         // The shadow plan, when it needs the traced scene's readiness.
+    first: [2] Threading.TaskNode     // The jobs that start it: the camera draws, then the light grid when the view is lit.
+    draws: Threading.TaskNode         // The preparation of the camera draws.
+    lists: Threading.TaskNode         // The last job that adds draws: the shadow casters, or the camera draws.
+    sort:  Threading.TaskNode
+    tracedShadowPlan: Threading.TaskNode     // The shadow plan, when it needs the traced scene's readiness.
 }
 
 // One frame of the renderer's own view: the graph of its jobs and what they share, kept until

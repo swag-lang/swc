@@ -74,3 +74,27 @@ impl PointerAccumulator
     var number: s32
     acc += ref number     // swc-expected-error {{sema_err_binary_operand_type}}
 }
+
+// The remainder of a division needs integers, whether it is folded, computed or assigned.
+#test
+{
+    const C = 3.5_f64 % 2     // swc-expected-error {{sema_err_binary_operand_type}}
+}
+
+#test
+{
+    var x = 3.5_f32
+    let y = x % 2     // swc-expected-error {{sema_err_binary_operand_type}}
+}
+
+#test
+{
+    var i = 7_s32
+    let y = i % 2.0     // swc-expected-error {{sema_err_binary_operand_type}}
+}
+
+#test
+{
+    var x = 3.5_f64
+    x %= 2     // swc-expected-error {{sema_err_binary_operand_type}}
+}

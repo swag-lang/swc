@@ -81,10 +81,9 @@ func coverageIndex(table: [..] const u8, offset: u64, glyph: u16)->s32
     if format != 2
     {
         return -1
-
-        // Ranges, each naming the coverage index its first glyph carries.
     }
 
+    // Ranges, each naming the coverage index its first glyph carries.
     while left < right
     {
         let mid        = left + (right - left) / 2

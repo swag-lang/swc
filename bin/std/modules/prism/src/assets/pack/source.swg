@@ -24,13 +24,13 @@ using Swag, Core, Prism.Streaming
 #[Swag.NoCopy]
 struct Source
 {
-    index:    Index
-    path:     String
-    inner:    maybe ISource
-    queue:    CompletionQueue
-    inFlight: AtomicValue!{u32}     // Reads given to the inner source and not yet completed.
-    localCook:       bool          // Regenerable local cooked payloads are read without chunk hashes.
-    directLocalRead: bool          // Upload-ready ranges can be read in place without a caller-owned buffer.
+    index:           Index
+    path:            String
+    inner:           maybe ISource
+    queue:           CompletionQueue
+    inFlight:        AtomicValue!{u32}     // Reads given to the inner source and not yet completed.
+    localCook:       bool     // Regenerable local cooked payloads are read without chunk hashes.
+    directLocalRead: bool     // Upload-ready ranges can be read in place without a caller-owned buffer.
 
     private callbackReady: AtomicFlag
 
@@ -322,7 +322,7 @@ private impl Source
                               used: high - low})
         }
 
-        outer.checkInPlace = job.inPlace
+        outer.checkInPlace    = job.inPlace
         outer.skipChunkHashes = .localCook
         if not job.inPlace
         {

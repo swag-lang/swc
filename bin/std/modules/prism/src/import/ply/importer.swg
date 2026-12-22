@@ -17,6 +17,8 @@ private const NoCopy   = Swag.U32.Max - 1     // The vertex has no further copy.
 // Scale of the zeroth spherical harmonic, which a Gaussian splat stores its color in.
 private const HarmonicScale = 0.28209479_f64
 
+private const NoGroup = Swag.U32.Max
+
 private const White = Vector4{1, 1, 1, 1}
 
 // Values a face gives to one of its corners.
@@ -24,7 +26,7 @@ private struct Corner
 {
     uv:    Vector2
     color: Vector4 = White
-    group: u32     = NoTexture     // Texture file drawn on the face, an index in `Header.textures`.
+    group: u32     = NoGroup     // What is drawn on the face, an index in `Header.textures` or `Builder.materials`.
 }
 
 private struct Builder
@@ -45,9 +47,15 @@ private struct Builder
     // Vertices are split where the faces around them disagree. `copies` chains the copies of each
     // vertex, and is empty when faces hold nothing but indices.
     copies:        Array!{u32}
-    groups:        Array!{u32}     // Texture file of each vertex, empty when no face selects one.
+    groups:        Array!{u32}     // Group of each vertex, empty when no face selects one.
     hasCornerUvs:  bool
     hasFaceColors: bool
+
+    // Materials the faces select, used in a file that names no texture.
+    materials:    Array!{Material}
+    hasMaterials: bool
+
+    grid: RangeGrid
 
     // The face being read, kept to reuse the buffers.
     cutter:    PolygonCutter
@@ -56,7 +64,7 @@ private struct Builder
     outline:   Array!{Vector3}
 }
 
-private func isFinitePoint(point: Vector3)->bool
+func isFinitePoint(point: Vector3)->bool
     => Math.isFinite(point.x) and Math.isFinite(point.y) and Math.isFinite(point.z)
 
 // Returns `vector` with a length of one, or zero when it has no direction.
@@ -144,6 +152,10 @@ private impl Builder
                 try .readVertices(element)
                 .prepareCopies()
             }
+            else if element.kind == .Material
+            {
+                try .readMaterials(element)
+            }
             else if element.kind != .Other and .sourceCount
             {
                 try .readFaces(element)
@@ -164,6 +176,63 @@ private impl Builder
         {
             .cursor.offset = element.bodyStart
             try .readFaces(element)
+        }
+
+        if .primitive.indices.isEmpty() and not .grid.points.isEmpty()
+        {
+            try .addGrid()
+        }
+    }
+
+    // Adds the surface of a range scan. A file with faces of its own does not need it.
+    mtd addGrid() fail
+    {
+        let indices = try .grid.triangulate(.primitive.positions.toSlice())
+        for triangle in indices.count / 3
+        {
+            .corners.clear()
+            .corners.add(indices[triangle * 3 until triangle * 3 + 3])
+            try .addFace({})
+        }
+    }
+
+    // Reads the Phong materials faces select by row.
+    mtd readMaterials(element: *const Element) fail
+    {
+        var values: [RoleCount] f64
+        for element.count
+        {
+            try .readScalars(element, ref values)
+            var material = Material{metallic: 0}
+            if element.hasColors()
+            {
+                material.baseColor = .materialColor(element, values)
+                material.alphaMode = material.baseColor.w < 1 ? .Blend : .Opaque
+            }
+
+            let shininess = cast(f32, values[cast(u32, Role.Shininess)])
+            if element.has(.Shininess) and Math.isFinite(shininess)
+            {
+                material.roughness = Obj.roughnessFromShininess(shininess)
+            }
+
+            .materials.add(#move material)
+        }
+    }
+
+    // Reads a row without the lists it holds.
+    mtd readScalars(element: *const Element, values: *[RoleCount] f64) fail
+    {
+        for property in element.properties
+        {
+            if property.role == .None
+            {
+                try .cursor.skipProperty(property)
+            }
+            else
+            {
+                (deref values)[cast(u32, property.role)] = try .cursor.readScalar(property.type)
+            }
         }
     }
 
@@ -211,21 +280,24 @@ private impl Builder
         return isReal(type) or type == .U16 ? linearFromSrgb(channel) : .linearBytes[cast(u32, channel * 255 + 0.5)]
     }
 
+    mtd materialColor(element: *const Element, values: [..] const f64)->Vector4
+        =>
+    {.linearChannel(values[cast(u32, Role.Red)], element.typeOf(.Red)),
+     .linearChannel(values[cast(u32, Role.Green)], element.typeOf(.Green)),
+     .linearChannel(values[cast(u32, Role.Blue)], element.typeOf(.Blue)),
+     element.has(.Alpha) ? channelOf(values[cast(u32, Role.Alpha)], element.typeOf(.Alpha)) : 1}
+
     // Returns the linear color of a row, and records the range its alpha spans.
     mtd readColor(element: *const Element, values: [..] const f64)->Vector4
     {
-        var alpha = 1_f32
+        let color = .materialColor(element, values)
         if element.has(.Alpha)
         {
-            alpha         = channelOf(values[cast(u32, Role.Alpha)], element.typeOf(.Alpha))
-            .lowestAlpha  = Math.min(.lowestAlpha, alpha)
-            .highestAlpha = Math.max(.highestAlpha, alpha)
+            .lowestAlpha  = Math.min(.lowestAlpha, color.w)
+            .highestAlpha = Math.max(.highestAlpha, color.w)
         }
 
-        return {.linearChannel(values[cast(u32, Role.Red)], element.typeOf(.Red)),
-                .linearChannel(values[cast(u32, Role.Green)], element.typeOf(.Green)),
-                .linearChannel(values[cast(u32, Role.Blue)], element.typeOf(.Blue)),
-                alpha}
+        return color
     }
 
     mtd readVertices(element: *const Element) fail
@@ -259,18 +331,7 @@ private impl Builder
         var values: [RoleCount] f64
         for row in count
         {
-            for property in element.properties
-            {
-                if property.role == .None
-                {
-                    try .cursor.skipProperty(property)
-                }
-                else
-                {
-                    values[cast(u32, property.role)] = try .cursor.readScalar(property.type)
-                }
-            }
-
+            try .readScalars(element, ref values)
             let position = Vector3{cast(f32, values[cast(u32, Role.X)]),
                                    cast(f32, values[cast(u32, Role.Y)]),
                                    cast(f32, values[cast(u32, Role.Z)])}
@@ -324,10 +385,13 @@ private impl Builder
         {
             .hasCornerUvs  = element.has(.CornerUvs)
             .hasFaceColors = element.hasColors() and .primitive.colors.isEmpty()
-            if element.has(.TextureNumber) and not .header.textures.isEmpty()
+            .hasMaterials  = .header.textures.isEmpty() and
+                             element.has(.MaterialNumber) and
+                             .header.materialCount() > 0
+            if .hasMaterials or (element.has(.TextureNumber) and not .header.textures.isEmpty())
             {
                 .groups.resize(.sourceCount)
-                .groups.fill(NoTexture)
+                .groups.fill(NoGroup)
             }
         }
 
@@ -352,10 +416,16 @@ private impl Builder
 
     mtd readFaces(element: *const Element) fail
     {
-        if not element.has(.Corners)
+        let isGrid = element.kind == .Grid
+        if not element.has(.Corners) or (isGrid and not .hasGridSize(element.count))
         {
             try .skipRows(element)
             return
+        }
+
+        if isGrid
+        {
+            .grid.columns = .header.columns
         }
 
         if element.kind == .Face
@@ -380,6 +450,10 @@ private impl Builder
                     {
                         try .readStrips(property)
                     }
+                    else if element.kind == .Grid
+                    {
+                        try .readSample(property, row)
+                    }
                     else
                     {
                         try .readCorners(property, row)
@@ -403,8 +477,9 @@ private impl Builder
 
                 if not .groups.isEmpty()
                 {
-                    let number = values[cast(u32, Role.TextureNumber)]
-                    if number >= 0 and number < cast(f64, .header.textures.count)
+                    let role   = .hasMaterials ? Role.MaterialNumber : Role.TextureNumber
+                    let number = values[cast(u32, role)]
+                    if number >= 0 and number < cast(f64, .groupCount())
                     {
                         shared.group = cast(u32, number)
                     }
@@ -416,6 +491,31 @@ private impl Builder
             try .progress(element.rowValues + .corners.count)
         }
     }
+
+    // Reports whether the header lays out `count` samples of a range scanner in rows.
+    mtd const hasGridSize(count: u64)->bool
+        => .header.columns > 0 and
+           count % .header.columns == 0 and
+           count / .header.columns == .header.rows
+
+    // Reads one sample of a range scanner, which names a vertex when it measured one.
+    mtd readSample(property: *const Property, row: u64) fail
+    {
+        try .readCorners(property, row)
+        if .corners.isEmpty()
+        {
+            .grid.addMissing()
+        }
+        else
+        {
+            .grid.points.add(.corners[0])
+        }
+
+        .corners.clear()
+    }
+
+    // Returns the number of textures or materials faces select from.
+    mtd const groupCount()->u64 => .hasMaterials ? .header.materialCount() : .header.textures.count
 
     mtd readCorners(property: *const Property, row: u64) fail
     {
@@ -762,13 +862,13 @@ private impl Builder
         return false
     }
 
-    // Moves the geometry into one primitive per texture file, the faces without any last. A vertex
-    // belongs to one file only, as `splitVertex` copies the ones several files share.
+    // Moves the geometry into one primitive per group, the faces without any last. A vertex belongs
+    // to one group only, as `splitVertex` copies the ones several groups share.
     mtd takeParts()->Array!{Primitive}
     {
-        let noTexture = cast(u32, .header.textures.count)
+        let noGroup = cast(u32, .groupCount())
         var result: #returntype
-        result.resize(noTexture + 1)
+        result.resize(noGroup + 1)
 
         // Without a number, faces take the first file.
         var isWhole = true
@@ -790,7 +890,7 @@ private impl Builder
                 .primitive.texCoordSets.add(#move .texCoords)
             }
 
-            result[Math.min(whole, noTexture)] = #move .primitive
+            result[Math.min(whole, noGroup)] = #move .primitive
             return result
         }
 
@@ -807,7 +907,7 @@ private impl Builder
         moved.fill(NotDrawn)
         for index in .primitive.indices
         {
-            let part = ref result[Math.min(.groups[index], noTexture)]
+            let part = ref result[Math.min(.groups[index], noGroup)]
             if moved[index] == NotDrawn
             {
                 moved[index] = cast(u32, part.positions.count)
@@ -856,7 +956,20 @@ private impl Builder
             var parts        = .takeParts()
             for ref part, index in parts where not part.indices.isEmpty()
             {
-                if index < .header.textures.count and hasTexCoords and baseDirectory
+                if .hasMaterials and index < .materials.count
+                {
+                    // The colors of the vertices or of the faces replace the one of the material.
+                    let material = ref .materials[index]
+                    if not part.colors.isEmpty()
+                    {
+                        material.baseColor = White
+                        material.alphaMode = isBlended ? .Blend : .Opaque
+                    }
+
+                    part.material = cast(u32, scene.materials.count)
+                    scene.materials.add(#move deref material)
+                }
+                else if index < .header.textures.count and hasTexCoords and baseDirectory
                 {
                     let texture = loader.load(ref scene, baseDirectory, .header.textures[index])
                     if texture != NoTexture
@@ -927,10 +1040,11 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
 }
 
 // Imports PLY files, in ASCII and in binary of either byte order: polygon meshes, triangle strips,
-// point clouds, and Gaussian splats shown as the cloud of their centres. Vertices without a finite
-// position are left out, with the faces that use them.
+// range scans, point clouds, and Gaussian splats shown as the cloud of their centres. Vertices
+// without a finite position are left out, with the faces that use them.
 //
-// Colors and texture coordinates can belong to vertices or to faces, and `comment TextureFile`
+// The neighbouring samples of a range scan make a surface, open where the depth jumps. Faces can
+// select one of the Phong materials of a file that names no image. Colors and texture coordinates can belong to vertices or to faces, and `comment TextureFile`
 // lines name the images. Colored and textured faces get a material that is no metal, blended when
 // a color has an alpha below one. A texture replaces the colors of the faces it covers.
 struct Importer {}

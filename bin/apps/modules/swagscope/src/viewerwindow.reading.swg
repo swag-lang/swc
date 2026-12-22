@@ -16,7 +16,9 @@ impl ViewerWindow
             return
         }
 
-        let folder = Path.directoryName(.currentFile) orelse ""
+        // A member of a container is known by its own name, not by its temporary file.
+        let file   = .logicalFile()
+        let folder = Path.directoryName(file) orelse ""
         if .folderReadingMode != mode or Utf8.compare(.folderReadingFolder.toSlice(), folder, .Latin1NoCase) != 0
         {
             .folderReadingMode   = mode
@@ -24,9 +26,9 @@ impl ViewerWindow
             .folderReadingFiles.clear()
         }
 
-        if not .folderReadingFiles.contains(.currentFile)
+        if not .folderReadingFiles.contains(file)
         {
-            .folderReadingFiles.add(.currentFile)
+            .folderReadingFiles.add(file)
         }
     }
 
@@ -43,12 +45,40 @@ impl ViewerWindow
         }
 
         .trackFolderReading(mode)
-        var files = .kindSiblings()
+        let member = not .committedMember.isEmpty()
+        var sequence: FileSequence
+        var ordinals: Array!{u64}     // Where each file stands in the container that lists it.
+        var files:    Array!{String}
+        if member
+        {
+            sequence = .memberSequence()
+            if sequence.displayed == Swag.U64.Max or .activeChoiceIndex >= .choices.count
+            {
+                return false
+            }
+
+            let pluginIndex = .choices[.activeChoiceIndex].pluginIndex
+            for file, index in sequence.files where index == sequence.displayed or
+                                                    .index.offersViewer(deref file, pluginIndex, probe: false)
+            {
+                files.add(deref file)
+                ordinals.add(index)
+            }
+        }
+        else
+        {
+            files = .kindSiblings()
+        }
+
         if autoplayScene and .workspace
         {
             for index in reversed(files.count) where .workspace.isOpenInAnotherView(me, files[index])
             {
                 files.removeAtOrdered(index)
+                if member
+                {
+                    ordinals.removeAtOrdered(index)
+                }
             }
         }
 
@@ -57,43 +87,47 @@ impl ViewerWindow
             return false
         }
 
-        var next: String
+        var current = Swag.U64.Max
+        for index in files.count where member ? ordinals[index] == sequence.displayed : files[index] == .currentFile
+        {
+            current = index
+            break
+        }
+
+        var next: u64
         switch #complete mode
         {
         case .Once, .Repeat:
             return false
 
         case .Folder:
-            var index = 0_u64
-            for i in files.count where files[i] == .currentFile
-            {
-                index = i
-                break
-            }
-
-            let nextIndex = (index + 1) % files.count
-            if nextIndex == 0
+            next = ((current == Swag.U64.Max ? 0 : current) + 1) % files.count
+            if next == 0
             {
                 .folderReadingFiles.clear()
             }
 
-            next = files[nextIndex]
-
         case .Shuffle:
-            next = .pickShuffled(files.toSlice())
+            next = .pickShuffled(files.toSlice(), current)
         }
 
-        .queueFile(next, remember: false, autoplayScene: autoplayScene, preserveViewerBar: true)
+        if member
+        {
+            .openStep(sequence, ordinals[next], playback: true, autoplayScene: autoplayScene)
+            return true
+        }
+
+        .queueFile(files[next], remember: false, autoplayScene: autoplayScene, preserveViewerBar: true)
         return true
     }
 
-    // Picks a file the shuffle has not yet read in this folder, starting a new round
+    // Picks the index of a file the shuffle has not yet read in this folder, starting a new round
     // once every file has had its turn.
     //
     // The file that has just ended is the one that must not come straight back, so a new round
     // starts with it already taken. The round is not persisted: a shuffle is a walk through a
     // folder, not a property of it.
-    mtd pickShuffled(files: [..] const String)->String
+    mtd pickShuffled(files: [..] const String, current: u64)->u64
     {
         .trackFolderReading(.Shuffle)
 
@@ -106,14 +140,14 @@ impl ViewerWindow
         if candidates.isEmpty()
         {
             .folderReadingFiles.clear()
-            .folderReadingFiles.add(.currentFile)
-            for one, index in files where deref one != .currentFile
+            .folderReadingFiles.add(.logicalFile())
+            for index in files.count where index != current
             {
                 candidates.add(index)
             }
         }
 
-        return files[candidates[Random.shared().nextU64(0, candidates.count)]]
+        return candidates[Random.shared().nextU64(0, candidates.count)]
     }
 
     // Answers a viewer that has finished presenting its file with what the play mode calls for.

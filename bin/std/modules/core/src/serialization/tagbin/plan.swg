@@ -43,6 +43,27 @@ public struct TagBinPlan
     }
 }
 
+// Returns the direct encoding of a field type, or `Unsupported` when only the general writer handles it.
+private func plannedWriteKind(type: typeinfo)->TagBinPlanWriteKind
+{
+    if type == #typeof(bool)
+    {
+        return .Boolean
+    }
+
+    if type == #typeof(s64)
+    {
+        return .Signed64
+    }
+
+    if type == #typeof(Core.String)
+    {
+        return .Text
+    }
+
+    return Reflection.dynamicArrayElementType(type) == #typeof(u8) ? .Bytes : .Unsupported
+}
+
 public impl TagBinPlan
 {
     private mtd build(type: *const Swag.TypeInfoStruct) fail
@@ -59,16 +80,15 @@ public impl TagBinPlan
         for field in type.fields
         {
             let fieldType = field.pointedType()
-            if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields) or
-               Reflection.hasAttribute(field, Serialization.NoSerialize) or
-               Reflection.hasAttribute(fieldType, Serialization.NoSerialize)
+            if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields)
             {
-                if Reflection.hasAttribute(field, Serialization.TagBinUnknownFields)
-                {
-                    .hasUnknownFields    = true
-                    .unknownFieldsOffset = field.offset
-                }
+                .hasUnknownFields    = true
+                .unknownFieldsOffset = field.offset
+                continue
+            }
 
+            if isExcludedField(field)
+            {
                 continue
             }
 
@@ -79,27 +99,9 @@ public impl TagBinPlan
             planned.id         = assume cast(u32, idValue)
             planned.compressed = Reflection.hasAttribute(field, Serialization.Compress) or
                                  Reflection.hasAttribute(fieldType, Serialization.Compress)
-            if not planned.compressed and
-               fieldType and
-               fieldType.flags & .Nullable == 0
+            if not planned.compressed and fieldType and not (fieldType.flags & .Nullable)
             {
-                let resolvedFieldType = Reflection.resolveAliases(fieldType)
-                if resolvedFieldType == #typeof(bool)
-                {
-                    planned.writeKind = .Boolean
-                }
-                else if resolvedFieldType == #typeof(s64)
-                {
-                    planned.writeKind = .Signed64
-                }
-                else if resolvedFieldType == #typeof(Core.String)
-                {
-                    planned.writeKind = .Text
-                }
-                else if Reflection.dynamicArrayElementType(resolvedFieldType) == #typeof(u8)
-                {
-                    planned.writeKind = .Bytes
-                }
+                planned.writeKind = plannedWriteKind(Reflection.resolveAliases(fieldType))
             }
 
             .fields.add(planned)
@@ -144,18 +146,9 @@ private
 #[Swag.NoDoc]
 public func tagBinPlanIfCached(type: *const Swag.TypeInfoStruct)->maybe *const TagBinPlan
 {
-    let key = cast(u64, type)
-    scope
-    {
-        Sync.sharedLock(ref g_TagBinPlanLock)
-        let existing = g_TagBinPlans.tryFind(key)
-        if existing
-        {
-            return existing.value
-        }
-    }
-
-    return null
+    Sync.sharedLock(ref g_TagBinPlanLock)
+    let existing = g_TagBinPlans.tryFind(cast(u64, type))
+    return existing ? existing.value : null
 }
 
 // Returns the cached validated TagBin field plan for a reflected record.
@@ -165,18 +158,15 @@ public func tagBinPlanIfCached(type: *const Swag.TypeInfoStruct)->maybe *const T
 #[Swag.NoDoc]
 public func tagBinPlanFor(type: *const Swag.TypeInfoStruct)->*const TagBinPlan fail
 {
-    let key = cast(u64, type)
-    scope
+    if let cached = tagBinPlanIfCached(type)
     {
-        Sync.sharedLock(ref g_TagBinPlanLock)
-        let existing = g_TagBinPlans.tryFind(key)
-        if existing
-        {
-            return existing.value
-        }
+        return cached
     }
 
     Sync.scopedLock(ref g_TagBinPlanLock)
+
+    // Another thread can have built the plan between the two locks.
+    let key      = cast(u64, type)
     let existing = g_TagBinPlans.tryFind(key)
     if existing
     {

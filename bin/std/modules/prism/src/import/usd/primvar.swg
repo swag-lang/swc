@@ -170,6 +170,22 @@ impl SceneBuilder
         return .primvarAt(name, minWidth, domain, .timeStart)
     }
 
+    // Reads the values `name` of a point-based prim: a primvar, else the attribute of that name,
+    // which goes with the points unless it says otherwise.
+    mtd const pointValues(prim: *const Prim, name: string, minWidth: u64, domain: PrimvarDomain)->Primvar
+    {
+        let result = .primvar(name, minWidth, domain)
+        if let attribute = prim.property(name) where not result.isPresent()
+        {
+            // Files often leave the interpolation out of one width for all.
+            let value = attribute.valueAt(.timeStart)
+            let reach = value != null and value.count() == 1 ? PrimvarScope.Constant : PrimvarScope.Vertex
+            return Primvar.read(attribute, null, minWidth, reach, domain, .timeStart)
+        }
+
+        return result
+    }
+
     // Reads the primvar `name` as `primvar` does, at time code `code`.
     mtd const primvarAt(name: string, minWidth: u64, domain: PrimvarDomain, code: f64)->Primvar
     {

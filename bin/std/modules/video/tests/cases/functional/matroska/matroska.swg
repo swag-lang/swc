@@ -49,18 +49,6 @@ func webmTrackPrefix(kind: u8, codec: string, enabled: bool)->Array!{u8}
     Swag.require(format.matches("clip.mkv"))
 }
 
-func waitForMatroskaAudio(reader: *Reader, count: u32)
-{
-    var attempts: u32
-    while reader.audioTrackCount() != count and attempts < 1000
-    {
-        Threading.Thread.sleep(1_ms)
-        attempts += 1
-    }
-
-    Swag.require(reader.audioTrackCount() == count)
-}
-
 func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 {
     var attempts: u32
@@ -832,13 +820,14 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 // block size each mode selects against the previous packet's, Opus from its table of contents,
 // and trims the discard padding of the final block. The tracks then decode to the samples the
 // same streams give in their native Ogg files, Opus at its 48 kHz output rate with the codec
-// delay removed.
+// delay removed. The pictures beside the Vorbis track start at 23 milliseconds, and its sound with them.
 #test
 {
     const Files:     [2] string = ["ffmpeg-h264-opus.mkv", "ffmpeg-h264-vorbis.mkv"]
     const Pcm:       [2] string = ["opus-stereo-48000.pcm", "vorbis-stereo-44100.pcm"]
     const Encodings: [2] Audio.SoundFileEncoding = [.Opus, .Vorbis]
     const Rates:     [2] u32    = [48_000, 44_100]
+    const Unheard:   [2] u64    = [0, 1_015]     // Sample frames from before the first picture.
     for fileIndex in Files.count
     {
         var reader = expect Reader.open(videoFixturePath(Files[fileIndex]))
@@ -857,10 +846,12 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         })
 
         let wanted   = expect File.readAllBytes(videoFixturePath(Pcm[fileIndex]))
-        let wantedAt = cast([*] const s16, wanted.storage())
-        let compared = Math.min(decoded.count, wanted.count / #sizeof(s16))
+        let unheard  = Unheard[fileIndex] * 2
+        let heard    = wanted.count / #sizeof(s16) - unheard
+        let wantedAt = cast([*] const s16, wanted.storage()) + unheard
+        let compared = Math.min(decoded.count, heard)
         Swag.require(decoded.count == sound.sampleFrameCount() * 2)
-        Swag.require(compared >= 44_000 * 2 and decoded.count <= wanted.count / #sizeof(s16) + 2 * 1_024)
+        Swag.require(compared + unheard >= 44_000 * 2 and decoded.count <= heard + 2 * 1_024)
 
         // The references are libopus's and libvorbis's; this module's decoders sit within one
         // least significant bit of them, as the audio module's own tests establish.

@@ -10,25 +10,32 @@ using Core
     let cpu = expect openCpuTestDevice()
     defer closeCpuTestDevice(cpu)
     var renderer = expect Renderer.create(cpu, {quality: .Reference, cook: {enabled: false}})
-    let key     = ShaderKey.forPass(1, .VisibilityResolve, false, false)
-    let shaders = renderer.forwardShaders(key)
-    let prelude = Format.toString("#version 450\n%\n", VulkanPrelude)
-    let text    = vulkanSource(shaders.fragment, prelude)
+    let key      = ShaderKey.forPass(1, .VisibilityResolve, false, false)
+    let shaders  = renderer.forwardShaders(key)
+    let prelude  = Format.toString("#version 450\n%\n", VulkanPrelude)
+    let text     = vulkanSource(shaders.fragment, prelude)
     var compiler = expect Vulkan.Shader.Compiler.load()
-    let words = expect compiler.compile({text: text, stage: .Fragment, compileOptions: {optimization: .None}})
+    let words    = expect compiler.compile({text: text, stage: .Fragment, compileOptions: {optimization: .None}})
 
     // Inspect the structured control flow before optimization merges the return blocks.
+    // Older compilers end the invocation instead of demoting it, which leaves no helper running.
     const OpDemoteToHelperInvocation = 5380_u32
-    const OpReturn = 253_u32
-    var offset = 5_u64
+    const OpTerminateInvocation      = 4416_u32
+    const OpKill                     = 252_u32
+    const OpReturn                   = 253_u32
+    var offset   = 5_u64
     var rejected = false
     while offset < words.count
     {
         let header = words[offset]
         offset += header >> 16
-        if header & 0xFFFF == OpDemoteToHelperInvocation
+        switch header & 0xFFFF
         {
+        case OpDemoteToHelperInvocation:
             Swag.require(words[offset] & 0xFFFF == OpReturn)
+            rejected = true
+
+        case OpKill, OpTerminateInvocation:
             rejected = true
         }
     }

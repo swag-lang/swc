@@ -248,3 +248,124 @@ func areaOf(primitive: *const Primitive)->f32
 
     Swag.panic("the vertex limit does not hold", #curlocation)
 }
+
+// Each part has the material of its tile for every variant, even for a variant that finds its
+// coordinates in another set, and for a plain material that a tiled one replaces.
+#test
+{
+    var other = String.from(Latin1.trim(TiledLook))
+    other.replace("\"Look\"", "\"Other\"")
+    other.replace("</Look/", "</Other/")
+    other.replace("maps/color", "maps/other")
+    other.replace("varname = \"st\"", "varname = \"other\"")
+    let text = Format.toString("""
+        #usda 1.0
+        (
+            defaultPrim = "Model"
+            metersPerUnit = 1
+        )
+        %
+        %
+        def Material "Plain" {}
+        def Xform "Model" (
+            variants = { string look = "first" }
+            prepend variantSets = "look"
+        )
+        {
+            def Mesh "Quad"
+            {
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 2, 3]
+                point3f[] points = [(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)]
+                texCoord2f[] primvars:st = [(0, 0), (2, 0), (2, 1), (0, 1)] (
+                    interpolation = "vertex"
+                )
+                texCoord2f[] primvars:other = [(0, 1), (2, 1), (2, 2), (0, 2)] (
+                    interpolation = "vertex"
+                )
+            }
+            variantSet "look" = {
+                "first" { over "Quad" { rel material:binding = </Look> } }
+                "second" { over "Quad" { rel material:binding = </Other> } }
+                "third" { over "Quad" { rel material:binding = </Plain> } }
+            }
+        }
+        """, Latin1.trim(TiledLook), other)
+    var source: MemorySource
+    source.addImage("rough.png", 1, 1, .Gray8, [77_u8])
+    source.addImage("maps/color.1001.png", 1, 1, .RGB8, [1_u8, 0, 0])
+    source.addImage("maps/color.1002.png", 1, 1, .RGB8, [2_u8, 0, 0])
+    source.addImage("maps/other.1011.png", 1, 1, .RGB8, [11_u8, 0, 0])
+    source.addImage("maps/other.1012.png", 1, 1, .RGB8, [12_u8, 0, 0])
+
+    for selected in ["first", "third"]
+    {
+        var document = text
+        document.replace("look = \"first\"", Format.toString("look = \"%\"", selected))
+        let assets: Usd.IAssetSource = ref source
+        let layer = expect Usd.readText(Latin1.trim(document.toString()), "test.usda")
+        let whole = expect Usd.compose(layer, assets)
+        let scene = expect Usd.buildScene(whole.layer, assets, {}, whole.variants.toSlice())
+        Swag.require(scene.variants.count == 3 and scene.meshes[0].primitives.count == 2)
+        for ref primitive in scene.meshes[0].primitives
+        {
+            let tile = primitive.bounds().max.x > 1.5 ? 2_u32 : 1_u32
+            for index in scene.variants.count
+            {
+                let material = primitive.materialFor(cast(u32, index))
+                let expected = scene.variants[index] == "first" ? 1000 + tile : (scene.variants[index] == "second" ? 1010 + tile : 0)
+                Swag.require(tileNumber(ref scene, material) == expected)
+            }
+        }
+    }
+}
+
+// The points of a cut mesh move as those of the whole one: between the ends of the cut edges, and
+// a normal turns with them.
+#test
+{
+    for scheme in ["none", "catmullClark"]
+    {
+        let scene = expect tiledScene(Format.toString("""
+            def Mesh "Flap"
+            {
+                rel material:binding = </Look>
+                uniform token subdivisionScheme = "%"
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 2, 3]
+                point3f[] points.timeSamples = {
+                    0: [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)],
+                    24: [(0, 0, 0), (1, 0, 1), (1, 1, 1), (0, 1, 0)],
+                }
+                texCoord2f[] primvars:st = [(0.25, 0), (1.5, 0), (1.5, 1), (0.25, 1)] (
+                    interpolation = "vertex"
+                )
+            }
+            """, scheme).toString(), [1001, 1002])
+        let mesh  = ref scene.meshes[0]
+        Swag.require(mesh.primitives.count == 2 and mesh.targetCount() == 1)
+        var cuts: u32
+        for ref primitive in mesh.primitives
+        {
+            let target = ref primitive.targets[0]
+            Swag.require(target.positions.count == primitive.positions.count and target.normals.count == primitive.positions.count)
+            for position, vertex in primitive.positions
+            {
+                if scheme == "none"
+                {
+                    Swag.require(isNear(target.positions[vertex], {0, 0, position.x}))
+                }
+
+                if Math.abs(primitive.texCoordSets[0][vertex].x - 1) < 1e-4
+                {
+                    cuts += 1
+                }
+
+                let normal = primitive.normals[vertex] + target.normals[vertex]
+                Swag.require(isNear(normal.normalized(), Vector3{-1, 0, 1}.normalized()))
+            }
+        }
+
+        Swag.require(cuts >= 4)
+    }
+}

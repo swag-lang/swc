@@ -83,8 +83,8 @@ impl Panel
     mtd finishOrder()
     {
         let cancelled = .orderLoad.task.isCancelled()
-        var answer:   RowOrder
-        let failure = .orderLoad.finishDiagnostic(ref answer)
+        var answer: RowOrder
+        let failure   = .orderLoad.finishDiagnostic(ref answer)
         .orderSource = {}
         if .orderStale
         {
@@ -245,7 +245,7 @@ impl Panel
             for ref sort in .thenBy where sort.column == column
             {
                 sort.descending = descending
-                known           = true
+                known = true
             }
 
             if not known

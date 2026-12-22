@@ -144,6 +144,14 @@ impl ViewerWindow
             menu.addSeparator()
         }
 
+        if .isExploring() and .explorer!.canSearchBelow()
+        {
+            let below = .explorer!.search.below
+            menu.addRadioItem(texts.explore_SearchFolder, ViewerCommands.SearchFolder, checked: not below)
+            menu.addRadioItem(texts.explore_SearchBelow, ViewerCommands.SearchBelow, checked: below)
+            menu.addSeparator()
+        }
+
         menu.addItem(texts.ui_SearchMatchCase, ViewerCommands.MatchCase, checked: .searchMatchCaseOption)
         menu.addItem(texts.ui_SearchWholeWord, ViewerCommands.WholeWord, checked: .searchWholeWordOption)
         menu.addItem(texts.ui_SearchRegularExpression, ViewerCommands.RegularExpression, checked: .searchRegexOption)
@@ -321,7 +329,7 @@ impl ViewerWindow
 
             if .explorer!.filter.text() == .searchBox.text()
             {
-                .explorer.fill()
+                .explorer.applyQuery()
             }
             else
             {
@@ -383,13 +391,12 @@ impl ViewerWindow
         .searchKeepPosition     = keepPosition
         switch .currentView
         {
-        case Viewers.Trace.Panel as trace where trace.occurrences and trace.occurrences.isLocallyVisible():
-            .searchKeepPosition = true
+        case Viewers.Trace.Panel as trace where trace.occurrences and trace.occurrences.isLocallyVisible(): .searchKeepPosition = true
         }
 
-        .searchQuery            = requestedQuery
-        .searchSpan             = Math.max(.searchQuery.length, 1)
-        .searchStartedAt        = Time.monotonicMicroseconds()
+        .searchQuery     = requestedQuery
+        .searchSpan      = Math.max(.searchQuery.length, 1)
+        .searchStartedAt = Time.monotonicMicroseconds()
         .searchError.clear()
         defer .refreshSearchReadout()
 
@@ -643,8 +650,7 @@ impl ViewerWindow
 
         switch .currentView
         {
-        case Viewers.Trace.Panel as trace:
-            trace.occurrences?.publish(.searchMatches.toSlice(), .searchQuery, .searchComplete, .searchMatchesCapped, .searchCancelled)
+        case Viewers.Trace.Panel as trace: trace.occurrences?.publish(.searchMatches.toSlice(), .searchQuery, .searchComplete, .searchMatchesCapped, .searchCancelled)
         }
 
         if .searchQuery.isEmpty() or .searchIncomplete
@@ -803,7 +809,7 @@ impl ViewerWindow
             }
 
             // A viewer may reject an occurrence that no longer has a location to reveal.
-            .searchMatches.removeAt(candidate)
+            .searchMatches.removeAtOrdered(candidate)
             if .searchIndex == candidate
             {
                 .searchIndex = Swag.U64.Max

@@ -23,11 +23,11 @@ func renderThumbnail(path: string, side: u32, colors: *const ThemeColors)->Image
     const Width  = 480
     const Height = 360
     const Pitch  = 26.0
-    var canvas   = try ImageCanvas.create(Width, Height)
+    var canvas = try ImageCanvas.create(Width, Height)
     canvas.clear(colors.view_Bk)
-    let painter  = ref canvas.painter
-    let face     = try embeddedTypeFace(true, .Regular)
-    let font     = painter.renderer().fontCache().createFont(face, 15, .Bitmap)
+    let painter = ref canvas.painter
+    let face    = try embeddedTypeFace(true, .Regular)
+    let font    = painter.renderer().fontCache().createFont(face, 15, .Bitmap)
     for ref entry, shown in entries.toSlice()[until Math.min(entries.count, 12)]
     {
         if Swag.isCancelled()

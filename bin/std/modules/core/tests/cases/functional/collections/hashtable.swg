@@ -42,7 +42,7 @@ func assertHashTableBorrowTypes(table: *HashTable!{s32, s32})
         #assert(#typeof(value) == *s32)
     }
 
-    for ref key, value in (deref table).reversed()
+    for ref key, value in table.reversed()
     {
         #assert(#typeof(key) == *const s32)
         #assert(#typeof(value) == *s32)
@@ -51,21 +51,21 @@ func assertHashTableBorrowTypes(table: *HashTable!{s32, s32})
 
 func assertConstHashTableBorrowTypes(table: *const HashTable!{s32, s32})
 {
-    Swag.require((deref table).tryFind(1) != null)
-    Swag.require((deref table).tryFind(99) == null)
+    Swag.require(table.tryFind(1) != null)
+    Swag.require(table.tryFind(99) == null)
 
     for ref key, value in deref table
     {
         #assert(#typeof(key) == *const s32)
         #assert(#typeof(value) == *const s32)
-        Swag.require((deref table).find(deref key).value == deref value)
+        Swag.require(table.find(deref key).value == deref value)
     }
 
-    for ref key, value in (deref table).reversed()
+    for ref key, value in table.reversed()
     {
         #assert(#typeof(key) == *const s32)
         #assert(#typeof(value) == *const s32)
-        Swag.require((deref table).find(deref key).value == deref value)
+        Swag.require(table.find(deref key).value == deref value)
     }
 }
 

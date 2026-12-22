@@ -105,10 +105,11 @@ impl TexturesAhead
         return true
     }
 
-    // Lists the image files that the prims of `stage` name.
+    // Lists the image files that the prims of `stage` name, without those of the dome lights, which
+    // read their own.
     private mtd list(stage: *const Layer)
     {
-        for ref prim in stage.prims
+        for ref prim in stage.prims where not prim.typeName.startsWith("DomeLight")
         {
             for ref property in prim.properties where property.typeName == "asset"
             {

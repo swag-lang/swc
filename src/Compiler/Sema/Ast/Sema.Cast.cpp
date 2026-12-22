@@ -94,6 +94,24 @@ Result AstSuffixLiteral::semaPostNode(Sema& sema) const
     return Result::Continue;
 }
 
+Result AstCastExpr::semaPreNodeChild(Sema& sema, const AstNodeRef& childRef) const
+{
+    if (hasFlag(AstCastExprFlagsE::Explicit) || childRef != nodeExprRef)
+        return Result::Continue;
+
+    // The call typed this inline argument against its parameter. The detached clone needs the
+    // same context: a conditional converts each array literal in its branch, since the value
+    // they join into has no element node left to convert.
+    const SemaNodeView targetView = sema.curViewType();
+    if (!targetView.type() || !targetView.type()->unwrapAliasEnumTypeOrSelf(sema.ctx()).isArrayOrSlice())
+        return Result::Continue;
+
+    SemaFrame frame = sema.frame();
+    frame.pushBindingType(targetView.typeRef());
+    sema.pushFramePopOnPostChild(std::move(frame), childRef);
+    return Result::Continue;
+}
+
 Result AstCastExpr::semaPostNode(Sema& sema)
 {
     if (!hasFlag(AstCastExprFlagsE::Explicit))

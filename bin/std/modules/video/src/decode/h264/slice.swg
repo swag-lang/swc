@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlacing, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns slice headers, reference lists, and prediction weights.
 //
 
@@ -24,6 +24,8 @@ struct SliceHeader
     ppsId:          u32
     frameNum:       u32
     isIdr:          bool
+    isReference:    bool
+    structure:      u8     // The fields the picture covers, as `Frame.structure` states them.
     noPriorOutput:  bool
     idrPicId:       u16
     pocLsb:         u32
@@ -45,6 +47,14 @@ struct RefPic
     frame:  maybe *Frame
     poc:    s32
     isLong: bool
+
+    // Names the picture in the motion exported to direct prediction: the order count in a
+    // progressive stream; the frame number and the fields it covers in an interlaced one.
+    key: s32
+
+    // What prediction from a field of the other parity adds to the vertical chroma vector, since
+    // the 4:2:0 chroma lines of the two fields do not sit at the same height as their luma ones.
+    chromaShiftMv: s32
 
     // Compact identity of `frame` among the pictures this one references. The loop filter
     // compares this instead of the order count, one byte per block instead of four.
@@ -92,6 +102,15 @@ struct Slice
     useImplicit:     bool             // Implicit weights apply to bidirectional predictions.
     implicitW1:      [32, 32] s16     // Implicit weight of the list-1 side, per reference pair.
 
+    // The reference entries of the macroblock being parsed: the ones of this slice, or those its
+    // field macroblocks use in a frame that mixes both.
+    activeRefs: maybe [*] RefPic
+
+    currentPoc: s32              // Order count of the picture before its own marking rebases it.
+    target:     maybe *Frame     // The picture its macroblocks are reconstructed into.
+    fieldScan:  bool             // Its macroblocks belong to a field: field scans and contexts.
+    scanOrders: u64              // Where the orders of that scan start in `ResidualOrder`.
+
     // A macroblock reconstructed as soon as it is parsed consumes its coefficients and its
     // extra motion regions immediately, so one scratch record serves the whole slice instead of
     // one per macroblock of the picture. That removes about fifty megabytes per decoder lane at
@@ -121,6 +140,7 @@ struct Slice
     sliceId:             u16
     publishMetadataRows: bool
     neighbors:           MbNeighbors     // The macroblocks around the one being parsed.
+    pair:                PairState       // The macroblock pair being parsed in an adaptive frame.
 }
 
 impl Slice
@@ -133,8 +153,9 @@ impl Slice
         .dec = dec
         .bits.init(dec.rbsp.toSlice())
 
-        .header.isIdr   = isIdr
-        .header.firstMb = .bits.ue()
+        .header.isIdr       = isIdr
+        .header.isReference = refIdc != 0
+        .header.firstMb     = .bits.ue()
         let rawType = .bits.ue()
         if rawType > 9
         {
@@ -161,6 +182,11 @@ impl Slice
 
         let pps = ref dec.ppsSet[.header.ppsId]
         let sps = ref dec.spsSet[pps.spsId]
+        if dec.current and dec.sps != sps
+        {
+            fail InvalidFormatError{"H.264 slices of one picture use several sequence parameter sets"}
+        }
+
         dec.pps = pps
         dec.sps = sps
         .pps    = pps
@@ -181,8 +207,24 @@ impl Slice
             .header.colourPlaneId = cast(u8, plane)
         }
 
-        .header.frameNum = .bits.read(sps.log2MaxFrameNum)
+        .header.frameNum  = .bits.read(sps.log2MaxFrameNum)
+        .header.structure = StructureFrame
+        if not sps.frameMbsOnly
+        {
+            if .bits.bit()
+            {
+                .header.structure = .bits.bit() ? StructureBottom : StructureTop
+            }
 
+            // The first slice of the second field ends the field before it, whose reference
+            // marking comes ahead of everything this slice says about references.
+            if dec.current
+            {
+                try dec.enterField(.header)
+            }
+        }
+
+        let isField = .header.structure != StructureFrame
         if isIdr
         {
             let pictureId = .bits.ue()
@@ -197,7 +239,7 @@ impl Slice
         if sps.pocType == 0
         {
             .header.pocLsb = .bits.read(sps.log2MaxPocLsb)
-            if pps.picOrderPresent
+            if pps.picOrderPresent and not isField
             {
                 .header.deltaPocBottom = .bits.se()
             }
@@ -205,7 +247,7 @@ impl Slice
         else if sps.pocType == 1 and not sps.deltaPocAlwaysZero
         {
             .header.deltaPoc0 = .bits.se()
-            if pps.picOrderPresent
+            if pps.picOrderPresent and not isField
             {
                 .header.deltaPoc1 = .bits.se()
             }
@@ -237,7 +279,9 @@ impl Slice
                 }
             }
 
-            if .header.refCount[0] > 32 or .header.refCount[1] > 32
+            // The field macroblocks of an adaptive frame address twice as many references.
+            let maxRefCount = sps.mbAdaptive and not isField ? 16_u32 : 32_u32
+            if .header.refCount[0] > maxRefCount or .header.refCount[1] > maxRefCount
             {
                 fail InvalidFormatError{"H.264 slice declares an out-of-range reference count"}
             }
@@ -425,8 +469,10 @@ impl Slice
             fail InvalidFormatError{"H.264 slice header is truncated"}
         }
 
-        .isCabac = pps.cabac
-        .qp      = .header.qp
+        .isCabac    = pps.cabac
+        .qp         = .header.qp
+        .fieldScan  = isField
+        .scanOrders = isField ? ResidualFieldOrders : 0
         return true
     }
 
@@ -487,7 +533,16 @@ impl Slice
         }
 
         var initial: [2] Array!{*Frame}
-        if .header.type == SliceTypeP
+        if dec.interlaced
+        {
+            dec.numberReferences(.header.frameNum)
+            .initInterlacedList(ref initial[0], 0)
+            if .header.type == SliceTypeB
+            {
+                .initInterlacedList(ref initial[1], 1)
+            }
+        }
+        else if .header.type == SliceTypeP
         {
             for reference in dec.shortRefs
             {
@@ -515,7 +570,7 @@ impl Slice
 
         for list in 2_u64
         {
-            if list == 1 and .header.type != SliceTypeB
+            if dec.interlaced or (list == 1 and .header.type != SliceTypeB)
             {
                 break
             }
@@ -554,10 +609,17 @@ impl Slice
             {
                 let frame = initial[list][Math.min(cast(u64, index), initial[list].count - 1)]
                 let entry = ref .refs[list, index]
-                entry.frame    = frame
-                entry.poc      = frame.poc
-                entry.isLong   = frame.isLongTerm
-                entry.identity = .dec.referenceIdentity(frame.poc)
+                entry.frame  = frame
+                entry.poc    = frame.poc
+                entry.key    = frame.poc
+                entry.isLong = frame.isLongTerm
+                if dec.interlaced
+                {
+                    .describeInterlacedReference(entry)
+                    continue
+                }
+
+                entry.identity = dec.referenceIdentity(frame.poc)
             }
         }
 
@@ -635,9 +697,8 @@ impl Slice
     }
 
     // Builds the implicit bidirectional weights, section 8.4.2.3.2.
-    private mtd buildImplicitWeights()
+    mtd buildImplicitWeights()
     {
-        let currentPoc = .dec!.current!.poc
         for index0 in .refCount[0]
         {
             for index1 in .refCount[1]
@@ -647,7 +708,7 @@ impl Slice
                 var weight1 = 32_s32
                 if not ref0.isLong and not ref1.isLong and ref0.poc != ref1.poc
                 {
-                    let tb    = Math.clamp(currentPoc - ref0.poc, -128, 127)
+                    let tb    = Math.clamp(.currentPoc - ref0.poc, -128, 127)
                     let td    = Math.clamp(ref1.poc - ref0.poc, -128, 127)
                     let tx    = (16384 + Math.abs(td / 2)) / td
                     let scale = Math.clamp((tb * tx + 32) >> 6, -1024, 1023)
@@ -670,9 +731,14 @@ impl Slice
             return
         }
 
-        let dec         = unwrap .dec
-        let maxFrameNum = 1_s32 << dec.sps!.log2MaxFrameNum
-        let wanted      = .header.refCount[listIndex]
+        let dec    = unwrap .dec
+        let wanted = .header.refCount[listIndex]
+
+        // The two fields of a frame have picture numbers of their own, the odd ones belonging to
+        // the parity of the current field.
+        let isField     = .header.structure != StructureFrame
+        let maxFrameNum = 1_s32 << (dec.sps!.log2MaxFrameNum + (isField ? 1_u32 : 0_u32))
+        let currentNum  = isField ? cast(s32, .header.frameNum) * 2 + 1 : cast(s32, .header.frameNum)
 
         // The list is modified at its declared size; extend with repeats before inserting.
         while list.count < cast(u64, wanted) and list.count
@@ -681,17 +747,13 @@ impl Slice
         }
 
         var insertPos  = 0_u64
-        var picNumPred = cast(s32, .header.frameNum)
+        var picNumPred = currentNum
         for operation in ops
         {
             var target: maybe *Frame
             if operation.kind == 2
             {
-                for reference in dec.longRefs where reference.longTermIdx == cast(s32, operation.value)
-                {
-                    target = reference
-                    break
-                }
+                target = dec.findLongReference(cast(s32, operation.value))
             }
             else
             {
@@ -707,12 +769,8 @@ impl Slice
                 }
 
                 picNumPred = picNum
-                let wrapped = picNum > cast(s32, .header.frameNum) ? picNum - maxFrameNum : picNum
-                for reference in dec.shortRefs where reference.picNum == wrapped
-                {
-                    target = reference
-                    break
-                }
+                let wrapped = picNum > currentNum ? picNum - maxFrameNum : picNum
+                target = dec.findShortReference(wrapped)
             }
 
             if not target
@@ -739,7 +797,7 @@ impl Slice
     }
 
     // Sorts short-term references by descending picture number, for P lists.
-    private func sortByPicNumDescending(list: *Array!{*Frame})
+    func sortByPicNumDescending(list: *Array!{*Frame})
     {
         for outer in list.count
         {
@@ -757,7 +815,7 @@ impl Slice
 
     // Sorts short-term references for a B list: past then future for list 0, the reverse for
     // list 1, each side ordered outward from the current picture.
-    private func sortForB(list: *Array!{*Frame}, currentPoc: s32, list1: bool)
+    func sortForB(list: *Array!{*Frame}, currentPoc: s32, list1: bool)
     {
         for outer in list.count
         {

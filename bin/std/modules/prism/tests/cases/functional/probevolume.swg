@@ -38,6 +38,7 @@ using Core, Core.Math
         scene.vertices.add(TracedVertex{position: {-100, -100, z}})
         scene.vertices.add(TracedVertex{position: {100, -100, z}})
         scene.vertices.add(TracedVertex{position: {0, 100, z}})
+
         // The opposite wall faces the camera when it turns toward +Z.
         let second = z > 0 ? start + 2 : start + 1
         let third  = z > 0 ? start + 1 : start + 2
@@ -146,8 +147,8 @@ using Core, Core.Math
     let against = ProbeFocus.measure(ref scene, projection)
     Swag.require(Math.abs(against.center.z + 0.5) < 0.001)
 
-    scene.materials[0].flags |= RayScene.MaskedFlag
-    scene.materials[0].alphaCutoff  = 0.5
+    scene.materials[0].flags       |= RayScene.MaskedFlag
+    scene.materials[0].alphaCutoff = 0.5
     scene.materials[0].baseColor.w = 0
     Swag.require(ProbeFocus.measure(ref scene, projection).width == 0)
     scene.materials[0].baseColor.w = 0.5
@@ -434,7 +435,7 @@ func smallVolume()->ProbeVolume
     Swag.require(exact.origins[0][1] == 1)
 
     var rounded = smallVolume()
-    let below = cast #bit (f32, 0x3FFF_FFFF_u32)
+    let below   = cast #bit (f32, 0x3FFF_FFFF_u32)
     rounded.adapt({center: {0, below, 0}, width: 1, height: 1})
     rounded.follow({})
     Swag.require(rounded.origins[0] == exact.origins[0])

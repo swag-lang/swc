@@ -22,7 +22,8 @@ private const DefaultAspect = 16_f32 / 9
 // The default prim `/Scene` holds one `Xform` per node, with the meshes, light and camera the
 // node places as child prims, a scope of materials, and a class with the geometry that several
 // nodes share, which they reference. A skinned mesh leaves its node: it sits with the skeleton of
-// its skin in a `SkelRoot` under `/Scene`, since its joints alone place it.
+// its skin in a `SkelRoot` under `/Scene`, since its joints alone place it. One that is instanced
+// has a `SkelRoot` of its own among the shared geometry, which its instances reference.
 #[Swag.NoCopy]
 struct SceneWriter
 {
@@ -39,8 +40,11 @@ struct SceneWriter
     root:             u32                         // `/Scene`.
     prototypes:       u32 = NoPrim                // Class holding the shared geometry, once there is some.
     materialPaths:    Array!{String}              // Path of the prim of each material.
+    tinted:           Array!{bool}                // Whether some vertices give each material a color.
     colored:          Array!{bool}                // Whether the diffuse color of each material is the vertex color.
     geometry:         Array!{SharedGeometry}      // Geometry that nodes place, by mesh and skin.
+    nodePrims:        Array!{u32}                 // Prim of each node, once written.
+    varying:          Array!{VaryingMesh}         // Meshes whose material depends on the variant.
     skinned:          Array!{u32}                 // Nodes that place a skinned mesh.
     jointOrder:       Array!{u32}                 // Joint of the skeleton being written for each joint of its skin.
 }
@@ -71,6 +75,8 @@ impl SceneWriter
         try .writeMaterials(MaterialsPrimName)
         try .writeNodes()
         try .writeSkins()
+        try .writeEnvironment()
+        try .writeVariants()
         try .encodeTextures()
     }
 
@@ -222,20 +228,16 @@ impl SceneWriter
     {
         let kept   = .keptNodes()
         let worlds = .scene.worldTransforms()
-        var prims: Array!{u32}
-        prims.resize(.scene.nodes.count)
+        .nodePrims.resize(.scene.nodes.count)
         for index in .tree.order where kept[index]
         {
             try checkExportCancellation()
             let node   = ref .scene.nodes[index]
             let parent = .tree.parents[index]
-            let prim   = .addPrim(parent == NoNode ? .root : prims[parent], node.name, "Node", "Xform")
-            prims[index] = prim
+            let prim   = .addPrim(parent == NoNode ? .root : .nodePrims[parent], node.name, "Node", "Xform")
+            .nodePrims[index] = prim
             .writeTransform(prim, index)
-            if not node.visible
-            {
-                .layer.prims[prim].authorToken("visibility", "invisible")
-            }
+            .writeVisibility(prim, index)
 
             if node.mesh != NoMesh and
                .scene.meshes[node.mesh].primitives.count and
@@ -290,7 +292,7 @@ impl SceneWriter
         for index in .tree.order.reversed()
         {
             let node       = ref .scene.nodes[index]
-            let placesMesh = node.mesh != NoMesh and .skinOf(index) == NoSkin
+            let placesMesh = node.mesh != NoMesh and (.skinOf(index) == NoSkin or not node.instances.isEmpty())
             let isPlacing  = placesMesh or node.light != NoLight or node.camera != NoCamera
             if not result[index]
             {
@@ -371,6 +373,30 @@ impl SceneWriter
         if not operations.isEmpty()
         {
             .layer.prims[prim].author("xformOpOrder", "token[]", tokensValue(operations.toSlice())).uniform = true
+        }
+    }
+
+    // Writes whether node `index` is shown, animated by the clip.
+    private mtd writeVisibility(prim, index: u32)
+    {
+        func visibilityAt(sampler: *const AnimationSampler, time: f32)->Value
+        {
+            var value: [1] f32
+            sampleValues(sampler, time, value)
+            return Value.ofToken(value[0] >= 0.5 ? "inherited" : "invisible")
+        }
+
+        let track = .clip.sampler(index, .Visibility)
+        if track == null and .scene.nodes[index].visible
+        {
+            return
+        }
+
+        let token    = Value.ofToken(.scene.nodes[index].visible ? "inherited" : "invisible")
+        let property = .layer.prims[prim].author("visibility", "token", token)
+        if track
+        {
+            .writeSamples(property, track, ref visibilityAt)
         }
     }
 

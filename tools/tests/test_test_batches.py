@@ -90,6 +90,11 @@ class BatchTests(unittest.TestCase):
         launches, runner = self.run_module([(1, 'message: cannot start\n')])
         self.assertEqual((len(launches), runner.failures['std', 'm']), (1, 1))
 
+    def test_native_declarations_of_the_other_host_are_left_out(self):
+        self.assertTrue(test_batches.foreign_module('linux', windows=True))
+        self.assertTrue(test_batches.foreign_module('win32', windows=False))
+        self.assertFalse(test_batches.foreign_module('win32', windows=True))
+
     def test_unknown_modules_are_refused(self):
         for workspace in ('std', 'apps'):
             (self.root / workspace / 'modules/m').mkdir(parents=True)

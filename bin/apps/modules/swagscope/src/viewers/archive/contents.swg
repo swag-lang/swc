@@ -52,6 +52,12 @@ private const ContentsFormats: [14] ContentsFormat = [
 // Returns what `path` can hold, from its name alone: menus ask before any byte is read.
 func contentsKind(path: string)->ContentsKind
 {
+    // A window without a file asks too.
+    if not path.count
+    {
+        return .None
+    }
+
     let name = Path.fileName(path) orelse path
     if Utf8.compare(name, "winmail.dat", .Latin1NoCase) == 0
     {

@@ -430,17 +430,8 @@ impl Decoder
             fail UnsupportedFormatError{"KTX2 level exceeds the decoded byte limit"}
         }
 
-        let canExtractBlocks = blocks == .BC1 or
-                               blocks == .BC2 or
-                               blocks == .BC3 or
-                               blocks == .BC4 or
-                               blocks == .BC5 or
-                               blocks == .BC6HUnsigned or
-                               blocks == .BC6HSigned or
-                               blocks == .BC7 or
-                               blocks == .ETC2RGB or
-                               blocks == .ETC2RGBA or
-                               blocks == .ASTC4x4
+        var compressedFormat: CompressedTextureFormat
+        let canExtractBlocks     = TextureFile.compressedFormat(blocks, ref compressedFormat)
         let needsCompressedLevel = compressedTarget and
                                    compressedReady and
                                    compressedFrame and
@@ -511,34 +502,14 @@ impl Decoder
             else if canExtractBlocks
             {
                 let imageOffset = imageIndex * oneImageLength
-                var compressedFormat: CompressedTextureFormat
-                switch #complete blocks
-                {
-                case .None, .UASTC, .BC4Signed, .BC5Signed, .ETC2PunchThrough,
-                     .EacR11, .EacR11Signed, .EacRg11, .EacRg11Signed, .ASTC, .AstcHdr:
-                    unreachable
-
-                case .BC6HUnsigned: compressedFormat = .BC6HUnsigned
-                case .BC6HSigned:   compressedFormat = .BC6HSigned
-                case .BC1:          compressedFormat = .BC1
-                case .BC2:          compressedFormat = .BC2
-                case .BC3:          compressedFormat = .BC3
-                case .BC4:          compressedFormat = .BC4
-                case .BC5:          compressedFormat = .BC5
-                case .BC7:          compressedFormat = .BC7
-                case .ETC2RGB:      compressedFormat = .ETC2RGB
-                case .ETC2RGBA:     compressedFormat = .ETC2RGBA
-                case .ASTC4x4:      compressedFormat = .ASTC4x4
-                }
-
-                let isSrgb = vkFormat == 132 or
-                             vkFormat == 134 or
-                             vkFormat == 136 or
-                             vkFormat == 138 or
-                             vkFormat == 146 or
-                             vkFormat == 148 or
-                             vkFormat == 152 or
-                             vkFormat == 158
+                let isSrgb      = vkFormat == 132 or
+                                  vkFormat == 134 or
+                                  vkFormat == 136 or
+                                  vkFormat == 138 or
+                                  vkFormat == 146 or
+                                  vkFormat == 148 or
+                                  vkFormat == 152 or
+                                  vkFormat == 158
                 let hasAlpha = blocks == .BC2 or
                                blocks == .BC3 or
                                blocks == .BC7 or

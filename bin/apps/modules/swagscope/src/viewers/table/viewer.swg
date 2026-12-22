@@ -1554,6 +1554,7 @@ struct Panel
     searchColumn:       u64
     searchOffset:       u64
     searchLength:       u64
+    searchRunning:      bool     // Whether the last collection stopped before the last line.
     load:               Viewer.BackgroundLoad!{Document}
     windowLoad:         Viewer.BackgroundLoad!{RowWindow}
     window:             RowWindow
@@ -2416,18 +2417,47 @@ private impl Panel
 // virtual rows, matching, and highlighted result behavior as CSV and TSV files.
 impl Panel
 {
+    // Collects every match at once.
     mtd collectMatches(text: string, options: Viewer.SearchOptions, result: *Array!{Viewer.SearchMatch})
     {
-        var matcher = catch Viewer.createNameMatcher(text, options) { return; }
-        for line in .lineCount()
+        var line: u64
+        while not .collectNextMatches(text, options, ref line, result) {}
+    }
+
+    // Collects the matches of the lines from `line`, for as many as one turn of the interface
+    // thread may read, and moves `line` past them. Reports whether the last line was read.
+    mtd collectNextMatches(text: string, options: Viewer.SearchOptions, line: *u64, result: *Array!{Viewer.SearchMatch})->bool
+    {
+        const CellsPerPass = 32 * 1024_u64
+        const BytesPerPass = 512 * 1024_u64
+
+        .searchRunning = false
+        var matcher = catch Viewer.createNameMatcher(text, options) { return true }
+        let count   = .lineCount()
+        var cells: u64
+        var bytes: u64
+        while deref line < count
         {
-            let rowIndex = .documentRow(line)
+            if cells >= CellsPerPass or bytes >= BytesPerPass
+            {
+                .searchRunning = true
+                return false
+            }
+
+            let rowIndex = .documentRow(deref line)
             let row      = .document.row(rowIndex)
             for column in .slots where column < row.count
             {
-                Viewer.collectTextMatches(.document.cell(row, column), ref matcher, rowIndex, column, 0, result)
+                let cell = .document.cell(row, column)
+                Viewer.collectTextMatches(cell, ref matcher, rowIndex, column, 0, result)
+                bytes += cell.count
             }
+
+            cells      += .slots.count
+            deref line += 1
         }
+
+        return true
     }
 
     mtd revealMatch(match: Viewer.SearchMatch, _: string)->bool
@@ -2833,7 +2863,9 @@ func createViewer(host: Viewer.Host)
     let view     = Panel.create(host.contentParent(), host.fileName(), services)
     host.attachView(view)
 
-    host.setSearch(Viewer.searchApi(view))
+    var search = Viewer.searchApi(view)
+    search.collectMatches = func|view|(query, options, progress, matches) => view.collectNextMatches(query, options, progress, matches)
+    host.setSearch(search)
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
 

@@ -231,3 +231,33 @@ is the current scorecard.
 - Done when: a program without unbounded constructs gets a stated stack bound, and the constructs
   that prevent one are listed by the compiler.
 - Related: compiler.safety.036, language.design.071.
+
+### compiler.safety.042 — An element read by a loop survives its removal from the collection
+
+- Evidence: Swag Scope moved a viewer choice to the front of its array with this code, and the
+  compiler said nothing. `let` keeps the loop variable's view of the element, `removeAtOrdered`
+  destroys that element and shifts the next one into its slot, and `insertAt` reads the slot:
+
+  ```swag
+  for choice, index in deref list where choice.key == "hex"
+  {
+      let bytes = choice
+      list.removeAtOrdered(index)
+      list.insertAt(0, bytes)
+      return
+  }
+  ```
+
+  On `text, hex, image` it yields `image, text, image` in `release` and in `devmode`: `hex` is lost
+  without any report. On the last element it reads a destroyed string, which only the `devmode`
+  poison exposed. `let bytes = list[1]` copies the element and gives the right order.
+- Impact: silent wrong data, or a use after drop, in a program with no pointer in sight.
+- Cause to confirm: a method is summarized as invalidating views when it hands what its receiver
+  owns to the allocator. `removeAtOrdered` drops and shifts elements in place, so it is not.
+- Next: summarize the methods that drop or overwrite owned elements in place (`removeAt`,
+  `removeAtOrdered`, `removeBack`, `clear`, `insertAt`, `sort`), reject a later read of an element
+  view, and count the new reports over `bin/` before enabling the rule. Leaving the loop right
+  after the change stays legal when nothing reads the view again.
+- Done when: the example above does not compile, its message suggests `#copy`, the correct loops of
+  `bin/` still compile, and the reference states the rule beside the growing collections.
+- Related: compiler.safety.037, compiler.safety.038.

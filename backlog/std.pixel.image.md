@@ -271,12 +271,12 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.066 — Read the remaining TIFF compressions
+### std.pixel.image.066 — Read the remaining old-style JPEG TIFF pages
 
-- Evidence: the TIFF decoder rejects LogLuv, ThunderScan and NeXT compression, and old-style JPEG pages
-  with separate planes or several complete streams.
-- Next: read LogLuv pages as RGB floats, which high dynamic range writers of the 2000s produced.
-- Done when: LogLuv fixtures match libtiff.
+- Evidence: the TIFF decoder rejects old-style JPEG pages with separate planes or several complete
+  streams.
+- Next: find a redistributable page of each kind, then decode every stream into its own area.
+- Done when: both pages match libtiff.
 - Related: std.pixel.image.044
 
 ### std.pixel.image.068 — Preserve Photoshop layer masks and blend state

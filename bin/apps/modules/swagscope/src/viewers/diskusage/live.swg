@@ -24,6 +24,7 @@ struct LiveVolume
     state: LiveState
     more: bool
     incomplete: bool
+    lazyDirectories: bool
 }
 
 struct LiveScan
@@ -81,7 +82,7 @@ impl LiveScan
         }
     }
 
-    mtd track(model: *Model, id: u32)
+    mtd track(model: *Model, id: u32, resolveDirectory = true)
     {
         let entry = ref model.entries[id]
         if entry.journal == NoEntry or entry.link or entry.mountPoint
@@ -89,7 +90,7 @@ impl LiveScan
             return
         }
         let volume = ref .volumes[entry.journal]
-        if entry.parent != 0 and not model.entries[entry.parent].reference
+        if entry.parent != 0 and not volume.lazyDirectories and not model.entries[entry.parent].reference
         {
             volume.incomplete = true
         }
@@ -103,7 +104,14 @@ impl LiveScan
         }
         if not entry.reference
         {
-            entry.reference = FileIndex.directoryReference(entry.path)
+            if resolveDirectory
+            {
+                entry.reference = FileIndex.directoryReference(entry.path)
+            }
+            else
+            {
+                volume.lazyDirectories = true
+            }
         }
         if entry.reference
         {
@@ -195,7 +203,7 @@ impl LiveScan
                 break
             }
             let change = .volumes[index].changes.popBack()
-            let parent = .volumes[index].directories.tryFind(change.parentIdentity)?.value orelse NoEntry
+            let parent = .findJournalDirectory(model, index, change.parentIdentity)
             var path: String
             if parent != NoEntry
             {
@@ -246,6 +254,73 @@ impl LiveScan
         }
     }
 
+    // Older folder snapshots lack directory IDs. Bind a parent only when the journal needs it.
+    private mtd findJournalDirectory(model: *Model, index: u32, reference: u64, knownPath: string = "")->u32
+    {
+        let volume = ref .volumes[index]
+        if let found = volume.directories.tryFind(reference)
+        {
+            return found.value
+        }
+        if not volume.lazyDirectories or not reference
+        {
+            return NoEntry
+        }
+
+        let resolved = knownPath.count ? String{} : .resolveJournalPath(index, reference)
+        var ancestors: Array!{string}
+        var current = knownPath.count ? knownPath : resolved.toString()
+        while current.count
+        {
+            let root = findChild(model, 0, current)
+            if root != NoEntry and model.entries[root].journal == index
+            {
+                var id = root
+                while not ancestors.isEmpty()
+                {
+                    id = findChild(model, id, ancestors.popBack())
+                    if id == NoEntry
+                    {
+                        return NoEntry
+                    }
+                    let entry = ref model.entries[id]
+                    if not entry.directory or entry.link or entry.mountPoint or entry.removed
+                    {
+                        return NoEntry
+                    }
+                }
+                let entry = ref model.entries[id]
+                if entry.reference and entry.reference != reference
+                {
+                    return NoEntry
+                }
+                entry.reference = reference
+                discard volume.directories.add(reference, id)
+                return id
+            }
+            ancestors.add(current)
+            let next = Path.directoryName(current) orelse ""
+            if next == current
+            {
+                break
+            }
+            current = next
+        }
+        return NoEntry
+    }
+
+    private mtd resolveJournalPath(volume: u32, reference: u64)->String
+    {
+        let state = ref .volumes[volume]
+        if let found = state.resolved.tryFind(reference)
+        {
+            return found.value
+        }
+        let path = FileIndex.journalPath(state.mount.root, reference)
+        discard state.resolved.add(reference, path)
+        return path
+    }
+
     // The standard-user journal supplies references. Resolve new names first, then
     // verify the old names still present in the model against the filesystem.
     private mtd applyReference(model: *Model, volume, parent: u32, change: *const FileIndex.JournalChange)->String
@@ -268,22 +343,13 @@ impl LiveScan
         var current: String
         if change.namespaceChanged or known.isEmpty()
         {
-            let found = .volumes[volume].resolved.tryFind(change.identity)
-            if found
-            {
-                current = found.value
-            }
-            else
-            {
-                current = FileIndex.journalPath(.volumes[volume].mount.root, change.identity)
-                discard .volumes[volume].resolved.add(change.identity, current)
-            }
+            current = .resolveJournalPath(volume, change.identity)
             if current.count
             {
                 let directory = Path.directoryName(current) orelse ""
                 let name = Path.fileName(current) orelse ""
                 let owner = Path.equals(directory, model.entries[parent].path) ? parent :
-                            .volumes[volume].directories.tryFind(FileIndex.directoryReference(directory))?.value orelse NoEntry
+                            .findJournalDirectory(model, volume, FileIndex.directoryReference(directory), directory)
                 if owner != NoEntry and name.count
                 {
                     let local = Path.combine(model.entries[owner].path, name)
@@ -386,10 +452,11 @@ impl LiveScan
         {
             let owner = Path.directoryName(path.toString()) orelse ""
             let name = Path.fileName(path.toString()) orelse ""
-            if let parent = .volumes[volume].directories.tryFind(FileIndex.directoryReference(owner))
+            let parent = .findJournalDirectory(model, volume, FileIndex.directoryReference(owner), owner)
+            if parent != NoEntry
             {
-                let local = Path.combine(model.entries[parent.value].path, name)
-                .reconcileOnce(model, volume, parent.value, local, reference)
+                let local = Path.combine(model.entries[parent].path, name)
+                .reconcileOnce(model, volume, parent, local, reference)
             }
         }
     }

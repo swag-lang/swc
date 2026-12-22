@@ -27,6 +27,22 @@ const NoParent = Swag.U32.Max
 private const SnapshotMagic = 0x5844494647415753_u64
 private const SnapshotRevision = 5_u32
 private const SnapshotBlockBytes = 256 * 1024_u64
+private const SnapshotHasTotals = 16_u32
+
+// Information stored in a file index snapshot header.
+struct SnapshotInfo
+{
+    public
+    {
+        volumeMetadata: bool       // Entries were read from volume records.
+        hasTotals: bool            // File and size totals are present.
+        files: u64                 // Non-directory entries.
+        logicalBytes: u64          // Logical size, including each hard-link name.
+        allocatedBytes: u64        // Known allocation, counted once per hard-link identity.
+        filesWithoutAllocation: u64 // Non-reparse files with no allocation measurement.
+        failedDirectories: u64     // Folders that could not be enumerated.
+    }
+}
 
 // Lets a caller suspend work at batch boundaries or return false to stop an index operation.
 alias Checkpoint = func||()->bool
@@ -158,6 +174,64 @@ private impl SnapshotReader
         Memory.copy(ref value, bytes.buffer, #sizeof(T))
         return Math.littleEndianToNative(value)
     }
+}
+
+private struct SnapshotHeader
+{
+    flags: u32
+    count: u64
+    nameBytes: u64
+    foldedBytes: u64
+    journal: JournalStamp
+    nextDir: u32
+    info: SnapshotInfo
+}
+
+private func readSnapshotHeader(reader: *SnapshotReader)->SnapshotHeader fail
+{
+    if (try reader.readValue!{u64}()) != SnapshotMagic or (try reader.readValue!{u32}()) != SnapshotRevision
+    {
+        fail Errors.BadParameterError{}
+    }
+
+    var header: #returntype
+    header.flags = try reader.readValue!{u32}()
+    header.info.failedDirectories = try reader.readValue!{u64}()
+    header.count = try reader.readValue!{u64}()
+    header.nameBytes = try reader.readValue!{u64}()
+    header.foldedBytes = try reader.readValue!{u64}()
+    header.journal = {try reader.readValue!{u64}(), try reader.readValue!{s64}()}
+    let active = (header.flags & 8) != 0
+    header.nextDir = active ? try reader.readValue!{u32}() : 0_u32
+    if header.flags > 31 or not header.count or header.count > Swag.U32.Max or
+       (active and ((header.flags & 6) != 0 or header.nextDir > header.count))
+    {
+        fail Errors.BadParameterError{}
+    }
+    header.info.volumeMetadata = (header.flags & 4) != 0
+    header.info.hasTotals = (header.flags & SnapshotHasTotals) != 0
+    if header.info.hasTotals
+    {
+        header.info.files = try reader.readValue!{u64}()
+        header.info.logicalBytes = try reader.readValue!{u64}()
+        header.info.allocatedBytes = try reader.readValue!{u64}()
+        header.info.filesWithoutAllocation = try reader.readValue!{u64}()
+    }
+    return header
+}
+
+// Reads the snapshot header without decoding any entries. Older snapshots may lack totals.
+func snapshotInfo(fileName: string)->SnapshotInfo fail
+{
+    var stream = try File.open(fileName, .Open, .Read, .Read | .Delete)
+    var buffer: [100] u8
+    let bytes = buffer[until Math.min(#sizeof(buffer), try stream.size())]
+    if not (try stream.readExact(bytes))
+    {
+        fail Errors.InvalidFormatError{"File index snapshot is truncated"}
+    }
+    var reader = SnapshotReader{bytes: bytes}
+    return (try readSnapshotHeader(ref reader)).info
 }
 
 #[Swag.Inline]
@@ -993,7 +1067,8 @@ impl Index
             writeSnapshotValue(ref bytes, SnapshotMagic)
             writeSnapshotValue(ref bytes, SnapshotRevision)
             writeSnapshotValue(ref bytes, (.allocations ? 1_u32 : 0_u32) | (.namesOnly ? 2_u32 : 0_u32) |
-                                          (.volumeMetadata ? 4_u32 : 0_u32) | (.active ? 8_u32 : 0_u32))
+                                          (.volumeMetadata ? 4_u32 : 0_u32) | (.active ? 8_u32 : 0_u32) |
+                                          (.namesOnly ? 0_u32 : SnapshotHasTotals))
             writeSnapshotValue(ref bytes, .errors)
             writeSnapshotValue(ref bytes, .entries.count)
             writeSnapshotValue(ref bytes, .names.count)
@@ -1003,6 +1078,16 @@ impl Index
             if .active
             {
                 writeSnapshotValue(ref bytes, .nextDir)
+            }
+            let totalsOffset = bytes.count
+            var totals: SnapshotInfo
+            var seenLinks: HashSet!{String}
+            if not .namesOnly
+            {
+                for 4
+                {
+                    writeSnapshotValue(ref bytes, 0_u64)
+                }
             }
             try stream.writeAll(bytes.toSlice())
             try writeSnapshotBytes(ref stream, .names.toSlice(), checkpoint)
@@ -1035,8 +1120,35 @@ impl Index
                 bytes.add(item.allocationKnown ? 1_u8 : 0_u8)
                 writeSnapshotValue(ref bytes, cast(u32, item.linkKey.count))
                 bytes.add(cast([..] const u8, item.linkKey.toString()))
+
+                if not .namesOnly and not item.attributes.has(.Directory)
+                {
+                    totals.files += 1
+                    totals.logicalBytes += item.size
+                    if not item.allocationKnown and not item.attributes.has(.ReparsePoint)
+                    {
+                        totals.filesWithoutAllocation += 1
+                    }
+                    else if item.linkKey.isEmpty() or not seenLinks.contains(item.linkKey)
+                    {
+                        totals.allocatedBytes += item.allocated
+                        if item.linkKey.count
+                        {
+                            seenLinks.add(item.linkKey)
+                        }
+                    }
+                }
             }
             try writeSnapshotBytes(ref stream, bytes.toSlice(), checkpoint)
+            if not .namesOnly
+            {
+                bytes.clear()
+                writeSnapshotValue(ref bytes, totals.files)
+                writeSnapshotValue(ref bytes, totals.logicalBytes)
+                writeSnapshotValue(ref bytes, totals.allocatedBytes)
+                writeSnapshotValue(ref bytes, totals.filesWithoutAllocation)
+                try stream.writeAllAt(totalsOffset, bytes.toSlice())
+            }
             try stream.closeChecked()
         }
         try checkSnapshotWork(checkpoint)
@@ -1071,29 +1183,24 @@ impl Index
             }
         }
 
-        var reader = SnapshotReader{bytes: bytes.toSlice()}
-        if (try reader.readValue!{u64}()) != SnapshotMagic or (try reader.readValue!{u32}()) != SnapshotRevision
-        {
-            fail Errors.BadParameterError{}
-        }
+        try .loadSnapshot(bytes.toSlice(), checkpoint)
+    }
 
-        let flags = try reader.readValue!{u32}()
-        let errors = try reader.readValue!{u64}()
-        let count = try reader.readValue!{u64}()
-        let nameBytes = try reader.readValue!{u64}()
-        let foldedBytes = try reader.readValue!{u64}()
-        let journal = JournalStamp{try reader.readValue!{u64}(), try reader.readValue!{s64}()}
+    // Decodes an immutable snapshot, for example bytes from a mapped cache file.
+    // The index owns its decoded data. Invalid or interrupted input leaves it unchanged.
+    mtd loadSnapshot(bytes: [..] const u8, checkpoint: maybe Checkpoint = null) fail
+    {
+        try checkSnapshotWork(checkpoint)
+        var reader = SnapshotReader{bytes: bytes}
+        let header = try readSnapshotHeader(ref reader)
+        let flags = header.flags
+        let count = header.count
         let active = (flags & 8) != 0
-        let nextDir = active ? try reader.readValue!{u32}() : 0_u32
-        if flags > 15 or not count or count > Swag.U32.Max or (active and ((flags & 6) != 0 or nextDir > count))
-        {
-            fail Errors.BadParameterError{}
-        }
 
         var names: Array!{u8}
         var folded: Array!{u8}
-        try copySnapshotBytes(ref names, try reader.readBytes(nameBytes), checkpoint)
-        try copySnapshotBytes(ref folded, try reader.readBytes(foldedBytes), checkpoint)
+        try copySnapshotBytes(ref names, try reader.readBytes(header.nameBytes), checkpoint)
+        try copySnapshotBytes(ref folded, try reader.readBytes(header.foldedBytes), checkpoint)
         if count > (reader.bytes.count - reader.position) / 75
         {
             fail Errors.BadParameterError{}
@@ -1144,8 +1251,9 @@ impl Index
             fail Errors.BadParameterError{}
         }
         try checkSnapshotWork(checkpoint)
-        deref me = {entries: #move entries, names: #move names, folded: #move folded, active: active, nextDir: nextDir,
-                    errors: errors, allocations: (flags & 1) != 0, namesOnly: (flags & 2) != 0, volumeMetadata: (flags & 4) != 0, journal: journal}
+        deref me = {entries: #move entries, names: #move names, folded: #move folded, active: active, nextDir: header.nextDir,
+                    errors: header.info.failedDirectories, allocations: (flags & 1) != 0, namesOnly: (flags & 2) != 0,
+                    volumeMetadata: header.info.volumeMetadata, journal: header.journal}
     }
 
     private mtd observeAllocations(firstEntry: u64)

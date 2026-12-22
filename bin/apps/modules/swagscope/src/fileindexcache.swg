@@ -7,6 +7,13 @@ struct FileIndexCache {}
 
 impl FileIndexCache
 {
+    func load(index: *FileIndex.Index, fileName: string, checkpoint: maybe FileIndex.Checkpoint = null) fail
+    {
+        var file = try File.MappedFile.open(fileName, share: .Read | .Delete)
+        let region = try file.mapAll()
+        try index.loadSnapshot(region.bytes(), checkpoint)
+    }
+
     func path(root: string, namesOnly = false)->String fail
     {
         var privacy = File.MountPrivacy.query(root)

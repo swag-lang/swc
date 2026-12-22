@@ -85,9 +85,12 @@ impl Panel
     {
         let labels  = texts()
         let root    = ref .projected.root
-        let measure = .projected.allocated and root.unknownAllocation ? labels.ui_Unknown :
-                      displaySize(.projected.allocated ? root.allocated : root.bytes).toString()
-        .summary.setText(.projected.ready and not .awaitingFirstProjection ? Format.toString(labels.ui_Amount, measure) : "")
+        let usage = .visibleUsage()
+        let allocated = .preview.hasTotals ? .query.allocated : .projected.allocated
+        let measure = allocated and usage.filesWithoutAllocation ? labels.ui_Unknown :
+                      displaySize(allocated ? usage.allocatedBytes : usage.logicalBytes).toString()
+        let ready = .preview.hasTotals or (.projected.ready and not .awaitingFirstProjection)
+        .summary.setText(ready ? Format.toString(labels.ui_Amount, measure) : "")
         let paths = root.id ? root.path.toString() :
                     .paths.count == 1 ? .paths[0].toString() :
                     Format.toString(labels.ui_Many, .paths.count).toString()
@@ -114,11 +117,13 @@ impl Panel
     private mtd refreshStatus()
     {
         let labels = texts()
-        let files  = Viewer.groupThousands(.awaitingFirstProjection ? 0_u64 : .projected.root.files)
+        let usage = .visibleUsage()
+        let files  = Viewer.groupThousands(.awaitingFirstProjection and not .preview.hasTotals ? 0_u64 : usage.files)
         var scan: String
         switch #complete .state
         {
-        case .Running:  scan = .restoring ? String.from(labels.ui_Restoring) : Format.toString(labels.ui_Scanning, files)
+        case .Running:  scan = .preview.hasTotals ? Format.toString(labels.ui_Cached, files) :
+                              .restoring ? String.from(labels.ui_Restoring) : Format.toString(labels.ui_Scanning, files)
         case .Paused:   scan = Format.toString(labels.ui_Paused, files)
         case .Stopped:  scan = Format.toString(labels.ui_Stopped, files)
         case .Complete: scan = Format.toString(.cached ? labels.ui_Cached : labels.ui_Complete, files)
@@ -336,6 +341,18 @@ impl Panel
 
     private mtd usageTarget()->String => Format.toString("scope.diskUsage.%", cast(u64, me))
 
+    private mtd const visibleUsage()->UsageSummary
+    {
+        if .preview.hasTotals
+        {
+            return {.preview.logicalBytes, .preview.allocatedBytes, .preview.filesWithoutAllocation,
+                    .preview.files, .preview.failedDirectories, true, .live}
+        }
+        let root = ref .projected.root
+        return {root.bytes, root.allocated, root.unknownAllocation, root.files, .projected.failures,
+                .state != .Complete or .cached or .projected.failures != 0 or .live == .Stale, .live}
+    }
+
     mtd registerUsageCommands(catalog: *Commands.Catalog, label: string) fail
     {
         let summary = Commands.Binding{spec: {name: "scope.diskUsage.readDiskUsageSummary",
@@ -350,11 +367,7 @@ impl Panel
 
                                            if receive
                                            {
-                                               let root = ref panel.projected.root
-                                               try receive(UsageSummary{root.bytes, root.allocated, root.unknownAllocation,
-                                                                        root.files, panel.projected.failures,
-                                                                        panel.state != .Complete or panel.cached or panel.projected.failures != 0 or panel.live == .Stale,
-                                                                        panel.live})
+                                               try receive(panel.visibleUsage())
                                            }
                                        }}
         let filter = Commands.Binding{spec: {name: "scope.diskUsage.filterDiskUsage",

@@ -669,6 +669,8 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     reopened.paths.add(root)
     var request = WorkRequest{scan: true, reset: true, project: true}
     var outcome = expect reopened.run(ref request)
+    Swag.require(outcome.restoring and outcome.preview.hasTotals and not outcome.projection.ready)
+    Swag.require(outcome.preview.files == 1 and outcome.preview.logicalBytes == 6)
     request.reset = false
     while outcome.restoring
     {
@@ -687,6 +689,8 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     completed.paths.add(root)
     request.reset = true
     outcome = expect completed.run(ref request)
+    Swag.require(outcome.restoring and outcome.preview.hasTotals and not outcome.projection.ready)
+    Swag.require(outcome.preview.files == 3 and outcome.preview.logicalBytes == 18)
     request.reset = false
     while outcome.restoring
     {
@@ -721,6 +725,7 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     rootEntry.reference = 100
     discard worker.live.volumes[0].directories.add(100, 1)
     var fileId = NoEntry
+    var nestedId = NoEntry
     for ref entry, offset in worker.model.entries.toSlice()[2 to]
     {
         entry.journal = 0
@@ -728,6 +733,10 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
         {
             entry.reference = 200
             fileId = cast(u32, offset + 2)
+        }
+        else if entry.name == "nested"
+        {
+            nestedId = cast(u32, offset + 2)
         }
     }
     Swag.require(fileId != NoEntry)
@@ -781,6 +790,23 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(result.projection.root.files == 3 and result.projection.root.bytes == 26)
     Swag.require(result.projection.map[0].bytes == 26 and result.projection.duplicateGroups == 0)
     Swag.require(worker.model.pending.isEmpty())
+
+    // A folder restored without its NTFS reference is bound when its first change arrives.
+    let nested = Path.combine(root, "nested")
+    Swag.require(nestedId != NoEntry)
+    worker.model.entries[nestedId].reference = 0
+    worker.live.track(ref worker.model, nestedId, resolveDirectory: false)
+    expect File.writeAllText(Path.combine(nested, "new.txt"), "added")
+    with let lazyVolume = ref worker.live.volumes[0]
+    {
+        .seen.clear()
+        discard .resolved.add(300, nested)
+        .changes.add({parentIdentity: 300, name: "new.txt", namespaceChanged: true})
+    }
+    worker.live.apply(ref worker.model, 0, limit: 128)
+    result = expect worker.run(ref request)
+    Swag.require(result.projection.root.files == 4 and result.projection.root.bytes == 31)
+    Swag.require(worker.model.entries[nestedId].reference == 300 and worker.live.state() == .Following)
 }
 
 #static if WINDOWS

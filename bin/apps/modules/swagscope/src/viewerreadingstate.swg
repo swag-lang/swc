@@ -44,6 +44,8 @@ struct ViewerReadingState
     pdfZoom:                f32  = 1
     pdfZoomMode:            PdfZoomMode
     pdfLayout:              PdfPageLayout
+    pdfCoverPage:           bool
+    pdfRotation:            u32
     page:                   u64
     pdfPositionPage:        u64  = Swag.U64.Max
     pdfPositionPoint:       Math.Point
@@ -237,6 +239,8 @@ impl ViewerReadingState
             .pdfZoom          = view.pdfView.zoom
             .pdfZoomMode      = view.pdfView.zoomMode
             .pdfLayout        = view.pdfView.pageLayout
+            .pdfCoverPage     = view.pdfView.coverPage
+            .pdfRotation      = view.pdfView.rotation
             .page             = view.pdfView.pageIndex
             .pdfPositionPage  = position.pageIndex
             .pdfPositionPoint = position.point
@@ -432,6 +436,8 @@ impl ViewerReadingState
             return
         }
 
+        view.setRotation(.pdfRotation)
+        view.pdfView.setCoverPage(.pdfCoverPage)
         view.pdfView.setPageLayout(.pdfLayout)
         view.pdfView.setZoom(.pdfZoom)
         view.pdfView.setZoomMode(.pdfZoomMode)

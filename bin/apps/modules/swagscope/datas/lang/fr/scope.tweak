@@ -835,6 +835,11 @@ help_PdfFit  Ajuster une page entière à la fenêtre.
 help_PdfFitWidth  Ajuster la largeur de la page à la fenêtre.
 help_PdfLayoutContinuous  Faire défiler les pages les unes après les autres.
 help_PdfLayoutSingle  Afficher une page à la fois.
+help_PdfLayoutFacing  Afficher deux pages côte à côte à la fois.
+help_PdfLayoutContinuousFacing  Faire défiler les pages deux par deux.
+help_PdfCoverPage  Laisser la première page seule quand les pages sont affichées deux par deux.
+help_PdfRotateClockwise  Faire pivoter les pages d’un quart de tour vers la droite, sans modifier le fichier.
+help_PdfRotateCounterClockwise  Faire pivoter les pages d’un quart de tour vers la gauche, sans modifier le fichier.
 help_PdfPresentation  Afficher les pages en plein écran, une à la fois.
 help_PdfZoomMenu  Ouvrir le menu des niveaux de zoom.
 help_PdfCopyText  Copier le texte sélectionné dans le presse-papiers.

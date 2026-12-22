@@ -27,8 +27,10 @@ struct PdfTextMatch
 // Selects how the pages of a document are laid out in the viewport.
 enum PdfPageLayout
 {
-    Continuous     // Every page in one column, scrolled as a single document.
-    Single         // One page at a time, the way a slide is shown.
+    Continuous           // Every page in one column, scrolled as a single document.
+    Single               // One page at a time, the way a slide is shown.
+    Facing               // Two pages side by side at a time, the way an open book is shown.
+    ContinuousFacing     // Pairs of pages side by side, scrolled as a single document.
 }
 
 // Selects what a page is scaled to when the viewport changes.
@@ -50,7 +52,7 @@ struct PdfReadingPosition
     public
     {
         pageIndex: u64         = Swag.U64.Max     // Zero-based page, or `Swag.U64.Max` when there is no place.
-        point:     Math.Point                     // Point of that page at the viewport's top-left corner, in displayed page points as [[Gui.Pdf.OutlineEntry.position]].
+        point:     Math.Point                     // Point of that page at the viewport's top-left corner, in page points as [[Gui.Pdf.OutlineEntry.position]].
         zoomMode:  PdfZoomMode = .FitPage         // What the page was scaled to.
         zoom:      f32         = 1                // Scale in force when `zoomMode` is [[Gui.PdfZoomMode.Free]].
         gapOffset: f32                            // Distance past the page's bottom in the gap before the next page, in logical units.
@@ -88,6 +90,22 @@ impl PdfTextPosition
 
     // Reports whether both positions name the same byte of the same page.
     mtd const opEquals(other: PdfTextPosition)->bool => .pageIndex == other.pageIndex and .offset == other.offset
+}
+
+// Pages laid out side by side: one page, or the two of a spread.
+internal struct PdfPageRow
+{
+    first:  u64     // Zero-based first page.
+    count:  u64     // How many pages the row holds.
+    start:  f32     // Height of the rows before it, in PDF points.
+    height: f32     // Height of its tallest page, in PDF points.
+    width:  f32     // Width of its widest page, in PDF points.
+}
+
+impl PdfPageRow
+{
+    // Returns the last page of the row.
+    mtd const last()->u64 => .first + .count - 1
 }
 
 // A click tracks the annotation's source identity while decoded pages can be evicted.
@@ -158,7 +176,7 @@ struct PdfView
         sigTextExtracted: SigArray!{func||(*Wnd)}     // Emitted once the document's text has been extracted, when [[Gui.PdfView.textCoverage]] can answer.
 
         // Emitted on a click on a visible local link, with the destination page index and point
-        // in displayed page coordinates as in [[Gui.PdfView.showPosition]]. The host chooses how
+        // in page coordinates as in [[Gui.PdfView.showPosition]]. The host chooses how
         // to navigate. URI and unsupported annotations never emit this signal.
         sigLocalLinkActivated: SigArray!{func||(*Wnd, u64, Math.Point)}
 
@@ -167,6 +185,8 @@ struct PdfView
             zoom:      f32 = 1                            // Requested logical units per PDF point in free zoom mode.
             zoomMode       = PdfZoomMode.FitPage          // What a page is scaled to when the viewport changes.
             pageLayout     = PdfPageLayout.Continuous     // How the document's pages are laid out.
+            coverPage: bool                               // Whether the first page of a facing layout stands alone, as a cover does.
+            rotation:  u32                                // Clockwise quarter turns added to every page, from 0 to 3.
             pageIndex: u64                                // Zero-based page the viewport shows.
         }
     }
@@ -183,7 +203,8 @@ struct PdfView
     reader:      Pdf.Reader
     hasDocument: bool
     pageSizes:   Array!{Math.Point}
-    pageStarts:  Array!{f32}
+    pageRows:    Array!{PdfPageRow}     // The pages as the layout groups them, in page order.
+    rowOfPage:   Array!{u32}            // Index in `pageRows` of each page's row.
     widestPage:  f32
     tallestPage: f32
 
@@ -266,30 +287,39 @@ internal impl PdfView
         }
 
         let scale = .effectiveZoom()
+        let row   = .pageRows[.rowOfPage[.pageIndex]]
+        let last  = .pageRows.back()
+        let gaps  = .isPaged() ? 0.0_f32 : cast(f32, .pageRows.count - 1) * PageGap
+
         var result: #returntype
-        if .pageLayout == .Single
+        result.x = (.isPaged() ? row.width : .widestPage) * scale + 2 * PageMargin
+        result.y = (.isPaged() ? row.height : last.start + last.height) * scale + gaps + 2 * PageMargin
+        if .isFacing()
         {
-            let size = .pageSizes[.pageIndex]
-            result.x = size.x * scale + 2 * PageMargin
-            result.y = size.y * scale + 2 * PageMargin
-            return result
+            result.x += (.isPaged() ? row.width : .widestPage) * scale + SpreadGap
         }
 
-        let count = .pageSizes.count
-        result.x = .widestPage * scale + 2 * PageMargin
-        result.y = .pageStarts[count] * scale + cast(f32, (count - 1)) * PageGap + 2 * PageMargin
         return result
     }
 
-    // Returns where the top of one page sits in the laid-out document, in logical units.
-    mtd const pageTop(index: u64)->f32
+    // Reports whether the layout shows one row of pages at a time rather than scrolling them all.
+    mtd const isPaged()->bool => .pageLayout == .Single or .pageLayout == .Facing
+
+    // Reports whether pages stand side by side. A document of one page has none to pair it with.
+    mtd const isFacing()->bool => (.pageLayout == .Facing or .pageLayout == .ContinuousFacing) and .pageSizes.count > 1
+
+    // Reports whether the layout can show a page without turning to another row.
+    mtd const isPageShown(index: u64)->bool => not .isPaged() or .rowOfPage[index] == .rowOfPage[.pageIndex]
+
+    // Returns where the top of one row of pages sits in the laid-out document, in logical units.
+    mtd const rowTop(index: u64)->f32
     {
-        if .pageLayout == .Single
+        if .isPaged()
         {
             return PageMargin
         }
 
-        return PageMargin + .pageStarts[index] * .effectiveZoom() + cast(f32, index) * PageGap
+        return PageMargin + .pageRows[index].start * .effectiveZoom() + cast(f32, index) * PageGap
     }
 
     // Returns the rectangle one page occupies in the laid-out document, in logical units.
@@ -302,7 +332,15 @@ internal impl PdfView
         result.width  = size.x * scale
         result.height = size.y * scale
         result.x      = (.contentSize().x - result.width) * 0.5
-        result.y      = .pageTop(index)
+        result.y      = .rowTop(.rowOfPage[index])
+        if .isFacing()
+        {
+            // The pages of a spread meet at a spine that runs through the whole document.
+            let onRight = (index % 2 == 0) == .coverPage
+            let shift   = (result.width + SpreadGap) * 0.5
+            result.x += onRight ? shift : -shift
+        }
+
         return result
     }
 
@@ -329,21 +367,21 @@ internal impl PdfView
         return result
     }
 
-    // Returns the page the document holds at vertical offset `y`, clamped to the document.
-    mtd const pageAt(y: f32)->u64
+    // Returns the row of pages the document holds at vertical offset `y`, clamped to the document.
+    mtd const rowAt(y: f32)->u64
     {
-        if .pageLayout == .Single
+        if .isPaged()
         {
-            return .pageIndex
+            return .rowOfPage[.pageIndex]
         }
 
-        let count = .pageSizes.count
+        let count = .pageRows.count
         if count <= 1
         {
             return 0
         }
 
-        // The tops are increasing, so the page shown at an offset is the last one starting at or
+        // The tops are increasing, so the row shown at an offset is the last one starting at or
         // before it. A document of a few thousand pages is scrolled every frame, and walking it
         // is the kind of cost that only shows up on the documents that need it most.
         var low  = 0_u64
@@ -351,7 +389,7 @@ internal impl PdfView
         while low < high
         {
             let mid = (low + high + 1) / 2
-            if .pageTop(mid) <= y
+            if .rowTop(mid) <= y
             {
                 low = mid
             }
@@ -364,20 +402,44 @@ internal impl PdfView
         return low
     }
 
+    // Returns the page the document holds at a point of the laid-out document, clamped to it.
+    mtd const pageAt(point: Math.Point)->u64
+    {
+        let row = .pageRows[.rowAt(point.y)]
+        if row.count == 1
+        {
+            return row.first
+        }
+
+        return point.x < .contentSize().x * 0.5 ? row.first : row.last()
+    }
+
     // Returns the pages the viewport currently reaches, both ends included.
     mtd const visibleRange()->{ first: u64, last: u64 }
     {
         var result: #returntype
-        if not .hasDocument or .pageLayout == .Single
+        if not .hasDocument
         {
-            result.first = .pageIndex
-            result.last  = .pageIndex
             return result
         }
 
         let band = .visibleBand()
-        result.first = .pageAt(band.top)
-        result.last  = .pageAt(band.bottom)
+        result.first = .pageRows[.rowAt(band.top)].first
+        result.last  = .pageRows[.rowAt(band.bottom)].last()
+        return result
+    }
+
+    // Returns the visible pages and those of the rows around them, which stay decoded so a scroll
+    // step finds them ready.
+    mtd const keptRange()->{ first: u64, last: u64 }
+    {
+        let visible = .visibleRange()
+        let first   = .rowOfPage[visible.first]
+        let last    = cast(u64, .rowOfPage[visible.last])
+
+        var result: #returntype
+        result.first = .pageRows[first ? first - 1 : 0].first
+        result.last  = .pageRows[Math.min(last + 1, .pageRows.count - 1)].last()
         return result
     }
 
@@ -388,7 +450,7 @@ internal impl PdfView
         let scale  = .effectiveZoom()
 
         var result: #returntype
-        result.pageIndex = .pageAt(local.y - origin.y)
+        result.pageIndex = .pageAt(local - origin)
         let rect = .pageRect(result.pageIndex)
         result.point = Math.Point{(local.x - origin.x - rect.x) / scale, (local.y - origin.y - rect.y) / scale}
         return result
@@ -465,21 +527,21 @@ internal impl PdfView
     // Recomputes the page the viewport shows, and reports it when it changed.
     mtd updateCurrentPage()
     {
-        if not .hasDocument or .pageLayout == .Single
+        if not .hasDocument or .isPaged()
         {
             return
         }
 
         // The page a reader is on is the one under the middle of the viewport: the page at the
         // top would change on the first pixel of the next one, before the reader is reading it.
-        let band  = .visibleBand()
-        let index = .pageAt((band.top + band.bottom) * 0.5)
-        if index == .pageIndex
+        let band = .visibleBand()
+        let row  = .rowAt((band.top + band.bottom) * 0.5)
+        if row == .rowOfPage[.pageIndex]
         {
             return
         }
 
-        .pageIndex = index
+        .pageIndex = .pageRows[row].first
         .sigPageChanged.call(me)
     }
 
@@ -490,13 +552,10 @@ internal impl PdfView
     mtd buildLayout()
     {
         .pageSizes.clear()
-        .pageStarts.clear()
         .widestPage  = 0
         .tallestPage = 0
-        .pageStarts.add(0)
 
-        var total = 0.0_f32
-        var last  = Math.Point{DefaultPageWidth, DefaultPageHeight}
+        var last = Math.Point{DefaultPageWidth, DefaultPageHeight}
         for index in .reader.pageCount()
         {
             // A page whose own boxes cannot be read still holds its place in the column: the
@@ -519,8 +578,33 @@ internal impl PdfView
             .pageSizes.add(size)
             .widestPage  = Math.max(.widestPage, size.x)
             .tallestPage = Math.max(.tallestPage, size.y)
-            total        += size.y
-            .pageStarts.add(total)
+        }
+
+        .buildRows()
+    }
+
+    // Groups the pages into the rows the layout shows, and stacks the rows.
+    mtd buildRows()
+    {
+        .pageRows.clear()
+        .rowOfPage.clear()
+
+        var total = 0.0_f32
+        var index = 0_u64
+        while index < .pageSizes.count
+        {
+            let alone = not .isFacing() or (.coverPage and index == 0) or index + 1 == .pageSizes.count
+            var row   = PdfPageRow{first: index, count: alone ? 1 : 2, start: total}
+            for page in row.first to row.last()
+            {
+                row.height = Math.max(row.height, .pageSizes[page].y)
+                row.width  = Math.max(row.width, .pageSizes[page].x)
+                .rowOfPage.add(cast(u32, .pageRows.count))
+            }
+
+            total += row.height
+            index += row.count
+            .pageRows.add(row)
         }
     }
 
@@ -530,6 +614,7 @@ internal impl PdfView
         .close()
         swap(ref .reader, reader)
         .hasDocument = true
+        .rotation    = .reader.rotation()
         .buildLayout()
         .cache.open(ref .reader, .app())
         .pageIndex = 0
@@ -650,6 +735,9 @@ internal impl PdfView
     const PageGap    = 12.0_f32
     const PageMargin = 12.0_f32
 
+    // Logical units between the two pages of a spread, narrow enough to read as one opened book.
+    const SpreadGap = 4.0_f32
+
     // How many decoded pages are kept, and how much memory they may hold between them. A page of
     // text costs a hundredth of a page of scans, so neither bound alone describes a document:
     // the count keeps a light document from being walked page by page, and the budget keeps a
@@ -714,9 +802,9 @@ internal impl PdfView
         }
 
         let range    = .visibleRange()
-        let count    = .pageSizes.count
-        let keepFrom = range.first ? range.first - 1 : 0
-        let keepTo   = Math.min(range.last + 1, count - 1)
+        let kept     = .keptRange()
+        let keepFrom = kept.first
+        let keepTo   = kept.last
         if .raster.page and (.raster.page.index < range.first or .raster.page.index > range.last)
         {
             if .raster.isDone()
@@ -815,10 +903,8 @@ internal impl PdfView
             return
         }
 
-        let range    = .visibleRange()
-        let keepFrom = range.first ? range.first - 1 : 0
-        let keepTo   = Math.min(range.last + 1, .pageSizes.count - 1)
-        .cache.cancelOutside(keepFrom, keepTo)
+        let kept = .keptRange()
+        .cache.cancelOutside(kept.first, kept.last)
         let entry = .cache.adopt()
         if not entry
         {
@@ -1018,7 +1104,19 @@ internal impl PdfView
             // than it decodes shows where its pages are instead of a hole that fills in behind
             // the reader. A page is paper standing on the ground the viewer shows it against: it
             // casts the soft shadow of everything that floats over the work.
-            .theme().drawFloatingShadow(painter, box, 0)
+            //
+            // The shadows of a spread are cast together, so neither page darkens the other.
+            let row = .pageRows[.rowOfPage[index]]
+            if index == row.first
+            {
+                for page in row.first to row.last()
+                {
+                    var paper = .pageRect(page)
+                    paper.offset(origin)
+                    .theme().drawFloatingShadow(painter, paper, 0)
+                }
+            }
+
             painter.fillRect(box, Color.fromArgb(Argb.White))
             painter.drawRect(box, colors.line, 1)
 
@@ -1448,7 +1546,7 @@ impl IWnd for PdfView
             .scroll.smoothScrollTo(Math.Point{target.x, target.y + WheelScrollStep})
 
         case .PageUp, .Space where evt.modifiers == .Shift:
-            if .pageLayout == .Single
+            if .isPaged()
             {
                 .previousPage()
             }
@@ -1458,7 +1556,7 @@ impl IWnd for PdfView
             }
 
         case .PageDown, .Space where evt.modifiers == .None:
-            if .pageLayout == .Single
+            if .isPaged()
             {
                 .nextPage()
             }
@@ -1913,37 +2011,17 @@ impl PdfView
     // typefaces remain owned by Pixel until module shutdown.
     mtd close()
     {
-        if .canvas != null
-        {
-            .canvas.clearOmissionTip()
-        }
-
-        .cache.cancelLoad()
+        .releasePages()
         .stopDocumentText()
-        .closeRegionCopy()
-        .raster.stop()
-        .stopPrepare()
-        .stopPollTimer()
-        .stopZoomPreview()
-        .cache.close(.app())
         Swag.drop(ref .reader, 1)
         Swag.init(ref .reader, 1)
         .pageSizes.clear()
-        .pageStarts.clear()
+        .pageRows.clear()
+        .rowOfPage.clear()
         .widestPage  = 0
         .tallestPage = 0
+        .rotation    = 0
         .clearTextState()
-        if .linkPress.pageIndex != Swag.U64.Max
-        {
-            if .canvas.mouseCapture() == .canvas
-            {
-                .canvas.releaseMouse()
-            }
-
-            .linkPress = {}
-            .isPanning = false
-        }
-
         .searchQuery.clear()
         .searchPage, .searchOffset = 0
         .hasDocument               = false
@@ -1954,6 +2032,23 @@ impl PdfView
         .scroll.setScrollSize(0, 0)
         .scroll.setScrollPos(0, 0)
         .invalidate()
+    }
+
+    // Ends a press on a link, whose page is about to be released.
+    private mtd releasePointer()
+    {
+        if .linkPress.pageIndex == Swag.U64.Max
+        {
+            return
+        }
+
+        if .canvas.mouseCapture() == .canvas
+        {
+            .canvas.releaseMouse()
+        }
+
+        .linkPress = {}
+        .isPanning = false
     }
 
     // Returns the document's descriptive fields.
@@ -2001,7 +2096,7 @@ impl PdfView
         return result
     }
 
-    // Returns the dimensions of the page the viewport shows, in PDF points.
+    // Returns the dimensions of the page the viewport shows, as it is displayed, in PDF points.
     mtd const pageSize()->Math.Point => .hasDocument ? .pageSizes[.pageIndex] : {}
 
     // Lists the annotations, attachments, form fields, layers, signatures, script actions and
@@ -2110,13 +2205,120 @@ impl PdfView
         }
 
         .pageLayout = value
+        .arrangePages()
+    }
+
+    // Chooses whether the first page stands alone in a facing layout, keeping the page the
+    // viewport shows.
+    //
+    // A book prints its first page on the right, so its spreads only face as printed when that
+    // page stands alone. Page sizes cannot tell, so the host or the reader chooses; the default
+    // pairs the first two pages.
+    mtd setCoverPage(value: bool)
+    {
+        if .coverPage == value
+        {
+            return
+        }
+
+        .coverPage = value
+        .arrangePages()
+    }
+
+    // Groups the pages again and returns to the page being read.
+    private mtd arrangePages()
+    {
+        let current = .pageIndex
+        .buildRows()
         .placeDocument()
-        .showPage(.pageIndex)
+        .showPage(current)
         .publishZoom()
         .invalidate()
     }
 
-    // Returns the visible page's horizontal bounds in view coordinates.
+    // Turns every page to `quarterTurns` clockwise quarter turns from the way the document shows
+    // it, taken modulo four.
+    //
+    // Only the view changes: the document keeps its own rotation, and closing it forgets the turn.
+    // Text, search matches, the selection and reading positions keep naming the same places, and
+    // the point in the middle of the viewport stays there where the turned page allows it. Pages
+    // are decoded again as the viewport reaches them.
+    mtd setRotation(quarterTurns: u32)
+    {
+        let turns = quarterTurns % 4
+        if not .hasDocument or .rotation == turns
+        {
+            return
+        }
+
+        let viewport = .viewportSize()
+        let center   = Math.Point{viewport.x * 0.5, viewport.y * 0.5}
+        let hit      = .documentPointAt(center)
+        let current  = .pageIndex
+        let place    = .documentPoint(hit.pageIndex, hit.point)
+
+        // Everything decoded or drawn so far belongs to the previous turn.
+        .releasePages()
+        .reader.setRotation(turns)
+        .rotation = turns
+        .buildLayout()
+        .cache.open(ref .reader, .app())
+        .placeDocument()
+        .showPage(current)
+        if hit.pageIndex == current or not .isPaged()
+        {
+            let rect  = .pageRect(hit.pageIndex)
+            let point = .displayedPoint(hit.pageIndex, place)
+            let scale = .effectiveZoom()
+            .scrollDocumentPointTo(Math.Point{rect.x + point.x * scale, rect.y + point.y * scale}, center)
+            .updateCurrentPage()
+        }
+
+        .publishZoom()
+        .invalidate()
+    }
+
+    // Turns every page one quarter turn clockwise, as [[Gui.PdfView.setRotation]] does.
+    mtd rotateRight() => .setRotation(.rotation + 1)
+
+    // Turns every page one quarter turn counter-clockwise, as [[Gui.PdfView.setRotation]] does.
+    mtd rotateLeft() => .setRotation(.rotation + 3)
+
+    // Stops the work in progress on the decoded pages and releases them.
+    internal mtd releasePages()
+    {
+        if .canvas != null
+        {
+            .canvas.clearOmissionTip()
+        }
+
+        .cache.cancelLoad()
+        .closeRegionCopy()
+        .raster.stop()
+        .stopPrepare()
+        .stopPollTimer()
+        .stopZoomPreview()
+        .cache.close(.app())
+        .releasePointer()
+    }
+
+    // Returns the point of the page as the document shows it that a displayed point stands on.
+    internal mtd const documentPoint(index: u64, displayed: Math.Point)->Math.Point
+        => Pdf.turnedPagePoint(displayed, .pageSizes[index], 4 - .rotation)
+
+    // Returns where a point of the page as the document shows it is displayed.
+    internal mtd const displayedPoint(index: u64, point: Math.Point)->Math.Point
+        => Pdf.turnedPagePoint(point, .documentPageSize(index), .rotation)
+
+    // Returns the size of a page as the document shows it, before the view turns it.
+    internal mtd const documentPageSize(index: u64)->Math.Point
+    {
+        let size = .pageSizes[index]
+        return .rotation & 1 ? Math.Point{size.y, size.x} : size
+    }
+
+    // Returns the horizontal bounds of the visible page, or of the spread it belongs to, in view
+    // coordinates.
     //
     // A host can place content in the margin beside the page. Returns zero width without a
     // document.
@@ -2128,7 +2330,9 @@ impl PdfView
             return result
         }
 
-        let rect     = .pageRect(.pageIndex)
+        let row  = .pageRows[.rowOfPage[.pageIndex]]
+        var rect = .pageRect(row.first)
+        rect.combine(.pageRect(row.last()))
         let viewport = .scroll.view.surfaceRect()
         result.x     = viewport.x - .surfaceRect().x + .documentOrigin().x + rect.x
         result.width = rect.width
@@ -2146,7 +2350,7 @@ impl PdfView
             return
         }
 
-        if .pageLayout == .Single
+        if .isPaged()
         {
             if index != .pageIndex
             {
@@ -2164,14 +2368,29 @@ impl PdfView
         let rect = .pageRect(index)
         .scroll.setScrollPos(.scroll.scrollPosition().x, rect.y - PageMargin)
         .updateCurrentPage()
+
+        // Both pages of a spread are in view, and the reader asked for this one.
+        if .pageIndex != index and .rowOfPage[.pageIndex] == .rowOfPage[index]
+        {
+            .pageIndex = index
+            .sigPageChanged.call(me)
+        }
+
         .invalidate()
     }
 
-    // Brings a position in displayed page points into view, preserving the current zoom.
+    // Brings a position in page points into view, preserving the current zoom.
     //
-    // Coordinates start at the page's top-left corner, after cropping and rotation, as in
-    // [[Gui.Pdf.OutlineEntry.position]]. Out-of-range pages and non-finite coordinates are ignored.
-    mtd showPosition(index: u64, position: Math.Point) => .scrollToPagePoint(index, position, 0)
+    // Coordinates start at the page's top-left corner, after the document's own cropping and
+    // rotation, as in [[Gui.Pdf.OutlineEntry.position]]. They do not depend on
+    // [[Gui.PdfView.setRotation]]. Out-of-range pages and non-finite coordinates are ignored.
+    mtd showPosition(index: u64, position: Math.Point)
+    {
+        if .hasDocument and index < .pageSizes.count
+        {
+            .scrollToPagePoint(index, .displayedPoint(index, position), 0)
+        }
+    }
 
     private mtd scrollToPagePoint(index: u64, position: Math.Point, gapOffset: f32)
     {
@@ -2194,8 +2413,8 @@ impl PdfView
 
     // Captures the place at the top-left corner of the viewport, and the scale it is read at.
     //
-    // The place is a page and a point of it in displayed page points, so it stays the same place
-    // whatever the window, the zoom, or the page layout become. The result is invalid while no
+    // The place is a page and a point of it in page points, so it stays the same place whatever
+    // the window, the zoom, the rotation, or the page layout become. The result is invalid while no
     // document is open. A position between two continuous pages keeps the distance from the
     // preceding page's bottom as well as the page point.
     mtd const readingPosition()->PdfReadingPosition
@@ -2211,16 +2430,19 @@ impl PdfView
         let corner = .documentPointAt(Math.Point{PageMargin, PageMargin})
         let size   = .pageSizes[corner.pageIndex]
         result.pageIndex = corner.pageIndex
-        result.point     = {Math.clamp(corner.point.x, 0, size.x), Math.clamp(corner.point.y, 0, size.y)}
+        result.point     = .documentPoint(corner.pageIndex, {Math.clamp(corner.point.x, 0, size.x), Math.clamp(corner.point.y, 0, size.y)})
         result.zoomMode  = .zoomMode
         result.zoom      = .zoom
-        if .pageLayout == .Continuous and corner.pageIndex + 1 < .pageSizes.count
+        if .hasGapAfter(corner.pageIndex)
         {
             result.gapOffset = Math.clamp((corner.point.y - size.y) * .effectiveZoom(), 0, PageGap)
         }
 
         return result
     }
+
+    // Reports whether the column leaves a gap below one page, before another row.
+    private mtd const hasGapAfter(index: u64)->bool => not .isPaged() and .rowOfPage[index] + 1 < .pageRows.count
 
     // Returns the share of the laid-out document above the top of the view, from 0 at the top
     // to 1 once its end is on screen, as a reading progress shows it.
@@ -2272,29 +2494,28 @@ impl PdfView
             .applyZoom(position.zoom)
         }
 
-        let inGap = .pageLayout == .Continuous and
-                    position.pageIndex + 1 < .pageSizes.count and
-                    position.point.y >= .pageSizes[position.pageIndex].y
-        let gap = inGap ? Math.clamp(position.gapOffset, 0, PageGap) : 0
-        .scrollToPagePoint(position.pageIndex, position.point, gap)
+        let point = .displayedPoint(position.pageIndex, position.point)
+        let inGap = .hasGapAfter(position.pageIndex) and point.y >= .pageSizes[position.pageIndex].y
+        let gap   = inGap ? Math.clamp(position.gapOffset, 0, PageGap) : 0
+        .scrollToPagePoint(position.pageIndex, point, gap)
         return true
     }
 
-    // Shows the next page when one exists.
+    // Shows the next page, or the next spread of a facing layout, when one exists.
     mtd nextPage()
     {
-        if .hasDocument and .pageIndex + 1 < .pageSizes.count
+        if .hasDocument and .rowOfPage[.pageIndex] + 1 < .pageRows.count
         {
-            .showPage(.pageIndex + 1)
+            .showPage(.pageRows[.rowOfPage[.pageIndex] + 1].first)
         }
     }
 
-    // Shows the previous page when one exists.
+    // Shows the previous page, or the previous spread of a facing layout, when one exists.
     mtd previousPage()
     {
-        if .hasDocument and .pageIndex
+        if .hasDocument and .rowOfPage[.pageIndex]
         {
-            .showPage(.pageIndex - 1)
+            .showPage(.pageRows[.rowOfPage[.pageIndex] - 1].first)
         }
     }
 
@@ -2312,7 +2533,8 @@ impl PdfView
         }
 
         let viewport = .viewportSize()
-        let width    = viewport.x - 2 * PageMargin
+        let facing   = .isFacing()
+        let width    = viewport.x - 2 * PageMargin - (facing ? SpreadGap : 0)
         let height   = viewport.y - 2 * PageMargin
         if width <= 0 or height <= 0
         {
@@ -2322,7 +2544,13 @@ impl PdfView
         // A continuous document is fitted to the page it would need the most room for, so the
         // scale is the document's and does not change under the reader on the page that happens
         // to be the largest.
-        let page = .pageLayout == .Single ? .pageSizes[.pageIndex] : Math.Point{.widestPage, .tallestPage}
+        let row  = .pageRows[.rowOfPage[.pageIndex]]
+        var page = .isPaged() ? Math.Point{row.width, row.height} : Math.Point{.widestPage, .tallestPage}
+        if facing
+        {
+            page.x *= 2
+        }
+
         if page.x <= 0 or page.y <= 0
         {
             return 1

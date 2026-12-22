@@ -233,8 +233,10 @@ impl Streaming.ISource for CatalogReadSource
     Swag.require(renderer.meshLevels.count == slots and world.instanceCount() == 2)
 }
 
-// Two images sharing the white placeholder can use different maps in the same traced material.
-// Cancelling one stream leaves its slot on the placeholder, including after the other arrives.
+// Two absent images give each slot of a traced material its own neutral texture: white for the
+// base color, black for the emission, although another material reads the same image as its base
+// color. Cancelling one stream leaves its slot on the placeholder, including after the other
+// arrives.
 #test
 {
     let path = writeLevelsFile()
@@ -255,8 +257,10 @@ impl Streaming.ISource for CatalogReadSource
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
-    let placeholder = renderer.colorEntries[0].index
-    Swag.require(placeholder == renderer.colorEntries[1].index)
+    let placeholder = renderer.imagePlaceholders[cast(u32, TexturePlaceholder.ColorWhite)].entry.index
+    let dark        = renderer.imagePlaceholders[cast(u32, TexturePlaceholder.ColorBlack)].entry.index
+    Swag.require(placeholder != dark and renderer.materials[0].maps[0].texture == placeholder)
+    Swag.require(renderer.materials[0].maps[cast(u32, TextureSlot.Emissive)].texture == dark and renderer.materials[1].maps[0].texture == placeholder)
 
     renderer.setImageStreamingActive(1, true)
     renderer.setImageStreamingActive(1, false)
@@ -267,13 +271,53 @@ impl Streaming.ISource for CatalogReadSource
     waitForStreamLoader(ref streaming.loader)
     expect renderer.render(ref world, camera, target, {})
     let resident = renderer.rayScene.materials[0].textures
-    Swag.require(resident[0] != placeholder and resident[3] == placeholder)
+    Swag.require(resident[0] != placeholder and resident[3] == dark)
     Swag.require(renderer.imageStreamingStats().drawable == 1)
 
     renderer.setImageStreamingActive(0, false)
     drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().resident == 0)
     let neutral = renderer.rayScene.materials[0].textures
-    Swag.require(neutral[0] == placeholder and neutral[3] == placeholder)
+    Swag.require(neutral[0] == placeholder and neutral[3] == dark)
+}
+
+// A view that culls on the CPU again measures its own draws alone: the coverage an earlier frame
+// measured on the GPU is not added to them.
+#test
+{
+    let path = writeLevelsFile()
+    defer catch File.delete(path.toString())
+    var scene = texturedSquares(1, {})
+    addImageFile(ref scene, path)
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.gpuCulling = false
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(squareBounds(0))
+    camera.distance *= 3
+
+    // Draws a frame and returns the coverage it measures for the image.
+    let coverageOf = func|ref renderer, ref world, camera, target|()->f32
+    {
+        expect renderer.render(ref world, camera, target, {})
+        let streaming = unwrap renderer.imageStreaming
+        return streaming.planner ? streaming.planner.demand[0].coverage + streaming.planner.sample[0].coverage : streaming.images[0].coverage
+    }
+
+    discard coverageOf()
+    let before  = coverageOf()
+    let culling = ref renderer.viewState.gpuCulling
+    culling.demand.clear()
+    culling.demand.add({scale: 1, coverage: 0.25})
+    culling.measured = true
+    let after = coverageOf()
+    Swag.require(before > 0 and before < 0.5, Format.toString("the square covers % of the view", before))
+    Swag.require(Math.abs(after - before) < 0.001, "the view counts what the GPU measured before beside its own draws")
 }
 
 // A prediction spanning the origin visits each cell once, with the current square first.

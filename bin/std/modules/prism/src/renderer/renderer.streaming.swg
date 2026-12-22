@@ -350,7 +350,12 @@ private impl Renderer
 
             .measureImageDemand(world, items, frame.viewProjection, eye, scale, size, size / area)
             .measureMeshDemand(world, items, frame.viewProjection, eye, scale, size, size / area, ref state.gpuCulling)
-            .measureCulledDemand(ref state.gpuCulling, size / area)
+
+            // A view that culls on the CPU again has measured every draw above.
+            if frame.gpuCulling
+            {
+                .measureCulledDemand(ref state.gpuCulling, size / area)
+            }
         }
     }
 

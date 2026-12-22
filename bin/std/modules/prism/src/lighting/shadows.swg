@@ -352,6 +352,7 @@ internal struct VirtualShadowFrame
     lateFar:      f32                          // Farthest camera depth whose late marks ask for them ([[VirtualShadowMaps.lateFar]]).
     outputHeight: u32                          // Stable display height during dynamic resolution.
     streamed:     [..] const u32 = []          // Instances whose streamed geometry changed since the last frame.
+    filtering:    [..] const u32 = []          // Changed instances with a light-filtering caster, in the order of the changes.
 }
 
 // One point or spot light asking for shadow views.
@@ -841,7 +842,7 @@ private impl ShadowMaps
                                     gridScale: virtual.outputHeight ? 2 * grid.tanY / cast(f32, virtual.outputHeight) : 0}
         .virtual.lateReach = virtual.lateReach
         .virtual.lateFar   = virtual.lateFar
-        .virtual.update(unwrap virtual.world, camera, inputs[0 until count], settings, virtual.streamed)
+        .virtual.update(unwrap virtual.world, camera, inputs[0 until count], settings, virtual.streamed, virtual.filtering)
 
         // The records, then the page tables of their levels, which the GPU writes each frame.
         var tables = 0_u32

@@ -578,7 +578,7 @@ impl GlobalIllumination
 
         .lightingHash        = hash
         .lightingKnown       = true
-        .constants.params[3] = cast(f32, .lightingFrame)
+        .constants.params[3] = cast #bit (f32, .lightingFrame)
         return true
     }
 

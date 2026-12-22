@@ -664,3 +664,51 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     renderScreenSpace(ref device, ref renderer, 1, 97, 73)
     Swag.require(livePasses(ref renderer, "reflection trace") == 1)
 }
+
+// Every input of the light of the reflections restarts the age that shortens their history: the
+// headlight that stands in for the lights, the probes and the reach of the rays. A headlight a
+// scene light replaces is none of them.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.settings.solarSky.enabled          = false
+    renderer.settings.headlight                 = 1
+    renderer.settings.screenSpace.enabled       = true
+    renderer.settings.tracedReflections.enabled = true
+    var scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+
+    // Draws two frames and returns the age after the first.
+    let ageAfterEdit = func|ref renderer, camera, target|(world: *const RenderWorld)->u32
+    {
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
+        let result = renderer.screenSpace.reflectionAge
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
+        Swag.require(renderer.screenSpace.reflectionAge == result + 1, "an unchanged frame restarts the reflections")
+        return result
+    }
+
+    discard ageAfterEdit(ref world)
+    Swag.require(ageAfterEdit(ref world) > 0)
+    renderer.settings.headlight *= 0.5
+    Swag.require(ageAfterEdit(ref world) == 0, "the headlight does not restart the reflections")
+    renderer.settings.tracedReflections.distance *= 0.5
+    Swag.require(ageAfterEdit(ref world) == 0, "the reach of the rays does not restart the reflections")
+    renderer.settings.globalIllumination.enabled = true
+    Swag.require(ageAfterEdit(ref world) == 0, "the probes do not restart the reflections")
+    Swag.require(cast #bit (u32, renderer.globalIllumination.constants.params[3]) == renderer.globalIllumination.lightingFrame)
+    renderer.settings.globalIllumination.enabled = false
+    Swag.require(ageAfterEdit(ref world) == 0, "the end of the probes does not restart the reflections")
+    discard world.addLight(Light{kind: .Point, intensity: 10}, Matrix4x4.createTranslation({0, 5, 0}))
+    Swag.require(ageAfterEdit(ref world) == 0)
+    renderer.settings.headlight *= 0.5
+    Swag.require(ageAfterEdit(ref world) > 0, "a headlight that lights nothing restarts the reflections")
+}

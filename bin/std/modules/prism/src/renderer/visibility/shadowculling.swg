@@ -429,6 +429,7 @@ impl Renderer
             .pyramid   = {}
             .groups    = cast(u32, (slots + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
             .levels    = me.gpuCulling.treeCulling ? table.tree.levels : 0
+            .leaves    = table.tree.leaves
             .constants = InstanceCullConstants{drawTable: table.buffer.descriptor.index,
                                                cullTable: table.cullBuffer.descriptor.index,
                                                boxes: table.primitiveBoxes.descriptor.index,

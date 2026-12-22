@@ -1208,6 +1208,11 @@ internal impl Renderer
                     .dataEntries[index]  = placeholder.entry
                 }
             }
+
+            for binding in streaming.bindingsOf(cast(u32, index))
+            {
+                discard try .imagePlaceholder(slotPlaceholder(binding.slot))
+            }
         }
     }
 
@@ -1224,6 +1229,19 @@ internal impl Renderer
         }
 
         return deref placeholder
+    }
+
+    // Returns the entry a material reads in `slot` for an image bound to `entry`: the neutral
+    // texture of that slot while the image is absent, whatever its other slots read.
+    mtd const slotEntry(entry: Descriptor, slot: u64)->u32
+    {
+        for placeholder in .imagePlaceholders where placeholder.texture.isValid() and placeholder.entry.index == entry.index
+        {
+            let neutral = ref .imagePlaceholders[cast(u32, slotPlaceholder(slot))]
+            return neutral.texture.isValid() ? neutral.entry.index : entry.index
+        }
+
+        return entry.index
     }
 
     // Plans image deliveries before the shared upload scheduler admits them.
@@ -1442,7 +1460,12 @@ internal impl Renderer
                 let payload = parts[0].bytes[#sizeof(StreamedLevels) until parts[0].bytes.count]
                 if replacement.texture.isValid()
                 {
+                    // The payload is the first level alone: the device builds the others.
                     try .device.writeTexture({replacement.texture}, payload)
+                    if let device = streaming.uploads.device
+                    {
+                        try device.generateStreamedMipmaps(replacement.texture)
+                    }
                 }
                 else
                 {
@@ -1564,7 +1587,7 @@ internal impl Renderer
             let slot     = binding.slot
             let material = binding.material
             let pass     = isColorSlot(slot) ? 0 : 1
-            let entry    = replacements[pass].entry.index
+            let entry    = .slotEntry(replacements[pass].entry, slot)
             .materials[material].maps[slot].texture        = entry
             .materialTable[material].maps[slot].texture    = entry
             .materialTable[material].textures[slot].row1.w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
@@ -1625,28 +1648,27 @@ internal impl Renderer
     }
 }
 
-// Returns the texel that stands for image `image` until its levels are resident: what a material
-// reads where it has no texture. Black for an image only emissive slots read as color, the flat
-// normal for one normal slots read as data, white otherwise.
-private func neutralKind(bindings: [..] const ImageBinding, color: bool)->TexturePlaceholder
+// Returns the texel that stands for an image bound to `slot` until its levels are resident: what
+// a material reads where it has no texture. Black for the emission, the flat normal for a normal
+// map, white otherwise.
+private func slotPlaceholder(slot: u64)->TexturePlaceholder
 {
-    var special = false
-    for binding in bindings where isColorSlot(binding.slot) == color
+    if isColorSlot(slot)
     {
-        let slot = binding.slot
-        if color ? slot == cast(u32, TextureSlot.Emissive) : slot == cast(u32, TextureSlot.Normal) or slot == cast(u32, TextureSlot.ClearcoatNormal)
-        {
-            special = true
-        }
-        else
-        {
-            return color ? .ColorWhite : .DataWhite
-        }
+        return slot == cast(u64, TextureSlot.Emissive) ? .ColorBlack : .ColorWhite
     }
 
-    if special
+    return isNormalSlot(slot) ? .DataNormal : .DataWhite
+}
+
+// Returns the placeholder that holds the color or data textures of an image of `bindings` while
+// it is absent: that of its first such slot. Each material reads the one of its own slot
+// ([[Renderer.slotEntry]]).
+private func neutralKind(bindings: [..] const ImageBinding, color: bool)->TexturePlaceholder
+{
+    for binding in bindings where isColorSlot(binding.slot) == color
     {
-        return color ? .ColorBlack : .DataNormal
+        return slotPlaceholder(binding.slot)
     }
 
     return color ? .ColorWhite : .DataWhite

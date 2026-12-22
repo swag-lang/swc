@@ -721,7 +721,7 @@ internal struct GpuProbeVolume
     rays:       [4] u32      // Rays per probe, fixed rays, ray budget, frame.
     atlases:    [4] u32      // Irradiance atlas, distance atlas, sampler, probe data: descriptors.
     atlasScale: [4] f32      // One over the size of the irradiance atlas, then of the distance atlas.
-    params:     [4] f32      // Hysteresis per frame, bias over spacing, intensity, frame of the last lighting edit.
+    params:     [4] f32      // Hysteresis per frame, bias over spacing, intensity, bits of the frame of the last lighting edit.
     rotation:   [12] f32     // Rows of the rotation of the rays, three words and one unused each.
     cascades:   [32] u32     // Per cascade: grid coordinate of its first probe, then spacing and its inverse.
     schedule:   [4] u32      // Schedule descriptor, last occluder edit, skip probe emitter sampling (direct mesh pass or no emitters), sheet cache active.

@@ -9,6 +9,7 @@ enum VulkanStreamCopyKind
     BufferPrefix
     Image
     Preserve
+    Mipmaps
 }
 
 struct VulkanStreamStaging
@@ -37,6 +38,7 @@ struct VulkanStreamCopy
     sampledLayout: VkImageLayout
     sourceLayout:  VkImageLayout
     scratch:       VulkanStreamStaging
+    levels:        u32
 }
 
 struct VulkanStreamRead
@@ -162,11 +164,39 @@ impl VulkanStreamBatch
                 }
 
                 .transition(copy.image, target, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy.sampledLayout)
+
+            case .Mipmaps:
+                .recordMipmaps(copy)
             }
         }
 
         .barrier()
         try check(vk.vkd.vkEndCommandBuffer(.commands), "vkEndCommandBuffer")
+    }
+
+    // Builds the levels of an image after its first, which an earlier copy of the batch wrote.
+    mtd recordMipmaps(copy: *const VulkanStreamCopy)
+    {
+        let vk    = unwrap .device
+        var level = copy.imageRegion.imageSubresource
+        var size  = [cast(s32, copy.imageRegion.imageExtent.width), cast(s32, copy.imageRegion.imageExtent.height)]
+        .transition(copy.image, level, copy.sampledLayout, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+        for index in 1 until copy.levels
+        {
+            let source = level
+            let next   = [Math.max(size[0] / 2, 1), Math.max(size[1] / 2, 1)]
+            level.mipLevel = index
+            .transition(copy.image, level, .VK_IMAGE_LAYOUT_UNDEFINED, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
+            var blit = VkImageBlit{srcSubresource: source, dstSubresource: level}
+            blit.srcOffsets[1] = {size[0], size[1], 1}
+            blit.dstOffsets[1] = {next[0], next[1], 1}
+            vk.vkd.vkCmdBlitImage(.commands, copy.image, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref blit, .VK_FILTER_LINEAR)
+            .transition(copy.image, source, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy.sampledLayout)
+            .transition(copy.image, level, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+            size = next
+        }
+
+        .transition(copy.image, level, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, copy.sampledLayout)
     }
 
     mtd release()
@@ -382,6 +412,37 @@ impl VulkanDevice
         batch.copies.add(copy)
         texture.lastStream = batch.sequence
         image.states[level * image.faces + face] = .ShaderRead
+    }
+
+    // Builds the levels of the 2D texture `handle` after its first, which was just written, with
+    // the transfers being captured or the uploads of the frame.
+    mtd generateStreamedMipmaps(handle: TextureHandle) fail
+    {
+        let texture = try .texture(handle)
+        let image   = ref texture.image
+        if image.levels < 2
+        {
+            return
+        }
+
+        if not .captureTransfers
+        {
+            try .settleImage(image, .CopyDest)
+            .recordMipmaps(try .uploadCommands(), image)
+            try .settleImage(image, .ShaderRead)
+            return
+        }
+
+        let batch = try .streamBatch()
+        batch.copies.add(VulkanStreamCopy{kind: .Mipmaps, image: image.image, levels: image.levels,
+                                          sampledLayout: imageLayout(image, .ShaderRead, stateInfo(.ShaderRead, .All, .meshShaders)),
+                                          imageRegion: {imageSubresource: {aspectMask: image.aspect, layerCount: 1},
+                                                        imageExtent: {image.width, image.height, 1}}})
+        texture.lastStream = batch.sequence
+        for level in image.levels
+        {
+            image.states[level] = .ShaderRead
+        }
     }
 
     mtd capturePreservedLevels(source, target: *VulkanTexture, regions: [..] const VkImageCopy) fail

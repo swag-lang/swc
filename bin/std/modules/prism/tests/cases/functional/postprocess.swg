@@ -68,3 +68,35 @@ using Core, Core.Math
     Swag.require(post.bloomOffset == 16 * 13 + 8 * 6 + 4 * 3)
     Swag.require(post.chainTexels == post.bloomOffset + 33 * 27)
 }
+
+// A metered exposure restarts after frames without any post-processing.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    if not PostProcess.isSupported(gpu)
+    {
+        return
+    }
+
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene    = screenCube()
+    expect renderer.upload(ref scene)
+    renderer.settings.autoExposure.enabled = true
+    renderer.settings.bloom.intensity      = 0
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    for 3
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    Swag.require(renderer.post.meteredFrames != 0)
+    renderer.settings.autoExposure.enabled = false
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(renderer.post.meteredFrames == 0)
+}

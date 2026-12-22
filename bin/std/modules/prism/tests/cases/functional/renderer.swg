@@ -1736,3 +1736,34 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     Swag.require(diffuse.fallback().bits == diffuse.bits and clear.bits != diffuse.bits)
     Swag.require(ShaderKey.forPass(glass, .Shadow, false, false).fallback().bits == ShaderKey.forPass(0, .Shadow, false, false).fallback().bits)
 }
+
+// Panoramas of the same bytes in another channel order are other skies: each bakes its own
+// environment, whose content the probes tell apart, and showing one again bakes nothing.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    let options  = EnvironmentOptions{cubeSize: 16, specularSize: 16, sheenSize: 16}
+    var red      = Pixel.Image.create(8, 4, .RGBA8)
+    var blue     = Pixel.Image.create(8, 4, .BGRA8)
+    for image in [ref red, ref blue]
+    {
+        let texels = image.pixels.storage()
+        for texel in 8 * 4
+        {
+            texels[texel * 4]     = 255
+            texels[texel * 4 + 1] = 0
+            texels[texel * 4 + 2] = 0
+            texels[texel * 4 + 3] = 255
+        }
+    }
+
+    expect renderer.setEnvironment(red, options)
+    let first = unwrap renderer.environment
+    expect renderer.setEnvironment(blue, options)
+    let second = renderer.environment
+    Swag.require(renderer.environments.count == 2 and first != second and first.contentKey != second.contentKey)
+
+    expect renderer.setEnvironment(red, options)
+    Swag.require(renderer.environments.count == 2 and renderer.environment == first)
+}

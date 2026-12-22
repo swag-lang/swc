@@ -864,20 +864,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   independent of drawing order.
 - Related: std.prism.geometry.023, std.prism.geometry.024
 
-### std.prism.geometry.034 — Consume cluster-cut readback once per submitted cut
-
-- Evidence: a slot with only seeded views can pass the feedback
-  length check after its pending view and caster arrays are
-  cleared. When the slot records no new cut, its feedback lengths
-  remain valid and later frames can invalidate and traverse the
-  same global cluster demand buffer again.
-- Next: mark each submitted result consumed after copying.
-  Disable cuts after a seed-only cut in a scene with GPU
-  instance culling still active and count readbacks per slot.
-- Done when: each submitted cut contributes feedback at most
-  once and frames without a cut do no repeated demand readback.
-- Related: std.prism.geometry.006, std.prism.streaming.017
-
 ### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
 
 - Evidence: a tiled pick of a retained frame restores its camera
@@ -905,21 +891,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: the fallback follows the configured hysteresis
   and still switches after crossing the actual exit threshold.
 - Related: std.prism.geometry.001
-
-### std.prism.geometry.041 — Bound indirect instance-tree dispatches across shadow views
-
-- Evidence: shadow culling dispatches the tree root by view on Y,
-  then appends all surviving node and view pairs into the X count
-  of each indirect descendant dispatch. With 100,000 instances in
-  1,563 leaves and 48 overlapping spot views, the leaf dispatch
-  can need 75,024 groups on X, past Vulkan's guaranteed 65,535.
-- Next: capture the indirect group counts for overlapping views
-  above the device limit. Tile or batch the node and view pairs
-  and compare caster coverage with the traversal that skips the
-  instance tree.
-- Done when: every dispatch fits the device and each surviving
-  pair contributes its casters once.
-- Related: std.prism.geometry.007
 
 ### std.prism.geometry.043 — Preserve small HLOD triangles across distant cell offsets
 
@@ -1017,20 +988,6 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
   used for its projected cut.
 - Related: std.prism.geometry.003, std.prism.geometry.006
 
-### std.prism.geometry.054 — Refresh caster LODs in every virtual shadow atlas
-
-- Evidence: changing the global mesh shadow tolerance marks
-  the default view's virtual shadow pages for redraw. Named
-  views hold separate atlases, and unchanged geometry residency
-  leaves those pages using their previous caster level.
-- Next: warm two named views on a static caster with two
-  resident levels of distinct silhouette. Change the tolerance
-  to zero and compare the cached views with freshly drawn
-  atlases. Carry the tolerance change to each active atlas.
-- Done when: all views redraw affected pages once, and
-  assigning the same tolerance again leaves the pages reusable.
-- Related: std.prism.geometry.027, std.prism.geometry.041
-
 ### std.prism.geometry.056 — Seed resident cluster cuts for mounted HLOD meshes
 
 - Evidence: the renderer builds its primitive eligibility table
@@ -1061,7 +1018,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 - Done when: steady scene size bounds the retained history,
   replacement placements receive their own decisions and
   persistent placements still reuse valid feedback.
-- Related: std.prism.geometry.034, std.prism.geometry.037
+- Related: std.prism.geometry.037
 
 ### std.prism.geometry.067 — Prepare only submitted pipelines for tiled picking
 
@@ -1120,16 +1077,14 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.078 — Keep cluster cut buffer descriptors within the storage range limit
 
-- Evidence: cluster view, output and visibility buffers grow by
-  fifty percent and expose the entire allocation through their
-  storage descriptors. A 96 MiB cut can consequently declare a
-  144 MiB range on a device with a 128 MiB limit, although the
-  data needed for this frame fits.
-- Next: exercise each growth path with a test storage range limit.
-  Bound the descriptor for a fitting cut and select a segmented or
-  classic path before a cut whose working data exceeds the limit.
-- Done when: fitting cuts keep their full data and no path issues
-  a descriptor beyond the device's supported range.
+- Evidence: the room for growth of the cut, culling and draw
+  tables stops at the device's storage range, but a cut whose
+  data for the frame exceeds that range still gets a buffer and
+  a descriptor of its whole size.
+- Next: exercise a cut above a test storage range limit and
+  select a segmented or classic path before preparing it.
+- Done when: no path issues a descriptor beyond the device's
+  supported range and the affected casters keep their coverage.
 - Related: std.prism.geometry.001, std.prism.geometry.055
 
 ### std.prism.geometry.081 — Keep cluster bounds conservative at large world coordinates

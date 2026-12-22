@@ -1290,7 +1290,13 @@ internal impl Renderer
 
                 if d.reflects or screenSettings.reflections.enabled
                 {
-                    me.screenSpace.updateReflectionAge(d.world, ref d.frame.environment, me.frameSun())
+                    let sun       = me.frameSun()
+                    let headlight = not d.world.lightCount() and not sun.live
+                    let probed    = d.probes.irradiance.isValid()
+                    let inputs    = ReflectionInputs{headlight: headlight ? me.settings.headlight : 0,
+                                                     probeIntensity: probed ? me.settings.globalIllumination.intensity : -1,
+                                                     reach: d.reflects ? me.settings.tracedReflections.distance : 0}
+                    me.screenSpace.updateReflectionAge(d.world, ref d.frame.environment, sun, inputs)
                 }
 
                 me.screenSpace.probes = d.probes.irradiance.isValid() ? ScreenProbes{me.globalIllumination.probeVolumeIndex(), me.globalIllumination.probeDataIndex(), d.probes, me.globalIllumination.volume.frame, me.globalIllumination.gatherFrame, me.globalIllumination.lightingAge()} : ScreenProbes{}
@@ -1329,7 +1335,10 @@ internal impl Renderer
                    try GlassReflectionPass.prepareFilters(me.device, me.deferredPipelines, ref me.glassHistoryPipeline, ref me.glassSpatialPipeline)
                 {
                     // On placement edits also compare the reflected target, not just the pane.
-                    let hasPrevious = me.temporal.valid and me.glassHistoryFrame + 1 == me.temporal.frameIndex
+                    // The cells of a grid of another size cover other pixels.
+                    let hasPrevious = me.temporal.valid and
+                                      me.glassHistoryFrame + 1 == me.temporal.frameIndex and
+                                      me.glassHistoryGrid == glassReflections.grid[1]
                     let history = glassReflections.resolveHistory(graph,
                                                                   me.glassHistoryPipeline,
                                                                   me.screenSpace.cut,
@@ -1346,6 +1355,7 @@ internal impl Renderer
                     transparentPass.frame.glassTextures[1] |= 0x80000000
                     me.glassHistoryFrame  = me.temporal.frameIndex
                     me.glassHistoryOrigin = glassReflections.grid[0]
+                    me.glassHistoryGrid   = glassReflections.grid[1]
                     recorders.add(glassHistory)
                     recorders.add(glassSpatial)
                 }
@@ -2051,6 +2061,10 @@ internal impl Renderer
             if me.postProcessing
             {
                 me.post.declare(graph, lit, me.settings, outputPass, recorders)
+            }
+            else
+            {
+                me.post.resetExposure()
             }
 
             outputPass.sceneColor = lit

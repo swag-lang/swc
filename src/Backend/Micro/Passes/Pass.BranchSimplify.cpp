@@ -4396,24 +4396,14 @@ namespace
         MicroReg       index   = value.reg;
         if (mask.low)
         {
-            index = nextVirtualIntRegs.take();
-            MicroInstrOperand copyOps[3];
-            copyOps[0].reg    = index;
-            copyOps[1].reg    = value.reg;
-            copyOps[2].opBits = value.bits;
+            index              = nextVirtualIntRegs.take();
+            const auto copyOps = MicroOperands::regReg(index, value.reg, value.bits);
             storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::LoadRegReg, copyOps);
-            MicroInstrOperand subOps[4];
-            subOps[0].reg     = index;
-            subOps[1].opBits  = value.bits;
-            subOps[2].microOp = MicroOp::Subtract;
-            subOps[3].setImmediateValue(ApInt(mask.low, numBits));
+            const auto subOps = MicroOperands::regOpImm(index, value.bits, MicroOp::Subtract, ApInt(mask.low, numBits));
             storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::OpBinaryRegImm, subOps);
         }
 
-        MicroInstrOperand cmpOps[3];
-        cmpOps[0].reg    = index;
-        cmpOps[1].opBits = value.bits;
-        cmpOps[2].setImmediateValue(ApInt(mask.high - mask.low, numBits));
+        const auto cmpOps = MicroOperands::regImm(index, value.bits, ApInt(mask.high - mask.low, numBits));
         storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::CmpRegImm, cmpOps);
         return index;
     }
@@ -4422,19 +4412,11 @@ namespace
     // The shift leaves the mask alone, so a loop can keep it in a register.
     MicroReg emitEqualityChainTableShift(MicroStorage& storage, MicroOperandStorage& operands, LazyVirtualIntRegs& nextVirtualIntRegs, const MicroInstrRef beforeRef, const MicroReg index, const uint64_t bitMask)
     {
-        const MicroReg    table  = nextVirtualIntRegs.take();
-        const MicroReg    result = nextVirtualIntRegs.take();
-        MicroInstrOperand tableOps[3];
-        tableOps[0].reg    = table;
-        tableOps[1].opBits = MicroOpBits::B64;
-        tableOps[2].setImmediateValue(ApInt(bitMask, 64));
+        const MicroReg table    = nextVirtualIntRegs.take();
+        const MicroReg result   = nextVirtualIntRegs.take();
+        const auto     tableOps = MicroOperands::regImm(table, MicroOpBits::B64, ApInt(bitMask, 64));
         storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::LoadRegImm, tableOps);
-        MicroInstrOperand shiftOps[5];
-        shiftOps[0].reg     = result;
-        shiftOps[1].reg     = table;
-        shiftOps[2].reg     = index;
-        shiftOps[3].opBits  = MicroOpBits::B64;
-        shiftOps[4].microOp = MicroOp::ShiftRight;
+        const auto shiftOps = MicroOperands::regRegRegOp(result, table, index, MicroOpBits::B64, MicroOp::ShiftRight);
         storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::OpBinaryRegRegReg, shiftOps);
         return result;
     }
@@ -4725,32 +4707,21 @@ namespace
             uint64_t otherLabelId = takenOps[2].valueU64;
             if (!exitsWhenOther)
             {
-                otherLabelId = context.builder->createLabel().get();
-                MicroInstrOperand labelOps[1];
-                labelOps[0].valueU64 = otherLabelId;
+                otherLabelId        = context.builder->createLabel().get();
+                const auto labelOps = MicroOperands::value(otherLabelId);
                 storage.insertDerivedBefore(operands, layout.order[last + 1], MicroInstrOpcode::Label, labelOps);
             }
 
             // The copies between the links stay ahead of the test: .F may read them.
-            const MicroInstrRef insertRef = layout.order[last - 1];
-            const MicroReg      index     = emitEqualityChainRangeCompare(storage, operands, nextVirtualIntRegs, insertRef, value, mask);
-            MicroInstrOperand   rangeJumpOps[3];
-            rangeJumpOps[0].cpuCond  = MicroCond::Above;
-            rangeJumpOps[1].opBits   = takenOps[1].opBits;
-            rangeJumpOps[2].valueU64 = otherLabelId;
+            const MicroInstrRef insertRef    = layout.order[last - 1];
+            const MicroReg      index        = emitEqualityChainRangeCompare(storage, operands, nextVirtualIntRegs, insertRef, value, mask);
+            const auto          rangeJumpOps = MicroOperands::jump(MicroCond::Above, takenOps[1].opBits, otherLabelId);
             storage.insertDerivedBefore(operands, insertRef, MicroInstrOpcode::JumpCond, rangeJumpOps);
 
-            const MicroReg    table = emitEqualityChainTableShift(storage, operands, nextVirtualIntRegs, insertRef, index, bitMask);
-            MicroInstrOperand andOps[4];
-            andOps[0].reg     = table;
-            andOps[1].opBits  = MicroOpBits::B32;
-            andOps[2].microOp = MicroOp::And;
-            andOps[3].setImmediateValue(ApInt(1, 32));
+            const MicroReg table  = emitEqualityChainTableShift(storage, operands, nextVirtualIntRegs, insertRef, index, bitMask);
+            const auto     andOps = MicroOperands::regOpImm(table, MicroOpBits::B32, MicroOp::And, ApInt(1, 32));
             storage.insertDerivedBefore(operands, insertRef, MicroInstrOpcode::OpBinaryRegImm, andOps);
-            MicroInstrOperand testOps[3];
-            testOps[0].reg    = table;
-            testOps[1].opBits = MicroOpBits::B32;
-            testOps[2].setImmediateValue(ApInt(uint64_t{0}, 32));
+            const auto testOps = MicroOperands::regImm(table, MicroOpBits::B32, ApInt(uint64_t{0}, 32));
             storage.insertDerivedBefore(operands, insertRef, MicroInstrOpcode::CmpRegImm, testOps);
             takenOps[0].cpuCond = exitsWhenOther ? MicroCond::Equal : MicroCond::NotEqual;
             storage.insertDerivedBefore(operands, insertRef, MicroInstrOpcode::JumpCond, takenOps);
@@ -9139,14 +9110,7 @@ namespace
             const auto extendOps = MicroOperands::regRegExtend(indexReg, indexReg, MicroOpBits::B64, MicroOpBits::B8);
             storage.insertDerivedBefore(operands, firstLoadRef, MicroInstrOpcode::LoadZeroExtRegReg, extendOps);
 
-            MicroInstrOperand loadOps[8];
-            loadOps[0].reg      = resultReg;
-            loadOps[1].reg      = baseReg;
-            loadOps[2].reg      = indexReg;
-            loadOps[3].opBits   = loadBits;
-            loadOps[4].opBits   = MicroOpBits::B64;
-            loadOps[5].valueU64 = cellBytes;
-            loadOps[6].valueU64 = lowOffset;
+            const auto loadOps = MicroOperands::regAmc<8>(resultReg, baseReg, indexReg, loadBits, MicroOpBits::B64, cellBytes, lowOffset);
             storage.insertDerivedBefore(operands, firstLoadRef, MicroInstrOpcode::LoadAmcRegMem, loadOps);
 
             storage.erase(it.current);

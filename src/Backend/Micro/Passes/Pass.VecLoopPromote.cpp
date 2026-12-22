@@ -534,12 +534,7 @@ namespace
                     }
                     else
                     {
-                        MicroInstrOperand shift[5];
-                        shift[0].reg     = destination;
-                        shift[1].reg     = promotedReg;
-                        shift[2].opBits  = MicroOpBits::B128;
-                        shift[3].microOp = MicroOp::VecShiftRightBytes;
-                        shift[4].setImmediateValue(ApInt(8, 8));
+                        const auto shift = MicroOperands::regRegOpImm(destination, promotedReg, MicroOpBits::B128, MicroOp::VecShiftRightBytes, ApInt(8, 8));
                         storage.insertDerivedBefore(operands, instrRefs[access.instIndex], MicroInstrOpcode::OpBinaryRegRegImm, shift);
                     }
                     storage.erase(instrRefs[access.instIndex]);

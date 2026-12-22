@@ -629,13 +629,7 @@ namespace InstructionCombine
         const MicroReg mask = MicroReg::virtualFloatReg(ctx.nextVirtualFloatRegIndex++);
         const MicroReg ones = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
 
-        MicroInstrOperand compareOps[6];
-        compareOps[0].reg      = mask;
-        compareOps[1].reg      = left;
-        compareOps[2].reg      = right;
-        compareOps[3].opBits   = MicroOpBits::B128;
-        compareOps[4].microOp  = lane == MicroOpBits::B32 ? MicroOp::VecCmpF32 : MicroOp::VecCmpF64;
-        compareOps[5].valueU64 = predicate;
+        const auto compareOps = MicroOperands::regRegRegOpImm(mask, left, right, MicroOpBits::B128, lane == MicroOpBits::B32 ? MicroOp::VecCmpF32 : MicroOp::VecCmpF64, predicate);
         ctx.emitInsertBefore(ref, MicroInstrOpcode::OpTernaryRegRegRegImm, compareOps);
 
         // A lane narrower than the accumulator is sign-extended to all ones.

@@ -2469,14 +2469,7 @@ namespace PostRaPeephole
                               copyOps[1].reg != result && !ctx.isPrivateFrameBase(copyOps[1].reg) &&
                               copyOps[2].opBits == address[3].opBits && index != result && !ctx.isClaimed(copyRef);
 
-        MicroInstrOperand folded[8] = {};
-        folded[0].reg               = result;
-        folded[1].reg               = foldCopy ? copyOps[1].reg : result;
-        folded[2].reg               = index;
-        folded[3].opBits            = address[3].opBits;
-        folded[4].opBits            = MicroOpBits::B64;
-        folded[5].valueU64          = scale;
-        folded[6].valueU64          = address[6].valueU64;
+        const auto folded = MicroOperands::regAmc<8>(result, foldCopy ? copyOps[1].reg : result, index, address[3].opBits, MicroOpBits::B64, scale, address[6].valueU64);
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, folded) ||
             !ctx.claimAll({addressRef, addRef, foldCopy ? copyRef : addressRef}))
             return false;
@@ -2763,14 +2756,7 @@ namespace PostRaPeephole
         if (!ctx.areCpuFlagsDeadAfter(addRef))
             return false;
 
-        MicroInstrOperand indexed[8] = {};
-        indexed[0].reg               = address;
-        indexed[1].reg               = base;
-        indexed[2].reg               = add[1].reg;
-        indexed[3].opBits            = MicroOpBits::B64;
-        indexed[4].opBits            = MicroOpBits::B64;
-        indexed[5].valueU64          = 1;
-        indexed[6].valueU64          = disp;
+        const auto indexed = MicroOperands::regAmc<8>(address, base, add[1].reg, MicroOpBits::B64, MicroOpBits::B64, 1, disp);
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, indexed) || !ctx.claimAll({leaRef, addRef}))
             return false;
         ctx.emitRewrite(addRef, MicroInstrOpcode::LoadAddrAmcRegMem, indexed, true);
@@ -2813,13 +2799,7 @@ namespace PostRaPeephole
             !ctx.areCpuFlagsDeadAfter(addRef))
             return false;
 
-        MicroInstrOperand scaled[8] = {};
-        scaled[0].reg               = value;
-        scaled[1].reg               = addOps[1].reg;
-        scaled[2].reg               = value;
-        scaled[3].opBits            = MicroOpBits::B64;
-        scaled[4].opBits            = MicroOpBits::B64;
-        scaled[5].valueU64          = 2;
+        const auto scaled = MicroOperands::regAmc<8>(value, addOps[1].reg, value, MicroOpBits::B64, MicroOpBits::B64, 2, 0);
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, scaled) || !ctx.claimAll({doubleRef, addRef}))
             return false;
         ctx.emitRewrite(addRef, MicroInstrOpcode::LoadAddrAmcRegMem, scaled, true);
@@ -2864,13 +2844,7 @@ namespace PostRaPeephole
             !ctx.areCpuFlagsDeadAfter(ref))
             return false;
 
-        MicroInstrOperand scaledAddress[8] = {};
-        scaledAddress[0].reg               = result;
-        scaledAddress[1].reg               = scaled;
-        scaledAddress[2].reg               = scaled;
-        scaledAddress[3].opBits            = address[3].opBits;
-        scaledAddress[4].opBits            = MicroOpBits::B64;
-        scaledAddress[5].valueU64          = factor - 1;
+        const auto scaledAddress = MicroOperands::regAmc<8>(result, scaled, scaled, address[3].opBits, MicroOpBits::B64, factor - 1, 0);
 
         const auto add = MicroOperands::regRegOp(result, other, address[3].opBits, MicroOp::Add);
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadAddrAmcRegMem, scaledAddress) ||

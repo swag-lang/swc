@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 
 #if SWC_HAS_UNITTEST
@@ -1369,15 +1370,7 @@ SWC_TEST_BEGIN(SlpVectorize_IndexedReadModifyWriteProofs)
         {
             // No emitter produces this read-modify-write form, so it is placed before an anchor
             // instruction that is then removed, which appends it through the public storage API.
-            MicroInstrOperand ops[8] = {};
-            ops[0].reg               = base;
-            ops[1].reg               = index;
-            ops[2].reg               = mask;
-            ops[3].opBits            = MicroOpBits::B64;
-            ops[4].opBits            = MicroOpBits::B32;
-            ops[5].valueU64          = 4;
-            ops[6].valueU64          = lane * 4;
-            ops[7].microOp           = MicroOp::Xor;
+            const auto ops = MicroOperands::regAmcOp(base, index, mask, MicroOpBits::B64, MicroOpBits::B32, 4, lane * 4, MicroOp::Xor);
             builder.emitRet();
             const MicroInstrRef anchor = builder.instructions().lastInstructionRef();
             builder.instructions().insertDerivedBefore(builder.operands(), anchor, MicroInstrOpcode::OpBinaryAmcMemReg, ops);

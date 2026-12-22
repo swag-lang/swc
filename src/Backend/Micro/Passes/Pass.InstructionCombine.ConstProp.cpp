@@ -791,12 +791,7 @@ namespace InstructionCombine
             case MicroInstrOpcode::LoadZeroExtAmcRegMem:
             {
                 // [dst, base, index, dstBits, srcBits, mul, add] -> [dst, base, dstBits, srcBits, off]
-                MicroInstrOperand newOps[5];
-                newOps[0].reg      = ops[0].reg;
-                newOps[1].reg      = base;
-                newOps[2].opBits   = ops[3].opBits;
-                newOps[3].opBits   = ops[4].opBits;
-                newOps[4].valueU64 = offsetU64;
+                const auto newOps = MicroOperands::regMemExtend(ops[0].reg, base, ops[3].opBits, ops[4].opBits, offsetU64);
                 ctx.emitRewrite(ref, inst.op == MicroInstrOpcode::LoadSignedExtAmcRegMem ? MicroInstrOpcode::LoadSignedExtRegMem : MicroInstrOpcode::LoadZeroExtRegMem, newOps);
                 return true;
             }

@@ -195,13 +195,7 @@ namespace InstructionCombine
             if (!ctx.areCpuFlagsDeadAfter(ref) ||
                 !ctx.claimAll({ref, copyRef.isValid() ? copyRef : ref}))
                 return false;
-            MicroInstrOperand address[8] = {};
-            address[0].reg               = ops[0].reg;
-            address[1].reg               = ops[1].reg;
-            address[2].reg               = ops[1].reg;
-            address[3].opBits            = bits;
-            address[4].opBits            = MicroOpBits::B64;
-            address[5].valueU64          = 1;
+            const auto address = MicroOperands::regAmc<8>(ops[0].reg, ops[1].reg, ops[1].reg, bits, MicroOpBits::B64, 1, 0);
             ctx.emitRewrite(ref, MicroInstrOpcode::LoadAddrAmcRegMem, address, true);
             return true;
         }
@@ -2761,14 +2755,7 @@ namespace InstructionCombine
             !ctx.claimAll({ref}))
             return false;
 
-        MicroInstrOperand wideLoad[7] = {};
-        wideLoad[0].reg               = ops[0].reg;
-        wideLoad[1].reg               = first.base;
-        wideLoad[2].reg               = first.index;
-        wideLoad[3].opBits            = MicroOpBits::B32;
-        wideLoad[4].opBits            = MicroOpBits::B64;
-        wideLoad[5].valueU64          = first.scale;
-        wideLoad[6].valueU64          = first.offset;
+        const auto wideLoad = MicroOperands::regAmc(ops[0].reg, first.base, first.index, MicroOpBits::B32, MicroOpBits::B64, first.scale, first.offset);
         ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadAmcRegMem, wideLoad);
         const auto swap = MicroOperands::regOp(ops[0].reg, MicroOpBits::B32, MicroOp::ByteSwap);
         ctx.emitRewrite(ref, MicroInstrOpcode::OpUnaryReg, swap);

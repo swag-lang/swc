@@ -227,13 +227,7 @@ namespace InstructionCombine
             if (!ctx.claimAll({ref, def.instRef}))
                 return false;
 
-            MicroInstrOperand address[8] = {};
-            address[0].reg               = dst;
-            address[1].reg               = imm == 1 ? source : MicroReg::noBase();
-            address[2].reg               = source;
-            address[3].opBits            = opBits;
-            address[4].opBits            = MicroOpBits::B64;
-            address[5].valueU64          = imm == 1 ? 1 : 1ull << imm;
+            const auto address = MicroOperands::regAmc<8>(dst, imm == 1 ? source : MicroReg::noBase(), source, opBits, MicroOpBits::B64, imm == 1 ? 1 : 1ull << imm, 0);
             ctx.emitRewrite(ref, MicroInstrOpcode::LoadAddrAmcRegMem, address, true);
             return true;
         }

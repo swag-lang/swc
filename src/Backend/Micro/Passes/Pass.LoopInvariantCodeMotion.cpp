@@ -643,14 +643,7 @@ namespace
                 // into one register for the loop instead of one per read.
                 rewritten[outerLayout.addIdx].valueU64 = static_cast<uint64_t>(add);
 
-                MicroInstrOperand rootedOps[8] = {};
-                rootedOps[0].reg               = rooted;
-                rootedOps[1].reg               = outerBase;
-                rootedOps[2].reg               = fixed;
-                rootedOps[3].opBits            = MicroOpBits::B64;
-                rootedOps[4].opBits            = MicroOpBits::B64;
-                rootedOps[5].valueU64          = scale;
-                rootedOps[6].valueU64          = 0;
+                const auto rootedOps = MicroOperands::regAmc<8>(rooted, outerBase, fixed, MicroOpBits::B64, MicroOpBits::B64, scale, 0);
                 if (subtractFixed)
                 {
                     const auto copy = MicroOperands::regReg(rooted, outerBase, MicroOpBits::B64);

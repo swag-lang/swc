@@ -1264,15 +1264,8 @@ SWC_TEST_BEGIN(PostRAPeephole_ErasesPrivateFrameReloadAfterBranch)
         const auto     skip = builder.createLabel();
         builder.emitLoadRegMem(value, base, 8, MicroOpBits::B64);
         builder.emitCmpRegImm(value, ApInt(0, 8), MicroOpBits::B8);
-        const MicroInstrRef oldCompare = builder.instructions().lastInstructionRef();
-        MicroInstrOperand   indexedCompare[7];
-        indexedCompare[0].reg      = value;
-        indexedCompare[1].reg      = index;
-        indexedCompare[2].opBits   = MicroOpBits::B8;
-        indexedCompare[3].opBits   = MicroOpBits::B64;
-        indexedCompare[4].valueU64 = 1;
-        indexedCompare[5].valueU64 = 0;
-        indexedCompare[6].setImmediateValue(ApInt(0, 8));
+        const MicroInstrRef oldCompare     = builder.instructions().lastInstructionRef();
+        const auto          indexedCompare = MicroOperands::amcImm(value, index, MicroOpBits::B8, MicroOpBits::B64, 1, 0, ApInt(0, 8));
         builder.instructions().insertDerivedBefore(builder.operands(), oldCompare, MicroInstrOpcode::CmpAmcImm, indexedCompare);
         builder.instructions().erase(oldCompare);
         builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, skip);
@@ -1391,15 +1384,8 @@ SWC_TEST_BEGIN(PostRAPeephole_ForwardsPrivateFrameReloadAcrossBranches)
         builder.placeLabel(join);
         builder.emitLoadRegMem(result, localBase, 8, MicroOpBits::B64);
         builder.emitCmpRegImm(result, ApInt(0, 8), MicroOpBits::B8);
-        const MicroInstrRef oldCompare        = builder.instructions().lastInstructionRef();
-        MicroInstrOperand   indexedCompare[7] = {};
-        indexedCompare[0].reg                 = result;
-        indexedCompare[1].reg                 = index;
-        indexedCompare[2].opBits              = MicroOpBits::B8;
-        indexedCompare[3].opBits              = MicroOpBits::B64;
-        indexedCompare[4].valueU64            = 1;
-        indexedCompare[5].valueU64            = 0;
-        indexedCompare[6].setImmediateValue(ApInt(0, 8));
+        const MicroInstrRef oldCompare     = builder.instructions().lastInstructionRef();
+        const auto          indexedCompare = MicroOperands::amcImm(result, index, MicroOpBits::B8, MicroOpBits::B64, 1, 0, ApInt(0, 8));
         builder.instructions().insertDerivedBefore(builder.operands(), oldCompare, MicroInstrOpcode::CmpAmcImm, indexedCompare);
         builder.instructions().erase(oldCompare);
         builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, done);
@@ -1528,15 +1514,8 @@ SWC_TEST_BEGIN(PostRAPeephole_ForwardsLocalPointerAcrossDisjointSpill)
         builder.emitLoadMemReg(stackPointer, variant == 2 ? 0x88 : 0x80, other, MicroOpBits::B64);
         builder.emitLoadRegMem(result, localBase, 8, MicroOpBits::B64);
         builder.emitCmpRegImm(result, ApInt(0, 8), MicroOpBits::B8);
-        const MicroInstrRef oldCompare        = builder.instructions().lastInstructionRef();
-        MicroInstrOperand   indexedCompare[7] = {};
-        indexedCompare[0].reg                 = result;
-        indexedCompare[1].reg                 = index;
-        indexedCompare[2].opBits              = MicroOpBits::B8;
-        indexedCompare[3].opBits              = MicroOpBits::B64;
-        indexedCompare[4].valueU64            = 1;
-        indexedCompare[5].valueU64            = 0;
-        indexedCompare[6].setImmediateValue(ApInt(0, 8));
+        const MicroInstrRef oldCompare     = builder.instructions().lastInstructionRef();
+        const auto          indexedCompare = MicroOperands::amcImm(result, index, MicroOpBits::B8, MicroOpBits::B64, 1, 0, ApInt(0, 8));
         builder.instructions().insertDerivedBefore(builder.operands(), oldCompare, MicroInstrOpcode::CmpAmcImm, indexedCompare);
         builder.instructions().erase(oldCompare);
         builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, done);
@@ -2568,14 +2547,8 @@ SWC_TEST_BEGIN(PostRAPeephole_ByteSubtractKeepsKnownZeroExtension)
             builder.emitLoadZeroExtendRegMem(value, base, 0, MicroOpBits::B64, MicroOpBits::B8);
         if (mode == 5)
         {
-            const MicroInstrRef oldLoad    = builder.instructions().lastInstructionRef();
-            MicroInstrOperand   indexed[7] = {};
-            indexed[0].reg                 = value;
-            indexed[1].reg                 = base;
-            indexed[2].reg                 = MicroReg::intReg(8);
-            indexed[3].opBits              = MicroOpBits::B32;
-            indexed[4].opBits              = MicroOpBits::B8;
-            indexed[5].valueU64            = 1;
+            const MicroInstrRef oldLoad = builder.instructions().lastInstructionRef();
+            const auto          indexed = MicroOperands::regAmc(value, base, MicroReg::intReg(8), MicroOpBits::B32, MicroOpBits::B8, 1, 0);
             builder.instructions().insertDerivedBefore(builder.operands(), oldLoad,
                                                        MicroInstrOpcode::LoadZeroExtAmcRegMem, indexed);
             builder.instructions().erase(oldLoad);
@@ -3792,15 +3765,8 @@ SWC_TEST_BEGIN(PostRAPeephole_RepeatedZeroExtendUsesKnownWidth)
                             builder.emitLoadZeroExtendRegMem(value, base, 8, firstBits, sourceBits);
                         if (kind == 2)
                         {
-                            const auto        old        = builder.instructions().lastInstructionRef();
-                            MicroInstrOperand indexed[7] = {};
-                            indexed[0].reg               = value;
-                            indexed[1].reg               = base;
-                            indexed[2].reg               = index;
-                            indexed[3].opBits            = firstBits;
-                            indexed[4].opBits            = sourceBits;
-                            indexed[5].valueU64          = 2;
-                            indexed[6].valueU64          = 8;
+                            const auto old     = builder.instructions().lastInstructionRef();
+                            const auto indexed = MicroOperands::regAmc(value, base, index, firstBits, sourceBits, 2, 8);
                             builder.instructions().insertDerivedBefore(builder.operands(), old, MicroInstrOpcode::LoadZeroExtAmcRegMem, indexed);
                             builder.instructions().erase(old);
                         }
@@ -9948,15 +9914,8 @@ SWC_TEST_BEGIN(PostRAPeephole_GuardedAdjacentValueExecutes)
                         builder.emitLoadAmcRegMem(temporary, MicroOpBits::B64, base, element, scale, 64, MicroOpBits::B64);
                         const MicroInstrRef left = builder.instructions().lastInstructionRef();
                         builder.emitCmpRegReg(temporary, result, MicroOpBits::B64);
-                        const MicroInstrRef              placeholder = builder.instructions().lastInstructionRef();
-                        std::array<MicroInstrOperand, 7> compare{};
-                        compare[0].reg      = base;
-                        compare[1].reg      = element;
-                        compare[2].reg      = temporary;
-                        compare[3].opBits   = MicroOpBits::B64;
-                        compare[4].opBits   = test == Case::NarrowCompare ? MicroOpBits::B32 : MicroOpBits::B64;
-                        compare[5].valueU64 = scale;
-                        compare[6].valueU64 = 64 + scale * (test == Case::ComparedOtherAddress ? 2 : 1);
+                        const MicroInstrRef placeholder = builder.instructions().lastInstructionRef();
+                        const auto          compare     = MicroOperands::regAmc(base, element, temporary, MicroOpBits::B64, test == Case::NarrowCompare ? MicroOpBits::B32 : MicroOpBits::B64, scale, 64 + scale * (test == Case::ComparedOtherAddress ? 2 : 1));
                         builder.instructions().insertDerivedBefore(builder.operands(), placeholder, MicroInstrOpcode::CmpAmcReg, compare);
                         builder.instructions().erase(placeholder);
                         builder.emitLoadCondRegReg(element, result, test == Case::OppositeCondition ? MicroCond::AboveOrEqual : MicroCond::Below, MicroOpBits::B64);

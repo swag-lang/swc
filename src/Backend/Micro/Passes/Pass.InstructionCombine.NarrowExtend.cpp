@@ -941,12 +941,7 @@ namespace InstructionCombine
             return true;
         }
 
-        MicroInstrOperand loadOps[5];
-        loadOps[0].reg      = dst;
-        loadOps[1].reg      = ops[1].reg;
-        loadOps[2].opBits   = MicroOpBits::B32;
-        loadOps[3].opBits   = bits;
-        loadOps[4].valueU64 = ops[3].valueU64;
+        const auto loadOps = MicroOperands::regMemExtend(dst, ops[1].reg, MicroOpBits::B32, bits, ops[3].valueU64);
         ctx.emitRewrite(ref, MicroInstrOpcode::LoadZeroExtRegMem, loadOps);
         return true;
     }

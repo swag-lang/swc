@@ -2334,17 +2334,11 @@ namespace
             subtract[3].microOp           = MicroOp::Subtract;
             // The preceding dword subtraction zero-extended position, so
             // the dword LEA also restores the same full register on refill.
-            MicroInstrOperand recover[8] = {};
-            recover[0].reg               = position;
-            recover[1].reg               = position;
-            recover[2].reg               = start;
-            recover[3].opBits            = MicroOpBits::B32;
-            recover[4].opBits            = MicroOpBits::B64;
-            recover[5].valueU64          = 1;
+            const auto recover = MicroOperands::regAmc<8>(position, position, start, MicroOpBits::B32, MicroOpBits::B64, 1, 0);
             MicroInstr recovery;
             recovery.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
             recovery.numOperands = 8;
-            if (MicroPassHelpers::violatesEncoderConformance(context, recovery, recover))
+            if (MicroPassHelpers::violatesEncoderConformance(context, recovery, recover.data()))
                 continue;
 
             storage.insertDerivedBefore(operands, refs[index - 1], MicroInstrOpcode::OpBinaryRegReg, subtract);

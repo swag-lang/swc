@@ -2822,14 +2822,8 @@ namespace
             if (!root.index.isValid())
                 continue;
             SWC_ASSERT(fn.nextVirtualIntRegIndex < MicroReg::K_MAX_INDEX);
-            rootRegs[rootKey]            = MicroReg::virtualIntReg(fn.nextVirtualIntRegIndex++);
-            MicroInstrOperand address[8] = {};
-            address[0].reg               = rootRegs[rootKey];
-            address[1].reg               = root.reg;
-            address[2].reg               = root.index;
-            address[3].opBits            = MicroOpBits::B64;
-            address[4].opBits            = MicroOpBits::B64;
-            address[5].valueU64          = root.scale;
+            rootRegs[rootKey]  = MicroReg::virtualIntReg(fn.nextVirtualIntRegIndex++);
+            const auto address = MicroOperands::regAmc<8>(rootRegs[rootKey], root.reg, root.index, MicroOpBits::B64, MicroOpBits::B64, root.scale, 0);
             fn.storage->insertDerivedBefore(*fn.operands, loadInsertionRef, MicroInstrOpcode::LoadAddrAmcRegMem, address);
         }
 
@@ -2941,12 +2935,7 @@ namespace
                     {
                         // One 16-bit rotation already costs only two register shuffles.
                         // A permutation would add a constant-memory read without saving an instruction.
-                        std::array<MicroInstrOperand, 5> ops;
-                        ops[0].reg     = planRegs[planInstr.dst];
-                        ops[1].reg     = planRegs[planInstr.src];
-                        ops[2].opBits  = MicroOpBits::B128;
-                        ops[3].microOp = MicroOp::VecShuffleLow16;
-                        ops[4].setImmediateValue(ApInt(0xB1, 64));
+                        auto ops = MicroOperands::regRegOpImm(planRegs[planInstr.dst], planRegs[planInstr.src], MicroOpBits::B128, MicroOp::VecShuffleLow16, ApInt(0xB1, 64));
                         fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::OpBinaryRegRegImm, ops);
                         ops[1].reg     = planRegs[planInstr.dst];
                         ops[3].microOp = MicroOp::VecShuffleHigh16;
@@ -2989,12 +2978,7 @@ namespace
                 }
                 case PlanInstr::Kind::BinaryRegRegImm:
                 {
-                    std::array<MicroInstrOperand, 5> ops;
-                    ops[0].reg     = planRegs[planInstr.dst];
-                    ops[1].reg     = planRegs[planInstr.src];
-                    ops[2].opBits  = MicroOpBits::B128;
-                    ops[3].microOp = planInstr.op;
-                    ops[4].setImmediateValue(ApInt(planInstr.imm, 64));
+                    const auto ops = MicroOperands::regRegOpImm(planRegs[planInstr.dst], planRegs[planInstr.src], MicroOpBits::B128, planInstr.op, ApInt(planInstr.imm, 64));
                     fn.storage->insertDerivedBefore(*fn.operands, insertionRef, MicroInstrOpcode::OpBinaryRegRegImm, ops);
                     break;
                 }

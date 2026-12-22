@@ -719,12 +719,7 @@ namespace
                 const auto upper       = MicroReg::virtualFloatReg(next++);
                 const auto subtract    = MicroOperands::regRegRegOp(vector, firstInput, secondInput, MicroOpBits::B128, MicroOp::VecSubF64);
                 context.instructions->insertDerivedBefore(*context.operands, low.instRef, MicroInstrOpcode::OpBinaryRegRegReg, subtract);
-                MicroInstrOperand extract[5] = {};
-                extract[0].reg               = upper;
-                extract[1].reg               = vector;
-                extract[2].opBits            = MicroOpBits::B128;
-                extract[3].microOp           = MicroOp::VecShiftRightBytes;
-                extract[4].setImmediateValue(ApInt(uint64_t{8}, 64));
+                const auto extract = MicroOperands::regRegOpImm(upper, vector, MicroOpBits::B128, MicroOp::VecShiftRightBytes, ApInt(uint64_t{8}, 64));
                 context.instructions->insertDerivedBefore(*context.operands, high.instRef, MicroInstrOpcode::OpBinaryRegRegImm, extract);
                 for (const auto& replacement : {std::pair{low.valueId, vector}, std::pair{high.valueId, upper}})
                 {
@@ -922,12 +917,7 @@ namespace
                 if (modes[operand] == MicroInstrRegMode::Use && ops[operand].reg == first.destination)
                     ops[operand].reg = result;
         }
-        MicroInstrOperand extract[5];
-        extract[0].reg     = second.destination;
-        extract[1].reg     = result;
-        extract[2].opBits  = MicroOpBits::B128;
-        extract[3].microOp = MicroOp::VecShiftRightBytes;
-        extract[4].setImmediateValue(ApInt(uint64_t{8}, 64));
+        const auto extract = MicroOperands::regRegOpImm(second.destination, result, MicroOpBits::B128, MicroOp::VecShiftRightBytes, ApInt(uint64_t{8}, 64));
         context.instructions->insertDerivedBefore(*context.operands, second.reference, MicroInstrOpcode::OpBinaryRegRegImm, extract);
         context.instructions->erase(first.reference);
         context.instructions->erase(second.reference);

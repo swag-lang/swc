@@ -1901,15 +1901,10 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     }
                     else
                     {
-                        MicroInstrOperand extendOps[5];
-                        extendOps[0].reg      = scalar;
-                        extendOps[1].reg      = loadOps[1].reg;
-                        extendOps[2].opBits   = MicroOpBits::B32;
-                        extendOps[3].opBits   = bits;
-                        extendOps[4].valueU64 = loadOps[3].valueU64;
-                        load->opsRef          = operands.append(extendOps);
-                        load->op              = MicroInstrOpcode::LoadZeroExtRegMem;
-                        load->numOperands     = 5;
+                        const auto extendOps = MicroOperands::regMemExtend(scalar, loadOps[1].reg, MicroOpBits::B32, bits, loadOps[3].valueU64);
+                        load->opsRef         = operands.append(extendOps);
+                        load->op             = MicroInstrOpcode::LoadZeroExtRegMem;
+                        load->numOperands    = 5;
                     }
                 }
                 else

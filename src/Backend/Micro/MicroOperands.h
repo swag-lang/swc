@@ -162,6 +162,78 @@ namespace MicroOperands
         ops[2].valueU64 = label;
         return ops;
     }
+
+    inline List<5> regRegOpImm(MicroReg dst, MicroReg src, MicroOpBits bits, MicroOp op, const ApInt& value)
+    {
+        List<5> ops;
+        ops[0].reg     = dst;
+        ops[1].reg     = src;
+        ops[2].opBits  = bits;
+        ops[3].microOp = op;
+        ops[4].setImmediateValue(value);
+        return ops;
+    }
+
+    inline List<6> regRegRegOpImm(MicroReg dst, MicroReg lhs, MicroReg rhs, MicroOpBits bits, MicroOp op, uint64_t value)
+    {
+        List<6> ops;
+        ops[0].reg      = dst;
+        ops[1].reg      = lhs;
+        ops[2].reg      = rhs;
+        ops[3].opBits   = bits;
+        ops[4].microOp  = op;
+        ops[5].valueU64 = value;
+        return ops;
+    }
+
+    inline List<5> regMemExtend(MicroReg dst, MicroReg base, MicroOpBits dstBits, MicroOpBits srcBits, uint64_t offset)
+    {
+        List<5> ops;
+        ops[0].reg      = dst;
+        ops[1].reg      = base;
+        ops[2].opBits   = dstBits;
+        ops[3].opBits   = srcBits;
+        ops[4].valueU64 = offset;
+        return ops;
+    }
+
+    // The indexed layouts, for the address 'base + index * scale + offset'. The register that is
+    // loaded, stored or compared comes first when there is one. 'N' is the size of the list some
+    // passes reserve, whose last operand stays empty.
+    template<size_t N = 7>
+    List<N> regAmc(MicroReg first, MicroReg second, MicroReg third, MicroOpBits bits, MicroOpBits otherBits, uint64_t scale, uint64_t offset)
+    {
+        static_assert(N >= 7);
+        List<N> ops;
+        ops[0].reg      = first;
+        ops[1].reg      = second;
+        ops[2].reg      = third;
+        ops[3].opBits   = bits;
+        ops[4].opBits   = otherBits;
+        ops[5].valueU64 = scale;
+        ops[6].valueU64 = offset;
+        return ops;
+    }
+
+    inline List<8> regAmcOp(MicroReg first, MicroReg second, MicroReg third, MicroOpBits bits, MicroOpBits otherBits, uint64_t scale, uint64_t offset, MicroOp op)
+    {
+        List<8> ops    = regAmc<8>(first, second, third, bits, otherBits, scale, offset);
+        ops[7].microOp = op;
+        return ops;
+    }
+
+    inline List<7> amcImm(MicroReg base, MicroReg index, MicroOpBits bits, MicroOpBits indexBits, uint64_t scale, uint64_t offset, const ApInt& value)
+    {
+        List<7> ops;
+        ops[0].reg      = base;
+        ops[1].reg      = index;
+        ops[2].opBits   = bits;
+        ops[3].opBits   = indexBits;
+        ops[4].valueU64 = scale;
+        ops[5].valueU64 = offset;
+        ops[6].setImmediateValue(value);
+        return ops;
+    }
 }
 
 SWC_END_NAMESPACE();

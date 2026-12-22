@@ -515,14 +515,7 @@ namespace
 
     void insertAddressOperation(const MicroPassContext& context, MicroInstrRef instRef, const AddressOperation& operation, uint64_t scale, uint64_t addValue)
     {
-        std::array<MicroInstrOperand, 8> ops = {};
-        ops[0].reg                           = operation.dstReg;
-        ops[1].reg                           = operation.baseReg;
-        ops[2].reg                           = operation.indexReg;
-        ops[3].opBits                        = operation.dstBits;
-        ops[4].opBits                        = operation.valueBits;
-        ops[5].valueU64                      = scale;
-        ops[6].valueU64                      = addValue;
+        const auto ops = MicroOperands::regAmc<8>(operation.dstReg, operation.baseReg, operation.indexReg, operation.dstBits, operation.valueBits, scale, addValue);
         context.instructions->insertDerivedBefore(*context.operands, instRef, MicroInstrOpcode::LoadAddrAmcRegMem, ops);
     }
 

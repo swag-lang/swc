@@ -745,13 +745,7 @@ namespace
 
         const MicroReg mask = MicroReg::virtualFloatReg(nextFloatIndex++);
         {
-            MicroInstrOperand ops[6];
-            ops[0].reg      = mask;
-            ops[1].reg      = candidate.lhs;
-            ops[2].reg      = candidate.rhs;
-            ops[3].opBits   = MicroOpBits::B128;
-            ops[4].microOp  = candidate.compareBits == MicroOpBits::B32 ? MicroOp::VecCmpF32 : MicroOp::VecCmpF64;
-            ops[5].valueU64 = candidate.predicate;
+            const auto ops = MicroOperands::regRegRegOpImm(mask, candidate.lhs, candidate.rhs, MicroOpBits::B128, candidate.compareBits == MicroOpBits::B32 ? MicroOp::VecCmpF32 : MicroOp::VecCmpF64, candidate.predicate);
             storage.insertDerivedBefore(operands, candidate.armFirstRef, MicroInstrOpcode::OpTernaryRegRegRegImm, ops);
         }
 

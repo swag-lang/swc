@@ -817,14 +817,8 @@ namespace PostRaPeephole
                             : (demand.lanes[product.index()] || (demand.lanes[factor.index()] & upperLanes)))
                 return false;
 
-            MicroInstrOperand fused[6] = {};
-            fused[0].reg               = product;
-            fused[1].reg               = factor;
-            fused[2].reg               = loadOps[1].reg;
-            fused[3].opBits            = accumulate.bits;
-            fused[4].microOp           = fusedOp;
-            fused[5].valueU64          = loadOps[3].valueU64;
-            const auto copy            = MicroOperands::regReg(factor, product, MicroOpBits::B128);
+            const auto fused = MicroOperands::regRegRegOpImm(product, factor, loadOps[1].reg, accumulate.bits, fusedOp, loadOps[3].valueU64);
+            const auto copy  = MicroOperands::regReg(factor, product, MicroOpBits::B128);
             if (hasConformanceIssue(ctx, MicroInstrOpcode::OpTernaryRegRegMem, fused) ||
                 (!intoProduct && hasConformanceIssue(ctx, MicroInstrOpcode::LoadRegReg, copy)))
                 return false;

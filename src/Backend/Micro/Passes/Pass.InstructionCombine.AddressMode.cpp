@@ -533,15 +533,8 @@ namespace InstructionCombine
             if (scaled.afterCopy.isValid() && !ctx.claimAll({scaled.afterCopy}))
                 continue;
 
-            MicroInstrOperand newOps[8] = {};
-            newOps[0].reg               = dst;
-            newOps[1].reg               = baseReg;
-            newOps[2].reg               = scaled.indexReg;
-            newOps[3].opBits            = MicroOpBits::B64;
-            newOps[4].opBits            = MicroOpBits::B64;
-            newOps[5].valueU64          = scaled.scale;
-            newOps[6].valueU64          = 0;
-            ctx.emitRewrite(ref, MicroInstrOpcode::LoadAddrAmcRegMem, std::span{newOps, 8}, true);
+            const auto newOps = MicroOperands::regAmc<8>(dst, baseReg, scaled.indexReg, MicroOpBits::B64, MicroOpBits::B64, scaled.scale, 0);
+            ctx.emitRewrite(ref, MicroInstrOpcode::LoadAddrAmcRegMem, newOps, true);
             ctx.emitErase(scaled.shiftRef);
             ctx.emitErase(scaled.inCopyRef);
             if (scaled.afterCopy.isValid())
@@ -622,14 +615,8 @@ namespace InstructionCombine
             reducedMul[3].valueU64 = factor;
             ctx.emitRewrite(def.instRef, MicroInstrOpcode::OpBinaryRegImm, reducedMul);
 
-            MicroInstrOperand address[8] = {};
-            address[0].reg               = dst;
-            address[1].reg               = baseReg;
-            address[2].reg               = product;
-            address[3].opBits            = MicroOpBits::B64;
-            address[4].opBits            = MicroOpBits::B64;
-            address[5].valueU64          = scale;
-            ctx.emitRewrite(ref, MicroInstrOpcode::LoadAddrAmcRegMem, std::span{address, 8}, true);
+            const auto address = MicroOperands::regAmc<8>(dst, baseReg, product, MicroOpBits::B64, MicroOpBits::B64, scale, 0);
+            ctx.emitRewrite(ref, MicroInstrOpcode::LoadAddrAmcRegMem, address, true);
             if (copyRef.isValid())
                 ctx.emitErase(copyRef);
             return true;
@@ -768,14 +755,7 @@ namespace InstructionCombine
                 return false;
             const MicroReg productIndex = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
 
-            MicroInstrOperand lea[7] = {};
-            lea[0].reg               = productIndex;
-            lea[1].reg               = index;
-            lea[2].reg               = index;
-            lea[3].opBits            = MicroOpBits::B64;
-            lea[4].opBits            = MicroOpBits::B64;
-            lea[5].valueU64          = product - 1;
-            lea[6].valueU64          = 0;
+            const auto lea = MicroOperands::regAmc(productIndex, index, index, MicroOpBits::B64, MicroOpBits::B64, product - 1, 0);
             ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadAddrAmcRegMem, lea);
 
             MicroInstrOperand address[8] = {};
@@ -1348,15 +1328,8 @@ namespace InstructionCombine
         if (!ctx.claimAll({ref, copy.instRef}))
             return false;
 
-        MicroInstrOperand newOps[8] = {};
-        newOps[0].reg               = dst;
-        newOps[1].reg               = base;
-        newOps[2].reg               = other;
-        newOps[3].opBits            = MicroOpBits::B64;
-        newOps[4].opBits            = MicroOpBits::B64;
-        newOps[5].valueU64          = 1;
-        newOps[6].valueU64          = 0;
-        ctx.emitRewrite(ref, MicroInstrOpcode::LoadAddrAmcRegMem, std::span{newOps, 8}, true);
+        const auto newOps = MicroOperands::regAmc<8>(dst, base, other, MicroOpBits::B64, MicroOpBits::B64, 1, 0);
+        ctx.emitRewrite(ref, MicroInstrOpcode::LoadAddrAmcRegMem, newOps, true);
         ctx.emitErase(copy.instRef);
         return true;
     }

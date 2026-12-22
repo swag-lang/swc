@@ -697,6 +697,12 @@ internal impl RenderWorld
             return false
         }
 
+        // A world that never had a slot has no ring.
+        if cursor.serial == .changeEnd
+        {
+            return true
+        }
+
         let mask = .changeRing.count - 1
         for serial in cursor.serial until .changeEnd
         {

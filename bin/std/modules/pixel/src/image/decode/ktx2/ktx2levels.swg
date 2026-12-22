@@ -48,14 +48,15 @@ impl Ktx2Levels
     func indexSize(prefix: [..] const u8)->u64 fail
     {
         try checkHeader(prefix)
-        return HeaderSize + cast(u64, Math.max(Ktx2.readU32(prefix.buffer + 40), 1_u32)) * 24
+        return HeaderSize + cast(u64, Math.max(Math.readLittleEndian!{u32}(prefix.buffer + 40), 1_u32)) * 24
     }
 
     // Parses the level index from a prefix of a KTX2 file holding at least
     // [[Pixel.Ktx2Levels.indexSize]] bytes.
     //
     // Fails when the header is malformed, when the texture has array layers, cube faces or depth
-    // slices, or when a level lies before the end of the metadata.
+    // slices, when a level lies before the end of the metadata, or when a stored range does not fit
+    // a file offset.
     func parse(prefix: [..] const u8)->Ktx2Levels fail
     {
         let needed = try indexSize(prefix)
@@ -65,31 +66,33 @@ impl Ktx2Levels
         }
 
         let bytes = prefix.buffer
-        if Ktx2.readU32(bytes + 28) > 1 or
-           Ktx2.readU32(bytes + 32) > 1 or
-           Ktx2.readU32(bytes + 36) != 1
+        if Math.readLittleEndian!{u32}(bytes + 28) > 1 or
+           Math.readLittleEndian!{u32}(bytes + 32) > 1 or
+           Math.readLittleEndian!{u32}(bytes + 36) != 1
         {
             fail UnsupportedFormatError{"only KTX2 textures of one 2D image per level stream by level"}
         }
 
         var result: #returntype
-        result.width      = Ktx2.readU32(bytes + 20)
-        result.height     = Math.max(Ktx2.readU32(bytes + 24), 1_u32)
-        result.levelCount = Math.max(Ktx2.readU32(bytes + 40), 1_u32)
-        result.vkFormat   = Ktx2.readU32(bytes + 12)
+        result.width      = Math.readLittleEndian!{u32}(bytes + 20)
+        result.height     = Math.max(Math.readLittleEndian!{u32}(bytes + 24), 1_u32)
+        result.levelCount = Math.max(Math.readLittleEndian!{u32}(bytes + 40), 1_u32)
+        result.vkFormat   = Math.readLittleEndian!{u32}(bytes + 12)
         if not result.width or result.levelCount > 32
         {
             fail InvalidFormatError{"KTX2 dimensions or level count are invalid"}
         }
 
         // The metadata ends where the last of its sections ends.
-        var metadata = needed
-        metadata = Math.max(metadata, cast(u64, Ktx2.readU32(bytes + 48)) + Ktx2.readU32(bytes + 52))
-        metadata = Math.max(metadata, cast(u64, Ktx2.readU32(bytes + 56)) + Ktx2.readU32(bytes + 60))
-        let globalOffset = Ktx2.readU64(bytes + 64)
-        let globalLength = Ktx2.readU64(bytes + 72)
+        var metadata    = needed
+        let formatEnd   = cast(u64, Math.readLittleEndian!{u32}(bytes + 48)) + Math.readLittleEndian!{u32}(bytes + 52)
+        let keyValueEnd = cast(u64, Math.readLittleEndian!{u32}(bytes + 56)) + Math.readLittleEndian!{u32}(bytes + 60)
+        metadata = Math.max(metadata, formatEnd, keyValueEnd)
+        let globalOffset = Math.readLittleEndian!{u64}(bytes + 64)
+        let globalLength = Math.readLittleEndian!{u64}(bytes + 72)
         if globalLength
         {
+            try checkRange(globalOffset, globalLength)
             metadata = Math.max(metadata, globalOffset + globalLength)
         }
 
@@ -97,12 +100,13 @@ impl Ktx2Levels
         for level in result.levelCount
         {
             let entry = bytes + HeaderSize + cast(u64, level) * 24
-            let range = Ktx2LevelRange{Ktx2.readU64(entry), Ktx2.readU64(entry + 8)}
+            let range = Ktx2LevelRange{Math.readLittleEndian!{u64}(entry), Math.readLittleEndian!{u64}(entry + 8)}
             if range.offset < metadata or not range.size
             {
                 fail InvalidFormatError{"a KTX2 level overlaps the metadata or is empty"}
             }
 
+            try checkRange(range.offset, range.size)
             result.ranges.add(range)
         }
 
@@ -155,6 +159,15 @@ impl Ktx2Levels
         if level >= .levelCount or metadata.count < .metadataSize or bytes.count != .ranges[level].size
         {
             fail BadParameterError{"the KTX2 level or its bytes do not match the index"}
+        }
+    }
+
+    // Refuses a stored range whose end does not fit a file offset.
+    private func checkRange(offset, size: u64) fail
+    {
+        if size > Swag.U64.Max - offset
+        {
+            fail InvalidFormatError{"a KTX2 data range is too large"}
         }
     }
 

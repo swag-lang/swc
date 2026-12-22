@@ -335,7 +335,7 @@ public impl Blake2b
         }
 
         // Every field is zero-initialized and the state contains no owned resources.
-        Crypto.secureClear(Swag.makeSlice(me, 1))
+        Crypto.secureClear(me)
     }
 
     // Clears state when this value leaves scope.

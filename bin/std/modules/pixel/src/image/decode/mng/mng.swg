@@ -76,11 +76,6 @@ struct Chunk
     end:  u64
 }
 
-func read32(data: [*] const u8)->u32
-{
-    return Math.bigEndianToNative(cast([*] const u32, data)[0])
-}
-
 func readChunk(input: [..] const u8, offset: u64)->Chunk fail
 {
     if input.count - offset < 12
@@ -89,19 +84,19 @@ func readChunk(input: [..] const u8, offset: u64)->Chunk fail
     }
 
     let start  = input.buffer + offset
-    let length = cast(u64, read32(start))
+    let length = cast(u64, Math.readBigEndian!{u32}(start))
     if length > input.count - offset - 12
     {
         fail InvalidFormatError{"MNG chunk data is truncated"}
     }
 
-    return {read32(start + 4), input[offset + 8 until offset + 8 + length], offset + length + 12}
+    return {Math.readBigEndian!{u32}(start + 4), input[offset + 8 until offset + 8 + length], offset + length + 12}
 }
 
 func checkEnvelopeCrc(input: [..] const u8, offset: u64, chunk: *const Chunk) fail
 {
     let checksumAt = chunk.end - 4
-    if Hash.Crc32.compute(input[offset + 4 until checksumAt]) != read32(input.buffer + checksumAt)
+    if Hash.Crc32.compute(input[offset + 4 until checksumAt]) != Math.readBigEndian!{u32}(input.buffer + checksumAt)
     {
         fail InvalidFormatError{"MNG envelope checksum is invalid"}
     }
@@ -115,9 +110,9 @@ func readHeader(bytes: [..] const u8, body: *const Chunk)->Header fail
     }
 
     try checkEnvelopeCrc(bytes, 8, body)
-    let width  = read32(body.body.buffer)
-    let height = read32(body.body.buffer + 4)
-    let ticks  = read32(body.body.buffer + 8)
+    let width  = Math.readBigEndian!{u32}(body.body.buffer)
+    let height = Math.readBigEndian!{u32}(body.body.buffer + 4)
+    let ticks  = Math.readBigEndian!{u32}(body.body.buffer + 8)
     if not width or not height or width > Swag.S32.Max or height > Swag.S32.Max or ticks > MaximumTick
     {
         fail InvalidFormatError{"MNG canvas geometry or tick rate is invalid"}
@@ -184,7 +179,7 @@ impl Controls
 
         if change
         {
-            let delay = read32(bytes.buffer + fields + 5)
+            let delay = Math.readBigEndian!{u32}(bytes.buffer + fields + 5)
             if delay > MaximumTick
             {
                 fail InvalidFormatError{"MNG interframe delay is out of range"}
@@ -211,8 +206,8 @@ func readTermination(header: *Header, data: [..] const u8) fail
         return
     }
 
-    let delay      = read32(data.buffer + 2)
-    let iterations = read32(data.buffer + 6)
+    let delay      = Math.readBigEndian!{u32}(data.buffer + 2)
+    let iterations = Math.readBigEndian!{u32}(data.buffer + 6)
     if data[1] > 2 or delay > MaximumTick or not iterations or iterations > MaximumTick
     {
         fail InvalidFormatError{"MNG repeat delay or iteration count is invalid"}
@@ -236,16 +231,16 @@ func checkDefinition(data: [..] const u8, header: *const Header) fail
     if data[0] or
        data[1] or
        (data.count >= 3 and data[2]) or
-       (data.count >= 12 and (read32(data.buffer + 4) or read32(data.buffer + 8)))
+       (data.count >= 12 and (Math.readBigEndian!{u32}(data.buffer + 4) or Math.readBigEndian!{u32}(data.buffer + 8)))
     {
         fail UnsupportedFormatError{"MNG positioned or hidden objects are unsupported"}
     }
 
     if data.count == 28 and
-       (read32(data.buffer + 12) or
-        read32(data.buffer + 16) != cast(u32, header.width) or
-        read32(data.buffer + 20) or
-        read32(data.buffer + 24) != cast(u32, header.height))
+       (Math.readBigEndian!{u32}(data.buffer + 12) or
+        Math.readBigEndian!{u32}(data.buffer + 16) != cast(u32, header.width) or
+        Math.readBigEndian!{u32}(data.buffer + 20) or
+        Math.readBigEndian!{u32}(data.buffer + 24) != cast(u32, header.height))
     {
         fail UnsupportedFormatError{"MNG clipped objects are unsupported"}
     }
@@ -259,7 +254,8 @@ func readFrame(bytes: [..] const u8, offset: u64, first: Chunk, header: *const H
         fail InvalidFormatError{"MNG embedded image header has an invalid size"}
     }
 
-    if read32(first.body.buffer) != cast(u32, header.width) or read32(first.body.buffer + 4) != cast(u32, header.height)
+    if Math.readBigEndian!{u32}(first.body.buffer) != cast(u32, header.width) or
+       Math.readBigEndian!{u32}(first.body.buffer + 4) != cast(u32, header.height)
     {
         fail UnsupportedFormatError{"MNG embedded image does not cover its canvas"}
     }

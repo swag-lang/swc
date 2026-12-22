@@ -25,7 +25,7 @@ using Core
 
         var activity: ViewActivityLog
         let streaming = MeshStreaming.create(ref cache, true)
-        defer Memory.delete(streaming)
+        defer MeshStreaming.close(streaming)
         streaming.activity = ref activity
         streaming.loader   = Streaming.Loader.create({manual: true})
         for index in 3
@@ -118,7 +118,7 @@ using Core
     var cache: Cook.Cache
     cache.open({tiers: [{path: directory}]})
     let streaming = MeshStreaming.create(ref cache, true)
-    defer Memory.delete(streaming)
+    defer MeshStreaming.close(streaming)
     let file = Memory.new!{PrimitiveFile}()
     deref file = deref data
     streaming.meshes.add({file: file})
@@ -148,7 +148,7 @@ using Core
     var cache: Cook.Cache
     cache.open({tiers: [{path: directory}], verifySources: true})
     let streaming = MeshStreaming.create(ref cache, true)
-    defer Memory.delete(streaming)
+    defer MeshStreaming.close(streaming)
     streaming.loader = Streaming.Loader.create({manual: true})
     streaming.meshes.add({file: file, cook: {paged: true}})
     let copy = Memory.new!{PrimitiveFile}()
@@ -216,7 +216,7 @@ using Core
 
     var activity: ViewActivityLog
     let streaming = ImageStreaming.create({}, ref cache, true)
-    defer Memory.delete(streaming)
+    defer ImageStreaming.close(streaming)
     streaming.activity = ref activity
     streaming.loader   = Streaming.Loader.create({manual: true})
     for index in 3
@@ -290,7 +290,7 @@ using Core
     var cache: Cook.Cache
     cache.open({tiers: [{path: directory}]})
     let streaming = ImageStreaming.create({}, ref cache, true)
-    defer Memory.delete(streaming)
+    defer ImageStreaming.close(streaming)
     streaming.loader = Streaming.Loader.create({manual: true})
     for name, index in ["missing.png", "copy.png"]
     {
@@ -337,7 +337,7 @@ using Core
     var cache: Cook.Cache
     cache.open({tiers: [{path: directory}], verifySources: true})
     let streaming = ImageStreaming.create({}, ref cache, true)
-    defer Memory.delete(streaming)
+    defer ImageStreaming.close(streaming)
     streaming.loader = Streaming.Loader.create({manual: true})
     streaming.images.add({path: path, size: before.count(), cook: TextureCook.create(true, .Rgba8, linearLight: true)})
     streaming.images.add({path: copy, size: before.count(), cook: TextureCook.create(true, .Rgba8, linearLight: true)})

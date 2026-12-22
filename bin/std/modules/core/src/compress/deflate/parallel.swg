@@ -3,16 +3,14 @@
 
 const MaxDeflateFragments = 8_u64
 
-func deflateFragmentCount(size: u64, level: Deflate.CompressionLevel, allocator: maybe Swag.IAllocator)->u64
+// Returns how many fragments to encode `size` bytes in, or one to keep a single stream.
+func deflateFragmentCount(size: u64, level: Deflate.CompressionLevel)->u64
 {
     const FragmentBytes = 512_u64 * 1024
-    let allocatorType: typeinfo = Swag.Allocator
     if size <= 2 * FragmentBytes or
        size > Swag.U32.Max or
        level == .NoCompression or
-       not allocator or
-       Swag.kindOf(allocator) != allocatorType or
-       Swag.workerCount() <= 1
+       not canUseWorkers()
     {
         return 1
     }
@@ -20,9 +18,11 @@ func deflateFragmentCount(size: u64, level: Deflate.CompressionLevel, allocator:
     return Math.min(MaxDeflateFragments, (size - 1) / FragmentBytes + 1)
 }
 
-func encodeDeflateFragments(parts: *[MaxDeflateFragments] Array!{u8}, buffer: [..] const u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy, count: u64, allocator: Swag.IAllocator) fail
+// Encodes `buffer` as `count` consecutive fragments of one Deflate stream, appended to `parts`.
+func encodeDeflateFragments(parts: *[MaxDeflateFragments] Array!{u8}, buffer: [..] const u8, level: Deflate.CompressionLevel, strategy: Deflate.CompressionStrategy, count: u64) fail
 {
-    let chunk = (buffer.count - 1) / count + 1
+    let allocator = unwrap Swag.getContext().allocator
+    let chunk     = (buffer.count - 1) / count + 1
     try parallel for |parts, buffer, level, strategy, count, chunk, allocator| index in count
     {
         let start = index * chunk

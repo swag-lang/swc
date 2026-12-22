@@ -171,7 +171,7 @@ The built-in formats cover these streams.
   constant dimensions. Each picture is a seek point. The reader indexes the picture boundaries
   at open and assumes 25 frames per second because the stream carries no timestamps.
 
-- H.264 Annex B (`.h264` and `.264`) indexes progressive pictures in a file or memory
+- H.264 Annex B (`.h264` and `.264`) indexes frames and field pairs in a file or memory
   stream. Opening scans start codes and slice headers. Seek and planar decode use the
   AVC picture order and preceding IDR. The stream begins at an IDR and uses a stable SPS.
   Memory management control operation 5 (MMCO 5) can restart picture order in any of the three POC types.
@@ -273,12 +273,16 @@ images and compatible external streams with square palette blocks and zero
 transform coefficients. It supports fixed or adaptive entropy models and retains
 full-range samples. Ten- and twelve-bit luma are normalized to Gray16.
 
-H.264 readers support progressive 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
+H.264 readers support 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures, including CAVLC
 and CABAC and the High 4:2:2 and High 4:4:4 Predictive profiles. High 4:4:4 Predictive
 supports transform bypass at luma QP zero for monochrome and jointly coded colour.
 Separately coded colour planes are supported for CAVLC IDR pictures with one complete slice per plane.
 Planar output preserves the decoded chroma layout. Monochrome output provides neutral 4:2:0
 chroma planes and retains the source luma range.
+
+Interlaced H.264 streams give whole frames that interleave the lines of their two fields, without
+deinterlacing. Field pairs and macroblock-adaptive frames are both supported. A frame with one field
+is refused, and so is a container sample that holds one field of a pair.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

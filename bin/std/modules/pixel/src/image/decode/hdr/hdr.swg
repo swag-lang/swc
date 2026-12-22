@@ -139,6 +139,58 @@ private func writePixel(dst: [*] f32, red, green, blue, exponent: u8)
     dst[2] = (cast(f32, blue) + 0.5_f32) * scale
 }
 
+// Converts four byte planes of `width` samples into adjacent pixels. Returns the number of pixels
+// written, which leaves at least one, because each vector also covers the sample behind its pixel.
+private func writePixels(dst: [*] f32, planes: [*] const u8, width: u64)->u64
+{
+    using Math
+
+    // A byte in the low mantissa bits of 2^23 adds its value to that number.
+    const FloatBits = Simd.splat(0x4B00_0000_u32)
+    const Center    = Simd.splat(8388607.5_f32)
+    const Zero      = Simd.splat(0_u8)
+    let exponents = planes + 3 * width
+    var index: u64
+    while width - index > 16
+    {
+        let red    = Simd.load(planes + index)
+        let green  = Simd.load(planes + width + index)
+        let blue   = Simd.load(planes + 2 * width + index)
+        let lowRg  = cast #bit(Simd.U16x8, Simd.interleaveLow(red, green))
+        let highRg = cast #bit(Simd.U16x8, Simd.interleaveHigh(red, green))
+        let lowB   = cast #bit(Simd.U16x8, Simd.interleaveLow(blue, Zero))
+        let highB  = cast #bit(Simd.U16x8, Simd.interleaveHigh(blue, Zero))
+        let quads: [4] Simd.U8x16 = [
+            cast #bit(Simd.U8x16, Simd.interleaveLow(lowRg, lowB)),
+            cast #bit(Simd.U8x16, Simd.interleaveHigh(lowRg, lowB)),
+            cast #bit(Simd.U8x16, Simd.interleaveLow(highRg, highB)),
+            cast #bit(Simd.U8x16, Simd.interleaveHigh(highRg, highB))]
+
+        #[Swag.Inline]
+        func writeQuad(target: [*] f32, words: Simd.U16x8, first, second: u8)
+        {
+            let left  = cast #bit(Simd.F32x4, Simd.widenLow(words) | FloatBits) - Center
+            let right = cast #bit(Simd.F32x4, Simd.widenHigh(words) | FloatBits) - Center
+            Simd.store(target, left * Simd.splat(ExponentScale[first]))
+            Simd.store(target + 3, right * Simd.splat(ExponentScale[second]))
+        }
+
+        let target = dst + index * 3
+        let scales = exponents + index
+        for group in 4_u64
+        {
+            let output = target + group * 12
+            let source = scales + group * 4
+            writeQuad(output, Simd.widenLow(quads[group]), source[0], source[1])
+            writeQuad(output + 6, Simd.widenHigh(quads[group]), source[2], source[3])
+        }
+
+        index += 16
+    }
+
+    return index
+}
+
 private func decodePlane(input: *Input, dst: [*] u8, width: u64) fail
 {
     let bytes  = input.bytes
@@ -227,6 +279,152 @@ private func decodeScanline(input: *Input, first: [..] const u8, dst: [*] f32, s
         }
 
         pixel = try input.read(4)
+    }
+}
+
+// Places the scanlines of a file in the image.
+private struct ScanlineTarget
+{
+    pixels:         [*] f32     // First sample of the first scanline.
+    lines:          u64
+    width:          u64
+    lineStep:       s64     // Distance between scanlines, in samples.
+    step:           s64     // Distance between the pixels of a scanline, in samples.
+    supportsPlanar: bool
+}
+
+private impl ScanlineTarget
+{
+    #[Swag.Inline]
+    mtd const isPlanar(first: [..] const u8)->bool =>
+        .supportsPlanar and first[0] == 2 and first[1] == 2 and first[2] < 128
+
+    // Decodes consecutive scanlines from the current position of `input`.
+    mtd const decodeLines(input: *Input, firstLine, endLine: u64) fail
+    {
+        var planes: Array!{u8}
+        for line in firstLine until endLine
+        {
+            let dst   = .pixels + cast(s64, line) * .lineStep
+            let first = try input.read(4)
+            if not .isPlanar(first)
+            {
+                try decodeScanline(input, first, dst, .step, .width)
+                continue
+            }
+
+            let actual = (cast(u64, first[2]) << 8) | first[3]
+            if actual != .width
+            {
+                fail InvalidFormatError{"Radiance scanline width differs from its resolution"}
+            }
+
+            if planes.isEmpty()
+            {
+                planes.resize(4 * .width)
+            }
+
+            let packed = planes.storage()
+            for channel in 4
+            {
+                try decodePlane(input, packed + channel * .width, .width)
+            }
+
+            let green     = packed + .width
+            let blue      = green + .width
+            let exponents = blue + .width
+            for index in (.step == 3 ? writePixels(dst, packed, .width) : 0) until .width
+            {
+                writePixel(dst + cast(s64, index) * .step, packed[index], green[index], blue[index], exponents[index])
+            }
+        }
+    }
+
+    // Moves over one planar scanline. Returns false at a scanline of another kind or a damaged one.
+    mtd const skipLine(input: *Input)->bool
+    {
+        let bytes  = input.bytes
+        var cursor = input.offset
+        if bytes.count - cursor < 4
+        {
+            return false
+        }
+
+        let first = bytes[cursor until cursor + 4]
+        if not .isPlanar(first) or ((cast(u64, first[2]) << 8) | first[3]) != .width
+        {
+            return false
+        }
+
+        cursor += 4
+        for 4
+        {
+            var written: u64
+            while written < .width
+            {
+                if cursor >= bytes.count
+                {
+                    return false
+                }
+
+                let code = cast(u64, bytes[cursor])
+                cursor  += code > 128 ? 2 : code + 1
+                written += code > 128 ? code - 128 : code
+                if not code or written > .width
+                {
+                    return false
+                }
+            }
+        }
+
+        if cursor > bytes.count
+        {
+            return false
+        }
+
+        input.offset = cursor
+        return true
+    }
+
+    // Decodes the leading planar scanlines of a large image on several workers.
+    //
+    // Returns the number of decoded lines and leaves `input` behind them. The caller decodes the
+    // others in order, including the first damaged one.
+    mtd const decodeIndexed(input: *Input)->u64 fail
+    {
+        const MinParallelPixels = 64 * 1024
+        const MaxBatches        = 64
+        if not .supportsPlanar or .lines * .width < MinParallelPixels or Swag.workerCount() < 2
+        {
+            return 0
+        }
+
+        // The packets give the length of a scanline, so only a walk over them finds the next one.
+        let batches = Math.min(cast(u64, Swag.workerCount()) * 4, MaxBatches, .lines)
+        var offsets: [MaxBatches] u64
+        var ends:    [MaxBatches] u64
+        var line:    u64
+        for batch in batches
+        {
+            offsets[batch] = input.offset
+            ends[batch]    = (batch + 1) * .lines / batches
+            while line < ends[batch] and .skipLine(input)
+            {
+                line += 1
+            }
+
+            ends[batch] = Math.min(ends[batch], line)
+        }
+
+        let target: *const ScanlineTarget = me
+        let bytes = input.bytes
+        try parallel for |target, bytes, ref offsets, ref ends| batch in batches
+        {
+            var part = Input{bytes, offsets[batch]}
+            try target.decodeLines(ref part, batch ? ends[batch - 1] : 0, ends[batch])
+        }
+
+        return line
     }
 }
 
@@ -339,46 +537,20 @@ impl IImageDecoder for Decoder
         let step           = minor.increasing ? minorStep : -minorStep
         let scanWidth      = cast(u64, minor.length)
         let supportsPlanar = scanWidth >= 8 and scanWidth <= 0x7FFF
-        var planes: Array!{u8}
-        let output         = cast([*] f32, result.pixels.storage())
-        for line in cast(u64, major.length)
+        var target         = ScanlineTarget{
+            pixels: cast([*] f32, result.pixels.storage()) + minorStart,
+            lines: cast(u64, major.length),
+            width: scanWidth,
+            lineStep: major.increasing ? majorStep : -majorStep,
+            step: step,
+            supportsPlanar: supportsPlanar}
+        if not major.increasing
         {
-            let position = major.increasing ? line : cast(u64, major.length - 1) - line
-            let dst      = output + cast(s64, position) * majorStep + minorStart
-            let first    = try input.read(4)
-            if supportsPlanar and first[0] == 2 and first[1] == 2 and first[2] < 128
-            {
-                let actual = (cast(u64, first[2]) << 8) | first[3]
-                if actual != scanWidth
-                {
-                    fail InvalidFormatError{"Radiance scanline width differs from its resolution"}
-                }
-
-                if planes.isEmpty()
-                {
-                    planes.resize(4 * scanWidth)
-                }
-
-                let packed = planes.storage()
-                for channel in 4
-                {
-                    try decodePlane(ref input, packed + channel * scanWidth, scanWidth)
-                }
-
-                let green     = packed + scanWidth
-                let blue      = green + scanWidth
-                let exponents = blue + scanWidth
-                for index in scanWidth
-                {
-                    writePixel(dst + cast(s64, index) * step, packed[index], green[index], blue[index], exponents[index])
-                }
-            }
-            else
-            {
-                try decodeScanline(ref input, first, dst, step, scanWidth)
-            }
+            target.pixels += cast(s64, major.length - 1) * majorStep
         }
 
+        let indexed = try target.decodeIndexed(ref input)
+        try target.decodeLines(ref input, indexed, target.lines)
         return result
     }
 }

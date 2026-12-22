@@ -17,13 +17,13 @@ enum Mapping
 }
 
 // One attribute of a geometry: normals, tangents, colors, coordinates or materials.
-struct Attribute
+struct Attribute!{T = f32}
 {
     name:    string = ""
     mapping: Mapping
     indexed: bool
     width:   u32     // Numbers per value.
-    values:  Array!{f64}
+    values:  Array!{T}
     indices: Array!{s64}     // Value read for each mapped element, when `indexed`.
 }
 
@@ -33,13 +33,13 @@ struct Polygon
     count: u32
 }
 
-// The attributes of a corner, which decide whether two corners share a vertex.
+// The attributes of a corner but its texture coordinates. Together, they decide whether two corners
+// share a vertex.
 private struct Corner
 {
-    normal:    Vector3
-    tangent:   Vector4
-    color:     Vector4
-    texCoords: [MaxTexCoordSets] Vector2
+    normal:  Vector3
+    tangent: Vector4
+    color:   Vector4
 }
 
 // The geometry of one `Mesh` object, decoded and checked.
@@ -54,8 +54,11 @@ struct GeometrySource
     tangents:  Attribute     // Read only for a material that needs them, with `binormals`.
     binormals: Attribute
     colors:    Attribute
-    materials: Attribute
-    texCoords: Array!{Attribute}
+    materials: Attribute!{f64}
+    texCoords: Array!{Attribute!{f32}}
+
+    // What stands for the normals without direction of each polygon. Empty when there is none.
+    flatNormals: Array!{Vector3}
 }
 
 // A primitive being built, and the control point each of its vertices came from.
@@ -73,49 +76,71 @@ struct MeshBudget
     offsets:  u64     // Morph target offsets.
 }
 
-private impl Attribute
+// An attribute being read.
+#[Swag.NoCopy]
+private struct AttributeRead!{T = f32}
 {
-    // Reads the layer element `layer`, whose values are in child `valueName`.
-    func read(document: *const Document, layer: u32, valueName, indexName: string, width: u32, limit: u64)->Attribute fail
+    attribute: Attribute!{T}
+    reference: string = ""
+    values:    NumbersRead!{T}
+    indices:   NumbersRead!{s64}
+}
+
+private impl AttributeRead
+{
+    // Starts reading the layer element `layer`, whose values are in child `valueName`.
+    mtd start(document: *const Document, layer: u32, valueName, indexName: string, width: u32, limit: u64, isShared: bool)
     {
-        var result = Attribute{name: document.text(document.child(layer, "Name")), width: width}
+        .attribute = {name: document.text(document.child(layer, "Name")), width: width}
         if layer == Missing
         {
-            return result
+            return
         }
 
         let mapping = document.text(document.child(layer, "MappingInformationType"))
         switch mapping
         {
-        case "ByPolygonVertex":       result.mapping = .Corner
-        case "ByVertice", "ByVertex": result.mapping = .Point
-        case "ByPolygon":             result.mapping = .Polygon
-        case "AllSame":               result.mapping = .Whole
-        default:                      return result
+        case "ByPolygonVertex":       .attribute.mapping = .Corner
+        case "ByVertice", "ByVertex": .attribute.mapping = .Point
+        case "ByPolygon":             .attribute.mapping = .Polygon
+        case "AllSame":               .attribute.mapping = .Whole
+        default:                      return
         }
 
-        let reference = document.text(document.child(layer, "ReferenceInformationType"))
-        result.values  = try document.reals(document.child(layer, valueName), limit * width)
-        result.indices = try document.integers(document.child(layer, indexName), limit)
+        .reference = document.text(document.child(layer, "ReferenceInformationType"))
+        .values.start(document, document.child(layer, valueName), limit * width, isShared)
+        .indices.start(document, document.child(layer, indexName), limit, isShared)
+    }
 
-        // Some exporters announce indices and write the values directly.
-        result.indexed = reference != "Direct" and not result.indices.isEmpty()
-        if result.values.isEmpty()
+    mtd take()->Attribute!{T} fail
+    {
+        if .attribute.isPresent()
         {
-            result.mapping = .None
+            .attribute.values  = try .values.take()
+            .attribute.indices = try .indices.take()
+
+            // Some exporters announce indices and write the values directly.
+            .attribute.indexed = .reference != "Direct" and not .attribute.indices.isEmpty()
+            if .attribute.values.isEmpty()
+            {
+                .attribute.mapping = .None
+            }
         }
 
-        return result
+        return #move .attribute
     }
 }
 
 private impl Attribute
 {
+    #[Swag.Inline]
     mtd const isPresent()->bool => .mapping != .None
 
     // Returns where the value of a corner starts in `values`, or `Missing` when the file marks the
-    // corner as unmapped with a negative index.
-    mtd const locate(corner, point, polygon: u32)->u32 fail
+    // corner as unmapped with a negative index. `isValid` turns false when the layer has no value
+    // for the corner, which `locate` explains.
+    #[Swag.Inline]
+    mtd const find(corner, point, polygon: u32, isValid: *bool)->u32
     {
         var element: s64
         switch #complete .mapping
@@ -128,9 +153,10 @@ private impl Attribute
 
         if .indexed
         {
-            if cast #bit (u64, element) >= .indices.count
+            if cast(u64, element) >= .indices.count
             {
-                fail invalidError("FBX layer \"%\" has % indices, too few for the mesh", .name, .indices.count)
+                deref isValid = false
+                return Missing
             }
 
             element = .indices[cast(u64, element)]
@@ -140,18 +166,77 @@ private impl Attribute
             }
         }
 
-        if cast #bit (u64, element) >= .values.count / .width
+        let place = cast(u64, element)
+        if place >= .values.count or (place + 1) * .width > .values.count
         {
-            fail invalidError("FBX layer \"%\" refers to value % of %", .name, element, .values.count / .width)
+            deref isValid = false
+            return Missing
         }
 
-        return cast(u32, element) * .width
+        return cast(u32, place * .width)
     }
 
-    mtd const at(offset, component: u32)->f32
+    // Returns what `find` does, or fails when the layer has no value for the corner.
+    mtd const locate(corner, point, polygon: u32)->u32 fail
     {
-        let value = cast(f32, .values[offset + component])
-        return Math.isFinite(value) ? value : 0
+        var isValid = true
+        let result  = .find(corner, point, polygon, ref isValid)
+        if isValid
+        {
+            return result
+        }
+
+        var element = .mapping == .Corner ? corner : .mapping == .Point ? point : .mapping == .Polygon ? polygon : 0_u32
+        if .indexed and element >= .indices.count
+        {
+            fail invalidError("FBX layer \"%\" has % indices, too few for the mesh", .name, .indices.count)
+        }
+
+        let value = .indexed ? .indices[element] : cast(s64, element)
+        fail invalidError("FBX layer \"%\" refers to value % of %", .name, value, .values.count / .width)
+    }
+
+    // Replaces the values that are not finite with zero.
+    mtd clean()
+    {
+        let values = .values.toSlice()
+        let pieces = pieceCount(values.count)
+        runPieces(pieces, func|values, pieces|(piece)
+        {
+            for ref value in values[values.count * piece / pieces until values.count * (piece + 1) / pieces]
+            {
+                deref value = Math.isFinite(deref value) ? deref value : 0
+            }
+        })
+    }
+
+    #[Swag.Inline]
+    mtd const vectorAt(offset: u32)->Vector3 => {.values[offset], .values[offset + 1], .values[offset + 2]}
+
+    // Gives every vector a length of one, or of zero. Returns whether one of them is zero.
+    mtd normalize()->bool
+    {
+        let vectors = Swag.makeSlice(cast([*] Vector3, .values.storage()), .values.count / 3)
+        let pieces  = pieceCount(vectors.count)
+        var hasZero: [MaxWorkPieces] bool
+        runPieces(pieces, func|vectors, pieces, ref hasZero|(piece)
+        {
+            var isFound = false
+            for ref vector in vectors[vectors.count * piece / pieces until vectors.count * (piece + 1) / pieces]
+            {
+                deref vector = vector.normalizedOrZero()
+                isFound      = isFound or vector.isZero()
+            }
+
+            hasZero[piece] = isFound
+        })
+
+        for isFound in hasZero where isFound
+        {
+            return true
+        }
+
+        return false
     }
 }
 
@@ -164,40 +249,57 @@ impl GeometrySource
         var result: #returntype
         result.object = object
 
-        let coordinates = try document.reals(graph.member(object, "Vertices"), options.maxVertices * 3)
-        if coordinates.count % 3
+        // The arrays are independent. Read them together, and check them in the order of the file format.
+        let cornerLimit = Math.min(options.maxIndices, cast(u64, Swag.U32.Max / 4))
+        let element     = graph.objects[object].element
+        let isShared    = pieceCount(document.numberCount(graph.member(object, "PolygonVertexIndex"))) > 1
+        var coordinates: NumbersRead!{f32}
+        var stops:       NumbersRead!{s64}
+        var normals:     AttributeRead!{f32}
+        var colors:      AttributeRead!{f32}
+        var materials:   AttributeRead!{f64}
+        var texCoords:   [MaxTexCoordSets] AttributeRead!{f32}
+        coordinates.start(document, graph.member(object, "Vertices"), options.maxVertices * 3, isShared)
+        stops.start(document, graph.member(object, "PolygonVertexIndex"), cornerLimit, isShared)
+        normals.start(document, document.child(element, "LayerElementNormal"), "Normals", "NormalsIndex", 3, cornerLimit, isShared)
+        colors.start(document, document.child(element, "LayerElementColor"), "Colors", "ColorIndex", 4, cornerLimit, isShared)
+        materials.start(document, document.child(element, "LayerElementMaterial"), "Materials", "", 1, cornerLimit, isShared)
+        var set = document.child(element, "LayerElementUV")
+        for ref read in texCoords
         {
-            fail invalidError("FBX geometry % has % coordinates, not a multiple of 3", graph.idOf(object), coordinates.count)
+            read.start(document, set, "UV", "UVIndex", 2, cornerLimit, isShared)
+            set = set == Missing ? Missing : document.nextNamed(set)
         }
 
-        result.points.reserve(coordinates.count / 3)
-        for index in coordinates.count / 3
+        let values = try coordinates.take()
+        if values.count % 3
         {
-            let point = Vector3{cast(f32, coordinates[index * 3]),
-                                cast(f32, coordinates[index * 3 + 1]),
-                                cast(f32, coordinates[index * 3 + 2])}
+            fail invalidError("FBX geometry % has % coordinates, not a multiple of 3", graph.idOf(object), values.count)
+        }
+
+        setSize(ref result.points, values.count / 3)
+        for ref point, index in result.points
+        {
+            deref point = {values[index * 3], values[index * 3 + 1], values[index * 3 + 2]}
             if not point.isFinite()
             {
                 fail invalidError("FBX geometry % has a vertex that is not finite", graph.idOf(object))
             }
-
-            result.points.add(point)
         }
 
         // The last corner of a polygon is stored as the bitwise complement of its index.
-        let cornerLimit = Math.min(options.maxIndices, cast(u64, Swag.U32.Max / 4))
-        let stored      = try document.integers(graph.member(object, "PolygonVertexIndex"), cornerLimit)
-        var first       = 0_u32
-        result.corners.reserve(stored.count)
+        let stored = try stops.take()
+        var first  = 0_u32
+        setSize(ref result.corners, stored.count)
         for value, index in stored
         {
             let point = value < 0 ? ~value : value
-            if cast #bit (u64, point) >= result.points.count
+            if cast(u64, point) >= result.points.count
             {
                 fail invalidError("FBX geometry % refers to vertex % of %", graph.idOf(object), point, result.points.count)
             }
 
-            result.corners.add(cast(u32, point))
+            result.corners[index] = cast(u32, point)
             if value < 0
             {
                 result.polygons.add({first, cast(u32, index) + 1 - first})
@@ -210,23 +312,19 @@ impl GeometrySource
             fail invalidError("FBX geometry % ends inside a polygon", graph.idOf(object))
         }
 
-        let element   = graph.objects[object].element
-        let normals   = document.child(element, "LayerElementNormal")
-        let colors    = document.child(element, "LayerElementColor")
-        let materials = document.child(element, "LayerElementMaterial")
-        result.normals   = try Attribute.read(document, normals, "Normals", "NormalsIndex", 3, cornerLimit)
-        result.colors    = try Attribute.read(document, colors, "Colors", "ColorIndex", 4, cornerLimit)
-        result.materials = try Attribute.read(document, materials, "Materials", "", 1, cornerLimit)
+        result.normals   = try normals.take()
+        result.colors    = try colors.take()
+        result.materials = try materials.take()
+        for ref read in texCoords
+        {
+            try result.addTexCoords(read)
+        }
 
-        var set = document.child(element, "LayerElementUV")
         while set != Missing and result.texCoords.count < MaxTexCoordSets
         {
-            var attribute = try Attribute.read(document, set, "UV", "UVIndex", 2, cornerLimit)
-            if attribute.isPresent()
-            {
-                result.texCoords.add(#move attribute)
-            }
-
+            var read: AttributeRead!{f32}
+            read.start(document, set, "UV", "UVIndex", 2, cornerLimit, false)
+            try result.addTexCoords(ref read)
             set = document.nextNamed(set)
         }
 
@@ -235,7 +333,20 @@ impl GeometrySource
             try smoothNormals(document, ref result, element)
         }
 
+        result.prepareNormals()
+        result.colors.clean()
         return result
+    }
+
+    // Adds the coordinate set `read` when it has values.
+    private mtd addTexCoords(read: *AttributeRead!{f32}) fail
+    {
+        var attribute = try read.take()
+        if attribute.isPresent()
+        {
+            attribute.clean()
+            .texCoords.add(#move attribute)
+        }
     }
 
     // Reads the tangents the file stores along its first coordinate set, when the direction of the
@@ -243,6 +354,7 @@ impl GeometrySource
     mtd readTangents(document: *const Document, element: u32) fail
     {
         let limit     = .corners.count
+        let isShared  = pieceCount(limit) > 1
         let tangents  = document.child(element, "LayerElementTangent")
         let binormals = document.child(element, "LayerElementBinormal")
         if not .normals.isPresent() or tangents == Missing or binormals == Missing
@@ -250,8 +362,15 @@ impl GeometrySource
             return
         }
 
-        .tangents  = try Attribute.read(document, tangents, "Tangents", "TangentsIndex", 3, limit)
-        .binormals = try Attribute.read(document, binormals, "Binormals", "BinormalsIndex", 3, limit)
+        var tangentRead:  AttributeRead!{f32}
+        var binormalRead: AttributeRead!{f32}
+        tangentRead.start(document, tangents, "Tangents", "TangentsIndex", 3, limit, isShared)
+        binormalRead.start(document, binormals, "Binormals", "BinormalsIndex", 3, limit, isShared)
+        .tangents  = try tangentRead.take()
+        .binormals = try binormalRead.take()
+        .tangents.clean()
+        discard .tangents.normalize()
+        .binormals.clean()
         if not .tangents.isPresent() or not .binormals.isPresent()
         {
             .tangents.mapping = .None
@@ -284,6 +403,24 @@ impl GeometrySource
         }
 
         return result
+    }
+
+    // Releases what is of no use once the parts are built. The names of the coordinate sets and
+    // the slots of the polygons stay.
+    mtd trim()
+    {
+        .points.free()
+        .normals.values.free()
+        .normals.indices.free()
+        .flatNormals.free()
+        .tangents.values.free()
+        .binormals.values.free()
+        .colors.values.free()
+        for ref attribute in .texCoords
+        {
+            attribute.values.free()
+            attribute.indices.free()
+        }
     }
 
     // Returns the index of the coordinate set called `name`, the first one when there is none.
@@ -322,28 +459,22 @@ impl GeometrySource
         var next:  Array!{u32}
         var order: Array!{u32}
         next.add(starts.toSlice())
-        order.resize(.polygons.count)
+        setSize(ref order, .polygons.count)
         for slot, index in polygonSlots
         {
             order[next[slot]] = cast(u32, index)
             next[slot]        += 1
         }
 
-        with var builder = PartBuilder{source: me, budget: budget}
-        {
-            .latest.resize(me.points.count)
-        }
+        var builder = PartBuilder{source: me, budget: budget}
+        builder.latest.resize(.points.count)
+        setSize(ref builder.vertices, .corners.count)
 
         var result: #returntype
-        for slot in slotCount + 1
+        for slot in slotCount + 1 where starts[slot] < starts[slot + 1]
         {
-            for index in starts[slot] until starts[slot + 1]
-            {
-                try builder.addPolygon(order[index])
-            }
-
             // Polygons without area leave vertices and no triangle.
-            var part = builder.finish()
+            var part = try builder.build(order[starts[slot] until starts[slot + 1]])
             if part.primitive.indices.isEmpty()
             {
                 continue
@@ -355,163 +486,100 @@ impl GeometrySource
 
         return result
     }
-}
 
-// Builds the primitive of one material slot at a time.
-private struct PartBuilder
-{
-    source:    *const GeometrySource
-    budget:    *MeshBudget
-    part:      MeshPart
-    latest:    Array!{u32}     // Last vertex made from each control point, plus one.
-    previous:  Array!{u32}     // Vertex made before from the same control point, plus one.
-    positions: Array!{Vector3}
-    vertices:  Array!{u32}     // Vertex of each corner of the current polygon.
-    cutter:    PolygonCutter
-}
-
-// Returns the area vector of `corners`, twice the area long and along the normal of a polygon wound
-// counter-clockwise. It is taken around the first corner, so a polygon far from the origin keeps
-// its precision.
-func polygonNormal(corners: [..] const Vector3)->Vector3
-{
-    var result: #returntype
-    for index in 1 until corners.count - 1
+    // Returns the area vector of `polygon`, twice the area long and along the normal of a polygon
+    // wound counter-clockwise. It is taken around the first corner, so a polygon far from the
+    // origin keeps its precision.
+    mtd const areaOf(polygon: Polygon)->Vector3
     {
-        result += (corners[index] - corners[0]).cross(corners[index + 1] - corners[0])
+        var result: #returntype
+        let origin = .points[.corners[polygon.first]]
+        for corner in polygon.first + 2 until polygon.first + polygon.count
+        {
+            result += (.points[.corners[corner - 1]] - origin).cross(.points[.corners[corner]] - origin)
+        }
+
+        return result
     }
 
-    return result
-}
-
-private impl PartBuilder
-{
-    mtd addPolygon(index: u32) fail
+    // Prepares the normals for `cornerAt`: gives them a length of one, and finds what stands for
+    // those without a direction.
+    private mtd prepareNormals()
     {
-        let polygon = .source.polygons[index]
-        if polygon.count < 3
+        .normals.clean()
+        let hasZero = .normals.normalize()
+        if not .normals.isPresent() or (not hasZero and not .normals.indexed)
         {
             return
         }
 
-        if index % 65536 == 0
+        var isUnmapped = hasZero
+        for index in .normals.indices where index < 0
         {
-            try checkImportCancellation("FBX")
+            isUnmapped = true
+            break
         }
 
-        let indexCount = cast(u64, polygon.count - 2) * 3
-        if indexCount > .budget.indices
+        if not isUnmapped
         {
-            fail limitError("FBX scene exceeds the limit on triangle indices")
+            return
         }
 
-        .budget.indices -= indexCount
-        .positions.clear()
-        for corner in polygon.count
+        setSize(ref .flatNormals, .polygons.count)
+        for polygon, index in .polygons
         {
-            .positions.add(.source.points[.source.corners[polygon.first + corner]])
-        }
-
-        let normal = polygonNormal(.positions.toSlice())
-        .vertices.clear()
-        for corner in polygon.first until polygon.first + polygon.count
-        {
-            .vertices.add(try .addCorner(corner, index, normal))
-        }
-
-        .cutter.cut(.positions.toSlice())
-        for corner in .cutter.triangles
-        {
-            .part.primitive.indices.add(.vertices[corner])
+            let normal = .areaOf(polygon).normalizedOrZero()
+            .flatNormals[index] = normal.isZero() ? Vector3.UnitY : normal
         }
     }
 
-    // Returns the vertex of a corner: one already made from the same control point with the same
-    // attributes, or a new one.
-    mtd addCorner(corner, polygon: u32, polygonNormal: Vector3)->u32 fail
+    // Returns the attributes of a corner. `isValid` turns false when a layer has no value for it.
+    #[Swag.Inline]
+    private mtd const cornerAt(corner, point, polygon: u32, isValid: *bool)->Corner
     {
-        let source = .source
-        let point  = source.corners[corner]
-        var values: Corner
-        if source.normals.isPresent()
+        var result: #returntype
+        if .normals.isPresent()
         {
-            let offset = try source.normals.locate(corner, point, polygon)
-            var normal: Vector3
-            if offset != Missing
+            let offset = .normals.find(corner, point, polygon, isValid)
+            result.normal = offset == Missing ? {} : .normals.vectorAt(offset)
+            if result.normal.isZero() and deref isValid
             {
-                normal = {source.normals.at(offset, 0), source.normals.at(offset, 1), source.normals.at(offset, 2)}
-            }
-
-            values.normal = normal.normalizedOrZero()
-            if values.normal.isZero()
-            {
-                values.normal = polygonNormal.normalizedOrZero()
-            }
-
-            if values.normal.isZero()
-            {
-                values.normal = Vector3.UnitY
+                result.normal = .flatNormals[polygon]
             }
         }
 
-        if source.tangents.isPresent()
+        if .tangents.isPresent()
         {
-            values.tangent = try .tangentAt(corner, point, polygon, values.normal)
+            result.tangent = .tangentAt(corner, point, polygon, result.normal, isValid)
         }
 
-        if source.colors.isPresent()
+        if .colors.isPresent()
         {
-            let offset = try source.colors.locate(corner, point, polygon)
-            values.color = {1, 1, 1, 1}
-            if offset != Missing
-            {
-                values.color = {source.colors.at(offset, 0),
-                                source.colors.at(offset, 1),
-                                source.colors.at(offset, 2),
-                                source.colors.at(offset, 3)}
-            }
+            let offset = .colors.find(corner, point, polygon, isValid)
+            let values = ref .colors.values
+            result.color = offset == Missing ? {1, 1, 1, 1} : {values[offset], values[offset + 1], values[offset + 2], values[offset + 3]}
         }
 
-        for ref attribute, set in source.texCoords
-        {
-            // FBX measures V from the bottom. Prism's texture coordinates start at the top.
-            let offset = try attribute.locate(corner, point, polygon)
-            if offset != Missing
-            {
-                values.texCoords[set] = {attribute.at(offset, 0), 1 - attribute.at(offset, 1)}
-            }
-        }
+        return result
+    }
 
-        var candidate = .latest[point]
-        for MaxSharingProbes
-        {
-            if not candidate
-            {
-                break
-            }
-
-            if .matches(candidate - 1, values)
-            {
-                return candidate - 1
-            }
-
-            candidate = .previous[candidate - 1]
-        }
-
-        return try .addVertex(point, values)
+    // Returns the coordinates of a corner in `set`. `isValid` turns false when there are none for it.
+    #[Swag.Inline]
+    private mtd const texCoordAt(set: u64, corner, point, polygon: u32, isValid: *bool)->Vector2
+    {
+        // FBX measures V from the bottom. Prism's texture coordinates start at the top.
+        let attribute = ref .texCoords[set]
+        let offset    = attribute.find(corner, point, polygon, isValid)
+        return offset == Missing ? {} : {attribute.values[offset], 1 - attribute.values[offset + 1]}
     }
 
     // Returns the tangent of a corner. Its W gives the binormal the side the file states.
-    mtd const tangentAt(corner, point, polygon: u32, normal: Vector3)->Vector4 fail
+    private mtd const tangentAt(corner, point, polygon: u32, normal: Vector3, isValid: *bool)->Vector4
     {
-        func vectorAt(attribute: *const Attribute, corner, point, polygon: u32)->Vector3 fail
-        {
-            let offset = try attribute.locate(corner, point, polygon)
-            return offset == Missing ? {} : {attribute.at(offset, 0), attribute.at(offset, 1), attribute.at(offset, 2)}
-        }
-
-        let binormal = try vectorAt(ref .source.binormals, corner, point, polygon)
-        var tangent  = (try vectorAt(ref .source.tangents, corner, point, polygon)).normalizedOrZero()
+        let binormalOffset = .binormals.find(corner, point, polygon, isValid)
+        let tangentOffset  = .tangents.find(corner, point, polygon, isValid)
+        let binormal       = binormalOffset == Missing ? Vector3{} : .binormals.vectorAt(binormalOffset)
+        var tangent        = tangentOffset == Missing ? Vector3{} : .tangents.vectorAt(tangentOffset)
         if tangent.isZero()
         {
             // A mapping without direction leaves any tangent of the surface.
@@ -523,77 +591,339 @@ private impl PartBuilder
         return {tangent.x, tangent.y, tangent.z, side < 0 ? -1 : 1}
     }
 
-    mtd const matches(vertex: u32, values: Corner)->bool
+    // Fails with what `cornerAt` found wrong with a corner.
+    private mtd const refuseCorner(corner, point, polygon: u32) fail
     {
-        let primitive = ref .part.primitive
-        if (not primitive.normals.isEmpty() and primitive.normals[vertex] != values.normal) or
-           (not primitive.tangents.isEmpty() and primitive.tangents[vertex] != values.tangent) or
-           (not primitive.colors.isEmpty() and primitive.colors[vertex] != values.color)
+        if .normals.isPresent()
+        {
+            discard try .normals.locate(corner, point, polygon)
+        }
+
+        if .tangents.isPresent()
+        {
+            discard try .binormals.locate(corner, point, polygon)
+            discard try .tangents.locate(corner, point, polygon)
+        }
+
+        if .colors.isPresent()
+        {
+            discard try .colors.locate(corner, point, polygon)
+        }
+
+        for ref attribute in .texCoords
+        {
+            discard try attribute.locate(corner, point, polygon)
+        }
+    }
+
+    // Reports whether corner `other` of the same control point has the attributes of a corner.
+    #[Swag.Inline]
+    private mtd const isSame(corner: *const Corner, texCoords: [..] const Vector2, other: VertexSource, point: u32)->bool
+    {
+        var isValid = true
+        let known   = .cornerAt(other.corner, point, other.polygon, ref isValid)
+        if (.normals.isPresent() and corner.normal != known.normal) or
+           (.tangents.isPresent() and corner.tangent != known.tangent) or
+           (.colors.isPresent() and corner.color != known.color)
         {
             return false
         }
 
-        for ref set, index in primitive.texCoordSets where set[vertex] != values.texCoords[index]
+        for texCoord, set in texCoords where deref texCoord != .texCoordAt(set, other.corner, point, other.polygon, ref isValid)
         {
             return false
         }
 
         return true
     }
+}
 
-    mtd addVertex(point: u32, values: Corner)->u32 fail
+// The corner a vertex is made from.
+private struct VertexSource
+{
+    corner:   u32
+    polygon:  u32
+    previous: u32     // Vertex made before from the same control point, plus one.
+}
+
+// Builds the primitive of one material slot at a time.
+//
+// Corners share a vertex only within a control point. Lanes therefore weld ranges of control points
+// apart from each other, and the vertices found are then numbered in the order of the polygons.
+private struct PartBuilder
+{
+    source:   *const GeometrySource
+    budget:   *MeshBudget
+    latest:   Array!{u32}     // Last vertex a lane made from each control point, plus one.
+    vertices: Array!{u32}     // Corner that makes the vertex of each corner, then that vertex.
+    made:     Array!{VertexSource}
+}
+
+private impl PartBuilder
+{
+    // Builds the part holding `polygons`, which are indices in the polygons of the source.
+    mtd build(polygons: [..] const u32)->MeshPart fail
     {
-        if not .budget.vertices
+        let builder = me
+        let source  = .source
+        let points  = source.points.count
+        var corners = 0_u64
+        for index in polygons
         {
-            fail limitError("FBX scene exceeds the limit on output vertices")
+            corners += source.polygons[index].count
         }
 
-        .budget.vertices -= 1
-        let vertex    = cast(u32, .part.origins.count)
-        let primitive = ref .part.primitive
-        primitive.positions.add(.source.points[point])
-        if .source.normals.isPresent()
+        let lanes = Math.min(pieceCount(corners), Math.max(cast(u64, Swag.workerCount()), 1))
+        runPieces(lanes, func|builder, polygons, points, lanes|(lane)
         {
-            primitive.normals.add(values.normal)
+            builder.weld(polygons, points * lane / lanes, points * (lane + 1) / lanes)
+        })
+
+        // Number the vertices, and note where the triangles of each piece go when none is flat.
+        let pieces = pieceCount(corners)
+        var starts: [MaxWorkPieces] u64
+        var piece  = 0_u64
+        .made.clear()
+        var indexCount = 0_u64
+        for index, position in polygons
+        {
+            while piece < pieces and position == polygons.count * piece / pieces
+            {
+                starts[piece] = indexCount
+                piece         += 1
+            }
+
+            if position % 65536 == 0
+            {
+                try checkImportCancellation("FBX")
+            }
+
+            let count = source.polygons[index].count
+            if count >= 3
+            {
+                indexCount += cast(u64, count - 2) * 3
+                try .number(index)
+            }
         }
 
-        if .source.tangents.isPresent()
-        {
-            primitive.tangents.add(values.tangent)
-        }
-
-        if .source.colors.isPresent()
-        {
-            primitive.colors.add(values.color)
-        }
-
-        if not vertex
-        {
-            primitive.texCoordSets.resize(.source.texCoords.count)
-        }
-
-        for ref set, index in primitive.texCoordSets
-        {
-            set.add(values.texCoords[index])
-        }
-
-        .part.origins.add(point)
-        .previous.add(.latest[point])
-        .latest[point] = vertex + 1
-        return vertex
-    }
-
-    // Returns the finished part and starts an empty one.
-    mtd finish()->MeshPart
-    {
-        for point in .part.origins
+        var result: #returntype
+        .cut(polygons, starts[0 until pieces], indexCount, ref result.primitive.indices)
+        .gather(ref result)
+        for point in result.origins
         {
             .latest[point] = 0
         }
 
-        .previous.clear()
-        var result: #returntype = #move .part
-        .part = {}
         return result
+    }
+
+    // Finds the first corner with the attributes of each corner of `polygons`, for the control
+    // points from `first` up to `last`. A corner to refuse gets `Missing`.
+    mtd weld(polygons: [..] const u32, first, last: u64)
+    {
+        let source    = .source
+        var made:   Array!{VertexSource}
+        var stored: [MaxTexCoordSets] Vector2
+        let texCoords = stored[0 until source.texCoords.count]
+        for index, position in polygons
+        {
+            let polygon = source.polygons[index]
+            if polygon.count < 3
+            {
+                continue
+            }
+
+            if position % 65536 == 0 and Swag.isCancelled()
+            {
+                return
+            }
+
+            for corner in polygon.first until polygon.first + polygon.count
+            {
+                let point = source.corners[corner]
+                if point < first or point >= last
+                {
+                    continue
+                }
+
+                var isValid = true
+                let values  = source.cornerAt(corner, point, index, ref isValid)
+                for ref texCoord, set in texCoords
+                {
+                    deref texCoord = source.texCoordAt(set, corner, point, index, ref isValid)
+                }
+
+                if not isValid
+                {
+                    .vertices[corner] = Missing
+                    continue
+                }
+
+                var owner     = corner
+                var candidate = .latest[point]
+                for MaxSharingProbes
+                {
+                    if not candidate
+                    {
+                        break
+                    }
+
+                    let other = made[candidate - 1]
+                    if source.isSame(ref values, texCoords, other, point)
+                    {
+                        owner = other.corner
+                        break
+                    }
+
+                    candidate = other.previous
+                }
+
+                .vertices[corner] = owner
+                if owner == corner
+                {
+                    made.add({corner, index, .latest[point]})
+                    .latest[point] = cast(u32, made.count)
+                }
+            }
+        }
+    }
+
+    // Gives the corners of polygon `index` their vertices, and counts what they use.
+    mtd number(index: u32) fail
+    {
+        let source     = .source
+        let polygon    = source.polygons[index]
+        let indexCount = cast(u64, polygon.count - 2) * 3
+        if indexCount > .budget.indices
+        {
+            fail limitError("FBX scene exceeds the limit on triangle indices")
+        }
+
+        .budget.indices -= indexCount
+        for corner in polygon.first until polygon.first + polygon.count
+        {
+            let owner = .vertices[corner]
+            if owner == Missing
+            {
+                try source.refuseCorner(corner, source.corners[corner], index)
+            }
+
+            if owner != corner
+            {
+                .vertices[corner] = .vertices[owner]
+                continue
+            }
+
+            if not .budget.vertices
+            {
+                fail limitError("FBX scene exceeds the limit on output vertices")
+            }
+
+            .budget.vertices  -= 1
+            .vertices[corner] = cast(u32, .made.count)
+            .made.add({corner, index, 0})
+        }
+    }
+
+    // Cuts `polygons` into triangles in pieces. Piece `i` fills `indices` from `starts[i]`, as if no
+    // polygon was without area, and the gaps are closed at the end.
+    mtd cut(polygons: [..] const u32, starts: [..] const u64, indexCount: u64, indices: *Array!{u32})
+    {
+        setSize(indices, indexCount)
+        let builder = me
+        let output  = indices.toSlice()
+        var stops: [MaxWorkPieces] u64
+        runPieces(starts.count, func|builder, polygons, starts, output, ref stops|(piece)
+        {
+            let source = builder.source
+            var cutter:    PolygonCutter
+            var positions: Array!{Vector3}
+            var next   = starts[piece]
+            for index in polygons[polygons.count * piece / starts.count until polygons.count * (piece + 1) / starts.count]
+            {
+                let polygon = source.polygons[index]
+                positions.clear()
+                for corner in polygon.first until polygon.first + polygon.count
+                {
+                    positions.add(source.points[source.corners[corner]])
+                }
+
+                cutter.cut(positions.toSlice())
+                for corner in cutter.triangles
+                {
+                    output[next] = builder.vertices[polygon.first + corner]
+                    next         += 1
+                }
+            }
+
+            stops[piece] = next
+        })
+
+        var count = stops[0]
+        for start, piece in starts where piece
+        {
+            let size = stops[piece] - start
+            if count != start and size
+            {
+                Memory.copyOverlapping(ref output[count], ref output[start], size * #sizeof(u32))
+            }
+
+            count += size
+        }
+
+        indices.count = count
+    }
+
+    // Fills the attributes of the vertices of `part`.
+    mtd gather(part: *MeshPart)
+    {
+        let count     = .made.count
+        let source    = .source
+        let primitive = ref part.primitive
+        setSize(ref part.origins, count)
+        setSize(ref primitive.positions, count)
+        setSize(ref primitive.normals, source.normals.isPresent() ? count : 0)
+        setSize(ref primitive.tangents, source.tangents.isPresent() ? count : 0)
+        setSize(ref primitive.colors, source.colors.isPresent() ? count : 0)
+        primitive.texCoordSets.resize(source.texCoords.count)
+        for ref set in primitive.texCoordSets
+        {
+            setSize(set, count)
+        }
+
+        let made   = .made.toSlice()
+        let pieces = pieceCount(count)
+        runPieces(pieces, func|source, part, made, pieces|(piece)
+        {
+            let primitive = ref part.primitive
+            for vertex in made.count * piece / pieces until made.count * (piece + 1) / pieces
+            {
+                let {corner, polygon} = made[vertex]
+                let point   = source.corners[corner]
+                var isValid = true
+                let values  = source.cornerAt(corner, point, polygon, ref isValid)
+                part.origins[vertex]        = point
+                primitive.positions[vertex] = source.points[point]
+                if source.normals.isPresent()
+                {
+                    primitive.normals[vertex] = values.normal
+                }
+
+                if source.tangents.isPresent()
+                {
+                    primitive.tangents[vertex] = values.tangent
+                }
+
+                if source.colors.isPresent()
+                {
+                    primitive.colors[vertex] = values.color
+                }
+
+                for ref set, index in primitive.texCoordSets
+                {
+                    set[vertex] = source.texCoordAt(index, corner, point, polygon, ref isValid)
+                }
+            }
+        })
     }
 }

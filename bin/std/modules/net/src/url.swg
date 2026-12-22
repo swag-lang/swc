@@ -1,4 +1,4 @@
-#global export
+#global public
 #global namespace Url
 
 using Core
@@ -96,52 +96,7 @@ func parseHttp(text: string)->HttpTarget fail
             portStart = colon + 1
         }
 
-        if host.count == 0
-        {
-            fail Errors.InvalidFormatError{}
-        }
-
-        var labelStart = 0_u64
-        var hostIndex  = 0_u64
-        while hostIndex < host.count
-        {
-            let c = host[hostIndex]
-            if c == '.'
-            {
-                if hostIndex == labelStart
-                {
-                    fail Errors.InvalidFormatError{}
-                }
-
-                if host[hostIndex - 1] == '-' or hostIndex - labelStart > 63
-                {
-                    fail Errors.InvalidFormatError{}
-                }
-
-                labelStart = hostIndex + 1
-            }
-            else
-            {
-                if not ((c >= 'a' and c <= 'z') or
-                        (c >= 'A' and c <= 'Z') or
-                        Latin1.isDigit(c) or
-                        (c == '-' and hostIndex != labelStart))
-                {
-                    fail Errors.InvalidFormatError{}
-                }
-            }
-
-            hostIndex += 1
-        }
-
-        if labelStart < host.count and
-           (host.count - labelStart > 63 or host[host.count - 1] == '-')
-        {
-            fail Errors.InvalidFormatError{}
-        }
-
-        let hostLength = host.count - (host[host.count - 1] == '.' ? 1 : 0)
-        if hostLength > 253
+        if not isValidDnsName(host)
         {
             fail Errors.InvalidFormatError{}
         }
@@ -169,47 +124,54 @@ func parseHttp(text: string)->HttpTarget fail
         }
     }
 
-    var finish = end
-    while finish < text.count and text[finish] != '#'
+    let hash     = Utf8.indexOf(text, '#', end)
+    let finish   = hash == Swag.U64.Max ? text.count : hash
+    let target   = text[end until finish]
+    let fragment = hash == Swag.U64.Max ? "" : text[hash + 1 to]
+    if not Http.isUriText(target) or not Http.isUriText(fragment)
     {
-        finish += 1
+        fail Errors.InvalidFormatError{}
     }
 
-    var index = end
-    while index < text.count
-    {
-        let c = text[index]
-        if not ((c >= 'a' and c <= 'z') or
-                (c >= 'A' and c <= 'Z') or
-                Latin1.isDigit(c) or
-                Utf8.indexOf("-._~:/?@!$&'()*+,;=%", cast(rune, c)) != Swag.U64.Max or
-                (c == '#' and index == finish))
-        {
-            fail Errors.InvalidFormatError{}
-        }
-
-        if c == '%'
-        {
-            if text.count - index < 3 or
-               not Latin1.isHexDigit(text[index + 1]) or
-               not Latin1.isHexDigit(text[index + 2])
-            {
-                fail Errors.InvalidFormatError{}
-            }
-
-            index += 2
-        }
-
-        index += 1
-    }
-
-    if end == finish or text[end] == '?'
+    if target.count == 0 or target[0] == '?'
     {
         result.path = "/"
     }
 
-    result.path += text[end until finish]
+    result.path += target
     return result
+}
+
+// Checks the labels of a DNS name or IPv4 literal, with an optional final dot.
+private func isValidDnsName(host: string)->bool
+{
+    var rest = host.count != 0 and host[host.count - 1] == '.' ? host[until host.count - 1] : host
+    if rest.count > 253
+    {
+        return false
+    }
+
+    for
+    {
+        let dot   = Utf8.indexOf(rest, '.')
+        let label = dot == Swag.U64.Max ? rest : rest[until dot]
+        if label.count == 0 or label.count > 63 or label[0] == '-' or label[label.count - 1] == '-'
+        {
+            return false
+        }
+
+        for c in label where not Latin1.isAsciiLetterOrDigit(c) and c != '-'
+        {
+            return false
+        }
+
+        if dot == Swag.U64.Max
+        {
+            return true
+        }
+
+        rest = rest[dot + 1 to]
+    }
 }
 
 private func isValidIpv6Literal(host: string)->bool
@@ -365,9 +327,7 @@ func encodeComponent(bytes: [..] const u8)->String
     var result: #returntype
     for byte in bytes
     {
-        if (byte >= 'a' and byte <= 'z') or
-           (byte >= 'A' and byte <= 'Z') or
-           (byte >= '0' and byte <= '9') or
+        if Latin1.isAsciiLetterOrDigit(byte) or
            byte == '-' or
            byte == '.' or
            byte == '_' or

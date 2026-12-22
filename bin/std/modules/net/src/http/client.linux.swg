@@ -23,6 +23,12 @@ private struct CurlLibrary
     late freeUrlText:   Curl.curl_free_fn
 }
 
+impl CurlLibrary
+{
+    // Sets one transfer option. libcurl reads numbers as `long`, so pass them as `s64`.
+    mtd const set!{T}(request: *void, option: s32, value: T) fail => try checkCurl(.setOption(request, option, value))
+}
+
 private var g_Curl:      CurlLibrary
 private var g_CurlReady: bool
 private var g_CurlMutex: Swag.Mutex
@@ -105,88 +111,69 @@ private func ensureCurl()->*CurlLibrary fail
     }
 }
 
-private struct CurlResponse
+private enum TransferFailure
 {
+    None
+    Overflow            // The headers or the body exceed their limit.
+    MalformedHeader     // A response header line is invalid.
+    Cancelled           // The body handler asked to stop.
+    BodyRead            // The body reader broke its declared length.
+}
+
+// The state of one transfer, which libcurl hands back to each callback.
+private struct Transfer
+{
+    options:              *const RequestOptions
     response:             Response
-    maxBodyBytes:         u64
-    bodyBytes:            u64
-    bodyHandler:          maybe BodyHandler
-    bodyContext:          maybe *void
-    bodyReader:           maybe BodyReader
-    requestContext:       maybe *void
     headerParser:         ResponseHeaderParser
-    headerBytes:          u64
-    overflow:             bool
-    cancelled:            bool
-    invalidHeaders:       bool
-    inHeaders:            bool
+    bodyBytes:            u64
     requestBodyRemaining: u64
-    bodyReadFailed:       bool
+    failure:              TransferFailure
 }
 
 #[Swag.CallingConvention(.C)]
 private func sendBody(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
-    let state = cast(*CurlResponse, unwrap user)
-    if size != 0 and count > Swag.U64.Max / size
-    {
-        state.bodyReadFailed = true
-        return Curl.CURL_READFUNC_ABORT
-    }
-
-    let capacity = size * count
-    if state.requestBodyRemaining == 0
+    let transfer  = cast(*Transfer, unwrap user)
+    let requested = Math.min(size * count, transfer.requestBodyRemaining)
+    if requested == 0
     {
         return 0
     }
 
-    let requested = Math.min(capacity, state.requestBodyRemaining)
-    if requested == 0
+    let reader = unwrap transfer.options.bodyReader
+    let read   = reader(transfer.options.requestContext, bytes[until requested])
+    if read == 0 or read > requested
     {
+        transfer.failure = .BodyRead
         return Curl.CURL_READFUNC_ABORT
     }
 
-    let reader   = unwrap state.bodyReader
-    let received = reader(state.requestContext, bytes[until requested])
-    if received == 0 or received > requested
-    {
-        state.bodyReadFailed = true
-        return Curl.CURL_READFUNC_ABORT
-    }
-
-    state.requestBodyRemaining -= received
-    return received
+    transfer.requestBodyRemaining -= read
+    return read
 }
 
 #[Swag.CallingConvention(.C)]
 private func receiveBody(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
-    let state = cast(*CurlResponse, unwrap user)
-    if size != 0 and count > Swag.U64.Max / size
+    let transfer = cast(*Transfer, unwrap user)
+    let options  = transfer.options
+    let length   = size * count
+    if length > options.maxBodyBytes - transfer.bodyBytes
     {
-        state.overflow = true
+        transfer.failure = .Overflow
         return 0
     }
 
-    let length = size * count
-    if length > state.maxBodyBytes - Math.min(state.maxBodyBytes, state.bodyBytes)
+    transfer.bodyBytes += length
+    if not options.bodyHandler
     {
-        state.overflow = true
+        transfer.response.body.add(bytes[until length])
+    }
+    else if not options.bodyHandler(options.bodyContext, bytes[until length])
+    {
+        transfer.failure = .Cancelled
         return 0
-    }
-
-    state.bodyBytes += length
-    if state.bodyHandler
-    {
-        if not state.bodyHandler(state.bodyContext, bytes[until length])
-        {
-            state.cancelled = true
-            return 0
-        }
-    }
-    else
-    {
-        state.response.body.add(bytes[until length])
     }
 
     return length
@@ -195,68 +182,29 @@ private func receiveBody(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 #[Swag.CallingConvention(.C)]
 private func receiveHeader(bytes: [*]u8, size, count: u64, user: maybe *void)->u64
 {
-    let state = cast(*CurlResponse, unwrap user)
-    if size != 0 and count > Swag.U64.Max / size
+    let transfer = cast(*Transfer, unwrap user)
+    let length   = size * count
+    switch transfer.headerParser.addLine(ref transfer.response, cast(string, bytes[until length]))
     {
-        state.overflow = true
+    case .Accepted:
+        return length
+
+    case .Malformed:
+        transfer.failure = .MalformedHeader
+        return 0
+
+    case .Overflow:
+        transfer.failure = .Overflow
         return 0
     }
-
-    let length = size * count
-    if length > 65536 - state.headerBytes
-    {
-        state.overflow = true
-        return 0
-    }
-
-    state.headerBytes += length
-    let line = cast(string, bytes[until length])
-    if Utf8.startsWith(line, "HTTP/")
-    {
-        // Redirect and informational headers must not leak into the final response.
-        state.response.headers.clear()
-        state.response.location.clear()
-        state.headerParser.lastHeaderIndex     = Swag.U64.Max
-        state.headerParser.locationHeaderIndex = Swag.U64.Max
-        state.inHeaders = true
-    }
-    else if line == "\r\n" or line == "\n"
-    {
-        state.inHeaders = false
-    }
-    else if state.inHeaders and length > 0
-    {
-        if not appendResponseHeader(ref state.response, ref state.headerParser, line)
-        {
-            if state.headerParser.overflow
-            {
-                state.overflow = true
-            }
-            else
-            {
-                state.invalidHeaders = true
-            }
-
-            return 0
-        }
-    }
-
-    return length
 }
 
-internal func getNative(host: string, port: u16, path: string, secure: bool, options: GetOptions)->Response fail
+// Builds the absolute URL of a request.
+//
+// The authority is set as separate URL components: host text cannot inject a port, user
+// information or another destination through URL delimiters.
+private func buildUrl(api: *CurlLibrary, host: string, port: u16, path: string, secure: bool)->String fail
 {
-    return try requestNative(host, port, path, secure, options, false)
-}
-
-internal func postNative(host: string, port: u16, path: string, secure: bool, options: PostOptions)->Response fail
-{
-    return try requestNative(host, port, path, secure, options, true)
-}
-
-private func requestNative(host: string, port: u16, path: string, secure: bool, options: GetOptions, post: bool)->Response fail
-{
-    let api = try ensureCurl()
     let url = api.createUrl()
     if not url
     {
@@ -264,99 +212,81 @@ private func requestNative(host: string, port: u16, path: string, secure: bool, 
     }
 
     defer api.freeUrl(unwrap url)
-    var headers: maybe *Curl.curl_slist
-    defer api.freeHeaders(headers)
-    var received = CurlResponse{maxBodyBytes: options.maxBodyBytes,
-                                bodyHandler: options.bodyHandler,
-                                bodyContext: options.bodyContext,
-                                bodyReader: options.bodyReader,
-                                requestContext: options.requestContext,
-                                requestBodyRemaining: options.requestBodyLength}
-    received.headerParser.lastHeaderIndex     = Swag.U64.Max
-    received.headerParser.locationHeaderIndex = Swag.U64.Max
-    let request = api.easyInit()
-    if not request
-    {
-        fail NetworkError{code: Curl.CURLE_OUT_OF_MEMORY}
-    }
 
-    defer api.easyCleanup(unwrap request)
-
-    // Set the authority as separate URL components: host text cannot inject a port,
-    // user information or another destination through URL delimiters.
-    var server = String.from(host)
-    if Utf8.indexOf(host, ':') != Swag.U64.Max
-    {
-        server = Format.toString("[%]", host)
-    }
-
-    let service = Format.toString("%", port)
     let scheme  = secure ? "https" : "http"
+    var server  = authorityHost(host)
+    var service = Format.toString("%", port)
+    var text: maybe [*]u8
     if api.setUrlPart(url, Curl.CURLUPART_SCHEME, scheme.buffer, 0) != Curl.CURLUE_OK or
        api.setUrlPart(url, Curl.CURLUPART_HOST, server.storage(), 0) != Curl.CURLUE_OK or
-       api.setUrlPart(url, Curl.CURLUPART_PORT, service.storage(), 0) != Curl.CURLUE_OK
+       api.setUrlPart(url, Curl.CURLUPART_PORT, service.storage(), 0) != Curl.CURLUE_OK or
+       api.getUrlPart(url, Curl.CURLUPART_URL, ref text, 0) != Curl.CURLUE_OK or
+       not text
     {
         fail Errors.BadParameterError{}
     }
 
-    var authorityText: maybe [*]u8
-    if api.getUrlPart(url, Curl.CURLUPART_URL, ref authorityText, 0) != Curl.CURLUE_OK or not authorityText
-    {
-        fail Errors.BadParameterError{}
-    }
-
-    defer api.freeUrlText(unwrap authorityText)
-    let authority = cast(string, cast(cstring, authorityText))
+    defer api.freeUrlText(text)
 
     // CURLU component setters lowercase percent escapes. Serialize only the validated
     // authority, then preserve the caller's already encoded request target verbatim.
-    var target = String.from(authority[until authority.count - 1])
-    target += path
-    try checkCurl(api.setOption(request, Curl.CURLOPT_URL, target.storage()))
+    let authority = cast(string, cast(cstring, text))
+    var result    = String.from(authority[until authority.count - 1])
+    result += path
+    return result
+}
 
-    let agent = String.from(options.userAgent)
-    try checkCurl(api.setOption(request, Curl.CURLOPT_PATH_AS_IS, 1_s64))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_USERAGENT, agent.storage()))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_HTTP_VERSION, Curl.CURL_HTTP_VERSION_1_1))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_PROTOCOLS, Curl.CURLPROTO_HTTP | Curl.CURLPROTO_HTTPS))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_FOLLOWLOCATION, options.maxRedirects > 0 ? 1_s64 : 0_s64))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_MAXREDIRS, cast(s64, options.maxRedirects)))
-    let redirectProtocols = secure ? Curl.CURLPROTO_HTTPS :
-                            Curl.CURLPROTO_HTTP | Curl.CURLPROTO_HTTPS
-    try checkCurl(api.setOption(request, Curl.CURLOPT_REDIR_PROTOCOLS, redirectProtocols))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_NETRC, 0_s64))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_HTTP09_ALLOWED, 0_s64))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_NOSIGNAL, 1_s64))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_TIMEOUT_MS, cast(s64, options.timeoutMs)))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_CONNECTTIMEOUT_MS, cast(s64, options.timeoutMs)))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_SSL_VERIFYPEER, 1_s64))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_SSL_VERIFYHOST, 2_s64))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_PROXY_SSL_VERIFYPEER, 1_s64))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_PROXY_SSL_VERIFYHOST, 2_s64))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_SUPPRESS_CONNECT_HEADERS, 1_s64))
+private func setConnectionOptions(api: *CurlLibrary, request: *void, secure: bool, options: RequestOptions) fail
+{
+    let allowed   = Curl.CURLPROTO_HTTP | Curl.CURLPROTO_HTTPS
+    let timeoutMs = cast(s64, options.timeoutMs)
+    try api.set(request, Curl.CURLOPT_PATH_AS_IS, 1_s64)
+    try api.set(request, Curl.CURLOPT_HTTP_VERSION, Curl.CURL_HTTP_VERSION_1_1)
+    try api.set(request, Curl.CURLOPT_PROTOCOLS, allowed)
+    try api.set(request, Curl.CURLOPT_FOLLOWLOCATION, options.maxRedirects > 0 ? 1_s64 : 0_s64)
+    try api.set(request, Curl.CURLOPT_MAXREDIRS, cast(s64, options.maxRedirects))
+    try api.set(request, Curl.CURLOPT_REDIR_PROTOCOLS, secure ? Curl.CURLPROTO_HTTPS : allowed)
+    try api.set(request, Curl.CURLOPT_NETRC, 0_s64)
+    try api.set(request, Curl.CURLOPT_HTTP09_ALLOWED, 0_s64)
+    try api.set(request, Curl.CURLOPT_NOSIGNAL, 1_s64)
+    try api.set(request, Curl.CURLOPT_TIMEOUT_MS, timeoutMs)
+    try api.set(request, Curl.CURLOPT_CONNECTTIMEOUT_MS, timeoutMs)
+    try api.set(request, Curl.CURLOPT_SSL_VERIFYPEER, 1_s64)
+    try api.set(request, Curl.CURLOPT_SSL_VERIFYHOST, 2_s64)
+    try api.set(request, Curl.CURLOPT_PROXY_SSL_VERIFYPEER, 1_s64)
+    try api.set(request, Curl.CURLOPT_PROXY_SSL_VERIFYHOST, 2_s64)
+    try api.set(request, Curl.CURLOPT_SUPPRESS_CONNECT_HEADERS, 1_s64)
 
     // Origin headers, especially Authorization, do not belong on a proxy CONNECT request.
-    try checkCurl(api.setOption(request, Curl.CURLOPT_HEADEROPT, cast(s64, Curl.CURLHEADER_SEPARATE)))
+    try api.set(request, Curl.CURLOPT_HEADEROPT, Curl.CURLHEADER_SEPARATE)
 
     // Keep libcurl's system roots unless the caller supplies the standard CA overrides.
-    let certFile = Env.variable("SSL_CERT_FILE")
+    var certFile = Env.variable("SSL_CERT_FILE")
     if not certFile.isEmpty()
     {
-        try checkCurl(api.setOption(request, Curl.CURLOPT_CAINFO, certFile.storage()))
-        try checkCurl(api.setOption(request, Curl.CURLOPT_PROXY_CAINFO, certFile.storage()))
+        try api.set(request, Curl.CURLOPT_CAINFO, certFile.storage())
+        try api.set(request, Curl.CURLOPT_PROXY_CAINFO, certFile.storage())
     }
 
-    let certDirectory = Env.variable("SSL_CERT_DIR")
+    var certDirectory = Env.variable("SSL_CERT_DIR")
     if not certDirectory.isEmpty()
     {
-        try checkCurl(api.setOption(request, Curl.CURLOPT_CAPATH, certDirectory.storage()))
-        try checkCurl(api.setOption(request, Curl.CURLOPT_PROXY_CAPATH, certDirectory.storage()))
+        try api.set(request, Curl.CURLOPT_CAPATH, certDirectory.storage())
+        try api.set(request, Curl.CURLOPT_PROXY_CAPATH, certDirectory.storage())
     }
+}
 
+internal func requestNative(host: string, port: u16, path: string, secure: bool, options: RequestOptions, post: bool)->Response fail
+{
+    let api = try ensureCurl()
+    var url = try buildUrl(api, host, port, path, secure)
+
+    var headers: maybe *Curl.curl_slist
+    defer api.freeHeaders(headers)
     for header in options.headers
     {
         // A semicolon sends an empty field; a colon-only libcurl entry removes a field.
-        let text = header.value.count ? Format.toString("%: %", header.name, header.value) :
+        var text = header.value.count ? Format.toString("%: %", header.name, header.value) :
                    Format.toString("%;", header.name)
         let appended = api.appendHeader(headers, text.storage())
         if not appended
@@ -367,47 +297,50 @@ private func requestNative(host: string, port: u16, path: string, secure: bool, 
         headers = appended
     }
 
-    try checkCurl(api.setOption(request, Curl.CURLOPT_HTTPHEADER, headers))
+    let request = api.easyInit()
+    if not request
+    {
+        fail NetworkError{code: Curl.CURLE_OUT_OF_MEMORY}
+    }
 
-    try checkCurl(api.setOption(request, Curl.CURLOPT_WRITEDATA, ref received))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_WRITEFUNCTION, ref receiveBody))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_HEADERDATA, ref received))
-    try checkCurl(api.setOption(request, Curl.CURLOPT_HEADERFUNCTION, ref receiveHeader))
+    defer api.easyCleanup(unwrap request)
+
+    // libcurl copies the strings, but keeps the header list and the transfer until it is done.
+    var agent    = String.from(options.userAgent)
+    var transfer = Transfer{options: ref options, requestBodyRemaining: options.requestBodyLength}
+    try setConnectionOptions(api, request, secure, options)
+    try api.set(request, Curl.CURLOPT_URL, url.storage())
+    try api.set(request, Curl.CURLOPT_USERAGENT, agent.storage())
+    try api.set(request, Curl.CURLOPT_HTTPHEADER, headers)
+    try api.set(request, Curl.CURLOPT_WRITEDATA, ref transfer)
+    try api.set(request, Curl.CURLOPT_WRITEFUNCTION, ref receiveBody)
+    try api.set(request, Curl.CURLOPT_HEADERDATA, ref transfer)
+    try api.set(request, Curl.CURLOPT_HEADERFUNCTION, ref receiveHeader)
     if post
     {
-        try checkCurl(api.setOption(request, Curl.CURLOPT_POST, 1_s64))
-        try checkCurl(api.setOption(request, Curl.CURLOPT_POSTFIELDSIZE_LARGE, cast(s64, options.requestBodyLength)))
+        try api.set(request, Curl.CURLOPT_POST, 1_s64)
+        try api.set(request, Curl.CURLOPT_POSTFIELDSIZE_LARGE, cast(s64, options.requestBodyLength))
         if options.bodyReader
         {
-            try checkCurl(api.setOption(request, Curl.CURLOPT_READDATA, ref received))
-            try checkCurl(api.setOption(request, Curl.CURLOPT_READFUNCTION, ref sendBody))
+            try api.set(request, Curl.CURLOPT_READDATA, ref transfer)
+            try api.set(request, Curl.CURLOPT_READFUNCTION, ref sendBody)
         }
     }
 
+    // A callback that stops the transfer gives a more precise cause than libcurl's code.
     let code = api.perform(request)
-    if received.overflow
+    switch transfer.failure
     {
-        fail Errors.OverflowError{}
+    case .None:            try checkCurl(code)
+    case .Overflow:        fail Errors.OverflowError{}
+    case .MalformedHeader: fail NetworkError{"malformed HTTP response header", code: 0}
+    case .Cancelled:       fail NetworkError{"HTTP response body handler stopped the transfer", code: Curl.CURLE_ABORTED_BY_CALLBACK}
+    case .BodyRead:        fail NetworkError{"HTTP request body reader did not provide its declared length", code: Curl.CURLE_READ_ERROR}
     }
 
-    if received.invalidHeaders
-    {
-        fail NetworkError{"malformed or oversized HTTP response header", code: 0}
-    }
-
-    if received.cancelled
-    {
-        fail NetworkError{"HTTP response body handler stopped the transfer", code: Curl.CURLE_ABORTED_BY_CALLBACK}
-    }
-
-    if received.bodyReadFailed
-    {
-        fail NetworkError{"HTTP request body reader did not provide its declared length", code: Curl.CURLE_READ_ERROR}
-    }
-
-    try checkCurl(code)
     var status: s64
     try checkCurl(api.getInfo(request, Curl.CURLINFO_RESPONSE_CODE, ref status))
-    received.response.status = cast(u32, status)
-    return #move received.response
+    transfer.response.status = cast(u32, status)
+    try resolveLocation(ref transfer.response)
+    return #move transfer.response
 }

@@ -545,12 +545,12 @@ func explorerFileEntry(file: *const File.FileInfo)->ExplorerEntry
 // A listing is acquired off the GUI thread; archive folders are projected without extraction.
 struct ExplorerListing
 {
-    path:           String
-    entries:        Array!{ExplorerEntry}
-    archive:        Viewers.Archive.Zip
-    isArchive:      bool
-    isFileStore:    bool
-    fileStorePath:  Array!{ExplorerFileStoreBreadcrumb}
+    path:          String
+    entries:       Array!{ExplorerEntry}
+    archive:       Viewers.Archive.Zip
+    isArchive:     bool
+    isFileStore:   bool
+    fileStorePath: Array!{ExplorerFileStoreBreadcrumb}
 }
 
 impl ExplorerListing

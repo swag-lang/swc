@@ -54,8 +54,8 @@ private func findMp4Box(bytes: [..] const u8, box: Mp4Box, name: string)->Mp4Box
 // iTunes metadata keeps the covers of a recording or film in `moov/udta/meta/ilst/covr`.
 func collectMp4(path: string, collector: *ContentsCollector) fail
 {
-    let source = #move try ContentsSource.open(path)
-    let bytes  = source.bytes()
+    let source      = #move try ContentsSource.open(path)
+    let bytes       = source.bytes()
     var box: Mp4Box = {0, bytes.count}
     for name in ["moov", "udta", "meta", "ilst", "covr"]
     {
@@ -171,9 +171,9 @@ private func collectMatroskaAttachments(bytes: [..] const u8, attachments: EbmlE
             continue
         }
 
-        var name: string = ""
+        var name: string        = ""
         var data: [..] const u8 = cast([..] const u8, "")
-        var field = file.start
+        var field               = file.start
         while true
         {
             let one = readEbmlElement(bytes, field, file.end)
@@ -274,7 +274,9 @@ func collectMatroska(path: string, collector: *ContentsCollector) fail
                         }
                     }
 
-                    if entry.id == EbmlSeek and target == EbmlAttachments and position < top.end - top.start
+                    if entry.id == EbmlSeek and
+                       target == EbmlAttachments and
+                       position < top.end - top.start
                     {
                         seek = top.start + position
                     }

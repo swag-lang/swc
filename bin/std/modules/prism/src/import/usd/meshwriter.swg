@@ -126,13 +126,13 @@ impl SceneWriter
             addPrimvar(prim, texCoordName(cast(u32, setIndex)), "texCoord2f[]", arrayValue!{Vector2}(.Vec2f, flipped.toSlice()))
         }
 
-        writeColors(prim, primitive)
+        writeColors(prim, primitive.colors)
         if skin != NoSkin
         {
             .writeInfluences(prim, primitive)
         }
 
-        .bindMaterial(index, primitive)
+        .bindMaterial(index, primitive.material, primitive.variants)
 
         // Morph targets are child prims, which moves the prims: `prim` is not valid beyond.
         .writeMorphTargets(index, primitive, targetNames)
@@ -196,9 +196,10 @@ private func addPrimvar(prim: *Prim, name, typeName: string, value: Value)
     primvar.addMetadata("interpolation", Value.ofToken("vertex"))
 }
 
-private func writeColors(prim: *Prim, primitive: Primitive)
+// Writes one linear color per vertex, and its opacity unless every one is opaque.
+func writeColors(prim: *Prim, values: Array!{Vector4})
 {
-    if primitive.colors.isEmpty()
+    if values.isEmpty()
     {
         return
     }
@@ -206,7 +207,7 @@ private func writeColors(prim: *Prim, primitive: Primitive)
     var colors:    Array!{Vector3}
     var opacities: Array!{f32}
     var isOpaque = true
-    for color in primitive.colors
+    for color in values
     {
         colors.add({color.x, color.y, color.z})
         opacities.add(color.w)

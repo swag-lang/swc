@@ -162,7 +162,7 @@ impl Parser
             result.variants.add(variant.name)
         }
 
-        result.meshes = try .importMeshes(ref result.skippedPrimitives)
+        result.meshes = try .importMeshes()
         result.generateTangents()     // glTF asks for MikkTSpace tangents where a file has none.
         try .importNodes(ref result)
         result.skins      = try .importSkins(ref result)
@@ -1178,8 +1178,7 @@ impl Parser
         return result
     }
 
-    // Imports every mesh, and counts in `skipped` the primitives that a scene cannot draw.
-    mtd importMeshes(skipped: *u64)->Array!{Mesh} fail
+    mtd importMeshes()->Array!{Mesh} fail
     {
         var result: #returntype
         for mesh, meshIndex in .document.meshes
@@ -1196,15 +1195,20 @@ impl Parser
                     fail invalidError("glTF % has the unknown mode %", user, primitive.mode)
                 }
 
-                // A scene draws triangles: points and lines are skipped.
+                var converted = try .importPrimitive(primitive, user)
                 if primitive.mode < TrianglesMode
                 {
-                    deref skipped += 1
-                    continue
+                    if not converted.indices.isEmpty()
+                    {
+                        imported.marks.add(MarkSet{kind: primitive.mode == PointsMode ? .Points : .Lines,
+                                                   positions: #move converted.positions,
+                                                   colors: #move converted.colors,
+                                                   indices: #move converted.indices,
+                                                   material: converted.material,
+                                                   variants: #move converted.variants})
+                    }
                 }
-
-                var converted = try .importPrimitive(primitive, user)
-                if not converted.positions.isEmpty() or not converted.deferred.isEmpty()
+                else if not converted.positions.isEmpty() or not converted.deferred.isEmpty()
                 {
                     imported.primitives.add(#move converted)
                 }
@@ -1236,9 +1240,9 @@ impl Parser
         }
 
         // The extension compresses lists and strips.
-        if primitive.mode == TriangleFanMode
+        if primitive.mode != TrianglesMode and primitive.mode != TriangleStripMode
         {
-            fail invalidError("glTF % is a triangle fan, which KHR_draco_mesh_compression does not accept", user)
+            fail invalidError("glTF % is not a triangle list or strip, which KHR_draco_mesh_compression needs", user)
         }
 
         let decoder = unwrap Swag.makeInterface(null, decoderType, IPrimitiveDecoder)
@@ -1374,7 +1378,9 @@ impl Parser
         }
 
         // The geometry stays in its files when it can be streamed.
-        if .options.deferMeshBuffers and try .deferPrimitive(primitive, user, texCoordSets, ref result)
+        if .options.deferMeshBuffers and
+           primitive.mode >= TrianglesMode and
+           try .deferPrimitive(primitive, user, texCoordSets, ref result)
         {
             return result
         }
@@ -1497,7 +1503,7 @@ impl Parser
                 result.indices.add(cast(u32, vertex))
             }
 
-            result.indices = triangleIndices(primitive.mode, #move result.indices)
+            result.indices = listIndices(primitive.mode, #move result.indices)
             return
         }
 
@@ -1529,9 +1535,11 @@ impl Parser
         discard try .countIndices(primitive.mode, indices.count, user)
         let largest = indices.appendIndices(ref result.indices)
 
-        // Some graphics APIs restart a strip or a fan at the largest value of the component type.
-        // glTF forbids that value, and joining the parts it separates would add triangles.
-        if primitive.mode != TrianglesMode and largest == Swag.U32.Max >> (32 - 8 * componentSize(indices.componentType))
+        // Some graphics APIs restart a strip, a loop or a fan at the largest value of the component
+        // type. glTF forbids that value, and joining the parts it separates would add primitives.
+        if primitive.mode != TrianglesMode and
+           primitive.mode != PointsMode and
+           largest == Swag.U32.Max >> (32 - 8 * componentSize(indices.componentType))
         {
             fail invalidError("glTF accessor % holds the primitive restart index %, which glTF does not accept", primitive.indices, largest)
         }
@@ -1541,7 +1549,7 @@ impl Parser
             try checkIndices(result.indices.toSlice(), primitive.indices, vertexCount, user)
         }
 
-        result.indices = triangleIndices(primitive.mode, #move result.indices)
+        result.indices = listIndices(primitive.mode, #move result.indices)
     }
 
     // Counts `count` vertices against the limit of the import.
@@ -1555,11 +1563,31 @@ impl Parser
         .vertexCount += count
     }
 
-    // Returns the number of triangle indices that a primitive of topology `mode` over `count`
-    // vertices becomes, counted against the limit of the import. A primitive without vertices has
+    // Returns the number of indices that a primitive of topology `mode` over `count` vertices
+    // becomes as a list, counted against the limit of the import. A primitive without vertices has
     // none.
     mtd countIndices(mode: u32, count: u64, user: string)->u64 fail
     {
+        if mode < TrianglesMode
+        {
+            if (mode == LinesMode and count % 2) or (mode != PointsMode and count == 1)
+            {
+                fail invalidError("glTF % has % vertices, which do not make whole lines", user, count)
+            }
+
+            // Compared before multiplying, as below.
+            let limit    = .options.maxIndices
+            let elements = mode == LineStripMode and count ? count - 1 : count
+            let perEntry = mode == LineLoopMode or mode == LineStripMode ? 2_u64 : 1_u64
+            if elements > limit / perEntry or .indexCount > limit - elements * perEntry
+            {
+                fail limitError("glTF scene exceeds the limit of % indices", limit)
+            }
+
+            .indexCount += elements * perEntry
+            return elements * perEntry
+        }
+
         var triangleCount: u64
         if mode == TrianglesMode
         {
@@ -1890,19 +1918,36 @@ impl Parser
     }
 }
 
-// Returns the triangle list of a primitive of topology `mode` over `vertices`, with the winding the
-// glTF specification gives: every second triangle of a strip swaps its last two vertices.
+// Returns the list of points, segments or triangles that a primitive of topology `mode` makes of
+// `vertices`. Triangles get the winding of the glTF specification: every second triangle of a strip swaps its last two vertices.
 //
 // A triangle that repeats a vertex, as those that stitch two strips do, is kept: it covers nothing,
 // and the number of indices then depends on the number of vertices alone.
-private func triangleIndices(mode: u32, vertices: #move Array!{u32})->Array!{u32}
+private func listIndices(mode: u32, vertices: #move Array!{u32})->Array!{u32}
 {
-    if mode == TrianglesMode
+    if mode == TrianglesMode or mode == PointsMode or mode == LinesMode
     {
         return #move vertices
     }
 
     var result: #returntype
+    if mode == LineStripMode or mode == LineLoopMode
+    {
+        if vertices.count < 2
+        {
+            return result
+        }
+
+        let isClosed = mode == LineLoopMode
+        result.reserve(vertices.count * 2)
+        for vertex in vertices.count - (isClosed ? 0 : 1)
+        {
+            result.add([vertices[vertex], vertices[vertex + 1 < vertices.count ? vertex + 1 : 0]])
+        }
+
+        return result
+    }
+
     if vertices.count < 3
     {
         return result

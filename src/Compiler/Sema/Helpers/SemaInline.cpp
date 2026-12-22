@@ -2323,14 +2323,20 @@ namespace
         {
             AstNodeRef materializedTypeRef = AstNodeRef::invalid();
 
-            // A synthesized receiver has no declaration to clone a type node from.
-            if (const auto* paramDecl = param.declAs<AstSingleVarDecl>();
-                paramDecl && paramDecl->nodeTypeRef.isValid())
+            // A synthesized receiver has no declaration to clone a type node from. Parameters
+            // declared together ('a, b: T') share the type node of their declaration.
+            const AstNode* paramDecl    = param.decl();
+            AstNodeRef     declaredType = AstNodeRef::invalid();
+            if (const auto* single = paramDecl ? paramDecl->safeCast<AstSingleVarDecl>() : nullptr)
+                declaredType = single->nodeTypeRef;
+            else if (const auto* multi = paramDecl ? paramDecl->safeCast<AstMultiVarDecl>() : nullptr)
+                declaredType = multi->nodeTypeRef;
+            if (declaredType.isValid())
             {
                 // The parameter belongs to the declaration read through 'context.sourceAst'.
                 SWC_ASSERT(context.sourceAst && context.sourceAst->tryFindNodeRef(paramDecl).isValid());
                 const SemaClone::CloneContext noBindingsSource{std::span<const SemaClone::ParamBinding>{}, std::span<const SemaClone::NodeReplacement>{}, false, context.sourceAst};
-                materializedTypeRef = SemaClone::cloneAst(sema, paramDecl->nodeTypeRef, noBindingsSource);
+                materializedTypeRef = SemaClone::cloneAst(sema, declaredType, noBindingsSource);
             }
 
             if (materializedTypeRef.isInvalid())

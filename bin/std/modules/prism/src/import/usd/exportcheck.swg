@@ -186,6 +186,51 @@ private func checkMesh(scene: Scene, mesh: Mesh, index: u64) fail
 
         try checkGeometry(primitive, index, part)
     }
+
+    for ref marks, part in mesh.marks
+    {
+        try checkMarks(scene, marks, index, part)
+    }
+}
+
+private func checkMarks(scene: Scene, marks: MarkSet, mesh, part: u64) fail
+{
+    if marks.positions.count > Swag.S32.Max or marks.indices.count > Swag.S32.Max
+    {
+        fail limitError("USD cannot store mesh %: mark set % has more elements than a 32-bit index names", mesh, part)
+    }
+
+    if marks.kind == .Lines and marks.indices.count % 2
+    {
+        fail invalidError("USD cannot store mesh %: mark set % has an incomplete line", mesh, part)
+    }
+
+    for vertex in marks.indices where vertex >= marks.positions.count
+    {
+        fail invalidError("USD cannot store mesh %: mark set % refers to missing vertex %", mesh, part, vertex)
+    }
+
+    if not marks.colors.isEmpty() and marks.colors.count != marks.positions.count
+    {
+        fail invalidError("USD cannot store mesh %: mark set % has an attribute without one value per vertex", mesh, part)
+    }
+
+    var materials: Array!{u32}
+    materials.add(marks.material)
+    for ref mapping in marks.variants
+    {
+        if mapping.variant >= scene.variants.count
+        {
+            fail invalidError("USD cannot store mesh %: mark set % refers to missing variant %", mesh, part, mapping.variant)
+        }
+
+        materials.add(mapping.material)
+    }
+
+    for material in materials where material != NoMaterial and material >= scene.materials.count
+    {
+        fail invalidError("USD cannot store mesh %: mark set % refers to missing material %", mesh, part, material)
+    }
 }
 
 private func checkGeometry(primitive: Primitive, mesh, part: u64) fail

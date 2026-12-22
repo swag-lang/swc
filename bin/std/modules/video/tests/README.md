@@ -2986,6 +2986,11 @@ eight-bit samples written by FFmpeg 6.1.1 (`ffmpeg -i <stream> -f rawvideo -`).
 | `jvt-hcamff1-hhi.h264` | `HCAMFF1_HHI` | Macroblock-adaptive frames with CABAC, 10 frames | 19 978 | `329608bd31d8f56a8250e69b17d2add59faeff86815d135761e227d491d774fc` |
 | `jvt-hpcvfl-brcm-a-start.h264` | `HPCVFL_BRCM_A` | Field pairs with CAVLC, first 3 frames | 29 319 | `a4e81e345d6f39e04006678c09da55fca76f01ba8c867d0692b2eaa49b56de8c` |
 | `jvt-capama3-sand-f-start.h264` | `CAPAMA3_Sand_F` | A field pair among adaptive frames, first 3 frames | 42 016 | `2374b2e61633ae10876b08990bebc6dd93b8d50394a3be55f2e4f3fe7eb30471` |
+| `jvt-ts-hcaff1-hhi.ts` | `HCAFF1_HHI` | The pictures of `jvt-hcaff1-hhi.h264` in a transport stream | 22,184 | `47b87cc00d9a023b856a0a0b87d5514786bc055f94470b55bc7409dfb5450906` |
+| `jvt-ts-capama3-sand-f-start.ts` | `CAPAMA3_Sand_F` | The pictures of `jvt-capama3-sand-f-start.h264` in a transport stream | 43,804 | `f5c41a179cd1fd19400cafdf387893b89574999a93a416787c78e363a4d42e46` |
+
+The two transport streams were written by a script for this repository. Each field or frame has its
+own PES packet, which starts with an access unit delimiter and states its time.
 
 `conformance.swg` checks one generated stream the same way. `ffmpeg-h264-default-scaling.h264` (1 692
 bytes, SHA-256 `c5f7f21fe93d8d7137444a48b1d976ccd51d007f2c7785fbf15fbeaa68db4565`) states its
@@ -3075,5 +3080,12 @@ three planes as `ffmpeg -flags bitexact -idct simple` decodes them.
 | `ffmpeg-mpeg1-mp3.mpg` | `-c:v mpeg1video -g 9 -bf 2 -q:v 8 -c:a libmp3lame -b:a 64k -f mpeg` | 14,336 | `1f356fc6e4474b8667d5803452521a657b1c7d49b5badf32b6fce52079642fa9` |
 | `ffmpeg-ts-mpeg2-ac3.ts` | The packets of `ffmpeg-mpeg2-ac3.vob`, `-map 0:v -map 0:a -c copy -bitexact -f mpegts` | 23,876 | `74f0a248ffbe3a30ad6705e050570de198528ee0c2207f4131b8eb09d4b1ebd3` |
 | `generated-ts-mpeg2-fields.ts` | `-fflags +genpts -r 25 -i generated-mpeg2-fields.m2v -c copy -f mpegts` | 7,520 | `0b14acdd9ff82a102003de861f97925f25ffe21b9ac6d56429f4d8400399107c` |
+| `ffmpeg-mpeg2-mp2.mkv` | The pictures of `ffmpeg-mpeg2.mkv` with `-f lavfi -i sine=440:r=48000:d=0.48 -c:v copy -c:a mp2 -b:a 64k -ac 1` | 10,481 | `1e61b2a1551e2362ba6ed86b60f7bd26e8fc584e8d134c81e614a9039612b507` |
+| `ffmpeg-mpeg2-mp2.ts` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 16,356 | `e8a2d33937b053d8f19383c560f3345831795840f067f8480404f87f177e78cf` |
+| `ffmpeg-mpeg2-mp2.vob` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 12,288 | `f72c4ac5d16bad224bcb2110f3c879d79f6a959d1012dd924ffb0f66ecfaaaa3` |
+| `ffmpeg-mpeg2-mp2.mpg` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 10,240 | `743f9a3b591c142357d2cd151dbf2f784b5788bf1579edd170ee6539e4873cba` |
+| `ffmpeg-mpeg2-mp2.mp4` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 11,263 | `303263ec51dfe9a56b3d859a005adbd4b7b8d87c258fcd24903a95499f46dcb0` |
+| `ffmpeg-mjpeg-mp2.avi` | Its sound with `testsrc2=s=64x48:r=25 -t 0.48 -c:v mjpeg -q:v 20` | 23,010 | `033c81106297a39f9255681c146c8e040a02603826e42f3280df9bf456122a77` |
+| `ffmpeg-mpeg2-mp2.pcm` | FFmpeg's decode of that sound, PCM16 | 46,080 | `1b63353e1df4d1b773bf8d4b51099ed0a3ac5f0f230f7addf386186670118985` |
 
 All of them are synthetic and use the license of this repository.

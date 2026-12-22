@@ -50,7 +50,7 @@ The built-in formats cover these streams.
   The planar layout does not carry chroma siting. Monochrome frames use neutral 4:2:0
   chroma planes. Use RGB output for 4:1:1. The format stores each frame uncompressed.
 - AVI (`.avi`) reads Motion JPEG, MPEG-4 Part 2, and uncompressed RGB555 16-bit or RGB 24-/32-bit
-  frames and exposes integer PCM and MPEG Layer III sound tracks. The reader follows OpenDML
+  frames and exposes integer PCM and MPEG Layer II and III sound tracks. The reader follows OpenDML
   frame indexes and `RIFF AVIX` continuations. The writer emits Motion JPEG in classic AVI
   while its frames and indexes fit in one 1 GiB RIFF, then uses OpenDML continuations. The
   header reserves 4,396 bytes for the OpenDML header and a superindex that addresses up to
@@ -63,7 +63,7 @@ The built-in formats cover these streams.
   through the requested frame.
 - ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
   H.264, H.265, and VP9 pictures, writes
-  Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer III audio from classic sample tables.
+  Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer II and III audio from classic sample tables.
   Motion JPEG output can write a pixel aspect ratio. [[Video.Mp4.FragmentedWriter]] separately
   writes already encoded H.264 packets as bounded fragments, optionally interleaved with up to four
   AAC-LC sound tracks, and can resume after the last complete fragment of a stopped recording.
@@ -119,7 +119,7 @@ The built-in formats cover these streams.
   undisplayed pictures or show a stored picture again; only displayed pictures are counted. A
   picture that names no color matrix takes the one its container declares. The reader
   exposes every AAC-LC, AC-3,
-  independent E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, and Opus audio track with up to eight
+  independent E-AC-3, DTS Core, FLAC, MPEG Layer II and III, Vorbis, and Opus audio track with up to eight
   channels that its decoder supports. A picture
   track remuxed from a legacy file is read as well: such a track names its codec through a Video
   for Windows header, states its setup headers inside the stream rather than in the container, and
@@ -142,7 +142,7 @@ The built-in formats cover these streams.
   [[Video.Reader.requestCancel]]. Media payloads stay in the file.
 
 - MPEG program streams (`.mpg`, `.mpeg`, `.vob`, and `.m2p`) read the first MPEG-1 or MPEG-2 video
-  stream and expose its AC-3, DTS Core, MPEG Layer III, and ADTS AAC-LC sound tracks. Bare video
+  stream and expose its AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC-LC sound tracks. Bare video
   streams (`.m2v`, `.m1v`, and `.mpv`) read the same way, and both forms are recognized from their
   content. Opening reads the file once and keeps a compact index; the media stays in the file.
   Pictures keep the times the program states, and otherwise follow from the frame rate and the
@@ -156,7 +156,7 @@ The built-in formats cover these streams.
   instead of being concealed, and so does a change of the picture dimensions.
 
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
-  MPEG-1, or MPEG-2 pictures and expose its ADTS AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer III sound tracks.
+  MPEG-1, or MPEG-2 pictures and expose its ADTS AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
   Packets of 188, 192, and 204 bytes are recognized from their content.
   [[Video.Reader.programCount]] and [[Video.Reader.program]] list the programs, and
   [[Video.Reader.open]] takes the number of the one to read. Opening reads the file once and keeps

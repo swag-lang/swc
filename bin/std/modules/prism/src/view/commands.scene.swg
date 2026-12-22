@@ -19,21 +19,22 @@ struct SceneCounts
 {
     public
     {
-        nodes:      u64              // Nodes of the scene.
-        roots:      u64              // Nodes without a parent.
-        meshes:     u64              // Meshes placed by nodes.
-        primitives: u64              // Primitives of every mesh.
-        triangles:  u64              // Triangles of the geometry held in memory; geometry left in files is not counted.
-        materials:  u64              // Surfaces used by primitives.
-        textures:   u64              // Images read through samplers.
-        images:     u64              // Decoded images.
-        lights:     u64              // Punctual lights.
-        cameras:    u64              // Authored cameras.
-        skins:      u64              // Joint hierarchies.
-        animations: u64              // Clips.
-        variants:   u64              // Material variants.
-        boundsMin:  Math.Vector3     // Smallest corner of the scene, in world units.
-        boundsMax:  Math.Vector3     // Largest corner of the scene, in world units.
+        nodes:             u64              // Nodes of the scene.
+        roots:             u64              // Nodes without a parent.
+        meshes:            u64              // Meshes placed by nodes.
+        primitives:        u64              // Primitives of every mesh.
+        triangles:         u64              // Triangles of the geometry held in memory; geometry left in files is not counted.
+        materials:         u64              // Surfaces used by primitives.
+        textures:          u64              // Images read through samplers.
+        images:            u64              // Decoded images.
+        lights:            u64              // Punctual lights.
+        cameras:           u64              // Authored cameras.
+        skins:             u64              // Joint hierarchies.
+        animations:        u64              // Clips.
+        variants:          u64              // Material variants.
+        skippedPrimitives: u64              // Point and line primitives the importer left out.
+        boundsMin:         Math.Vector3     // Smallest corner of the scene, in world units.
+        boundsMax:         Math.Vector3     // Largest corner of the scene, in world units.
     }
 }
 
@@ -454,17 +455,18 @@ impl ViewCommands
 private func sceneCounts(scene: *const Scene, bounds: Bounds)->SceneCounts
 {
     var result: #returntype
-    result.nodes      = scene.nodes.count
-    result.roots      = scene.roots.count
-    result.meshes     = scene.meshes.count
-    result.materials  = scene.materials.count
-    result.textures   = scene.textures.count
-    result.images     = scene.images.count
-    result.lights     = scene.lights.count
-    result.cameras    = scene.cameras.count
-    result.skins      = scene.skins.count
-    result.animations = scene.animations.count
-    result.variants   = scene.variants.count
+    result.nodes             = scene.nodes.count
+    result.roots             = scene.roots.count
+    result.meshes            = scene.meshes.count
+    result.materials         = scene.materials.count
+    result.textures          = scene.textures.count
+    result.images            = scene.images.count
+    result.lights            = scene.lights.count
+    result.cameras           = scene.cameras.count
+    result.skins             = scene.skins.count
+    result.animations        = scene.animations.count
+    result.variants          = scene.variants.count
+    result.skippedPrimitives = scene.skippedPrimitives
     for mesh in scene.meshes
     {
         result.primitives += mesh.primitives.count

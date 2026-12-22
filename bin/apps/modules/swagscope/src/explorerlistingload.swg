@@ -194,7 +194,8 @@ impl ExplorerListingLoad
     {
         let column     = .sortColumn
         let descending = .descending
-        .result.entries.sort(func|column, descending|(a, b)->s32 => a.compareForSort(ref b, column, descending))
+        let archive    = ref .result.archive
+        .result.entries.sort(func|column, descending, archive|(a, b)->s32 => a.compareForSort(ref b, column, descending, archive))
     }
 
     mtd finish(result: *ExplorerListing)->String

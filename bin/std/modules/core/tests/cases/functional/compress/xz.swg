@@ -58,16 +58,11 @@ const WholeHash = 0x1E3D3A2E_u32
 
 #test
 {
-    var error: Swag.Error
-    discard catch Xz.decompress(XzData, 1000) into error
-    Swag.require(error.value() != null)
-    discard catch Xz.decompress(XzData[0 until 100], 1 << 20) into error
-    Swag.require(error.value() != null)
+    requireError(try Xz.decompress(XzData, 1000))
+    requireError(try Xz.decompress(XzData[0 until 100], 1 << 20))
     var damaged: Array!{u8}
     damaged.add(XzData)
     damaged[40] ^= 0x44
-    discard catch Xz.decompress(damaged.toSlice(), 1 << 20) into error
-    Swag.require(error.value() != null)
-    discard catch Xz.decompress(cast([..] const u8, "not an xz stream"), 1 << 20) into error
-    Swag.require(error.value() != null)
+    requireError(try Xz.decompress(damaged.toSlice(), 1 << 20))
+    requireError(try Xz.decompress(cast([..] const u8, "not an xz stream"), 1 << 20))
 }

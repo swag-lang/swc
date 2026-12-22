@@ -152,7 +152,10 @@ namespace
     Result emitRuntimeDiagnosticCall(CodeGen& codeGen, const Runtime::SafetyWhat what, SymbolFunction& runtimeFunction, const AstNode& node, const DiagnosticId diagId)
     {
         SWC_ASSERT(diagId != DiagnosticId::None);
-        return emitRuntimePanicCall(codeGen, what, runtimeFunction, node, Diagnostic::diagIdMessage(diagId));
+        // The panic call carries fixed text. The last variant of a message needs no argument.
+        const std::string_view message = Diagnostic::diagIdMessages(diagId).back();
+        SWC_ASSERT(message.find('{') == std::string_view::npos);
+        return emitRuntimePanicCall(codeGen, what, runtimeFunction, node, message);
     }
 
     MicroReg materializeIndexBoundReg(CodeGen& codeGen, const TypeInfo& indexedType, const CodeGenNodePayload& indexedPayload)
@@ -1205,14 +1208,18 @@ Result CodeGenSafety::emitValueBorrowSite(CodeGen& codeGen, AstNodeRef homeRef)
     return Result::Continue;
 }
 
-MicroGuardReport::BorrowValueKind CodeGenSafety::borrowValueKind(CodeGen& codeGen, TypeRef typeRef)
+namespace
 {
-    const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef);
-    if (type.isStringOrSlice())
-        return MicroGuardReport::BorrowValueKind::StringOrSlice;
-    if (type.isInterface() || type.isAny() || type.isLambdaClosure())
-        return MicroGuardReport::BorrowValueKind::Descriptor;
-    return MicroGuardReport::BorrowValueKind::Struct;
+    // The kind of value a borrow registers, for the guard report.
+    MicroGuardReport::BorrowValueKind borrowValueKind(CodeGen& codeGen, TypeRef typeRef)
+    {
+        const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef);
+        if (type.isStringOrSlice())
+            return MicroGuardReport::BorrowValueKind::StringOrSlice;
+        if (type.isInterface() || type.isAny() || type.isLambdaClosure())
+            return MicroGuardReport::BorrowValueKind::Descriptor;
+        return MicroGuardReport::BorrowValueKind::Struct;
+    }
 }
 
 uint8_t CodeGenSafety::borrowWriteClassOfTarget(CodeGen& codeGen, AstNodeRef targetRef)
@@ -2013,14 +2020,17 @@ Result CodeGenSafety::emitTaggedCaseCheck(CodeGen& codeGen, const AstNode& node,
     return Result::Continue;
 }
 
-Result CodeGenSafety::emitOverflowCheck(CodeGen& codeGen, const AstNode& node)
+namespace
 {
-    if (!hasOverflowRuntimeSafety(codeGen))
-        return Result::Continue;
+    Result emitOverflowCheck(CodeGen& codeGen, const AstNode& node)
+    {
+        if (!CodeGenSafety::hasOverflowRuntimeSafety(codeGen))
+            return Result::Continue;
 
-    SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen);
-    SWC_ASSERT(panicFunction != nullptr);
-    return emitRuntimeDiagnosticCall(codeGen, Runtime::SafetyWhat::Overflow, *panicFunction, node, DiagnosticId::safety_err_integer_overflow);
+        SymbolFunction* panicFunction = runtimeSafetyPanicFunction(codeGen);
+        SWC_ASSERT(panicFunction != nullptr);
+        return emitRuntimeDiagnosticCall(codeGen, Runtime::SafetyWhat::Overflow, *panicFunction, node, DiagnosticId::safety_err_integer_overflow);
+    }
 }
 
 Result CodeGenSafety::emitOverflowTrapOnFailure(CodeGen& codeGen, const AstNode& node, const MicroCond successCond)
@@ -2204,25 +2214,28 @@ Result CodeGenSafety::emitUnaryMathDomainCheck(CodeGen& codeGen, const MicroReg 
     return Result::Continue;
 }
 
-Result CodeGenSafety::emitFloatNanCheck(CodeGen& codeGen, const AstNode& node, const MicroReg valueReg, const TypeInfo& floatType)
+namespace
 {
-    if (!hasMathRuntimeSafety(codeGen))
+    Result emitFloatNanCheck(CodeGen& codeGen, const AstNode& node, const MicroReg valueReg, const TypeInfo& floatType)
+    {
+        if (!CodeGenSafety::hasMathRuntimeSafety(codeGen))
+            return Result::Continue;
+
+        const auto opBits = CodeGenTypeHelpers::numericBits(floatType);
+        SWC_ASSERT(floatType.isFloat());
+        SWC_ASSERT(opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64);
+
+        MicroBuilder&       builder   = codeGen.builder();
+        const MicroLabelRef failLabel = builder.createLabel();
+        const MicroLabelRef doneLabel = builder.createLabel();
+        builder.emitCmpRegReg(valueReg, valueReg, opBits);
+        builder.emitJumpToLabel(MicroCond::Parity, MicroOpBits::B32, failLabel);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, doneLabel);
+        builder.placeLabel(failLabel);
+        SWC_RESULT(CodeGenSafety::emitMathCheck(codeGen, node));
+        builder.placeLabel(doneLabel);
         return Result::Continue;
-
-    const auto opBits = CodeGenTypeHelpers::numericBits(floatType);
-    SWC_ASSERT(floatType.isFloat());
-    SWC_ASSERT(opBits == MicroOpBits::B32 || opBits == MicroOpBits::B64);
-
-    MicroBuilder&       builder   = codeGen.builder();
-    const MicroLabelRef failLabel = builder.createLabel();
-    const MicroLabelRef doneLabel = builder.createLabel();
-    builder.emitCmpRegReg(valueReg, valueReg, opBits);
-    builder.emitJumpToLabel(MicroCond::Parity, MicroOpBits::B32, failLabel);
-    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, doneLabel);
-    builder.placeLabel(failLabel);
-    SWC_RESULT(emitMathCheck(codeGen, node));
-    builder.placeLabel(doneLabel);
-    return Result::Continue;
+    }
 }
 
 Result CodeGenSafety::emitIntLikeCastOverflowCheck(CodeGen& codeGen, const AstNode& node, const MicroReg srcReg, const TypeInfo& srcType, const TypeInfo& dstType)

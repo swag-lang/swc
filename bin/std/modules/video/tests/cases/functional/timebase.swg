@@ -19,12 +19,8 @@ using Swag, Core.Errors
 // Invalid rates and a converted value beyond u64 fail without wrapping.
 #test
 {
-    var rejected: Swag.Error
-    discard catch Timebase.create(0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Timebase.create(0), BadParameterError)
     let clock = expect Timebase.create(90_000)
-    discard catch clock.convertFrom(1, 0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch clock.convertFrom(Swag.U64.Max, 1) into rejected
-    Swag.require(rejected.value() is OverflowError)
+    requireError(try clock.convertFrom(1, 0), BadParameterError)
+    requireError(try clock.convertFrom(Swag.U64.Max, 1), OverflowError)
 }

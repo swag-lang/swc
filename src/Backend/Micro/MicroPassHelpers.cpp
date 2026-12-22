@@ -30,7 +30,7 @@ bool MicroPassHelpers::isRegisterLiveAfterInstruction(const MicroPassContext& co
 {
     SWC_ASSERT(context.builder);
     const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-    if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+    if (!cfg.hasExactFlow())
         return true;
 
     const std::span<const MicroInstrRef> instructionRefs  = cfg.instructionRefs();
@@ -969,12 +969,41 @@ bool MicroPassHelpers::areCpuFlagsRedefinedBeforeBoundary(const MicroStorage& st
 bool MicroPassHelpers::areCpuFlagsDeadAfterInCfg(MicroBuilder& builder, MicroInstrRef afterRef)
 {
     const auto& cfg = builder.controlFlowGraph();
-    if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+    if (!cfg.hasExactFlow())
         return false;
     const uint32_t index = cfg.indexOf(afterRef);
     if (index == MicroControlFlowGraph::K_NO_INDEX)
         return false;
     return areCpuFlagsDeadAfterInCfg(cfg, builder.instructions(), builder.operands(), index);
+}
+
+bool MicroPassHelpers::areCpuFlagsReadOnlyUnsigned(MicroStorage& storage, const MicroOperandStorage& operands, const MicroInstrRef ref, MicroBuilder* builder)
+{
+    auto scanIt = MicroStorage::Iterator{&storage, ref};
+    ++scanIt;
+    for (; scanIt.current.isValid(); ++scanIt)
+    {
+        const MicroInstrRef scanRef = scanIt.current;
+        const MicroInstr&   scan    = *scanIt;
+        if (scan.op == MicroInstrOpcode::Label)
+            return builder && areCpuFlagsDeadAfterInCfg(*builder, scanRef);
+        const MicroInstrOperand* scanOps = scan.ops(operands);
+        if (instructionActuallyUsesCpuFlags(scan, scanOps))
+        {
+            uint8_t condIndex = 0;
+            if (!conditionOperandIndex(scan.op, condIndex) || !isUnsignedOrEqualityCondition(scanOps[condIndex].cpuCond))
+                return false;
+        }
+
+        const MicroInstrFlags flags = MicroInstr::info(scan.op).flags;
+        if (flags.has(MicroInstrFlagsE::JumpInstruction))
+            return builder && areCpuFlagsDeadAfterInCfg(*builder, scanRef);
+        if (instructionOverwritesCpuFlags(scan, scanOps) || flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+            flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            return true;
+    }
+
+    return true;
 }
 
 bool MicroPassHelpers::areCpuFlagsDeadAfterInCfg(const MicroControlFlowGraph& cfg, const MicroStorage& storage, const MicroOperandStorage& operands, const uint32_t index)
@@ -1244,7 +1273,7 @@ void MicroPassHelpers::computePhysicalLiveness(MicroPhysLiveness& out, const Mic
         return;
 
     const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-    if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness())
+    if (!cfg.hasExactFlow())
         return;
 
     const auto     instructionRefs = cfg.instructionRefs();
@@ -1479,7 +1508,7 @@ void MicroPassHelpers::NaturalLoop::collectBody(const MicroControlFlowGraph& cfg
 
 bool MicroPassHelpers::findLoopNest(LoopNest& out, const MicroControlFlowGraph& cfg)
 {
-    if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+    if (!cfg.hasLoop() || !cfg.hasExactFlow())
         return false;
     const uint32_t entry = findSingleCfgEntry(cfg);
     if (entry == MicroDomTree::K_INVALID_NODE)

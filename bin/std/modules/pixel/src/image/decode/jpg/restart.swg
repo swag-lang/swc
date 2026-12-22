@@ -1,13 +1,12 @@
 //! Format: JPEG.
-//! Role: Schedules the independent restart intervals of large sequential scans.
+//! Role: This file finds the independent restart intervals of large sequential scans.
 
 #global namespace Jpg
 
 using Swag, Core
 
-private const RestartLanes = 4
-
-private struct RestartChunk
+// One span of MCU rows that starts after a restart marker.
+internal struct RestartChunk
 {
     entropyOffset, firstMcuRow, lastMcuRow, nextMarker: s32
 }
@@ -91,69 +90,5 @@ impl Decoder
         }
 
         return {}
-    }
-
-    mtd decodeRestartChunk(image: *Image, chunk: RestartChunk) fail
-    {
-        let first = chunk.firstMcuRow * .maxMcuSizeY
-        let last  = Math.min(chunk.lastMcuRow * .maxMcuSizeY, .imageSizeY)
-        .totalLinesLeft = .imageSizeY - first
-        try .decodePixels!{false}(image.pixels.storage(), first, last - first)
-
-        // Finishing at a chunk boundary still validates the restart marker
-        // reached by the entropy decoder, exactly as the serial path does.
-        if last != .imageSizeY
-        {
-            try .restartProcess()
-        }
-    }
-
-    mtd decodeParallelRestarts(image: *Image, bytes: [..] const u8)->bool fail
-    {
-        if .progressiveFlag or
-           not .restartInterval or
-           .compsInFrame != 3 or
-           .compsInScan != 3 or
-           image.byteCount < 16 * 1024 * 1024
-        {
-            return false
-        }
-
-        let lanes = cast(s32, Math.min(Swag.workerCount(), RestartLanes))
-        if lanes < 2
-        {
-            return false
-        }
-
-        try checkDecodeCancellation()
-        let plan = .restartPlan(bytes, lanes)
-        if plan.count < 2
-        {
-            return false
-        }
-
-        var options = .decOptions
-        options.decodeMetadata = false
-        var group: Swag.TaskGroup
-        for chunk in plan.toSlice()[1 to]
-        {
-            group.spawn(func|bytes, ref options, image, chunk|() fail
-            {
-                var decoder: Decoder
-                try decoder.init(bytes, options)
-                try decoder.start()
-                decoder.streamSeek     = chunk.entropyOffset
-                decoder.eofReached     = 0
-                decoder.temFlag        = 0
-                decoder.nextRestartNum = chunk.nextMarker
-                decoder.prepareInBuffer()
-                decoder.primeEntropyBits()
-                try decoder.decodeRestartChunk(image, chunk)
-            })
-        }
-
-        try .decodeRestartChunk(image, plan[0])
-        try group.join()
-        return true
     }
 }

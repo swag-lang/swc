@@ -36,19 +36,15 @@ func setValue(destination: *s32)->Commands.Binding
     expect catalog.add("a", "First", a)
     expect catalog.add("b", "Second", b)
     Swag.require(catalog.entries().count == 2 and catalog.entries("b")[0].label == "Second")
-    var duplicate: Swag.Error
-    catch catalog.add("a", "Duplicate", b) into duplicate
-    Swag.require(duplicate.value() != null and catalog.entries().count == 2)
-    var invalid: Swag.Error
-    catch catalog.add("c", "Repeated", [a[0], a[0]]) into invalid
-    Swag.require(invalid.value() != null and catalog.entries("c").isEmpty())
+    requireError(try catalog.add("a", "Duplicate", b))
+    Swag.require(catalog.entries().count == 2)
+    requireError(try catalog.add("c", "Repeated", [a[0], a[0]]))
+    Swag.require(catalog.entries("c").isEmpty())
 
-    var wrong: Swag.Error
-    catch catalog.run("b", "test.set", ["--value=bad"]) into wrong
-    Swag.require(wrong.value() != null and second == 0)
-    var missing: Swag.Error
-    catch catalog.run("b", "test.set") into missing
-    Swag.require(missing.value() != null and second == 0)
+    requireError(try catalog.run("b", "test.set", ["--value=bad"]))
+    Swag.require(second == 0)
+    requireError(try catalog.run("b", "test.set"))
+    Swag.require(second == 0)
 
     var value: s32
     expect catalog.run("a", "test.set", ["--value=-7"], func|ref value|(result) fail
@@ -67,9 +63,8 @@ func setValue(destination: *s32)->Commands.Binding
     Swag.require(executed == #raw """{"value":23}""" and second == 23 and first == -7)
 
     Swag.require(catalog.remove("a") and not catalog.remove("a"))
-    var removed: Swag.Error
-    catch catalog.run("a", "test.set", ["--value=1"]) into removed
-    Swag.require(removed.value() != null and first == -7 and catalog.entries().count == 1)
+    requireError(try catalog.run("a", "test.set", ["--value=1"]))
+    Swag.require(first == -7 and catalog.entries().count == 1)
 }
 
 // A catalog owns short-lived descriptions and applies availability before invoking a handler.
@@ -89,9 +84,8 @@ func setValue(destination: *s32)->Commands.Binding
 
     let entries = catalog.entries()
     Swag.require(entries[0].spec.title == "Read State" and entries[0].disabled)
-    var denied: Swag.Error
-    catch catalog.run("view", "test.read") into denied
-    Swag.require(denied.value() != null and calls == 0)
+    requireError(try catalog.run("view", "test.read"))
+    Swag.require(calls == 0)
 }
 
 // Every command says what it is for, and what its arguments take, or the catalog refuses it.
@@ -99,21 +93,16 @@ func setValue(destination: *s32)->Commands.Binding
 {
     var catalog: Commands.Catalog
     let invoke:  Commands.Invoke = func(_, _, _) fail {}
-    var failure: Swag.Error
 
     let noPurpose: [1] Commands.Binding = [{spec: {name: "test.a", title: "Do It"}, invoke: invoke}]
-    catch catalog.add("t", "T", noPurpose) into failure
-    Swag.require(failure.value() != null and catalog.entries().count == 0)
+    requireError(try catalog.add("t", "T", noPurpose))
+    Swag.require(catalog.entries().count == 0)
 
     let sameAsTitle: [1] Commands.Binding = [{spec: {name: "test.a", title: "Do It", description: "Do It"}, invoke: invoke}]
-    var failure2:    Swag.Error
-    catch catalog.add("t", "T", sameAsTitle) into failure2
-    Swag.require(failure2.value() != null)
+    requireError(try catalog.add("t", "T", sameAsTitle))
 
-    let noHelp:   [1] Commands.Binding = [{spec: {name: "test.a", title: "Do It", description: "Changes the thing.", argumentRequired: true}, invoke: invoke}]
-    var failure3: Swag.Error
-    catch catalog.add("t", "T", noHelp) into failure3
-    Swag.require(failure3.value() != null)
+    let noHelp: [1] Commands.Binding = [{spec: {name: "test.a", title: "Do It", description: "Changes the thing.", argumentRequired: true}, invoke: invoke}]
+    requireError(try catalog.add("t", "T", noHelp))
 
     let good: [1] Commands.Binding = [{spec: {name: "test.a", title: "Do It", description: "Changes the thing.", argumentHelp: "A number.", argumentRequired: true}, invoke: invoke}]
     expect catalog.add("t", "T", good)
@@ -171,9 +160,8 @@ impl Commands.IAdoptSettings for ViewOwner
     expect catalog.run("view", "test.settings.set", ["--fog.enabled", "--zoom", "150"])
     Swag.require(owner.adopted == 1 and owner.settings.fog.enabled and owner.settings.zoom == 150)
 
-    var failure: Swag.Error
-    catch catalog.run("view", "test.settings.set", ["--zoom", "0"]) into failure
-    Swag.require(failure.value() != null and owner.settings.zoom == 150)
+    requireError(try catalog.run("view", "test.settings.set", ["--zoom", "0"]))
+    Swag.require(owner.settings.zoom == 150)
 
     var zoom: s32
     expect catalog.run("view", "test.settings.get", [], func|ref zoom|(value) fail
@@ -186,6 +174,5 @@ impl Commands.IAdoptSettings for ViewOwner
     Swag.require(zoom == 150)
 
     // A second record cannot take names the target already binds.
-    catch Commands.addSettings(ref catalog, "view", "View", "test.settings", ref owner.settings, ref owner, "", "") into failure
-    Swag.require(failure.value() != null)
+    requireError(try Commands.addSettings(ref catalog, "view", "View", "test.settings", ref owner.settings, ref owner, "", ""))
 }

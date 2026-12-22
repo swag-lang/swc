@@ -48,12 +48,8 @@ func writeSourceFixture(name: string, count: u64)->String
     Swag.require(source.size() == 8 and source.position() == 0 and source.remaining() == 8)
     Swag.require(not source.isAtEnd())
 
-    var versionError: Swag.Error
-    discard catch source.fileVersion() into versionError
-    Swag.require(versionError.value() is BadParameterError)
-    var mapError: Swag.Error
-    discard catch source.mapFile() into mapError
-    Swag.require(mapError.value() is BadParameterError)
+    requireError(try source.fileVersion(), BadParameterError)
+    requireError(try source.mapFile(), BadParameterError)
     Swag.require(expect source.readByte() == 1)
     expect source.skip(2)
     var pair: [2] u8
@@ -71,23 +67,11 @@ func writeSourceFixture(name: string, count: u64)->String
     // At the end there is nothing to peek at, and asking for nothing is not an error.
     discard expect source.peek(0)
 
-    var pastEndOutcome: Swag.Error
-    discard catch source.readByte() into pastEndOutcome
-    let pastEnd = pastEndOutcome.value()
-    Swag.require(pastEnd is InvalidFormatError)
-    var pastSeekOutcome: Swag.Error
-    discard catch source.seek(9) into pastSeekOutcome
-    let pastSeek = pastSeekOutcome.value()
-    Swag.require(pastSeek is InvalidFormatError)
-    var pastPeekOutcome: Swag.Error
-    catch checkPeek(ref source, 1) into pastPeekOutcome
-    let pastPeek = pastPeekOutcome.value()
-    Swag.require(pastPeek is InvalidFormatError)
+    requireError(try source.readByte(), InvalidFormatError)
+    requireError(try source.seek(9), InvalidFormatError)
+    requireError(try checkPeek(ref source, 1), InvalidFormatError)
     expect source.seek(6)
-    var pastSkipOutcome: Swag.Error
-    discard catch source.skip(3) into pastSkipOutcome
-    let pastSkip = pastSkipOutcome.value()
-    Swag.require(pastSkip is InvalidFormatError)
+    requireError(try source.skip(3), InvalidFormatError)
 
     // An at-most read stops at the end and reports how much it delivered.
     var tail: [8] u8
@@ -138,9 +122,7 @@ func writeSourceFixture(name: string, count: u64)->String
 
         let before = source.position()
         Swag.require(before == split + 7 and source.remaining() == 2)
-        var outcome: Swag.Error
-        discard catch source.readNative!{u32}() into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try source.readNative!{u32}(), InvalidFormatError)
         Swag.require(source.position() == before)
         Swag.require(expect source.readLittleEndian!{u16}() == 0xA18F)
         Swag.require(source.isAtEnd())
@@ -170,9 +152,7 @@ func writeSourceFixture(name: string, count: u64)->String
     var bytes: [#sizeof(String)] u8
     var source = ByteSource.openMemory(bytes)
 
-    var errorOutcome: Swag.Error
-    discard catch source.readNative!{String}() into errorOutcome
-    Swag.require(errorOutcome.value() is BadParameterError)
+    requireError(try source.readNative!{String}(), BadParameterError)
     Swag.require(source.position() == 0 and source.remaining() == bytes.count)
 }
 
@@ -199,15 +179,9 @@ func writeSourceFixture(name: string, count: u64)->String
     Swag.require(expect source.readLine(6) == "second")
     Swag.require(source.position() == 14)
 
-    var tooLongOutcome: Swag.Error
-    discard catch source.readLine(4) into tooLongOutcome
-    let tooLong = tooLongOutcome.value()
-    Swag.require(tooLong is InvalidFormatError)
+    requireError(try source.readLine(4), InvalidFormatError)
     expect source.seek(14)
-    var noTerminatorOutcome: Swag.Error
-    discard catch source.readLine(64) into noTerminatorOutcome
-    let noTerminator = noTerminatorOutcome.value()
-    Swag.require(noTerminator is InvalidFormatError)
+    requireError(try source.readLine(64), InvalidFormatError)
 }
 
 // A file source reads through one window: reads that cross its edges, reads that skip it
@@ -328,10 +302,7 @@ func writeSourceFixture(name: string, count: u64)->String
     let tail = expect source.peek(3)
     Swag.require(tail.count == 3)
     Swag.require(sourceMatches(tail, Count - 3))
-    var pastEndOutcome: Swag.Error
-    catch checkPeek(ref source, 4) into pastEndOutcome
-    let pastEnd = pastEndOutcome.value()
-    Swag.require(pastEnd is InvalidFormatError)
+    requireError(try checkPeek(ref source, 4), InvalidFormatError)
 
     // A peek consumes nothing, so the read that follows starts where the peek looked.
     var bytes: [3] u8
@@ -360,9 +331,7 @@ func writeSourceFixture(name: string, count: u64)->String
 
     expect source.seek(PeekOffset)
     Swag.require(source.remaining() >= PeekSize)
-    var outcome: Swag.Error
-    catch checkPeek(ref source, PeekSize) into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try checkPeek(ref source, PeekSize), InvalidFormatError)
     Swag.require(source.position() == PeekOffset)
 
     expect source.seek(0)
@@ -385,9 +354,7 @@ func writeSourceFixture(name: string, count: u64)->String
 
     var editor = expect File.open(path, .Open, .Write, .ReadWrite)
     expect editor.resize(ByteSource.WindowSize)
-    var outcome: Swag.Error
-    discard catch source.readLittleEndian!{u32}() into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try source.readLittleEndian!{u32}(), InvalidFormatError)
     Swag.require(source.position() == Offset)
 
     expect editor.resize(InitialSize)
@@ -438,10 +405,7 @@ func writeSourceFixture(name: string, count: u64)->String
 #test
 {
     let fileName = CoreTests.makeFilesystemTestPath("bytesource_missing.bin")
-    var errOutcome: Swag.Error
-    discard catch ByteSource.openFile(fileName.toString()) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err != null)
+    requireError(try ByteSource.openFile(fileName.toString()))
 }
 
 // Presents the odd-numbered stored bytes as one stream, as a container presents one of its tracks.
@@ -482,11 +446,8 @@ func checkOddBytes(source: *ByteSource, count: u64)
         Swag.require(value == sourcePattern((index + 5) * 2 + 1))
     }
 
-    var rejected: Swag.Error
-    discard catch source.mapFile() into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    catch source.seek(count + 1) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try source.mapFile(), BadParameterError)
+    requireError(try source.seek(count + 1), InvalidFormatError)
 }
 
 // A layout reads the same through a file and through memory, and leaves the first source alone.
@@ -515,15 +476,11 @@ func checkOddBytes(source: *ByteSource, count: u64)
     var pair: [2] u8
     expect view.readStored(Count * 2 - 2, pair)
     Swag.require(pair[0] == sourcePattern(Count * 2 - 2) and pair[1] == sourcePattern(Count * 2 - 1))
-    var rejected: Swag.Error
-    catch view.readStored(Count * 2 - 1, pair) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
-    catch direct.readStored(Count * 2 - 1, pair) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try view.readStored(Count * 2 - 1, pair), InvalidFormatError)
+    requireError(try direct.readStored(Count * 2 - 1, pair), InvalidFormatError)
 
     let closed = ByteSource{}
-    discard catch closed.openLayout(layout) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try closed.openLayout(layout), BadParameterError)
 }
 
 // A stream of no bytes reads as one, though an empty array has no storage to point at.
@@ -536,9 +493,7 @@ func checkOddBytes(source: *ByteSource, count: u64)
     var buffer: [4] u8
     Swag.require((expect source.read(buffer)) == 0)
 
-    var error: Swag.Error
-    discard catch source.readStored(0, buffer) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try source.readStored(0, buffer), InvalidFormatError)
 
     var odd:    OddBytes
     let layout: IByteLayout = ref odd

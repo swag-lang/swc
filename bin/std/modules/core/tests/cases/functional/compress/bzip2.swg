@@ -75,18 +75,12 @@ func expectedRuns()->Array!{u8}
 
 #test
 {
-    var error: Swag.Error
-
     // The output limit, a cut stream, a flipped bit and a wrong signature all fail.
-    discard catch Bzip2.decompress(TextStream, 100) into error
-    Swag.require(error.value() != null)
-    discard catch Bzip2.decompress(TextStream[0 until 40], 1 << 20) into error
-    Swag.require(error.value() != null)
+    requireError(try Bzip2.decompress(TextStream, 100))
+    requireError(try Bzip2.decompress(TextStream[0 until 40], 1 << 20))
     var damaged: Array!{u8}
     damaged.add(TextStream)
     damaged[30] ^= 0x10
-    discard catch Bzip2.decompress(damaged.toSlice(), 1 << 20) into error
-    Swag.require(error.value() != null)
-    discard catch Bzip2.decompress(cast([..] const u8, "not bzip2"), 1 << 20) into error
-    Swag.require(error.value() != null)
+    requireError(try Bzip2.decompress(damaged.toSlice(), 1 << 20))
+    requireError(try Bzip2.decompress(cast([..] const u8, "not bzip2"), 1 << 20))
 }

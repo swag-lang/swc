@@ -14,9 +14,7 @@ using Core, TrueType
     Swag.require((expect TypeFace.createAt(Name, bytes.toSlice(), 0)) == regular)
 
     // A failed index cannot replace a valid entry, and copying the bytes ends the borrow.
-    var outcome: Swag.Error
-    discard catch TypeFace.createAt(Name, bytes.toSlice(), 2) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try TypeFace.createAt(Name, bytes.toSlice(), 2))
     bytes.fill(0)
     bytes.free()
     Swag.require((expect regular.renderGlyph('A', 16)).width > 0)
@@ -34,12 +32,8 @@ using Core, TrueType
     Swag.require(regular != bold and not regular.isBold() and bold.isBold())
     Swag.require((expect TypeFace.loadAt(path.toString(), 0)) == regular)
     Swag.require((expect TypeFace.loadAt(path.toString(), 1)) == bold)
-    var outcome: Swag.Error
-    discard catch TypeFace.loadAt(path.toString(), 2) into outcome
-    Swag.require(outcome.value() != null)
-    outcome = {}
-    discard catch TypeFace.loadAt(getTestFixturePath("segoeui.ttf").toString(), 1) into outcome
-    Swag.require(outcome.value() != null)
+    requireError(try TypeFace.loadAt(path.toString(), 2))
+    requireError(try TypeFace.loadAt(getTestFixturePath("segoeui.ttf").toString(), 1))
     discard expect File.delete(path.toString())
     Swag.require((expect TypeFace.loadAt(path.toString(), 1)) == bold)
 }
@@ -50,9 +44,7 @@ using Core, TrueType
     var source = FontSource.copy(bytes.toSlice())
     const Name = "pixel-test-shared-font"
 
-    var badIndex: Swag.Error
-    discard catch TypeFace.createFromSource(Name, ref source, 2) into badIndex
-    Swag.require(badIndex.value() != null)
+    requireError(try TypeFace.createFromSource(Name, ref source, 2))
 
     let regular = expect TypeFace.createFromSource(Name, ref source)
     let bold    = expect TypeFace.createFromSource(Name, ref source, 1)

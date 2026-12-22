@@ -152,7 +152,7 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
 }
 
 // The search glyph opens the field in place, and a query leaves a chip once the field is put away.
-// The glyph, Escape on an empty field, the slash key and typing in the cell are the routes.
+// The glyph, Escape on an empty field and the slash key are the routes.
 #test
 {
     var host: Testing.HeadlessHost
@@ -183,7 +183,8 @@ func explorerShowsEntry(explorer: *Explorer, name: string)->bool
     explorer.grid.setFocus()
     host.keyPress(.A)
     host.sendRune(.A, 'a'_rune)
-    Swag.require(explorer.filterOpen and window.searchBox.hasFocus() and window.searchBox.text() == "a")
+    Swag.require(not explorer.filterOpen and explorer.shown.count == 3)
+    explorer.openFilter()
     window.searchBox.setText("Alp")
     Swag.require(explorer.shown.count == 2)
     Swag.require(not explorer.queryChip.isLocallyVisible())

@@ -170,7 +170,7 @@ namespace
         if (!hasLabel)
             return false;
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.hasLoop())
+        if (!cfg.hasExactFlow() || !cfg.hasLoop())
             return false;
 
         MicroStorage&                        storage  = *context.instructions;
@@ -334,8 +334,7 @@ namespace
 
             const auto& cfg   = context.builder->controlFlowGraph();
             const auto  entry = cfg.singleEntry();
-            if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() ||
-                !cfg.supportsDeadCodeLiveness() || entry == MicroControlFlowGraph::K_NO_INDEX)
+            if (!cfg.hasLoop() || !cfg.hasExactFlow() || entry == MicroControlFlowGraph::K_NO_INDEX)
                 return false;
             if (!ssa)
                 ssa = MicroSsaState::ensureFor(context, localSsa);

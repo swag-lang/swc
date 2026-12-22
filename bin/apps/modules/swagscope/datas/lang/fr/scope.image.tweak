@@ -40,3 +40,38 @@ ui_Transparent   % transparents
 ui_Translucent   % translucides
 ui_DetailsMovie % × % px · %
 ui_DetailsStill % × % px · % bits
+
+ui_FitWidth           Ajuster à la largeur
+ui_FitHeight          Ajuster à la hauteur
+ui_ZoomTo             Zoomer à un pourcentage…
+ui_ZoomToValue        Zoomer à %
+ui_ZoomRange          Un pourcentage de % à %.
+ui_SmoothScaling      Mise à l’échelle lissée
+ui_PixelGrid          Grille de pixels
+ui_GridThreshold      Grille de pixels à partir de
+ui_Histogram          Histogramme
+ui_CloseHistogram     Fermer l’histogramme
+ui_InspectionOptions  Options d’inspection
+ui_HistogramCounting  Lecture des pixels…
+ui_HistogramScope     % · % × % px · % bits
+ui_HistogramLevel     niveau % · % px
+ui_ScopeTitle         Pixels comptés
+ui_ScopeImage         Image entière
+ui_ScopeVisible       Zone visible
+ui_ShowClipping       Montrer l’écrêtage
+ui_Clipped            ombres % · hautes lumières %
+ui_ShadowThreshold    Seuil des ombres
+ui_HighlightThreshold Seuil des hautes lumières
+ui_ShowChannel        Afficher le canal
+ui_ChannelColor       Couleur
+ui_ChannelOpaque      Sans transparence
+ui_ChannelRed         Rouge
+ui_ChannelGreen       Vert
+ui_ChannelBlue        Bleu
+ui_ChannelAlpha       Alpha
+ui_ChannelLuminance   Luminance
+ui_ColumnChannel      Canal
+ui_ColumnMinimum      Min
+ui_ColumnMean         Moy.
+ui_ColumnMaximum      Max
+cmd_ReadHistogram     Lire l’histogramme

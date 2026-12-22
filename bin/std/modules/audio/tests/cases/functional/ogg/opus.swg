@@ -104,9 +104,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     Swag.require(expect packetFrameCount(.Opus, Swag.makeSlice(ref packet[0], packet.count)) == 1_920)
 
     var truncated: [1] u8 = [0x0B]
-    var outcome:   Swag.Error
-    discard catch packetFrameCount(.Opus, Swag.makeSlice(ref truncated[0], truncated.count)) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try packetFrameCount(.Opus, Swag.makeSlice(ref truncated[0], truncated.count)), Errors.InvalidFormatError)
 }
 
 // Stereo tones in 20 ms CELT frames: the transform layer, its allocation, spreading, and stereo
@@ -329,7 +327,7 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     // The mapping family lives at byte 18 of OpusHead, which the first page carries after its
     // 28-byte header; the page checksum must follow the change for the reader to reach it.
     Swag.require(bytes[28 + 18] == 0)
-    bytes[28 + 18] = 1
+    bytes[28 + 18] = 2
     let firstPage = expect Ogg.readPageHeader(bytes.toSlice(), 0)
     let checksum  = Ogg.pageChecksum(bytes.toSlice()[0 until firstPage.totalBytes()])
     for i in 4
@@ -338,13 +336,11 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
     }
 
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
-    var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) into errOutcome
-    let err = errOutcome.value()
-    Swag.require((err is Errors.UnsupportedFormatError))
+    requireError(try SoundFile.load(path.toString()), Errors.UnsupportedFormatError)
 }
 
-// A valid six-channel OpusHead family 1 mapping is recognized as unsupported multistream audio.
+// A six-channel stream codes two stereo pairs and two single channels in every packet. The channels
+// come out in WAVE order, as libopus decodes them through FFmpeg.
 #test
 {
     let path  = audioGetTestFixturePath("opus-5.1-mapping-family1.opus")
@@ -362,9 +358,58 @@ private func opusAssertCloseTo(name: string, channels: u32, tolerance: f64, maxi
         Swag.require(bytes[HeadOffset + 21 + index] == channel)
     }
 
-    var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err is Errors.UnsupportedFormatError)
-    Swag.require(Errors.message(err) == "Opus stream uses a multistream channel mapping")
+    let sound = expect SoundFile.load(path)
+    Swag.require(sound.numChannels() == 6 and
+                 sound.speakerChannelMask() == 0x003F and
+                 sound.sampleFrameCount() == 48_000)
+    let wanted = expect File.readAllBytes(audioGetTestFixturePath("opus-5.1-mapping-family1-8000.pcm"))
+    var decoded: Array!{s16}
+    decoded.resize(8_000 * 6)
+    expect sound.decodePcm16(0, decoded.toSlice())
+    Swag.require(wanted.count == decoded.count * #sizeof(s16))
+    let wantedAt = cast([*] const s16, wanted.storage())
+    var worst    = 0_s32
+    for sample, index in decoded
+    {
+        worst = Math.max(worst, Math.abs(cast(s32, sample) - cast(s32, wantedAt[index])))
+    }
+
+    Swag.require(worst <= 1)
+}
+
+// A channel mapping is checked before any packet is decoded, and a packet that ends before its last
+// stream fails.
+#test
+{
+    const Head: [27] u8 = ['O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, 6, 0, 0, 0x80, 0xBB, 0, 0, 0, 0, 1, 4, 2, 0, 4, 1, 2, 3, 5]
+    let refuse = func(at: u64, value: u8, count = 27_u64)->bool
+    {
+        var head = Head
+        head[at] = value
+        var outcome: Swag.Error
+        discard catch Opus.readChannelMapping(Swag.makeSlice(ref head[0], count)) into outcome
+        return not outcome.isEmpty()
+    }
+
+    Swag.require(not refuse(9, 6) and not refuse(18, 255) and not refuse(26, 255))
+    Swag.require(refuse(9, 6, 26))     // Truncated table.
+    Swag.require(refuse(9, 9))         // Too many channels.
+    Swag.require(refuse(18, 2))        // Ambisonics.
+    Swag.require(refuse(19, 0))        // No stream.
+    Swag.require(refuse(20, 5))        // More pairs than streams.
+    Swag.require(refuse(26, 6))        // Missing stream channel.
+
+    let codec   = findPacketCodec(.Opus)
+    let decoder = codec.create(.Opus, unwrap Swag.getContext().allocator)
+    defer Memory.delete(cast(*Codec, decoder.buffer))
+    expect decoder.initialize(Head, 48_000, 6)
+    var samples: [6 * 960] s16
+
+    // Three self-delimited packets of one empty 20 ms frame, then the last stream's packet.
+    const Packet: [7] u8 = [0xFC, 0, 0xFC, 0, 0xF8, 0, 0xF8]
+    Swag.require((expect decoder.decodePacket(ref samples[0], #sizeof(samples), Packet)) == #sizeof(samples))
+    for count in 1_u64 until Packet.count
+    {
+        requireError(try decoder.decodePacket(ref samples[0], #sizeof(samples), Packet[until count]), Errors.InvalidFormatError)
+    }
 }

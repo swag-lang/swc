@@ -22,21 +22,20 @@ using Core, Core.Errors
     Swag.require(Slice.equals(pixels.toSlice(), expected.toSlice()))
 
     let available = budget
-    var error: Swag.Error
     for unsupported in [0x0002_u16, 0x0200, 0x8000]
     {
         let flags = 0x0800_u16 | unsupported
         dictionary[0] = cast(u8, flags >> 8)
         dictionary[1] = cast(u8, flags & 255)
-        discard catch Jbig2.decodeSymbolDictionary(dictionary.toSlice(), ref budget) into error
-        Swag.require(error.value() is UnsupportedFormatError and budget == available)
+        requireError(try Jbig2.decodeSymbolDictionary(dictionary.toSlice(), ref budget), UnsupportedFormatError)
+        Swag.require(budget == available)
     }
 
     for unsupported in [0x01_u8, 0x02, 0x20, 0x40]
     {
         region[1] = 0x04_u8 | unsupported
-        discard catch Jbig2.decodeArithmeticTextRegion(region.toSlice(), Width, Height, symbols.toSlice(), ref budget) into error
-        Swag.require(error.value() is UnsupportedFormatError and budget == available)
+        requireError(try Jbig2.decodeArithmeticTextRegion(region.toSlice(), Width, Height, symbols.toSlice(), ref budget), UnsupportedFormatError)
+        Swag.require(budget == available)
     }
 }
 
@@ -51,12 +50,11 @@ using Core, Core.Errors
     Swag.require(symbols[0].width == 5 and symbols[0].height == 7)
     Swag.require(Slice.equals(symbols[0].samples.toSlice(), [0x70_u8, 0x88, 0x88, 0xF8, 0x88, 0x88, 0x88]))
 
-    var outcome: Swag.Error
     budget = 34
-    discard catch Jbig2.decodeSymbolDictionary(bytes.toSlice(), ref budget) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError and budget == 34)
+    requireError(try Jbig2.decodeSymbolDictionary(bytes.toSlice(), ref budget), UnsupportedFormatError)
+    Swag.require(budget == 34)
 
     budget = 35
-    discard catch Jbig2.decodeSymbolDictionary(bytes.toSlice()[until bytes.count - 1], ref budget) into outcome
-    Swag.require(outcome.value() is InvalidFormatError and budget == 35)
+    requireError(try Jbig2.decodeSymbolDictionary(bytes.toSlice()[until bytes.count - 1], ref budget), InvalidFormatError)
+    Swag.require(budget == 35)
 }

@@ -120,7 +120,7 @@ struct AppStrings
     explore_CachesCleared:         string = "Caches cleared."                 // Result of clearing Scope's previews and media lookups.
     explore_CacheClearFailed:      string = "Could not clear caches."         // Failure while removing cached previews.
     explore_ReadMode:              string = "Show Listing Mode"               // Title of the listing mode status command.
-    explore_Auto:                  string = "Auto"                            // Chooses a view based on the folder contents.
+    explore_Auto:                  string = "Auto"                            // Chooses a view from the folder contents and the width of its cell.
     explore_Names:                 string = "Names"                           // Exploration control or status.
     explore_Details:               string = "Details"                         // Exploration control or status.
     explore_Small:                 string = "Small thumbnails"                // Exploration control or status.
@@ -135,6 +135,19 @@ struct AppStrings
     explore_DateOtherYear:         string = "% %"                             // Date from an earlier year; date, then year.
     explore_DateYesterday:         string = "Yesterday · %"                   // Time of a file changed the day before.
     explore_DateWeekdays:          string = "Sun;Mon;Tue;Wed;Thu;Fri;Sat"     // Short day names of the past week, Sunday first.
+    explore_JumpToName:            string = "Jump to Name"                    // Title of the command going to an item by the start of its name.
+    explore_ReadGroups:            string = "Show Listing Groups"             // Title of the listing groups status command.
+    explore_GroupToday:            string = "Today"                           // Group of a listing sorted by date.
+    explore_GroupYesterday:        string = "Yesterday"                       // Group of a listing sorted by date.
+    explore_GroupLastDays:         string = "Last 7 days"                     // Group of a listing sorted by date, before yesterday.
+    explore_GroupFuture:           string = "After today"                     // Group of files dated later than the clock.
+    explore_GroupNoDate:           string = "No date"                         // Group of files whose date is unknown.
+    explore_GroupMonths:           string = "January;February;March;April;May;June;July;August;September;October;November;December"     // Full month names heading older files.
+    explore_GroupNoExtension:      string = "No extension"                    // Group of a listing sorted by type.
+    explore_GroupSizeEmpty:        string = "Empty"                           // Group of a listing sorted by size.
+    explore_GroupSizeUnder:        string = "Under %"                         // Group of a listing sorted by size.
+    explore_GroupSizeRange:        string = "% to %"                          // Group of a listing sorted by size.
+    explore_GroupSizeOver:         string = "% and over"                      // Group of a listing sorted by size.
     explore_FilterByType:          string = "Filter by Type"                  // Tooltip of the file-kind menu in the explorer.
     explore_ListingOptions:        string = "Folder options"
     explore_View:                  string = "Choose View"     // Tooltip of the view choice in the window title bar.
@@ -169,7 +182,7 @@ struct AppStrings
     explore_FilterArchives:        string = "Archives"                           // Explorer file-kind filter.
     explore_FilterFolders:         string = "Folders"                            // Explorer file-kind filter.
     explore_FilterCount:           string = "% filters"                          // Count of active file-kind filters.
-    explore_FilterSyntax:          string = "Add ext:pdf, size:>=1MB, or modified:>=2024-01-01. Sizes use binary KB, MB, GB, and TB."     // File facts accepted by the Explorer filter field.
+    explore_FilterSyntax:          string = "Combine words, a|b, !excluded, \"exact phrase\", or *.pdf. Add ext:pdf, size:>=1MB, or modified:>=2024-01-01. Sizes use binary KB, MB, GB, and TB."     // File facts accepted by the Explorer filter field.
     explore_FilterSyntaxError:     string = "Use ext:pdf, size:>=1MB, or modified:>=2024-01-01."     // Invalid file-fact filter syntax.
     explore_ActionFailed:          string = "Could not complete: %."             // A delegated desktop action failed.
     explore_PinFolder:             string = "Pin this folder"                    // Pins the current folder on the Scope home page.
@@ -340,6 +353,8 @@ struct AppStrings
     ui_Viewer:                          string = "Viewer"                                      // Tooltip of the viewer selector.
     ui_SameKind:                        string = "Only Files of the Same Kind"                 // Tooltip of the folder-navigation filter toggle.
     ui_Options:                         string = "Options"                                     // Tooltip of the button opening the options of a viewer.
+    ui_TipMute:                         string = "Mute or Unmute (M)"                          // Tooltip of the mute button of a player.
+    ui_Volume:                          string = "Volume"                                      // Tooltip of the volume slider of a player, and its row among the options.
     ui_PlayMode:                        string = "Play Mode"                                   // Tooltip of the play-mode button, and its row among the options.
     ui_PlayOnce:                        string = "Stop at the End"                             // Play-mode entry leaving a played file where it ended.
     ui_PlayRepeat:                      string = "Repeat the File"                             // Play-mode entry replaying the same file.
@@ -608,6 +623,19 @@ struct AppStrings
     help_TextBookmarkNext:         string = "Jump to the next bookmark."
     help_TextBookmarkClear:        string = "Remove every bookmark of the text."
     help_TextBookmarkRename:       string = "Rename a bookmark of the text."
+    help_TextLogFollow:            string = "Stay at the end of the log as new lines are appended."
+    help_TextLogOpenAtEnd:         string = "Open logs on their last lines. A log you return to still opens where you left it."
+    help_TextLogNextEvent:         string = "Jump to the next recognized event of the log."
+    help_TextLogPreviousEvent:     string = "Jump to the previous recognized event of the log."
+    help_TextLogNextError:         string = "Jump to the next error or fatal event of the log."
+    help_TextLogPreviousError:     string = "Jump to the previous error or fatal event of the log."
+    help_TextLogNextWarning:       string = "Jump to the next warning of the log."
+    help_TextLogPreviousWarning:   string = "Jump to the previous warning of the log."
+    help_TextLogShow:              string = "List the events of the log beside its text, all of them or one severity."
+    help_TextLogGoToEvent:         string = "Select an event of the log in its text."
+    help_TextLogGoToTime:          string = "Select the first listed event of the log at a given time."
+    help_TextLogZoomTime:          string = "List only the events of the chosen period of the log and divide it into shorter ones."
+    help_TextLogAllTimes:          string = "List the events of the log at every time again."
     help_TextWrap:                 string = "Wrap long lines at the width of the window instead of scrolling sideways."
     help_TextNumbers:              string = "Show line numbers beside the text."
     help_TextBlanks:               string = "Show spaces and tabs as visible marks."
@@ -664,6 +692,9 @@ struct AppStrings
     help_CodeZoomMenu:                 string = "Open the menu of zoom levels."
     help_CodeLanguageSwag:             string = "Read the file as Swag source code."
     help_CodeMatchingDelimiter:        string = "Jump to the delimiter that matches the one at the caret."
+    help_CodeDelimiterMarks:           string = "Frame the delimiter at the caret and its match, or show that it has none."
+    help_CodeNextSymbol:               string = "Select the name of the next function, type or other declaration."
+    help_CodePreviousSymbol:           string = "Select the name of the previous function, type or other declaration."
     help_CodeWrap:                     string = "Wrap long lines to the width of the window, or stop wrapping them."
     help_CodeNumbers:                  string = "Show or hide the line numbers."
     help_CodeBlanks:                   string = "Show or hide the spaces and tabs."
@@ -701,6 +732,8 @@ struct AppStrings
     help_HtmlSetZoom:                  string = "Set the zoom of the page to a percentage."
     help_HtmlReaderView:               string = "Show only the article of the page, without its surroundings, or the whole page."
     help_HtmlZoomMenu:                 string = "Open the menu of zoom levels."
+    help_HtmlBack:                     string = "Return to the passage left before the last followed link."
+    help_HtmlForward:                  string = "Return to the passage left by going back."
     help_ImageOptions:                 string = "Open the display options of the image."
     help_ImageTipPrevious:             string = "Show the previous image of the folder."
     help_ImageTipNext:                 string = "Show the next image of the folder."
@@ -728,6 +761,15 @@ struct AppStrings
     help_ImageZoomMenu:                string = "Open the menu of zoom levels."
     help_ImagePlayPause:               string = "Play or pause the animation."
     help_ImagePlayMode:                string = "Choose how the animation repeats."
+    help_ImageHistogram:               string = "Show or close the distribution of the image's tones beside it."
+    help_ImageShowClipping:            string = "Mark the pixels that reach the shadow or highlight threshold."
+    help_ImageSetChannel:              string = "Show one channel of the image alone, or its colors without transparency."
+    help_ImageConfigureInspection:     string = "Choose the counted pixels, the clipping thresholds and the zoom of the pixel grid."
+    help_ImageFitWidth:                string = "Match the width of the image to the window."
+    help_ImageFitHeight:               string = "Match the height of the image to the window."
+    help_ImageSetZoom:                 string = "Show the image at any percentage of its size."
+    help_ImageSmoothScaling:           string = "Blend neighboring pixels when the image is scaled, or keep hard edges."
+    help_ImagePixelGrid:               string = "Draw the edges of the pixels when the image is enlarged enough."
     help_MidiConfigure:                string = "Choose how the notes are drawn."
     help_MidiZoom25:                   string = "Show the score at 25 percent."
     help_MidiZoom50:                   string = "Show the score at 50 percent."
@@ -855,6 +897,11 @@ struct AppStrings
     help_PdfFitWidth:                  string = "Fit the width of the page to the window."
     help_PdfLayoutContinuous:          string = "Scroll the pages one after another."
     help_PdfLayoutSingle:              string = "Show one page at a time."
+    help_PdfLayoutFacing:              string = "Show two pages side by side at a time."
+    help_PdfLayoutContinuousFacing:    string = "Scroll the pages two by two."
+    help_PdfCoverPage:                 string = "Keep the first page alone when pages are shown two by two."
+    help_PdfRotateClockwise:           string = "Turn the pages a quarter turn clockwise, without changing the file."
+    help_PdfRotateCounterClockwise:    string = "Turn the pages a quarter turn counterclockwise, without changing the file."
     help_PdfPresentation:              string = "Show the pages full screen, one at a time."
     help_PdfZoomMenu:                  string = "Open the menu of zoom levels."
     help_PdfCopyText:                  string = "Copy the selected text to the clipboard."
@@ -870,6 +917,12 @@ struct AppStrings
     help_FontNextPage:                 string = "Show the next page of glyphs."
     help_FontBack:                     string = "Go back to the previous place in the font."
     help_FontForward:                  string = "Go forward to the next place in the font."
+    help_FontGlyphInspect:             string = "Explain the marked glyph, or the one named: outline, metrics, components and source."
+    help_FontCoverage:                 string = "Count the characters the font maps in each Unicode block and script."
+    help_FontMissing:                  string = "List the characters of a text or a range the font does not map."
+    help_FontShowRange:                string = "Go to the first character of a Unicode block or script."
+    help_FontDetailsCopy:              string = "Copy the readings of the detail panel as text."
+    help_FontDetailsClose:             string = "Close the detail panel."
     help_PptxGoToPage:                 string = "Go to a slide by its number."
     help_PptxPrevious:                 string = "Go to the previous slide."
     help_PptxNext:                     string = "Go to the next slide."
@@ -883,6 +936,8 @@ struct AppStrings
     help_DocxNextChange:               string = "Go to the next tracked change."
     help_DocxPreviousChange:           string = "Go to the previous tracked change."
     help_DocxGoToChange:               string = "Go to a tracked change by its number."
+    help_ShortcutOpenTarget:           string = "Show where the shortcut leads: a file or a folder in Swag Scope, an address in the browser."
+    help_ShortcutCopyTarget:           string = "Copy the path or the address the shortcut leads to."
     help_ExploreUp:                    string = "Go up to the parent folder."
     help_ExploreRefresh:               string = "Read the folder again."
     help_ExploreLocation:              string = "Type the path of the folder to show."
@@ -891,8 +946,10 @@ struct AppStrings
     help_ExploreMode2:                 string = "Show the files as medium thumbnails."
     help_ExploreMode3:                 string = "Show the files as large thumbnails."
     help_ExploreMode4:                 string = "Show the files as a gallery."
-    help_ExploreModeAuto:              string = "Choose thumbnails for folders with mostly images, videos, or 3D scenes."
+    help_ExploreModeAuto:              string = "Choose thumbnails for folders with mostly images, videos, or 3D scenes and a list for others, sized to the space they have."
     help_ExploreModeRead:              string = "Report the chosen folder mode and the layout on screen."
+    help_JumpToName:                   string = "Choose the first item whose name starts with the given text."
+    help_ReadGroups:                   string = "Report the groups the listing order makes, each with its title, its first row and how many rows it holds."
     help_SearchFolder:                 string = "Filter the items of this folder with the query."
     help_SearchBelow:                  string = "Look for the query in this folder and in every folder below it."
     help_StopSearch:                   string = "End the running search and keep the items it found."

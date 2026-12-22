@@ -1,6 +1,6 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3 and VP9 picture tracks, the last two with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
-//! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
+//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3, VP9 and AV1 picture tracks, the last three with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; UTF-8 or ASS/SSA subtitle tracks, and PGS, VobSub, or DVB subtitle pictures, with cues, codec delay, and discard padding.
+//! Not supported: Other picture codecs, laced video without declared timing, WebVTT and DVB teletext subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
 #global namespace Matroska
@@ -29,10 +29,18 @@ private const RealVideoCodecId    = "V_REAL/RV40"
 private const ProResCodecId       = "V_PRORES"
 private const Vp8CodecId          = "V_VP8"
 private const Vp9CodecId          = "V_VP9"
+private const Av1CodecId          = "V_AV1"
 private const VfwCodecId          = "V_MS/VFW/FOURCC"
 private const Utf8SubtitleCodecId = "S_TEXT/UTF8"
 private const AssSubtitleCodecId  = "S_TEXT/ASS"
 private const SsaSubtitleCodecId  = "S_TEXT/SSA"
+
+private const PgsSubtitleCodecId    = "S_HDMV/PGS"
+private const VobSubSubtitleCodecId = "S_VOBSUB"
+private const DvbSubtitleCodecId    = "S_DVBSUB"
+
+// Compression algorithm zero of the container.
+private const ZlibAlgorithm = 0_u64
 
 // An Opus decoder produces 48 kHz whatever rate the track states it was encoded from.
 private const OpusOutputRate = 48_000.0
@@ -40,6 +48,10 @@ private const OpusOutputRate = 48_000.0
 // A sound block that starts this much later than the sound before it ends leaves a gap, filled
 // with silence so later sound stays on its timestamps. Smaller differences are timestamp rounding.
 private const AudioGapNanoseconds = 100_000_000.0
+
+// The same limit once the container has asked for samples to be left out: the time they took stays
+// in the timestamps of the sound after them.
+private const TrimmedGapNanoseconds = 2_000_000.0
 
 // The longest silence one gap packet stands for, so a long gap never needs one large buffer.
 private const AudioGapPacketFrames = 4096_u64
@@ -182,6 +194,7 @@ internal struct Track
     isForced:              bool
     uid:                   u64            // Identity the track keeps when it is copied into another file.
     hasEncodings:          bool           // The track states an encoding this reader does not undo.
+    isZlib:                bool           // It is the compression of every frame, which subtitles undo.
     headerStrip:           Array!{u8}     // Bytes a writer took off the front of every frame.
     videoSamples:          Array!{SampleEntry}
     fields:                H264.FieldPairing     // Recognizes the blocks that hold one field of an H.264 frame.
@@ -189,8 +202,8 @@ internal struct Track
     joinsFields:           bool            // Two blocks were joined into one picture.
     waitingField:          SampleEntry     // A first field, held back until the block with the other one.
     hasWaitingField:       bool
-    matrixCoefficients:    u16  = Vp9.UnspecifiedMatrix     // H.273 code the track declares for its pictures.
-    undisplayed:           Array!{SampleEntry}     // Packets that show no picture, in decode order.
+    matrixCoefficients:    u16  = UnspecifiedMatrix     // H.273 code the track declares for its pictures.
+    undisplayed:           Array!{SampleEntry}          // Packets that show no picture, in decode order.
     pendingUndisplayed:    u32     // Those not yet followed by a displayed picture.
     pendingUndisplayedKey: bool
     realVideoClock:        RealVideo.Clock
@@ -199,6 +212,7 @@ internal struct Track
     durationProbe:         Audio.PacketDurationProbe     // Measures audio packets once the first arrives.
     hasProbe:              bool
     audioFrameCount:       u64
+    hasOmittedSound:       bool     // Whether samples were left out since the last filled gap.
     audioStart:            s64
     hasAudioStart:         bool
 }
@@ -206,7 +220,7 @@ internal struct Track
 private impl Track
 {
     // Whether packets of this codec state themselves if they are keys and if they show a picture.
-    mtd const hasUndisplayedPackets()->bool => .codecId == Vp8CodecId or .codecId == Vp9CodecId
+    mtd const hasUndisplayedPackets()->bool => .codecId == Vp8CodecId or .codecId == Vp9CodecId or .codecId == Av1CodecId
 
     // The undisplayed packets that a displayed picture already follows.
     mtd const attachedUndisplayed()->[..] const SampleEntry
@@ -298,11 +312,12 @@ private impl Track
         let rate = .decodedSampleRate()
         let end  = cast(f64, .audioStart) + cast(f64, .audioFrameCount) * 1_000_000_000.0 / rate
         let gap  = cast(f64, timestamp) - end
-        if gap <= AudioGapNanoseconds
+        if gap <= (.hasOmittedSound ? TrimmedGapNanoseconds : AudioGapNanoseconds)
         {
             return
         }
 
+        .hasOmittedSound = false
         var frames = cast(u64, Math.round(gap * rate / 1_000_000_000.0))
         if .audioFrameCount > Swag.U64.Max - frames
         {
@@ -411,11 +426,29 @@ private impl Track
     }
 
     mtd const isPlayableSubtitle()->bool => .isEnabled and
-                                            not .hasEncodings and
+                                            (not .hasEncodings or .isZlib) and
                                             .kind == SubtitleTrackType and
                                             (.codecId == Utf8SubtitleCodecId or
                                              .codecId == AssSubtitleCodecId or
                                              .codecId == SsaSubtitleCodecId)
+
+    mtd const isPictureSubtitle()->bool => .isEnabled and
+                                           (not .hasEncodings or .isZlib) and
+                                           .kind == SubtitleTrackType and
+                                           (.codecId == PgsSubtitleCodecId or
+                                            .codecId == VobSubSubtitleCodecId or
+                                            .codecId == DvbSubtitleCodecId)
+
+    // Whether this module decodes the track, whatever it carries.
+    internal mtd const isPlayable()->bool
+    {
+        return .isPlayableVideo() or .isPlayableAudio() or .isPlayableSubtitle() or .isPictureSubtitle()
+    }
+
+    mtd const pictureSubtitleFormat()->Subtitle.PictureFormat
+    {
+        return .codecId == PgsSubtitleCodecId ? .Pgs : (.codecId == VobSubSubtitleCodecId ? .VobSub : .Dvb)
+    }
 
     mtd const subtitleFormat()->Subtitle.Format => .codecId == AssSubtitleCodecId or .codecId == SsaSubtitleCodecId ? .SubStationAlpha : .MatroskaText
 
@@ -463,6 +496,11 @@ private impl Track
         if .codecId == Vp9CodecId
         {
             return PictureVp9
+        }
+
+        if .codecId == Av1CodecId
+        {
+            return PictureAv1
         }
 
         if .codecId == RealVideoCodecId
@@ -578,16 +616,32 @@ private impl Track
         return cast(u64, Math.round(frames))
     }
 
-    // Converts the discard padding a block declares to the sample frames it removes from the
-    // end of that block's packets; a padding that runs the other way is not something to remove.
-    mtd const discardPaddingFrames(nanoseconds: s64)->u64
+    // Leaves out the samples a block declares as padding: at the end of the block for a positive
+    // duration, and at its beginning for a negative one. A duration longer than one packet goes on
+    // into the next ones of the block, which starts at packet `first`.
+    mtd applyDiscardPadding(first: u64, nanoseconds: s64)
     {
-        if nanoseconds <= 0
+        let count  = .audioPackets.count - first
+        let stated = Math.abs(cast(f64, nanoseconds)) * .decodedSampleRate() / 1_000_000_000.0
+        var frames = cast(u64, Math.min(Math.round(stated), cast(f64, Swag.U32.Max)))
+        for step in count
         {
-            return 0
-        }
+            let packet = ref .audioPackets[first + (nanoseconds < 0 ? step : count - 1 - step)]
+            let part   = cast(u32, Math.min(frames, cast(u64, packet.sampleFrameCount)))
+            if nanoseconds < 0
+            {
+                packet.omittedBefore = part
+            }
+            else
+            {
+                packet.omittedAfter = part
+            }
 
-        return cast(u64, Math.round(cast(f64, nanoseconds) * .decodedSampleRate() / 1_000_000_000.0))
+            packet.sampleFrameCount -= part
+            .audioFrameCount        -= part
+            frames -= part
+            .hasOmittedSound        = .hasOmittedSound or part != 0
+        }
     }
 
     mtd const speakerMask(bytes: [..] const u8)->u32 fail
@@ -665,9 +719,11 @@ internal struct Layout
     tracks:                  Array!{Track}
     clusters:                Array!{Element}
     clusterOffsets:          Array!{u64}
-    clusterScanPosition:     u64     // End of the verified Segment-level element walk.
+    isCut:                   bool     // The stream can end inside an element.
+    clusterScanPosition:     u64      // End of the verified Segment-level element walk.
     audioTracks:             Array!{u64}
     subtitleTracks:          Array!{u64}
+    pictureSubtitleTracks:   Array!{u64}
     selectedVideo:           u64  = NoTrack
     laceSizes:               Array!{u64}
     segment:                 Element
@@ -683,6 +739,7 @@ internal struct Layout
     stopAtSync:              bool     // Whether a cluster is read only up to its first clean picture, for a key picture read alone.
     audioOnly:               bool     // The segment has playable sound and no playable picture; `selectedVideo` is an empty stand-in.
     unavailablePictureCodec: String
+    hasTrackTable:           bool     // Every declared track is in `tracks`.
 }
 
 // How far behind the walk the mapped pages are handed back, and in what steps.
@@ -896,7 +953,7 @@ private impl Layout
             return true
         }
 
-        var cursor = Cursor.open(bytes)
+        var cursor = .openCursor(bytes)
         try cursor.seek(.scanPosition)
         while not cursor.atEnd(.segment.end) and .tracks[.selectedVideo].videoSamples.count < sampleCount
         {
@@ -981,13 +1038,16 @@ private impl Layout
             return false
         }
 
-        if .subtitleTracks.isEmpty()
+        if .subtitleTracks.isEmpty() and .pictureSubtitleTracks.isEmpty()
         {
             return true
         }
 
         return .hasClusterTimestamp and .lastClusterTimestamp >= timestampNanoseconds
     }
+
+    // Returns whether tracks play beside the pictures.
+    mtd const hasTimedTracks()->bool => .audioTracks.count or .subtitleTracks.count or .pictureSubtitleTracks.count
 
     // Extends a sound and timed-text window until every playable track reaches the timestamp.
     mtd indexAudioThrough(bytes: [..] const u8, timestampNanoseconds: s64, cancelled: maybe *u32 = null, paused: maybe *u32 = null)->bool fail
@@ -997,7 +1057,7 @@ private impl Layout
             return true
         }
 
-        var cursor = Cursor.open(bytes)
+        var cursor = .openCursor(bytes)
         try cursor.seek(.scanPosition)
         while not cursor.atEnd(.segment.end) and not .hasMediaThrough(timestampNanoseconds)
         {
@@ -1103,6 +1163,7 @@ private impl Layout
             track.realVideoClock        = {}
             track.audioPackets.clear()
             track.subtitleSamples.clear()
+            track.hasOmittedSound = false
             track.audioFrameCount = 0
             track.audioStart      = 0
             track.hasAudioStart   = false
@@ -1180,7 +1241,7 @@ private impl Layout
 
         if offset >= .clusterScanPosition
         {
-            var cursor = Cursor.open(bytes)
+            var cursor = .openCursor(bytes)
             try cursor.seek(Math.max(.clusterScanPosition, .segment.data))
             while cursor.position <= offset and not cursor.atEnd(.segment.end)
             {
@@ -1234,7 +1295,7 @@ private impl Layout
         while index
         {
             index -= 1
-            var cursor = Cursor.open(bytes)
+            var cursor = .openCursor(bytes)
             let time   = try .clusterTimestamp(ref cursor, .clusters[index])
             if time <= target
             {
@@ -1293,7 +1354,7 @@ private impl Layout
     // Reads the timestamp of the cluster at `offset`, failing when the bytes there are not one.
     mtd clusterTimestampAt(bytes: [..] const u8, offset: u64)->u64 fail
     {
-        var cursor = Cursor.open(bytes)
+        var cursor = .openCursor(bytes)
         try cursor.seek(offset)
         let cluster = try cursor.readElement(.segment.end)
         if cluster.id != ClusterId
@@ -1380,6 +1441,9 @@ private impl Layout
         return .tracks[.selectedVideo].videoSamples.count
     }
 
+    // Reads elements of the segment, whose last one may be incomplete.
+    mtd const openCursor(bytes: [..] const u8)->Cursor => Cursor{bytes: bytes, isCut: .isCut}
+
     mtd openContainer(bytes: [..] const u8, prefix = false)->Container fail
     {
         var result: #returntype = Container{Cursor.open(bytes), {}}
@@ -1400,11 +1464,14 @@ private impl Layout
         var hasSegment: bool
         while result.cursor.position < bytes.count
         {
-            let element = try result.cursor.readElement(bytes.count, allowSegmentPrefix: prefix)
+            let element = try result.cursor.readElement(bytes.count, allowCutSegment: true)
             if element.id == SegmentId
             {
-                result.segment = element
-                hasSegment     = true
+                // A recording that stopped, or a download, can end before its segment does.
+                .isCut              = not prefix and element.isUnknown
+                result.cursor.isCut = .isCut
+                result.segment      = element
+                hasSegment          = true
                 break
             }
 
@@ -1452,6 +1519,13 @@ private impl Layout
                 {
                     if relative > segment.end - segment.data
                     {
+                        // What a cut stream lost cannot be read, and is not needed to play the rest.
+                        if .isCut
+                        {
+                            try cursor.seek(element.end)
+                            continue
+                        }
+
                         fail InvalidFormatError{"Matroska seek position exceeds the segment"}
                     }
 
@@ -1758,7 +1832,8 @@ private impl Layout
     // every frame of a track begins with the same bytes stores them once and takes them off, which
     // is what mkvmerge does by default to several codecs. Anything else — a compressed or an
     // encrypted track — is recorded as an encoding this reader cannot undo, and the track is not
-    // offered rather than offered wrong.
+    // offered rather than offered wrong. Subtitles are the exception: writers compress them with
+    // zlib, and their packets are few enough to be restored when the index reads them.
     mtd parseContentEncodings(cursor: *Cursor, encodings: Element, track: *Track) fail
     {
         var count = 0_u32
@@ -1771,6 +1846,7 @@ private impl Layout
                 if count > 1 or not try .parseContentEncoding(cursor, element, track)
                 {
                     track.hasEncodings = true
+                    track.isZlib       = track.isZlib and count == 1
                 }
             }
 
@@ -1822,6 +1898,7 @@ private impl Layout
         // private data or to a later encoding, and neither is a thing this reader undoes.
         if encodingScope != 1 or kind != 0 or algorithm != HeaderStrippingAlgorithm
         {
+            track.isZlib = encodingScope == 1 and kind == 0 and algorithm == ZlibAlgorithm
             return false
         }
 
@@ -1882,7 +1959,7 @@ private impl Layout
             if element.id == MatrixCoefficientsId
             {
                 let matrix = try cursor.readUnsigned(element)
-                track.matrixCoefficients = matrix <= Swag.U8.Max ? cast(u16, matrix) : Vp9.UnspecifiedMatrix
+                track.matrixCoefficients = matrix <= Swag.U8.Max ? cast(u16, matrix) : UnspecifiedMatrix
             }
 
             try cursor.seek(element.end)
@@ -1926,6 +2003,7 @@ private impl Layout
     // Chooses one default picture track and every playable sound and subtitle track.
     mtd selectTracks() fail
     {
+        .hasTrackTable = true
         var firstVideoCodec: String
         for track, index in .tracks where track.kind == VideoTrackType and track.isEnabled
         {
@@ -1986,6 +2064,11 @@ private impl Layout
             for track, index in .tracks where track.isPlayableSubtitle() and track.isDefault == wantDefault
             {
                 .subtitleTracks.add(index)
+            }
+
+            for track, index in .tracks where track.isPictureSubtitle() and track.isDefault == wantDefault
+            {
+                .pictureSubtitleTracks.add(index)
             }
         }
     }
@@ -2288,21 +2371,23 @@ private impl Layout
         return cursor.position
     }
 
-    // Reads from a stored VP8 or VP9 packet whether it is a key and whether it shows a picture.
+    // Reads from a stored VP8, VP9 or AV1 packet whether it is a key and whether it shows a picture.
     mtd classifyPacket(stored: [..] const u8, track: *const Track)->PacketSummary fail
     {
-        if track.codecId == Vp9CodecId
+        let isAv1 = track.codecId == Av1CodecId
+        if isAv1 or track.codecId == Vp9CodecId
         {
-            if track.headerStrip.isEmpty()
+            var packet = stored
+            if not track.headerStrip.isEmpty()
             {
-                return Vp9.summarizePacket(stored)
+                // Sizes within a packet count its stripped start.
+                .restoredPacket.clear()
+                .restoredPacket.add(track.headerStrip.toSlice())
+                .restoredPacket.add(stored)
+                packet = .restoredPacket.toSlice()
             }
 
-            // Frame sizes are at the end of a packet and count its stripped start.
-            .restoredPacket.clear()
-            .restoredPacket.add(track.headerStrip.toSlice())
-            .restoredPacket.add(stored)
-            return Vp9.summarizePacket(.restoredPacket.toSlice())
+            return isAv1 ? Av1.summarizePacket(packet) : Vp9.summarizePacket(packet)
         }
 
         if track.headerStrip.isEmpty() and not stored.count
@@ -2329,7 +2414,7 @@ private impl Layout
         let flags    = try cursor.readByte(block.end)
 
         var trackIndex = NoTrack
-        var isVideo, isSubtitle: bool
+        var isVideo, isSubtitle, isPictureSubtitle: bool
         if .tracks[.selectedVideo].number == trackNumber
         {
             trackIndex = .selectedVideo
@@ -2349,6 +2434,13 @@ private impl Layout
                 {
                     trackIndex = index
                     isSubtitle = true
+                    break
+                }
+
+                for index in .pictureSubtitleTracks where .tracks[index].number == trackNumber
+                {
+                    trackIndex        = index
+                    isPictureSubtitle = true
                     break
                 }
             }
@@ -2437,7 +2529,7 @@ private impl Layout
                     timestamp = try track.realVideoClock.presentationTime(cursor.bytes[frameOffset until frameOffset + size], track.headerStrip.toSlice(), timestamp)
                 }
 
-                // The container random-access flag describes the first lace. VP8 and VP9 packets
+                // The container random-access flag describes the first lace. VP8, VP9 and AV1 packets
                 // have their own, including in independently coded laces.
                 var sample = SampleEntry{frameOffset, size, timestamp, isSync and index == 0}
                 if track.hasUndisplayedPackets()
@@ -2499,6 +2591,21 @@ private impl Layout
             return
         }
 
+        if isPictureSubtitle
+        {
+            // A block without a duration says nothing: the pictures tell when they end.
+            let start    = cast(f64, try .timestampNanoseconds(clusterTimestamp, relative)) / 1_000_000_000.0
+            let duration = cast(f64, blockDurationTicks) * cast(f64, .timestampScale) / 1_000_000_000.0
+            var offset   = payload
+            for size in .laceSizes
+            {
+                track.subtitleSamples.add(SubtitleSample{offset, size, start, start + duration})
+                offset += size
+            }
+
+            return
+        }
+
         if isSubtitle
         {
             let timestamp = try .timestampNanoseconds(clusterTimestamp, relative)
@@ -2516,7 +2623,10 @@ private impl Layout
             return
         }
 
-        let timestamp = try .timestampNanoseconds(clusterTimestamp, relative)
+        // The timestamp is the one of the first sample of the block, before any is left out.
+        let declared  = try .timestampNanoseconds(clusterTimestamp, relative)
+        let timestamp = declared - Math.min(discardPadding, 0)
+        track.hasOmittedSound = track.hasOmittedSound or discardPadding < 0
         if not track.hasAudioStart
         {
             track.audioStart    = timestamp
@@ -2533,22 +2643,16 @@ private impl Layout
             track.hasProbe = true
         }
 
-        var offset = payload
-        for size, laceIndex in .laceSizes
+        let firstPacket = track.audioPackets.count
+        var offset      = payload
+        for size in .laceSizes
         {
             if size > Swag.U32.Max
             {
                 fail InvalidFormatError{"Matroska audio packet exceeds the supported size"}
             }
 
-            var frameCount = try .audioPacketFrames(cursor.bytes, offset, size, track)
-            if laceIndex + 1 == .laceSizes.count
-            {
-                // The padding trims the end of the block, which is the end of its last packet.
-                let discarded = track.discardPaddingFrames(discardPadding)
-                frameCount = discarded < frameCount ? frameCount - cast(u32, discarded) : 0
-            }
-
+            let frameCount = try .audioPacketFrames(cursor.bytes, offset, size, track)
             track.audioPackets.add(SoundPacket{offset, cast(u32, size), frameCount})
             if track.audioFrameCount > Swag.U64.Max - frameCount
             {
@@ -2558,6 +2662,8 @@ private impl Layout
             track.audioFrameCount += frameCount
             offset += size
         }
+
+        track.applyDiscardPadding(firstPacket, discardPadding)
     }
 
     mtd audioPacketFrames(bytes: [..] const u8, offset, size: u64, track: *Track)->u32 fail
@@ -2629,6 +2735,7 @@ internal struct PublishedSound
 {
     tracks:    Array!{SoundFile}
     subtitles: Array!{Subtitle.Track}
+    pictures:  Array!{Subtitle.PictureTrack}
 }
 
 #[Swag.NoCopy]
@@ -2640,6 +2747,7 @@ internal struct FileIndex
     path:             String
     soundTracks:      Array!{SoundFile}
     subtitleTracks:   Array!{Subtitle.Track}
+    pictureSubtitles: Array!{Subtitle.PictureTrack}
     soundIndex:       Swag.Task         // The complete sound packet scan.
     windowBuild:      Swag.Task         // The sound window build in flight, if any.
     soundWorker:      Swag.Executor     // Runs the scan at a low priority, beside the picture.
@@ -2703,11 +2811,12 @@ private func pictureOrigin(index: *FileIndex)->s64 fail
     return index.pictureOrigin
 }
 
-internal func publishFullSound(index: *FileIndex, tracks: *Array!{SoundFile}, subtitles: *Array!{Subtitle.Track})
+internal func publishFullSound(index: *FileIndex, tracks: *Array!{SoundFile}, subtitles: *Array!{Subtitle.Track}, pictures: *Array!{Subtitle.PictureTrack})
 {
     Sync.scopedLock(ref index.soundLock)
-    index.soundTracks    = #move deref tracks
-    index.subtitleTracks = #move deref subtitles
+    index.soundTracks      = #move deref tracks
+    index.subtitleTracks   = #move deref subtitles
+    index.pictureSubtitles = #move deref pictures
     Atomic.exchange(ref index.soundStage, 1)
     if not Atomic.get(ref index.soundPause)
     {
@@ -2722,7 +2831,7 @@ internal func selectSoundWindow(index: *FileIndex, timestampNanoseconds: u64)
     Atomic.exchange(ref index.windowTarget, timestampNanoseconds)
 }
 
-internal func publishSeekSound(index: *FileIndex, tracks: *Array!{SoundFile}, subtitles: *Array!{Subtitle.Track}, timestampNanoseconds: u64, coverEndHint: s64)
+internal func publishSeekSound(index: *FileIndex, tracks: *Array!{SoundFile}, subtitles: *Array!{Subtitle.Track}, pictures: *Array!{Subtitle.PictureTrack}, timestampNanoseconds: u64, coverEndHint: s64)
 {
     // The window ends where its shortest sound track does, or at the text scan horizon when it
     // carries subtitles alone.
@@ -2746,6 +2855,7 @@ internal func publishSeekSound(index: *FileIndex, tracks: *Array!{SoundFile}, su
     let published = Memory.new!{PublishedSound}()
     published.tracks    = #move deref tracks
     published.subtitles = #move deref subtitles
+    published.pictures  = #move deref pictures
 
     index.seekSounds.add(published)
     Atomic.exchange(ref index.seekSoundEnd, coverEnd)
@@ -2826,20 +2936,51 @@ private func buildSubtitleTracks(bytes: [..] const u8, layout: *Layout, origin: 
                 fail InvalidFormatError{"Matroska subtitle packet is truncated"}
             }
 
-            var payload: String
-            if not source.headerStrip.isEmpty()
-            {
-                payload += cast(string, source.headerStrip.toSlice())
-            }
-
-            payload += cast(string, bytes[sample.offset until sample.offset + sample.size])
+            let stored  = bytes[sample.offset until sample.offset + sample.size]
+            let payload = catch Subtitle.restorePacket(stored, source.headerStrip.toSlice(), source.isZlib) orelse {}
             if sample.endSeconds > originSeconds
             {
-                track.addEncodedCue(Math.max(sample.startSeconds - originSeconds, 0), sample.endSeconds - originSeconds, payload.toString())
+                track.addEncodedCue(Math.max(sample.startSeconds - originSeconds, 0), sample.endSeconds - originSeconds, cast(string, payload.toSlice()))
             }
         }
 
         track.sortCues()
+        result.add(#move track)
+    }
+}
+
+// Lists the cues of the subtitle tracks that hold pictures. `path` is empty for a stream in memory,
+// whose packets are then copied.
+private func buildPictureSubtitles(path: string, bytes: [..] const u8, layout: *Layout, origin: s64, result: *Array!{Subtitle.PictureTrack}) fail
+{
+    let originSeconds = cast(f64, origin) / 1_000_000_000.0
+    result.reserve(layout.pictureSubtitleTracks.count)
+    for trackIndex in layout.pictureSubtitleTracks
+    {
+        let source = ref layout.tracks[trackIndex]
+        var track: Subtitle.PictureTrack
+        track.name     = source.name
+        track.language = source.language
+        track.format   = source.pictureSubtitleFormat()
+        track.setup    = source.codecPrivate
+        track.prefix   = source.headerStrip
+        track.isZlib   = source.isZlib
+        track.path     = path
+        for sample in source.subtitleSamples
+        {
+            if sample.offset > bytes.count or sample.size > bytes.count - sample.offset
+            {
+                fail InvalidFormatError{"Matroska subtitle packet is truncated"}
+            }
+
+            // One damaged packet costs its own picture, not the track.
+            let stored   = bytes[sample.offset until sample.offset + sample.size]
+            let payload  = catch Subtitle.restorePacket(stored, source.headerStrip.toSlice(), source.isZlib) orelse {}
+            let duration = sample.endSeconds - sample.startSeconds
+            discard track.addPacket(payload.toSlice(), sample.offset, sample.size, sample.startSeconds - originSeconds, duration)
+        }
+
+        track.closeCues()
         result.add(#move track)
     }
 }
@@ -2884,7 +3025,9 @@ private func buildSoundWindow(index: *FileIndex, timestampNanoseconds: u64) fail
 
     var subtitles: Array!{Subtitle.Track}
     try buildSubtitleTracks(bytes, ref layout, origin, ref subtitles)
-    publishSeekSound(index, ref tracks, ref subtitles, timestampNanoseconds, requestedEnd)
+    var pictures: Array!{Subtitle.PictureTrack}
+    try buildPictureSubtitles(index.path.toString(), bytes, ref layout, origin, ref pictures)
+    publishSeekSound(index, ref tracks, ref subtitles, ref pictures, timestampNanoseconds, requestedEnd)
 }
 
 // Builds complete packet tables while the opening and seek windows remain playable.
@@ -2904,7 +3047,9 @@ private func buildSoundIndex(index: *FileIndex) fail
     try buildSoundTracks(index.path.toString(), bytes, ref layout, origin, ref tracks)
     var subtitles: Array!{Subtitle.Track}
     try buildSubtitleTracks(bytes, ref layout, origin, ref subtitles)
-    publishFullSound(index, ref tracks, ref subtitles)
+    var pictures: Array!{Subtitle.PictureTrack}
+    try buildPictureSubtitles(index.path.toString(), bytes, ref layout, origin, ref pictures)
+    publishFullSound(index, ref tracks, ref subtitles, ref pictures)
 }
 
 // Reads Matroska files carrying supported picture tracks and AAC-LC, AC-3, E-AC-3, DTS Core,
@@ -2912,7 +3057,7 @@ private func buildSoundIndex(index: *FileIndex) fail
 //
 // Opening reads seek, track, and cue metadata plus the first audio-bearing cluster. Decoding
 // advances one demux cursor through complete clusters on demand. Time-based key seeks use cue
-// clusters. Frame-rank seeks count the displayed pictures from the first cluster when VP8 or VP9
+// clusters. Frame-rank seeks count the displayed pictures from the first cluster when VP8, VP9 or AV1
 // packets may show none. A low-priority scanner still builds complete sound packet tables in the background. Compressed payloads remain
 // in the file throughout.
 #[Swag.ReflectPublic]
@@ -2934,6 +3079,7 @@ struct Decoder
         resumeSoundIndexAfterDecode: bool
         soundWindowAttempt:          s64     // Earliest picture time the next window extension may be built at.
         memorySubtitleTracks:        Array!{Subtitle.Track}
+        memoryPictureSubtitles:      Array!{Subtitle.PictureTrack}
         container:                   ContainerInfo
         sawVideoSync:                bool     // A sample the container marks as a clean decode point was seen.
         syncScanAt:                  u64      // How far the search for one has read.
@@ -2947,26 +3093,28 @@ struct Decoder
 
 private impl Decoder
 {
-    // VP8 and VP9 tracks state their coded dimensions in the container.
+    // VP8, VP9 and AV1 tracks state their coded dimensions in the container.
     mtd configurePacketMetadata(track: *const Track) fail
     {
-        let isVp9        = track.pictureKind() == PictureVp9
-        let maxDimension = isVp9 ? 0x1_0000_s32 : 0x3FFF_s32
+        const Names = ["VP8", "VP9", "AV1"]
+        let kind         = track.pictureKind()
+        let name         = Names[kind == PictureVp8 ? 0 : (kind == PictureVp9 ? 1 : 2)]
+        let maxDimension = kind == PictureVp8 ? 0x3FFF_s32 : 0x1_0000_s32
         if track.width <= 0 or
            track.height <= 0 or
            track.width > maxDimension or
            track.height > maxDimension
         {
-            fail InvalidFormatError{isVp9 ? "Matroska VP9 track has invalid coded dimensions" : "Matroska VP8 track has invalid coded dimensions"}
+            fail InvalidFormatError{Errors.mkString(Format.toString("Matroska % track has invalid coded dimensions", name))}
         }
 
-        if isVp9
+        if kind == PictureVp9
         {
             try Vp9.readCodecFeatures(track.codecPrivate.toSlice()).checkSupported()
         }
 
         let display = track.displaySize(track.width, track.height)
-        .info.codecName     = isVp9 ? "VP9" : "VP8"
+        .info.codecName     = name
         .info.width         = track.width
         .info.height        = track.height
         .info.displayWidth  = display.width
@@ -3026,6 +3174,8 @@ private impl Decoder
             try probe.configure(video.videoConfiguration())
             .info.width  = cast(s32, probe.layer.width)
             .info.height = cast(s32, probe.layer.height)
+            aspectWidth  = probe.layer.sampleAspectWidth
+            aspectHeight = probe.layer.sampleAspectHeight
         }
         else if video.isHevcVideo()
         {
@@ -3195,7 +3345,7 @@ private impl Decoder
             return
         }
 
-        if not fileIndex.progressive!.audioTracks.count and not fileIndex.progressive.subtitleTracks.count
+        if not fileIndex.progressive!.hasTimedTracks()
         {
             Atomic.exchange(ref fileIndex.soundStatus, SoundIndexReady)
             return
@@ -3230,7 +3380,7 @@ private impl Decoder
         // walked the whole file looking for packets that were never going to appear.
         if target >= 0 and
            not .pictureOnly and
-           (layout.audioTracks.count or layout.subtitleTracks.count)
+           layout.hasTimedTracks()
         {
             selectSoundWindow(fileIndex, cast(u64, target))
             discard catch buildSoundWindow(fileIndex, cast(u64, target))
@@ -3492,7 +3642,7 @@ private impl Decoder
     mtd extendSoundWindow(index: u64)
     {
         let fileIndex = .fileIndex
-        if not fileIndex or (not fileIndex.progressive!.audioTracks.count and not fileIndex.progressive.subtitleTracks.count)
+        if not fileIndex or not fileIndex.progressive!.hasTimedTracks()
         {
             return
         }
@@ -3741,7 +3891,7 @@ impl IDecoder for Decoder
             // network share, and a player has nothing to show for that second: it can present
             // its first picture as soon as the video is ready and let the sound join it, which
             // is what it already does after every seek.
-            if .fileIndex.progressive.audioTracks.count or .fileIndex.progressive.subtitleTracks.count
+            if .fileIndex.progressive.hasTimedTracks()
             {
                 .requestSoundWindow(.fileIndex, 0)
             }
@@ -3771,6 +3921,7 @@ impl IDecoder for Decoder
             .container = layout.describeContainer(bytes)
             .container.shiftChapters(cast(f64, origin) / 1_000_000_000.0)
             try buildSubtitleTracks(bytes, ref layout, origin, ref .memorySubtitleTracks)
+            try buildPictureSubtitles("", bytes, ref layout, origin, ref .memoryPictureSubtitles)
         }
 
         try .openMemory(ref layout)
@@ -4122,6 +4273,39 @@ impl ISubtitleDecoder for Decoder
         }
 
         return index < fileIndex.subtitleTracks.count ? ref fileIndex.subtitleTracks[index] : null
+    }
+}
+
+impl IPictureSubtitleDecoder for Decoder
+{
+    mtd const impl pictureSubtitleTrackCount()->u32
+    {
+        let tracks = .publishedPictureSubtitles()
+        return tracks ? cast(u32, tracks.count) : 0
+    }
+
+    mtd const impl pictureSubtitleTrack(index: u32)->maybe *const Subtitle.PictureTrack
+    {
+        let tracks = .publishedPictureSubtitles()
+        return tracks and index < tracks.count ? ref tracks[index] : null
+    }
+
+    // Returns the last tracks the index published, or `null` before the first ones.
+    private mtd const publishedPictureSubtitles()->maybe *const Array!{Subtitle.PictureTrack}
+    {
+        let fileIndex = .fileIndex
+        if not fileIndex
+        {
+            return ref .memoryPictureSubtitles
+        }
+
+        let seekSound = Atomic.get(ref fileIndex.currentSeekSound)
+        if seekSound
+        {
+            return ref cast(*PublishedSound, seekSound).pictures
+        }
+
+        return Atomic.get(ref fileIndex.soundStage) ? ref fileIndex.pictureSubtitles : null
     }
 }
 

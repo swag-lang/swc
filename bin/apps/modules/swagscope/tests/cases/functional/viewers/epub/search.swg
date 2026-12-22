@@ -35,7 +35,7 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
     Swag.require(window.searchTimer == null and window.searchComplete)
 }
 
-// Scoped patterns keep UTF-8 XHTML offsets, even when the chapter starts with a BOM.
+// Scoped patterns match the text of each chapter, even when it starts with a BOM.
 #test
 {
     const First  = "<html><body><p>Préface. Été 18.</p></body></html>"
@@ -52,7 +52,7 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
     Swag.require(window.searchTimer != null and window.searchMatches.isEmpty())
     finishEpubSearch(ref host, window)
     Swag.require(window.searchMatches.count == 2 and window.searchBox.isValid())
-    for source, index in [First, Second]
+    for source, index in ["Préface. Été 18.", "Deuxième. Été 42."]
     {
         let match = window.searchMatches[index]
         Swag.require(match.major == index and
@@ -61,7 +61,7 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
     }
 
     view.showChapter(1)
-    window.searchBox.setText("chapter: ^<html>")
+    window.searchBox.setText("chapter: ^Deuxième")
     finishEpubSearch(ref host, window)
     Swag.require(window.searchMatches.count == 1 and
                  window.searchMatches[0].major == 1 and
@@ -99,15 +99,15 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
 // Each chapter fits individually. A book-wide query exhausts the same budget on chapter two.
 #test
 {
-    var comment: String = "<!--"
+    var filler: String = "<p>"
     for 40_000
     {
-        comment += 'x'_u8
+        filler += 'x'_u8
     }
 
-    comment += "-->"
-    let first  = Format.toString("<html><body><p>needle first</p>%</body></html>", comment)
-    let second = Format.toString("<html><body><p>needle second</p>%</body></html>", comment)
+    filler += "</p>"
+    let first  = Format.toString("<html><body><p>needle first</p>%</body></html>", filler)
+    let second = Format.toString("<html><body><p>needle second</p>%</body></html>", filler)
     let file   = expect storeSearchBook(first, second)
     defer discard catch File.delete(file)
 
@@ -180,7 +180,7 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
 {
     let path = Testing.tempFilePath("scope-epub-regex-bytes-", ".xhtml")
     defer discard catch File.delete(path)
-    const Begin = "<html><!--"
+    const Begin = "<html><p>word</p><!--"
     const End   = "--></html>"
     var bytes: Array!{u8}
     bytes.resize(Epub.RegexSearch.SourceByteLimit / 2 + 1)
@@ -190,7 +190,7 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
     discard expect File.writeAllBytes(path, bytes.toSlice())
 
     var search: Epub.RegexSearch
-    Swag.require(search.start(#raw "\A<html>", {regularExpression: true}))
+    Swag.require(search.start(#raw "\Aword", {regularExpression: true}))
     let scanned = search.collectChapter(path, 0)
     Swag.require(scanned)
     Swag.require(search.pending.count == 1)
@@ -199,4 +199,30 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
     Swag.require(result.matches.isEmpty() and search.pending.isEmpty())
     let message = Format.toString(Epub.texts().ui_SearchSourceLimit, StrConv.toDisplaySize(Epub.RegexSearch.SourceByteLimit))
     Swag.require(result.report().error == message)
+}
+
+// A phrase of a book is found across its markup, and only in what the chapter shows.
+#test
+{
+    let file = expect storeSearchBook("<html><body class='passage'><p>The <i>first</i> passage</p></body></html>",
+                                      "<html><body><p>The second <b>pas</b>sage&#160;ends</p></body></html>")
+    defer discard catch File.delete(file)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, file, true)
+    window.showSearch()
+    window.searchBox.setText("passage")
+    finishEpubSearch(ref host, window)
+    Swag.require(window.searchMatches.count == 2)
+    window.searchBox.setText("first passage")
+    finishEpubSearch(ref host, window)
+    Swag.require(window.searchMatches.count == 1 and window.searchMatches[0].major == 0)
+    window.searchBox.setText("second passage ends")
+    finishEpubSearch(ref host, window)
+    Swag.require(window.searchMatches.count == 1 and window.searchMatches[0].major == 1)
+
+    let view = assume cast(*Epub.Panel, window.currentView)
+    completeQueuedViewerFile(ref host, window)
+    var bounds: Pixel.Math.Rectangle
+    Swag.require(view.chapter == 1 and view.view!.searchMatchRect(ref bounds) and bounds.width > 60)
 }

@@ -1826,11 +1826,24 @@ namespace
             if (other.isValid() && otherValueId == MicroSsaState::K_INVALID_VALUE)
                 continue;
 
+            const auto decide = [&](const bool taken) {
+                decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = taken});
+            };
+
+            // The jump is settled when the known orders all satisfy its condition, or none does.
+            const auto decideFromOrders = [&](const uint8_t knownOrders) {
+                const bool alwaysTaken = !(knownOrders & ~testedOrders.orders);
+                if (!knownOrders || (!alwaysTaken && (knownOrders & testedOrders.orders)))
+                    return false;
+                decide(alwaysTaken);
+                return true;
+            };
+
             // A register compared with itself is equal to itself: a slice to the end checks
             // its end against the count it was just given.
             if (other.isValid() && otherValueId == valueId)
             {
-                decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = (testedOrders.orders & K_ORDER_EQUAL) != 0});
+                decide((testedOrders.orders & K_ORDER_EQUAL) != 0);
                 continue;
             }
 
@@ -1901,16 +1914,8 @@ namespace
                     knownOrders = K_ORDER_GREATER | K_ORDER_EQUAL;
                 else if (isAtMost(valueId, otherValueId))
                     knownOrders = K_ORDER_LESS | K_ORDER_EQUAL;
-                if (knownOrders && !(knownOrders & ~testedOrders.orders))
-                {
-                    decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = true});
+                if (decideFromOrders(knownOrders))
                     continue;
-                }
-                if (knownOrders && !(knownOrders & testedOrders.orders))
-                {
-                    decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = false});
-                    continue;
-                }
             }
 
             // A constant against a bounded value is ordered without a test: `U64.Max - v`
@@ -1948,16 +1953,8 @@ namespace
                         knownOrders = K_ORDER_LESS | K_ORDER_EQUAL;
                 }
 
-                if (knownOrders && !(knownOrders & ~testedOrders.orders))
-                {
-                    decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = true});
+                if (decideFromOrders(knownOrders))
                     continue;
-                }
-                if (knownOrders && !(knownOrders & testedOrders.orders))
-                {
-                    decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = false});
-                    continue;
-                }
             }
 
             // A test against a constant can also be read on the values the tested one was
@@ -2375,7 +2372,7 @@ namespace
             }
 
             if (decided)
-                decisions.push_back({.jumpRef = layout.order[ordinal], .compareRef = layout.order[ordinal - 1], .taken = taken});
+                decide(taken);
         }
 
         bool changed = false;
@@ -5881,8 +5878,16 @@ namespace
     // range-check fold (InstCombine's foldAndOrOfICmpsUsingRanges): X lies in
     // [LO, HI] exactly when X - LO, wrapped, is at most HI - LO. The signed
     // pair (jl, jg) folds the same way once LO <= HI as signed values. Either
-    // exit may come first. The flags the exits leave differ afterwards, so no
-    // successor may read them.
+    // exit may come first. A `case 'a' to 'z'` enters its arm instead:
+    //
+    //     cmp  X, LO                      T = X
+    //     jb   .Lnext                     T -= LO
+    //     cmp  X, HI              ->      cmp  T, HI - LO
+    //     jbe  .Larm                      jbe  .Larm            ; unsigned
+    //   .Lnext:                         .Lnext:
+    //
+    // The flags the jumps leave differ afterwards, so no successor may read
+    // them.
     bool isRangeExitPair(bool& outSigned, const MicroCond lowExit, const MicroCond highExit)
     {
         if (lowExit == MicroCond::Below && highExit == MicroCond::Above)
@@ -5912,9 +5917,10 @@ namespace
             MicroInstrRef lastCmpRef   = MicroInstrRef::invalid();
             MicroInstrRef lastJumpRef  = MicroInstrRef::invalid();
             MicroReg      value;
-            MicroOpBits   bits  = MicroOpBits::Zero;
-            uint64_t      low   = 0;
-            uint64_t      range = 0;
+            MicroOpBits   bits   = MicroOpBits::Zero;
+            uint64_t      low    = 0;
+            uint64_t      range  = 0;
+            bool          enters = false; // The last jump leaves for the values inside.
         };
 
         SmallVector<RangeCheck>   checks;
@@ -5953,8 +5959,23 @@ namespace
             const MicroInstrOperand* lastJumpOps  = lastJump->ops(operands);
             uint32_t                 firstTarget  = 0;
             uint32_t                 lastTarget   = 0;
-            if (!tryGetJumpTargetLabelId(firstTarget, *firstJump, firstJumpOps) || !tryGetJumpTargetLabelId(lastTarget, *lastJump, lastJumpOps) || firstTarget != lastTarget)
+            if (!tryGetJumpTargetLabelId(firstTarget, *firstJump, firstJumpOps) || !tryGetJumpTargetLabelId(lastTarget, *lastJump, lastJumpOps))
                 continue;
+
+            MicroCond lastExit = lastJumpOps[0].cpuCond;
+            if (firstTarget != lastTarget)
+            {
+                // The values outside go on to the first target by falling into it.
+                auto nextIt = lastJumpIt;
+                for (++nextIt; nextIt != endIt && nextIt->op == MicroInstrOpcode::Label; ++nextIt)
+                {
+                    uint32_t labelId = 0;
+                    if (tryGetLabelId(labelId, *nextIt, nextIt->ops(operands)) && labelId == firstTarget)
+                        check.enters = true;
+                }
+                if (!check.enters || !MicroPassHelpers::invertCondition(lastExit, lastExit))
+                    continue;
+            }
 
             check.value = firstCmpOps[0].reg;
             check.bits  = firstCmpOps[1].opBits;
@@ -5969,7 +5990,7 @@ namespace
             uint64_t       low      = firstCmpOps[2].valueU64 & mask;
             uint64_t       high     = lastCmpOps[2].valueU64 & mask;
             MicroCond      lowExit  = firstJumpOps[0].cpuCond;
-            MicroCond      highExit = lastJumpOps[0].cpuCond;
+            MicroCond      highExit = lastExit;
             bool           isSigned = false;
             if (!isRangeExitPair(isSigned, lowExit, highExit))
             {
@@ -6018,7 +6039,7 @@ namespace
             MicroInstrOperand* lastCmpOps = storage.ptr(check.lastCmpRef)->ops(operands);
             lastCmpOps[0].reg             = offset;
             lastCmpOps[2].setImmediateValue(ApInt(check.range, getNumBits(check.bits)));
-            storage.ptr(check.lastJumpRef)->ops(operands)[0].cpuCond = MicroCond::Above;
+            storage.ptr(check.lastJumpRef)->ops(operands)[0].cpuCond = check.enters ? MicroCond::BelowOrEqual : MicroCond::Above;
 
             storage.erase(check.firstCmpRef);
             storage.erase(check.firstJumpRef);
@@ -8308,6 +8329,27 @@ namespace
         return false;
     }
 
+    // The two indexed loads right before a register compare, which feed its operands at its width.
+    struct ComparedLoads
+    {
+        InstrCursor left;
+        InstrCursor right;
+    };
+
+    bool matchComparedLoads(ComparedLoads& out, const DiamondScan& scan, const MicroOperandStorage& operands, const MicroStorage::Iterator cmpIt, const MicroInstrOperand* cmpOps)
+    {
+        const auto feeds = [&](const InstrCursor& load, const MicroReg reg) {
+            return load.inst && load.inst->op == MicroInstrOpcode::LoadAmcRegMem && load.ops && load.ops[0].reg == reg &&
+                   load.ops[3].opBits == cmpOps[2].opBits && !scan.relocated->contains(load.ref.get());
+        };
+
+        out.right = instrBefore(cmpIt, operands);
+        if (!feeds(out.right, cmpOps[1].reg))
+            return false;
+        out.left = instrBefore(out.right.it, operands);
+        return feeds(out.left, cmpOps[0].reg);
+    }
+
     // Both subtraction arms of an absolute difference reload the values that
     // fed the comparison. Compute both register differences in straight-line
     // code, with the forward subtraction last so its flags also select the
@@ -8343,18 +8385,11 @@ namespace
             if (!cmpOps || (cmpOps[2].opBits != MicroOpBits::B32 && cmpOps[2].opBits != MicroOpBits::B64))
                 continue;
 
-            const auto [rightSourceIt, rightSourceRef, rightSource, rightSourceOps] = instrBefore(it, operands);
-            if (!rightSource)
+            ComparedLoads loads;
+            if (!matchComparedLoads(loads, scan, operands, it, cmpOps))
                 continue;
-            const auto [leftSourceIt, leftSourceRef, leftSource, leftSourceOps] = instrBefore(rightSourceIt, operands);
-            if (!leftSource)
-                continue;
-            if (rightSource->op != MicroInstrOpcode::LoadAmcRegMem || !rightSourceOps ||
-                leftSource->op != MicroInstrOpcode::LoadAmcRegMem || !leftSourceOps ||
-                rightSourceOps[0].reg != cmpOps[1].reg || leftSourceOps[0].reg != cmpOps[0].reg ||
-                rightSourceOps[3].opBits != cmpOps[2].opBits || leftSourceOps[3].opBits != cmpOps[2].opBits ||
-                scan.relocated->contains(rightSourceRef.get()) || scan.relocated->contains(leftSourceRef.get()))
-                continue;
+            const MicroInstrOperand* leftSourceOps  = loads.left.ops;
+            const MicroInstrOperand* rightSourceOps = loads.right.ops;
 
             const auto [jumpIt, jumpRef, jump, jumpOps] = instrAfter(it, operands);
             if (!jump)
@@ -8681,18 +8716,12 @@ namespace
                 continue;
             const MicroOpBits bits = cmpOps[2].opBits;
 
-            const auto [rightSourceIt, rightSourceRef, rightSource, rightSourceOps] = instrBefore(it, operands);
-            if (!rightSource)
+            ComparedLoads loads;
+            if (!matchComparedLoads(loads, scan, operands, it, cmpOps))
                 continue;
-            const auto [leftSourceIt, leftSourceRef, leftSource, leftSourceOps] = instrBefore(rightSourceIt, operands);
-            if (!leftSource)
-                continue;
-            if (rightSource->op != MicroInstrOpcode::LoadAmcRegMem || !rightSourceOps ||
-                leftSource->op != MicroInstrOpcode::LoadAmcRegMem || !leftSourceOps ||
-                rightSourceOps[0].reg != cmpOps[1].reg || leftSourceOps[0].reg != cmpOps[0].reg ||
-                rightSourceOps[3].opBits != bits || leftSourceOps[3].opBits != bits ||
-                rightSourceOps[4].opBits != MicroOpBits::B64 || leftSourceOps[4].opBits != MicroOpBits::B64 ||
-                scan.relocated->contains(rightSourceRef.get()) || scan.relocated->contains(leftSourceRef.get()))
+            const auto [leftSourceIt, leftSourceRef, leftSource, leftSourceOps]     = loads.left;
+            const auto [rightSourceIt, rightSourceRef, rightSource, rightSourceOps] = loads.right;
+            if (rightSourceOps[4].opBits != MicroOpBits::B64 || leftSourceOps[4].opBits != MicroOpBits::B64)
                 continue;
 
             const auto [jumpIt, jumpRef, jump, jumpOps] = instrAfter(it, operands);
@@ -9901,7 +9930,7 @@ namespace
     bool eraseCfgUnreachable(MicroBuilder& builder, MicroStorage& storage, const MicroOperandStorage&)
     {
         const MicroControlFlowGraph& cfg = builder.controlFlowGraph();
-        if (!cfg.instructionCount() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+        if (!cfg.instructionCount() || !cfg.hasExactFlow())
             return false;
 
         // Repeated structural rounds and later functions reuse these capacities.

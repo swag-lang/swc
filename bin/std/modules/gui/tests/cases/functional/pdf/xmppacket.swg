@@ -26,9 +26,7 @@ using Core, Pdf
         let bounded = expect reader.loadXmpPacket(maxBytes: packet.count)
         Swag.require(Slice.equals(bounded.toSlice(), packet.toSlice()))
 
-        var failure: Swag.Error
-        discard catch reader.loadXmpPacket(maxBytes: packet.count - 1) into failure
-        Swag.require(failure.value() is Errors.OverflowError)
+        requireError(try reader.loadXmpPacket(maxBytes: packet.count - 1), Errors.OverflowError)
     }
 
     Swag.require(Slice.equals(loaded.toSlice(), packet.toSlice()))
@@ -60,9 +58,7 @@ using Core, Pdf
     expect File.writeAllBytes(fileName, bytes.toSlice())
     var reader = #move expect Reader.open(fileName)
 
-    var failure: Swag.Error
-    discard catch reader.loadXmpPacket(maxBytes: text.count - 1) into failure
-    Swag.require(failure.value() is Errors.UnsupportedFormatError)
+    requireError(try reader.loadXmpPacket(maxBytes: text.count - 1), Errors.UnsupportedFormatError)
     let bounded = expect reader.loadXmpPacket(maxBytes: text.count)
     Swag.require(Slice.equals(bounded.toSlice(), text) and reader.pageCount() == 1)
 }

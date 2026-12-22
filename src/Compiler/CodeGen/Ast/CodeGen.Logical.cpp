@@ -68,13 +68,13 @@ namespace
         return nullptr;
     }
 
-    bool emitLogicalRightOperandAndDone(CodeGen& codeGen, AstNodeRef nodeRef, AstNodeRef nodeRightRef)
+    Result emitLogicalRightOperandAndDone(CodeGen& codeGen, AstNodeRef nodeRef, AstNodeRef nodeRightRef)
     {
         LogicalExprCodeGenPayload* state = codeGen.safeNodePayload<LogicalExprCodeGenPayload>(nodeRef);
         if (state == nullptr || state->doneLabel == MicroLabelRef::invalid())
-            return false;
+            return Result::Continue;
         if (state->rightDone)
-            return true;
+            return Result::Continue;
 
         const CodeGenNodePayload& rightPayload = codeGen.payload(nodeRightRef);
         const TypeRef             rightType    = CodeGenExprView::payloadTypeRef(codeGen, rightPayload, nodeRightRef);
@@ -87,13 +87,16 @@ namespace
         if (resultPayload.reg != rightReg)
             codeGen.builder().emitLoadRegReg(resultPayload.reg, rightReg, MicroOpBits::B8);
 
+        // The join is also reached without the rhs: its temporaries end before it.
+        SWC_RESULT(codeGen.flushTemporaryDrops(nodeRef));
+
         state->rightDone = true;
         if (isLeftLinkOfSameChain(codeGen, nodeRef))
-            return true;
+            return Result::Continue;
 
         codeGen.builder().placeLabel(state->doneLabel);
         state->doneLabel = MicroLabelRef::invalid();
-        return true;
+        return Result::Continue;
     }
 }
 
@@ -144,6 +147,8 @@ Result AstLogicalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeRef& 
             state.doneLabel = builder.createLabel();
         }
 
+        SWC_RESULT(codeGen.flushTemporaryDrops(codeGen.curNodeRef()));
+
         // Keep the lhs result and evaluate the rhs only when required.
         builder.emitCmpRegImm(resultPayload.reg, ApInt(0, 64), MicroOpBits::B8);
         const Token& tok = codeGen.token(codeRef());
@@ -159,10 +164,7 @@ Result AstLogicalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeRef& 
 
     const AstNodeRef resolvedRightRef = codeGen.resolvedNodeRef(nodeRightRef);
     if (resolvedRightRef.isValid() && resolvedChildRef == resolvedRightRef)
-    {
-        const bool finalized = emitLogicalRightOperandAndDone(codeGen, codeGen.curNodeRef(), nodeRightRef);
-        SWC_ASSERT(finalized);
-    }
+        return emitLogicalRightOperandAndDone(codeGen, codeGen.curNodeRef(), nodeRightRef);
 
     return Result::Continue;
 }
@@ -170,8 +172,7 @@ Result AstLogicalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeRef& 
 Result AstLogicalExpr::codeGenPostNode(CodeGen& codeGen)
 {
     const auto& node = codeGen.node(codeGen.curNodeRef()).cast<AstLogicalExpr>();
-    emitLogicalRightOperandAndDone(codeGen, codeGen.curNodeRef(), node.nodeRightRef);
-    return Result::Continue;
+    return emitLogicalRightOperandAndDone(codeGen, codeGen.curNodeRef(), node.nodeRightRef);
 }
 
 SWC_END_NAMESPACE();

@@ -137,12 +137,12 @@ void main()
     if (state == ProbeStateActive)
     {
         uint frame = rays.w;
-        uint edit  = uint(probeParams().w);
+        uint edit  = probeLightingEdit();
         blend.w = updates <= 1u || blend.x < edit ? 1u : blend.w + 1u;
         blend.y = updates > 1u ? frame - blend.x : 0u;
         uvec4 counts = probeCounts();
         uint activePerCascade = counts.x * counts.y * counts.z;
-        if (probesPerCascade() != activePerCascade && blend.x >= max(probeVolumeTexel(16u).y, uint(probeParams().w)))
+        if (probesPerCascade() != activePerCascade && blend.x >= max(probeVolumeTexel(16u).y, probeLightingEdit()))
         {
             // In an unchanged scene, time spent out of view must not make one new ray
             // batch outweigh the history of a returning probe.

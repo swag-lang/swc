@@ -134,6 +134,16 @@ struct ListLine
     private sectionHeading: bool
 }
 
+// Names the run of virtual rows that starts at one row. See [[Gui.ListCtrl.setVirtualSections]].
+struct ListSection
+{
+    public
+    {
+        firstRow: u32        // First row of the run, which goes on until the next section.
+        title:    String     // Words of the label standing above it.
+    }
+}
+
 // Displays selectable flat, multi-column, hierarchical, or virtual rows.
 struct ListCtrl
 {
@@ -188,6 +198,7 @@ struct ListCtrl
     turningLine:      maybe *ListLine             // Row whose disclosure mark is turning, if any.
     turn:             f32                         // Quarter turn of that mark, from right (0) to down (1).
     emptyText:        String                      // Sentence shown, faint, in a list with no row.
+    sections:         Array!{ListSection}         // Labels of the virtual rows, in ascending row order.
     columnsChosen:    bool                        // Whether the user resized a column, which ends the stretching of the first.
 
     // The ground of the row under the pointer comes in, and the one of the row it left goes out,
@@ -561,14 +572,16 @@ impl IWnd for ListView
         }
 
         let row     = .hitTest(evt.surfacePos, includeSectionHeadings: true)
-        let heading = row != Swag.U32.Max and not .list.isVirtual and .list.lines[row]!.sectionHeading
-        let idx     = heading ? Swag.U32.Max : row
+        let heading = .list.isVirtual ? .isOverSection(evt.surfacePos) :
+                      (row != Swag.U32.Max and .list.lines[row]!.sectionHeading)
+        let idx = heading ? Swag.U32.Max : row
         if idx != .list.hotIndex and .list.listFlags.has(.HotTrack)
         {
             .list.moveHot(idx)
         }
 
         if heading and
+           not .list.isVirtual and
            evt.button == .Left and
            (evt.kind == .Pressed or evt.kind == .DoubleClick) and
            .list.lines[row]!.sectionFold != .Fixed
@@ -851,9 +864,28 @@ impl IWnd for ListView
 
         if .list.isVirtual
         {
+            // The rows pass under the pinned label, which owns no ground of its own.
+            let sectioned = not .list.sections.isEmpty()
+            if sectioned
+            {
+                .paintSections(painter, rect)
+                let top = .list.pinnedSection().bottom
+                painter.pushClippingRect({0, top, rect.width, Math.max(.clientRect().height - top, 0)})
+            }
+
+            defer if sectioned
+            {
+                painter.popClippingRect()
+            }
+
             let fillVirtualLine = unwrap .list.onFillVirtualLine
             for i in firstIdx to lastIdx
             {
+                if sectioned
+                {
+                    rect.y = cast(f32, cast(f64, .list.rowSlot(i)) * rect.height - .scrollPos.y)
+                }
+
                 var line: ListLine
                 fillVirtualLine(.list, ref line, i)
                 .paintLine(bc, i, ref line, rect, line.canCheck)
@@ -896,6 +928,52 @@ impl IWnd for ListView
             x += metrics.header_Separator * 0.5
             painter.drawLine(x, rect.y, x, rect.bottom(), colors.listItem_Line, 1)
         }
+    }
+}
+
+private impl ListView
+{
+    // Paints the labels of the visible sections: the pinned one, then those whose rows follow.
+    mtd paintSections(painter: *Painter, line: Math.Rectangle)
+    {
+        let pinned = .list.pinnedSection()
+        let height = .clientRect().height
+        var rect   = line
+        rect.moveLeft(.themeMetrics().list_Padding)
+        if pinned.index != Swag.U32.Max
+        {
+            rect.y = pinned.bottom - rect.height
+            SectionLabel.paint(me, painter, rect, .list.sections[pinned.index].title)
+        }
+
+        for index in (pinned.index == Swag.U32.Max ? 0 : pinned.index + 1) until cast(u32, .list.sections.count)
+        {
+            rect.y = cast(f32, cast(f64, .list.sections[index].firstRow + index) * rect.height - .scrollPos.y)
+            if rect.y >= height
+            {
+                break
+            }
+
+            SectionLabel.paint(me, painter, rect, .list.sections[index].title)
+        }
+    }
+
+    // Reports whether `surfacePos` stands on the label of a virtual section, pinned or not.
+    mtd isOverSection(surfacePos: Math.Point)->bool
+    {
+        let local = .surfaceToLocal(surfacePos)
+        if .list.sections.isEmpty() or local.x < 0 or local.y < 0
+        {
+            return false
+        }
+
+        if local.y < .list.pinnedSection().bottom
+        {
+            return true
+        }
+
+        let slot = cast(u32, (local.y + .scrollPos.y) / .list.lineHeight())
+        return slot < .list.slotCount() and .list.rowAtSlot(slot).label
     }
 }
 
@@ -1164,7 +1242,7 @@ private impl ListView
         let height  = .list.lineHeight()
         let width   = .displayWidth()
 
-        var y = cast(f64, .list.dropMarkIndex) * height
+        var y = cast(f64, .list.dropMarkIndex == Swag.U32.Max ? 0 : .list.rowSlot(.list.dropMarkIndex)) * height
         y -= .scrollPos.y
         if .list.dropMark == .After
         {
@@ -1458,8 +1536,13 @@ private impl ListView
             return Swag.U32.Max
         }
 
+        if .isOverSection(surfacePos)
+        {
+            return Swag.U32.Max
+        }
+
         res.y += .scrollPos.y
-        let idx = cast(u32, (res.y / .list.lineHeight()))
+        let idx = .list.rowAtSlot(cast(u32, (res.y / .list.lineHeight()))).row
         if idx >= lc
         {
             return Swag.U32.Max
@@ -1560,7 +1643,8 @@ impl ListCtrl
         local.y += .listView.scrollPos.y
 
         let height = .lineHeight()
-        let row    = cast(u32, (local.y / height))
+        let slot   = .rowAtSlot(cast(u32, (local.y / height)))
+        let row    = slot.row
         if row >= count
         {
             result.index = count - 1
@@ -1569,8 +1653,13 @@ impl ListCtrl
         }
 
         result.index = row
+        if slot.label
+        {
+            result.mark = .Before
+            return result
+        }
 
-        let inside = local.y - cast(f32, row) * height
+        let inside = local.y - cast(f32, .rowSlot(row)) * height
         if inside < height * 0.25
         {
             result.mark = .Before
@@ -2035,7 +2124,7 @@ impl ListCtrl
             scrollWidth = clientRect.width
         }
 
-        let scrollHeight = .lineCount() * .lineHeight()
+        let scrollHeight = .slotCount() * .lineHeight()
         .scrollWnd.setScrollSize(scrollWidth, scrollHeight)
         .invalidate()
     }
@@ -2085,7 +2174,7 @@ impl ListCtrl
         var row: Math.Rectangle
         row.width  = .listView.displayWidth()
         row.height = .lineHeight()
-        row.y      = cast(f32, index) * .lineHeight() - .listView.scrollPos.y
+        row.y      = cast(f32, .rowSlot(index)) * .lineHeight() - .listView.scrollPos.y
 
         let reserveCheckMargin = .isVirtual ? line.canCheck : .hasVisibleCheckBoxes()
         for itemIt, itemIndex in line.items where itemIt!.column == column
@@ -2264,6 +2353,7 @@ impl ListCtrl
         .dropMark      = .None
         .virtualCount  = 0
         .isVirtual     = false
+        .sections.clear()
         .idxLineToIdxList.clear()
         .nextLineIndex = 0
         .focusIndex    = Swag.U32.Max
@@ -2320,6 +2410,37 @@ impl ListCtrl
         .computeLayout()
     }
 
+    // Names runs of the virtual rows, each by a label of one line above its first row.
+    //
+    // The label of the run in view stays at the top of the viewport until the next one reaches it.
+    // Labels are not rows: every row keeps its index, and the keyboard and the pointer pass over
+    // them. Give the sections in ascending row order, or none to show the rows undivided.
+    // [[Gui.ListCtrl.setVirtualCount]] removes them.
+    mtd setVirtualSections(sections: [..] const ListSection)
+    {
+        Swag.assert(.isVirtual)
+        var same = sections.count == .sections.count
+        for ref section, index in sections
+        {
+            Swag.assert(section.firstRow < .virtualCount, "section row is out of range")
+            Swag.assert(index == 0 or sections[index - 1].firstRow < section.firstRow, "sections must be in ascending row order")
+            same = same and
+                   .sections[index].firstRow == section.firstRow and
+                   .sections[index].title == section.title
+        }
+
+        if same
+        {
+            return
+        }
+
+        .sections = sections
+        .computeLayout()
+    }
+
+    // Returns the sections of the virtual rows, borrowed until the rows or the sections change.
+    mtd const virtualSections()->[..] const ListSection => .sections.toSlice()
+
     // Adds virtual rows after the existing rows, keeping their focus, selection and scroll position.
     mtd extendVirtualCount(count: u32)
     {
@@ -2368,6 +2489,11 @@ impl ListCtrl
             {
                 .listView.keyRangeAnchor = Swag.U32.Max
             }
+
+            while not .sections.isEmpty() and .sections.backPtr().firstRow >= count
+            {
+                .sections.removeBack()
+            }
         }
 
         .virtualCount = count
@@ -2378,7 +2504,7 @@ impl ListCtrl
     mtd firstVisibleLineIndex()->u32
     {
         let lc  = .lineCount()
-        let idx = cast(u32, (.listView.scrollPos.y / .lineHeight()))
+        let idx = .rowAtSlot(cast(u32, (.listView.scrollPos.y / .lineHeight()))).row
         if idx >= lc
         {
             return Swag.U32.Max
@@ -2400,11 +2526,12 @@ impl ListCtrl
         var y        = .listView.scrollPos.y + viewRect.height
         if y <= 0
         {
-            return cast(u32, (.listView.scrollPos.y / .lineHeight()))
+            return .rowAtSlot(cast(u32, (.listView.scrollPos.y / .lineHeight()))).row
         }
 
         y = Math.max(y - Math.ConstF32.Epsilon, 0)
-        let idx = cast(u32, (y / .lineHeight()))
+        let slot = .rowAtSlot(cast(u32, (y / .lineHeight())))
+        let idx  = slot.label and slot.row > 0 ? slot.row - 1 : slot.row
         if idx >= lc
         {
             return cast(u32, lc) - 1
@@ -2420,17 +2547,20 @@ impl ListCtrl
 
         let lineHeight    = .lineHeight()
         let viewHeight    = .listView.paddedClientRect().height
-        let lineTop       = idx * lineHeight
+        let lineTop       = .rowSlot(idx) * lineHeight
         let lineBottom    = lineTop + lineHeight
         let sc            = .scrollWnd.scrollPosition()
         let visibleBottom = sc.y + viewHeight
 
-        if lineTop >= sc.y and lineBottom <= visibleBottom
+        // The pinned label covers the first line of the viewport.
+        let covered = .sectionsUpTo(idx) ? lineHeight : 0
+
+        if lineTop >= sc.y + covered and lineBottom <= visibleBottom
         {
             return
         }
 
-        var y = lineTop
+        var y = lineTop - covered
         if lineBottom > visibleBottom
         {
             y = lineBottom - viewHeight
@@ -2941,6 +3071,90 @@ impl ListCtrl
         {
             .expand(line)
         }
+    }
+}
+
+internal impl ListCtrl
+{
+    // Rows and section labels share one column of equal lines. The slot of a row is its place
+    // among them; the label of section `n` stands `n` slots after the index of its first row.
+    mtd const slotCount()->u32       => .lineCount() + cast(u32, .sections.count)
+    mtd const rowSlot(row: u32)->u32 => row + .sectionsUpTo(row)
+
+    // Counts the sections that start at `row` or before it.
+    mtd const sectionsUpTo(row: u32)->u32
+    {
+        var low  = 0_u32
+        var high = cast(u32, .sections.count)
+        while low < high
+        {
+            let middle = (low + high) / 2
+            if .sections[middle].firstRow <= row
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return low
+    }
+
+    // Counts the sections whose label stands at `slot` or before it.
+    mtd const sectionsUpToSlot(slot: u32)->u32
+    {
+        var low  = 0_u32
+        var high = cast(u32, .sections.count)
+        while low < high
+        {
+            let middle = (low + high) / 2
+            if .sections[middle].firstRow + middle <= slot
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return low
+    }
+
+    // Returns the row at `slot`, or for a label the first row it names.
+    mtd const rowAtSlot(slot: u32)->{row: u32, label: bool}
+    {
+        let passed = .sectionsUpToSlot(slot)
+        if passed and .sections[passed - 1].firstRow + passed - 1 == slot
+        {
+            return {row: slot + 1 - passed, label: true}
+        }
+
+        return {row: slot - passed, label: false}
+    }
+
+    // Returns the section pinned at the top of the viewport and where its label ends there: the
+    // label that follows pushes it out. The index is `Swag.U32.Max` when none is pinned.
+    mtd pinnedSection()->{index: u32, bottom: f32}
+    {
+        let height = .lineHeight()
+        let scroll = Math.max(.listView.scrollPos.y, 0)
+        let passed = .sectionsUpToSlot(cast(u32, scroll / height))
+        if not passed
+        {
+            return {index: Swag.U32.Max, bottom: 0}
+        }
+
+        var bottom = height
+        if passed < .sections.count
+        {
+            let next = cast(f32, .sections[passed].firstRow + passed) * height - scroll
+            bottom = Math.min(bottom, next)
+        }
+
+        return {index: passed - 1, bottom: bottom}
     }
 }
 

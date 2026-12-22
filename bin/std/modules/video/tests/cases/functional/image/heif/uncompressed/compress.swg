@@ -28,13 +28,10 @@ using Swag, Core, Core.Errors, Pixel
     let path  = videoFixturePath("edited-unci-zlib.heif")
     var bytes = expect File.readAllBytes(path)
     bytes[bytes.count - 1] ^= 1     // Last byte of the Adler-32 checksum.
-    var error: Swag.Error
-    discard catch Image.decode(path, bytes.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode(path, bytes.toSlice()), InvalidFormatError)
 
     let indexed = Slice.findSubslice(bytes.toSlice(), "icef")
     Swag.require(indexed != U64.Max and bytes[indexed + 13] == 0)
     bytes[indexed + 13] = 0x7F
-    discard catch Image.decode(path, bytes.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode(path, bytes.toSlice()), InvalidFormatError)
 }

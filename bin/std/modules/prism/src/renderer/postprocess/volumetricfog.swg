@@ -76,7 +76,7 @@ struct FogComposeConstants
 #assert(#sizeof(FogIntegrateConstants) == 32)
 #assert(#sizeof(FogComposeConstants) == 112)
 
-const VolumetricFogSource = #include("shaders/volumetricfog.comp")
+const VolumetricFogSource = #run shaderText(#include("shaders/volumetricfog.comp"))
 
 // Defines of the compute pipelines of `shaders/volumetricfog.comp`, in the order of
 // [[ScreenSpaceLighting.fogPipelines]]; `FogComposeDefine` selects its fragment stage.
@@ -119,6 +119,9 @@ const FogVolumeTexels = 4_u32
 // Longest time between two frames that the wind moves the medium by, so that a hitch does not
 // make it jump.
 const FogMaxFrameTime = 0.1_f32
+
+// Least far depth of the volume, as a multiple of the depth of the near plane.
+const FogLeastRange = 1.001_f32
 
 // A world slot breaks equal-distance ties without rounding its u32 index through a float.
 struct FogVolumeCandidate
@@ -342,18 +345,19 @@ impl ScreenSpaceLighting
     // frame will read into `marks`, the marks of the frame whose buffer table entry is `marksEntry`,
     // before their allocation, once [[ScreenSpaceLighting.declareFogColumns]] declared the depths
     // of its columns: the same cells at the same points as its injection, which then marks none.
-    // Declares nothing when the cells read no page.
+    // Declares nothing when the cells read no page or the pipeline that marks them is still pending.
     mtd declareFogMarks(graph: *RenderGraph, gbuffer, marks: GraphResource, marksEntry: u32, recorders: *Array!{IRenderPass})
     {
-        let fog = ref .fogFrame
-        if not fog.declared or (fog.flags & FogVirtualShadows) == 0
+        let fog      = ref .fogFrame
+        let pipeline = .fogPipelines[fog.sharesReach ? FogCachedMarkPipeline : FogMarkPipeline]
+        if not fog.declared or (fog.flags & FogVirtualShadows) == 0 or not pipeline.isValid()
         {
             return
         }
 
         var constants = fog.inject
         constants.destination     = marksEntry
-        .fogDispatches[4]         = ScreenDispatch.of(.fogPipelines[fog.sharesReach ? FogCachedMarkPipeline : FogMarkPipeline], constants, fog.columns, fog.rows)
+        .fogDispatches[4]         = ScreenDispatch.of(pipeline, constants, fog.columns, fog.rows)
         .fogDispatches[4].groupsZ = fog.slices
         .fogDispatches[4].bind(#offsetof(FogInjectConstants.depth), gbuffer, .Depth)
         .fogDispatches[4].bind(#offsetof(FogInjectConstants.lights) + 12, fog.reach, .Texture)
@@ -396,9 +400,14 @@ impl ScreenSpaceLighting
         let slices  = Math.clamp(settings.slices, 16_u32, 128_u32)
         let columns = Math.max((width + tile - 1) / tile, 1_u32)
         let rows    = Math.max((height + tile - 1) / tile, 1_u32)
-        let far     = Math.max(settings.maxDistance, 0.01)
-        let volume  = TextureDesc{width: columns, height: rows, depth: slices, dimension: .Texture3D,
-                                  format: .Rgba16Float, mipmaps: false, storage: true}
+
+        // A volume that ends at or before the near plane keeps a thin range past it, so that the
+        // slices stay finite and the medium beyond starts there.
+        let projection = camera.projection.m
+        let nearPlane  = projection[3, 2] / (projection[2, 2] - 1)
+        let far        = Math.max(Math.max(settings.maxDistance, 0.01), nearPlane * FogLeastRange)
+        let volume     = TextureDesc{width: columns, height: rows, depth: slices, dimension: .Texture3D,
+                                     format: .Rgba16Float, mipmaps: false, storage: true}
 
         // The wind carries the noise by the time since the previous fogged frame.
         let elapsed = .fogClock.isRunning() ? Math.min(cast(f32, .fogClock.elapsedMicroseconds()) / 1_000_000, FogMaxFrameTime) : 0
@@ -495,8 +504,8 @@ impl ScreenSpaceLighting
         return true
     }
 
-    // Uploads the fog volumes of `world` that reach the fog of `camera`, up to `far` in front of it,
-    // the nearest first, at most [[Prism.MaxFogVolumes]], and returns how many.
+    // Uploads the fog volumes of `world` that reach the cells of `camera`, in view and up to `far` in
+    // front of it, the nearest first, at most [[Prism.MaxFogVolumes]], and returns how many.
     private mtd uploadFogVolumes(device: IDevice, world: *const RenderWorld, camera: *const CameraFrame, far: f32)->u32 fail
     {
         if not world.fogVolumes.liveCount
@@ -504,13 +513,35 @@ impl ScreenSpaceLighting
             return 0
         }
 
-        let eye = camera.view.inverted().transformPoint({0, 0, 0})
+        let eye     = camera.view.inverted().transformPoint({0, 0, 0})
+        let frustum = Frustum3.fromMatrix(camera.viewProjection)
+        var sides   = [frustum.left, frustum.right, frustum.bottom, frustum.top, frustum.near]
+
+        // Returns whether the bounding sphere of a volume reaches a cell.
+        let reaches = func|ref sides, far|(view: *const Matrix4x4, center: Vector3, radius: f32)->bool
+        {
+            if -view.transformPoint(center).z - radius >= far
+            {
+                return false
+            }
+
+            for side in sides
+            {
+                if side.signedDistanceTo(center) + radius * 1.001 < 0
+                {
+                    return false
+                }
+            }
+
+            return true
+        }
+
         var nearest: Array!{FogVolumeCandidate}     // Distance to the volume, then its slot.
         for slot in world.fogVolumes.records.count where world.fogVolumes.records[slot].live
         {
             let record   = ref world.fogVolumes.records[slot]
             let distance = (record.center - eye).length() - record.radius
-            if record.volume.density > 0 and distance < far
+            if record.volume.density > 0 and reaches(ref camera.view, record.center, record.radius)
             {
                 if not nearest.count
                 {

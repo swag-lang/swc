@@ -195,19 +195,6 @@ namespace
         return SemaHelpers::attachRuntimeSliceCmpFunctionToNode(sema, sema.curNodeRef(), codeRef);
     }
 
-    bool sameSliceContent(const ConstantValue& leftCst, const ConstantValue& rightCst)
-    {
-        if (leftCst.getSliceCount() != rightCst.getSliceCount())
-            return false;
-
-        const std::span<const std::byte> leftBytes  = leftCst.getSlice();
-        const std::span<const std::byte> rightBytes = rightCst.getSlice();
-        if (leftBytes.size() != rightBytes.size())
-            return false;
-
-        return std::equal(leftBytes.begin(), leftBytes.end(), rightBytes.begin());
-    }
-
     bool hasNullComparableOperandConstant(Sema& sema, const SemaNodeView& nodeLeftView, const SemaNodeView& nodeRightView)
     {
         if (nodeLeftView.cst() && nodeLeftView.cst()->isNullValue(sema.ctx()))
@@ -236,11 +223,52 @@ namespace
         return ConstantHelpers::materializeStaticPayloadConstant(sema, fieldTypeRef, bytes.subspan(offset, size));
     }
 
+    Result compareConstantFields(Sema& sema, ConstantEquality& result, TypeRef typeRef, ConstantRef leftRef, TypeRef rightTypeRef, ConstantRef rightRef);
+
+    // Slices compare the elements they view, each the way its own type does.
+    Result compareConstantSlices(Sema& sema, ConstantEquality& result, TypeRef elementTypeRef, const ConstantValue& left, const ConstantValue& right)
+    {
+        const std::span<const std::byte> leftBytes  = left.getSlice();
+        const std::span<const std::byte> rightBytes = right.getSlice();
+        if (left.getSliceCount() != right.getSliceCount() || leftBytes.size() != rightBytes.size())
+        {
+            result.equal = false;
+            return Result::Continue;
+        }
+
+        const TypeInfo& element = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), elementTypeRef);
+        if (element.isIntLike() || element.isBool() || element.isAnyPointer())
+        {
+            result.equal = std::ranges::equal(leftBytes, rightBytes);
+            return Result::Continue;
+        }
+
+        const uint64_t size = element.sizeOf(sema.ctx());
+        for (uint64_t offset = 0; size && offset + size <= leftBytes.size(); offset += size)
+        {
+            const ConstantRef leftElement  = ConstantHelpers::materializeStaticPayloadConstant(sema, elementTypeRef, leftBytes.subspan(offset, size));
+            const ConstantRef rightElement = ConstantHelpers::materializeStaticPayloadConstant(sema, elementTypeRef, rightBytes.subspan(offset, size));
+            if (leftElement.isInvalid() || rightElement.isInvalid())
+            {
+                result.known = false;
+                return Result::Continue;
+            }
+
+            SWC_RESULT(compareConstantFields(sema, result, elementTypeRef, leftElement, elementTypeRef, rightElement));
+            if (!result.known || !result.equal)
+                return Result::Continue;
+        }
+
+        return Result::Continue;
+    }
+
     Result compareConstantFields(Sema& sema, ConstantEquality& result, TypeRef typeRef, ConstantRef leftRef, TypeRef rightTypeRef, ConstantRef rightRef)
     {
         const TypeInfo&      type  = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), typeRef);
         const ConstantValue& left  = sema.cstMgr().get(leftRef);
         const ConstantValue& right = sema.cstMgr().get(rightRef);
+        if (type.isSlice() && left.isSlice() && right.isSlice())
+            return compareConstantSlices(sema, result, type.payloadTypeRef(), left, right);
         if (!SemaHelpers::isByValueAggregateType(type))
         {
             result.equal = left.kind() == right.kind() && left.eq(right);
@@ -347,7 +375,10 @@ namespace
         // operand carries no slice payload and falls through to the null case.
         if (compareLeftType.isSlice() && compareRightType.isSlice() && compareLeftView.cst()->isSlice() && compareRightView.cst()->isSlice())
         {
-            result = sema.cstMgr().cstBool(sameSliceContent(*compareLeftView.cst(), *compareRightView.cst()));
+            ConstantEquality comparison;
+            SWC_RESULT(compareConstantSlices(sema, comparison, compareLeftType.payloadTypeRef(), *compareLeftView.cst(), *compareRightView.cst()));
+            if (comparison.known)
+                result = sema.cstMgr().cstBool(comparison.equal);
             return Result::Continue;
         }
 
@@ -859,6 +890,16 @@ namespace
         view       = sema.viewNodeTypeConstant(castRef);
     }
 
+    // A signature can name an enum before its storage type is known. The comparison depends on it:
+    // the size of the operands, and the helper that compares the text of a string enum.
+    Result waitEnumStorage(Sema& sema, const SemaNodeView& view)
+    {
+        if (!view.type())
+            return Result::Continue;
+        const TypeInfo& type = SemaHelpers::aliasType(sema, view);
+        return type.isEnum() ? sema.waitTyped(&type.payloadSymEnum(), view.node()->codeRef()) : Result::Continue;
+    }
+
     Result promote(Sema& sema, TokenId op, AstRelationalExpr& node, SemaNodeView& nodeLeftView, SemaNodeView& nodeRightView)
     {
         SWC_RESULT(widenNullableCompareOperand(sema, nodeLeftView, nodeRightView));
@@ -979,6 +1020,8 @@ Result AstRelationalExpr::semaPostNode(Sema& sema)
     SemaHelpers::normalizeTypeOperandToConstant(sema, nodeRightView);
     SWC_RESULT(SemaCheck::isValueOrType(sema, nodeLeftView));
     SWC_RESULT(SemaCheck::isValueOrType(sema, nodeRightView));
+    SWC_RESULT(waitEnumStorage(sema, nodeLeftView));
+    SWC_RESULT(waitEnumStorage(sema, nodeRightView));
     SemaHelpers::normalizeTypeOperandToConstant(sema, nodeLeftView);
     SemaHelpers::normalizeTypeOperandToConstant(sema, nodeRightView);
     sema.setIsValue(*this);
@@ -1070,7 +1113,11 @@ Result AstRelationalExpr::semaPostNode(Sema& sema)
             if (compareLeftType.isString() && compareRightType.isString())
                 SWC_RESULT(SemaHelpers::attachRuntimeStringCmpFunctionToNode(sema, sema.curNodeRef(), codeRef()));
             else if (compareLeftType.isSlice() && compareRightType.isSlice())
+            {
+                bool needsContentHelper = false;
+                SWC_RESULT(SemaSpecOp::typeCompareNeedsContentHelper(sema, needsContentHelper, compareLeftType.typeRef()));
                 SWC_RESULT(SemaHelpers::attachRuntimeSliceCmpFunctionToNode(sema, sema.curNodeRef(), codeRef()));
+            }
             else
                 SWC_RESULT(attachAggregateContentCompareHelper(sema, compareLeftType, codeRef()));
         }

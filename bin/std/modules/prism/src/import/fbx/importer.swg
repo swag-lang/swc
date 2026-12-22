@@ -22,8 +22,8 @@ around it. Each animation stack becomes one clip that blends its layers by their
 sampled where they are not straight and repeated outside their keys as the file says. The curves of
 visibility, materials, lights and cameras animate the converted values of the scene, such as the
 roughness a highlight becomes. Area lights, whose size no file states, and meshes stored as NURBS or
-patches are left out. [[Prism.Scene.skippedPrimitives]] counts the lines and NURBS
-curves left out.
+patches are left out. Line geometry becomes lines of the mesh, and
+[[Prism.Scene.skippedPrimitives]] counts the NURBS curves left out.
 
 The scene is converted to meters and to a right-handed space with Y up by a root node, present
 when the file uses another unit or other axes.
@@ -72,12 +72,14 @@ private func buildScene(graph: *const ObjectGraph, baseDirectory: maybe string, 
     limits.maxVertices = Math.min(options.maxVertices, cast(u64, Swag.U32.Max - 1))
     limits.maxIndices  = Math.min(options.maxIndices, cast(u64, Swag.U32.Max - 1))
 
-    var scene: Scene
+    var scene:   Scene
+    var decodes: ImageDecodes
     let images = ImageStore{graph: graph,
                             scene: ref scene,
                             baseDirectory: baseDirectory,
                             options: limits,
-                            loadedBytes: loadedBytes}
+                            loadedBytes: loadedBytes,
+                            decodes: ref decodes}
     var builder = SceneBuilder{graph: graph,
                                options: limits,
                                scene: ref scene,

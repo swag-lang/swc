@@ -164,13 +164,16 @@ bool SemaAccess::canAccessMember(Sema& sema, const SymbolVariable& field, const 
     return canAccessMemberInOwner(sema, field, *ownerStruct, siteViewRef);
 }
 
-bool SemaAccess::canAccessSymbol(Sema& sema, const Symbol& sym, const SourceViewRef siteViewRef)
+namespace
 {
-    if (const auto* field = sym.safeCast<SymbolVariable>())
-        return canAccessMember(sema, *field, siteViewRef);
+    bool canAccessSymbol(Sema& sema, const Symbol& sym, const SourceViewRef siteViewRef)
+    {
+        if (const auto* field = sym.safeCast<SymbolVariable>())
+            return SemaAccess::canAccessMember(sema, *field, siteViewRef);
 
-    const SymbolMap* methodOwner = privateMethodOwner(sym);
-    return !methodOwner || canCallPrivateMethod(sema, sym.cast<SymbolFunction>(), *methodOwner, siteViewRef);
+        const SymbolMap* methodOwner = privateMethodOwner(sym);
+        return !methodOwner || canCallPrivateMethod(sema, sym.cast<SymbolFunction>(), *methodOwner, siteViewRef);
+    }
 }
 
 void SemaAccess::dropUnreachableOverloads(Sema& sema, SmallVector<const Symbol*>& symbols, const SourceViewRef siteViewRef)

@@ -159,10 +159,6 @@ struct SemaEscapeSummaryEdge
     uint32_t callerIntoParamIndex = 0;
     uint32_t calleeIntoParamIndex = 0;
 
-    // A caller can release a global pointee by passing the value read from this
-    // exact global pointer slot to a freeing callee.
-    const SymbolVariable* callerGlobalPointer = nullptr;
-
     SemaEscapeSummaryEdgeKind kind           = SemaEscapeSummaryEdgeKind::ReturnToReturn;
     bool                      callerIndirect = false;
     bool                      calleeIndirect = false;
@@ -198,7 +194,6 @@ struct SemaEscapeFreesForwarding
     uint32_t              calleeParamIndex    = 0;
     bool                  callerIndirect      = false;
     bool                  calleeIndirect      = false;
-    const SymbolVariable* callerGlobalPointer = nullptr;
 
     explicit SemaEscapeFreesForwarding(const SemaEscapeSummaryEdge& edge) :
         caller(edge.caller),
@@ -206,8 +201,7 @@ struct SemaEscapeFreesForwarding
         callerParamIndex(edge.callerParamIndex),
         calleeParamIndex(edge.calleeParamIndex),
         callerIndirect(edge.callerIndirect),
-        calleeIndirect(edge.calleeIndirect),
-        callerGlobalPointer(edge.callerGlobalPointer)
+        calleeIndirect(edge.calleeIndirect)
     {
     }
 };
@@ -251,7 +245,7 @@ inline bool isFreeForwardingEscapeSummaryEdge(const SemaEscapeSummaryEdge& edge)
     if (!edge.caller || !edge.callee || edge.kind != SemaEscapeSummaryEdgeKind::StoresToStores || edge.viaOwnedPayload)
         return false;
 
-    return edge.callerGlobalPointer || (edge.callerIndirect ? edge.viaParameterPointee : !edge.calleeIndirect && !edge.viaStoredField);
+    return edge.callerIndirect ? edge.viaParameterPointee : !edge.calleeIndirect && !edge.viaStoredField;
 }
 
 // Capture opaque-call argument borrows before their escape is known. Checks

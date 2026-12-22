@@ -16,6 +16,7 @@ The root contains the command runner and its host helpers. Other tools are group
 
 | Directory | Purpose |
 | --- | --- |
+| `apps/swagscope/unicode/` | Generate the Font viewer's Unicode block and script tables from fontTools' copy of the UCD. |
 | `std/core/casefold/` | Generate Core's Unicode case-fold table from its pinned UCD input. |
 | `std/gui/` | Regenerate GUI theme rasters and compressed font resources. |
 | `std/net/` | Run Linux HTTP integration tests with isolated loopback fixtures. |

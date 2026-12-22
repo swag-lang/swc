@@ -66,7 +66,5 @@ func checkMonochrome(input, reference: string, studioRange: bool)
     dec.pps   = ref pps
     slice.dec = ref dec
 
-    var rejected: Swag.Error
-    discard catch slice.parseIntraMb(ref mb, 5, fromCabac: true) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try slice.parseIntraMb(ref mb, 5, fromCabac: true), InvalidFormatError)
 }

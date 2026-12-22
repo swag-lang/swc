@@ -110,7 +110,5 @@ struct TraceConstants
     let gpu:      IDevice = ref device
     let positions         = expect gpu.createBuffer(BufferDesc{size: 36, usage: .AccelerationInput}, [])
     let geometry: [1] AccelerationGeometry = [{vertexBuffer: positions, vertexCount: 3}]
-    var error:    Swag.Error
-    discard catch gpu.createAccelerationStructure({geometries: geometry}) into error
-    Swag.require(Errors.message(error.value()) == "the recording device has no ray queries")
+    requireError(try gpu.createAccelerationStructure({geometries: geometry}), message: "the recording device has no ray queries")
 }

@@ -106,8 +106,6 @@ func isPresent(x, y: s32)->bool => (x - 18) * (x - 18) + (y - 14) * (y - 14) >= 
         var bytes: Array!{u8}
         bytes.add(source.toSlice())
         bytes[BlobStart + offset] ^= 0x55
-        var error: Swag.Error
-        discard catch Image.decode("damaged.tiff", bytes.toSlice()) into error
-        Swag.require(not error.isEmpty())
+        requireError(try Image.decode("damaged.tiff", bytes.toSlice()))
     }
 }

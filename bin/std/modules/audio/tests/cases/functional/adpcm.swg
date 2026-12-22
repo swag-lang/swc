@@ -123,9 +123,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     writer.writeLittleEndian(0_u8)
     expect File.writeAllBytes(path, bytes.toSlice())
 
-    var errOutcome: Swag.Error
-    discard catch SoundFile.load(path) into errOutcome
-    Swag.require(errOutcome.value() is Errors.InvalidFormatError)
+    requireError(try SoundFile.load(path), Errors.InvalidFormatError)
 }
 
 // A voice seeks to the block holding the target frame and discards the frames before it, so the
@@ -155,10 +153,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
 // A `fmt ` chunk that declares ADPCM without a block alignment cannot be indexed.
 #test
 {
-    var errOutcome: Swag.Error
-    discard catch SoundFile.load(audioGetTestFixturePath("malformed-adpcm.wav")) into errOutcome
-    let err = errOutcome.value()
-    Swag.require((err is Errors.InvalidFormatError))
+    requireError(try SoundFile.load(audioGetTestFixturePath("malformed-adpcm.wav")), Errors.InvalidFormatError)
 }
 
 // IMA ADPCM step indices must address the decoder's step table; packet decoding checks this lazily.
@@ -196,9 +191,7 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     var sound = expect SoundFile.load(path)
     Swag.require(sound.isPacketStream() and sound.sampleFrameCount() == 9)
 
-    var errOutcome: Swag.Error
-    discard catch audioDecodeSoundPcm16(ref sound) into errOutcome
-    Swag.require(errOutcome.value() is Errors.InvalidFormatError)
+    requireError(try audioDecodeSoundPcm16(ref sound), Errors.InvalidFormatError)
 }
 
 // A shortened mono IMA block still carries both samples in each remaining payload byte.
@@ -236,4 +229,18 @@ private func adpcmAssertExact(name: string, encoding: SoundFileEncoding, sampleR
     let decoded = expect audioDecodeSoundPcm16(ref sound)
     Swag.require(decoded.count == 3)
     Swag.require(decoded[0] == 0 and decoded[1] == 1 and decoded[2] == 4)
+}
+
+// QuickTime blocks continue the predictor of the block before them, one channel after the other.
+#test
+{
+    for channels in 1_u32 to 2
+    {
+        let name   = channels == 1 ? "imaqt-mono" : "imaqt-stereo"
+        let sound  = expect audioOpenPackets(Format.toString("%.packets", name), .AdpcmImaQt, 44_100, channels)
+        let wanted = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", name)))
+        Swag.require(sound.packetCount() == sound.sampleFrameCount() / 64)
+        let decoded = expect audioDecodeSoundPcm16(ref sound)
+        audioAssertBufferBytes(decoded.storage(), decoded.count * #sizeof(s16), wanted.toSlice())
+    }
 }

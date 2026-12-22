@@ -1,39 +1,34 @@
 using Swag, Core
 
+// Draws one color of an RGBA pixel over what it already holds, through a coverage mask.
 func compositeColorGlyphPixel(dst: [*] u8, color: u32, coverage: u8)
 {
-    let sourceAlpha = (((color >> 24) & 255) * cast(u32, coverage) + 127) / 255
+    let sourceAlpha = ((color >> 24) * coverage + 127) / 255
     if not sourceAlpha
     {
         return
     }
 
     let destinationAlpha = cast(u32, dst[3])
-    let outputAlpha      = sourceAlpha + (destinationAlpha * (255 - sourceAlpha) + 127) / 255
-    let sourceRed        = (color >> 16) & 255
-    let sourceGreen      = (color >> 8) & 255
-    let sourceBlue       = color & 255
+    let uncovered        = 255 - sourceAlpha
+    let outputAlpha      = sourceAlpha + (destinationAlpha * uncovered + 127) / 255
+    for channel in 3_u32
+    {
+        let source      = (color >> (16 - channel * 8)) & 255
+        let destination = (dst[channel] * destinationAlpha * uncovered + 127) / 255
+        dst[channel] = cast(u8, (source * sourceAlpha + destination + outputAlpha / 2) / outputAlpha)
+    }
 
-    let red = ((sourceRed * sourceAlpha +
-                (cast(u32, dst[0]) * destinationAlpha * (255 - sourceAlpha) + 127) / 255) + outputAlpha / 2) / outputAlpha
-    let green = ((sourceGreen * sourceAlpha +
-                  (cast(u32, dst[1]) * destinationAlpha * (255 - sourceAlpha) + 127) / 255) + outputAlpha / 2) / outputAlpha
-    let blue = ((sourceBlue * sourceAlpha +
-                 (cast(u32, dst[2]) * destinationAlpha * (255 - sourceAlpha) + 127) / 255) + outputAlpha / 2) / outputAlpha
-
-    dst[0] = cast(u8, red)
-    dst[1] = cast(u8, green)
-    dst[2] = cast(u8, blue)
     dst[3] = cast(u8, outputAlpha)
 }
 
 func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foregroundArgb: u32) fail
 {
-    let faceData = try getFaceImpl(face)
+    let faceData = faceImpl(face)
     let layers   = try readColorGlyphLayers(faceData, baseGlyph, paletteIndex)
     if layers.isEmpty()
     {
-        try fault(0x12)
+        try fault(.GlyphFormat)
     }
 
     // First find the union of the positioned layer bitmaps. The existing rasterizer
@@ -82,16 +77,12 @@ func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foreground
         return
     }
 
+    // The row stride is a signed byte count.
     let width = cast(u32, right - left)
     let rows  = cast(u32, top - bottom)
     if width > cast(u32, Swag.S32.Max / 4)
     {
-        try fault(0x0A)
-    }
-
-    if cast(u64, width) * rows > Swag.U64.Max / 4
-    {
-        try fault(0x0A)
+        try fault(.TooLarge)
     }
 
     let byteCount = cast(u64, width) * rows * 4

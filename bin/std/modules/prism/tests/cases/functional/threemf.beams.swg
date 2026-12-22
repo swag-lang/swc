@@ -120,11 +120,8 @@ func isUnder(volume, exact: f32)->bool => volume < exact and volume > exact * 0.
     let whole = expect loadLattice("", beams)
     let count = whole.meshes[0].primitives[0].positions.count
     Swag.require((expect loadLattice("", beams, options: {maxVertices: count, maxIndices: whole.triangleCount() * 3})).triangleCount() == whole.triangleCount())
-    var error: Swag.Error
-    discard catch loadLattice("", beams, options: {maxVertices: count - 1}) into error
-    Swag.require(error.value() is Errors.OverflowError)
-    discard catch loadLattice("", beams, options: {maxIndices: whole.triangleCount() * 3 - 1}) into error
-    Swag.require(error.value() is Errors.OverflowError)
+    requireError(try loadLattice("", beams, options: {maxVertices: count - 1}), Errors.OverflowError)
+    requireError(try loadLattice("", beams, options: {maxIndices: whole.triangleCount() * 3 - 1}), Errors.OverflowError)
 
     struct Malformed
     {
@@ -138,7 +135,6 @@ func isUnder(volume, exact: f32)->bool => volume < exact and volume > exact * 0.
                                 {"ballmode=\"mixed\"", "<b:beams><b:beam v1=\"0\" v2=\"1\"/></b:beams><b:balls><b:ball vindex=\"9\" r=\"1\"/></b:balls>"}]
     for item in cases
     {
-        discard catch loadLattice(item.attributes, item.content) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try loadLattice(item.attributes, item.content), Errors.InvalidFormatError)
     }
 }

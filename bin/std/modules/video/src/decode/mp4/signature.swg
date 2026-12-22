@@ -92,8 +92,10 @@ private func hasVideoTrackSignature(source: *ByteSource, box: Box)->bool fail
     const AvcConfigurationSize  = 7_u64
     const HevcConfigurationSize = 23_u64
     const VpConfigurationSize   = 12_u64
+    const Av1ConfigurationSize  = 4_u64
     return track.isJpeg or
            track.isMpeg2 or
+           track.isMpeg4 or
            track.isProRes or
            (track.isAvc and
             track.videoConfig.count >= AvcConfigurationSize and
@@ -103,7 +105,10 @@ private func hasVideoTrackSignature(source: *ByteSource, box: Box)->bool fail
             track.videoConfig[0] == 1) or
            (track.isVp9 and
             track.videoConfig.count >= VpConfigurationSize and
-            track.videoConfig[0] == 1)
+            track.videoConfig[0] == 1) or
+           (track.isAv1 and
+            track.videoConfig.count >= Av1ConfigurationSize and
+            track.videoConfig[0] == 0x81)
 }
 
 private func hasMovieSignature(source: *ByteSource, movie: Box)->bool fail

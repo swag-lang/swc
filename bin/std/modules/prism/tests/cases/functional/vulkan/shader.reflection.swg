@@ -61,9 +61,7 @@ using Core
     Swag.require(alone.pushConstants.offset == 0 and alone.pushConstants.size == 12)
 
     // Set 0 binding 0 is a storage buffer in one stage and a combined sampler in the other.
-    var conflict: Swag.Error
-    discard catch Vulkan.Shader.Layout.merge([compute, fragment]) into conflict
-    Swag.require(conflict.value() != null)
+    requireError(try Vulkan.Shader.Layout.merge([compute, fragment]))
 
     var twice = expect Vulkan.Shader.Layout.merge([fragment, fragment])
     Swag.require(twice.setCount == 3 and twice.bindings.count == 7)
@@ -84,10 +82,8 @@ using Core
 // Malformed modules are rejected; a module stored in the other byte order is swapped.
 #test
 {
-    let bytes:     [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
-    var malformed: Swag.Error
-    discard catch Vulkan.Shader.wordsFromBytes(bytes) into malformed
-    Swag.require(malformed.value() != null)
+    let bytes: [8] u8 = [1, 2, 3, 4, 5, 6, 7, 8]
+    requireError(try Vulkan.Shader.wordsFromBytes(bytes))
 
     let words = loadFixtureWords("fill.spv")
     var swapped: Array!{u32}
@@ -98,7 +94,5 @@ using Core
 
     let restored = expect Vulkan.Shader.wordsFromBytes(Swag.makeSlice(cast([*] const u8, swapped.buffer), swapped.count * 4))
     Swag.require(restored.count == words.count and restored[5] == words[5])
-    var truncated: Swag.Error
-    discard catch Vulkan.Shader.Reflection.parse(words[0 until 4]) into truncated
-    Swag.require(truncated.value() != null)
+    requireError(try Vulkan.Shader.Reflection.parse(words[0 until 4]))
 }

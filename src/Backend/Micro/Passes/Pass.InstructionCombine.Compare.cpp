@@ -400,7 +400,7 @@ namespace InstructionCombine
         bool hasUnchangedComparedMemory(const Context& ctx, MicroInstrRef cmpRef, MicroInstrRef loadRef)
         {
             const MicroControlFlowGraph& cfg = ctx.builder->controlFlowGraph();
-            if (cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+            if (!cfg.hasExactFlow())
                 return false;
             const uint32_t first = cfg.indexOf(cmpRef);
             const uint32_t last  = cfg.indexOf(loadRef);
@@ -1081,8 +1081,9 @@ namespace InstructionCombine
     namespace
     {
         // The flag readers of a compare whose result is only asked for equality, each with the
-        // opposite condition. Any other reader refuses, and the flags must die after the last.
-        bool collectInvertedEqualityReaders(SmallVector<FlagConsumer, 4>& out, const Context& ctx, MicroInstrRef cmpRef)
+        // condition that replaces its own. Any other reader refuses, as does one that is not a
+        // conditional move when `selectsOnly`, and the flags must die after the last.
+        bool collectEqualityReaders(SmallVector<FlagConsumer, 4>& out, const Context& ctx, MicroInstrRef cmpRef, MicroCond whenEqual, MicroCond whenNotEqual, bool selectsOnly)
         {
             MicroInstrRef ref = ctx.nextRef(cmpRef);
             for (uint32_t step = 0; step < MicroOptimizationLimits::InstructionCombineCompare::K_MAX_CARRY_READER_SCAN && ref.isValid(); ++step)
@@ -1094,17 +1095,17 @@ namespace InstructionCombine
                 {
                     FlagConsumer consumer;
                     consumer.ref = ref;
-                    if (!ops || ctx.isClaimed(ref) || !MicroPassHelpers::conditionOperandIndex(inst.op, consumer.condIdx))
+                    if ((selectsOnly && inst.op != MicroInstrOpcode::LoadCondRegReg) || !ops || ctx.isClaimed(ref) || !MicroPassHelpers::conditionOperandIndex(inst.op, consumer.condIdx))
                         return false;
                     switch (ops[consumer.condIdx].cpuCond)
                     {
                         case MicroCond::Equal:
                         case MicroCond::Zero:
-                            consumer.swappedCond = MicroCond::NotEqual;
+                            consumer.swappedCond = whenEqual;
                             break;
                         case MicroCond::NotEqual:
                         case MicroCond::NotZero:
-                            consumer.swappedCond = MicroCond::Equal;
+                            consumer.swappedCond = whenNotEqual;
                             break;
                         default:
                             return false;
@@ -1441,7 +1442,7 @@ namespace InstructionCombine
             return false;
 
         SmallVector<FlagConsumer, 4> readers;
-        if (!collectInvertedEqualityReaders(readers, ctx, cmpRef))
+        if (!collectEqualityReaders(readers, ctx, cmpRef, MicroCond::NotEqual, MicroCond::Equal, false))
             return false;
 
         SmallVector<MicroInstrRef, 5> refs;
@@ -1525,50 +1526,6 @@ namespace InstructionCombine
 
     namespace
     {
-        // The conditional moves reading a low-bit test, each with the carry condition that
-        // replaces its zero condition: the bit is clear exactly when the carry of a right
-        // shift by one is. Any other reader, or flags still live past the last one, refuses.
-        bool collectLowBitSelects(SmallVector<FlagConsumer, 4>& out, const Context& ctx, MicroInstrRef testRef)
-        {
-            MicroInstrRef ref = ctx.nextRef(testRef);
-            for (uint32_t step = 0; step < MicroOptimizationLimits::InstructionCombineCompare::K_MAX_CARRY_READER_SCAN && ref.isValid(); ++step)
-            {
-                const MicroInstr&        inst  = *ctx.instruction(ref);
-                const MicroInstrFlags    flags = MicroInstr::info(inst.op).flags;
-                const MicroInstrOperand* ops   = inst.ops(*ctx.operands);
-                if (flags.has(MicroInstrFlagsE::UsesCpuFlags) && MicroPassHelpers::instructionActuallyUsesCpuFlags(inst, ops))
-                {
-                    FlagConsumer consumer;
-                    consumer.ref = ref;
-                    if (inst.op != MicroInstrOpcode::LoadCondRegReg || !ops || ctx.isClaimed(ref) ||
-                        !MicroPassHelpers::conditionOperandIndex(inst.op, consumer.condIdx))
-                        return false;
-                    switch (ops[consumer.condIdx].cpuCond)
-                    {
-                        case MicroCond::Equal:
-                        case MicroCond::Zero:
-                            consumer.swappedCond = MicroCond::AboveOrEqual;
-                            break;
-                        case MicroCond::NotEqual:
-                        case MicroCond::NotZero:
-                            consumer.swappedCond = MicroCond::Below;
-                            break;
-                        default:
-                            return false;
-                    }
-                    out.push_back(consumer);
-                }
-                else if (MicroPassHelpers::endsStraightLine(inst) ||
-                         (flags.has(MicroInstrFlagsE::DefinesCpuFlags) && MicroPassHelpers::instructionOverwritesCpuFlags(inst, ops)))
-                {
-                    break;
-                }
-                ref = ctx.nextRef(ref);
-            }
-
-            return !out.empty() && ctx.areCpuFlagsDeadAfter(out.back().ref);
-        }
-
         // True when `tested`, as the test at `testRef` reads it, is a copy of `source` taken while
         // `source` held the value it has at `sourceReadRef`. Both then carry the same low bit.
         bool isCopyOfSameValue(const Context& ctx, MicroReg tested, MicroInstrRef testRef, MicroReg source, MicroInstrRef sourceReadRef)
@@ -1654,7 +1611,8 @@ namespace InstructionCombine
             return false;
 
         SmallVector<FlagConsumer, 4> readers;
-        if (!collectLowBitSelects(readers, ctx, testRef))
+        // The bit is clear exactly when the carry of a right shift by one is.
+        if (!collectEqualityReaders(readers, ctx, testRef, MicroCond::AboveOrEqual, MicroCond::Below, true))
             return false;
         const MicroInstrRef shiftRef = findCarryShift(ctx, testRef, test[0].reg);
         if (shiftRef.isInvalid())

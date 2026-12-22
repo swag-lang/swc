@@ -60,6 +60,7 @@ struct SemaInlinePayload
     uint16_t runtimeSafetyMask       = 0;
     uint16_t callerRuntimeSafetyMask = 0;
     uint16_t sanityMask              = 0; // Effective checks for instructions lowered from this function body.
+    uint32_t callerScopeBindingCount = 0; // Leading 'callerBindingTypes' that belong to enclosing statements.
 
     SymbolVariable* resultVar = nullptr;
 

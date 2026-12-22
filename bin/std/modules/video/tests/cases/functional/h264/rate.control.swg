@@ -59,43 +59,31 @@ using Swag, Core, Core.Errors
 
 #test
 {
-    var rejected: Swag.Error
-    discard catch H264.RateControl.create(0, 100, 1_000, 0, 51) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch H264.RateControl.create(1, 0, 1_000, 0, 51) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch H264.RateControl.create(1, 100, 0, 0, 51) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch H264.RateControl.create(1, 100, 1_000, 30, 29) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch H264.RateControl.create(1, 100, 1_000, 0, 52) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try H264.RateControl.create(0, 100, 1_000, 0, 51), BadParameterError)
+    requireError(try H264.RateControl.create(1, 0, 1_000, 0, 51), BadParameterError)
+    requireError(try H264.RateControl.create(1, 100, 0, 0, 51), BadParameterError)
+    requireError(try H264.RateControl.create(1, 100, 1_000, 30, 29), BadParameterError)
+    requireError(try H264.RateControl.create(1, 100, 1_000, 0, 52), BadParameterError)
 
     var control = expect H264.RateControl.create(8_000, 16_000, 1_000, 20, 24)
-    discard catch control.observe(1, 0, 22) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch control.observe(1, 1_000, 25) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch control.observe(Swag.U64.Max / 8 + 1, 1_000, 22) into rejected
-    Swag.require(rejected.value() is OverflowError)
+    requireError(try control.observe(1, 0, 22), BadParameterError)
+    requireError(try control.observe(1, 1_000, 25), BadParameterError)
+    requireError(try control.observe(Swag.U64.Max / 8 + 1, 1_000, 22), OverflowError)
     Swag.require(control.fullnessBits == 8_000 and control.fractionalBits == 0)
     Swag.require(control.chooseQp(false, false) == 22)
     expect control.observe(1, 1_000, 22)
 
     // A two-step change is legal; the next assertion checks a larger jump.
     expect control.observe(1, 1_000, 20)
-    discard catch control.observe(1, 1_000, 24) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try control.observe(1, 1_000, 24), BadParameterError)
 }
 
 #test
 {
     // Overflow in budget multiplication and in the final whole+fractional sum
     // must leave the state untouched, including the carried remainder.
-    var rejected: Swag.Error
     var control = expect H264.RateControl.create(Swag.U64.Max, 100, 1, 0, 51)
-    discard catch control.observe(0, 2, 25) into rejected
-    Swag.require(rejected.value() is OverflowError)
+    requireError(try control.observe(0, 2, 25), OverflowError)
     Swag.require(control.fullnessBits == 50 and control.fractionalBits == 0)
     Swag.require(control.chooseQp(false, false) == 25)
 
@@ -103,8 +91,7 @@ using Swag, Core, Core.Errors
     var fractional = expect H264.RateControl.create(rate, 100, 2, 0, 51)
     expect fractional.observe(0, 1, 25)
     Swag.require(fractional.fullnessBits == 100 and fractional.fractionalBits == 1)
-    discard catch fractional.observe(0, 3, 25) into rejected
-    Swag.require(rejected.value() is OverflowError)
+    requireError(try fractional.observe(0, 3, 25), OverflowError)
     Swag.require(fractional.fullnessBits == 100 and fractional.fractionalBits == 1)
 }
 

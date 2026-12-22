@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns CAVLC residual decoding.
 //
 #global namespace H264
@@ -244,9 +244,9 @@ private func readLongLevelCode(bits: *BitReader, startPrefix, suffixLength: u32)
 //
 // `nC` is the predicted nonzero count of section 9.2.1. The chroma DC tables use -1 for
 // 4:2:0 and -2 for 4:2:2. Returns the number of nonzero coefficients.
-func residualCavlc!{MaxCoeffs: u32}(bits: *BitReader, nC: s32, coeffs: [*] s16)->u32 fail
+func residualCavlc!{MaxCoeffs: u32, C}(bits: *BitReader, nC: s32, coeffs: [*] C)->u32 fail
 {
-    Swag.memset(coeffs, 0, cast(u64, MaxCoeffs) * #sizeof(s16))
+    Swag.memset(coeffs, 0, cast(u64, MaxCoeffs) * #sizeof(C))
 
     // The position is written back on every way out, a failure included.
     let data = unwrap bits.data
@@ -397,7 +397,7 @@ func residualCavlc!{MaxCoeffs: u32}(bits: *BitReader, nC: s32, coeffs: [*] s16)-
             fail InvalidFormatError{"H.264 coefficient runs place a coefficient out of range"}
         }
 
-        coeffs[position] = cast(s16, Math.clamp(levels[index], -32768, 32767))
+        coeffs[position] = clampLevel!{C}(levels[index])
 
         if index + 1 == cast(u64, totalCoeff)
         {

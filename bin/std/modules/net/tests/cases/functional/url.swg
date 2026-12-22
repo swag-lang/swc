@@ -36,9 +36,7 @@ using Core
 {
     for invalid in ["http://example.com/a[b]", "http://example.com/?key[]=value"]
     {
-        var error: Swag.Error
-        discard catch Url.parseHttp(invalid) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try Url.parseHttp(invalid), Errors.InvalidFormatError)
     }
 
     let encoded = expect Url.parseHttp("http://example.com/a%5Bb%5D?key%5B%5D=value")
@@ -49,9 +47,7 @@ using Core
 {
     for invalid in ["http://example.com/#bad fragment", "http://example.com/#%zz"]
     {
-        var error: Swag.Error
-        discard catch Url.parseHttp(invalid) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try Url.parseHttp(invalid), Errors.InvalidFormatError)
     }
 }
 
@@ -65,9 +61,7 @@ using Core
                     "http://[::1]:0/", "http://example.com:0/", "http://example.com:65536/",
                     "http://example.com:/", "http://example.com/a b", "http://example.com/%zz"]
     {
-        var error: Swag.Error
-        discard catch Url.parseHttp(invalid) into error
-        Swag.require(error.value() != null)
+        requireError(try Url.parseHttp(invalid))
     }
 }
 
@@ -76,9 +70,7 @@ using Core
     for invalid in ["http://.example.com/", "http://example..com/", "http://-bad.example/",
                     "http://bad-.example/", "http://bad_name.example/"]
     {
-        var error: Swag.Error
-        discard catch Url.parseHttp(invalid) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try Url.parseHttp(invalid), Errors.InvalidFormatError)
     }
 
     Swag.require(expect Url.parseHttp("http://localhost/").host == "localhost")
@@ -120,17 +112,13 @@ using Core
     absoluteHost.append(".")
     Swag.require(expect Url.parseHttp(Format.toString("http://%/", absoluteHost)).host == absoluteHost)
 
-    var error: Swag.Error
-    discard catch Url.parseHttp(Format.toString("http://%/", overlongHost)) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try Url.parseHttp(Format.toString("http://%/", overlongHost)), Errors.InvalidFormatError)
 }
 
 #test
 {
     for invalid in ["%", "%0", "%GG"]
     {
-        var error: Swag.Error
-        discard catch Url.decodeComponent(invalid) into error
-        Swag.require(error.value() != null)
+        requireError(try Url.decodeComponent(invalid))
     }
 }

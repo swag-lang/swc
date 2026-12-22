@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Baseline and progressive Huffman-coded grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
-//! Not supported: Arithmetic coding, lossless JPEG, and unsupported chroma sampling layouts.
+//! Supported: Sequential, progressive and lossless grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Not supported: Arithmetic-coded lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns progressive scan coefficient refinement.
 //
 #global namespace Jpg
@@ -9,6 +9,17 @@ using Swag, Core, Core.Errors
 
 impl Decoder
 {
+    // The first write to new memory costs more than the write itself, so workers share it.
+    func clearCoefficients(values: [*] s16, count: u64)
+    {
+        const PartCount = 512 * 1024
+        parallel for |values, count| part in (count + PartCount - 1) / PartCount
+        {
+            let first = part * PartCount
+            Memory.clear(values + first, Math.min(count - first, PartCount) * #sizeof(s16))
+        }
+    }
+
     func coeffBufOpen(blkNumX, blkNumY: s32)->CoeffBuf
     {
         with var result: #returntype
@@ -18,7 +29,7 @@ impl Decoder
             let blocks     = cast(u64, blkNumX) * cast(u64, blkNumY)
             let valueCount = blocks * 64
             .values.reserve(valueCount)
-            Memory.clear(.values.storage(), valueCount * #sizeof(s16))
+            clearCoefficients(.values.storage(), valueCount)
             .values.count = valueCount
             .nonzeroAc.reserve(blocks)
             Memory.clear(.nonzeroAc.storage(), blocks * #sizeof(u64))
@@ -28,9 +39,17 @@ impl Decoder
         return result
     }
 
+    // The coefficients belong to the decoder that reads the headers of every scan.
+    #[Swag.Inline]
+    mtd coefficientPlane(component: u32)->*const CoeffBuf
+    {
+        let owner: *const Decoder = .rowSource orelse me
+        return ref owner.coefficients[component]
+    }
+
     mtd decodeBlockDcFirst(cmpId: u32, blkX, blkY: s32)
     {
-        var p = coeffBufGetp(.coefficients[cmpId], blkX, blkY)
+        var p = coeffBufGetp(deref .coefficientPlane(cmpId), blkX, blkY)
         var s = .huffDecode(ref .h[.compDcTab[cmpId]])
         if s != 0
         {
@@ -46,7 +65,7 @@ impl Decoder
     {
         if .readEntropyBits(1)
         {
-            var p = coeffBufGetp(.coefficients[cmpId], blkX, blkY)
+            var p = coeffBufGetp(deref .coefficientPlane(cmpId), blkX, blkY)
             p[0] |= (1_s16 << .successiveLow)
         }
     }
@@ -120,6 +139,20 @@ impl Decoder
 
         deref present = mask
         return true
+    }
+
+    // Decodes the AC coefficients of a block that a sequential scan stores after its DC coefficient.
+    private mtd decodeSequentialAc(component: u32, column, row: s32) fail
+    {
+        let plane = .coefficientPlane(component)
+        let block = cast(u64, row) * cast(u64, plane.blockNumX) + cast(u64, column)
+        .spectralStart = 1
+        defer .spectralStart = 0
+        let decoded = .decodeBlockAcFirst(plane.values.storage() + block * 64, ref plane.nonzeroAc.storage()[block], ref .h[.compAcTab[component]])
+        if not decoded or .eobRun
+        {
+            fail InvalidFormatError{"decode error"}
+        }
     }
 
     #[Swag.Inline]
@@ -209,15 +242,17 @@ impl Decoder
     {
         let component    = .compList[0]
         let table        = ref .h[.compAcTab[component]]
-        let coefficients = ref .coefficients[component]
+        let coefficients = .coefficientPlane(component)
         let stride       = cast(u64, coefficients.blockNumX) * 64
         let band         = (Swag.U64.Max << .spectralStart) & (Swag.U64.Max >> (63 - .spectralEnd))
         let bit          = cast(s16, 1 << .successiveLow)
         var row          = coefficients.values.storage()
         var presenceRow  = coefficients.nonzeroAc.storage()
-        for .mcusPerCol
+        for mcuRow in .mcusPerCol
         {
             try checkDecodeCancellation()
+            .beginScanRow(mcuRow)
+            defer .endScanRow(mcuRow)
             var block    = row
             var presence = presenceRow
             var columns  = .mcusPerRow
@@ -279,9 +314,11 @@ impl Decoder
         var blockMcutX: [MaxComponents] s32
         var blockMcutY: [MaxComponents] s32
 
-        for .mcusPerCol
+        for mcuRow in .mcusPerCol
         {
             try checkDecodeCancellation()
+            .beginScanRow(mcuRow)
+            defer .endScanRow(mcuRow)
             Memory.clear(blockMcutX, #sizeof(blockMcutX))
             for .mcusPerRow
             {
@@ -305,6 +342,10 @@ impl Decoder
                     else
                     {
                         .decodeBlockDcFirst(componentId, blkX, blkY)
+                        if .sequentialFlag
+                        {
+                            try .decodeSequentialAc(componentId, blkX, blkY)
+                        }
                     }
 
                     if .compsInScan == 1
@@ -363,6 +404,37 @@ impl Decoder
         }
     }
 
+    // Decodes the entropy-coded data of the current scan.
+    mtd decodeProgressiveScan() fail
+    {
+        if .arithmeticFlag
+        {
+            try .decodeArithmeticScan()
+            return
+        }
+
+        let refinementScan = .successiveHigh != 0
+        if .spectralStart == 0
+        {
+            if refinementScan
+            {
+                try .decodeDcScan!{true}()
+            }
+            else
+            {
+                try .decodeDcScan!{false}()
+            }
+        }
+        else if refinementScan
+        {
+            try .decodeAcScan!{true}()
+        }
+        else
+        {
+            try .decodeAcScan!{false}()
+        }
+    }
+
     mtd initProgressive() fail
     {
         for i in .compsInFrame
@@ -371,38 +443,7 @@ impl Decoder
             .coefficients[i] = coeffBufOpen(.maxMcusPerRow * .compSampH[i], .maxMcusPerCol * .compSampV[i])
         }
 
-        for
-        {
-            let res = try .initScan()
-            if not res
-            {
-                break
-            }
-
-            let refinementScan = .successiveHigh != 0
-            if .spectralStart == 0
-            {
-                if refinementScan
-                {
-                    try .decodeDcScan!{true}()
-                }
-                else
-                {
-                    try .decodeDcScan!{false}()
-                }
-            }
-            else if refinementScan
-            {
-                try .decodeAcScan!{true}()
-            }
-            else
-            {
-                try .decodeAcScan!{false}()
-            }
-
-            .primeMarkerBits()
-        }
-
+        try .decodeProgressiveScans()
         if .lastMarkerSynthetic
         {
             fail InvalidFormatError{"JPEG data ends before the end-of-image marker"}
@@ -412,6 +453,12 @@ impl Decoder
         for ref component in .coefficients
         {
             component.nonzeroAc.free()
+        }
+
+        // Rendering reads every component, even one that no scan mentions.
+        for i in .compsInFrame where .quant[.compQuant[i]].isEmpty()
+        {
+            fail InvalidFormatError{"undefined quant table"}
         }
 
         // Match the transposed coefficient layout so dequantization can multiply a vector of

@@ -140,15 +140,14 @@ using Core, Core.Math
     renderer.destroyView(stale)
     let replacement = renderer.createView()
     Swag.require(replacement.slot == stale.slot and replacement.generation != stale.generation)
-    var error: Swag.Error
     let before = device.submissions.count
-    catch renderer.renderViews(ref world, views) into error
-    Swag.require(error.value() != null and device.submissions.count == before)
+    requireError(try renderer.renderViews(ref world, views))
+    Swag.require(device.submissions.count == before)
     views[0].view = replacement
     let feedback: [1] ViewTexture = [{material: 0, target: second}]
     views[1].textures = feedback
-    catch renderer.renderViews(ref world, views) into error
-    Swag.require(error.value() != null and device.submissions.count == before)
+    requireError(try renderer.renderViews(ref world, views))
+    Swag.require(device.submissions.count == before)
     views[1].textures = []
     expect renderer.renderViews(ref world, views)
 }
@@ -406,9 +405,8 @@ impl IRenderOverlay for SlotOverlay
     let submissions = device.submissions.count
     right.threadId = 0
     left.failDraw  = true
-    var error: Swag.Error
-    catch renderer.renderViews(ref world, views) into error
-    Swag.require(error.value() is Errors.BadParameterError and right.threadId == 0)
+    requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError)
+    Swag.require(right.threadId == 0)
     Swag.require(device.submissions.count == submissions)
     let skipped = unwrap renderer.views[views[1].view.slot - 1].state
     Swag.require(skipped.frameProfiler.recordCount.load() == skipped.frameProfiler.frameFirst)
@@ -501,4 +499,46 @@ impl IRenderOverlay for SlotOverlay
     }
 
     Swag.require(renderer.enteredView.state == null and not renderer.activeView.isValid())
+}
+
+// Another shadow tolerance draws the virtual shadow pages of every view again, and the same one
+// keeps them.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference, cook: {enabled: false}})
+    let views    = [renderer.createView(), renderer.createView()]
+    renderer.setMeshShadowLevelError(0)
+    Swag.require(renderer.shadows.virtual.redrawAll)
+    for view in views
+    {
+        let state = unwrap renderer.stateOf(view)
+        Swag.require(state.shadows.virtual.redrawAll)
+        state.shadows.virtual.redrawAll = false
+    }
+
+    renderer.setMeshShadowLevelError(0)
+    for view in views
+    {
+        Swag.require(not renderer.stateOf(view)!.shadows.virtual.redrawAll)
+    }
+}
+
+// Another scene cannot read the light the gather kept at the surfaces of the one it replaces.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    var renderer        = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    var scene           = screenCube()
+    expect renderer.upload(ref scene)
+    let view   = renderer.createView()
+    let screen = ref renderer.stateOf(view)!.screenSpace
+    screen.surfaceCache = expect gpu.createBuffer({size: 64, usage: .Storage}, [])
+    screen.surfaceEntry = expect gpu.createBufferDescriptor(screen.surfaceCache, 0, 0)
+    screen.surfaceFrame = 7
+    expect renderer.upload(ref scene)
+    Swag.require(not screen.surfaceCache.isValid() and
+                 not screen.surfaceEntry.isValid() and
+                 screen.surfaceFrame == 0)
 }

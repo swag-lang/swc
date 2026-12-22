@@ -1204,7 +1204,9 @@ namespace InstructionCombine
     {
         // Whether the value holds nothing above its low `bits` bits: a load that zero-extends a
         // byte or a word of at most that width, reached through plain copies of the register.
-        bool valueIsZeroAbove(const Context& ctx, const uint32_t valueId, const uint32_t bits, const uint32_t depth)
+        // `outProof` receives the definitions that make it so: a rewrite that relies on the clear
+        // bits claims them, or another rule of the same sweep narrows the extension to a copy.
+        bool valueIsZeroAbove(const Context& ctx, const uint32_t valueId, const uint32_t bits, SmallVector<MicroInstrRef, 8>& outProof, const uint32_t depth)
         {
             if (depth >= 4)
                 return false;
@@ -1217,6 +1219,7 @@ namespace InstructionCombine
             const MicroInstrOperand* ops = inst->ops(*ctx.operands);
             if (!ops)
                 return false;
+            outProof.push_back(value->instRef);
             const auto widensTo32 = [bits](const MicroOpBits dstBits, const MicroOpBits srcBits) {
                 return (dstBits == MicroOpBits::B32 || dstBits == MicroOpBits::B64) && getNumBits(srcBits) <= bits;
             };
@@ -1232,7 +1235,7 @@ namespace InstructionCombine
                     if (ops[2].opBits != MicroOpBits::B64 || !ops[1].reg.isVirtualInt())
                         return false;
                     const auto source = ctx.ssa->reachingDef(ops[1].reg, value->instRef);
-                    return source.valid() && valueIsZeroAbove(ctx, source.valueId, bits, depth + 1);
+                    return source.valid() && valueIsZeroAbove(ctx, source.valueId, bits, outProof, depth + 1);
                 }
                 default:
                     return false;
@@ -1251,9 +1254,14 @@ namespace InstructionCombine
                 shiftOps[2].microOp != MicroOp::ShiftRight || shiftOps[3].hasWideImmediateValue() || shiftOps[3].valueU64 >= getNumBits(srcBits))
                 return false;
             const MicroSsaState::ReachingDef input = ctx.ssa->reachingDef(src, reaching.instRef);
-            if (!input.valid() || !valueIsZeroAbove(ctx, input.valueId, getNumBits(srcBits), 0))
+            SmallVector<MicroInstrRef, 8>    claims;
+            if (!input.valid() || !valueIsZeroAbove(ctx, input.valueId, getNumBits(srcBits), claims, 0))
                 return false;
-            if (!ctx.areCpuFlagsDeadAfter(reaching.instRef) || !ctx.claimAll({ref, reaching.instRef}))
+            claims.push_back(ref);
+            claims.push_back(reaching.instRef);
+            // The loads that prove the clear bits are only pinned, so one that a relocation
+            // patches is as good as any other.
+            if (!ctx.areCpuFlagsDeadAfter(reaching.instRef) || !ctx.claimAll(std::span<const MicroInstrRef>(claims.data(), claims.size()), true))
                 return false;
 
             MicroInstrOperand wideOps[4];
@@ -1309,20 +1317,30 @@ namespace InstructionCombine
         return true;
     }
 
+    namespace
+    {
+        // The operands of an unclaimed dword to qword extension of a virtual register, with the
+        // definition its source reads. Null for any other one.
+        const MicroInstrOperand* dwordExtendOperands(MicroSsaState::ReachingDef& outReaching, const Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
+        {
+            if (ctx.isClaimed(ref) || !ctx.ssa)
+                return nullptr;
+            const MicroInstrOperand* ops = inst.ops(*ctx.operands);
+            if (!ops || !ops[0].reg.isAnyInt() || !ops[1].reg.isVirtualInt() || ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32)
+                return nullptr;
+            outReaching = ctx.ssa->reachingDef(ops[1].reg, ref);
+            return outReaching.valid() ? ops : nullptr;
+        }
+    }
+
     // A dword whose sign bit is known clear, in a register whose upper half is
     // clear, is already its own sign extension: a count of booleans returned
     // as s32 needs no movsxd, as LLVM drops a sext of a known non-negative value.
     bool tryDropNonNegativeSignExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
-        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isAnyInt() || !ops[1].reg.isVirtualInt() || ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32)
-            return false;
-
-        const MicroSsaState::ReachingDef reaching = ctx.ssa->reachingDef(ops[1].reg, ref);
-        if (!reaching.valid())
+        MicroSsaState::ReachingDef reaching;
+        const MicroInstrOperand*   ops = dwordExtendOperands(reaching, ctx, ref, inst);
+        if (!ops)
             return false;
 
         // The bound covers the whole register, so a value below 2^31 is
@@ -1345,15 +1363,9 @@ namespace InstructionCombine
     // `0 - 1` sign-extends to the same -1 the qword form computes.
     bool tryWidenBoundedSignedOffset(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
-        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isAnyInt() || !ops[1].reg.isVirtualInt() || ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32)
-            return false;
-
-        const MicroSsaState::ReachingDef reaching = ctx.ssa->reachingDef(ops[1].reg, ref);
-        if (!reaching.valid())
+        MicroSsaState::ReachingDef reaching;
+        const MicroInstrOperand*   ops = dwordExtendOperands(reaching, ctx, ref, inst);
+        if (!ops)
             return false;
         const MicroSsaState::ValueInfo* value = ctx.ssa->valueInfo(reaching.valueId);
         if (!value || value->isPhi())

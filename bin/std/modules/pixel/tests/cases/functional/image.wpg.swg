@@ -48,14 +48,10 @@ private func addRecord(data: *Array!{u8}, kind: u8, record: [..] const u8)
 
     let probe = expect Image.decode("repeated.wpg", data.toSlice(), {decodePixels: false})
     Swag.require(probe.width == 9 and probe.height == 3 and not probe.isValid())
-    var outcome: Swag.Error
-    catch { discard try Image.decode("repeated.wpg", data.toSlice(), {maxPixels: 26}) } into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
-    catch { discard try Image.decode("repeated.wpg", data.toSlice()[0 until data.count - 1]) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("repeated.wpg", data.toSlice(), {maxPixels: 26}), UnsupportedFormatError)
+    requireError(try Image.decode("repeated.wpg", data.toSlice()[0 until data.count - 1]), InvalidFormatError)
     data[data.count - 1] = 3
-    catch { discard try Image.decode("repeated.wpg", data.toSlice()) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("repeated.wpg", data.toSlice()), InvalidFormatError)
 }
 
 // WPG2 packed RGB rows are copied bottom-up. A later drawing record is irrelevant.
@@ -71,9 +67,7 @@ private func addRecord(data: *Array!{u8}, kind: u8, record: [..] const u8)
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 
     data[12] = 1
-    var outcome: Swag.Error
-    catch { discard try Image.decode("encrypted.wpg", data.toSlice()) } into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try Image.decode("encrypted.wpg", data.toSlice()), UnsupportedFormatError)
 }
 
 // Nonzero palette start, MSB-first 2-bit indices, and WPG2 inverse opacity.

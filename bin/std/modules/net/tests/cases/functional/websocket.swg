@@ -94,12 +94,9 @@ func serveWebSocket(thread: *const Threading.Thread)
 #test
 {
     Swag.require(expect webSocketAccept("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
-    var error: Swag.Error
-    discard catch webSocketAccept("dGhlIHNhbXBsZSBub25jZQ") into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try webSocketAccept("dGhlIHNhbXBsZSBub25jZQ"), Errors.InvalidFormatError)
     var request: Http.ServerRequest
-    discard catch webSocketValidateUpgrade(request) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try webSocketValidateUpgrade(request), Errors.InvalidFormatError)
 }
 
 // The WebSocket client validates the 101 status code without requiring a fixed reason phrase.
@@ -128,14 +125,10 @@ func serveWebSocket(thread: *const Threading.Thread)
     expect thread.start()
 
     var client = expect WebSocket.connect("localhost", endpoint.port, "/socket")
-    var invalidText: Swag.Error
     let invalidUtf8: [1] u8 = [0xFF]
-    discard catch client.sendFrame(.Text, invalidUtf8) into invalidText
-    Swag.require(invalidText.value() is Errors.InvalidFormatError)
-    var invalidClose:      Swag.Error
+    requireError(try client.sendFrame(.Text, invalidUtf8), Errors.InvalidFormatError)
     let reservedCloseCode: [2] u8 = [3, 237]
-    discard catch client.sendFrame(.Close, reservedCloseCode) into invalidClose
-    Swag.require(invalidClose.value() is Errors.BadParameterError)
+    requireError(try client.sendFrame(.Close, reservedCloseCode), Errors.BadParameterError)
     expect client.sendFrame(.Text, cast([..] const u8, "hel"), false)
     expect client.sendFrame(.Continuation, cast([..] const u8, "lo"))
     let utf8First: [1] u8 = [0xC3]
@@ -167,4 +160,49 @@ func serveWebSocket(thread: *const Threading.Thread)
     expect client.closeGracefully()
     Swag.require(not client.isOpen())
     thread.wait()
+}
+
+// A control frame may interleave with fragments, but a new message may not start among them.
+#test
+{
+    var message: WebSocketMessage
+    Swag.require(message.accepts(.Text) and message.accepts(.Ping) and not message.accepts(.Continuation))
+    Swag.require(message.add(.Binary, [1, 2, 3], false))
+    Swag.require(message.accepts(.Continuation) and message.accepts(.Close))
+    Swag.require(not message.accepts(.Text) and not message.accepts(.Binary))
+
+    // Only data frames count toward the size of the message.
+    Swag.require(not message.overflows(.Continuation, 2, 5))
+    Swag.require(message.overflows(.Continuation, 3, 5))
+    Swag.require(not message.overflows(.Ping, 3, 5))
+    Swag.require(message.add(.Continuation, [4, 5], true))
+    Swag.require(message.accepts(.Text) and not message.overflows(.Text, 5, 5))
+}
+
+// A character may span two fragments, and a refused final fragment leaves the message unchanged.
+#test
+{
+    var message: WebSocketMessage
+    Swag.require(message.add(.Text, [0xC3], false))
+    Swag.require(not message.add(.Continuation, [0xFF], true))
+    Swag.require(message.accepts(.Continuation) and not message.accepts(.Text))
+    Swag.require(message.add(.Continuation, [0xA9], true))
+    Swag.require(message.accepts(.Text))
+}
+
+// Close payloads need a code allowed on the wire followed by valid UTF-8.
+#test
+{
+    Swag.require(webSocketValidClosePayload([]))
+    Swag.require(not webSocketValidClosePayload([3]))
+    for code in [1000_u16, 1003, 1007, 1014, 3000, 4999]
+    {
+        Swag.require(webSocketValidClosePayload([cast(u8, code >> 8), cast(u8, code & 0xFF), 'x'_u8]))
+        Swag.require(not webSocketValidClosePayload([cast(u8, code >> 8), cast(u8, code & 0xFF), 0xFF]))
+    }
+
+    for code in [0_u16, 999, 1004, 1006, 1015, 2999, 5000]
+    {
+        Swag.require(not webSocketValidClosePayload([cast(u8, code >> 8), cast(u8, code & 0xFF)]))
+    }
 }

@@ -458,14 +458,12 @@ func checkStagedHlodAttributes(indices: [..] const u32)
     leaves[1].origin = {2, 0}
     leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
     leaves[1].placements.add(StreamCellPlacement{0, Matrix4x4.createTranslation({4, 0, 0})})
-    var distinct: Swag.Error
-    discard catch scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), maxIndexBytes: 247, cook: options) into distinct
-    Swag.require(not distinct.isEmpty() and scene.meshes.count == 1 and not File.exists(path.toString()))
+    requireError(try scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), maxIndexBytes: 247, cook: options))
+    Swag.require(scene.meshes.count == 1 and not File.exists(path.toString()))
 
     leaves[1].placements[0].transform = Matrix4x4.createIdentity()
-    var shared: Swag.Error
-    discard catch scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), maxIndexBytes: 191, cook: options) into shared
-    Swag.require(not shared.isEmpty() and scene.meshes.count == 1 and not File.exists(path.toString()))
+    requireError(try scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), maxIndexBytes: 191, cook: options))
+    Swag.require(scene.meshes.count == 1 and not File.exists(path.toString()))
     let packs = expect Directory.enumerateFiles(cache, ".swagpack")
     Swag.require(packs.isEmpty())
 
@@ -486,9 +484,8 @@ func checkStagedHlodAttributes(indices: [..] const u32)
     leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
     leaves[0].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
     let options = CookOptions{enabled: false}
-    var limited: Swag.Error
-    discard catch scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), maxIndexBytes: 199, cook: options) into limited
-    Swag.require(not limited.isEmpty() and scene.meshes.count == 2 and not File.exists(path.toString()))
+    requireError(try scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), maxIndexBytes: 199, cook: options))
+    Swag.require(scene.meshes.count == 2 and not File.exists(path.toString()))
     discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), maxIndexBytes: 200, cook: options)
     discard expect scene.buildHlodLevel(leaves, 128, ratio: 1, maxIndexBytes: 0, cook: options)
     Swag.require(scene.meshes.count == 4 and scene.meshes[3].primitives.count == 2)
@@ -536,9 +533,8 @@ func checkStagedHlodAttributes(indices: [..] const u32)
 
     generated[1].mesh.primitives[0].material = 1
     var descriptors: Array!{Mesh}
-    var failed:      Swag.Error
-    discard catch writeHlodLevel(path.toString(), 128, ref scene, nodes, ref generated, 4096, descriptors: ref descriptors) into failed
-    Swag.require(not failed.isEmpty() and generated.isEmpty() and descriptors.isEmpty())
+    requireError(try writeHlodLevel(path.toString(), 128, ref scene, nodes, ref generated, 4096, descriptors: ref descriptors))
+    Swag.require(generated.isEmpty() and descriptors.isEmpty())
     Swag.require(scene.meshes.count == 1 and scene.meshes[0].primitives[0].material == 0)
     let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
     Swag.require(leftovers.isEmpty() and not File.exists(path.toString()))
@@ -594,9 +590,8 @@ func checkStagedHlodAttributes(indices: [..] const u32)
     leaves[1].origin = {2, 0}
     leaves[0].placements.add(StreamCellPlacement{0, Matrix4x4.createIdentity()})
     leaves[1].placements.add(StreamCellPlacement{1, Matrix4x4.createIdentity()})
-    var failed: Swag.Error
-    discard catch scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {directory: cache, onDemand: false}, stagingBytes: 0) into failed
-    Swag.require(not failed.isEmpty() and scene.meshes.count == 2 and not File.exists(path.toString()))
+    requireError(try scene.buildHlodLevel(leaves, 128, ratio: 1, storagePath: path.toString(), cook: {directory: cache, onDemand: false}, stagingBytes: 0))
+    Swag.require(scene.meshes.count == 2 and not File.exists(path.toString()))
     let leftovers = expect Directory.enumerateFiles(files.directory, ".tmp")
     Swag.require(leftovers.isEmpty())
 }
@@ -689,9 +684,8 @@ func checkStagedHlodAttributes(indices: [..] const u32)
             Memory.copy(spool.pending.storage() + header, ref entry, #sizeof(HlodPart))
         }
 
-        var failed: Swag.Error
-        discard catch writeHlodLevel(path.toString(), 128, ref scene, nodes, ref blocks, 4096, spool: ref spool) into failed
-        Swag.require(not failed.isEmpty() and not File.exists(path.toString()))
+        requireError(try writeHlodLevel(path.toString(), 128, ref scene, nodes, ref blocks, 4096, spool: ref spool))
+        Swag.require(not File.exists(path.toString()))
     }
 }
 

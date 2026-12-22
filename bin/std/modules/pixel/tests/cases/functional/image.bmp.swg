@@ -205,10 +205,7 @@ func addBmpPaletteColor(cb: *ConcatBuffer, b, g, r: u8)
 
 private func requireBmpDecodeFails(bytes: [..] const u8)
 {
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("invalid-index.bmp", bytes) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("invalid-index.bmp", bytes))
 }
 
 // Decode a 2x2 32-bit BGRA8 BMP (standard DIB header, no row padding).
@@ -482,9 +479,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     Swag.require(not outside.isValid() and not zeroStep.isValid())
     #static if #os == Swag.TargetOs.Windows
     {
-        var denied: Swag.Error
-        discard catch File.open(path.toString(), .Open, .Write, .ReadWrite | .Delete) into denied
-        Swag.require(not denied.isEmpty())
+        requireError(try File.open(path.toString(), .Open, .Write, .ReadWrite | .Delete))
     }
     else
     {
@@ -755,10 +750,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     cb.addNative(0x5000_u16)
     cb.addNative(0_u16)
 
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("noncontiguous-mask.bmp", nnBytes(cb.toSlice())) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("noncontiguous-mask.bmp", nnBytes(cb.toSlice())))
 }
 
 // Exercise whole vector blocks and tails in byte, mixed-width and wide bitfields.
@@ -978,10 +970,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     cb.addNative(1_u8)
 
     discard expect File.writeAllBytes(path.toString(), cb)
-    var img: Image
-    var errorOutcome: Swag.Error
-    catch { img = try Image.load(path.toString()) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.load(path.toString()))
 }
 
 // Error: BI_RLE4 stream ending without an end-of-bitmap marker must fail.
@@ -1014,10 +1003,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     cb.addNative(0_u8)
 
     discard expect File.writeAllBytes(path.toString(), cb)
-    var img: Image
-    var errorOutcome: Swag.Error
-    catch { img = try Image.load(path.toString()) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.load(path.toString()))
 }
 
 // A truncated command can occur before the first pixel or in the end marker.
@@ -1042,10 +1028,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
                 cb.addNative(0_u8)
             }
 
-            var image:   Image
-            var outcome: Swag.Error
-            catch { image = try Image.decode("short-rle-command.bmp", nnBytes(cb.toSlice())) } into outcome
-            Swag.require(outcome.value() != null)
+            requireError(try Image.decode("short-rle-command.bmp", nnBytes(cb.toSlice())))
         }
     }
 }
@@ -1207,11 +1190,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     }
 
     discard expect File.writeAllBytes(path.toString(), cb)
-    var img: Image
-    var err34Outcome: Swag.Error
-    catch { img = try Image.load(path.toString()) } into err34Outcome
-    let err34 = err34Outcome.value()
-    Swag.require(err34 != null)
+    requireError(try Image.load(path.toString()))
 }
 
 // Reject packed and RLE pixels whose palette index has no declared color entry.
@@ -1318,11 +1297,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     cb.addNative(40_u32)     // biSize only - rest of DIB header missing
 
     discard expect File.writeAllBytes(path.toString(), cb)
-    var img: Image
-    var err36Outcome: Swag.Error
-    catch { img = try Image.load(path.toString()) } into err36Outcome
-    let err36 = err36Outcome.value()
-    Swag.require(err36 != null)
+    requireError(try Image.load(path.toString()))
 }
 
 // Error: unknown compression value (not BI_RGB, BI_RLE8, BI_RLE4, or BI_BITFIELDS) must fail.
@@ -1351,11 +1326,7 @@ private func requireBmpDecodeFails(bytes: [..] const u8)
     }
 
     discard expect File.writeAllBytes(path.toString(), cb)
-    var img: Image
-    var err38Outcome: Swag.Error
-    catch { img = try Image.load(path.toString()) } into err38Outcome
-    let err38 = err38Outcome.value()
-    Swag.require(err38 != null)
+    requireError(try Image.load(path.toString()))
 }
 
 // Encode / roundtrip tests.

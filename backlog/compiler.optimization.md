@@ -669,26 +669,8 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   allocation is not emitted. Recover precise roots without dropping initializer
   effects, exports, address uses, callback registrations, interface tables, runtime type
   information, TLS, or explicitly retained symbols.
-- Foreign archives: merging the 250 Windows Shaderc members reached from the Scope
-  adapter saves 9,948,553 bytes of section contents by selecting duplicate `ANY`
-  COMDATs and following their associative sections. Measure the complete MSVC Scope
-  link and Vulkan viewer before extending reachability to other selection modes or to
-  unused functions in already selected members. Scope uses the GLSL frontend of
-  Shaderc, so include a GLSL-only MSVC archive in the comparison.
-- Windows sizing probe. LLD 19 linked the bundled Shaderc archive from
-  `scope_shaderc_symbol` with identical COMDAT selection and `/OPT:NOICF`.
-  Switching from `/OPT:NOREF` to `/OPT:REF` reduced the image from 10,234,368 to
-  5,898,752 bytes. Section-backed placeholders stood in for the missing MSVC
-  runtime symbols. This measures the opportunity in the archive; the resulting
-  PE is only a sizing fixture. Validate init and TLS roots, unwind associations,
-  and Vulkan shader compilation in the full static-runtime Scope link before
-  enabling this removal in the Swag linker. A section graph of the 250 selected
-  members, using Swag's duplicate selection and first-definition rule, estimates
-  2,431,708 bytes after pruning only unreachable `ANY` code and read-only sections
-  with their associations. Including all ordinary COMDAT selection modes raises
-  the estimate to 3,857,967 bytes. These counts exclude references from the rest
-  of the Scope image and the CRT. LLD's identical folding, after `/OPT:REF`, saves
-  a further 685,056 bytes in the sizing fixture.
+- Foreign archives: Scope uses only the GLSL frontend of Shaderc, but the bundled Windows
+  archive also carries the HLSL one. Measure a GLSL-only MSVC archive.
 - Linux Shaderc prelink probe. GCC 14 full LTO across the pinned dependencies
   reports conflicting SPIR-V enum definitions between glslang and SPIRV-Headers
   and fails in LTO partitioning. Optimizing SPIRV-Tools alone before passing a
@@ -954,6 +936,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   0.703x paired CPU when the prefix aligns all three. Aligning only the destination
   leaves the time flat. Preserve the runtime alias checks and compare scalar, aligned,
   and mixed-phase inputs before enabling the prefix.
+- Next. Widen elementwise results as well as sums. Storing bytes into `u32` elements takes 2.9x
+  the time of Clang and the weighted sum of interleaved RGB bytes 4x that of GCC, both over
+  65,536 elements: the first needs stores wider than the loads, the second loads three elements
+  apart. The sums of squared differences, of `u32` into `u64` and of `u16` products into `u64`
+  in `native/optimizer/widened_sums.swg` still run scalar.
 - Done when: the byte kernel's remaining gap is measured or removed, and supported additional
   reduction widths and conversions vectorize with proven memory behavior and scalar-equivalent
   results across short lengths, tails, and overlap.
@@ -1166,3 +1153,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: a module can build with unfused arithmetic or the reference states exactly what
   Release does.
 - Related: std.softgpu.007
+
+### compiler.optimization.179 — Fold a chain of bounds-checked tests in fewer sweeps
+
+- Evidence: in `devmode`, the pre-RA loop folds about one link of `line[at] == 'a' or line[at] == 'b' ...`
+  every two sweeps. `severityAt` in Swag Scope shrinks from 1688 to 438 instructions over 24 sweeps and
+  was still shrinking when it met the former fixed limit. `branch-simplify` removes the most each time,
+  after `copy-elim` and `instcombine` have exposed one more block.
+- Impact: every sweep reruns the whole pass list, so parsers and scanners pay a compile time that
+  grows with the length of the chain.
+- Next: find why `branch-simplify` stops after one merged block, and let it, or value numbering, carry
+  the known element and bound through the remaining links in the same sweep.
+- Done when: `bin/unittests/native/optimizer/long_test_chain.swg` settles in fewer than ten sweeps in
+  `devmode` with the same final instruction count.

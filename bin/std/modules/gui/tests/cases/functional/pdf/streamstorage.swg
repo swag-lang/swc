@@ -65,9 +65,7 @@ private func imageStreamFixture(jpeg: [..] const u8)->Array!{u8}
     expect File.writeAllBytes(path, input.toSlice())
 
     let cancel = func(_: u64, _: u64)->bool => false
-    var cancellation: Swag.Error
-    discard catch Reader.open(path, snapshotProgress: cancel) into cancellation
-    Swag.require(cancellation.value() is File.SnapshotCopyCancelledError)
+    requireError(try Reader.open(path, snapshotProgress: cancel), File.SnapshotCopyCancelledError)
 
     var copied: u64
     let size    = input.count

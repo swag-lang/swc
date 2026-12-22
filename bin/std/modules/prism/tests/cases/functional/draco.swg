@@ -196,35 +196,27 @@ const DracoFixtures: [1] string = ["draco-cube"]
 #test
 {
     var bytes = readDracoFixture("draco-cube")
-    var error: Swag.Error
-    discard catch Prism.Draco.decode(bytes.toSlice()[0 until 4]) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try Prism.Draco.decode(bytes.toSlice()[0 until 4]), Errors.InvalidFormatError)
 
     bytes[0] = 'X'
-    discard catch Prism.Draco.decode(bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try Prism.Draco.decode(bytes.toSlice()), Errors.InvalidFormatError)
 
     bytes[0] = 'D'
     bytes[6] = 1
-    discard catch Prism.Draco.decode(bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try Prism.Draco.decode(bytes.toSlice()), Errors.UnsupportedFormatError)
 
     // A point cloud is a valid Draco stream that is not a mesh.
     bytes[6] = 2
     bytes[7] = 0
-    discard catch Prism.Draco.decode(bytes.toSlice()) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try Prism.Draco.decode(bytes.toSlice()), Errors.UnsupportedFormatError)
 }
 
 // Limits are checked before the mesh is allocated.
 #test
 {
     let bytes = readDracoFixture("draco-cube")
-    var error: Swag.Error
-    discard catch Prism.Draco.decode(bytes.toSlice(), {maxFaces: 1}) into error
-    Swag.require(error.value() is Errors.OverflowError)
-    discard catch Prism.Draco.decode(bytes.toSlice(), {maxBytes: 100}) into error
-    Swag.require(error.value() is Errors.OverflowError)
+    requireError(try Prism.Draco.decode(bytes.toSlice(), {maxFaces: 1}), Errors.OverflowError)
+    requireError(try Prism.Draco.decode(bytes.toSlice(), {maxBytes: 100}), Errors.OverflowError)
 }
 
 // The glTF decoder converts each attribute to the component type of its accessor.
@@ -253,9 +245,7 @@ const DracoFixtures: [1] string = ["draco-cube"]
 
     // An identifier the mesh does not have fails.
     let missing: [1] Gltf.AttributeRequest = [{99, 3, 5126, cast(u64, mesh.pointCount)}]
-    var error:   Swag.Error
-    discard catch decoder.decodePrimitive(bytes.toSlice(), missing) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try decoder.decodePrimitive(bytes.toSlice(), missing), Errors.InvalidFormatError)
 }
 
 // Corrupted and truncated streams decode or fail with a format or limit error; they never crash.

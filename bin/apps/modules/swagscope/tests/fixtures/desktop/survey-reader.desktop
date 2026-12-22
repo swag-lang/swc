@@ -1,0 +1,17 @@
+[Desktop Entry]
+Version=1.5
+Type=Application
+Name=Survey Reader
+Name[fr]=Lecteur de relevés
+Comment=Reads the North Basin field notes
+Exec="/opt/survey reader/bin/reader" --notes %F
+Path=/srv/surveys
+Icon=survey-reader
+Terminal=true
+Categories=Education;Science;
+MimeType=text/plain;text/csv;
+Actions=recent;
+
+[Desktop Action recent]
+Name=Open the Last Survey
+Exec=survey-reader --last

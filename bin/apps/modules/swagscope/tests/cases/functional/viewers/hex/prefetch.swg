@@ -9,12 +9,30 @@ const PrefetchFileSize = Hex.WindowSize * 6 + 1234_u64
 // the resident window alone, and no value is claimed for the new address.
 #test
 {
+    // A JIT executor runs inline, so this blocking gate requires the native test pass.
+    if Swag.jit()
+    {
+        return
+    }
+
     let fileName = writeStreamedFile(PrefetchFileSize)
     defer discard catch File.delete(fileName)
     var host: Testing.HeadlessHost
     host.setup(1200, 600)
     let view = hexTestViewer(ref host, fileName, 1200, 560)
     let grid = view.grid
+
+    // The worker stays busy until the test releases it: `host.paint` delivers the bytes of a read
+    // that has already ended. Its window misses the target, so the grid then reads the right one.
+    var release: Sync.Event
+    release.init(manual: true)
+    defer release.signal()
+    grid.windowLoad.start(func|document = ref grid.doc, gate = ref release|()->Hex.WindowContent fail
+    {
+        gate.wait()
+        return try document.readWindow(0)
+    },
+                          grid)
 
     let target = Hex.WindowSize * 3 + 0x2A_u64
     grid.moveCaret(target, false, center: true)
@@ -26,6 +44,7 @@ const PrefetchFileSize = Hex.WindowSize * 6 + 1234_u64
     host.paint(view)
     Swag.require(grid.doc.windowStart == 0 and not grid.doc.isResident(target))
 
+    release.signal()
     settleHexWindow(ref host, grid)
     Swag.require(not grid.awaitsCaret() and grid.doc.byteAt(target) == 0x2A)
     Swag.require(view.inspectorView.headline == "42" and not Utf8.contains(view.details, "—"))

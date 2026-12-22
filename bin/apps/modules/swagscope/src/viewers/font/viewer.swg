@@ -70,6 +70,8 @@ struct FaceFacts
     weight:      u16      // Weight class, when `hasMetadata`.
     embedding:   u16      // Embedding permission bits, when `hasMetadata`.
     identity:    FaceIdentity
+    unicode:     Coverage             // What the character maps cover.
+    uses:        Array!{GlyphUse}     // Which composite glyphs draw each glyph.
 }
 
 private func countBlockCoverage(face: *Face)->[BlockFirst.count] u32
@@ -330,6 +332,13 @@ func loadViewerContent(fileName: string, snapshot = false)->ViewerContent fail
     result.facts.coverage = countBlockCoverage(face)
     result.facts.identity = catch result.source.identityAt(selectedMember) orelse {}
 
+    // A thumbnail shows the face alone, so it leaves the detail panel's facts out.
+    if not snapshot
+    {
+        result.facts.unicode = Coverage.measure(face, result.glyphCharacters.toSlice())
+        result.facts.uses    = buildGlyphUses(face)
+    }
+
     return result
 }
 
@@ -423,6 +432,7 @@ struct FontMapPosition
 {
     pageStart: u32
     character: rune
+    glyph:     u32 = NoGlyph     // Glyph the detail panel explained, if any.
 }
 
 #[Swag.ReflectPublic]
@@ -456,6 +466,10 @@ struct Panel
     services:          Viewer.HostServices
     failure:           Viewer.FailureDiagnostic
     history:           Viewer.History!{FontMapPosition}
+    detail:            DetailSubject     // What the detail panel explains.
+    detailsCard:       maybe *FloatingPanel
+    detailsView:       maybe *DetailsView
+    notice:            maybe *Toast
 }
 
 private impl Panel
@@ -487,10 +501,10 @@ private impl Panel
         return direction != 0
     }
 
-    mtd currentMapPosition()->FontMapPosition
+    internal mtd currentMapPosition()->FontMapPosition
     {
         let character = .document.shown >= .document.pageStart and .document.shown <= .document.pageEnd ? .document.shown : cast(rune, 0)
-        return {.document.pageStart, character}
+        return {.document.pageStart, character, .detail.kind == .Glyph ? .detail.glyph : NoGlyph}
     }
 
     mtd targetPageStart(start: u32)->u32
@@ -509,7 +523,7 @@ private impl Panel
         return target
     }
 
-    mtd jumpToCharacter(character: rune)
+    internal mtd jumpToCharacter(character: rune)
     {
         let target  = .targetPageStart(cast(u32, character))
         let current = .currentMapPosition()
@@ -549,6 +563,7 @@ private impl Panel
             .document.revealCharacterMap()
         }
 
+        .restoreGlyph(position.glyph)
         .refreshPageCommands()
     }
 
@@ -568,7 +583,7 @@ private impl Panel
         }
     }
 
-    mtd refreshPageCommands()
+    internal mtd refreshPageCommands()
     {
         .pageLabel.enable(not .document.pageStarts.isEmpty())
         .previousButton.enable(.document.pageIndex > 0)
@@ -610,6 +625,7 @@ private impl Panel
         {
             .refreshDetails()
             .refreshPageCommands()
+            .retranslateDetails()
             .document.invalidate()
         }
     }
@@ -704,6 +720,7 @@ private impl Panel
         var facts: FaceFacts
         facts.coverage = countBlockCoverage(face)
         facts.identity = catch .document.fontSource.identityAt(memberIndex) orelse {}
+        facts.uses     = buildGlyphUses(face)
 
         catch
         {
@@ -714,19 +731,21 @@ private impl Panel
         }
 
         .document.replaceFace(face, typeFace)
+        facts.unicode = Coverage.measure(face, .document.glyphCharacters.toSlice())
         .document.prepareSpecimen()
         .updateSample()
         ownsFace   = false
         .faceIndex = index
         .facts     = #move facts
         .faceButton.setText(.faceNames[index])
+        .followFace()
         try saveFaceSelection(.fileName, .selectionIdentity, memberIndex)
         .refreshPageCommands()
         .services.showDetails(me, .details)
         .services.informationChanged(me)
     }
 
-    func fontTableTag(tag: u32)->String
+    internal func fontTableTag(tag: u32)->String
     {
         var text: #returntype
         for shift in [24_u32, 16, 8, 0]
@@ -816,6 +835,7 @@ private impl Panel
             }
         }
 
+        .describeDetailLens(entries)
         .steps.addPageJump(entries)
         entries.add(strings.ui_FontTables, .File, func|view = me|() { view.showFontTables() }, disabled: .document == null, bindId: "scope.font.tables")
         entries.add(strings.ui_CharacterRange, .GoTo, func|view = me|() { view.showRangeMenu() }, disabled: .document == null, bindId: "scope.font.range")
@@ -941,7 +961,7 @@ private impl Panel
 
     // Offers the Unicode blocks the glyph grid can jump to, and shows the first page of the one
     // chosen.
-    mtd showRangeMenu()
+    internal mtd showRangeMenu()
     {
         let icon      = .theme().icon(.GoTo, themeRowIconSize(.themeMetrics()))
         with let menu = MenuCtrl.createPopup(me, owner: me)
@@ -967,8 +987,10 @@ private impl IWnd for Panel
 
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
-        evt.accepted = .handleHistoryKey(evt) or .handlePageKey(evt)
+        evt.accepted = .handleHistoryKey(evt) or .handlePageKey(evt) or .handleDetailKey(evt)
     }
+
+    mtd impl onResizeEvent(_: *ResizeEvent) => .layoutDetails()
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
@@ -1014,15 +1036,20 @@ impl Panel
     {
         .document = createFontDocument(me, content, .sampleEdit)
         .updateSample()
-        .document.sigMarked += func|view = me|(_) { view.services.informationChanged(view) }
-        .collectionCount    = content.collectionCount
-        .facts              = #move content.facts
-        .faceCount          = content.faceCount
-        .faceNames          = #move content.faceNames
-        .faceIndices        = #move content.faceIndices
-        .cacheKey           = #move content.cacheKey
-        .selectionIdentity  = #move content.selectionIdentity
-        .faceIndex          = content.selectedFaceIndex
+        .document.sigMarked += func|view = me|(_)
+        {
+            view.followMarkedCharacter()
+            view.services.informationChanged(view)
+        }
+
+        .collectionCount   = content.collectionCount
+        .facts             = #move content.facts
+        .faceCount         = content.faceCount
+        .faceNames         = #move content.faceNames
+        .faceIndices       = #move content.faceIndices
+        .cacheKey          = #move content.cacheKey
+        .selectionIdentity = #move content.selectionIdentity
+        .faceIndex         = content.selectedFaceIndex
         .faceButton.enable(.faceCount > 1)
         .faceButton.show(.faceCount > 1)
         .faceButton.setText(.faceNames[.faceIndex])

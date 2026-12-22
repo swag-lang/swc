@@ -73,9 +73,7 @@ impl ISceneImporter for TwinImporter
     let renamed = expect Scene.decode("TRI!", "triangle.gltf")
     Swag.require(renamed.meshes.count == 1)
 
-    var error: Swag.Error
-    discard catch Scene.decode("unknown content", "model.unknown") into error
-    Swag.require(Errors.message(error.value()) == "no matching 3D scene importer")
+    requireError(try Scene.decode("unknown content", "model.unknown"), message: "no matching 3D scene importer")
 
     // Content that no signature claims falls back to the importer of its extension.
     let fallback = expect Scene.decode("no signature", "model.tri")
@@ -133,9 +131,7 @@ func decodeNamedFailure(content: string, fileName: string)->String
 // A file larger than the input limit is refused before it is read.
 #test
 {
-    var error: Swag.Error
-    discard catch Scene.load(testFixturePath("cube.gltf"), {maxInputBytes: 64}) into error
-    Swag.require(error.value() is Errors.OverflowError)
+    requireError(try Scene.load(testFixturePath("cube.gltf"), {maxInputBytes: 64}), Errors.OverflowError)
 }
 
 // One triangle in Wavefront OBJ.

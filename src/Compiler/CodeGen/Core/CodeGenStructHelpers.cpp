@@ -73,20 +73,23 @@ const SymbolStruct* CodeGenStructHelpers::resolveRuntimeStructType(CodeGen& code
     return &typeInfo->payloadSymStruct();
 }
 
-const SymbolStruct* CodeGenStructHelpers::resolveReceiverRuntimeStruct(CodeGen& codeGen)
+namespace
 {
-    const auto& params = codeGen.function().parameters();
-    if (params.empty() || !params.front())
+    const SymbolStruct* resolveReceiverRuntimeStruct(CodeGen& codeGen)
+    {
+        const auto& params = codeGen.function().parameters();
+        if (params.empty() || !params.front())
+            return codeGen.function().ownerStruct();
+
+        const SymbolVariable* receiver = params.front();
+        if (receiver->idRef() != codeGen.sema().idMgr().predefined(IdentifierManager::PredefinedName::Me))
+            return codeGen.function().ownerStruct();
+
+        if (const SymbolStruct* receiverStruct = CodeGenStructHelpers::resolveRuntimeStructType(codeGen, receiver->typeRef()))
+            return receiverStruct;
+
         return codeGen.function().ownerStruct();
-
-    const SymbolVariable* receiver = params.front();
-    if (receiver->idRef() != codeGen.sema().idMgr().predefined(IdentifierManager::PredefinedName::Me))
-        return codeGen.function().ownerStruct();
-
-    if (const SymbolStruct* receiverStruct = resolveRuntimeStructType(codeGen, receiver->typeRef()))
-        return receiverStruct;
-
-    return codeGen.function().ownerStruct();
+    }
 }
 
 TypeRef CodeGenStructHelpers::resolveRuntimeLeftTypeRef(CodeGen& codeGen, AstNodeRef leftRef, TypeRef leftTypeRef)

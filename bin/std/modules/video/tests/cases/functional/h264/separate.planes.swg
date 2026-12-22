@@ -66,10 +66,8 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
 
     Swag.require(sliceCount == 3)
     var reader = expect Reader.openMemory("incomplete-planes.h264", bytes.toSlice()[until unit.start])
-    var picture:  PlanarFrame
-    var rejected: Swag.Error
-    discard catch reader.decodeFramePlanesInto(ref picture, 0) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    var picture: PlanarFrame
+    requireError(try reader.decodeFramePlanesInto(ref picture, 0), InvalidFormatError)
     Swag.require(not picture.isValid())
 }
 
@@ -132,9 +130,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     var firstPicture: PlanarFrame
     expect reader.decodeFramePlanesInto(ref firstPicture, 0)
     var incompletePicture: PlanarFrame
-    var rejected: Swag.Error
-    discard catch reader.decodeFramePlanesInto(ref incompletePicture, 1) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try reader.decodeFramePlanesInto(ref incompletePicture, 1), InvalidFormatError)
     Swag.require(not incompletePicture.isValid())
 }
 
@@ -222,9 +218,7 @@ const SeparateGolden = "jm19-separate-planes-idr-cavlc.yuv"
     var firstPicture: PlanarFrame
     expect reader.decodeFramePlanesInto(ref firstPicture, 0)
     var incompletePicture: PlanarFrame
-    var rejected: Swag.Error
-    discard catch reader.decodeFramePlanesInto(ref incompletePicture, 1) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try reader.decodeFramePlanesInto(ref incompletePicture, 1), InvalidFormatError)
     Swag.require(not incompletePicture.isValid())
 }
 

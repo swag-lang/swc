@@ -54,9 +54,7 @@ func checkPicture(picture: *const Image, expected: [..] const u8, index: u64)
         checkPicture(ref picture, reference.toSlice(), index)
     }
 
-    var error: Swag.Error
-    catch reader.decodeFrameInto(ref picture, FrameCount) into error
-    Swag.require(error.value() is BadParameterError)
+    requireError(try reader.decodeFrameInto(ref picture, FrameCount), BadParameterError)
 }
 
 #test
@@ -116,9 +114,7 @@ func checkPicture(picture: *const Image, expected: [..] const u8, index: u64)
 {
     func reject(bytes: [..] const u8)
     {
-        var error: Swag.Error
-        discard catch Reader.openMemory("broken.mjpeg", bytes) into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try Reader.openMemory("broken.mjpeg", bytes), InvalidFormatError)
     }
 
     let bytes = expect File.readAllBytes(videoFixturePath(Fixture))
@@ -149,7 +145,5 @@ func checkPicture(picture: *const Image, expected: [..] const u8, index: u64)
     let second = Slice.findSubslice(input[FirstPictureBytes to], [0xFF_u8, 0xC0])
     Swag.require(second < input.count - FirstPictureBytes)
     damaged[FirstPictureBytes + second + 8] = cast(u8, Width + 1)
-    var error: Swag.Error
-    discard catch Reader.openMemory("variable.mjpeg", damaged.toSlice()) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Reader.openMemory("variable.mjpeg", damaged.toSlice()), UnsupportedFormatError)
 }

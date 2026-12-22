@@ -106,11 +106,9 @@ func assertShake(data: [..] const u8, securityBits: u64, expected: string)
         Swag.require(Crypto.constantTimeEqual(actual.toSlice(), expected.toSlice()))
     }
 
-    var short:   [31] u8
+    var short: [31] u8
     var hash = expect Hash.Sha3.create(32)
-    var outcome: Swag.Error
-    discard catch hash.finalize(short) into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
+    requireError(try hash.finalize(short), Errors.BadParameterError)
 }
 
 #test
@@ -135,9 +133,7 @@ func assertShake(data: [..] const u8, securityBits: u64, expected: string)
         Swag.require(Crypto.constantTimeEqual(actual, expected))
     }
 
-    var bad: Swag.Error
-    discard catch Hash.Shake.create(192) into bad
-    Swag.require(bad.value() is Errors.BadParameterError)
+    requireError(try Hash.Shake.create(192), Errors.BadParameterError)
 }
 
 #test

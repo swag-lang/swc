@@ -217,6 +217,9 @@ array and its elements never disagree. An array of 'string' compares the text it
 and an array whose element owns an 'opEquals' has that method called once per element. Elements
 with nothing of their own to say — numbers, pointers, enums — are still compared as one
 contiguous run of bytes. A struct member that is an array follows the same rule.
+
+A slice compares the elements it views in the same way, after the two counts: a slice over
+an array never disagrees with that array.
 */
 
 #test
@@ -227,6 +230,11 @@ contiguous run of bytes. A struct member that is an array follows the same rule.
 
     Swag.require(readings == nearby)     // every element decides it is the same reading
     Swag.require(readings != distant)
+
+    let readingView: [..] const Tolerance = readings
+    let nearbyView:  [..] const Tolerance = nearby
+    Swag.require(readingView == nearbyView)
+    Swag.require(readingView != nearbyView[0 to 0])
 }
 
 /**

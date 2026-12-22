@@ -50,9 +50,6 @@ func sonyClassicField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     Swag.require(sensor.samples.count == 20)
     Swag.require(Memory.compare(sensor.samples.storage(), Samples.buffer, #sizeof(Samples)) == 0)
 
-    var error: Swag.Error
-    discard catch Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 39}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
-    discard catch Raw.decodeSonySensor(fixture.toSlice()[0 until fixture.count - 1], {}) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodeSonySensor(fixture.toSlice(), {maxDecodedBytes: 39}), UnsupportedFormatError)
+    requireError(try Raw.decodeSonySensor(fixture.toSlice()[0 until fixture.count - 1], {}), InvalidFormatError)
 }

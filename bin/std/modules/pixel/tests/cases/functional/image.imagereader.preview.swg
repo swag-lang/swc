@@ -14,14 +14,10 @@ using Swag, Core, Core.Errors
         Swag.require(preview.pixelFormat == .BGR8 and preview.isValid())
     }
 
-    var error: Swag.Error
-    discard catch Jpg.decodePreview(bytes.toSlice(), 2) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Jpg.decodePreview(bytes.toSlice(), 2), InvalidFormatError)
 
     let progressiveBytes = expect File.readAllBytes(getTestFixturePath("restart-progressive.jpg"))
-    error = {}
-    discard catch Jpg.decodePreview(progressiveBytes.toSlice(), 4) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Jpg.decodePreview(progressiveBytes.toSlice(), 4), UnsupportedFormatError)
 
     var reader = expect ImageReader.decode("h2v1.jpg", bytes.toSlice())
     let native = expect reader.readPreview(0, 165)
@@ -156,11 +152,7 @@ using Swag, Core, Core.Errors
     Swag.require(Slice.equals(preview.image.pixels.toSlice(), full.pixels.toSlice()))
 
     var noPixels = expect ImageReader.load(getTestFixturePath("h2v1.jpg"), {decodePixels: false})
-    var error: Swag.Error
-    discard catch noPixels.readPreview(0, 16) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try noPixels.readPreview(0, 16), UnsupportedFormatError)
 
-    error = {}
-    discard catch reader.readPreview(0, 0) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try reader.readPreview(0, 0), InvalidFormatError)
 }

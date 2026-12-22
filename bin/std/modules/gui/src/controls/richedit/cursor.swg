@@ -15,31 +15,44 @@ struct RichEditCursor
     }
 }
 
+// Frames one rune of the text, such as a delimiter and the one it pairs with.
+struct RichEditTextMark
+{
+    public
+    {
+        cursor: RichEditCursor     // The framed rune.
+        color:  Color     // Color of the frame.
+    }
+}
+
 impl RichEditCtrl
 {
     // Returns the zero-based logical line containing the caret, ignoring wrapped continuations.
-    mtd cursorLogicalLineIndex()->u64
-    {
-        var result = 0_u64
-        for index in 1 until .cursorPos.lineIndex + 1 where not .lines[index]!.wordWrap
-        {
-            result += 1
-        }
-
-        return result
-    }
+    mtd cursorLogicalLineIndex()->u64 => .logicalPositionFromCursor(.cursorPos).lineIndex
 
     // Returns the zero-based rune offset of the caret within its logical line.
     //
     // Counts runes in wrapped continuations before the caret.
-    mtd cursorLogicalCharPos()->u64
+    mtd cursorLogicalCharPos()->u64 => .logicalPositionFromCursor(.cursorPos).charPosInLine
+
+    // Returns the zero-based line the author wrote and the rune offset in it for `cp`.
+    //
+    // It is the inverse of [[Gui.RichEditCtrl.cursorFromLogicalPosition]]: the result names the
+    // same place after word wrap reflows the text.
+    mtd logicalPositionFromCursor(cp: RichEditCursor)->{ lineIndex, charPosInLine: u64 }
     {
-        var result = .cursorPos.charPosInLine
-        var index  = .cursorPos.lineIndex
+        var result: #returntype
+        for index in 1 until cp.lineIndex + 1 where not .lines[index]!.wordWrap
+        {
+            result.lineIndex += 1
+        }
+
+        result.charPosInLine = cp.charPosInLine
+        var index = cp.lineIndex
         while index > 0 and .lines[index]!.wordWrap
         {
-            index  -= 1
-            result += .lines[index]!.length()
+            index -= 1
+            result.charPosInLine += .lines[index]!.length()
         }
 
         return result

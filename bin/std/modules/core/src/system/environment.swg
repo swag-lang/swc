@@ -12,12 +12,7 @@ func arguments()->[..] const string => Swag.args()
 func argument(index: u32)->maybe string
 {
     let args = Swag.args()
-    if index >= args.count
-    {
-        return null
-    }
-
-    return args[index]
+    return index < args.count ? args[index] : null
 }
 
 // Returns whether the command line contains `argument` exactly.
@@ -29,12 +24,7 @@ func hasArgument(argument: string)->bool => Slice.contains(Swag.args(), argument
 func executablePath()->string
 {
     let args = Swag.args()
-    if args.count == 0
-    {
-        return ""
-    }
-
-    return args[0]
+    return args.count ? args[0] : ""
 }
 
 // Returns whether `url` is an absolute web address that [[Env.openUrl]] hands to the system.
@@ -71,6 +61,9 @@ func isWebUrl(url: string)->bool
 
     return true
 }
+
+// Native calls read text up to its terminator, so a zero byte would cut it short.
+internal func hasZeroByte(text: string)->bool => Utf8.contains(cast([..] const u8, text), 0_u8)
 
 // Identifies a well-known operating-system directory.
 enum SpecialDirectory
@@ -110,8 +103,7 @@ internal func monitorForPointIn(monitors: Array!{Monitor}, point: Math.Point)->E
     // First pass: a monitor that contains the point.
     for m in monitors
     {
-        let r = m.physicalBounds
-        if point.x >= r.x and point.x < r.right() and point.y >= r.y and point.y < r.bottom()
+        if m.physicalBounds.contains(point)
         {
             return m
         }

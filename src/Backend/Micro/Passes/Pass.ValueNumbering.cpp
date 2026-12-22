@@ -30,14 +30,21 @@
 // reads, and that is decided by a memory epoch rather than by dominance — the
 // counter advances at every label, store, push/pop and call, so two loads
 // share a value only when they sit in the same straight line with no write of
-// any kind in between. A label only one jump reaches is no join: it resumes
-// the epoch of that jump, as LLVM's GVN finds a load's non-local dependency
-// in the single predecessor, so the arm of `a[i] < 0 ? -a[i] : a[i]` that
-// the branch skips to reads the element its test already loaded. Two loads match on the bytes they read, whatever each
-// one does with them: the byte a text scanner compares and then consumes,
+// any kind in between. A label resumes the epoch its predecessors share when
+// all of them come earlier and none has written: the arm of
+// `a[i] < 0 ? -a[i] : a[i]` that the branch skips to reads the element its
+// test already loaded, and so does every later test of
+// `(c >= 'a' and c <= 'z') or (c >= 'A' and c <= 'Z')`. An epoch is entered at
+// one point alone, so a load that dominates another of its epoch ran since
+// the last write on every path to it. Two loads match on the bytes they read,
+// whatever each one does with them: the byte a text scanner compares and then consumes,
 // `text[p] != ','` followed by `text[p] - 48`, is read once through a
 // zero-extending load and once as a plain byte, and the second becomes a copy
 // of the first — or an extension of it, when the extension is on that side.
+// A compare against memory reads its cell too: it compares the register an
+// earlier load left the bytes in, and the first of two compares of one cell
+// loads it for both, so `c >= '0' and c <= '9'` on an element is a range test
+// of one register.
 // Loads through the frame are left alone: a local's slot belongs to mem2reg,
 // and numbering its reloads first only leaves copy chains behind once the
 // slot is promoted.
@@ -545,6 +552,7 @@ namespace
         uint32_t                 callCount  = 0;
         MicroInstrOpcode         op         = MicroInstrOpcode::OpBinaryRegImm;
         MicroOpBits              movBits    = MicroOpBits::B64;
+        bool                     isCompare  = false; // Reads the cell without keeping it: no register holds it yet.
         SmallVector<uint64_t, 8> key;
     };
 
@@ -556,6 +564,55 @@ namespace
         return inst.op == MicroInstrOpcode::OpBinaryRegReg &&
                (ops[3].microOp == MicroOp::MultiplyHighUnsigned || ops[3].microOp == MicroOp::MultiplyHighSigned);
     }
+
+    // A compare of memory with an immediate or a register, by operand slot.
+    struct MemoryCompare
+    {
+        uint8_t memoryFamily = 0;
+        uint8_t bitsSlot     = 0;
+        uint8_t valueSlot    = 0; // the immediate or the register
+        uint8_t offsetSlot   = 0; // the displacement, or the scale followed by the displacement
+        uint8_t addressSlot  = 0; // the width of an indexed address
+        bool    indexed      = false;
+        bool    immediate    = true;
+    };
+
+    bool memoryCompareFor(const MicroInstrOpcode op, MemoryCompare& out)
+    {
+        switch (op)
+        {
+            case MicroInstrOpcode::CmpMemImm:
+                // ops: [0] base, [1] opBits, [2] offset, [3] imm
+                out = {.memoryFamily = 0, .bitsSlot = 1, .valueSlot = 3, .offsetSlot = 2};
+                return true;
+
+            case MicroInstrOpcode::CmpMemReg:
+                // ops: [0] base, [1] reg, [2] opBits, [3] offset
+                out = {.memoryFamily = 0, .bitsSlot = 2, .valueSlot = 1, .offsetSlot = 3, .immediate = false};
+                return true;
+
+            case MicroInstrOpcode::CmpAmcImm:
+                // ops: [0] base, [1] index, [2] opBits, [3] addrBits, [4] mul, [5] add, [6] imm
+                out = {.memoryFamily = 1, .bitsSlot = 2, .valueSlot = 6, .offsetSlot = 4, .addressSlot = 3, .indexed = true};
+                return true;
+
+            case MicroInstrOpcode::CmpAmcReg:
+                // ops: [0] base, [1] index, [2] reg, [3] addrBits, [4] opBits, [5] mul, [6] add
+                out = {.memoryFamily = 1, .bitsSlot = 4, .valueSlot = 2, .offsetSlot = 5, .addressSlot = 3, .indexed = true, .immediate = false};
+                return true;
+
+            default:
+                return false;
+        }
+    }
+
+    // A load of the cell a compare reads, placed right before it because a later
+    // instruction reads the cell again.
+    struct PlannedPreload
+    {
+        MicroInstrRef compareRef = MicroInstrRef::invalid();
+        MicroReg      reg        = MicroReg::invalid();
+    };
 
     struct PlannedPreservation
     {
@@ -718,7 +775,7 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
     if (!context.builder)
         return Result::Continue;
     const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-    if (cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+    if (!cfg.hasExactFlow())
         return Result::Continue;
 
     const uint32_t n = cfg.instructionCount();
@@ -771,12 +828,143 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
     // numbered instruction, and the next free integer register for them.
     FlatKeyMap<MicroReg>             preservedByIndex;
     std::vector<PlannedPreservation> preservations;
+    std::vector<PlannedPreload>      preloads;
     uint32_t                         nextIntIndex   = 0;
     uint32_t                         nextFloatIndex = 0;
 
+    const auto relocationOf = [&](const MicroInstrRef ref) {
+        if (!relocationsReady)
+        {
+            // Relocations remain untouched until the queued rewrites are
+            // applied after this scan, so all consumers share this snapshot.
+            for (const MicroRelocation& reloc : context.builder->codeRelocations())
+            {
+                if (reloc.instructionRef.isValid())
+                    relocationByInstruction.set(reloc.instructionRef, &reloc);
+            }
+            relocationsReady = true;
+        }
+
+        return relocationByInstruction.find(ref);
+    };
+
+    // A load or a compare through the frame is mem2reg's.
+    const auto isFrameDerived = [&](const MicroReg reg) {
+        if (!frameDerivedRegsReady)
+        {
+            // Rewrites are queued, so even a late first load sees the same
+            // whole-function closure, including definitions after the load.
+            MicroPassHelpers::collectFrameDerivedRegs(frameDerivedRegs, storage, operands, CallConv::get(context.callConvKind).stackPointer);
+            frameDerivedRegsReady = true;
+        }
+
+        return frameDerivedRegs.contains(reg.packed);
+    };
+
+    const auto indexDominates = [&](const uint32_t from, const uint32_t to) {
+        if (!dominatorsReady)
+        {
+            dom             = MicroPassHelpers::computeInstructionDominators(cfg, entry);
+            dominatorsReady = true;
+        }
+
+        return dom.dominates(from, to);
+    };
+
+    // The register that holds the cell a numbered compare reads, loaded right before it.
+    const auto preloadCompare = [&](NumberingEntry& compare) {
+        if (!compare.defReg.isValid())
+        {
+            if (!nextIntIndex)
+                MicroPassHelpers::computeNextVirtualRegIndices(context, nextIntIndex, nextFloatIndex);
+            compare.defReg = MicroReg::virtualIntReg(nextIntIndex++);
+            preloads.push_back({.compareRef = instrRefs[compare.index], .reg = compare.defReg});
+            rewrites.push_back({.instRef = instrRefs[compare.index], .op = MicroInstrOpcode::CmpRegImm, .srcReg = compare.defReg, .srcBits = compare.movBits});
+        }
+
+        return compare.defReg;
+    };
+
+    // A compare takes its bytes from the register an earlier read of the cell left them in,
+    // and is numbered under the key of the plain load otherwise.
+    const auto visitMemoryCompare = [&](const uint32_t i, const MicroInstrOpcode op, const MicroInstrOperand* ops, const MemoryCompare& shape) {
+        const MicroInstrRef instRef = instrRefs[i];
+        if (!ops || (shape.immediate && ops[shape.valueSlot].hasWideImmediateValue()) || !isNumberableReg(ops[0].reg) || relocationOf(instRef) || isFrameDerived(ops[0].reg))
+            return;
+        if (shape.indexed && (!isNumberableReg(ops[1].reg) || ops[shape.addressSlot].opBits != MicroOpBits::B64 || isFrameDerived(ops[1].reg)))
+            return;
+
+        SmallVector<uint64_t, 8> key;
+        key.push_back(K_MEMORY_KEY_BASE + shape.memoryFamily);
+        key.push_back(0);
+        for (uint32_t slot = 0; slot < (shape.indexed ? 2u : 1u); ++slot)
+        {
+            const uint32_t valueId = canonicalUseValue(*ssaState, operands, valueAliases, ops[slot].reg, instRef, MicroOpBits::B64);
+            if (valueId == MicroSsaState::K_INVALID_VALUE)
+                return;
+            key.push_back(valueId);
+        }
+
+        const MicroOpBits bits = ops[shape.bitsSlot].opBits;
+        key.push_back(ops[shape.offsetSlot].valueU64);
+        if (shape.indexed)
+            key.push_back(ops[shape.offsetSlot + 1].valueU64);
+        key.push_back(static_cast<uint64_t>(bits));
+
+        NumberingTable::Bucket& bucket = table.bucket(hashKey(key));
+        for (uint32_t candIndex = bucket.head; candIndex != K_NO_ENTRY; candIndex = table.entries[candIndex].next)
+        {
+            NumberingEntry& cand = table.entries[candIndex];
+            if (cand.epoch != memoryEpoch || cand.key.size() != key.size() || !std::equal(cand.key.begin(), cand.key.end(), key.begin()) ||
+                !indexDominates(cand.index, i))
+                continue;
+
+            MicroReg    source      = cand.defReg;
+            MicroOpBits compareBits = bits;
+            if (cand.isCompare)
+                source = preloadCompare(cand);
+            else if (ssaState->reachingValueId(cand.defReg, instRef) != cand.defValueId)
+                continue;
+            else if (shape.immediate && (cand.op == MicroInstrOpcode::LoadZeroExtRegMem || cand.op == MicroInstrOpcode::LoadZeroExtAmcRegMem) &&
+                     MicroPassHelpers::areCpuFlagsReadOnlyUnsigned(storage, operands, instRef, context.builder))
+            {
+                // A zero extension orders like its bytes: at its own width, the compare is one
+                // bound of a range with the others of the register.
+                compareBits = cand.movBits;
+            }
+            rewrites.push_back({.instRef = instRef, .op = MicroInstrOpcode::CmpRegImm, .srcReg = source, .srcBits = compareBits});
+            return;
+        }
+
+        NumberingEntry numbered;
+        numbered.index     = i;
+        numbered.epoch     = memoryEpoch;
+        numbered.callCount = callCount;
+        numbered.op        = op;
+        numbered.movBits   = bits;
+        numbered.isCompare = true;
+        numbered.key       = std::move(key);
+        table.append(bucket, std::move(numbered));
+    };
+
+    // The epoch the label at index `i` resumes: the one all its predecessors end in, when
+    // the walk has already met them. A back edge comes from a line not walked yet.
+    const auto resumesEpoch = [&](const uint32_t i, uint32_t& outEpoch) {
+        const auto& predecessors = cfg.predecessors(i);
+        if (predecessors.empty())
+            return false;
+        for (const uint32_t predecessor : predecessors)
+        {
+            if (predecessor >= i || epochAt[predecessor] != epochAt[predecessors[0]])
+                return false;
+        }
+
+        outEpoch = epochAt[predecessors[0]];
+        return true;
+    };
+
     // The epoch in force at each instruction. Epochs are never reused: a label
-    // that resumes its single predecessor's epoch shares it only with the
-    // straight lines that predecessor itself is reached through.
+    // that resumes one shares it only with lines reached from where it opened.
     for (uint32_t i = 0; i < n; ++i)
     {
         const MicroInstrRef instRef = instrRefs[i];
@@ -787,8 +975,9 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
             continue;
         }
 
-        if (inst->op == MicroInstrOpcode::Label && cfg.predecessors(i).size() == 1 && cfg.predecessors(i)[0] < i)
-            memoryEpoch = epochAt[cfg.predecessors(i)[0]];
+        uint32_t resumed = 0;
+        if (inst->op == MicroInstrOpcode::Label && resumesEpoch(i, resumed))
+            memoryEpoch = resumed;
         else if (advancesMemoryEpoch(*inst))
         {
             const bool localCall = inst->op == MicroInstrOpcode::CallLocal;
@@ -802,6 +991,12 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         epochAt[i] = memoryEpoch;
         if (MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
             ++callCount;
+
+        if (MemoryCompare compare; memoryCompareFor(inst->op, compare))
+        {
+            visitMemoryCompare(i, inst->op, inst->ops(operands), compare);
+            continue;
+        }
 
         const NumberingShape* shapePtr = cachedNumberingShapeFor(inst->op);
         if (!shapePtr)
@@ -856,21 +1051,7 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
 
         const MicroRelocation* instReloc = nullptr;
         if (shape.readsMemory || shape.keyedByRelocationToo)
-        {
-            if (!relocationsReady)
-            {
-                // Relocations remain untouched until the queued rewrites are
-                // applied after this scan, so all consumers share this snapshot.
-                for (const MicroRelocation& reloc : context.builder->codeRelocations())
-                {
-                    if (reloc.instructionRef.isValid())
-                        relocationByInstruction.set(reloc.instructionRef, &reloc);
-                }
-                relocationsReady = true;
-            }
-
-            instReloc = relocationByInstruction.find(instRef);
-        }
+            instReloc = relocationOf(instRef);
 
         if (inst->op == MicroInstrOpcode::OpBinaryRegMem)
         {
@@ -889,19 +1070,8 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         if (shape.readsMemory && !ripLoad && !isNumberableReg(ops[shape.useSlots[0]].reg))
             continue;
 
-        // A load through the frame is mem2reg's.
-        if (shape.readsMemory)
-        {
-            if (!ripLoad && !frameDerivedRegsReady)
-            {
-                // Rewrites are queued, so even a late first load sees the same
-                // whole-function closure, including definitions after the load.
-                MicroPassHelpers::collectFrameDerivedRegs(frameDerivedRegs, storage, operands, CallConv::get(context.callConvKind).stackPointer);
-                frameDerivedRegsReady = true;
-            }
-            if (!ripLoad && frameDerivedRegs.contains(ops[shape.useSlots[0]].reg.packed))
-                continue;
-        }
+        if (shape.readsMemory && !ripLoad && isFrameDerived(ops[shape.useSlots[0]].reg))
+            continue;
 
         const MicroOpBits movBits = ops[shape.movBitsSlot].opBits;
         const MicroOpBits useBits = shape.readsMemory ? MicroOpBits::B64 : movBits;
@@ -1031,9 +1201,29 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         bool immutableLoadReady = false;
         for (uint32_t candIndex = bucket.head; candIndex != K_NO_ENTRY; candIndex = table.entries[candIndex].next)
         {
-            const NumberingEntry& cand = table.entries[candIndex];
+            NumberingEntry& cand = table.entries[candIndex];
             if (cand.key.size() != key.size() || !std::equal(cand.key.begin(), cand.key.end(), key.begin()))
                 continue;
+            if (cand.isCompare)
+            {
+                // The compare that dominates this load can load the cell for both.
+                if (cand.epoch != memoryEpoch || !indexDominates(cand.index, i))
+                    continue;
+
+                const MicroReg  source  = preloadCompare(cand);
+                const bool      extends = shape.extension != LoadExtension::None;
+                PlannedRewrite& rewrite = rewrites.emplace_back();
+                rewrite.instRef         = instRef;
+                rewrite.op              = !extends                                 ? MicroInstrOpcode::LoadRegReg
+                                          : shape.extension == LoadExtension::Zero ? MicroInstrOpcode::LoadZeroExtRegReg
+                                                                                   : MicroInstrOpcode::LoadSignedExtRegReg;
+                rewrite.dstReg          = dstReg;
+                rewrite.srcBits         = srcBits;
+                rewrite.movBits         = extends ? movBits : srcBits;
+                rewrite.srcReg          = source;
+                replaced                = true;
+                break;
+            }
             // An index product kept across a call needs a saved register or a spill; its
             // address is one lea to rebuild from the index, which is already kept.
             if (inst->op == MicroInstrOpcode::LoadAddrAmcRegMem && ops[1].reg.isNoBase() && cand.callCount != callCount)
@@ -1076,12 +1266,7 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
             }
             else
             {
-                if (!dominatorsReady)
-                {
-                    dom             = MicroPassHelpers::computeInstructionDominators(cfg, entry);
-                    dominatorsReady = true;
-                }
-                if (!dom.dominates(cand.index, i))
+                if (!indexDominates(cand.index, i))
                     continue;
             }
 
@@ -1174,6 +1359,34 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
     if (rewrites.empty())
         return Result::Continue;
 
+    // The cells read again go to a register right before the compare that reads them first.
+    for (const PlannedPreload& preload : preloads)
+    {
+        const MicroInstr* compare = storage.ptr(preload.compareRef);
+        MemoryCompare     shape;
+        const bool        known = memoryCompareFor(compare->op, shape);
+        SWC_ASSERT(known);
+        const MicroInstrOperand*         ops = compare->ops(operands);
+        std::array<MicroInstrOperand, 7> load;
+        load[0].reg = preload.reg;
+        load[1]     = ops[0];
+        if (shape.indexed)
+        {
+            load[2] = ops[1];
+            load[3] = ops[shape.bitsSlot];
+            load[4] = ops[shape.addressSlot];
+            load[5] = ops[shape.offsetSlot];
+            load[6] = ops[shape.offsetSlot + 1];
+            storage.insertDerivedBefore(operands, preload.compareRef, MicroInstrOpcode::LoadAmcRegMem, load);
+        }
+        else
+        {
+            load[2] = ops[shape.bitsSlot];
+            load[3] = ops[shape.offsetSlot];
+            storage.insertDerivedBefore(operands, preload.compareRef, MicroInstrOpcode::LoadRegMem, std::span<const MicroInstrOperand>(load.data(), 4));
+        }
+    }
+
     for (const PlannedRewrite& rewrite : rewrites)
     {
         MicroInstr* inst = storage.ptr(rewrite.instRef);
@@ -1188,6 +1401,31 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         // emitter bind it to whatever the copy encodes.
         if (relocationByInstruction.find(rewrite.instRef))
             context.builder->invalidateRelocationForInstruction(rewrite.instRef);
+
+        if (rewrite.op == MicroInstrOpcode::CmpRegImm)
+        {
+            MemoryCompare compare;
+            const bool    known = memoryCompareFor(inst->op, compare);
+            SWC_ASSERT(known);
+            if (!compare.immediate)
+            {
+                const MicroReg value = ops[compare.valueSlot].reg;
+                inst->op             = MicroInstrOpcode::CmpRegReg;
+                inst->numOperands    = 3;
+                ops[0].reg           = rewrite.srcReg;
+                ops[1].reg           = value;
+                ops[2].opBits        = rewrite.srcBits;
+                continue;
+            }
+
+            const uint64_t value = ops[compare.valueSlot].valueU64 & getBitsMask(ops[compare.bitsSlot].opBits);
+            inst->op             = MicroInstrOpcode::CmpRegImm;
+            inst->numOperands    = 3;
+            ops[0].reg           = rewrite.srcReg;
+            ops[1].opBits        = rewrite.srcBits;
+            ops[2].setImmediateValue(ApInt(value, getNumBits(rewrite.srcBits)));
+            continue;
+        }
 
         inst->op      = rewrite.op;
         ops[0].reg    = rewrite.dstReg;
@@ -1215,7 +1453,7 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         const auto copy = MicroOperands::regReg(preservation.kept, preservation.source, preservation.bits);
         storage.insertDerivedBefore(operands, next.current, MicroInstrOpcode::LoadRegReg, copy);
     }
-    if (!preservations.empty())
+    if (!preservations.empty() || !preloads.empty())
         context.builder->invalidateControlFlowGraph();
 
     context.passChanged = true;

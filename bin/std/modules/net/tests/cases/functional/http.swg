@@ -146,7 +146,7 @@ func serveHttpRedirect(thread: *const Threading.Thread)
         }
 
         let response = index == 0 ?
-                       "HTTP/1.1 302 Found\r\nLocation: /redirected\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n" :
+                       "HTTP/1.1 302 Found\r\nLocation: /redirected\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" :
                        "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nredirected"
         let bytes   = cast([..] const u8, response)
         var written = 0_u64
@@ -236,15 +236,11 @@ func serveHttpRedirect(thread: *const Threading.Thread)
 // Request validation rejects missing body readers and caller-supplied transfer framing.
 #test
 {
-    var missingReader: Swag.Error
-    discard catch Http.post("localhost", 80, "/", false, {requestBodyLength: 1}) into missingReader
-    Swag.require(missingReader.value() is Errors.BadParameterError)
+    requireError(try Http.post("localhost", 80, "/", false, {requestBodyLength: 1}), Errors.BadParameterError)
 
-    var framedHeader: Swag.Error
-    var options:      Http.PostOptions
+    var options: Http.PostOptions
     options.headers.add({name: "Content-Length", value: "1"})
-    discard catch Http.post("localhost", 80, "/", false, options) into framedHeader
-    Swag.require(framedHeader.value() is Errors.BadParameterError)
+    requireError(try Http.post("localhost", 80, "/", false, options), Errors.BadParameterError)
 }
 
 // Keep-alive serves a bounded second request and closes at the configured request limit.
@@ -308,9 +304,7 @@ func serveHttpRedirect(thread: *const Threading.Thread)
     var server     = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0}, options)
     var client     = expect TcpStream.connect(expect server.localAddress())
     var connection = expect server.accept()
-    var error: Swag.Error
-    discard catch connection.readRequest() into error
-    Swag.require(error.value() is NetworkError)
+    requireError(try connection.readRequest(), NetworkError)
 }
 
 // A peer that accepts a connection but never sends a response reaches the receive timeout.
@@ -458,39 +452,30 @@ func serveHttpRedirect(thread: *const Threading.Thread)
     let headers: [1] Http.Header = [{name: "X-Test", value: "good\r\nInjected: yes"}]
     var options: Http.GetOptions
     options.headers.add(headers)
-    var error: Swag.Error
-    discard catch Http.get("127.0.0.1", 80, "/", false, options) into error
-    Swag.require(error.value() != null)
+    requireError(try Http.get("127.0.0.1", 80, "/", false, options))
 }
 
 #test
 {
-    var error: Swag.Error
-    discard catch Http.get("127.0.0.1", 80, "/resource#fragment", false) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Http.get("127.0.0.1", 80, "/resource#fragment", false), Errors.BadParameterError)
 }
 
 #test
 {
-    var error:      Swag.Error
     var getOptions: Http.GetOptions
     getOptions.maxRedirects = 11
-    discard catch Http.get("127.0.0.1", 80, "/", false, getOptions) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Http.get("127.0.0.1", 80, "/", false, getOptions), Errors.BadParameterError)
 
     var postOptions: Http.PostOptions
     postOptions.maxRedirects = 1
-    discard catch Http.post("127.0.0.1", 80, "/", false, postOptions) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Http.post("127.0.0.1", 80, "/", false, postOptions), Errors.BadParameterError)
 }
 
 #test
 {
     for path in ["/truncated%", "/truncated%2", "/bad%GG", "/café"]
     {
-        var error: Swag.Error
-        discard catch Http.get("127.0.0.1", 1, path, false) into error
-        Swag.require(error.value() is Errors.BadParameterError)
+        requireError(try Http.get("127.0.0.1", 1, path, false), Errors.BadParameterError)
     }
 }
 
@@ -566,9 +551,7 @@ func serveHttpRedirect(thread: *const Threading.Thread)
     var connection = expect server.accept()
     let parsed     = expect connection.readRequest()
     Swag.require(parsed.method == "HEAD")
-    var chunked: Swag.Error
-    discard catch connection.beginChunkedResponse(200) into chunked
-    Swag.require(chunked.value() is Errors.BadParameterError)
+    requireError(try connection.beginChunkedResponse(200), Errors.BadParameterError)
     expect connection.respond(200, cast([..] const u8, "payload"))
 
     var response: String
@@ -600,11 +583,8 @@ func serveHttpRedirect(thread: *const Threading.Thread)
 
     var connection = expect server.accept()
     discard expect connection.readRequest()
-    var invalid: Swag.Error
-    discard catch connection.beginChunkedResponse(204) into invalid
-    Swag.require(invalid.value() is Errors.BadParameterError)
-    discard catch connection.respond(204, cast([..] const u8, "body")) into invalid
-    Swag.require(invalid.value() is Errors.BadParameterError)
+    requireError(try connection.beginChunkedResponse(204), Errors.BadParameterError)
+    requireError(try connection.respond(204, cast([..] const u8, "body")), Errors.BadParameterError)
     expect connection.respond(204, cast([..] const u8, ""))
 
     var response: String
@@ -639,15 +619,12 @@ func serveHttpRedirect(thread: *const Threading.Thread)
 
         var connection = expect server.accept()
         discard expect connection.readRequest()
-        var invalid: Swag.Error
-        discard catch connection.beginChunkedResponse(status) into invalid
-        Swag.require(invalid.value() is Errors.BadParameterError)
+        requireError(try connection.beginChunkedResponse(status), Errors.BadParameterError)
 
         let representation = status == 304 ? "selected" : ""
         if status == 205
         {
-            discard catch connection.respond(status, cast([..] const u8, "body")) into invalid
-            Swag.require(invalid.value() is Errors.BadParameterError)
+            requireError(try connection.respond(status, cast([..] const u8, "body")), Errors.BadParameterError)
         }
 
         expect connection.respond(status, cast([..] const u8, representation))
@@ -716,9 +693,7 @@ func serveHttpRedirect(thread: *const Threading.Thread)
                        "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n")
     Swag.require(expect client.write(request) == request.count)
     var connection = expect server.accept()
-    var error: Swag.Error
-    discard catch connection.readRequest() into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try connection.readRequest(), Errors.InvalidFormatError)
 }
 
 // Malformed transfer framing and forbidden trailers fail before a request is returned.
@@ -726,6 +701,7 @@ func serveHttpRedirect(thread: *const Threading.Thread)
 {
     let requests = [
         "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\nContent-Length: 2\r\n\r\nx",
+        "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0x1\r\n\r\nx",
         "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: gzip\r\n\r\n",
         "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\nz\r\n",
         "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nContent-Length: 0\r\n\r\n"]
@@ -736,9 +712,7 @@ func serveHttpRedirect(thread: *const Threading.Thread)
         let request = cast([..] const u8, requestText)
         Swag.require(expect client.write(request) == request.count)
         var connection = expect server.accept()
-        var error: Swag.Error
-        discard catch connection.readRequest() into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try connection.readRequest(), Errors.InvalidFormatError)
     }
 }
 
@@ -756,9 +730,7 @@ func serveHttpRedirect(thread: *const Threading.Thread)
         let request = cast([..] const u8, requestText)
         Swag.require(expect client.write(request) == request.count)
         var connection = expect server.accept()
-        var error: Swag.Error
-        discard catch connection.readRequest() into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try connection.readRequest(), Errors.InvalidFormatError)
     }
 
     var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
@@ -784,9 +756,7 @@ func serveHttpRedirect(thread: *const Threading.Thread)
         let request = cast([..] const u8, requestText)
         Swag.require(expect client.write(request) == request.count)
         var connection = expect server.accept()
-        var error: Swag.Error
-        discard catch connection.readRequest() into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try connection.readRequest(), Errors.InvalidFormatError)
     }
 
     var server  = expect Http.Server.listen({address: [127, 0, 0, 1], port: 0})
@@ -806,7 +776,5 @@ func serveHttpRedirect(thread: *const Threading.Thread)
     let endpoint = expect server.localAddress()
     server.close()
     server.close()
-    var error: Swag.Error
-    discard catch TcpStream.connect(endpoint) into error
-    Swag.require(error.value() is NetworkError)
+    requireError(try TcpStream.connect(endpoint), NetworkError)
 }

@@ -15,6 +15,9 @@ struct Texts
     ui_EncodingDeclared: string = "declared by the page"        // After the encoding name: a charset label in the page decided it.
     ui_EncodingDetected: string = "detected from the bytes"     // After the encoding name: no mark or label, the bytes decided it.
     ui_ReaderView:       string = "Reader View"
+    ui_Back:             string = "Back in Page History"
+    ui_Forward:          string = "Forward in Page History"
+    ui_LinkMissing:      string = "The linked file was not found."
 }
 
 private const FrenchStringsName = "lang/fr/scope.html.tweak"

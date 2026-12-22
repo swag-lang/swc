@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Baseline and progressive Huffman-coded grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
-//! Not supported: Arithmetic coding, lossless JPEG, and unsupported chroma sampling layouts.
+//! Supported: Sequential, progressive and lossless grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Not supported: Arithmetic-coded lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns scan parsing, entropy decode, sampling, and color conversion.
 //
 #global namespace Jpg
@@ -27,20 +27,21 @@ impl Decoder
     mtd decodeProgressiveRow()
     {
         // Every MCU in this row uses the same component layout and quantization tables.
+        let source: *const Decoder = .rowSource orelse me
         var blocks: [MaxBlocksPerMcu] ProgressiveRowBlock
-        var blockCount      = 0
-        let singleComponent = .compsInScan == 1
+        var blockCount             = 0
+        let singleComponent        = .compsInScan == 1
         for componentNum in .compsInScan
         {
             let component  = .compList[componentNum]
             let horizontal = singleComponent ? 1 : .compSampH[component]
             let vertical   = singleComponent ? 1 : .compSampV[component]
-            let weights    = .quant[.compQuant[component]].storage()
+            let weights    = source.quant[.compQuant[component]].storage()
             let blockY     = .blockMcuY[component]
             .blockMcuY[component] += vertical
             for y in vertical
             {
-                let coefficients = coeffBufGetp(.coefficients[component], 0, blockY + y)
+                let coefficients = coeffBufGetp(source.coefficients[component], 0, blockY + y)
                 for x in horizontal
                 {
                     blocks[blockCount] = {coefficients + 64 * x, weights, cast(u64, horizontal) * 64}
@@ -372,7 +373,14 @@ impl Decoder
             if .progressiveFlag
             {
                 try checkDecodeCancellation()
-                .decodeProgressiveRow()
+                if let lanes = .rowLanes
+                {
+                    .renderLaneRow(lanes, unwrap .rowSource)
+                }
+                else
+                {
+                    .decodeProgressiveRow()
+                }
             }
             else
             {
@@ -633,13 +641,17 @@ impl Decoder
             return false
         }
 
-        if .progressiveFlag
+        if .progressiveFlag and not .sequentialFlag
         {
             try .validateProgressiveScan()
         }
 
         .calcMcuBlockOrder()
-        try .checkHuffTables()
+        if not .arithmeticFlag
+        {
+            try .checkHuffTables()
+        }
+
         try .checkQuantTables()
 
         if not .progressiveFlag and .decOptions.decodePixels
@@ -902,6 +914,20 @@ impl Decoder
 
         for i in MaxHuffTables where .huffNum[i].count and not .h[i].ready
         {
+            // Only a lossless scan has differences of sixteen bits.
+            var used: u64
+            for count in .huffNum[i]
+            {
+                used += count
+            }
+
+            if i < MaxHuffTables / 2 and
+               not .losslessFlag and
+               Slice.contains(.huffVal[i].toSlice()[until used], cast(u8, MaxLosslessCategory))
+            {
+                fail InvalidFormatError{"invalid JPEG DC Huffman symbol"}
+            }
+
             .makeHuffTable(i, ref .h[i])
             .h[i].ready = true
         }

@@ -182,6 +182,7 @@ impl Renderer
         }
 
         .meshFirst.add(cast(u32, .primitives.count))
+        try .marks.append(.device, scene, 0, 0, .defaultMaterial)
         try .deformation.addSkins(.device, scene)
 
         // Only explicit traced lighting selects ray queries for the probes. A blended
@@ -207,6 +208,19 @@ impl Renderer
         .prepareHardwareProbes = false
         if RayScene.isSupported(.device)
         {
+            // Every traced view measures its proxies against the same scene, whatever their order.
+            // Auto may be selected after upload. Keep the scene fit even when
+            // the uploaded view starts with a fixed spacing.
+            for index in viewSettings.count + 1 where probesSupported
+            {
+                let settings = index == viewSettings.count ? .settings : viewSettings[index]
+                if settings.globalIllumination.enabled
+                {
+                    .probeSceneBounds = scene.placedBounds(meshBoxes.toSlice())
+                    break
+                }
+            }
+
             for index in viewSettings.count + 1
             {
                 let settings   = index == viewSettings.count ? .settings : viewSettings[index]
@@ -223,15 +237,7 @@ impl Renderer
                 if tracedLighting or usesProbes
                 {
                     let probes = settings.globalIllumination
-
-                    // Auto may be selected after upload. Keep the scene fit even when
-                    // the uploaded view starts with a fixed spacing.
-                    if usesProbes and .probeSceneBounds.isEmpty()
-                    {
-                        .probeSceneBounds = scene.placedBounds(meshBoxes.toSlice())
-                    }
-
-                    let bound = Math.max(probes.proxyError, 0) * sceneProbeSpacing(probes, .probeSceneBounds)
+                    let bound  = Math.max(probes.proxyError, 0) * sceneProbeSpacing(probes, .probeSceneBounds)
                     proxyBound = proxyBound < 0 ? bound : Math.min(proxyBound, bound)
                 }
             }
@@ -447,6 +453,10 @@ impl Renderer
             entries.add(try .device.createSamplerDescriptor(handle))
         }
 
+        let markSets   = .marks.sets.count
+        let markRanges = .marks.ranges.count
+        try .marks.append(.device, scene, cast(u32, .meshFirst.count - 1), cast(u32, .materials.count), .defaultMaterial)
+        defer #fail .marks.truncate(.device, markSets, markRanges)
         if not .packFiles
         {
             .packFiles       = Memory.new!{Streaming.FileSource}()
@@ -612,6 +622,7 @@ internal impl Renderer
 
         .streamTrim  = false
         .thinShadows = false
+        .marks.clear(.device)
         .cullPrimitives.clear()
         .cullMeshes.clear()
         .cullRevision += 1
@@ -873,7 +884,7 @@ private impl Renderer
 
                 // Only the textures that were uploaded are read: the shader key lists them.
                 mask |= 1 << cast(u32, slot)
-                result.maps[slot].texture = color ? .colorEntries[image].index : .dataEntries[image].index
+                result.maps[slot].texture = .slotEntry(color ? .colorEntries[image] : .dataEntries[image], slot)
                 result.maps[slot].sampler = .defaultEntry.index
                 let sampler = scene.textures[reference.texture].sampler
                 if sampler < scene.samplers.count

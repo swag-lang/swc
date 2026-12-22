@@ -91,23 +91,19 @@ using Swag, Core, Core.Errors, Audio, Pixel
     let image    = Image.create(16, 16, .RGB8)
     var recorder = expect Mp4.SoftwareRecording.create(path, 16, 16, 90_000, 48_000, 2)
     let pacer    = expect FramePacer.create(expect FrameRate.create(30, 1), 1_000, 90_000)
-    var rejected: Swag.Error
-    discard catch recorder.end() into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch recorder.addFrame(ref image, expect pacer.slotAt(1)) into rejected
-    Swag.require(rejected.value() is BadParameterError and recorder.videoFrameCount() == 0)
+    requireError(try recorder.end(), BadParameterError)
+    requireError(try recorder.addFrame(ref image, expect pacer.slotAt(1)), BadParameterError)
+    Swag.require(recorder.videoFrameCount() == 0)
     const Odd: [1] s16 = [10]
-    discard catch recorder.addAudioFrames(Swag.makeSlice(ref Odd[0], Odd.count)) into rejected
-    Swag.require(rejected.value() is BadParameterError and recorder.audioInputFrameCount() == 0)
+    requireError(try recorder.addAudioFrames(Swag.makeSlice(ref Odd[0], Odd.count)), BadParameterError)
+    Swag.require(recorder.audioInputFrameCount() == 0)
     expect recorder.addFrame(ref image, expect pacer.slotAt(0))
     const Pair: [2] s16 = [10, 20]
     expect recorder.addAudioFrames(Swag.makeSlice(ref Pair[0], Pair.count))
     expect recorder.end()
     Swag.require(recorder.audioInputFrameCount() == 1 and recorder.audioPacketCount() == 2)
-    discard catch recorder.addFrame(ref image, expect pacer.slotAt(1)) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch recorder.addAudioFrames(Swag.makeSlice(ref Pair[0], Pair.count)) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try recorder.addFrame(ref image, expect pacer.slotAt(1)), BadParameterError)
+    requireError(try recorder.addAudioFrames(Swag.makeSlice(ref Pair[0], Pair.count)), BadParameterError)
 }
 
 // A sink failure after H.264 advances makes the software recorder terminal.
@@ -120,17 +116,12 @@ using Swag, Core, Core.Errors, Audio, Pixel
     var recorder = expect Mp4.SoftwareRecording.createVideoOnly(path, 16, 16, 90_000)
     expect recorder.closeSinkForTest()
 
-    var rejected: Swag.Error
-    discard catch recorder.addFrame(ref image, expect pacer.slotAt(0)) into rejected
-    Swag.require(rejected.value() is BadParameterError and recorder.videoFrameCount() == 0)
+    requireError(try recorder.addFrame(ref image, expect pacer.slotAt(0)), BadParameterError)
+    Swag.require(recorder.videoFrameCount() == 0)
 
-    var repeated: Swag.Error
-    discard catch recorder.addFrame(ref image, expect pacer.slotAt(0)) into repeated
-    Swag.require(repeated.value() is BadParameterError)
-    discard catch recorder.flush() into repeated
-    Swag.require(repeated.value() is BadParameterError)
-    discard catch recorder.end() into repeated
-    Swag.require(repeated.value() is BadParameterError)
+    requireError(try recorder.addFrame(ref image, expect pacer.slotAt(0)), BadParameterError)
+    requireError(try recorder.flush(), BadParameterError)
+    requireError(try recorder.end(), BadParameterError)
 }
 
 // A failed AAC packet submission makes the software recorder terminal after PCM was consumed.
@@ -142,16 +133,11 @@ using Swag, Core, Core.Errors, Audio, Pixel
     var samples: [2_048] s16
     expect recorder.closeSinkForTest()
 
-    var rejected: Swag.Error
-    discard catch recorder.addAudioFrames(Swag.makeSlice(ref samples[0], samples.count)) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try recorder.addAudioFrames(Swag.makeSlice(ref samples[0], samples.count)), BadParameterError)
     Swag.require(recorder.audioInputFrameCount() > 0 and recorder.audioPacketCount() > 0)
 
-    var repeated: Swag.Error
-    discard catch recorder.addAudioFrames(Swag.makeSlice(ref samples[0], samples.count)) into repeated
-    Swag.require(repeated.value() is BadParameterError)
-    discard catch recorder.end() into repeated
-    Swag.require(repeated.value() is BadParameterError)
+    requireError(try recorder.addAudioFrames(Swag.makeSlice(ref samples[0], samples.count)), BadParameterError)
+    requireError(try recorder.end(), BadParameterError)
 }
 
 // Lost screen slots repeat the last picture and remain visible as reported recorder frames.
@@ -163,12 +149,10 @@ using Swag, Core, Core.Errors, Audio, Pixel
     Memory.set(image.pixels.storage(), 90, image.pixels.count)
     var recorder = expect Mp4.SoftwareRecording.create(path, 16, 16, 90_000, 48_000, 1)
     let pacer    = expect FramePacer.create(expect FrameRate.create(60, 1), 1_000, 90_000)
-    var rejected: Swag.Error
-    discard catch recorder.repeatLastFrame(expect pacer.slotAt(0)) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try recorder.repeatLastFrame(expect pacer.slotAt(0)), BadParameterError)
     expect recorder.addFrame(ref image, expect pacer.slotAt(0))
-    discard catch recorder.repeatLastFrame(expect pacer.slotAt(2)) into rejected
-    Swag.require(rejected.value() is BadParameterError and recorder.videoFrameCount() == 1)
+    requireError(try recorder.repeatLastFrame(expect pacer.slotAt(2)), BadParameterError)
+    Swag.require(recorder.videoFrameCount() == 1)
     for index in 1_u64 until 4
     {
         expect recorder.repeatLastFrame(expect pacer.slotAt(index))

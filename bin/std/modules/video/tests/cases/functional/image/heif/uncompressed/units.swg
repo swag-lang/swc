@@ -34,7 +34,5 @@ using Swag, Core, Core.Errors, Pixel
         bytes[position] = 0
     }
 
-    var error: Swag.Error
-    discard catch Image.decode(path, bytes.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode(path, bytes.toSlice()), InvalidFormatError)
 }

@@ -80,9 +80,7 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     expect host.app.registerUserHotKey(.CtrlShift, .F7, Second, ref host.root)
     var draft: Array!{ShortcutOverride}
     setShortcutOverride(ref draft, First, .CtrlShift, .F7)
-    var error: Swag.Error
-    catch host.app.updateShortcuts(draft) into error
-    Swag.require(not error.isEmpty())
+    requireError(try host.app.updateShortcuts(draft))
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F6).id == First)
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F7).id == Second)
 
@@ -105,9 +103,7 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     expect host.app.registerHotKey(.CtrlShift, .F7, Second, ref host.root)
     var draft: Array!{ShortcutOverride}
     setShortcutOverride(ref draft, First, .CtrlShift, .F7)
-    var error: Swag.Error
-    catch host.app.updateShortcuts(draft) into error
-    Swag.require(not error.isEmpty())
+    requireError(try host.app.updateShortcuts(draft))
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F7).id == Second)
 
     let path = Testing.tempFilePath("gui-shortcuts-", ".scc")
@@ -115,9 +111,7 @@ func shortcutState(_: *Wnd, evt: IEvent)->bool
     defer catch File.delete(path)
     host.app.setStatePath(Path.combine(path, "preferences.scc"))
     setShortcutOverride(ref draft, First, .CtrlShift, .F8)
-    var saveError: Swag.Error
-    catch host.app.updateShortcuts(draft) into saveError
-    Swag.require(not saveError.isEmpty())
+    requireError(try host.app.updateShortcuts(draft))
     Swag.require(host.app.shortcutOverrides.isEmpty())
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F6).id == First)
     Swag.require(host.app.hotKeyShortcut(.CtrlShift, .F8).id == null)

@@ -29,7 +29,7 @@ using Core, Gui, Pixel
     Swag.require(visible.end - visible.first < 100 and explorer.shown.count == 20_000)
     explorer.setMode(.Details)
     Swag.require(explorer.selected == 1234 and explorer.list.focusIndex == 1234)
-    explorer.filter.setText("File 1234.txt")
+    explorer.filter.setText("\"File 1234.txt\"")
     Swag.require(explorer.shown.count == 1 and explorer.shown[0] == 1234)
 }
 
@@ -77,4 +77,33 @@ using Core, Gui, Pixel
     {
         Swag.require(entry.archiveItems == 7)
     }
+}
+
+// Tens of thousands of entries are cut in one pass, and the grid still finds and paints only what
+// it shows.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Files = 60_000
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window   = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let explorer = Explorer.create(window.documentPanel, window)
+    for index in Files
+    {
+        explorer.entries.add({name: Format.toString("file %.x%", index, index % 500), attempted: true})
+    }
+
+    explorer.sortBy(cast(u32, ExplorerColumn.Type), false)
+    explorer.setMode(.Medium)
+    window.applyLayout()
+    Swag.require(explorer.groups.count == 500 and explorer.groups[499].firstRow == Files - 120)
+    explorer.grid.select(Files - 1)
+    let range = explorer.grid.visibleRange()
+    Swag.require(range.end == Files and range.end - range.first < 100)
+    Swag.require(explorer.grid.flow.pinned(explorer.grid.scrollPos.y).band == 499)
+    Swag.require(host.render(explorer.grid).isValid())
+    explorer.setMode(.Details)
+    Swag.require(explorer.list.virtualSections().count == 500)
 }

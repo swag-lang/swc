@@ -43,6 +43,7 @@ namespace swc::PE
     constexpr uint32_t WEAK_SEARCH_LIBRARY     = 2;
     constexpr uint32_t WEAK_SEARCH_ALIAS       = 3;
     constexpr uint16_t SYM_DTYPE_FUNCTION      = 2;
+    constexpr uint8_t  COMDAT_NO_DUPLICATES    = 1;
     constexpr uint8_t  COMDAT_SELECT_ANY       = 2;
     constexpr uint8_t  COMDAT_ASSOCIATIVE      = 5;
 

@@ -127,6 +127,9 @@ namespace ViewerCommands
     const ModeRead = "scope.explore.mode.get"
     const TreeMode = "scope.explore.mode.toggleTree"
 
+    const GroupsRead = "scope.explore.groups.get"
+    const JumpToName = "scope.explore.jumpToName"
+
     // Each family is ordered like its matching Explorer enum.
     const Modes = ["scope.explore.mode.0", "scope.explore.mode.1", "scope.explore.mode.2",
                    "scope.explore.mode.3", "scope.explore.mode.4", ModeAuto]
@@ -283,7 +286,7 @@ impl ViewerWindow
                                                fail BadParameterError{"Pinning needs a folder"}
                                            }
                                        }}
-            try catalog.add("scope.explorer", strings.explore_View, [read, tree, search, pin])
+            try catalog.add("scope.explorer", strings.explore_View, [read, tree, search, explorerGroupsCommand(explorer), explorerJumpCommand(explorer), pin])
         }
 
         let workspace = .workspace
@@ -1175,10 +1178,9 @@ impl ViewerWindow
         search.request(me, results.query)
 
         // Filter the previous answer against the current input while the full search runs.
-        let query     = FileSearchQuery.create(results.query)
-        let nameQuery = Lens.Query.create(query.name())
-        let current   = search.resultsQuery == results.query
-        let count     = current ? cast(u32, Math.min(search.results.count, Swag.U32.Max)) : 0_u32
+        let query   = FileSearchQuery.create(results.query)
+        let current = search.resultsQuery == results.query
+        let count   = current ? cast(u32, Math.min(search.results.count, Swag.U32.Max)) : 0_u32
         if denied.count
         {
             results.setNotice(Format.toString(texts.lens_FileIndexDenied, denied), texts.lens_RestartForIndex, IndexRestartCommand)
@@ -1193,7 +1195,7 @@ impl ViewerWindow
             }
 
             let name  = Path.fileName(item.path) orelse item.path.toString()
-            let entry = matches.addEntry(name, Lens.match(nameQuery, name))
+            let entry = matches.addEntry(name, query.describe(name))
             entry.id         = item.directory ? ViewerCommands.Explore : ViewerCommands.Open
             entry.pathDetail = true
             .describeFileResult(entry, item.path, item.directory)

@@ -122,8 +122,9 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     var autofitShapes    = 0_u32
     for shape in dataMatrix.shapes
     {
-        braces += shape.rightBrace ? 1 : 0
-        horizontalBraces += shape.rightBrace and
+        let brace = shape.geometryKind == "rightBrace" and shape.vector and shape.geometry().paths.count == 2
+        braces += brace ? 1 : 0
+        horizontalBraces += brace and
                             (shape.rotation == 90 or
                              shape.rotation == 270 or
                              shape.rotation == -90 or
@@ -140,8 +141,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(braces == 2 and horizontalBraces == 1 and autofitShapes == 1 and not dataMatrix.simplified)
     let canvas = dataMatrix.canvasHtml(deck.width, deck.height)
     Swag.require(Utf8.contains(canvas, "font-size:2.6979vw") and Utf8.contains(canvas, "--swag-line-height:0.9600"))
-    Swag.require(Utf8.contains(canvas, "clip-path:polygon(100% 0,86% 4%"))
-    Swag.require(Utf8.contains(canvas, "clip-path:polygon(0 100%,4% 86%"))
+    Swag.require(Utf8.contains(canvas, "src=\"data:image/svg+xml;base64,"))
 }
 
 // The licensed Euclidean-distance slide retains both native tables and reports its OLE plot.
@@ -267,9 +267,13 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         Swag.require(Utf8.contains(shape.html, "data:image/png;base64,"))
     }
 
+    // The outlined arrow is drawn from its path, so its border follows the head.
+    for ref shape in noise.shapes where shape.rightArrow
+    {
+        Swag.require(shape.vector and shape.geometry().paths[0].commands.count == 8)
+    }
+
     Swag.require(arrows == 1 and blueSquareBullets == 1 and pictures == 2 and noise.omittedImages == 0)
-    let canvas = noise.canvasHtml(deck.width, deck.height)
-    Swag.require(Utf8.contains(canvas, "clip-path:polygon(0 20%,68% 20%,68% 0,100% 50%"))
 }
 
 // Navigation, outline selection and text mode keep the current slide and fit authored aspect.

@@ -27,9 +27,7 @@ const SandboxStartupOutsideArg = "--swag-sandbox-outside="
         Swag.require(Env.isSandboxed())
         Swag.require(Env.sandboxRoot() == Path.combine(outside, "root").toString())
 
-        var denied: Swag.Error
-        discard catch File.writeAllText(Path.combine(outside, "marker"), "escaped") into denied
-        Swag.require(denied.value() is Errors.SandboxError)
+        requireError(try File.writeAllText(Path.combine(outside, "marker"), "escaped"), Errors.SandboxError)
         Env.exit(37)
     }
 }

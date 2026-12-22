@@ -14,7 +14,7 @@ private const CfbMiniSectorSize = 64_u64
 private const CfbEndOfChain     = 0xFFFF_FFFE_u32
 private const CfbNoStream       = 0xFFFF_FFFF_u32
 private const CfbFatSector      = 0xFFFF_FFFD_u32
-const CfbMsiClass       = "000C1084-0000-0000-C000-000000000046"
+const CfbMsiClass               = "000C1084-0000-0000-C000-000000000046"
 private const CfbMsiTablePrefix = "\u4840"
 private const CfbMsiAlphabet    = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._"
 
@@ -106,11 +106,11 @@ impl CfbDirectory
 
         // The header lists the first allocation sectors. A larger file lists the others in a chain
         // of sectors, each ending with the number of the next one.
-        var seen:  HashSet!{u32}
-        var table  = 76_u64
-        var slots  = cast(u64, CfbInlineFatLimit)
-        var next   = .image.u32At(68)
-        var slot   = 0_u64
+        var seen: HashSet!{u32}
+        var table = 76_u64
+        var slots = cast(u64, CfbInlineFatLimit)
+        var next  = .image.u32At(68)
+        var slot  = 0_u64
         for cast(u64, fatCount)
         {
             if slot == slots

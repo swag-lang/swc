@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns macroblock syntax, residuals, motion data, and reconstruction scheduling.
 //
 #global namespace H264
@@ -58,12 +58,12 @@ struct MbExtraJobs
 // A DC block keeps its levels in scan order, as they go through a transform of their own
 // first. Every other block holds its coefficients dequantized and in raster order, so the
 // inverse transform reads it in place.
-struct MbResidual
+struct MbResidual!{C}
 {
-    lumaDc:     [16] s16
-    lumaCoeffs: [256] s16     // Sixteen per 4x4 block or sixty-four per 8x8 quadrant.
-    chromaDc:   [8] s16       // Four per plane.
-    chromaAc:   [128] s16     // Sixteen per chroma block; the DC joins at reconstruction.
+    lumaDc:     [16] C
+    lumaCoeffs: [256] C     // Sixteen per 4x4 block or sixty-four per 8x8 quadrant.
+    chromaDc:   [8] C       // Four per plane.
+    chromaAc:   [128] C     // Sixteen per chroma block; the DC joins at reconstruction.
 }
 
 // An identity multiplier for the shift used by each entropy coefficient store.
@@ -76,10 +76,10 @@ private const BypassScale8: [64] u32 = [
     64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64]
 
 // The coefficients of the two colour planes of a 4:2:2 macroblock.
-struct MbResidual422
+struct MbResidual422!{C}
 {
-    dc: [16] s16      // Eight DC coefficients per plane.
-    ac: [256] s16     // Eight 4x4 blocks per plane.
+    dc: [16] C      // Eight DC coefficients per plane.
+    ac: [256] C     // Eight 4x4 blocks per plane.
 }
 
 // The coefficients of the two colour planes of a 4:4:4 macroblock.
@@ -88,11 +88,18 @@ struct MbResidual422
 // storage rather than the four small chroma blocks of a 4:2:0 macroblock. It lives apart from
 // [[Video.H264.MbResidual]] because a 4:2:0 stream, which is nearly every stream, would
 // otherwise pay for it at every macroblock of every picture.
-struct MbResidual444
+struct MbResidual444!{C}
 {
-    dc: [32] s16      // Sixteen Intra_16x16 DC coefficients per plane.
-    ac: [512] s16     // Sixteen coefficients per raster 4x4 block, per plane.
-    t8: [512] s16     // Sixty-four coefficients per 8x8 quadrant, per plane.
+    dc: [32] C      // Sixteen Intra_16x16 DC coefficients per plane.
+    ac: [512] C     // Sixteen coefficients per raster 4x4 block, per plane.
+    t8: [512] C     // Sixty-four coefficients per 8x8 quadrant, per plane.
+}
+
+// The coefficients of one macroblock whose samples have more than eight bits.
+struct DeepResidual
+{
+    luma:   MbResidual!{s32}
+    planes: MbResidual444!{s32}
 }
 
 // Where one colour plane of a macroblock keeps what it needs to be parsed and reconstructed.
@@ -100,13 +107,13 @@ struct MbResidual444
 // Luma answers with its own arrays and a 4:4:4 colour plane with the matching part of
 // [[Video.H264.MbResidual444]], which is the whole of the difference between them: everything
 // downstream of this takes the plane's storage and runs the same code.
-struct PlaneResidual
+struct PlaneResidual!{C}
 {
     // Luma borrows the same coefficients for the two mutually exclusive transform sizes.
-    dc: [*] s16     // Sixteen Intra_16x16 DC coefficients.
-    ac: [*] s16     // Sixteen coefficients per raster 4x4 block.
-    t8: [*] s16     // Sixty-four coefficients per 8x8 quadrant.
-    nz: [*] u8      // Nonzero counts per raster 4x4 block, with the CAVLC count semantics.
+    dc: [*] C      // Sixteen Intra_16x16 DC coefficients.
+    ac: [*] C      // Sixteen coefficients per raster 4x4 block.
+    t8: [*] C      // Sixty-four coefficients per 8x8 quadrant.
+    nz: [*] u8     // Nonzero counts per raster 4x4 block, with the CAVLC count semantics.
 }
 
 // One parsed macroblock, whatever the entropy coding. Its frequently scanned control and motion
@@ -139,7 +146,8 @@ struct Mb
     cbpChroma:    u32
     qp:           s32
 
-    residual:      maybe *MbResidual
+    // The coefficients: 16-bit ones, or 32-bit ones when samples have more than eight bits.
+    residual:      maybe *void     // A `MbResidual`.
     extraResidual: maybe *void     // The colour plane storage of a 4:2:2 or 4:4:4 macroblock.
 
     // Nonzero bookkeeping, CAVLC count semantics.
@@ -151,6 +159,13 @@ struct Mb
     nzCr:        [16] u8
     dcFlags:     [3] u8
     codedBlocks: [16] u8     // Any coefficient in the block, for deblocking.
+}
+
+impl Mb
+{
+    // Returns the luma and 4:2:0 chroma coefficients of the macroblock.
+    #[Swag.Inline]
+    mtd const coefficients!{C}()->*MbResidual!{C} => cast(*MbResidual!{C}, unwrap .residual)
 }
 
 // One neighbor's motion state, as the motion vector prediction reads it. The differences and
@@ -1035,8 +1050,8 @@ impl Slice
                     let tb    = Math.clamp(currentPoc - poc0, -128, 127)
                     let tx    = (16384 + Math.abs(td / 2)) / td
                     let scale = Math.clamp((tb * tx + 32) >> 6, -1024, 1023)
-                    mvL0 = [cast(s16, ((scale * colMvX + 128) >> 8)), cast(s16, ((scale * colMvY + 128) >> 8))]
-                    mvL1 = [cast(s16, (cast(s32, mvL0[0]) - colMvX)), cast(s16, (cast(s32, mvL0[1]) - colMvY))]
+                    mvL0 = [cast #wrap(s16, ((scale * colMvX + 128) >> 8)), cast #wrap(s16, ((scale * colMvY + 128) >> 8))]
+                    mvL1 = [cast #wrap(s16, (cast(s32, mvL0[0]) - colMvX)), cast #wrap(s16, (cast(s32, mvL0[1]) - colMvY))]
                 }
 
                 var refs: [2] s8 = [cast(s8, refL0), 0]
@@ -1239,7 +1254,7 @@ impl Slice
         }
 
         let offset = .bits.bitPos >> 3
-        .cabac.initContexts(.qp, .header.type, .header.cabacInitIdc)
+        .cabac.initContexts(.qp - .dec!.sps!.qpOffset(), .header.type, .header.cabacInitIdc)
         .cabac.start(unwrap .bits.data + offset, .bits.size - offset)
     }
 
@@ -1276,7 +1291,7 @@ impl Slice
             return
         }
 
-        let residual = unwrap mb.residual
+        let residual = ref .scratchResidual
         if mb.class == MbClassIntra16x16
         {
             Memory.clear(ref residual.lumaDc, #sizeof(residual.lumaDc))
@@ -1352,6 +1367,13 @@ impl Slice
             // Full macroblocks can leave uncoded blocks untouched while parsing, and intra
             // reconstruction reads those blocks later. Skipped inter macroblocks have no
             // residual by definition, so their zero bookkeeping keeps these arrays unreachable.
+            Memory.set(ref mb.intraModes, cast(u8, IntraDc), #sizeof(mb.intraModes))
+            if dec.sps!.bitDepth > 8
+            {
+                .prepareDeepResidual(mb)
+                return
+            }
+
             if dec.inlineRecon
             {
                 mb.residual = ref .scratchResidual
@@ -1363,15 +1385,14 @@ impl Slice
                 mb.residual = ref dec.parsedResiduals[entry]
             }
 
-            Memory.set(ref mb.intraModes, cast(u8, IntraDc), #sizeof(mb.intraModes))
             if mb.residual == ref .scratchResidual and not .scratchClean
             {
-                Memory.clear(mb.residual, #sizeof(MbResidual))
+                Memory.clear(mb.residual, #sizeof(MbResidual!{s16}))
             }
 
             .scratchClean = false
 
-            if dec.sps!.is444()
+            if dec.sps.is444()
             {
                 if dec.inlineRecon
                 {
@@ -1384,7 +1405,7 @@ impl Slice
                     mb.extraResidual = ref dec.parsedResiduals444[entry]
                 }
 
-                Memory.clear(mb.extraResidual, #sizeof(MbResidual444))
+                Memory.clear(mb.extraResidual, #sizeof(MbResidual444!{s16}))
             }
             else if dec.sps.is422()
             {
@@ -1399,8 +1420,30 @@ impl Slice
                     mb.extraResidual = ref dec.parsedResiduals422[entry]
                 }
 
-                Memory.clear(mb.extraResidual, #sizeof(MbResidual422))
+                Memory.clear(mb.extraResidual, #sizeof(MbResidual422!{s16}))
             }
+        }
+    }
+
+    // Gives a macroblock of deeper samples cleared storage for the coefficients its format can code.
+    private mtd prepareDeepResidual(mb: *Mb)
+    {
+        let dec    = unwrap .dec
+        var record = cast(u64, .sliceId) - 1
+        if not dec.inlineRecon
+        {
+            record = dec.deepResiduals.count
+            dec.deepResiduals.resize(record + 1)
+        }
+
+        let residual = ref dec.deepResiduals[record]
+        mb.residual = ref residual.luma
+        Memory.clear(ref residual.luma, #sizeof(residual.luma))
+        if dec.sps!.is444() or dec.sps.is422()
+        {
+            // The planes of a 4:4:4 macroblock need more room than those of a 4:2:2 one.
+            mb.extraResidual = ref residual.planes
+            Memory.clear(ref residual.planes, #sizeof(residual.planes))
         }
     }
 
@@ -1464,6 +1507,12 @@ impl Slice
     #[Swag.Inline]
     mtd advanceMb()
     {
+        if .groupMap
+        {
+            .advanceInGroup()
+            return
+        }
+
         .mbAddr += 1
         .mbX    += 1
         if .mbX == .dec!.sps!.mbWidth
@@ -1485,6 +1534,23 @@ impl Slice
                 .dec.scheduleParsedRows(cast(u32, .mbY))
             }
         }
+    }
+
+    // Moves to the next macroblock of the slice group.
+    private mtd advanceInGroup()
+    {
+        let sps     = unwrap .dec!.sps
+        let map     = unwrap .groupMap
+        let mbCount = cast(u32, (sps.mbWidth * sps.mbHeight))
+        let group   = map[.mbAddr]
+        .mbAddr += 1
+        while .mbAddr < mbCount and map[.mbAddr] != group
+        {
+            .mbAddr += 1
+        }
+
+        .mbX = cast(s32, .mbAddr) % sps.mbWidth
+        .mbY = cast(s32, .mbAddr) / sps.mbWidth
     }
 
     // Parses one full macroblock with CAVLC entropy coding.
@@ -1575,17 +1641,55 @@ impl Slice
 
         if mb.cbpLuma != 0 or mb.cbpChroma != 0 or mb.class == MbClassIntra16x16
         {
-            let delta = .bits.se()
-            if delta < -26 or delta > 25
-            {
-                fail InvalidFormatError{"H.264 macroblock QP delta is out of range"}
-            }
-
-            .qp = (.qp + delta + 52) % 52
+            try .applyQpDelta(.bits.se())
         }
 
         mb.qp = .qp
-        try .parseResidualCavlc(mb)
+        if .partitions.isUsed
+        {
+            try .parsePartitionedResidual(mb)
+        }
+        else if .dec.sps!.bitDepth > 8
+        {
+            try .parseResidualCavlc!{s32}(mb)
+        }
+        else
+        {
+            try .parseResidualCavlc!{s16}(mb)
+        }
+    }
+
+    // Parses a residual that lies in another partition than the rest of the macroblock. A macroblock
+    // whose partition is missing has none.
+    private mtd parsePartitionedResidual(mb: *Mb) fail
+    {
+        let part = mb.class == MbClassInter ? 1_u64 : 0_u64
+        if not .partitions.present[part]
+        {
+            return
+        }
+
+        Core.swap(ref .bits, ref .partitions.bits[part])
+        defer Core.swap(ref .bits, ref .partitions.bits[part])
+        try .parseResidualCavlc!{s16}(mb)
+        if .bits.overran
+        {
+            fail InvalidFormatError{"H.264 slice data partition is truncated"}
+        }
+    }
+
+    // Moves the quantizer by what a macroblock states, wrapping over its range, section 7.4.5.
+    #[Swag.Inline]
+    mtd applyQpDelta(delta: s32) fail
+    {
+        let count = 52 + .dec!.sps!.qpOffset()
+        if delta < -(count / 2) or delta >= count / 2
+        {
+            fail InvalidFormatError{"H.264 macroblock QP delta is out of range"}
+        }
+
+        let qp = .qp + delta
+        .qp = qp < 0 ? qp + count : qp >= count ? qp - count : qp
     }
 
     // Reports whether every inter partition of the macroblock is at least 8x8.
@@ -1790,6 +1894,11 @@ impl Slice
     // Reads the raw samples of an I_PCM macroblock.
     mtd parsePcm(mb: *Mb) fail
     {
+        if .partitions.isUsed
+        {
+            fail UnsupportedFormatError{"video decoder does not support raw macroblocks in H.264 data partitions"}
+        }
+
         let dec   = unwrap .dec
         var frame = unwrap dec.current
         if .pair.isField
@@ -1814,33 +1923,20 @@ impl Slice
             }
         }
 
-        for row in 16_s32
-        {
-            for column in 16_s32
-            {
-                frame.pixLuma(mb.mbX * 16 + column, mb.mbY * 16 + row)[0] = cast(u8, .bits.read(8))
-            }
-        }
-
-        if dec.sps!.chromaArrayType != 0
-        {
-            let chromaMbWidth  = 16 >> dec.sps.chromaShift()
-            let chromaMbHeight = 16 >> dec.sps.chromaShiftY()
-            for plane in 2_u32
-            {
-                for row in chromaMbHeight
-                {
-                    for column in chromaMbWidth
-                    {
-                        frame.pixChroma(plane, mb.mbX * chromaMbWidth + column, mb.mbY * chromaMbHeight + row)[0] = cast(u8, .bits.read(8))
-                    }
-                }
-            }
-        }
-
-        if .bits.overran
+        let chroma      = dec.sps!.chromaArrayType == 0 ? 0_u32 : 2_u32
+        let sampleCount = 256 + chroma * (256 >> cast(u32, dec.sps.chromaShift() + dec.sps.chromaShiftY()))
+        if .bits.overran or .bits.bitPos + sampleCount * dec.sps.bitDepth > .bits.size * 8
         {
             fail InvalidFormatError{"H.264 PCM macroblock is truncated"}
+        }
+
+        if dec.sps.bitDepth > 8
+        {
+            .readPcmSamples!{u16}(mb, frame)
+        }
+        else
+        {
+            .readPcmSamples!{u8}(mb, frame)
         }
 
         // A PCM macroblock counts as fully coded for every prediction that looks at it.
@@ -1876,7 +1972,50 @@ impl Slice
         }
 
         // I_PCM uses QP zero for deblocking. The next coded macroblock inherits the slice QP.
-        mb.qp = 0
+        mb.qp = dec.sps.qpOffset()
+    }
+
+    private func readPcmSamples!{T}(me, mb: *Mb, frame: *Frame)
+    {
+        let sps = unwrap .dec!.sps
+        for row in 16_s32
+        {
+            .readPcmRow!{T}(frame.lumaAt!{T}(mb.mbX * 16, mb.mbY * 16 + row), 16, sps.bitDepth)
+        }
+
+        if sps.chromaArrayType == 0
+        {
+            return
+        }
+
+        let chromaMbWidth  = 16 >> sps.chromaShift()
+        let chromaMbHeight = 16 >> sps.chromaShiftY()
+        for plane in 2_u32
+        {
+            for row in chromaMbHeight
+            {
+                .readPcmRow!{T}(frame.chromaAt!{T}(plane, mb.mbX * chromaMbWidth, mb.mbY * chromaMbHeight + row), cast(u64, chromaMbWidth), sps.bitDepth)
+            }
+        }
+    }
+
+    // Reads one row of raw samples, which the caller found to be there.
+    #[Swag.Inline]
+    private func readPcmRow!{T}(me, destination: [*] T, width: u64, bitDepth: u32)
+    {
+        #static if T == u8
+        {
+            // Eight-bit samples stay on byte boundaries.
+            Memory.copy(destination, unwrap .bits.data + (.bits.bitPos >> 3), width)
+            .bits.bitPos += width * 8
+        }
+        else
+        {
+            for column in width
+            {
+                destination[column] = cast(T, .bits.read(bitDepth))
+            }
+        }
     }
 
     // Parses the prediction of one P macroblock; `mbType` is the inter code 0..4.
@@ -2038,7 +2177,7 @@ impl Slice
     {
         let geometry    = .partGeometry(mb.shape, part)
         let predicted   = .predictMv(mb, list, geometry.x4, geometry.y4, geometry.w4, refIdx, geometry.hint)
-        var mv: [2] s16 = [cast(s16, (cast(s32, predicted[0]) + cast(s32, mvd[0]))), cast(s16, (cast(s32, predicted[1]) + cast(s32, mvd[1])))]
+        var mv: [2] s16 = [cast #wrap(s16, (cast(s32, predicted[0]) + cast(s32, mvd[0]))), cast #wrap(s16, (cast(s32, predicted[1]) + cast(s32, mvd[1])))]
         .assignMotion(mb, list, geometry.x4, geometry.y4, geometry.w4, geometry.h4, refIdx, mv, mvd, false)
 
         // Jobs merge the two lists: the first list to arrive creates the job, the second
@@ -2217,7 +2356,7 @@ impl Slice
 
             let mvd         = try .parseMvd(mb, list, x4, y4)
             let predicted   = .predictMv(mb, list, x4, y4, w4, refIdx, 0)
-            var mv: [2] s16 = [cast(s16, (cast(s32, predicted[0]) + cast(s32, mvd[0]))), cast(s16, (cast(s32, predicted[1]) + cast(s32, mvd[1])))]
+            var mv: [2] s16 = [cast #wrap(s16, (cast(s32, predicted[0]) + cast(s32, mvd[0]))), cast #wrap(s16, (cast(s32, predicted[1]) + cast(s32, mvd[1])))]
             .assignMotion(mb, list, x4, y4, w4, h4, refIdx, mv, mvd, false)
 
             var refs: [2] s8 = [-1, -1]
@@ -2612,14 +2751,14 @@ impl Slice
     }
 
     // Parses every residual block of the macroblock with CAVLC coding, section 7.3.5.3.
-    mtd parseResidualCavlc(mb: *Mb) fail
+    func parseResidualCavlc!{C}(me, mb: *Mb) fail
     {
         // A 4:4:4 macroblock codes its colour planes exactly as luma, one whole plane after
         // another and all three under the same coded block pattern.
         let planes = .dec!.sps!.is444() ? 3_u32 : 1_u32
         for plane in planes
         {
-            try .parsePlaneResidualCavlc(mb, plane)
+            try .parsePlaneResidualCavlc!{C}(mb, plane)
         }
 
         if planes > 1 or mb.cbpChroma == 0
@@ -2629,22 +2768,22 @@ impl Slice
 
         if .dec.sps!.is422()
         {
-            let residual = cast(*MbResidual422, unwrap mb.extraResidual)
-            try .parseChromaResidualCavlc!{8}(mb, residual.dc.buffer, residual.ac.buffer)
+            let residual = cast(*MbResidual422!{C}, unwrap mb.extraResidual)
+            try .parseChromaResidualCavlc!{8, C}(mb, residual.dc.buffer, residual.ac.buffer)
         }
         else
         {
-            let residual = unwrap mb.residual
-            try .parseChromaResidualCavlc!{4}(mb, residual.chromaDc.buffer, residual.chromaAc.buffer)
+            let residual = mb.coefficients!{C}()
+            try .parseChromaResidualCavlc!{4, C}(mb, residual.chromaDc.buffer, residual.chromaAc.buffer)
         }
     }
 
-    func parseChromaResidualCavlc!{Blocks: u32}(me, mb: *Mb, dc, ac: [*] s16) fail
+    func parseChromaResidualCavlc!{Blocks: u32, C}(me, mb: *Mb, dc, ac: [*] C) fail
     {
         // Chroma DC, both planes.
         for plane in 2_u64
         {
-            let count = try residualCavlc!{Blocks}(ref .bits, Blocks == 8 ? -2 : -1, dc + plane * Blocks)
+            let count = try residualCavlc!{Blocks, C}(ref .bits, Blocks == 8 ? -2 : -1, dc + plane * Blocks)
             mb.dcFlags[1 + plane] = count > 0 ? 1 : 0
         }
 
@@ -2657,11 +2796,11 @@ impl Slice
                 for block in cast(s32, Blocks)
                 {
                     let nC    = .chromaNc(mb, cast(u32, plane), block & 1, block >> 1)
-                    var levels: [16] s16
-                    let count = try residualCavlc!{15}(ref .bits, nC, levels.buffer)
+                    var levels: [16] C
+                    let count = try residualCavlc!{15, C}(ref .bits, nC, levels.buffer)
                     if count
                     {
-                        storeLevels!{15}(ref levels, ac + (plane * Blocks + cast(u64, block)) * 16, ResidualOrderAc + .scanOrders, scale, 4)
+                        storeLevels!{15, C}(ref levels, ac + (plane * Blocks + cast(u64, block)) * 16, ResidualOrderAc + .scanOrders, scale, 4)
                     }
 
                     if plane == 0
@@ -2682,15 +2821,15 @@ impl Slice
     // Only luma feeds the deblocking strength: the boundary filter reads the luma transform
     // coefficients whatever the chroma format, so a colour plane writes its nonzero counts for
     // the entropy contexts and nothing else.
-    mtd parsePlaneResidualCavlc(mb: *Mb, plane: u32) fail
+    func parsePlaneResidualCavlc!{C}(me, mb: *Mb, plane: u32) fail
     {
-        let storage   = .planeResidual(mb, plane)
+        let storage   = .planeResidual!{C}(mb, plane)
         let isIntra16 = mb.class == MbClassIntra16x16
         let isLuma    = plane == 0
         if isIntra16
         {
             let nC    = .planeNc(mb, plane, 0, 0)
-            let count = try residualCavlc!{16}(ref .bits, nC, storage.dc)
+            let count = try residualCavlc!{16, C}(ref .bits, nC, storage.dc)
             mb.dcFlags[cast(u64, plane)] = count > 0 ? 1 : 0
             if count > 0 and isLuma
             {
@@ -2718,21 +2857,21 @@ impl Slice
                 let bx     = raster & 3
                 let by     = raster >> 2
                 let nC     = .planeNc(mb, plane, bx, by)
-                var levels: [16] s16
+                var levels: [16] C
                 var count:  u32
                 if isIntra16
                 {
-                    count = try residualCavlc!{15}(ref .bits, nC, levels.buffer)
+                    count = try residualCavlc!{15, C}(ref .bits, nC, levels.buffer)
                     if count
                     {
-                        storeLevels!{15}(ref levels, storage.ac + cast(u64, raster) * 16, ResidualOrderAc + .scanOrders, scale4, 4)
+                        storeLevels!{15, C}(ref levels, storage.ac + cast(u64, raster) * 16, ResidualOrderAc + .scanOrders, scale4, 4)
                     }
                 }
                 else if mb.transform8x8
                 {
                     // CAVLC codes an 8x8 block as four interleaved 4x4 blocks: the levels of
                     // this cell sit at every fourth position of the 8x8 scan.
-                    count = try residualCavlc!{16}(ref .bits, nC, levels.buffer)
+                    count = try residualCavlc!{16, C}(ref .bits, nC, levels.buffer)
                     let block = storage.t8 + cast(u64, quad) * 64
                     for coefficient in 16_u64
                     {
@@ -2743,15 +2882,15 @@ impl Slice
                         }
 
                         let position = cast(u64, ResidualOrder[ResidualOrder8x8 + .scanOrders + coefficient * 4 + cast(u64, cell)])
-                        block[position] = dequantLevel(level, scale8[position], 6)
+                        block[position] = dequantLevel!{C}(level, scale8[position], 6)
                     }
                 }
                 else
                 {
-                    count = try residualCavlc!{16}(ref .bits, nC, levels.buffer)
+                    count = try residualCavlc!{16, C}(ref .bits, nC, levels.buffer)
                     if count
                     {
-                        storeLevels!{16}(ref levels, storage.ac + cast(u64, raster) * 16, ResidualOrder4x4 + .scanOrders, scale4, 4)
+                        storeLevels!{16, C}(ref levels, storage.ac + cast(u64, raster) * 16, ResidualOrder4x4 + .scanOrders, scale4, 4)
                     }
                 }
 
@@ -2789,7 +2928,7 @@ impl Slice
             return mb.qp
         }
 
-        return cast(s32, ChromaQp[cast(u64, Math.clamp(mb.qp + .pps!.chromaQpOffset[cast(u64, plane) - 1], 0, 51))])
+        return chromaQpFor(mb.qp + .pps!.chromaQpOffset[cast(u64, plane) - 1], .dec!.sps!.qpOffset())
     }
 
     // TransformBypassModeFlag is selected by the luma QP, including for chroma residuals.
@@ -2822,17 +2961,17 @@ impl Slice
     }
 
     // Returns where one colour plane of `mb` keeps its coefficients and nonzero counts.
-    mtd const planeResidual(mb: *Mb, plane: u32)->PlaneResidual
+    mtd const planeResidual!{C}(mb: *Mb, plane: u32)->PlaneResidual!{C}
     {
         if plane == 0
         {
-            let residual = unwrap mb.residual
-            return PlaneResidual{residual.lumaDc.buffer, residual.lumaCoeffs.buffer, residual.lumaCoeffs.buffer, mb.nzLuma.buffer}
+            let residual = mb.coefficients!{C}()
+            return PlaneResidual!{C}{residual.lumaDc.buffer, residual.lumaCoeffs.buffer, residual.lumaCoeffs.buffer, mb.nzLuma.buffer}
         }
 
-        let side  = cast(*MbResidual444, unwrap mb.extraResidual)
+        let side  = cast(*MbResidual444!{C}, unwrap mb.extraResidual)
         let index = cast(u64, plane) - 1
-        return PlaneResidual{
+        return PlaneResidual!{C}{
             (side.dc).buffer + index * 16,
             (side.ac).buffer + index * 256,
             (side.t8).buffer + index * 256,
@@ -2844,23 +2983,31 @@ impl Slice
     //
     // An 8x8 block has a neighbouring block only where the neighbouring macroblock also takes
     // the 8x8 transform; one that takes the 4x4 transform holds no 8x8 block to answer with, and
-    // contributes nothing rather than the flag of a 4x4 block. This rule is reachable only in
-    // 4:4:4, where an 8x8 block codes a flag of its own at all.
+    // contributes nothing rather than the flag of a 4x4 block. Raw samples count as coded. This
+    // rule is reachable only in 4:4:4, where an 8x8 block codes a flag of its own at all.
     mtd const blockNz8x8(mb: *Mb, plane: u32, rx, ry: s32)->s32
     {
         let value = .blockNz(mb, plane, rx, ry)
-        if value <= 0 or (rx >= 0 and ry >= 0)
+        if value < 0 or (rx >= 0 and ry >= 0)
         {
             return value
         }
 
         let info = rx < 0 ? unwrap .neighbors.a.info : unwrap .neighbors.b.info
-        if info.composed
+        let half = info.composed ? 1_u8 << cast(u32, ry >> 1) : 0_u8
+        if info.composed ? info.composedTransforms & half != 0 : info.transform8x8
         {
-            return info.composedTransforms & (1_u8 << cast(u32, ry >> 1)) ? value : 0
+            return value
         }
 
-        return info.transform8x8 ? value : 0
+        // The encoders [[Decoder.legacy444]] names took such a neighbor for a missing one.
+        if .dec!.legacy444
+        {
+            return -1
+        }
+
+        let isPcm = info.composed ? info.composedPcm & half != 0 : info.class == MbClassIPcm
+        return isPcm ? value : 0
     }
 
     // Predicted nonzero count for the block of one colour plane at macroblock-relative
@@ -2908,7 +3055,7 @@ impl Slice
             return -1
         }
 
-        if neighbor.info!.compact
+        if neighbor.info!.compact or .hidesCounts(mb, neighbor)
         {
             return 0
         }
@@ -2922,6 +3069,11 @@ impl Slice
 
         return cast(s32, (plane == 1 ? dec.nonZeroCb[index] : dec.nonZeroCr[index]))
     }
+
+    // Tells whether `mb` ignores the coefficients of `neighbor`: a constrained intra macroblock can
+    // decode without the partition that holds the residual of inter ones.
+    #[Swag.Inline]
+    mtd const hidesCounts(mb: *Mb, neighbor: *const MbNeighbor)->bool => .partitions.hidesInter and mb.class != MbClassInter and neighbor.info!.class == MbClassInter
 
     // Predicted nonzero count for one chroma block.
     mtd const chromaNc(mb: *Mb, plane: u32, bx, by: s32)->s32
@@ -2962,7 +3114,7 @@ impl Slice
             return -1
         }
 
-        if neighbor.info!.compact
+        if neighbor.info!.compact or .hidesCounts(mb, neighbor)
         {
             return 0
         }

@@ -45,13 +45,9 @@ impl IWnd for StateImageWnd
 
     var app: Application
     app.setStatePath(path)
-    var loadError: Swag.Error
-    catch app.loadState() into loadError
-    Swag.require(loadError.value() != null)
+    requireError(try app.loadState())
 
-    var saveError: Swag.Error
-    catch app.saveState() into saveError
-    Swag.require(saveError.value() is Errors.InvalidFormatError)
+    requireError(try app.saveState(), Errors.InvalidFormatError)
     let stored = expect File.readAllBytes(path)
     Swag.require(Slice.equals(stored.toSlice(), original))
 }

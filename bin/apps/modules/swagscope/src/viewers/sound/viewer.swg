@@ -315,26 +315,31 @@ func encodingText(encoding: SoundFileEncoding)->string
 {
     switch encoding
     {
-    case .Pcm8:     return "PCM 8-bit"
-    case .Pcm16:    return "PCM 16-bit"
-    case .Pcm24:    return "PCM 24-bit"
-    case .Pcm16Be:  return "PCM 16-bit BE"
-    case .Pcm24Be:  return "PCM 24-bit BE"
-    case .Pcm32:    return "PCM 32-bit"
-    case .PcmDvd:   return "DVD PCM"
-    case .Float32:  return "PCM float32"
-    case .AacLc:    return "AAC-LC"
-    case .Ac3:      return "AC-3"
-    case .Eac3:     return "E-AC-3"
-    case .Dts:      return "DTS"
-    case .Flac:     return "FLAC"
-    case .Mp3:      return "MP3"
-    case .Mp2:      return "MP2"
-    case .Vorbis:   return "Vorbis"
-    case .Opus:     return "Opus"
-    case .AdpcmMs:  return "ADPCM"
-    case .AdpcmIma: return "IMA ADPCM"
-    default:        return "Audio"
+    case .Pcm8, .Pcm8Signed:     return "PCM 8-bit"
+    case .Pcm16:                 return "PCM 16-bit"
+    case .Pcm24:                 return "PCM 24-bit"
+    case .Pcm16Be:               return "PCM 16-bit BE"
+    case .Pcm24Be:               return "PCM 24-bit BE"
+    case .Pcm32:                 return "PCM 32-bit"
+    case .Pcm32Be:               return "PCM 32-bit BE"
+    case .PcmDvd:                return "DVD PCM"
+    case .Float32, .Float32Be:   return "PCM float32"
+    case .Float64, .Float64Be:   return "PCM float64"
+    case .ALaw:                  return "G.711 A-law"
+    case .MuLaw:                 return "G.711 mu-law"
+    case .AacLc, .AacLatm:       return "AAC-LC"
+    case .Ac3:                   return "AC-3"
+    case .Eac3:                  return "E-AC-3"
+    case .Dts:                   return "DTS"
+    case .Flac:                  return "FLAC"
+    case .Mp3:                   return "MP3"
+    case .Mp2:                   return "MP2"
+    case .Vorbis:                return "Vorbis"
+    case .Opus:                  return "Opus"
+    case .AdpcmMs:               return "ADPCM"
+    case .AdpcmIma, .AdpcmImaQt: return "IMA ADPCM"
+    case .Alac:                  return "ALAC"
+    default:                     return "Audio"
     }
 }
 
@@ -936,8 +941,7 @@ struct Panel
         forwardButton:  *IconButton
         timeline:       *Slider
         timeLabel:      *Label
-        muteButton:     *IconButton
-        volumeSlider:   *Slider
+        volumeControl:  *Viewer.VolumeControl
         waveform:       *WaveformView
     }
 
@@ -1071,8 +1075,7 @@ impl Panel
         .backwardButton.enable(.engineReady and .duration > 0)
         .forwardButton.enable(.engineReady and .duration > 0)
         .timeline.enable(.engineReady and .duration > 0)
-        .muteButton.enable(.engineReady)
-        .volumeSlider.enable(.engineReady)
+        .volumeControl.setReady(.engineReady)
         .refreshTransport()
         if not .engineReady
         {
@@ -1284,8 +1287,6 @@ impl Panel
         .stopButton.toolTip     = texts().ui_TipStop
         .backwardButton.toolTip = texts().ui_TipBackward
         .forwardButton.toolTip  = texts().ui_TipForward
-        .volumeSlider.toolTip   = texts().ui_TipVolume
-        .muteButton.toolTip     = texts().ui_TipMute
         .optionsButton.toolTip  = appStrings().ui_Options
         .timeline.toolTip       = texts().ui_TipSeek
         if not .opened
@@ -2149,9 +2150,9 @@ impl Panel
             entries.addOptionInvocation("scope.sound.goToLandmark", "position", Format.toString("%", index + 1), title, .GoTo)
         }
 
-        entries.add(texts.cmd_Mute, .VolumeMute, func|view = me|() { view.setMuted(not view.muted) }, checked: .muted, disabled: not .muteButton.isEnabled(), defaultKey: {modifiers: .None, key: .M}, bindId: "scope.sound.mute")
-        entries.add(strings.cmd_VolumeUp, .Volume, func|view = me|() { view.stepVolume(1) }, disabled: not .canStepVolume(1), defaultKey: {key: .Up}, bindId: "scope.sound.volumeUp")
-        entries.add(strings.cmd_VolumeDown, .Volume, func|view = me|() { view.stepVolume(-1) }, disabled: not .canStepVolume(-1), defaultKey: {key: .Down}, bindId: "scope.sound.volumeDown")
+        entries.add(texts.cmd_Mute, .VolumeMute, func|view = me|() { view.setMuted(not view.muted) }, checked: .muted, disabled: not .volumeControl.muteButton.isEnabled(), defaultKey: {modifiers: .None, key: .M}, bindId: "scope.sound.mute")
+        entries.add(strings.cmd_VolumeUp, .Volume, func|view = me|() { view.stepVolume(1) }, disabled: not .volumeControl.canStep(1), defaultKey: {key: .Up}, bindId: "scope.sound.volumeUp")
+        entries.add(strings.cmd_VolumeDown, .Volume, func|view = me|() { view.stepVolume(-1) }, disabled: not .volumeControl.canStep(-1), defaultKey: {key: .Down}, bindId: "scope.sound.volumeDown")
 
         entries.add(texts.cmd_Options, .Options, func|view = me|() { view.showCompactOptions() }, bindId: "scope.sound.options")
         entries.add(texts.cmd_PlayMode,
@@ -2337,6 +2338,12 @@ impl Panel
         }
         else
         {
+            // The level or the mute may have changed while the scene held the sound.
+            if .voice
+            {
+                catch .voice.setVolume(.muted ? 0 : .volume)
+            }
+
             .seekSeconds(pos, remember: false)
         }
     }
@@ -2344,8 +2351,7 @@ impl Panel
     mtd setMuted(muted: bool)
     {
         .muted = muted
-        .muteButton.setChecked(muted)
-        .muteButton.setIcon(.theme().icon(muted ? .VolumeMute : .Volume, themeActionIconSize(.themeMetrics())))
+        .volumeControl.showMuted(muted)
         if .voice
         {
             catch .voice.setVolume(muted or .sceneSilent ? 0 : .volume)
@@ -2355,22 +2361,17 @@ impl Panel
     // Sets the playback volume, from 0 to 1, and shows it on the volume slider.
     mtd setVolume(volume: f32)
     {
-        // The slider snaps to its step and reports the change back here, so it moves first and
-        // the requested volume, not its snapped position, is the one kept.
-        let requested = Math.clamp(volume, 0, 1)
-        .volumeSlider.setValueWithoutGesture(requested)
-        .volume = requested
+        .volume = Math.clamp(volume, 0, 1)
+        .volumeControl.showVolume(.volume)
         if .voice and not .muted and not .sceneSilent
         {
             catch .voice.setVolume(.volume)
         }
     }
 
-    mtd canStepVolume(direction: s32)->bool => .volumeSlider.isEnabled() and (direction > 0 ? .volume < 1 : .volume > 0)
-
     mtd stepVolume(direction: s32)
     {
-        if .canStepVolume(direction)
+        if .volumeControl.canStep(direction)
         {
             .setVolume(.volume + cast(f32, direction) * Viewer.VolumeStep)
         }
@@ -2696,11 +2697,18 @@ impl IWnd for Panel
 impl Panel
 {
     // Uses the shared media arrangement: timeline above, play and clock at the left,
-    // secondary transport after them, and sound controls at the right.
+    // secondary transport after them, then the play mode and the volume at the right.
     //
     // Every control starts disabled; opening the sound enables what the engine can serve.
     mtd createTransportBar()
     {
+        .volumeControl = Viewer.VolumeControl.create(.commands,
+                                                     func|view = me|() { view.sendCommandEvent("scope.sound.mute") },
+                                                     func|view = me|(volume) { view.setVolume(volume) },
+                                                     func|view = me|(step) { view.sendCommandEvent(step > 0 ? "scope.sound.volumeUp" : "scope.sound.volumeDown") })
+        .volumeControl.dockStyle = .Right
+        .volumeControl.margin.x  = .themeMetrics().action_Gap
+
         with .optionsButton = Viewer.createOptionsButton(.commands)
         {
             .dockStyle  = .Right
@@ -2708,11 +2716,8 @@ impl Panel
             .hide()
         }
 
-        with .playModeButton = Viewer.PlaybackButton.create(.commands, me, .services.playback)
-        {
-            .dockStyle = .Right
-            .margin.x  = 8
-        }
+        .playModeButton = Viewer.PlaybackButton.create(.commands, me, .services.playback)
+        .playModeButton.dockStyle = .Right
 
         with .playButton = Viewer.createActionButton(.commands, .Play)
         {
@@ -2744,27 +2749,6 @@ impl Panel
             .toolTip   = texts().ui_TipForward
             .enable(false)
             .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.sound.seekForward") }
-        }
-
-        with .volumeSlider = Slider.create(.commands, {0, 0, 96, 36})
-        {
-            .dockStyle = .Right
-            .margin    = {8, 1, 0, 1}
-            .toolTip   = texts().ui_TipVolume
-            .setBounds(0, 1, 0.05)
-            .setValueWithoutGesture(1)
-            .enable(false)
-            .sigChanged += func|view = me|(slider) { view.setVolume(slider.value()) }
-        }
-
-        with .muteButton = Viewer.createActionButton(.commands, .Volume, .Toggle)
-        {
-            .dockStyle = .Right
-            .margin.x  = 8
-            .toolTip   = texts().ui_TipMute
-            .setCheckIndicator(.Ink)
-            .enable(false)
-            .sigCheckedChanged += func|view = me|(_) { view.sendCommandEvent("scope.sound.mute") }
         }
 
         with .timeLabel = Label.create(.commands, "", {0, 0, 128, 36}, null, .SecondaryText)
@@ -2804,7 +2788,8 @@ impl Panel
             .timeline.resize(.timeline.position.width, 28, computeLayout: false)
         }
 
-        .commands.resize(.commands.position.width, compact ? themeActionButtonSize(.themeMetrics()) : TransportHeight)
+        // Only the height changes: the width asked for outlives the narrow cell.
+        .commands.resize(.commands.preferredSize.x, compact ? themeActionButtonSize(.themeMetrics()) : TransportHeight)
         .arrangeWave()
         .invalidate()
     }
@@ -2813,52 +2798,51 @@ impl Panel
     {
         let width   = .commands.position.width
         let action  = themeActionButtonSize(.themeMetrics())
-        let pair    = action + .playModeButton.position.width + .playModeButton.margin.x
-        let sound   = pair + .muteButton.position.width + .muteButton.margin.x
-        let options = .compactTransport or width < sound or .movie.tracks.count > 1
-        .optionsButton.show(options)
-        .playModeButton.show(not options)
-        .timeLabel.show(.compactTransport ? width >= 440 : width >= sound + .timeLabel.position.width + .timeLabel.margin.x)
-        .muteButton.show(not .compactTransport and width >= sound)
-        .volumeSlider.show(not .compactTransport and width >= 580)
+        let buttons = 3 * action + .volumeControl.margin.x
+        .timeLabel.show(width >= (.compactTransport ? 440 : buttons + .timeLabel.position.width + .timeLabel.margin.x))
         .stopButton.show(width >= (.compactTransport ? 260 : 520))
         .backwardButton.show(not .compactTransport and width >= 520)
         .forwardButton.show(not .compactTransport and width >= 520)
+
+        // The play mode and the options take the same cell, so either can stand for the measure.
+        if .compactTransport
+        {
+            .volumeControl.hide()
+        }
+        else
+        {
+            .volumeControl.fitRow()
+        }
+
+        let options = not .volumeControl.showsSlider() or .movie.tracks.count > 1
+        .optionsButton.show(options)
+        .playModeButton.show(not options)
     }
 
     mtd showCompactOptions()
     {
-        let sheet = OptionSheet.View.create(.optionsButton,
-                                            func|view = me|(page)
-                                            {
-                                                let text = appStrings()
-                                                let size = themeRowIconSize(view.themeMetrics())
-                                                if view.movie.tracks.count > 1
-                                                {
-                                                    page.addLink(Film.texts().ui_OptionAudio,
-                                                                 Film.audioTrackName(view.audioTrack, ref view.sound),
-                                                                 func|view|(tracks) { view.describeAudioTracks(tracks) },
-                                                                 view.theme().icon(.AudioTracks, size))
-                                                }
-
-                                                page.addAction(text.cmd_Stop,
-                                                               func|view|() { view.sendCommandEvent("scope.sound.stop") },
-                                                               disabled: not view.stopButton.isEnabled(),
-                                                               icon: view.theme().icon(.Stop, size))
-                                                page.addToggle(text.cmd_Mute,
-                                                               view.muted,
-                                                               func|view|(_) { view.sendCommandEvent("scope.sound.mute") },
-                                                               disabled: not view.muteButton.isEnabled(),
-                                                               icon: view.theme().icon(.VolumeMute, size))
-                                                page.addStepper(texts().ui_TipVolume,
-                                                                Viewer.zoomText(cast(u32, Math.round(view.volume * 100))),
-                                                                func|view|(step) { view.sendCommandEvent(step > 0 ? "scope.sound.volumeUp" : "scope.sound.volumeDown") },
-                                                                view.canStepVolume(-1),
-                                                                view.canStepVolume(1))
-                                                view.services.playback.addOptionRows(page, view)
-                                            },
-                                            owner: me)
+        let sheet = OptionSheet.View.create(.optionsButton, func|view = me|(page) { view.describeOptions(page) }, owner: me)
         sheet.doModal(.optionsButton, autoDestroy: true)
+    }
+
+    // Describes what the bar leaves to its options: the track, and the controls it has no room for.
+    mtd describeOptions(page: *OptionSheet.Page)
+    {
+        let size = themeRowIconSize(.themeMetrics())
+        if .movie.tracks.count > 1
+        {
+            page.addLink(Film.texts().ui_OptionAudio,
+                         Film.audioTrackName(.audioTrack, ref .sound),
+                         func|view = me|(tracks) { view.describeAudioTracks(tracks) },
+                         .theme().icon(.AudioTracks, size))
+        }
+
+        page.addAction(appStrings().cmd_Stop,
+                       func|view = me|() { view.sendCommandEvent("scope.sound.stop") },
+                       disabled: not .stopButton.isEnabled(),
+                       icon: .theme().icon(.Stop, size))
+        .volumeControl.addOptionRows(page)
+        .services.playback.addOptionRows(page, me)
     }
 
     private mtd showAudioTracks()

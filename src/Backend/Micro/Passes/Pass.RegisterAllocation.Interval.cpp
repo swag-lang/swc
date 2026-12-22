@@ -34,8 +34,7 @@ bool MicroRegisterAllocationPass::intervalAllocationAccepts() const
     // every block known. keepAcrossBoundaries_ is not computed yet at this
     // point, so the condition is tested directly.
     return controlFlowGraph_ != nullptr &&
-           !controlFlowGraph_->hasUnsupportedControlFlowForCfgLiveness() &&
-           controlFlowGraph_->supportsDeadCodeLiveness();
+           controlFlowGraph_->hasExactFlow();
 }
 
 void MicroRegisterAllocationPass::buildLiveIntervals(std::vector<LiveInterval>& out) const

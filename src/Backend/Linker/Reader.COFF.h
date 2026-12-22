@@ -34,6 +34,8 @@ struct CoffInputSection
     uint32_t  bssSize         = 0;
 
     std::vector<CoffInputReloc> relocs;
+
+    const CoffInputSection* foldedInto = nullptr; // the identical section that stands for this one
 };
 
 // A symbol that this object defines in one of its sections.
@@ -85,12 +87,21 @@ bool isSelfContainedCoffObject(std::span<const std::byte> bytes, std::string_vie
 EnumFlags<LinkSectionFlagsE> linkSectionFlagsFromCoffCharacteristics(uint32_t characteristics);
 bool                         linkRelocKindFromCoffType(LinkRelocKind& outKind, uint16_t type);
 
+// The names a link reaches besides the relocations of its own content. With them, the merge
+// leaves out the COMDAT code and constants that nothing reaches, and keeps one copy of
+// identical functions whose address nothing observes.
+struct CoffLinkRoots
+{
+    std::span<const Utf8>                 forcedSymbols;
+    const std::unordered_map<Utf8, Utf8>* aliases = nullptr; // folded name -> surviving name
+};
+
 // Merges matching sections with alignment and rebased symbols and relocations.
 // Collects defined symbols globally, dropping CodeView (.debug$*) and runtime
 // symbol (.swagsym) sections. Appends to outImage; the caller fills in imports,
 // exports, the entry symbol, and image options. Consumes objects so relocation
 // symbol names can move into the image. Returns false and fills outDiag on an
 // unsupported relocation kind.
-bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::vector<CoffObject>&& objects);
+bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::vector<CoffObject>&& objects, const CoffLinkRoots* roots = nullptr);
 
 SWC_END_NAMESPACE();

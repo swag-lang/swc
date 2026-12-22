@@ -22,8 +22,10 @@
 #include "Compiler/Sema/Helpers/SemaRuntime.h"
 #include "Compiler/Sema/Helpers/SemaTagged.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
+#include "Compiler/Sema/Symbol/Symbol.Module.h"
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
+#include "Compiler/Sema/Symbol/SymbolOwnerFunction.h"
 #include "Compiler/Sema/Type/TypeGen.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
 #include "Compiler/SourceFile.h"
@@ -2323,14 +2325,20 @@ namespace
         {
             AstNodeRef materializedTypeRef = AstNodeRef::invalid();
 
-            // A synthesized receiver has no declaration to clone a type node from.
-            if (const auto* paramDecl = param.declAs<AstSingleVarDecl>();
-                paramDecl && paramDecl->nodeTypeRef.isValid())
+            // A synthesized receiver has no declaration to clone a type node from. Parameters
+            // declared together ('a, b: T') share the type node of their declaration.
+            const AstNode* paramDecl    = param.decl();
+            AstNodeRef     declaredType = AstNodeRef::invalid();
+            if (const auto* single = paramDecl ? paramDecl->safeCast<AstSingleVarDecl>() : nullptr)
+                declaredType = single->nodeTypeRef;
+            else if (const auto* multi = paramDecl ? paramDecl->safeCast<AstMultiVarDecl>() : nullptr)
+                declaredType = multi->nodeTypeRef;
+            if (declaredType.isValid())
             {
                 // The parameter belongs to the declaration read through 'context.sourceAst'.
                 SWC_ASSERT(context.sourceAst && context.sourceAst->tryFindNodeRef(paramDecl).isValid());
                 const SemaClone::CloneContext noBindingsSource{std::span<const SemaClone::ParamBinding>{}, std::span<const SemaClone::NodeReplacement>{}, false, context.sourceAst};
-                materializedTypeRef = SemaClone::cloneAst(sema, paramDecl->nodeTypeRef, noBindingsSource);
+                materializedTypeRef = SemaClone::cloneAst(sema, declaredType, noBindingsSource);
             }
 
             if (materializedTypeRef.isInvalid())
@@ -3558,6 +3566,7 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
         inlinePayload->callerBindingTypes = parentPayload->callerBindingTypes;
     else
         inlinePayload->callerBindingTypes = copyToArena(sema, frame.bindingTypes());
+    inlinePayload->callerScopeBindingCount = frame.scopeBindingCount();
 
     setInlinePayloadRecursive(sema, inlineRootRef, inlinePayload);
 
@@ -3572,6 +3581,11 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
     // and keeps the branch.
     if (!isMixin)
         frame.setCurrentCompilerIf(nullptr);
+
+    // Likewise, the enum of a caller 'switch' and the type its expression expects are not a
+    // context of the names this body writes. Injected caller code gets them back.
+    if (!isMixin)
+        frame.resetBindingTypes();
 
     if (returnTypeRef != sema.typeMgr().typeVoid())
         frame.pushBindingType(returnTypeRef);
@@ -3620,27 +3634,34 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
     SemaScope* ownerScope      = nullptr;
     if (needsOwnerScope)
     {
-        if (isMacro)
+        // The body is looked up again at the call site. Reopen the scopes its function is declared
+        // in, including outer namespaces, before considering caller scopes. Expansions of a local
+        // macro see the names around its declaration through their call site.
+        const bool                    isLocalMacro = isMacro && (!fn.ownerSymMap() || SymbolOwnerFunction::nearest(fn.ownerSymMap()));
+        const SymbolMap*              importRoot   = sema.compiler().importRootNamespace();
+        SmallVector<const SymbolMap*> owners;
+        for (const SymbolMap* owner = fn.ownerSymMap(); owner; owner = owner->ownerSymMap())
+        {
+            // The sibling modules under the import root rank behind the expanded module's own names.
+            if (isLocalMacro ? !owners.empty() : owner == importRoot && !owners.empty())
+                break;
+            owners.push_back(owner);
+        }
+
+        for (auto it = owners.rbegin(); it != owners.rend(); ++it)
+        {
+            SemaScope* scope = sema.pushScopePopOnPostNode(SemaScopeFlagsE::Local, inlineRootRef);
+            scope->setSymMap(const_cast<SymbolMap*>(*it));
+            scope->setLookupParent(ownerScope ? ownerScope : callerScope);
+            if (!isLocalMacro)
+                scope->setExpansionOwner(!ownerScope);
+            ownerScope = scope;
+        }
+
+        if (isMacro && !ownerScope)
         {
             ownerScope = sema.pushScopePopOnPostNode(SemaScopeFlagsE::Local, inlineRootRef);
-            if (fn.ownerSymMap())
-                ownerScope->setSymMap(const_cast<SymbolMap*>(fn.ownerSymMap()));
             ownerScope->setLookupParent(callerScope);
-        }
-        else
-        {
-            // Explicit same-AST inlining rechecks names. Preserve the callee's lexical
-            // owner chain, including outer namespaces, before considering caller scopes.
-            SmallVector<const SymbolMap*> owners;
-            for (const SymbolMap* owner = fn.ownerSymMap(); owner; owner = owner->ownerSymMap())
-                owners.push_back(owner);
-            for (auto it = owners.rbegin(); it != owners.rend(); ++it)
-            {
-                SemaScope* scope = sema.pushScopePopOnPostNode(SemaScopeFlagsE::Local, inlineRootRef);
-                scope->setSymMap(const_cast<SymbolMap*>(*it));
-                scope->setLookupParent(ownerScope ? ownerScope : callerScope);
-                ownerScope = scope;
-            }
         }
     }
 

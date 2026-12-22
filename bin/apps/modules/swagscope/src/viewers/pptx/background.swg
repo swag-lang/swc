@@ -56,7 +56,8 @@ impl ThemeBackgroundCache
     }
 }
 
-private func themeFill(source: string, index: u64)->string
+// The entry of the theme's fill lists that a one-based style index names, or an empty string.
+func themeFill(source: string, index: u64)->string
 {
     let listName = index > 1000 ? "bgFillStyleLst" : "fillStyleLst"
     var ordinal  = index > 1000 ? 1000_u64 : 0_u64

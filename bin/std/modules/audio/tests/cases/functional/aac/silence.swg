@@ -108,11 +108,7 @@ using Swag, Core, Core.Errors
 // Unsupported channel layouts and sample-rate escape modes are rejected.
 #test
 {
-    var rejected: Swag.Error
-    discard catch Aac.SilenceEncoder.create(48_000, 0) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch Aac.SilenceEncoder.create(48_000, 3) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch Aac.SilenceEncoder.create(47_999, 2) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try Aac.SilenceEncoder.create(48_000, 0), BadParameterError)
+    requireError(try Aac.SilenceEncoder.create(48_000, 3), BadParameterError)
+    requireError(try Aac.SilenceEncoder.create(47_999, 2), BadParameterError)
 }

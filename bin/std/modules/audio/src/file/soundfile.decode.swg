@@ -12,15 +12,13 @@ private const SoundDecodePcm24DirectReadSize = 2 * 1024 * 1024_u64
 
 private func pcm16SampleBytes(encoding: SoundFileEncoding)->u64 fail
 {
-    switch encoding
+    let bits = pcmSampleBits(encoding)
+    if not bits
     {
-    case .Pcm8, .ALaw, .MuLaw: return 1
-    case .Pcm16, .Pcm16Be:     return 2
-    case .Pcm24, .Pcm24Be:     return 3
-    case .Pcm32, .Float32:     return 4
-    case .Float64:             return 8
-    default:                   fail UnsupportedFormatError{"unsupported sound encoding"}
+        fail UnsupportedFormatError{"unsupported sound encoding"}
     }
+
+    return bits / 8
 }
 
 // Receives one borrowed chunk of interleaved PCM16 samples.
@@ -403,6 +401,7 @@ private func readPcm16Packet(codec: IPacketCodec,
                              source: *ByteSource,
                              scratch: *Array!{u8},
                              packet: SoundPacket,
+                             channels: u32,
                              destination: [*] u8,
                              destinationBytes: u64) fail
 {
@@ -431,7 +430,9 @@ private func readPcm16Packet(codec: IPacketCodec,
         payload = scratch.toSlice()
     }
 
-    let produced = try codec.decodePacket(destination, destinationBytes, payload)
+    var whole: Array!{u8}
+    let bytesPerFrame = cast(u64, channels) * #sizeof(s16)
+    let produced      = try packet.decode(codec, payload, bytesPerFrame, ref whole, destination)
     if produced != destinationBytes
     {
         fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
@@ -532,10 +533,9 @@ private impl SoundFile
         var decodedBytes: Array!{u8}
         var firstPacket   = 0_u64
         let decodedTarget = .leadingTrim + firstFrame
-        if .encoding == .AacLc or .encoding == .Mp2
+        if .encoding == .AacLc or .encoding == .AacLatm or .encoding == .Mp2
         {
-            let containing = .packetAtDecodedFrame(decodedTarget)
-            firstPacket = containing ? containing - 1 : 0
+            firstPacket = .packetBefore(.packetAtDecodedFrame(decodedTarget))
         }
         else if firstFrame and descriptor.independentFrames
         {
@@ -599,7 +599,7 @@ private impl SoundFile
                 decodedBytes.resize(decodedBytesCount)
             }
 
-            try readPcm16Packet(packetDecoder, ref source, ref packetBytes, packet, decodedBytes.storage(), decodedBytesCount)
+            try readPcm16Packet(packetDecoder, ref source, ref packetBytes, packet, .channelCount, decodedBytes.storage(), decodedBytesCount)
             let samples = cast([*] const s16, decodedBytes.storage())
             if not range.publish(samples[until sampleCount], .channelCount, consumer)
             {
@@ -624,7 +624,8 @@ private impl SoundFile
             // Caller-supplied packet maps may contain silence or different packet durations.
             if not packet.byteSize or
                packet.byteSize > ByteSource.WindowSize or
-               packet.sampleFrameCount != PacketFrames
+               packet.sampleFrameCount != PacketFrames or
+               packet.isTrimmed()
             {
                 return false
             }
@@ -720,6 +721,7 @@ private impl SoundFile
             let entry = .packets[begin + count]
             if not entry.byteSize or
                entry.sampleFrameCount != AacPcm16PacketFrames or
+               entry.isTrimmed() or
                entry.sourceOffset < start
             {
                 break
@@ -911,7 +913,7 @@ private impl SoundFile
             let packet = .packets[job.nextPacket]
             let offset = (.packetStarts[job.nextPacket] - batchFrame) * .channelCount
             let count  = cast(u64, packet.sampleFrameCount) * .channelCount
-            try readPcm16Packet(packetCodec, ref source, ref scratch, packet, cast([*] u8, destination + offset), count * #sizeof(s16))
+            try readPcm16Packet(packetCodec, ref source, ref scratch, packet, .channelCount, cast([*] u8, destination + offset), count * #sizeof(s16))
             job.nextPacket += 1
         }
     }

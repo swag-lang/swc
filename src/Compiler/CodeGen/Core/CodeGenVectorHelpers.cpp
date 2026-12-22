@@ -156,12 +156,16 @@ MicroReg CodeGenVectorHelpers::loadVectorConstant(CodeGen& codeGen, TypeRef type
     return resultReg;
 }
 
-MicroReg CodeGenVectorHelpers::allOnes(CodeGen& codeGen, MicroReg anyVecReg)
+namespace
 {
-    // Bitwise self-equality fills every lane, including those carrying NaN bits.
-    const MicroReg resultReg = codeGen.nextVirtualFloatRegister();
-    codeGen.builder().emitOpBinaryRegRegReg(resultReg, anyVecReg, anyVecReg, MicroOp::VecCmpEq32, MicroOpBits::B128);
-    return resultReg;
+    // An all-ones vector, built without a constant from any live register.
+    MicroReg allOnes(CodeGen& codeGen, MicroReg anyVecReg)
+    {
+        // Bitwise self-equality fills every lane, including those carrying NaN bits.
+        const MicroReg resultReg = codeGen.nextVirtualFloatRegister();
+        codeGen.builder().emitOpBinaryRegRegReg(resultReg, anyVecReg, anyVecReg, MicroOp::VecCmpEq32, MicroOpBits::B128);
+        return resultReg;
+    }
 }
 
 MicroReg CodeGenVectorHelpers::bitwiseNot(CodeGen& codeGen, MicroReg srcReg)
@@ -1094,37 +1098,42 @@ Result CodeGenVectorHelpers::emitPackedIntegerDivision(MicroReg& result, CodeGen
     return Result::Continue;
 }
 
-MicroReg CodeGenVectorHelpers::emitLaneShiftImm(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, uint32_t count, bool shiftLeft)
+namespace
 {
-    const uint32_t laneBits = laneBitsOf(laneType);
-    SWC_ASSERT(count < laneBits);
-    if (!count)
-        return valueReg;
-
-    // Byte lanes have no packed shift: they shift as words, and the mask drops
-    // the bits that crossed into the neighbouring byte.
-    const uint32_t shiftBits = laneBits == 8 ? 16 : laneBits;
-
-    MicroOp op;
-    switch (shiftBits)
+    // Shift by an immediate count. Byte lanes use word shifts and masks
+    // to remove bits that crossed lane boundaries.
+    MicroReg emitLaneShiftImm(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, uint32_t count, bool shiftLeft)
     {
-        case 16:
-            op = shiftLeft ? MicroOp::VecShiftLeft16 : MicroOp::VecShiftRight16;
-            break;
-        case 32:
-            op = shiftLeft ? MicroOp::VecShiftLeft32 : MicroOp::VecShiftRight32;
-            break;
-        default:
-            op = shiftLeft ? MicroOp::VecShiftLeft64 : MicroOp::VecShiftRight64;
-            break;
+        const uint32_t laneBits = laneBitsOf(laneType);
+        SWC_ASSERT(count < laneBits);
+        if (!count)
+            return valueReg;
+
+        // Byte lanes have no packed shift: they shift as words, and the mask drops
+        // the bits that crossed into the neighbouring byte.
+        const uint32_t shiftBits = laneBits == 8 ? 16 : laneBits;
+
+        MicroOp op;
+        switch (shiftBits)
+        {
+            case 16:
+                op = shiftLeft ? MicroOp::VecShiftLeft16 : MicroOp::VecShiftRight16;
+                break;
+            case 32:
+                op = shiftLeft ? MicroOp::VecShiftLeft32 : MicroOp::VecShiftRight32;
+                break;
+            default:
+                op = shiftLeft ? MicroOp::VecShiftLeft64 : MicroOp::VecShiftRight64;
+                break;
+        }
+
+        const MicroReg shiftedReg = emitVecBinaryImm(codeGen, valueReg, count, op);
+        if (laneBits != 8)
+            return shiftedReg;
+
+        const uint64_t keep = shiftLeft ? (0xFFull << count) & 0xFFull : 0xFFull >> count;
+        return emitVecBinary(codeGen, shiftedReg, repeatedConstant(codeGen, 1, keep), MicroOp::VecAnd);
     }
-
-    const MicroReg shiftedReg = emitVecBinaryImm(codeGen, valueReg, count, op);
-    if (laneBits != 8)
-        return shiftedReg;
-
-    const uint64_t keep = shiftLeft ? (0xFFull << count) & 0xFFull : 0xFFull >> count;
-    return emitVecBinary(codeGen, shiftedReg, repeatedConstant(codeGen, 1, keep), MicroOp::VecAnd);
 }
 
 MicroReg CodeGenVectorHelpers::emitConstantShift(CodeGen& codeGen, TokenId tokId, MicroReg valueReg, const TypeInfo& laneType, AstNodeRef countOperandRef, MicroOpBits vectorBits)
@@ -1576,7 +1585,7 @@ namespace
 
         const uint32_t shift    = laneBytes == 2 ? 1 : laneBytes == 4 ? 2
                                                                       : 3;
-        const MicroReg scaleReg = CodeGenVectorHelpers::emitLaneShiftImm(codeGen, maskedReg, laneType, shift, true);
+        const MicroReg scaleReg = emitLaneShiftImm(codeGen, maskedReg, laneType, shift, true);
 
         std::array<uint8_t, 16> spread{};
         std::array<uint8_t, 16> offsets{};

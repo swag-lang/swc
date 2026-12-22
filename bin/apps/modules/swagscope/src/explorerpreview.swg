@@ -174,6 +174,12 @@ struct FolderMosaic
     wholePicture: bool
 }
 
+impl FolderMosaic
+{
+    // Whether the image it was read from is no picture of a folder.
+    mtd const isEmpty()->bool => .held == Swag.U64.Max and .count == 0 and not .wholePicture
+}
+
 enum FolderMosaicKind
 {
     Image
@@ -380,6 +386,7 @@ struct ExplorerPreview
     temporary:       String
     error:           String
     failure:         ThumbnailFailure
+    poolBusy:        bool     // Other previews hold the decode work this one needs; trying again later can succeed.
     index:           u64
     generation:      u64
     opening:         bool
@@ -414,7 +421,8 @@ impl ExplorerPreview
         .archiveRange = {}
         .linkTarget.clear()
         .error.clear()
-        .failure       = .None
+        .failure  = .None
+        .poolBusy = false
         .clearTemporary()
         .archivePool    = null
         .service.models = null
@@ -466,7 +474,8 @@ impl ExplorerPreview
         {
             catch operation.produce() as e
             {
-                operation.error = Viewers.Archive.previewFailureText(e)
+                operation.error    = Viewers.Archive.previewFailureText(e)
+                operation.poolBusy = Viewers.Archive.isSharedWorkFailure(e)
                 if not operation.opening and not operation.image.isValid()
                 {
                     operation.failure = thumbnailFailure(e)

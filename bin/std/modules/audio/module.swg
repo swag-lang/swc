@@ -1,11 +1,12 @@
 /*
 Audio streams decoded sound through a process-wide audio engine. It loads PCM, floating-point,
-G.711 A-law and mu-law, and ADPCM WAVE. It also reads `.flac`, `.mp3`, `.mp2`, `.aac`, `.ac3`, `.eac3`,
-`.dts`, `.ogg`, `.oga`, and `.opus` files directly.
+G.711 A-law and mu-law, and ADPCM WAVE. It also reads `.flac`, `.mp3`, `.mp2`, `.aac`, `.latm`, `.loas`,
+`.ac3`, `.eac3`, `.dts`, `.ogg`, `.oga`, and `.opus` files directly.
 The Ogg reader plays Vorbis, Opus, and FLAC.
 [[Audio.SoundFile.tryDetectFormat]] identifies a supported sound format from a bounded prefix.
-Container readers can expose indexed AAC-LC, AC-3, E-AC-3, DTS Core, FLAC, MPEG Layers II and III, DVD linear PCM, Vorbis, and
-Opus access units or scattered PCM chunks without copying their media payload. Opening a packet
+Container readers can expose indexed AAC-LC, AC-3, E-AC-3, DTS Core, FLAC, ALAC, MPEG Layers II and III,
+QuickTime IMA ADPCM, DVD linear PCM, Vorbis, and Opus access units without copying their media payload,
+or scattered chunks of any fixed-width encoding: integer and floating-point PCM in both byte orders, and G.711. Opening a packet
 format walks its frame headers and the audio stays on disk. The compressed decoders are
 implemented in Swag and add no platform codec dependency.
 

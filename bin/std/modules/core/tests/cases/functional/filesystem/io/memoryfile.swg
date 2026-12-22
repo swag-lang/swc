@@ -22,9 +22,7 @@
     let region   = expect snapshot.mapAll()
     Swag.require(cast(string, region.bytes()) == "alpha")
 
-    var rejected: Swag.Error
-    discard catch File.openWrite(path) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try File.openWrite(path))
     owner.close()
     mapped.close()
     snapshot.close()

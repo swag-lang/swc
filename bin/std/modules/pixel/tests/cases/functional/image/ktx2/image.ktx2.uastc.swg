@@ -111,15 +111,11 @@ func uastcSolidBlock(red, green, blue, alpha: u8)->[16] u8
     var reserved = uastcSolidBlock(0, 0, 0, 0)
     reserved[0] = 0x45     // Mode 19: the 7-bit prefix code reserved for extensions.
     let invalid = uastcFixture(reserved, 4, 4)
-    var error: Swag.Error
-    discard catch Image.decode("reserved.ktx2", nnBytes(invalid.toSlice())) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("reserved.ktx2", nnBytes(invalid.toSlice())), Errors.InvalidFormatError)
 
     let solid     = uastcSolidBlock(1, 2, 3, 4)
     let truncated = uastcFixture(solid[until 8], 4, 4)
-    error.reset()
-    discard catch Image.decode("truncated.ktx2", nnBytes(truncated.toSlice())) into error
-    Swag.require(error.value() != null)
+    requireError(try Image.decode("truncated.ktx2", nnBytes(truncated.toSlice())))
 }
 
 // BasisLZ supercompression carries ETC1S codebooks in global data; a file without them is malformed.
@@ -127,7 +123,5 @@ func uastcSolidBlock(red, green, blue, alpha: u8)->[16] u8
 {
     let solid = uastcSolidBlock(1, 2, 3, 4)
     let file  = uastcFixture(solid, 4, 4, supercompression: 1)
-    var error: Swag.Error
-    discard catch Image.decode("etc1s.ktx2", nnBytes(file.toSlice())) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("etc1s.ktx2", nnBytes(file.toSlice())), Errors.InvalidFormatError)
 }

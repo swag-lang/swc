@@ -61,13 +61,9 @@ using Swag, Core.Errors, Audio
 #test
 {
     let rate = expect FrameRate.create(60, 1)
-    var rejected: Swag.Error
-    discard catch FramePacer.create(rate, 0, 90_000) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch FramePacer.create(rate, 1_000_000_000, 30) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch FramePacer.create(expect FrameRate.create(1, Swag.U32.Max), 1, Swag.U32.Max) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try FramePacer.create(rate, 0, 90_000), BadParameterError)
+    requireError(try FramePacer.create(rate, 1_000_000_000, 30), BadParameterError)
+    requireError(try FramePacer.create(expect FrameRate.create(1, Swag.U32.Max), 1, Swag.U32.Max), BadParameterError)
 
     var reduced = expect FramePacer.create(expect FrameRate.create(1_000_000_000, 1_000_000_000),
                                            1_000_000_000,
@@ -80,12 +76,10 @@ using Swag, Core.Errors, Audio
     var pacer = expect FramePacer.create(rate, 1_000, 90_000)
     var slot: FrameSlot
     Swag.require(expect pacer.tryAccept(0, ref slot))
-    discard catch pacer.tryAccept(Swag.U64.Max, ref slot) into rejected
-    Swag.require(rejected.value() is OverflowError)
+    requireError(try pacer.tryAccept(Swag.U64.Max, ref slot), OverflowError)
     Swag.require(expect pacer.tryAccept(17, ref slot))
     Swag.require(slot.index == 1 and slot.decodeTime == 1500)
-    discard catch pacer.tryAccept(16, ref slot) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try pacer.tryAccept(16, ref slot), BadParameterError)
 }
 
 // An ignored picture still advances the monotonic input clock, without changing the output slot.
@@ -100,9 +94,7 @@ using Swag, Core.Errors, Audio
     Swag.require(not expect pacer.tryAccept(10, ref slot))
     Swag.require(slot.index == 99 and slot.decodeTime == 88 and slot.duration == 77 and slot.skippedFrames == 66)
 
-    var rejected: Swag.Error
-    discard catch pacer.tryAccept(9, ref slot) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try pacer.tryAccept(9, ref slot), BadParameterError)
     Swag.require(slot.index == 99 and slot.decodeTime == 88 and slot.duration == 77 and slot.skippedFrames == 66)
 
     Swag.require(accepted.index == 0)

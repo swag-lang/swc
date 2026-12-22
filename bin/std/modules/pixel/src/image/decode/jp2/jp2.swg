@@ -87,7 +87,24 @@ private func runOrderedLanes!{T}(work: *T, lanes: u32, step: func(*T, u32, u32) 
 private struct CoefficientScratch
 {
     buffer:   [MaximumBlockArea] s32
+    wide:     Array!{s64}     // Coefficients of samples above 16 bits.
     segments: Array!{Jp2Tier1.Segment}
+}
+
+private func reconstructWideBlock(target: [..] s64, stride: u32, source: *const Jp2Tier1.HtBlock, scratch: *Array!{s64}) fail
+{
+    scratch.resize(cast(u64, source.width) * source.height)
+    try Jp2Tier1.decodeHtBlock!{s64}(scratch.toSlice(), source)
+    for y in cast(u64, source.height)
+    {
+        let output = target.buffer + y * stride
+        let input  = scratch.storage() + y * source.width
+        for x in source.width
+        {
+            // The block decoder adds the midpoint in half units, including for negative coefficients.
+            output[x] = input[x] / 2
+        }
+    }
 }
 
 #[Swag.Inline]
@@ -114,37 +131,55 @@ private func reconstructBlock!{Sample}(target: [..] Sample, width, height: u32, 
         fail InvalidFormatError{"JPEG 2000 code block is outside its plane"}
     }
 
-    let coefficients = scratch.buffer[until blockWidth * blockHeight]
+    let start = cast(u64, y) * width + x
+    var source: Jp2Tier1.HtBlock = {
+        blockWidth, blockHeight, block.bitPlanes, band.quantization.magnitudeBits, block.passes,
+        (style & 8) != 0, cleanup: [], refinement: []}
     if style & HighThroughput
     {
-        let source: Jp2Tier1.HtBlock = {
-            blockWidth, blockHeight, block.bitPlanes, band.quantization.magnitudeBits, block.passes,
-            (style & 8) != 0, block.segments[0].bytes.toSlice(), block.segments[1].bytes.toSlice()}
-        try Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref source)
+        source.cleanup    = block.segments[0].bytes.toSlice()
+        source.refinement = block.segments[1].bytes.toSlice()
+    }
+
+    #static if Sample == s64
+    {
+        if not (style & HighThroughput)
+        {
+            fail UnsupportedFormatError{"JPEG 2000 samples above 16 bits need high-throughput blocks"}
+        }
+
+        try reconstructWideBlock(target[start to], width, ref source, ref scratch.wide)
     }
     else
     {
-        scratch.segments.count = 0
-        for ref segment in block.segments
+        let coefficients = scratch.buffer[until blockWidth * blockHeight]
+        if style & HighThroughput
         {
-            scratch.segments.add({segment.bytes.toSlice(), segment.passes})
+            try Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref source)
+        }
+        else
+        {
+            scratch.segments.count = 0
+            for ref segment in block.segments
+            {
+                scratch.segments.add({segment.bytes.toSlice(), segment.passes})
+            }
+
+            try Jp2Tier1.decodeBlock(coefficients, blockWidth, blockHeight, Orientations[band.orientation], block.bitPlanes, style, scratch.segments.toSlice(), job.roiShift)
+            if job.roiShift
+            {
+                undoMaximumShift(coefficients, job.roiShift)
+            }
         }
 
-        try Jp2Tier1.decodeBlock(coefficients, blockWidth, blockHeight, Orientations[band.orientation], block.bitPlanes, style, scratch.segments.toSlice(), job.roiShift)
-        if job.roiShift
+        #static if Sample == s32
         {
-            undoMaximumShift(coefficients, job.roiShift)
+            try storeQuantized53(target[start to], width, coefficients, blockWidth, blockHeight)
         }
-    }
-
-    let start = cast(u64, y) * width + x
-    #static if Sample == s32
-    {
-        try storeQuantized53(target[start to], width, coefficients, blockWidth, blockHeight)
-    }
-    else
-    {
-        try storeQuantized97(target[start to], width, coefficients, blockWidth, blockHeight, band.quantization)
+        else
+        {
+            try storeQuantized97(target[start to], width, coefficients, blockWidth, blockHeight, band.quantization)
+        }
     }
 }
 
@@ -213,7 +248,7 @@ private func reconstructLane!{Sample}(work: *CoefficientWork!{Sample}, lanes: u3
     }
 }
 
-private func reconstructComponent!{Sample}(target: [..] Sample, component: *const PacketComponent, bounds: Rect, coding: *const Coding, levels: u32, useWorkers = false) fail
+internal func reconstructComponent!{Sample}(target: [..] Sample, component: *const PacketComponent, bounds: Rect, coding: *const Coding, levels: u32, useWorkers = false) fail
 {
     let width  = bounds.width()
     let height = bounds.height()
@@ -223,7 +258,13 @@ private func reconstructComponent!{Sample}(target: [..] Sample, component: *cons
     {
         try inverse53(target, width, height, bounds.x0, bounds.y0, levels, useWorkers)
     }
-    else
+
+    #static if Sample == s64
+    {
+        try inverse53Wide(target, width, height, bounds.x0, bounds.y0, levels, useWorkers)
+    }
+
+    #static if Sample == f32
     {
         try inverse97(target, width, height, bounds.x0, bounds.y0, levels, useWorkers)
     }
@@ -273,18 +314,18 @@ private func reconstructTile!{Sample, Alternate}(image: *Image, stream: *const S
             {
                 if stream.waveletOverrides & (1_u32 << source)
                 {
-                    deref plane = try reconstructPlane!{Alternate}(ref alternates[source], component, bounds, ref stream.coding,
+                    deref plane = try reconstructPlane!{Alternate}(ref alternates[source], component, bounds, ref stream.codings[source],
                                                                    levels, precision, useWorkers)
                 }
                 else
                 {
-                    deref plane = try reconstructPlane!{Sample}(ref samples[source], component, bounds, ref stream.coding,
+                    deref plane = try reconstructPlane!{Sample}(ref samples[source], component, bounds, ref stream.codings[source],
                                                                 levels, precision, useWorkers)
                 }
             }
             else
             {
-                deref plane = try reconstructPlane!{Sample}(ref samples[source], component, bounds, ref stream.coding,
+                deref plane = try reconstructPlane!{Sample}(ref samples[source], component, bounds, ref stream.codings[source],
                                                             levels, precision, useWorkers)
             }
         }
@@ -331,7 +372,7 @@ private func reconstructPart(image: *Image, stream: *const Stream, index: u32, p
     }
 }
 
-private struct TileData
+internal struct TileData
 {
     first:          [..] const u8 = ""
     joined:         Array!{u8}
@@ -339,7 +380,7 @@ private struct TileData
     seen, expected: u32
 }
 
-private impl TileData
+internal impl TileData
 {
     mtd const payload()->[..] const u8
     {
@@ -388,7 +429,7 @@ private impl TileData
     }
 }
 
-private func readTileParts(stream: *const Stream)->Array!{TileData} fail
+internal func readTileParts(stream: *const Stream)->Array!{TileData} fail
 {
     var input = Cursor{stream.bytes, stream.tilesOffset}
     let count = stream.geometry.tilesX * stream.geometry.tilesY
@@ -506,13 +547,13 @@ private func reconstructSyccTile!{Sample}(work: *const SyccTileWork!{Sample}, in
         {
             // There are no tile borders to scatter, and the full plane starts zeroed.
             let contiguous = Swag.makeSlice(target, area)
-            try reconstructComponent!{Sample}(contiguous, ref tile.components[component], bounds, ref stream.coding, levels, true)
+            try reconstructComponent!{Sample}(contiguous, ref tile.components[component], bounds, ref stream.codings[component], levels, true)
             continue
         }
 
         scratch.count = 0
         scratch.resize(area)
-        try reconstructComponent!{Sample}(scratch.toSlice(), ref tile.components[component], bounds, ref stream.coding, levels)
+        try reconstructComponent!{Sample}(scratch.toSlice(), ref tile.components[component], bounds, ref stream.codings[component], levels)
         let source = scratch.toSlice().buffer
         for y in height
         {
@@ -722,7 +763,7 @@ private func reconstructSampledColors!{Sample}(stream: *const Stream, part: *con
         let bounds = geometry.componentBounds(canvas, c)
         samples.count = 0
         samples.resize(cast(u64, bounds.width()) * bounds.height())
-        try reconstructComponent!{Sample}(samples.toSlice(), ref tile.components[c], bounds, ref stream.coding, levels, true)
+        try reconstructComponent!{Sample}(samples.toSlice(), ref tile.components[c], bounds, ref stream.codings[c], levels, true)
         let dx = geometry.samplingX[c]
         let dy = geometry.samplingY[c]
         for y in height

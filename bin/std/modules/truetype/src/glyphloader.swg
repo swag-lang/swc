@@ -132,7 +132,7 @@ private func decodeGlyphAxis!{horizontal: bool}(data: [..] const u8, first: u64,
         }
         else if (flag & SameBit) == 0
         {
-            value += cast #bit(s16, Math.make16(input[0], input[1]))
+            value += Math.readBigEndian!{s16}(input)
             input += 2
         }
 
@@ -167,20 +167,20 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
 {
     if glyphData.count < 10
     {
-        try fault(0x14)
+        try fault(.InvalidOutline)
     }
 
     let signedContourCount = peekS16(glyphData, 0)
     if signedContourCount < 0
     {
-        try fault(0x14)
+        try fault(.InvalidOutline)
     }
 
     let contourCount = cast(u32, signedContourCount)
     var offset       = 10_u64
     if cast(u64, contourCount) > (glyphData.count - offset) / 2
     {
-        try fault(0x14)
+        try fault(.InvalidOutline)
     }
 
     let contourEnds = glyphData.buffer + offset
@@ -190,7 +190,7 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
         let end = readPackedOffset(contourEnds + cast(u64, index) * 2, 2)
         if index and end <= previousEnd
         {
-            try fault(0x14)
+            try fault(.InvalidOutline)
         }
 
         previousEnd = end
@@ -200,21 +200,21 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
     let pointCount = contourCount ? previousEnd + 1 : 0
     if offset > glyphData.count or glyphData.count - offset < 2
     {
-        try fault(0x14)
+        try fault(.InvalidOutline)
     }
 
     let instructionLength = peekU16(glyphData, offset)
     offset += 2
     if instructionLength > glyphData.count - offset
     {
-        try fault(0x14)
+        try fault(.InvalidOutline)
     }
 
     offset += instructionLength
 
     if pointCount and offset >= glyphData.count
     {
-        try fault(0x14)
+        try fault(.InvalidOutline)
     }
 
     let startPoint = faceData.outlinePoints.count
@@ -252,7 +252,7 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
 
         if offset >= glyphData.count
         {
-            try fault(0x14)
+            try fault(.InvalidOutline)
         }
 
         let flag = input[offset]
@@ -264,14 +264,14 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
         {
             if offset >= glyphData.count
             {
-                try fault(0x14)
+                try fault(.InvalidOutline)
             }
 
             repeat = input[offset]
             offset += 1
             if repeat > pointCount - i
             {
-                try fault(0x14)
+                try fault(.InvalidOutline)
             }
 
             Memory.set(flags + i, flag, repeat)
@@ -283,7 +283,7 @@ func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPp
 
     if coordinateBytes > glyphData.count - offset
     {
-        try fault(0x14)
+        try fault(.InvalidOutline)
     }
 
     if not pointCount
@@ -355,7 +355,7 @@ func appendCompositeGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, 
 {
     if depth >= MAX_RECURSE
     {
-        try fault(0x15)
+        try fault(.InvalidComposite)
     }
 
     let compositePointStart = faceData.outlinePoints.count
@@ -363,40 +363,25 @@ func appendCompositeGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, 
     var hasMore = true
     while hasMore
     {
-        let flags        = peekU16(glyphData, offset + 0)
+        let flags        = peekU16(glyphData, offset)
         let componentIdx = peekU16(glyphData, offset + 2)
         offset += 4
 
-        var arg1 = 0_s32
-        var arg2 = 0_s32
+        // The arguments are signed offsets, or the unsigned point numbers of two anchors.
+        let isOffset = (flags & CMP_ARGS_ARE_XY_VALUES) != 0
+        var arg1, arg2: s32
         if (flags & CMP_ARG_1_AND_2_ARE_WORDS) != 0
         {
-            if (flags & CMP_ARGS_ARE_XY_VALUES) != 0
-            {
-                arg1 = peekS16(glyphData, offset + 0)
-                arg2 = peekS16(glyphData, offset + 2)
-            }
-            else
-            {
-                arg1 = cast(s32, peekU16(glyphData, offset + 0))
-                arg2 = cast(s32, peekU16(glyphData, offset + 2))
-            }
-
+            arg1   = isOffset ? cast(s32, peekS16(glyphData, offset)) : cast(s32, peekU16(glyphData, offset))
+            arg2   = isOffset ? cast(s32, peekS16(glyphData, offset + 2)) : cast(s32, peekU16(glyphData, offset + 2))
             offset += 4
         }
         else
         {
-            if (flags & CMP_ARGS_ARE_XY_VALUES) != 0
-            {
-                arg1 = cast #bit (s8, peekU8(glyphData, offset + 0))
-                arg2 = cast #bit (s8, peekU8(glyphData, offset + 1))
-            }
-            else
-            {
-                arg1 = cast(s32, peekU8(glyphData, offset + 0))
-                arg2 = cast(s32, peekU8(glyphData, offset + 1))
-            }
-
+            let byte1 = peekU8(glyphData, offset)
+            let byte2 = peekU8(glyphData, offset + 1)
+            arg1   = isOffset ? cast(s32, cast #bit(s8, byte1)) : cast(s32, byte1)
+            arg2   = isOffset ? cast(s32, cast #bit(s8, byte2)) : cast(s32, byte2)
             offset += 2
         }
 
@@ -412,13 +397,13 @@ func appendCompositeGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, 
         }
         else if (flags & CMP_WE_HAVE_AN_XY_SCALE) != 0
         {
-            xx     = peekF2Dot14(glyphData, offset + 0)
+            xx     = peekF2Dot14(glyphData, offset)
             yy     = peekF2Dot14(glyphData, offset + 2)
             offset += 4
         }
         else if (flags & CMP_WE_HAVE_A_2X2) != 0
         {
-            xx     = peekF2Dot14(glyphData, offset + 0)
+            xx     = peekF2Dot14(glyphData, offset)
             yx     = peekF2Dot14(glyphData, offset + 2)
             xy     = peekF2Dot14(glyphData, offset + 4)
             yy     = peekF2Dot14(glyphData, offset + 6)
@@ -430,13 +415,13 @@ func appendCompositeGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, 
         try appendGlyph(faceData, componentIdx, xPpem, yPpem, depth + 1)
 
         let addedPointCount = faceData.outlinePoints.count - basePointCount
-        if (flags & CMP_ARGS_ARE_XY_VALUES) == 0 and
+        if not isOffset and
            (arg1 < 0 or
             arg2 < 0 or
             cast(u32, arg1) >= basePointCount - compositePointStart or
             cast(u32, arg2) >= addedPointCount)
         {
-            try fault(0x14)
+            try fault(.InvalidOutline)
         }
 
         if addedPointCount
@@ -444,7 +429,7 @@ func appendCompositeGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, 
             let points = faceData.outlinePoints.storage() + basePointCount
             var dx     = 0.0
             var dy     = 0.0
-            if (flags & CMP_ARGS_ARE_XY_VALUES) != 0
+            if isOffset
             {
                 // A nonempty component has already prepared the two point scales.
                 dx = try faceData.pointScaleX.apply(arg1)
@@ -463,7 +448,7 @@ func appendCompositeGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, 
                 }
             }
 
-            if (flags & CMP_ARGS_ARE_XY_VALUES) == 0
+            if not isOffset
             {
                 let anchorParent = faceData.outlinePoints[compositePointStart + cast(u32, arg1)]
                 let anchorChild  = points[arg2]
@@ -480,15 +465,13 @@ func appendCompositeGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, 
 
         hasMore = (flags & CMP_MORE_COMPONENTS) != 0
     }
-
-    if hasMore and (peekU16(glyphData, offset) & CMP_WE_HAVE_INSTRUCTIONS) != 0 {}
 }
 
 func appendGlyph(faceData: *FaceImpl, glyphIndex: u32, xPpem, yPpem: u16, depth: u32 = 0) fail
 {
     if glyphIndex >= faceData.face.glyphCount
     {
-        try fault(0x10)
+        try fault(.GlyphIndex)
     }
 
     let range = faceData.glyphByteRange(glyphIndex)
@@ -526,10 +509,10 @@ func appendCharstringGlyph(faceData: *FaceImpl, glyphIndex: u32, xPpem, yPpem: u
 
 func loadGlyphInternal(face: *Face, glyphIndex: u32) fail
 {
-    let faceData = try getFaceImpl(face)
+    let faceData = faceImpl(face)
     let slot     = ref face.glyph
-    clearOutline(slot)
-    clearBitmap(slot)
+    slot.outline.reset()
+    slot.resetBitmap()
 
     faceData.outlinePoints.clear()
     faceData.outlineTags.clear()

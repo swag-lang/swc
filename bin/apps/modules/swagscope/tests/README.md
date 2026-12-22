@@ -333,6 +333,18 @@ ellipses, custom shapes and frames rotated with `draw:transform`. LibreOffice 24
 reference pages. SHA-256 `4950d8bb07125b17d286f7a48fd187573435bf71f73f3354d3af081d8b98bbef`. The
 content is fictional, has no external resources and is covered by this repository's licence.
 
+`pptx/drawing/presets.pptx` and `pptx/drawing/shapes.pptx` are generated 16:9 decks for shape outlines. A
+deterministic Python script (python-pptx 1.0.2 plus `lxml`, blank layout, raw DrawingML, fixed core properties,
+zip entries sorted with the fixed timestamp 2026-01-01) writes both. The first draws every DrawingML preset
+with an outline once, at its default adjustments, with its name below. Slide 1 of the second holds adjusted
+presets with gradients, dashes, a turn and flips; slide 2 custom outlines with quadratic and cubic curves, an
+arc, a `gdLst` guide, a hole and two separately painted paths, then `curvedConnector2` to `curvedConnector5`;
+slide 3 a SmartArt process with its saved `dsp:drawing`, a SmartArt list without one and a graphic frame of an
+unknown kind. The content is fictional, has no external resources and is covered by this repository's licence.
+LibreOffice 24.2 headless PDF export is the reference. It reroutes curved connectors with its own algorithm.
+SHA-256: `a0e72a2c3d1302c0758b349e1df76c57719c236044cf7f3e2b89e54d7997fbca` and
+`fbd35d11670571bda7a938de19e1b2de14747c06b46980bcde606993a9328b1c`.
+
 `pptx/slide-transforms.pptx` is a generated three-slide 16:9 deck (12192000 x 6858000 EMU) for
 connector, flip and group-scale geometry. A deterministic Python script (python-pptx 1.0.2 plus
 `lxml`, blank layout, raw DrawingML appended to each slide's shape tree, fixed core properties,
@@ -568,6 +580,10 @@ font-viewer path as TrueType outlines.
   SHA-256: `202b3a64e8a7da0ffd9a0ba8b35b671544c24f7cf9aada577bafd14f08390fc5`.
   License: SIL Open Font License 1.1, reproduced in `txt/emoji-font-license.txt`.
   Original provenance is recorded in `bin/std/modules/gui/tests/README.md`.
+
+- `fonts/html-blocks.ttf`: unchanged copy of Gui's repository-authored font of solid letter blocks. The
+  EPUB protection tests package it plain and mangled. Provenance is recorded in
+  `bin/std/modules/gui/tests/README.md`.
 
 ## Khronos glTF sample models
 
@@ -871,6 +887,20 @@ with the `Arrow` end marker. Calc saves them after the plot area as `draw:frame`
 `draw:text-box` and a `draw:line`. The package is re-zipped as above.
 
 - SHA-256: `e9f27b1f1168fe73b7fff114ece34088ddf82fecdc03b33b6faf8c014a6f4865`
+
+`ods/drawings.ods` is an original two-sheet workbook, `Charts` and `Drawings`, covered by this
+repository's licence. GENERATION METHOD: a Python 3 script starts a headless LibreOffice 24.2.7.2
+and builds it through the UNO API. `Charts` holds four fictional goods with two series in A1:C5 and
+five charts inserted by `Charts.addNewByName`: a pie with percentages (`Share`), a two-series ring
+(`Rings`), overlaid and stacked areas (`Overlaid`, `Stacked`) and a pie with values whose
+`StartingAngle` is 0 (`Turned`). `Drawings` holds an original Pillow PNG of a blue banner at two
+sizes, custom shapes of the types rectangle, ellipse, round-rectangle, isosceles-triangle,
+right-arrow, diamond, trapezoid, rectangular-callout and a rectangle turned by 20 degrees, a text
+shape, a rectangle, a line with the `Arrow` end marker, and a group of an ellipse and a rectangle.
+Its picture and shapes are anchored to the sheet. The package is re-zipped as above with 2026-12-22
+dates.
+
+- SHA-256: `0ecc8ee30ee4a6c9a55c8cc8ae639e7bc4cd3060a88754b2f51bdd8c1d36682c`
 
 `ods/number-locales.ods` is an original single-sheet ODF 1.3 spreadsheet named `Names` of 19 rows
 and 13 columns. A Python 3 zipfile script writes `mimetype` (stored), `META-INF/manifest.xml`,
@@ -1336,6 +1366,27 @@ their individual sources, licences, and hashes in the sections above.
 - License: same as this repository.
 
 
+## Shortcut fixtures
+
+The shortcuts below are original fictional content covered by this repository's licence. A script
+writes the shell links field by field from the MS-SHLLINK layout and the property lists with
+Python's `plistlib`; no link was made on a real computer. `lnk/field-notes.lnk` holds every
+structure the viewer reads, `lnk/items.lnk` only shell items and ANSI text, `lnk/share.lnk` a network
+location followed by 32 foreign bytes, `lnk/environment.lnk` only a path with variables, and
+`lnk/control-panel.lnk` a target that is no file. `url/tide-tables.url` is written in Windows-1252.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `lnk/field-notes.lnk` | `b664a7e7c9cd5a9c22c74498155dc16434454493b98f30016fe0eab3ad521d56` |
+| `lnk/items.lnk` | `94639a091220da79c9f02a184cc781cf233a52bb31b18f84a205945150a13dbe` |
+| `lnk/share.lnk` | `f3b444e487ed9d639752b018be234527093f31456a6c7c905cfac3b443851f4b` |
+| `lnk/control-panel.lnk` | `64bd2251aa3be965148818116a1e06a8c2f8a75b31c28c8133faf0e7d74d0c68` |
+| `lnk/environment.lnk` | `1ca5c3cb221755ae38c099b2b4d567c0f8751aaaa00ab4c3f728e6cb31235511` |
+| `url/tide-tables.url` | `8ad62c1c500b8b2e1f2dd3c49de04b83ae334e66deb06b8782ed4cf925eee3c4` |
+| `desktop/survey-reader.desktop` | `0e88bb0533b130a1620d3ea32aee5a7ebfcc8dd2d960b26a68a7cb73393ff965` |
+| `webloc/tide-tables.webloc` | `cf182931c204947923edc7be48360f51a4271fcf4d7ba72b3d5f8be87c13dd50` |
+| `webloc/binary.webloc` | `de5ff57fcaf1ac26c53bdb30884b7e0690c51f32df615e12ad2d4be2ff3147ab` |
+
 ## Additional repository-authored navigation and style fixtures
 
 The source-level EPUB, workbook, style, and geometry cases below are written for Swag Scope tests and
@@ -1710,6 +1761,35 @@ the side note before the text flows beside it, the character box 3 cm after the 
 top of the page.
 SHA-256 `87740065127d088ff754bea3c41004e48013c1c0f90d12fee20909d1318e7d80`.
 
+## odt/lists.odt
+
+`odt/lists.odt` is a repository-authored OpenDocument text package written for Swag Scope tests and
+covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile`
+script emitted it with fixed member timestamps and a stored `mimetype` first. An outline style numbers
+its headings on two levels (`1.` followed by a space, `1.1` followed by a tab). The first list counts
+`1.`, `a)` and, with three display levels, `2.b.1.`; an item of two paragraphs, a list with
+`text:continue-numbering` and one with `text:continue-list` belong to it. The other lists use `–` and
+`✓` bullets, `Article IV :` with a start value of 4 and an item that sets 9, and the older
+`text:space-before` and `text:min-label-width` placement with a `text:list-header`. The last paragraph
+only names a list style, which shows no number without a `text:list`. LibreOffice 24.2 rendered the
+same input as the reference for every label and margin. SHA-256
+`b834fea5aae8d97187dba2718cf7c54e8cc47cffbb6656e5be7726dcaab03adf`.
+
+## odt/review.odt
+
+`odt/review.odt` is a repository-authored OpenDocument text package written for Swag Scope tests and
+covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile` script
+emitted it: members `mimetype` (stored, first), `content.xml`, `styles.xml` and `META-INF/manifest.xml`
+(Deflate), each with the fixed timestamp 2026-01-01 00:00:00. The page is A5 with 1.5 cm margins and the
+default font is Liberation Serif 12 pt. It holds two footnotes, one of them in a table cell and with two
+paragraphs, an endnote marked `i`, a commented range with a resolved answer, and five tracked changes by
+Alice Author and Bob Reviewer: an insertion, a deletion inside a paragraph, a reformatted word, a deletion
+that runs over two paragraph ends and an insertion over one. LibreOffice 24.2 exported the same input to PDF
+as the reference: insertions underlined and deletions struck out in the author's colour (Alice `#C69200`,
+Bob `#0646A2`), the reformatted word bold in it, the text after the long deletion in the style of the last
+deleted paragraph, the footnotes under a short rule at the foot of the page and the endnote on its own page.
+SHA-256 `7528b78c0946b011cbcf1bf3f9a8d8899520edde23ec28782253017b804e4dab`.
+
 ## docx/tab-leaders.docx
 
 `docx/tab-leaders.docx` is a repository-authored WordprocessingML package written for Swag Scope
@@ -1731,6 +1811,24 @@ reference: every leader fills its tab, the right-aligned values end at 9000 twip
 no rule for the bar stop and puts `Bar two` at 3000 twips, as it does for a left stop; the Open XML
 specification, which Scope follows, makes a bar a rule that is not a tab position.
 SHA-256 `8c9a92f948c83e1c3e9ad4b717fb3a8d074ba61b78abf8dce8fffafbcd9a834a`.
+
+## rtf/lists.rtf and rtf/pages.rtf
+
+Both are repository-authored RTF documents, written by hand for Swag Scope tests; their text is original.
+
+`rtf/lists.rtf` holds one list table with three levels (decimal from 3, `3.a)` and a Symbol bullet), an override
+that starts at 7, a paragraph whose saved label differs from its list, and two Word 6 `\pn` paragraphs.
+LibreOffice 24.2 renders `3.`, `3.a)`, `3.b)`, a bullet, `4.` and `4.a)` like Scope. It ignores the start of the
+override, where Scope follows the RTF specification.
+SHA-256 `820af51a710257b1d6c1e6e2f71d9d1d489243e0fc535096689fa07adf125ef2`.
+
+`rtf/pages.rtf` holds three sheets in two sections, 10000 by 9000 and 6000 by 8000 twips, with a running header and
+a `Page X of Y` footer; a table with a vertical and a horizontal merge, a red shared edge, a shaded cell and a nested
+table; a footnote, a comment, a bookmark link, an address link, a boxed passage and a dotted tab leader.
+LibreOffice 24.2 lays out the same three pages, merged cells and edges.
+SHA-256 `3ab8bd0ca32c83f96c4af9347e04d82cc84760bf2bec6e0701b6c1fd666e6d12`.
+
+- License: same as this repository.
 
 ## docx/tracked-changes.docx
 

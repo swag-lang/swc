@@ -39,25 +39,25 @@ public impl Bitmap
     {
         if y >= .rows
         {
-            try fault(0x06)
+            try fault(.InvalidArgument)
         }
 
         let rowBytes = cast(u64, .width) * .pixelMode.bytesPerPixel()
         if .pitch < 0
         {
-            try fault(0x06)
+            try fault(.InvalidArgument)
         }
 
         if rowBytes > cast(u64, .pitch)
         {
-            try fault(0x06)
+            try fault(.InvalidArgument)
         }
 
         if rowBytes
         {
             if not .buffer
             {
-                try fault(0x06)
+                try fault(.InvalidArgument)
             }
 
             return Swag.makeSlice(cast([*] const u8, unwrap .buffer) + cast(u64, y) * cast(u64, .pitch), rowBytes)

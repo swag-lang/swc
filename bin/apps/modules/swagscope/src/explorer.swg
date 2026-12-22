@@ -223,6 +223,10 @@ struct Explorer
     }
 
     detailNameWidth:       f32
+    density:               ExplorerDensity       = .Full     // What the width of the cell last had room for.
+    columnsRoom:           f32     // The width of the page the Details columns were fitted to.
+    narrowedNameWidth:     f32     // The width the name was narrowed to for want of room, or zero.
+    jump:                  ExplorerNameJump
     placesPage:            maybe *ViewerHome
     layingHeader:          bool
     filterOpen:            bool     // Whether the filename field stands open in the header.
@@ -242,6 +246,7 @@ struct Explorer
     entries:               Array!{ExplorerEntry}
     sortOrder:             Array!{u64}
     shown:                 Array!{u64}
+    groups:                Array!{ListSection}     // How the order cuts `shown`, empty when it does not.
     folder:                String
     requested:             String
     requestedFolder:       String
@@ -508,6 +513,10 @@ impl Explorer
             if evt is ResizeEvent and result.mode == .Names
             {
                 result.fitNameColumn()
+            }
+            else if evt is ResizeEvent
+            {
+                result.fitDetailColumns()
             }
 
             if evt is MouseEvent as mouse
@@ -1155,6 +1164,7 @@ impl Explorer
         }
 
         .sortPublishedEntries()
+        .refitDetailColumns()
         .updateSortIndicators()
         .fill()
     }
@@ -1175,22 +1185,7 @@ impl Explorer
 
     mtd sortPublishedEntries()
     {
-        let explorer   = me
-        let column     = .sortColumn
-        let descending = .descending
-        .sortOrder.resize(.entries.count)
-        for position in .sortOrder.count
-        {
-            .sortOrder[position] = position
-        }
-
-        .sortOrder.sort(func|explorer, column, descending|(first, second)->s32
-        {
-            return explorer.entries[first].compareForSort(ref explorer.entries[second],
-                                                          column,
-                                                          descending,
-                                                          ref explorer.listing.archive)
-        })
+        .sortOrder = explorerSortOrder(.entries.toSlice(), .sortColumn, .descending, ref .listing.archive)
     }
 
     mtd updateSortIndicators()
@@ -2767,12 +2762,10 @@ impl Explorer
             entry.framing        = #move old.framing
             entry.previewReader  = #move old.previewReader
             entry.previewFailure = old.previewFailure
-            entry.mosaic         = #move old.mosaic
+            entry.media          = #move old.media
             entry.children       = old.children
             entry.albumTrack     = #move old.albumTrack
             entry.duration       = old.duration
-            entry.movie          = #move old.movie
-            entry.music          = #move old.music
             entry.technical      = #move old.technical
             entry.attempted      = old.attempted
             entry.onlinePending  = old.onlinePending
@@ -2843,9 +2836,7 @@ impl Explorer
 
         if held
         {
-            let column     = .sortColumn
-            let descending = .descending
-            listing.entries.sort(func|column, descending|(a, b)->s32 => a.compareForSort(ref b, column, descending))
+            sortExplorerEntries(listing.entries.toSlice(), .sortColumn, .descending)
         }
     }
 
@@ -2942,25 +2933,25 @@ impl Explorer
             else if facts.icon == .FileAudio
             {
                 result.tracks += 1
-                if entry.music.title.isEmpty()
+                if entry.music().title.isEmpty()
                 {
                     result.oneAlbum = false
                 }
 
-                let album = entry.music.title.isEmpty() ? entry.name : entry.music.title
+                let album = entry.music().title.isEmpty() ? entry.name : entry.music().title
                 if not albums.tryFind(album)
                 {
                     albums.add(album, 1)
                     result.albums += 1
                 }
 
-                if not entry.music.title.isEmpty()
+                if not entry.music().title.isEmpty()
                 {
                     if firstAlbum.isEmpty()
                     {
-                        firstAlbum = entry.music.title
+                        firstAlbum = entry.music().title
                     }
-                    else if firstAlbum != entry.music.title
+                    else if firstAlbum != entry.music().title
                     {
                         result.oneAlbum = false
                     }
@@ -3084,11 +3075,11 @@ impl Explorer
 
         switch
         {
-        case .search.running:     return texts.explore_Searching
-        case .search.active:      return texts.explore_NoMatchesBelow
+        case .search.running:                                 return texts.explore_Searching
+        case .search.active:                                  return texts.explore_NoMatchesBelow
         case .listing.showsContents() and .entries.isEmpty(): return texts.explore_NoContents
-        case .filter.text().count != 0 or .hasKindFilter(): return texts.explore_NoMatches
-        case .entries.count != 0: return texts.explore_OnlyHidden
+        case .filter.text().count != 0 or .hasKindFilter():   return texts.explore_NoMatches
+        case .entries.count != 0:                             return texts.explore_OnlyHidden
         default: return texts.explore_Empty
         }
     }
@@ -3123,7 +3114,7 @@ impl Explorer
         // The worker has already matched the name and the facts of a result.
         let results = .search.active
         var regex:   ViewerRegexSearch
-        var literal: Text.NameMatcher
+        var literal: Text.NameFilter
         if hasNameQuery
         {
             if options.regularExpression
@@ -3132,7 +3123,7 @@ impl Explorer
             }
             else
             {
-                literal = assume Viewer.createNameMatcher(nameQuery, options)
+                literal = assume Viewer.createNameFilter(nameQuery, options, wildcards: true)
             }
         }
 
@@ -3195,6 +3186,8 @@ impl Explorer
             .shown.clear()
         }
 
+        .groups = explorerGroups(.entries.toSlice(), .shown.toSlice(), .sortColumn, .descending, explorerNow())
+
         var selectionVisible = false
         for index in .shown where index == .selected
         {
@@ -3256,7 +3249,10 @@ impl Explorer
 
         // A folder says what its files weigh; an archive what it weighs packed and what it will
         // weigh once extracted.
-        if not results and (not .listing.isArchive or .listing.showsContents()) and .shown.count and summary.weight
+        if not results and
+           (not .listing.isArchive or .listing.showsContents()) and
+           .shown.count and
+           summary.weight
         {
             count = Format.toString("% · %", count, displaySize(summary.weight))
         }
@@ -3278,6 +3274,7 @@ impl Explorer
         // A metadata refresh with the same rows keeps the keyboard range anchor.
         if preserveRows and Slice.equals(previousRows.toSlice(), .shown.toSlice())
         {
+            .list.setVirtualSections(.groups.toSlice())
             .list.invalidate()
         }
         else
@@ -3292,6 +3289,7 @@ impl Explorer
             }
 
             .list.setVirtualCount(cast(u32, .shown.count))
+            .list.setVirtualSections(.groups.toSlice())
             for index, row in .shown where index == .selected and (not preserveListSelection or chosen.tryFind(index))
             {
                 .list.setFocusedIndex(cast(u32, row), ensureVisible: false)
@@ -3325,7 +3323,8 @@ impl Explorer
 
     // Fills the header with the shown columns, each at the width it last had. A column that was
     // hidden comes back as wide as it was; without `keepWidths` the widths are those of `columnWidths`.
-    mtd buildColumns(keepWidths = true)
+    // The columns the page has no room for are left out, unless `everyColumn` asks for them.
+    mtd buildColumns(keepWidths = true, everyColumn = false)
     {
         let header = .list.header
 
@@ -3334,19 +3333,17 @@ impl Explorer
         let fitted = .list.scrollWnd.flags.has(.DisableHorizontal)
         if keepWidths
         {
+            let nameWidth = header.items.isEmpty() ? .columnWidths[0] : .ownNameWidth()
             for column, position in .shownColumns where position < header.items.count
             {
                 .columnWidths[column] = header.itemWidthAt(cast(u32, position))
             }
 
-            if fitted
-            {
-                .columnWidths[0] = .detailNameWidth
-            }
+            .columnWidths[0] = fitted ? .detailNameWidth : nameWidth
         }
 
         header.clearColumns()
-        .shownColumns = .columns.shown(located: .search.active)
+        .shownColumns = everyColumn ? .columns.shown(located: .search.active) : .columnsInRoom()
         for column in .shownColumns
         {
             let id   = ExplorerColumnValues[column]
@@ -3357,6 +3354,10 @@ impl Explorer
         if fitted
         {
             .fitNameColumn()
+        }
+        else
+        {
+            .fitDetailName()
         }
 
         .list.listView.invalidate()
@@ -3413,8 +3414,9 @@ impl Explorer
         .rememberView()
     }
 
-    // Narrows or widens the shown columns so they exactly fill the page: the name takes what the
-    // others leave, and the others shrink together when they would leave it too little.
+    // Narrows or widens the chosen columns so they exactly fill the page, those that had left it for
+    // want of room included: the name takes what the others leave, and the others shrink together
+    // when they would leave it too little.
     mtd fitColumns()
     {
         if .grid.rows
@@ -3430,6 +3432,8 @@ impl Explorer
             return
         }
 
+        .buildColumns(everyColumn: true)
+        .updateSortIndicators()
         var others = 0.0_f32
         for position in 1 until header.items.count
         {
@@ -3447,6 +3451,7 @@ impl Explorer
         }
 
         header.setItemWidth(0, Math.max(room - (header.contentWidth() - header.itemWidthAt(0)), MinimumNameWidth))
+        .narrowedNameWidth = 0
         .rememberView()
     }
 
@@ -3495,7 +3500,8 @@ impl Explorer
         }
     }
 
-    // Chooses a view before any previews arrive, from the complete unfiltered listing.
+    // Chooses a view before any previews arrive, from the complete unfiltered listing and the width
+    // of the cell.
     mtd resolvedMode()->ExplorerMode
     {
         if .search.active
@@ -3514,9 +3520,14 @@ impl Explorer
             return .Names
         }
 
-        if .listing.isArchive or .entries.isEmpty() or not Path.directoryName(.listing.path)
+        if .listing.isArchive
         {
             return .Details
+        }
+
+        if .entries.isEmpty() or not Path.directoryName(.listing.path)
+        {
+            return .autoLayout(tiles: false)
         }
 
         var media, listed: u64
@@ -3539,7 +3550,7 @@ impl Explorer
             }
         }
 
-        return media and 5 * media >= 3 * listed ? .Medium : .Details
+        return .autoLayout(tiles: media and 5 * media >= 3 * listed)
     }
 
     // Follows the choice of listing hidden items. A search in force asks its question again.
@@ -3572,7 +3583,7 @@ impl Explorer
         }
     }
 
-    mtd applyMode(mode: ExplorerMode)
+    mtd applyMode(mode: ExplorerMode, keepSelection = false)
     {
         let changed = mode != .mode
         if changed
@@ -3587,7 +3598,8 @@ impl Explorer
         let namesOnly = .list.scrollWnd.flags.has(.DisableHorizontal)
         if mode == .Names and not namesOnly
         {
-            .detailNameWidth = .list.header.itemWidthForColumn(0)
+            .detailNameWidth   = .ownNameWidth()
+            .narrowedNameWidth = 0
             .list.scrollWnd.updateFlags(.DisableHorizontal)
             .fitNameColumn()
         }
@@ -3606,7 +3618,8 @@ impl Explorer
         .list.header.show(mode == .Details)
         .refreshListingVisibility()
         .applyLayout()
-        .fill()
+        .refitDetailColumns()
+        .fill(preserveListSelection: keepSelection)
     }
 
     // Keep a listing across refreshes of its own location. A navigation waits for its own rows.
@@ -4249,8 +4262,8 @@ impl Explorer
             entry.attempted      = false
             entry.onlinePending  = false
             entry.previewFailure = .None
-            entry.movie          = {}
-            entry.music          = {}
+            entry.media.setMovie({})
+            entry.media.setMusic({})
         }
 
         .showMediaInfo()
@@ -4450,7 +4463,11 @@ impl Explorer
 
 impl IWnd for Explorer
 {
-    mtd impl onResizeEvent(_: *ResizeEvent) => .layoutTools()
+    mtd impl onResizeEvent(_: *ResizeEvent)
+    {
+        .layoutTools()
+        .fitDensity()
+    }
 
     mtd impl onDragDropEvent(evt: *DragDropEvent)
     {
@@ -4617,6 +4634,7 @@ impl IWnd for Explorer
 
             .failure.hide()
             .listing = #move listing
+            Viewers.Archive.releaseModelScene(keptPath: .listing.path)
             if not .listing.isArchive and archiveColumnOnly(.sortColumn)
             {
                 // The listing already stands by name, which these columns leave a folder.
@@ -4796,10 +4814,10 @@ impl IWnd for Explorer
                         .entries[preview.index].texture       = uploaded
                         .entries[preview.index].framing       = preview.framing
                         .entries[preview.index].previewReader = preview.readerKey
-                        .entries[preview.index].mosaic        = folderMosaic(ref preview.image)
-                        if .entries[preview.index].mosaic.held != Swag.U64.Max and .entries[preview.index].children == Swag.U64.Max
+                        .entries[preview.index].media.setMosaic(folderMosaic(ref preview.image))
+                        if .entries[preview.index].mosaic().held != Swag.U64.Max and .entries[preview.index].children == Swag.U64.Max
                         {
-                            .entries[preview.index].children = .entries[preview.index].mosaic.held
+                            .entries[preview.index].children = .entries[preview.index].mosaic().held
                         }
 
                         let duration = thumbnailDuration(ref preview.image)
@@ -4808,7 +4826,7 @@ impl IWnd for Explorer
                             .entries[preview.index].duration = duration
                         }
 
-                        .entries[preview.index].movie = MovieSummary.fromImage(ref preview.image)
+                        .entries[preview.index].media.setMovie(MovieSummary.fromImage(ref preview.image))
                         let technical = MediaInfoData.fromVideoThumbnail(ref preview.image)
                         if technical.rows.count
                         {
@@ -4816,7 +4834,7 @@ impl IWnd for Explorer
                         }
 
                         var music      = MusicSummary.fromImage(ref preview.image)
-                        let localMusic = ref .entries[preview.index].music
+                        let localMusic = .entries[preview.index].music()
                         if not localMusic.track.isEmpty()
                         {
                             music.track = localMusic.track
@@ -4830,14 +4848,14 @@ impl IWnd for Explorer
                         if music.title.isEmpty() and
                            (not .entries[preview.index].albumTrack.isEmpty() or not localMusic.track.isEmpty())
                         {
-                            music = .entries[preview.index].music
+                            music = deref localMusic
                             if music.title.isEmpty()
                             {
                                 music.title = .entries[preview.index].name
                             }
                         }
 
-                        .entries[preview.index].music = #move music
+                        .entries[preview.index].media.setMusic(music)
                         if .selected == preview.index
                         {
                             .showMediaInfo()
@@ -4915,15 +4933,13 @@ impl IWnd for Explorer
 
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
-        // Typing in the cell opens the filename field and starts the query with what was typed.
+        // Typing in the cell goes to the first name that starts with what was typed.
+        let now = Time.monotonicMicroseconds()
         if evt.kind == .Character
         {
-            if .typesQuery(evt)
+            if .typesName(evt, now)
             {
-                .openFilter()
-                var typed: String
-                typed += evt.character
-                .window.searchBox.setText(typed)
+                .typeName(evt.character, now)
                 return
             }
 
@@ -4935,6 +4951,16 @@ impl IWnd for Explorer
         {
             evt.accepted = false
             return
+        }
+
+        // Inside a word being typed, a letter is no longer the shortcut it is on its own.
+        if .jump.isLive(now) and not evt.modifiers.has(.Control) and not evt.modifiers.has(.Alt)
+        {
+            switch evt.key
+            {
+            case .I, .P, .Space, .Oem2: return
+            default: break
+            }
         }
 
         switch evt.key
@@ -4963,9 +4989,8 @@ private struct ExplorerNameScroll
 struct ExplorerGrid
 {
     using wnd:       Wnd
+    using flow:      ExplorerGridFlow     // Where the cells stand, under the labels of their groups.
     late explorer:   *Explorer
-    columns:         u64        = 1
-    cell:            Math.Point = {160, 152}
     hovered:         u64        = Swag.U64.Max
     selectionAnchor: u64        = Swag.U64.Max
     spinners:        Array!{*Spinner}
@@ -5065,24 +5090,49 @@ impl ExplorerGrid
             return Swag.U64.Max
         }
 
-        let local = point + .scrollPos - Math.Point{CellInset, CellInset}
-        if local.x < 0 or local.y < 0
+        if point.y < .flow.pinned(.scrollPos.y).bottom
         {
             return Swag.U64.Max
         }
 
-        let column = cast(u64, local.x / .cell.x)
-        let line   = cast(u64, local.y / .cell.y)
-        let row    = line * .columns + column
-        if column >= .columns or
-           row >= .explorer.shown.count or
-           local.x - cast(f32, column) * .cell.x >= .cell.x - (.rows ? 0 : Gap) or
-           local.y - cast(f32, line) * .cell.y >= .cell.y - (.rows ? 0 : Gap)
+        return .flow.rowAt(point + .scrollPos - Math.Point{CellInset, 0}, .rows ? 0 : Gap)
+    }
+
+    // Stands the cells under the labels of the groups. An album is one page of its own.
+    private mtd arrangeCells()
+    {
+        var groups: [..] const ListSection = []
+        if .board != .Album
         {
-            return Swag.U64.Max
+            groups = .explorer.groups.toSlice()
         }
 
-        return row
+        .flow.arrange(groups,
+                      .explorer.shown.count,
+                      .themeMetrics().inspector_SectionHeight,
+                      CellInset,
+                      insetLines: not .rows)
+    }
+
+    // Paints the labels of the visible groups: the pinned one, then those standing further down.
+    private mtd paintGroupLabels(painter: *Painter)
+    {
+        let pinned = .flow.pinned(.scrollPos.y)
+        let height = .flow.headingHeight
+        let left   = CellInset + (.rows ? ArchiveCellInset : 0)
+        var rect   = Math.Rectangle{.scrollPos.x + left, .scrollPos.y + pinned.bottom - height,
+                                    Math.max(.clientRect().width - 2 * left, 0), height}
+        SectionLabel.paint(me, painter, rect, .explorer.groups[pinned.band].title)
+        for index in pinned.band + 1 until .flow.bands.count
+        {
+            rect.y = .flow.bands[index].top
+            if rect.y >= .scrollPos.y + .clientRect().height
+            {
+                break
+            }
+
+            SectionLabel.paint(me, painter, rect, .explorer.groups[index].title)
+        }
     }
 
     mtd refreshLayout()
@@ -5107,8 +5157,8 @@ impl ExplorerGrid
                 .cell.x = content
             }
 
-            .explorer.scroll.setScrollSize(overflow ? content + 2 * CellInset : 0,
-                                           cast(f32, .explorer.shown.count) * RowPitch + 2 * CellInset)
+            .arrangeCells()
+            .explorer.scroll.setScrollSize(overflow ? content + 2 * CellInset : 0, .flow.contentHeight)
             .invalidate()
             return
         }
@@ -5123,6 +5173,7 @@ impl ExplorerGrid
         {
             .stopTimer(ref .nameTimer)
             .layoutAlbum()
+            .arrangeCells()
             return
         }
 
@@ -5143,8 +5194,8 @@ impl ExplorerGrid
         let width = Math.floor((room - Gap * cast(f32, .columns - 1)) / cast(f32, .columns))
         .tile = Math.Point{width, Math.round(width * cast(f32, aspect))}
         .cell = Math.Point{width + Gap, .tile.y + (.explorer.showTileCaption ? FileTile.captionHeight(me) : 0) + Gap}
-        let rows = (.explorer.shown.count + .columns - 1) / .columns
-        .explorer.scroll.setScrollSize(0, cast(f32, rows) * .cell.y + 2 * CellInset)
+        .arrangeCells()
+        .explorer.scroll.setScrollSize(0, .flow.contentHeight)
         .invalidate()
         .startNameScroll()
     }
@@ -5164,14 +5215,15 @@ impl ExplorerGrid
 
         // Keep the name and unpacked length first as the listing narrows. Information exposes
         // the member's complete metadata at any width.
-        let raw:         f32     = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
+        let raw: f32 = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
+
         // What a document holds has no date, packed size, method or permissions of its own.
-        let archive = not .explorer.listing.showsContents()
+        let archive              = not .explorer.listing.showsContents()
         let date:        f32     = archive and room >= 320 ? Math.clamp(Math.floor(room * 0.22), 112.0, 136.0) : 0
         let packed:      f32     = archive and room >= 480 ? Math.clamp(Math.floor(room * 0.23), 110.0, 164.0) : 0
         let method:      f32     = archive and room >= 712 ? 108.0 : 0
         let permissions: f32     = archive and room >= 832 ? 114.0 : 0
-        let name = room - packed - raw - date - method - permissions
+        let name                 = room - packed - raw - date - method - permissions
         let shares:      [6] f32 = [name, packed, raw, date, method, permissions]
 
         .fittingColumns = true
@@ -5319,8 +5371,8 @@ impl ExplorerGrid
             return .places[row]
         }
 
-        return Math.Rectangle{CellInset + cast(f32, row % .columns) * .cell.x,
-                              CellInset + cast(f32, row / .columns) * .cell.y, .tile.x, .tile.y}
+        let place = .flow.place(row)
+        return Math.Rectangle{CellInset + place.x, place.y, .tile.x, .tile.y}
     }
 
     // A tile's caption and selection ring reach outside its image rectangle.
@@ -5370,7 +5422,7 @@ impl ExplorerGrid
             content.texture    = {}
             content.emptyLabel = appStrings().explore_FolderEmpty
             content.held       = entry.children == 0 ? 0 : Swag.U64.Max
-            let mosaic = ref entry.mosaic
+            let mosaic = entry.mosaic()
             if entry.texture.isValid() and mosaic.held != Swag.U64.Max
             {
                 let side = cast(f32, entry.texture.width) * 0.5
@@ -5495,7 +5547,7 @@ impl ExplorerGrid
     private mtd thumbnailPresentation(entry: *const ExplorerEntry)->ThumbnailPresentation
     {
         var index: u64
-        if .board == .Covers or .board == .Album or entry.movie.usesPoster()
+        if .board == .Covers or .board == .Album or entry.movie().usesPoster()
         {
             return .Whole
         }
@@ -5530,7 +5582,7 @@ impl ExplorerGrid
         case "archive", "binary", "hex", "subtitle":       return .Whole
 
         case "pdf", "docx", "odt", "rtf", "html", "markdown", "notebook", "epub", "comic",
-             "xlsx", "ods", "table", "pptx", "odp", "odg", "sound", "font", "midi":
+             "xlsx", "ods", "table", "pptx", "odp", "odg", "sound", "font", "midi", "shortcut":
             return .Whole
 
         default: return .Fill
@@ -5539,6 +5591,12 @@ impl ExplorerGrid
 
     private mtd positionTileSpinner(index: u64, tile: Math.Rectangle)
     {
+        // A mark is a window of its own and would stand over the pinned label.
+        if .flow.headingHeight > 0 and tile.y < .scrollPos.y + .flow.pinned(.scrollPos.y).bottom
+        {
+            return
+        }
+
         let entry = ref .explorer.entries[index]
         let slot  = .explorer.previewSlot(index)
 
@@ -5578,14 +5636,14 @@ impl ExplorerGrid
     // the file name.
     mtd tileName(entry: *const ExplorerEntry)->String
     {
-        if .posters and entry.movie.title.length
+        if .posters and entry.movie().title.length
         {
-            return entry.movie.title
+            return entry.movie().title
         }
 
-        if .board == .Covers and entry.music.title.length
+        if .board == .Covers and entry.music().title.length
         {
-            return entry.music.title
+            return entry.music().title
         }
 
         return entry.name
@@ -5646,15 +5704,15 @@ impl ExplorerGrid
         let top   = .albumText.y
         let texts = appStrings()
         var kind  = String.from(texts.explore_Album)
-        if first.music.date.length >= 4
+        if first.music().date.length >= 4
         {
-            kind = Format.toString("% · %", kind, first.music.date.toString()[0 until 4])
+            kind = Format.toString("% · %", kind, first.music().date.toString()[0 until 4])
         }
 
         painter.pushClippingRect(.albumText)
         painter.drawString(left, mono.opticalLineTop(top + 8), String.toUpper(kind.toString(), .Unicode), mono, colors.faintText)
 
-        var title     = first.music.title.length ? String.from(first.music.title) : explorer.locationName()
+        var title     = first.music().title.length ? String.from(first.music().title) : explorer.locationName()
         var titleFont = .theme().createDefaultFont(Explorer.TitleFontSize, .Bold)
         if Painter.measureString(title, titleFont).width > .albumText.width
         {
@@ -5662,9 +5720,9 @@ impl ExplorerGrid
         }
 
         painter.drawString(left, titleFont.opticalLineTop(top + 48), title, titleFont, colors.text)
-        if first.music.artist.length
+        if first.music().artist.length
         {
-            painter.drawString(left, body.opticalLineTop(top + 86), first.music.artist, body, colors.softText)
+            painter.drawString(left, body.opticalLineTop(top + 86), first.music().artist, body, colors.softText)
         }
 
         var facts = Format.toString(texts.explore_Tracks, tracks)
@@ -5784,7 +5842,7 @@ impl ExplorerGrid
         {
             let index   = explorer.shown[row]
             let entry   = ref explorer.entries[index]
-            let rect    = Math.Rectangle{CellInset, CellInset + cast(f32, row) * .cell.y, .cell.x, .cell.y}
+            let rect    = Math.Rectangle{CellInset, .flow.place(row).y, .cell.x, .cell.y}
             let centerY = rect.vertCenter()
             if explorer.isSelected(index)
             {
@@ -5816,7 +5874,8 @@ impl ExplorerGrid
             }
             else
             {
-                .paintArchiveReading(painter, rect, 2, Format.toString("%", entry.size), mono, colors.faintText, right: true)
+                let size = entry.converted ? String.from("—") : Format.toString("%", entry.size)
+                .paintArchiveReading(painter, rect, 2, size, mono, colors.faintText, right: true)
             }
 
             let member: maybe *const Viewers.Archive.ZipEntry = entry.archiveIndex < explorer.listing.archive.entries.count ?
@@ -5864,15 +5923,15 @@ impl ExplorerGrid
         var result: #returntype
         if .board == .Covers and not entry.albumTrack.isEmpty()
         {
-            result = entry.music.artist
-            if entry.music.date.length >= 4
+            result = entry.music().artist
+            if entry.music().date.length >= 4
             {
                 if result.length
                 {
                     result += " · "
                 }
 
-                result += entry.music.date.toString()[0 until 4]
+                result += entry.music().date.toString()[0 until 4]
             }
 
             return result
@@ -5893,17 +5952,17 @@ impl ExplorerGrid
         }
 
         // A cover says who made the album and when.
-        if .board == .Covers and entry.music.title.length
+        if .board == .Covers and entry.music().title.length
         {
-            result = entry.music.artist
-            if entry.music.date.length >= 4
+            result = entry.music().artist
+            if entry.music().date.length >= 4
             {
                 if result.length
                 {
                     result += " · "
                 }
 
-                result += entry.music.date.toString()[0 until 4]
+                result += entry.music().date.toString()[0 until 4]
             }
 
             return result
@@ -5958,9 +6017,9 @@ impl ExplorerGrid
             return Format.toString(texts.explore_Files, entry.members)
         }
 
-        if not entry.movie.date.isEmpty()
+        if not entry.movie().date.isEmpty()
         {
-            result = entry.movie.date.toString()[0 until Math.min(entry.movie.date.length, 4_u64)]
+            result = entry.movie().date.toString()[0 until Math.min(entry.movie().date.length, 4_u64)]
         }
 
         if entry.duration
@@ -6006,9 +6065,7 @@ impl ExplorerGrid
             return {first: first, end: end}
         }
 
-        let first = cast(u64, Math.max(0.0, .scrollPos.y - CellInset) / .cell.y) * .columns
-        let rows  = cast(u64, Math.max(0.0, .clientRect().height) / .cell.y) + 2
-        return {first: Math.min(first, .explorer.shown.count), end: Math.min(first + rows * .columns, .explorer.shown.count)}
+        return .flow.visibleRange(.scrollPos.y, .clientRect().height)
     }
 
     // Draws the mark of the file shown in the linked cell: an Arc dot ringed with the ground, in
@@ -6140,12 +6197,14 @@ impl ExplorerGrid
             .explorer.requestPreview()
         }
 
-        let place = .tileRect(row)
-        let top   = .rows ? CellInset + cast(f32, row) * .cell.y : place.y - CellInset
-        let reach = .rows ? .cell.y : place.height + (.board == .Album ? 0 : FileTile.captionHeight(me) + Gap)
-        if top < .scrollPos.y
+        // The pinned label covers the top of the page.
+        let place   = .tileRect(row)
+        let top     = .rows ? place.y : place.y - CellInset
+        let reach   = .rows ? .cell.y : place.height + (.board == .Album ? 0 : FileTile.captionHeight(me) + Gap)
+        let covered = .flow.headingHeight
+        if top < .scrollPos.y + covered
         {
-            .explorer.scroll.setScrollPos(.scrollPos.x, top)
+            .explorer.scroll.setScrollPos(.scrollPos.x, top - covered)
         }
         else if top + reach > .scrollPos.y + .clientRect().height
         {
@@ -6238,6 +6297,24 @@ impl IWnd for ExplorerGrid
             }
 
             return
+        }
+
+        let grouped = .flow.headingHeight > 0
+        if grouped
+        {
+            .paintGroupLabels(painter)
+
+            // The cells pass under the pinned label, which has no ground of its own.
+            let covered = .flow.pinned(.scrollPos.y).bottom
+            painter.pushClippingRect({.scrollPos.x,
+                                      .scrollPos.y + covered,
+                                      .clientRect().width,
+                                      Math.max(.clientRect().height - covered, 0)})
+        }
+
+        defer if grouped
+        {
+            painter.popClippingRect()
         }
 
         if .rows
@@ -6425,10 +6502,10 @@ impl IWnd for ExplorerGrid
             .select(row + 1, rangeModifiers)
 
         case .Up:
-            .select(row >= .columns ? row - .columns : 0, rangeModifiers)
+            .select(.flow.above(row), rangeModifiers)
 
         case .Down:
-            .select(row + .columns, rangeModifiers)
+            .select(.flow.below(row), rangeModifiers)
 
         case .Home:
             .select(0)

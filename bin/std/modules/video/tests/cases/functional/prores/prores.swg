@@ -171,9 +171,7 @@ func firstFrame(media: [..] const u8)->u64
 
 func requireFrameFailure(decoder: *ProRes.Decoder, bytes: [..] const u8)
 {
-    var problem: Swag.Error
-    catch decoder.decode(bytes, Vp9.UnspecifiedMatrix, wantsAlpha: true) into problem
-    Swag.require(problem.value() != null)
+    requireError(try decoder.decode(bytes, UnspecifiedMatrix, wantsAlpha: true))
 }
 
 // Every truncation fails, and so does every reserved value of a header.
@@ -186,7 +184,7 @@ func requireFrameFailure(decoder: *ProRes.Decoder, bytes: [..] const u8)
         let size  = cast(u64, Math.make32(media[at - 8], media[at - 7], media[at - 6], media[at - 5])) - 8
         let frame = media.toSlice()[at until at + size]
         var decoder: ProRes.Decoder
-        expect decoder.decode(frame, Vp9.UnspecifiedMatrix, wantsAlpha: true)
+        expect decoder.decode(frame, UnspecifiedMatrix, wantsAlpha: true)
         for length in size
         {
             requireFrameFailure(ref decoder, frame[until length])
@@ -206,9 +204,7 @@ func requireFrameFailure(decoder: *ProRes.Decoder, bytes: [..] const u8)
         var bytes: Array!{u8}
         bytes.add(frame)
         Memory.set(bytes.storage() + 8, 0xFF, 4)
-        var problem: Swag.Error
-        discard catch huge.read(bytes.toSlice()) into problem
-        Swag.require(problem.value() is UnsupportedFormatError)
+        requireError(try huge.read(bytes.toSlice()), UnsupportedFormatError)
     }
 }
 
@@ -246,8 +242,6 @@ func requireFrameFailure(decoder: *ProRes.Decoder, bytes: [..] const u8)
 
     var reader = expect Reader.openMemory("resized.mov", bytes.toSlice())
     var picture: PlanarFrame
-    var problem: Swag.Error
-    catch reader.decodeFramePlanesInto(ref picture, 1) into problem
-    Swag.require(problem.value() is UnsupportedFormatError)
+    requireError(try reader.decodeFramePlanesInto(ref picture, 1), UnsupportedFormatError)
     expect reader.decodeFramePlanesInto(ref picture, 2)
 }

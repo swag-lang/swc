@@ -84,6 +84,21 @@ enum HtmlBackgroundRepeat
     Vertical
 }
 
+// How the drawn size of a background picture is chosen.
+enum HtmlBackgroundFit
+{
+    Lengths     // `backgroundWidth` and `backgroundHeight`, each automatic or authored.
+    Cover       // The smallest size that leaves no part of the area bare.
+    Contain     // The largest size that shows the whole picture.
+}
+
+// Where a picture stands along one axis. A percentage is a share of the room left beside it.
+struct HtmlBackgroundOffset
+{
+    offset = HtmlLength{kind: .Pixels}
+    fromEnd: bool     // The distance is measured from the right or the bottom edge.
+}
+
 enum HtmlBorderStyle
 {
     None
@@ -370,6 +385,8 @@ struct HtmlComputedStyle
     italic:                  bool
     fontFamily:              HtmlFontFamilyKind
     fontFace:                String
+    fontAuthor:              u32 = HtmlNoNode     // A family the document's own `@font-face` rules provide.
+    authorFace:              HtmlFontChoice
     lineHeight                   = HtmlLength.auto()
     letterSpacing:           f32
     wordSpacing:             f32
@@ -399,7 +416,14 @@ struct HtmlComputedStyle
     // Not inherited.
     background:           Color
     backgroundImage:      u32 = HtmlNoNode
-    backgroundRepeat:     HtmlBackgroundRepeat
+    backgroundRepeat          = HtmlBackgroundRepeat.Both
+    backgroundFit:        HtmlBackgroundFit
+    backgroundWidth           = HtmlLength.auto()
+    backgroundHeight          = HtmlLength.auto()
+    backgroundLayer:      u32      // The rank of the picture among the layers its declaration lists.
+    gradientBehind:       bool     // The picture is listed before the gradient, so it covers it.
+    backgroundX:          HtmlBackgroundOffset
+    backgroundY:          HtmlBackgroundOffset
     margin:               HtmlEdges
     padding:              HtmlEdges
     borderTop:            HtmlBorderEdge
@@ -505,6 +529,8 @@ impl HtmlComputedStyle
             .italic                  = parent.italic
             .fontFamily              = parent.fontFamily
             .fontFace                = parent.fontFace
+            .fontAuthor              = parent.fontAuthor
+            .authorFace              = parent.authorFace
             .lineHeight              = parent.lineHeight
             .letterSpacing           = parent.letterSpacing
             .wordSpacing             = parent.wordSpacing
@@ -612,6 +638,8 @@ enum HtmlProperty
     BoxShadow
     BackgroundImage
     BackgroundRepeat
+    BackgroundPosition
+    BackgroundSize
     Opacity
     Mask
     MaskImage
@@ -763,6 +791,8 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     case "box-shadow":                 return .BoxShadow
     case "background-image":           return .BackgroundImage
     case "background-repeat":          return .BackgroundRepeat
+    case "background-position":        return .BackgroundPosition
+    case "background-size":            return .BackgroundSize
     case "opacity":                    return .Opacity
     case "mask":                       return .Mask
     case "mask-image":                 return .MaskImage
@@ -969,6 +999,7 @@ struct HtmlDeclarationContext
     length:   HtmlLengthContext
     defaults: HtmlStyleDefaults
     parent:   maybe *const HtmlComputedStyle     // The parent's style, which `inherit` copies from.
+    fonts:    maybe *HtmlFontFaces     // The faces the document ships.
 }
 
 impl HtmlComputedStyle
@@ -1191,6 +1222,202 @@ impl HtmlComputedStyle
         }
     }
 
+    // Retains the first picture and the first gradient among the layers of a declaration.
+    private mtd setBackgroundImage(value: string, context: *HtmlDeclarationContext)
+    {
+        let gradient = htmlGradientText(value)
+        let url      = htmlCssUrl(value)
+        .gradient        = gradient.count ? context.pool.addString(gradient) : HtmlNoNode
+        .backgroundImage = url.count ? context.pool.addString(url) : HtmlNoNode
+        .backgroundLayer = 0
+        .gradientBehind  = false
+        if not url.count
+        {
+            return
+        }
+
+        for layer, index in htmlSplitValue(value, ','_u8)
+        {
+            if htmlCssUrl(layer.toString()).count
+            {
+                .backgroundLayer = cast(u32, index)
+                .gradientBehind  = gradient.count != 0 and not htmlGradientText(value[until Utf8.indexOf(value, url)]).count
+                break
+            }
+        }
+    }
+
+    // Returns the part of a layered placement value that applies to the picture. A list shorter
+    // than the layers starts over.
+    private mtd const backgroundLayerOf(value: string)->String
+    {
+        let layers = htmlSplitValue(value, ','_u8)
+        return layers.count ? layers[.backgroundLayer % layers.count] : {}
+    }
+
+    // Applies the placement parts of the `background` shorthand, which resets the ones it omits.
+    //
+    // Only one picture is drawn, so the placement is read from the layer that names it.
+    private mtd setBackgroundPlacement(value: string, context: *HtmlDeclarationContext)
+    {
+        .backgroundRepeat = .Both
+        .backgroundFit    = .Lengths
+        .backgroundWidth  = HtmlLength.auto()
+        .backgroundHeight = HtmlLength.auto()
+        .backgroundX      = {}
+        .backgroundY      = {}
+        for layer in htmlSplitValue(value, ','_u8) where htmlCssUrl(layer.toString()).count
+        {
+            var placement: String
+            var size:      String
+            var repeats:   String
+            var sized:     bool
+            for part in htmlSplitValue(layer.toString())
+            {
+                let lower = String.from(part.toString()).toLower()
+                if Utf8.startsWith(lower.toString(), "url(") or .isBackgroundKeyword(lower.toString())
+                {
+                    continue
+                }
+
+                if Utf8.contains(lower.toString(), "repeat") or lower == "space" or lower == "round"
+                {
+                    repeats += lower.toString()
+                    repeats += " "
+                    continue
+                }
+
+                // The size follows the position after a slash, spaced or not.
+                let slash = Utf8.indexOf(lower.toString(), '/'_rune)
+                let from  = slash == Swag.U64.Max or Utf8.contains(lower.toString(), '('_rune) ? lower.count : slash
+                if from
+                {
+                    let target = sized ? ref size : ref placement
+                    deref target += lower.toString()[until from]
+                    deref target += " "
+                }
+
+                if from < lower.count
+                {
+                    sized = true
+                    size  += lower.toString()[from + 1 to]
+                    size  += " "
+                }
+            }
+
+            .setBackgroundRepeat(Latin1.trim(repeats.toString()))
+            .setBackgroundPosition(Latin1.trim(placement.toString()), context)
+            .setBackgroundSize(Latin1.trim(size.toString()), context)
+            return
+        }
+    }
+
+    // Reports whether a part of the `background` shorthand says nothing about placement.
+    private func isBackgroundKeyword(part: string)->bool
+    {
+        switch part
+        {
+        case "scroll", "fixed", "local", "border-box", "padding-box",
+             "content-box", "text", "none", "transparent":
+            return true
+
+        default: return htmlParseColor(part).matched
+        }
+    }
+
+    // Applies one or two axes, each a keyword, a length, or an edge followed by its distance. A
+    // value outside the grammar leaves the cascade intact.
+    private mtd setBackgroundPosition(value: string, context: *HtmlDeclarationContext)
+    {
+        let lower = String.from(value).toLower()
+        let parts = htmlSplitValue(lower.toString())
+        if not parts.count or parts.count > 4
+        {
+            return
+        }
+
+        var x = HtmlBackgroundOffset{offset: HtmlLength.percent(0.5)}
+        var y = HtmlBackgroundOffset{offset: HtmlLength.percent(0.5)}
+        var hasX:  bool
+        var hasY:  bool
+        var index: u64
+        while index < parts.count
+        {
+            let word = parts[index].toString()
+            index += 1
+            switch word
+            {
+            case "center":
+                if hasX
+                {
+                    hasY = true
+                }
+
+                hasX = true
+
+            case "left", "right", "top", "bottom":
+                let horizontal = word == "left" or word == "right"
+                let axis       = horizontal ? ref x : ref y
+                axis.offset  = HtmlLength.pixels(0)
+                axis.fromEnd = word == "right" or word == "bottom"
+                hasX         = hasX or horizontal
+                hasY         = hasY or not horizontal
+
+                // An edge followed by a distance only exists in the longer forms.
+                if parts.count > 2 and index < parts.count
+                {
+                    let distance = .length(parts[index].toString(), context)
+                    if distance.matched
+                    {
+                        index       += 1
+                        axis.offset = distance.length
+                    }
+                }
+
+            default:
+                let parsed = .length(word, context)
+                if not parsed.matched or parsed.length.isAuto() or parsed.length.isNone() or hasX and hasY
+                {
+                    return
+                }
+
+                let axis = hasX ? ref y : ref x
+                axis.offset  = parsed.length
+                axis.fromEnd = false
+                hasY         = hasX
+                hasX         = true
+            }
+        }
+
+        .backgroundX = x
+        .backgroundY = y
+    }
+
+    private mtd setBackgroundSize(value: string, context: *HtmlDeclarationContext)
+    {
+        let lower = String.from(value).toLower()
+        if lower == "cover" or lower == "contain"
+        {
+            .backgroundFit = lower == "cover" ? HtmlBackgroundFit.Cover : HtmlBackgroundFit.Contain
+            return
+        }
+
+        let parts = htmlSplitValue(lower.toString())
+        if not parts.count or parts.count > 2
+        {
+            return
+        }
+
+        let width  = .length(parts[0].toString(), context)
+        let height = .length(parts.count == 2 ? parts[1].toString() : "auto", context)
+        if width.matched and height.matched
+        {
+            .backgroundFit    = .Lengths
+            .backgroundWidth  = width.length
+            .backgroundHeight = height.length
+        }
+    }
+
     private mtd setBackgroundRepeat(value: string)
     {
         let lower = String.from(value).toLower()
@@ -1361,16 +1588,23 @@ impl HtmlComputedStyle
     }
 
     // Reads a font stack and keeps the first family the host can honour.
-    private func resolveFontFamily(value: string)->{ kind: HtmlFontFamilyKind, face: String, matched: bool }
+    // A family the document ships wins over an installed one of the same name; the rest of the list
+    // still names the generic family that measures and stands in for it.
+    private func resolveFontFamily(value: string, fonts: maybe *HtmlFontFaces)->{ kind: HtmlFontFamilyKind, face: String, author: u32, matched: bool }
     {
         var result: #returntype
+        result.author = HtmlNoNode
         let families = htmlSplitValue(value, ','_u8)
         for family in families
         {
-            var name = family.toString()
-            if name.count >= 2 and (name[0] == '"' or name[0] == '\'')
+            let name = htmlFontFamilyName(family.toString())
+            if fonts and result.author == HtmlNoNode
             {
-                name = name[1 until name.count - 1]
+                result.author = fonts.familyIndex(name)
+                if result.author != HtmlNoNode
+                {
+                    result.matched = true
+                }
             }
 
             let folded = String.from(name).toLower()
@@ -1709,6 +1943,7 @@ impl HtmlComputedStyle
         case .FontFamily:
             .fontFamily = from.fontFamily
             .fontFace   = from.fontFace
+            .fontAuthor = from.fontAuthor
 
         case .LineHeight:
             .lineHeight = from.lineHeight
@@ -1736,7 +1971,7 @@ impl HtmlComputedStyle
             .textAlign = from.textAlign
 
         case .BackgroundRepeat:
-            .backgroundRepeat = value == "inherit" ? from.backgroundRepeat : HtmlBackgroundRepeat.None
+            .backgroundRepeat = value == "inherit" ? from.backgroundRepeat : HtmlBackgroundRepeat.Both
 
         case .BoxShadow:
             .boxShadow = value == "inherit" ? from.boxShadow : HtmlNoNode
@@ -1805,22 +2040,22 @@ impl HtmlComputedStyle
             discard .readColor(value, ref .color)
 
         case .BackgroundImage:
-            let text = htmlGradientText(value)
-            .gradient = text.count ? context.pool.addString(text) : HtmlNoNode
-            let url = htmlCssUrl(value)
-            .backgroundImage = url.count ? context.pool.addString(url) : HtmlNoNode
+            .setBackgroundImage(value, context)
 
         case .BackgroundRepeat:
-            .setBackgroundRepeat(value)
+            .setBackgroundRepeat(.backgroundLayerOf(value).toString())
+
+        case .BackgroundPosition:
+            .setBackgroundPosition(.backgroundLayerOf(value).toString(), context)
+
+        case .BackgroundSize:
+            .setBackgroundSize(.backgroundLayerOf(value).toString(), context)
 
         case .Background, .BackgroundColor:
             if property == .Background
             {
-                .backgroundRepeat = .None
-                let text = htmlGradientText(value)
-                .gradient = text.count ? context.pool.addString(text) : HtmlNoNode
-                let url = htmlCssUrl(value)
-                .backgroundImage = url.count ? context.pool.addString(url) : HtmlNoNode
+                .setBackgroundImage(value, context)
+                .setBackgroundPlacement(value, context)
             }
 
             // Only the color of a background shorthand is honoured; an image or a gradient is
@@ -1943,11 +2178,12 @@ impl HtmlComputedStyle
             .italic = value == "italic" or value == "oblique"
 
         case .FontFamily:
-            let family = HtmlComputedStyle.resolveFontFamily(value)
+            let family = HtmlComputedStyle.resolveFontFamily(value, context.fonts)
             if family.matched
             {
                 .fontFamily = family.kind
                 .fontFace   = family.face
+                .fontAuthor = family.author
             }
 
         case .LineHeight:

@@ -123,3 +123,24 @@ using Core, Gui, Viewers
 {
     picturedViewer(scopeTestFixturePath("ods/chart-callouts.ods"), true, "viewer.ods.callouts.paper", 900, 700)
 }
+
+// Calc's pie, ring and area charts turn their slices, order their rings and stack like Calc, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("ods/drawings.ods"), false, "viewer.ods.piecharts.encre", 1000, 760)
+}
+
+// Calc's pictures, text boxes, shapes, arrow and group over the cells of the Drawings sheet, in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("ods/drawings.ods"), true, 900, 620)
+    isolateScopeFileSequence(window)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
+    panel.showSheet(1)
+    host.finishAnimations()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.ods.drawings.paper")
+}

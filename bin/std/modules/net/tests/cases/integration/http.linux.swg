@@ -12,9 +12,7 @@ func httpFixturePort(name: string)->u16
 
 func expectHttpOverflow(port: u16, path: string, limit: u64)
 {
-    var error: Swag.Error
-    discard catch Http.get("localhost", port, path, false, {maxBodyBytes: limit}) into error
-    Swag.require(error.value() is Errors.OverflowError)
+    requireError(try Http.get("localhost", port, path, false, {maxBodyBytes: limit}), Errors.OverflowError)
 }
 
 // Run through tools/std/net/http-fixture.py, which owns isolated listeners and temporary test roots.
@@ -38,9 +36,7 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
     expectHttpOverflow(port, "/header-overflow", 0)
     expectHttpOverflow(port, "/location-overflow", 0)
     expectHttpOverflow(port, "/folded-location-overflow", 0)
-    var malformed: Swag.Error
-    discard catch Http.get("localhost", port, "/malformed-header", false) into malformed
-    Swag.require(malformed.value() is NetworkError)
+    requireError(try Http.get("localhost", port, "/malformed-header", false), NetworkError)
     let folded = expect Http.get("localhost", port, "/folded-location", false)
     Swag.require(folded.location == "/first /second")
     var sawFoldedLocation = false
@@ -77,16 +73,12 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
     Swag.require(followed.status == 200 and cast(string, followed.body.toSlice()) == "redirect was followed")
     let chain = expect Http.get("localhost", port, "/redirect-a", false, {maxRedirects: 2})
     Swag.require(chain.status == 200 and cast(string, chain.body.toSlice()) == "redirect was followed")
-    var redirectError: Swag.Error
-    discard catch Http.get("localhost", port, "/redirect-a", false, {maxRedirects: 1}) into redirectError
-    Swag.require(redirectError.value() is NetworkError)
-    discard catch Http.get("localhost", port, "/redirect-loop", false, {maxRedirects: 2}) into redirectError
-    Swag.require(redirectError.value() is NetworkError)
+    requireError(try Http.get("localhost", port, "/redirect-a", false, {maxRedirects: 1}), NetworkError)
+    requireError(try Http.get("localhost", port, "/redirect-loop", false, {maxRedirects: 2}), NetworkError)
     var redirectOptions: Http.GetOptions
     redirectOptions.maxRedirects = 1
     redirectOptions.headers.add({name: "Authorization", value: "secret"})
-    discard catch Http.get("localhost", port, "/redirect", false, redirectOptions) into redirectError
-    Swag.require(redirectError.value() is Errors.BadParameterError)
+    requireError(try Http.get("localhost", port, "/redirect", false, redirectOptions), Errors.BadParameterError)
     let missing = expect Http.get("localhost", port, "/missing", false)
     Swag.require(missing.status == 404 and cast(string, missing.body.toSlice()) == "missing")
 }
@@ -141,9 +133,7 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
     let port = httpFixturePort("SWAG_TEST_HTTP_PORT")
     for host in ["localhost@127.0.0.1", "localhost/ignored", "localhost?query", "localhost#fragment"]
     {
-        var error: Swag.Error
-        discard catch Http.get(host, port, "/body", false) into error
-        Swag.require(error.value() is Errors.BadParameterError)
+        requireError(try Http.get(host, port, "/body", false), Errors.BadParameterError)
     }
 }
 
@@ -213,15 +203,12 @@ func expectHttpOverflow(port: u16, path: string, limit: u64)
     let port      = httpFixturePort("SWAG_TEST_HTTP_PORT")
     let untrusted = httpFixturePort("SWAG_TEST_UNTRUSTED_HTTPS_PORT")
     expectHttpOverflow(port, "/chunked", 5)
-    var error: Swag.Error
-    discard catch Http.get("localhost", untrusted, "/body") into error
-    Swag.require(error.value() is NetworkError)
+    requireError(try Http.get("localhost", untrusted, "/body"), NetworkError)
     let before = socketCount()
     for 16
     {
         expectHttpOverflow(port, "/chunked", 5)
-        discard catch Http.get("localhost", untrusted, "/body") into error
-        Swag.require(error.value() is NetworkError)
+        requireError(try Http.get("localhost", untrusted, "/body"), NetworkError)
     }
 
     let after = socketCount()

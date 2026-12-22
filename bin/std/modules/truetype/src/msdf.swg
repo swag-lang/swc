@@ -67,24 +67,30 @@ struct MsdfElement
     color:      u8
 }
 
-func msdfNormDir(dx, dy: f64)->{ x: f64, y: f64 }
+// Returns the unit direction of the first displacement that is long enough to have one.
+//
+// A control point coincident with its endpoint carries no direction; the next-best tangent is
+// the one the other control or the chord gives.
+func msdfTangent(dx0, dy0, dx1, dy1, chordX, chordY: f64)->{x: f64, y: f64}
 {
-    var result: #returntype
-    let len = Math.sqrt(dx * dx + dy * dy)
-    if len > 0
+    func isShort(dx, dy: f64)->bool => Math.isZeroEpsilon(cast(f32, dx)) and Math.isZeroEpsilon(cast(f32, dy))
+
+    let first  = not isShort(dx0, dy0)
+    let second = not isShort(dx1, dy1)
+    let dx     = first ? dx0 : second ? dx1 : chordX
+    let dy     = first ? dy0 : second ? dy1 : chordY
+    let length = Math.sqrt(dx * dx + dy * dy)
+    if length <= 0
     {
-        result.x = dx / len
-        result.y = dy / len
+        return {0, 0}
     }
 
-    return result
+    return {dx / length, dy / length}
 }
 
-func msdfIsDegenerate(x0, y0, x1, y1: f64)->bool => Math.isEqualEpsilon(x0, x1, 0.000001) and Math.isEqualEpsilon(y0, y1, 0.000001)
-
-func msdfAddSeg(segs: *Array!{MsdfSeg}, x0, y0, x1, y1: f64, color = MSDF_BLACK)
+func addEdge(segs: *Array!{MsdfSeg}, x0, y0, x1, y1: f64, color = MSDF_BLACK)
 {
-    if msdfIsDegenerate(x0, y0, x1, y1)
+    if isDegenerateSegment(x0, y0, x1, y1)
     {
         return
     }
@@ -107,50 +113,6 @@ func msdfAddSeg(segs: *Array!{MsdfSeg}, x0, y0, x1, y1: f64, color = MSDF_BLACK)
     seg.minY = Math.min(y0, y1)
     seg.maxY = Math.max(y0, y1)
     segs.add(seg)
-}
-
-func msdfFlattenQuadratic(segs: *Array!{MsdfSeg}, x0, y0, x1, y1, x2, y2, tolerance: f64, depth: u32 = 0)
-{
-    if depth >= 12 or quadraticFlatEnough(x0, y0, x1, y1, x2, y2, tolerance)
-    {
-        msdfAddSeg(segs, x0, y0, x2, y2)
-        return
-    }
-
-    let x01  = (x0 + x1) * 0.5
-    let y01  = (y0 + y1) * 0.5
-    let x12  = (x1 + x2) * 0.5
-    let y12  = (y1 + y2) * 0.5
-    let x012 = (x01 + x12) * 0.5
-    let y012 = (y01 + y12) * 0.5
-
-    msdfFlattenQuadratic(segs, x0, y0, x01, y01, x012, y012, tolerance, depth + 1)
-    msdfFlattenQuadratic(segs, x012, y012, x12, y12, x2, y2, tolerance, depth + 1)
-}
-
-func msdfFlattenCubic(segs: *Array!{MsdfSeg}, x0, y0, x1, y1, x2, y2, x3, y3, tolerance: f64, depth: u32 = 0)
-{
-    if depth >= 16 or cubicFlatEnough(x0, y0, x1, y1, x2, y2, x3, y3, tolerance)
-    {
-        msdfAddSeg(segs, x0, y0, x3, y3)
-        return
-    }
-
-    let x01   = (x0 + x1) * 0.5
-    let y01   = (y0 + y1) * 0.5
-    let x12   = (x1 + x2) * 0.5
-    let y12   = (y1 + y2) * 0.5
-    let x23   = (x2 + x3) * 0.5
-    let y23   = (y2 + y3) * 0.5
-    let x012  = (x01 + x12) * 0.5
-    let y012  = (y01 + y12) * 0.5
-    let x123  = (x12 + x23) * 0.5
-    let y123  = (y12 + y23) * 0.5
-    let x0123 = (x012 + x123) * 0.5
-    let y0123 = (y012 + y123) * 0.5
-
-    msdfFlattenCubic(segs, x0, y0, x01, y01, x012, y012, x0123, y0123, tolerance, depth + 1)
-    msdfFlattenCubic(segs, x0123, y0123, x123, y123, x23, y23, x3, y3, tolerance, depth + 1)
 }
 
 // msdfgen's "switchColor": deterministically pick the next edge color.
@@ -252,6 +214,21 @@ func msdfColorContour(elements: *Array!{MsdfElement}, first, count: u32, seed: *
     }
 }
 
+// Describes the segments an outline command appended since `firstSeg`, with the directions its
+// curve leaves and arrives in. A line or a quadratic repeats its only control point.
+private func msdfElement(segs: *const Array!{MsdfSeg}, firstSeg: u64, x0, y0, cx0, cy0, cx1, cy1, x1, y1: f64)->MsdfElement
+{
+    let start = msdfTangent(cx0 - x0, cy0 - y0, cx1 - x0, cy1 - y0, x1 - x0, y1 - y0)
+    let end   = msdfTangent(x1 - cx1, y1 - cy1, x1 - cx0, y1 - cy0, x1 - x0, y1 - y0)
+    return {
+        firstSeg: cast(u32, firstSeg),
+        segCount: cast(u32, segs.count - firstSeg),
+        sdx0: start.x,
+        sdy0: start.y,
+        edx1: end.x,
+        edy1: end.y}
+}
+
 // Build colored line segments from a glyph outline, in font pixel units (y up).
 //
 // `segs` receives every segment of the outline, whose nonzero winding is the glyph's fill.
@@ -282,15 +259,9 @@ func buildMsdfSegments(outline: *const Outline, segs, edges: *Array!{MsdfSeg})
             let x = cmd.point.x / 64.0_f64
             let y = cmd.point.y / 64.0_f64
 
-            var el: MsdfElement
-            el.firstSeg = cast(u32, segs.count)
-            msdfAddSeg(segs, curX, curY, x, y)
-            el.segCount = cast(u32, segs.count) - el.firstSeg
-
-            let {x: dx, y: dy} = msdfNormDir(x - curX, y - curY)
-            el.sdx0, el.edx1 = dx
-            el.sdy0, el.edy1 = dy
-            elements.add(el)
+            let firstSeg = segs.count
+            addEdge(segs, curX, curY, x, y)
+            elements.add(msdfElement(segs, firstSeg, curX, curY, x, y, x, y, x, y))
 
             curX = x
             curY = y
@@ -301,34 +272,9 @@ func buildMsdfSegments(outline: *const Outline, segs, edges: *Array!{MsdfSeg})
             let x  = cmd.conic.endPoint.x / 64.0_f64
             let y  = cmd.conic.endPoint.y / 64.0_f64
 
-            var el: MsdfElement
-            el.firstSeg = cast(u32, segs.count)
-            msdfFlattenQuadratic(segs, curX, curY, cx, cy, x, y, tolerance)
-            el.segCount = cast(u32, segs.count) - el.firstSeg
-
-            var s0x = cx - curX
-            var s0y = cy - curY
-            if Math.isZeroEpsilon(cast(f32, s0x)) and Math.isZeroEpsilon(cast(f32, s0y))
-            {
-                s0x = x - curX
-                s0y = y - curY
-            }
-
-            var e1x = x - cx
-            var e1y = y - cy
-            if Math.isZeroEpsilon(cast(f32, e1x)) and Math.isZeroEpsilon(cast(f32, e1y))
-            {
-                e1x = x - curX
-                e1y = y - curY
-            }
-
-            let {x: sdx, y: sdy} = msdfNormDir(s0x, s0y)
-            let {x: edx, y: edy} = msdfNormDir(e1x, e1y)
-            el.sdx0 = sdx
-            el.sdy0 = sdy
-            el.edx1 = edx
-            el.edy1 = edy
-            elements.add(el)
+            let firstSeg = segs.count
+            flattenQuadratic(segs, curX, curY, cx, cy, x, y, tolerance)
+            elements.add(msdfElement(segs, firstSeg, curX, curY, cx, cy, cx, cy, x, y))
 
             curX = x
             curY = y
@@ -341,48 +287,9 @@ func buildMsdfSegments(outline: *const Outline, segs, edges: *Array!{MsdfSeg})
             let x   = cmd.cubic.endPoint.x / 64.0_f64
             let y   = cmd.cubic.endPoint.y / 64.0_f64
 
-            var el: MsdfElement
-            el.firstSeg = cast(u32, segs.count)
-            msdfFlattenCubic(segs, curX, curY, c0x, c0y, c1x, c1y, x, y, tolerance)
-            el.segCount = cast(u32, segs.count) - el.firstSeg
-
-            // A control point coincident with its endpoint carries no direction; the
-            // next-best tangent is the one the other control or the chord gives.
-            var s0x = c0x - curX
-            var s0y = c0y - curY
-            if Math.isZeroEpsilon(cast(f32, s0x)) and Math.isZeroEpsilon(cast(f32, s0y))
-            {
-                s0x = c1x - curX
-                s0y = c1y - curY
-            }
-
-            if Math.isZeroEpsilon(cast(f32, s0x)) and Math.isZeroEpsilon(cast(f32, s0y))
-            {
-                s0x = x - curX
-                s0y = y - curY
-            }
-
-            var e1x = x - c1x
-            var e1y = y - c1y
-            if Math.isZeroEpsilon(cast(f32, e1x)) and Math.isZeroEpsilon(cast(f32, e1y))
-            {
-                e1x = x - c0x
-                e1y = y - c0y
-            }
-
-            if Math.isZeroEpsilon(cast(f32, e1x)) and Math.isZeroEpsilon(cast(f32, e1y))
-            {
-                e1x = x - curX
-                e1y = y - curY
-            }
-
-            let {x: sdx, y: sdy} = msdfNormDir(s0x, s0y)
-            let {x: edx, y: edy} = msdfNormDir(e1x, e1y)
-            el.sdx0 = sdx
-            el.sdy0 = sdy
-            el.edx1 = edx
-            el.edy1 = edy
-            elements.add(el)
+            let firstSeg = segs.count
+            flattenCubic(segs, curX, curY, c0x, c0y, c1x, c1y, x, y, tolerance)
+            elements.add(msdfElement(segs, firstSeg, curX, curY, c0x, c0y, c1x, c1y, x, y))
 
             curX = x
             curY = y
@@ -397,12 +304,10 @@ func buildMsdfSegments(outline: *const Outline, segs, edges: *Array!{MsdfSeg})
     {
         let first = contourElemStart[c]
         let count = contourElemStart[c + 1] - first
-        if count == 0
+        if count
         {
-            continue
+            msdfColorContour(ref elements, first, count, ref seed)
         }
-
-        msdfColorContour(ref elements, first, count, ref seed)
     }
 
     if not segs.count
@@ -429,20 +334,16 @@ func buildMsdfSegments(outline: *const Outline, segs, edges: *Array!{MsdfSeg})
 
     // Guarantee every channel is carried by at least one edge, otherwise that
     // channel's distance would be undefined and the median would be meaningless.
-    let ebuf       = edges.storage()
-    var unionColor = 0_u8
-    for i in edges.count
+    var unionColor: u8
+    for ref edge in deref edges
     {
-        unionColor |= ebuf[i].color
+        unionColor |= edge.color
     }
 
-    let missing = (~unionColor) & MSDF_WHITE
-    if missing
+    let missing = ~unionColor & MSDF_WHITE
+    for ref edge in deref edges
     {
-        for i in edges.count
-        {
-            ebuf[i].color |= missing
-        }
+        edge.color |= missing
     }
 }
 
@@ -685,16 +586,16 @@ func msdfResolveBoundary(segs: [..] const MsdfSeg, contourStarts: [..] const u32
                 y1 = s.y0 + s.aby
             }
 
-            if not msdfIsDegenerate(x0, y0, x1, y1)
+            if not isDegenerateSegment(x0, y0, x1, y1)
             {
                 let side = msdfFillSide(segs, x0, y0, x1, y1)
                 if side > 0
                 {
-                    msdfAddSeg(edges, x0, y0, x1, y1, s.color)
+                    addEdge(edges, x0, y0, x1, y1, s.color)
                 }
                 else if side < 0
                 {
-                    msdfAddSeg(edges, x1, y1, x0, y0, s.color)
+                    addEdge(edges, x1, y1, x0, y0, s.color)
                 }
             }
 
@@ -991,12 +892,7 @@ func msdfChannelDistances(segs: [..] const MsdfSeg, px, py: f64, seed: *MsdfSeed
         }
     }
 
-    var result: #returntype
-    result.r        = d[0]
-    result.g        = d[1]
-    result.b        = d[2]
-    result.trueDist = best.allAbs
-    return result
+    return {d[0], d[1], d[2], best.allAbs}
 }
 
 func msdfMedian(a, b, c: f64)->f64 => Math.max(Math.min(a, b), Math.min(Math.max(a, b), c))
@@ -1022,13 +918,8 @@ struct MsdfRowCtx
 func msdfRowCrossings(segs: [..] const MsdfSeg, out: [*] MsdfCrossing, sampleY: f64)->u32
 {
     var count = 0_u32
-    for ref s in segs
+    for ref s in segs where sampleY >= s.minY and sampleY < s.maxY
     {
-        if sampleY < s.minY or sampleY >= s.maxY
-        {
-            continue
-        }
-
         var crossing: MsdfCrossing
         crossing.x   = s.x0 + s.abx * (sampleY - s.y0) / s.aby
         crossing.dir = s.aby > 0 ? 1 : -1
@@ -1119,49 +1010,23 @@ const MsdfParallelMinSamples: u64 = 2000
 // The output bitmap has 3 bytes per pixel (pitch = width * 3).
 func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
 {
-    let faceData = try getSlotImpl(slot)
-    let safeSlot = slot
-    clearBitmap(safeSlot)
-
-    if safeSlot.format != .Outline
-    {
-        try fault(0x13)
-    }
-
-    if safeSlot.outline.pointCount <= 0
+    let faceData   = faceImpl(slot.face)
+    let safeSpread = Math.clamp(spread, 1, 64)
+    let frame      = try beginOutlineRender(slot, cast(s32, safeSpread))
+    if frame.isEmpty()
     {
         return
     }
 
-    var safeSpread = spread
-    if not safeSpread
-    {
-        safeSpread = 1
-    }
-
-    safeSpread = Math.min(safeSpread, 64)
-
-    let padding = cast(s32, safeSpread)
-    let bounds  = computeOutlineBounds(ref safeSlot.outline)
-    let left    = Math.floorS32(bounds.minX / 64.0) - padding
-    let right   = Math.ceilS32(bounds.maxX / 64.0) + padding
-    let bottom  = Math.floorS32(bounds.minY / 64.0) - padding
-    let top     = Math.ceilS32(bounds.maxY / 64.0) + padding
-    let width   = Math.max(0, right - left)
-    let rows    = Math.max(0, top - bottom)
-    if not width or not rows
-    {
-        return
-    }
-
+    let {left, top, width, rows} = frame
     var segs, edges: Array!{MsdfSeg}
-    buildMsdfSegments(ref safeSlot.outline, ref segs, ref edges)
+    buildMsdfSegments(ref slot.outline, ref segs, ref edges)
     if edges.isEmpty()
     {
         return
     }
 
-    let samples = cast(u64, width) * cast(u64, rows)
+    let samples = frame.pixelCount()
     var channels: Array!{f32}
     channels.resize(samples * 4)
 
@@ -1209,9 +1074,9 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
     }
 
     var vote = 0_s64
-    for i in rows
+    for rowVote in rowVotes
     {
-        vote += rowVotes[i]
+        vote += rowVote
     }
 
     let flip: f64 = vote < 0 ? -1 : 1
@@ -1244,13 +1109,11 @@ func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
 
         for c in 3_u64
         {
-            let value = 128.0_f64 + rgb[c] * scale
-            dst[src + c] = cast(u8, Math.max(0.0_f64, Math.min(255.0_f64, Math.round(value))))
+            dst[src + c] = distanceByte(rgb[c], scale)
         }
 
-        let av = 128.0_f64 + trueSd * scale
-        dst[src + 3] = cast(u8, Math.max(0.0_f64, Math.min(255.0_f64, Math.round(av))))
+        dst[src + 3] = distanceByte(trueSd, scale)
     }
 
-    safeSlot.setBitmap(rows, width, cast(s32, width) * 4, dst, .Rgba, left, top)
+    slot.setBitmap(rows, width, cast(s32, width) * 4, dst, .Rgba, left, top)
 }

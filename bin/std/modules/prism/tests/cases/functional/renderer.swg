@@ -497,9 +497,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(created == 25 + 2 + 4)
 
     device.bufferQuota = 3
-    var error: Swag.Error
-    discard catch renderer.upload(ref scene) into error
-    Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
+    requireError(try renderer.upload(ref scene), message: "the recording device is out of buffers")
     Swag.require(device.liveCount() == created - 4)
 
     // The scene the renderer no longer holds is not drawn, even though its world places meshes.
@@ -539,9 +537,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     discard world.add(0, Matrix4x4.createTranslation({0.125, 0, 0}))
     device.bufferQuota = 0
-    var error: Swag.Error
-    discard catch renderer.render(ref world, camera, target, {0, 0, 0, 1}) into error
-    Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
+    requireError(try renderer.render(ref world, camera, target, {0, 0, 0, 1}), message: "the recording device is out of buffers")
     Swag.require(renderer.drawTable().buffer.buffer == previous and renderer.drawTable().buffer.count == previousCount)
 
     device.bufferQuota = Swag.U32.Max
@@ -1763,4 +1759,35 @@ func deformationsOf(device: RecordingDevice, submissions: [..] const RecordedSub
     Swag.require(clear.fallback().bits == clear.bits and clear.fallback().features() & .Transmission)
     Swag.require(diffuse.fallback().bits == diffuse.bits and clear.bits != diffuse.bits)
     Swag.require(ShaderKey.forPass(glass, .Shadow, false, false).fallback().bits == ShaderKey.forPass(0, .Shadow, false, false).fallback().bits)
+}
+
+// Panoramas of the same bytes in another channel order are other skies: each bakes its own
+// environment, whose content the probes tell apart, and showing one again bakes nothing.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    let options  = EnvironmentOptions{cubeSize: 16, specularSize: 16, sheenSize: 16}
+    var red      = Pixel.Image.create(8, 4, .RGBA8)
+    var blue     = Pixel.Image.create(8, 4, .BGRA8)
+    for image in [ref red, ref blue]
+    {
+        let texels = image.pixels.storage()
+        for texel in 8 * 4
+        {
+            texels[texel * 4]     = 255
+            texels[texel * 4 + 1] = 0
+            texels[texel * 4 + 2] = 0
+            texels[texel * 4 + 3] = 255
+        }
+    }
+
+    expect renderer.setEnvironment(red, options)
+    let first = unwrap renderer.environment
+    expect renderer.setEnvironment(blue, options)
+    let second = renderer.environment
+    Swag.require(renderer.environments.count == 2 and first != second and first.contentKey != second.contentKey)
+
+    expect renderer.setEnvironment(red, options)
+    Swag.require(renderer.environments.count == 2 and renderer.environment == first)
 }

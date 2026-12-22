@@ -115,10 +115,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
 {
     func invalid(data: [..] const u8)
     {
-        var decoded: Image
-        var issue:   Swag.Error
-        catch { decoded = try Image.decode("invalid.hdr", data) } into issue
-        Swag.require(issue.value() is InvalidFormatError)
+        requireError(try Image.decode("invalid.hdr", data), InvalidFormatError)
     }
 
     let short = imageBytes(Header, [2_u8, 2, 0, 8, 8], "-Y 1 +X 8\n")
@@ -235,9 +232,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
         pixels[0] = value
         pixels[1] = 0
         pixels[2] = 0
-        var issue: Swag.Error
-        discard catch image.encodeToBytes("invalid.hdr") into issue
-        Swag.require(issue.value() is UnsupportedFormatError)
+        requireError(try image.encodeToBytes("invalid.hdr"), UnsupportedFormatError)
     }
 
     rejected(-1)
@@ -247,9 +242,7 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
     rejected(cast #bit(f32, 0x7F00_0000_u32))
 
     let alpha = Image.create(1, 1, .RGBAF32)
-    var issue: Swag.Error
-    discard catch alpha.encodeToBytes("alpha.hdr") into issue
-    Swag.require(issue.value() is UnsupportedFormatError)
+    requireError(try alpha.encodeToBytes("alpha.hdr"), UnsupportedFormatError)
 }
 
 // Rows encoded on several workers give the bytes and the first failure of one worker.
@@ -316,5 +309,87 @@ func imageBytes(header: string, pixels: [..] const u8, resolution: string = "")-
             discard catch image.encodeToBytes("bands.hdr") into issue
             Swag.require(Utf8.indexOf(cast(string, Format.toString("%", issue.value())), "negative") != Swag.U64.Max)
         }
+    }
+}
+
+// Several workers share the planar scanlines of a large image. Flat scanlines always decode in
+// order, so they give the reference. A flat scanline in the middle stops the shared part early.
+#test
+{
+    const Width  = 517_u64
+    const Height = 301_u64
+    const Resolutions: [3] string = ["-Y 301 +X 517\n", "+Y 301 -X 517\n", "+X 301 -Y 517\n"]
+    var flat, planar, mixed: Array!{u8}
+    var damagedAt: u64
+    for y in Height
+    {
+        let flatStart = flat.count
+        for x in Width
+        {
+            flat.add([cast(u8, 3 + (x / 7 + y) % 250), cast(u8, 3 + (x * y) % 250), cast(u8, 3 + (y / 5) % 250), cast(u8, (x + y * 3) & 255)])
+        }
+
+        let planarStart = planar.count
+        planar.add([2_u8, 2, cast(u8, Width >> 8), cast(u8, Width & 255)])
+        for channel in 4_u64
+        {
+            var x: u64
+            while x < Width
+            {
+                // Runs and literals alternate, with lengths that change between scanlines.
+                let first = flat[flatStart + x * 4 + channel]
+                var run   = 1_u64
+                while x + run < Width and run < 127 and flat[flatStart + (x + run) * 4 + channel] == first
+                {
+                    run += 1
+                }
+
+                if run > 2
+                {
+                    planar.add([cast(u8, 128 + run), first])
+                    x += run
+                    continue
+                }
+
+                let count = Math.min(Width - x, 1 + (y + x) % 128)
+                planar.add(cast(u8, count))
+                for i in count
+                {
+                    planar.add(flat[flatStart + (x + i) * 4 + channel])
+                }
+
+                x += count
+            }
+        }
+
+        if y == Height / 2
+        {
+            damagedAt = planarStart
+            mixed.add(flat.toSlice()[flatStart to])
+        }
+        else
+        {
+            mixed.add(planar.toSlice()[planarStart to])
+        }
+    }
+
+    for resolution in Resolutions
+    {
+        let expected = expect Image.decode("flat.hdr", imageBytes(Header, flat.toSlice(), resolution).toSlice())
+        for data in [ref planar, ref mixed]
+        {
+            let actual = expect Image.decode("planar.hdr", imageBytes(Header, data.toSlice(), resolution).toSlice())
+            Swag.require(actual.width == expected.width and actual.height == expected.height)
+            Swag.require(Slice.equals(actual.pixels.toSlice(), expected.pixels.toSlice()))
+        }
+
+        // The first damaged scanline decides the error.
+        var damaged = planar
+        damaged[damagedAt + 3] += 1
+        var errorOutcome: Swag.Error
+        catch { discard try Image.decode("damaged.hdr", imageBytes(Header, damaged.toSlice()[until damaged.count - 100], resolution).toSlice()) } into errorOutcome
+        Swag.require(errorOutcome.value() is InvalidFormatError)
+        let failure = expect cast(*const InvalidFormatError, unwrap errorOutcome.value())
+        Swag.require(failure.message == "Radiance scanline width differs from its resolution")
     }
 }

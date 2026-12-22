@@ -561,6 +561,7 @@ impl Panel
         let theme    = .theme()
         let iconSize = themeRowIconSize(.themeMetrics())
 
+        .volumeControl.addOptionRows(page)
         .services.playback.addOptionRows(page, me)
         page.addLink(strings.ui_OptionSpeed, Viewer.playbackRateText(.playbackRate), func|view = me|(speeds) { view.describeSpeeds(speeds) }, theme.icon(.PlaybackSpeed, iconSize))
         if .chapters.list().count

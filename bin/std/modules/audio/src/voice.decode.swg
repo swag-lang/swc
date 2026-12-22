@@ -285,9 +285,11 @@ impl Voice
                 // A codec restarted by a seek may lack the history the first packets of the run need
                 // and produce fewer frames than the index states. Those frames are the leading ones,
                 // and the seek discards that region anyway, so the shortfall counts as discarded.
-                let producedBytes = try .packetCodec!.decodePacket(.packetScratch.storage(),
-                                                                   packetDecodedBytes,
-                                                                   .packetBuffer.toSlice())
+                let producedBytes = try packet.decode(unwrap .packetCodec,
+                                                      .packetBuffer.toSlice(),
+                                                      file.channelCount * 2,
+                                                      ref .packetWhole,
+                                                      .packetScratch.storage())
                 if producedBytes > packetDecodedBytes
                 {
                     fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
@@ -331,7 +333,11 @@ impl Voice
                     output = .packetScratch.storage()
                 }
 
-                let producedBytes = try .packetCodec!.decodePacket(output, packetDecodedBytes, .packetBuffer.toSlice())
+                let producedBytes = try packet.decode(unwrap .packetCodec,
+                                                      .packetBuffer.toSlice(),
+                                                      file.channelCount * 2,
+                                                      ref .packetWhole,
+                                                      output)
                 if producedBytes != packetDecodedBytes
                 {
                     fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
@@ -490,7 +496,7 @@ impl Voice
         {
             let packet          = file.packets[packetIndex]
             let packetStartByte = file.packetStarts[packetIndex] * bytesPerFrame
-            let packetEndByte   = packetStartByte + packet.byteSize
+            let packetEndByte   = packetStartByte + packet.sampleFrameCount * bytesPerFrame
             if logicalByteOffset >= packetEndByte
             {
                 packetIndex += 1
@@ -498,11 +504,19 @@ impl Voice
             }
 
             let packetSkipBytes = logicalByteOffset - packetStartByte
-            let readBytes       = Math.min(cast(u64, packet.byteSize) - packetSkipBytes, length - writtenBytes)
-            try .stream.seek(packet.sourceOffset + packetSkipBytes)
-            if try .stream.read(Swag.makeSlice(cast([*] u8, destBuffer) + writtenBytes, readBytes)) != readBytes
+            let readBytes       = Math.min(packetEndByte - logicalByteOffset, length - writtenBytes)
+            let part            = Swag.makeSlice(cast([*] u8, destBuffer) + writtenBytes, readBytes)
+            if packet.byteSize
             {
-                fail InvalidFormatError{"PCM source chunk is truncated"}
+                try .stream.seek(packet.sourceOffset + packetSkipBytes)
+                if try .stream.read(part) != readBytes
+                {
+                    fail InvalidFormatError{"PCM source chunk is truncated"}
+                }
+            }
+            else
+            {
+                Memory.set(cast([*] u8, destBuffer) + writtenBytes, pcmSilence(file.encoding), readBytes)
             }
 
             writtenBytes      += readBytes

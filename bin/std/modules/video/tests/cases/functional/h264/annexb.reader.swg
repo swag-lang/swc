@@ -53,9 +53,7 @@ func requireReferencePicture(reader: *Reader, picture: *PlanarFrame, bytes: [..]
         requireReferencePicture(ref reader, ref picture, expected.toSlice(), index)
     }
 
-    var rejected: Swag.Error
-    discard catch reader.decodeFramePlanesInto(ref picture, 12) into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try reader.decodeFramePlanesInto(ref picture, 12), BadParameterError)
 }
 
 func requireAvcAnnexDigest(picture: *const PlanarFrame, hashes: [..] const u8, rank: u64)
@@ -349,7 +347,7 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     }
 }
 
-// A new weighted-P flag leaves this B picture unchanged. The reader limits PPS renewal to IDRs.
+// A new weighted-P flag in the middle of a group leaves this B picture unchanged.
 #test
 {
     let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.h264"))
@@ -360,10 +358,15 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     midGop.add(bytes.toSlice()[6199 until 6209])
     midGop.add(bytes.toSlice()[LastFirstGopPicture until FirstGopEnd])
 
-    var rejected: Swag.Error
-    discard catch Reader.openMemory("mid-gop-pps.h264", midGop.toSlice()) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
-    Swag.require(Core.Errors.message(rejected.value()) == "H.264 Annex B stream changes its parameter sets")
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-renewed-pps.sha256"))
+    var reader = expect Reader.openMemory("mid-gop-pps.h264", midGop.toSlice())
+    Swag.require(reader.frameCount() == 6)
+    var picture: PlanarFrame
+    for rank in [0_u64, 1, 2, 3, 4, 5, 2, 0]
+    {
+        expect reader.decodeFramePlanesInto(ref picture, rank)
+        requireAvcAnnexDigest(ref picture, hashes.toSlice(), rank)
+    }
 }
 
 #test
@@ -371,17 +374,14 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     let invalidPrefix: [5] u8 = [4, 0, 0, 1, 7]
     let emptyNal:      [6] u8 = [0, 0, 1, 0, 0, 1]
     let forbiddenBit:  [5] u8 = [0, 0, 1, 0x87, 0x80]
-    var rejected:      Swag.Error
     for bytes in [invalidPrefix[until invalidPrefix.count], emptyNal[until emptyNal.count], forbiddenBit[until forbiddenBit.count]]
     {
-        discard catch Reader.openMemory("invalid.h264", bytes) into rejected
-        Swag.require(rejected.value() is InvalidFormatError)
+        requireError(try Reader.openMemory("invalid.h264", bytes), InvalidFormatError)
     }
 
     var truncated = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb.h264"))
     truncated.add([0_u8, 0, 0, 1])
-    discard catch Reader.openMemory("truncated.h264", truncated.toSlice()) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try Reader.openMemory("truncated.h264", truncated.toSlice()), InvalidFormatError)
 }
 
 // The index only reads slice headers. Decoding still requires every slice of the last picture.
@@ -397,12 +397,10 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
 
     var reader = expect Reader.openMemory("partial-picture.h264", bytes.toSlice()[until last.start])
     Swag.require(reader.frameCount() == 12)
-    var picture:  PlanarFrame
-    var rejected: Swag.Error
+    var picture: PlanarFrame
 
     // The final coded access unit is a B picture displayed before the final P picture.
-    discard catch reader.decodeFramePlanesInto(ref picture, 10) into rejected
-    Swag.require(rejected.value() is InvalidFormatError)
+    requireError(try reader.decodeFramePlanesInto(ref picture, 10), InvalidFormatError)
 }
 
 // A sequence without VUI has the same decoded pictures on the fallback clock.
@@ -419,7 +417,7 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     requireReferencePicture(ref reader, ref picture, expected.toSlice(), 0)
 }
 
-// An SPS with a different definition invalidates a fixed-configuration index.
+// A different definition of the SPS after the last picture changes none.
 #test
 {
     var bytes     = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb.h264"))
@@ -441,9 +439,14 @@ func requireAvcAnnexResetSequence(fixture: string, secondGopStart: u64)
     }
 
     Swag.require(found)
-    var rejected: Swag.Error
-    discard catch Reader.openMemory("changing.h264", bytes.toSlice()) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    let expected = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb.yuv"))
+    var reader   = expect Reader.openMemory("changing.h264", bytes.toSlice())
+    Swag.require(reader.frameCount() == 12)
+    var picture: PlanarFrame
+    for rank in [0_u64, 11, 5]
+    {
+        requireReferencePicture(ref reader, ref picture, expected.toSlice(), rank)
+    }
 }
 
 // A start code's zero run and terminating one can lie in different file windows.

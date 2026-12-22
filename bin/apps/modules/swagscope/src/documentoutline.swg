@@ -73,7 +73,8 @@ struct DocumentOutline
     markdownFile: String
     filter:       String
     loaded:       bool
-    marking:      bool     // Whether the selection is being moved to follow the reading, not by the reader.
+    preparing:    bool                   // Whether the viewer that publishes the headings is still reading them.
+    marking:      bool                   // Whether the selection is being moved to follow the reading, not by the reader.
     reading:      u64 = Swag.U64.Max     // Target last given to `markReading`, marked again when the rows change.
     follow:       maybe func||()         // Marks the heading of what the document shows now; set by the reader of that document.
     headings:     Array!{DocumentHeading}
@@ -390,9 +391,8 @@ impl DocumentOutline
     private mtd rebuildRows()
     {
         .clear()
-        let filter  = .filter.toString()
-        let matcher = assume Text.NameMatcher.create(filter)
-        for heading in .headings where .filter.isEmpty() or matcher.isMatch(heading.title.toString())
+        let filter = assume Text.NameFilter.create(.filter)
+        for heading in .headings where filter.isMatch(heading.title.toString())
         {
             .add(heading.title, heading.level, heading.sourceOffset)
         }
@@ -405,14 +405,14 @@ impl DocumentOutline
     {
         .section.setText(g_DocumentOutlineStrings.title)
         .filterBox.setPlaceholder(g_DocumentOutlineStrings.filter)
-        .filterBox.show(not .headings.isEmpty() or .load.isPending())
+        .filterBox.show(not .headings.isEmpty() or .load.isPending() or .preparing)
         .toggle.toolTip = g_DocumentOutlineStrings.title
         var statusText: String
         if not .failure.isEmpty()
         {
             statusText = .failure.toString()
         }
-        else if .load.isPending()
+        else if .load.isPending() or .preparing
         {
             statusText = g_DocumentOutlineStrings.loading
         }
@@ -426,7 +426,9 @@ impl DocumentOutline
         }
 
         .status.setText(statusText)
-        .status.show(.levels.isEmpty() or (not .headings.isEmpty() and not .filter.isEmpty() and .rows.isEmpty()))
+        .status.show(.levels.isEmpty() or
+                     not .failure.isEmpty() or
+                     (not .headings.isEmpty() and not .filter.isEmpty() and .rows.isEmpty()))
         .list.computeLayout()
         .applyLayout()
     }

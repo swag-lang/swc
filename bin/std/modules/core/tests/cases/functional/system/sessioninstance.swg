@@ -19,9 +19,7 @@
 
     Swag.require(expect second.acquire(id))
     var invalid: Env.SessionInstance
-    var error:   Swag.Error
-    discard catch invalid.acquire("../bad") into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try invalid.acquire("../bad"), Errors.BadParameterError)
 }
 
 // Startup registration is an explicit system mutation and must not escape a sandbox.

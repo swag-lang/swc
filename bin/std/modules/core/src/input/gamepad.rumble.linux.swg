@@ -108,10 +108,7 @@ public impl Gamepad
         }
 
         var identity: Linux.stat
-        if Linux.fstat(device.descriptor, ref identity) != 0
-        {
-            try Errors.failLinuxError(Linux.errno())
-        }
+        try Errors.callLinux(null, Linux.fstat(device.descriptor, ref identity))
 
         var state = g_RumbleEffects
         while state and state.index != padIndex
@@ -166,25 +163,8 @@ public impl Gamepad
 
         active.effect = effect.id
         var event = Linux.input_event{type: Linux.EV_FF, code: cast(u16, effect.id), value: 1}
-        for
+        if try Errors.callLinux(null, Linux.write(active.descriptor, ref event, #sizeof(event))) != #sizeof(event)
         {
-            let written = Linux.write(active.descriptor, ref event, #sizeof(event))
-            if written == #sizeof(event)
-            {
-                return
-            }
-
-            if written < 0
-            {
-                let error = Linux.errno()
-                if error == Linux.EINTR
-                {
-                    continue
-                }
-
-                try Errors.failLinuxError(error)
-            }
-
             try Errors.failLinuxError(Linux.EIO)
         }
     }

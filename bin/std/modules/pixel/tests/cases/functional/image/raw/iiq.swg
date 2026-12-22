@@ -104,8 +104,6 @@ func iiqFixture(littleEndian: bool, firstStrip = PixelStrip)->Array!{u8}
 
     fixture.toSlice()[12] = 0
     fixture.toSlice()[13] = 0
-    var outcome: Swag.Error
     expect File.writeAllBytes(name, fixture.toSlice())
-    discard catch Raw.loadPreview(name) into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
+    requireError(try Raw.loadPreview(name), UnsupportedFormatError)
 }

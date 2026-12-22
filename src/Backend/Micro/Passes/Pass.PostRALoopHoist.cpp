@@ -1750,7 +1750,7 @@ namespace
         MicroOperandStorage& operands = *context.operands;
 
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-        if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+        if (!cfg.hasLoop() || !cfg.hasExactFlow())
             return false;
 
         const uint32_t n = cfg.instructionCount();
@@ -2238,7 +2238,7 @@ namespace
             return false;
 
         const auto& cfg = context.builder->controlFlowGraph();
-        if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness() || !cfg.addressTakenLabelIndices().empty())
+        if (!cfg.hasLoop() || !cfg.hasExactFlow() || !cfg.addressTakenLabelIndices().empty())
             return false;
         const auto refs              = cfg.instructionRefs();
         const auto comesFromPrevious = [&](uint32_t index) {
@@ -2880,7 +2880,7 @@ namespace
             return false;
 
         const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
-        if (cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+        if (!cfg.hasExactFlow())
             return false;
         const uint32_t n     = cfg.instructionCount();
         const uint32_t entry = MicroPassHelpers::findSingleCfgEntry(cfg);

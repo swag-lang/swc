@@ -479,10 +479,8 @@ private func assertRbspBounds(data: [..] const u8, bounds: [..] const u64)
     let truncated = [0x00_u8, 0x3C, 0x01]
     var bits:         BitReader
     var coefficients: [16] s16
-    var rejected:     Swag.Error
     bits.init(truncated)
     bits.skip(5)
-    discard catch H264.residualCavlc!{16}(ref bits, 0, coefficients.buffer) into rejected
-    Swag.require(rejected.value() is Core.Errors.InvalidFormatError)
+    requireError(try H264.residualCavlc!{16}(ref bits, 0, coefficients.buffer), Core.Errors.InvalidFormatError)
     Swag.require(bits.overran and bits.bitPos == 24)
 }

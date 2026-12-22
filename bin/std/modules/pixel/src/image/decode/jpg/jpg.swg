@@ -1,6 +1,6 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Baseline and progressive Huffman-coded grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
-//! Not supported: Arithmetic coding, lossless JPEG, and unsupported chroma sampling layouts.
+//! Supported: Sequential, progressive and lossless grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Not supported: Arithmetic-coded lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns marker parsing, component metadata, and top-level decoding.
 //
 #global namespace Jpg
@@ -245,7 +245,11 @@ internal struct Decoder
         destBytesPerScanLine:     s32
 
         acceptMetadata:       bool
-        progressiveFlag:      bool
+        losslessFlag:         bool
+        precision:            s32      // Bits of a stored sample.
+        progressiveFlag:      bool     // Whether every scan fills coefficients before the first row renders.
+        arithmeticFlag:       bool
+        sequentialFlag:       bool     // Whether each of these scans holds complete blocks.
         hasAdobeMarker:       bool
         scanHeaderReady:      bool
         mapCmyk:              bool
@@ -274,7 +278,14 @@ internal struct Decoder
         blockMcuY:   [MaxComponents] s32
         lastDcVal:   [MaxComponents] s32
 
-        baselineBlocks: [MaxBlocksPerMcu] BaselineBlock
+        conditioning:     ArithmeticConditioning
+        baselineBlocks:   [MaxBlocksPerMcu] BaselineBlock
+        rowSource:        maybe *const Decoder         // Owns the tables and coefficients of a row worker.
+        rowLanes:         maybe *const JoinedLanes     // Sequential coefficients of a row worker.
+        laneMcuRow:       s32
+        previousScan:     maybe *ScanProgress     // Progress of the scan that this one refines.
+        scanProgress:     maybe *ScanProgress
+        previousScanRows: bool     // Whether both scans have the same rows.
 
         coefficients: [MaxComponents] CoeffBuf
         huffNum:      [MaxHuffTables] Array!{u8}
@@ -291,6 +302,15 @@ internal struct Decoder
 impl Decoder
 {
     mtd safeSampleBuf()->[*] u8 => unwrap .pSampleBuf
+
+    // The other operations render eight-bit samples of the discrete cosine transform.
+    mtd requireStandardFrame() fail
+    {
+        if .needsPlanes()
+        {
+            fail UnsupportedFormatError{"this operation reads eight-bit JPEG frames with a discrete cosine transform"}
+        }
+    }
 
     mtd init(buffer: [..] const u8, options: DecodeOptions) fail
     {
@@ -317,6 +337,20 @@ impl Decoder
             .scanHeaderReady = true
         }
 
+        // A sequential image can store its components in separate scans, which leaves no complete row
+        // before the last one. Its scans fill the coefficients of the image, like progressive ones.
+        if not .progressiveFlag and .compsInFrame > 1
+        {
+            if not .scanHeaderReady and not try .locateSosMarker()
+            {
+                fail InvalidFormatError{"unexpected marker"}
+            }
+
+            .scanHeaderReady = true
+            .sequentialFlag  = .compsInScan != .compsInFrame
+            .progressiveFlag = .sequentialFlag
+        }
+
         try .initFrame()
 
         // A geometry probe needs the frame and first scan headers. Pixels and metadata can
@@ -331,12 +365,13 @@ impl Decoder
         }
     }
 
-    mtd decodeGrayPixels(buf: [*] u8) fail
+    mtd decodeGrayPixels(buf: [*] u8, firstLine: s32 = 0, lineCount: s32 = 0) fail
     {
         let stride      = cast(u64, .imageSizeX)
+        let lines       = lineCount ? lineCount : .imageSizeY
         let direct      = .destBytesPerScanLine == .realDestBytesPerScanLine
-        var destination = buf + cast(u64, .imageSizeY - 1) * stride
-        for .imageSizeY
+        var destination = buf + cast(u64, .imageSizeY - 1 - firstLine) * stride
+        for lines
         {
             let source = try .decodeScanLine!{false}(direct ? destination : null)
             if source != destination
@@ -432,6 +467,7 @@ public func decodeRgbInto(target: *Image, bytes: [..] const u8, expectedWidth: s
 
     var decoder: Decoder
     try decoder.init(bytes, options)
+    try decoder.requireStandardFrame()
     if (expectedWidth and expectedWidth != decoder.imageSizeX) or
        (expectedHeight and expectedHeight != decoder.imageSizeY)
     {
@@ -451,14 +487,24 @@ public func decodeRgbInto(target: *Image, bytes: [..] const u8, expectedWidth: s
         let overlaps    = source <= destination ? destination - source < bytes.count : source - destination < target.byteCount
         if not overlaps
         {
-            try decoder.decodePixels!{true}(target.pixels.storage())
+            let pixels = target.pixels.storage()
+            if not try decoder.decodeParallel!{true}(pixels, bytes, false)
+            {
+                try decoder.decodePixels!{true}(pixels)
+            }
+
             target.metadata.clear()
             return
         }
     }
 
     var result = Image.create(decoder.imageSizeX, decoder.imageSizeY, .RGB8)
-    try decoder.decodePixels!{true}(result.pixels.storage())
+    let pixels = result.pixels.storage()
+    if not try decoder.decodeParallel!{true}(pixels, bytes, false)
+    {
+        try decoder.decodePixels!{true}(pixels)
+    }
+
     deref target = #move result
 }
 
@@ -472,6 +518,7 @@ private func decodeCmykImage(bytes: [..] const u8, ranges: [4] Math.Vector2, col
 
     var decoder: Decoder
     try decoder.init(bytes, options)
+    try decoder.requireStandardFrame()
     if decoder.compsInFrame != 4
     {
         fail InvalidFormatError{"JPEG frame must have four ink components"}
@@ -533,7 +580,12 @@ private func decodeCmykImage(bytes: [..] const u8, ranges: [4] Math.Vector2, col
     try options.checkImage(decoder.imageSizeX, decoder.imageSizeY, format)
     try decoder.start()
     var result = Image.create(decoder.imageSizeX, decoder.imageSizeY, format)
-    try decoder.decodePixels!{false}(result.pixels.storage())
+    let pixels = result.pixels.storage()
+    if not try decoder.decodeParallel!{false}(pixels, bytes, false)
+    {
+        try decoder.decodePixels!{false}(pixels)
+    }
+
     return #move result
 }
 
@@ -584,6 +636,7 @@ internal func decodeJng(buffer: [..] const u8, width, height: s32, grayscale, pr
     jpegOptions.keepJpegRgbSamples = false
     var decoder: Decoder
     try decoder.init(buffer, jpegOptions)
+    try decoder.requireStandardFrame()
     if decoder.imageSizeX != width or
        decoder.imageSizeY != height or
        decoder.compsInFrame != (grayscale ? 1 : 3) or
@@ -599,6 +652,11 @@ impl Decoder
 {
     mtd renderImage(buffer: [..] const u8)->Image fail
     {
+        if .needsPlanes()
+        {
+            return try .renderPlanes()
+        }
+
         let options = .decOptions
         var result: #returntype
         let format  = options.keepJpegGrayscale and .compsInFrame == 1 ? PixelFormat.Gray8 : PixelFormat.BGR8
@@ -614,13 +672,10 @@ impl Decoder
 
         result.allocPixels()
 
-        if format == .Gray8
+        let pixels = result.pixels.storage()
+        if not try .decodeParallel!{false}(pixels, buffer, format == .Gray8)
         {
-            try .decodeGrayPixels(result.pixels.storage())
-        }
-        else if not try .decodeParallelRestarts(ref result, buffer)
-        {
-            try .decodePixels!{false}(result.pixels.storage())
+            try .decodeLines!{false}(pixels, format == .Gray8)
         }
 
         result.metadata = #move .metadata
@@ -630,6 +685,10 @@ impl Decoder
 }
 
 // Decodes owned pixels from JPEG bytes, enforcing the limits in `options`.
+//
+// Frames of more than eight bits per sample return [[Pixel.PixelFormat.Gray16]] or
+// [[Pixel.PixelFormat.RGB16]], with their range scaled to sixteen bits. The other frames return
+// [[Pixel.PixelFormat.BGR8]], or Gray8 when `options` asks for it.
 public func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail =>
     try Image.decodeWith!{Decoder}(bytes, options)
 

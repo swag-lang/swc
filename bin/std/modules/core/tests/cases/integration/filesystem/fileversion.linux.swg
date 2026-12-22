@@ -39,7 +39,5 @@
     defer discard Linux.close(pipe[0])
     defer discard Linux.close(pipe[1])
     let path = Format.toString("/proc/self/fd/%", pipe[0])
-    var failure: Swag.Error
-    discard catch File.openReadRegular(path) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
+    requireError(try File.openReadRegular(path), Errors.BadParameterError)
 }

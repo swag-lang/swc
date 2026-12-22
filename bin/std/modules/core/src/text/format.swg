@@ -197,24 +197,16 @@ func byteSize(bytes: u64)->String
         return toString("% B", bytes)
     }
 
-    var value = cast(f64, bytes) / 1024.0
-    var unit  = "KB"
-    if value >= 1024
+    var value = cast(f64, bytes)
+    var unit  = ""
+    for name in ["KB", "MB", "GB", "TB"]
     {
         value /= 1024.0
-        unit  = "MB"
-    }
-
-    if value >= 1024
-    {
-        value /= 1024.0
-        unit  = "GB"
-    }
-
-    if value >= 1024
-    {
-        value /= 1024.0
-        unit  = "TB"
+        unit  = name
+        if value < 1024
+        {
+            break
+        }
     }
 
     if value >= 100

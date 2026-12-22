@@ -324,9 +324,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
             let bit = badPixel * bitCount
             body[4 + bit / 8] = cast(u8, (1 << (8 - bitCount - (bit & 7))))
             let file = buildIco(Width, 1, bitCount, 1, body[until 4 + rowBytes + 4])
-            var outcome: Swag.Error
-            discard catch decodeIco(nnBytes(file.toSlice())) into outcome
-            Swag.require(outcome.value() is Errors.InvalidFormatError)
+            requireError(try decodeIco(nnBytes(file.toSlice())), Errors.InvalidFormatError)
         }
     }
 }
@@ -538,18 +536,11 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     var mismatched = cb.toArray()
     let entry      = cast(*IcoEntry, mismatched.storage() + #sizeof(IcoDir))
     entry.width = 4
-    var errorOutcome:    Swag.Error
-    var mismatchedImage: Image
-    catch { mismatchedImage = try decodeIco(nnBytes(mismatched.toSlice())) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try decodeIco(nnBytes(mismatched.toSlice())))
 
-    var registryError: Swag.Error
-    discard catch Image.decode("png-dimension-mismatch.ico", nnBytes(mismatched.toSlice())) into registryError
-    Swag.require(registryError.value() is Errors.InvalidFormatError)
+    requireError(try Image.decode("png-dimension-mismatch.ico", nnBytes(mismatched.toSlice())), Errors.InvalidFormatError)
 
-    var limitError: Swag.Error
-    discard catch Image.decode("limited.ico", nnBytes(cb.toSlice()), {maxPixels: 1}) into limitError
-    Swag.require(limitError.value() is Errors.UnsupportedFormatError)
+    requireError(try Image.decode("limited.ico", nnBytes(cb.toSlice()), {maxPixels: 1}), Errors.UnsupportedFormatError)
 }
 
 // Decode metadata only: dimensions populated, no pixels allocated.
@@ -584,15 +575,9 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     let entry = cast(*IcoEntry, bytes.storage() + #sizeof(IcoDir))
     entry.width = 2
 
-    var decodeOutcome: Swag.Error
-    var image:         #decltype(expect decodeIco(nnBytes(bytes.toSlice())))
-    catch { image = try decodeIco(nnBytes(bytes.toSlice())) } into decodeOutcome
-    Swag.require(decodeOutcome.value() != null)
+    requireError(try decodeIco(nnBytes(bytes.toSlice())))
 
-    var readerOutcome: Swag.Error
-    var reader:        ImageReader
-    catch { reader = try ImageReader.decode("dimension-mismatch.ico", nnBytes(bytes.toSlice())) } into readerOutcome
-    Swag.require(readerOutcome.value() != null)
+    requireError(try ImageReader.decode("dimension-mismatch.ico", nnBytes(bytes.toSlice())))
 }
 
 // An icon DIB uses BITMAPINFOHEADER and requires exactly one color plane.
@@ -607,10 +592,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     let dib   = cast(*IcoDib, bytes.storage() + #sizeof(IcoDir) + #sizeof(IcoEntry))
     dib.planes = 2
 
-    var errorOutcome: Swag.Error
-    var image:        Image
-    catch { image = try decodeIco(nnBytes(bytes.toSlice())) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try decodeIco(nnBytes(bytes.toSlice())))
 }
 
 // Error: directory type is neither icon (1) nor cursor (2).
@@ -622,11 +604,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     dir.count = 1
     cb.addStruct(dir)
 
-    var err9Outcome: Swag.Error
-    var img:         #decltype(expect decodeIco(nnBytes(cb.toSlice())))
-    catch { img = try decodeIco(nnBytes(cb.toSlice())) } into err9Outcome
-    let err9 = err9Outcome.value()
-    Swag.require(err9 != null)
+    requireError(try decodeIco(nnBytes(cb.toSlice())))
 }
 
 // Error: empty directory.
@@ -638,11 +616,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     dir.count = 0
     cb.addStruct(dir)
 
-    var err10Outcome: Swag.Error
-    var img: #decltype(expect decodeIco(nnBytes(cb.toSlice())))
-    catch { img = try decodeIco(nnBytes(cb.toSlice())) } into err10Outcome
-    let err10 = err10Outcome.value()
-    Swag.require(err10 != null)
+    requireError(try decodeIco(nnBytes(cb.toSlice())))
 }
 
 // Encode a 2x2 BGRA8 image and round-trip it unchanged.
@@ -778,10 +752,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     var src = Image.create(300, 8, .BGRA8)
     src.clear()
 
-    var err17Outcome: Swag.Error
-    discard catch src.encode("memory.ico") into err17Outcome
-    let err17 = err17Outcome.value()
-    Swag.require(err17 != null)
+    requireError(try src.encode("memory.ico"))
 }
 
 // Full registry round-trip through Image.save / Image.load on a temp file.
@@ -851,23 +822,16 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     var empty: Array!{Image}
     empty.reserve(1)
 
-    var errNoneOutcome: Swag.Error
-    discard catch Ico.encodeAll(empty.toSlice()) into errNoneOutcome
-    let errNone = errNoneOutcome.value()
-    Swag.require(errNone != null)
+    requireError(try Ico.encodeAll(empty.toSlice()))
 }
 
 #test
 {
     var grayscale = Image.create(1, 1, .Gray8)
-    var encodeError: Swag.Error
-    discard catch grayscale.encode("grayscale.ico") into encodeError
-    Swag.require(encodeError.value() != null)
+    requireError(try grayscale.encode("grayscale.ico"))
 
-    let entries:  [1] Image = [grayscale]
-    var setError: Swag.Error
-    discard catch Ico.encodeAll(entries) into setError
-    Swag.require(setError.value() != null)
+    let entries: [1] Image = [grayscale]
+    requireError(try Ico.encodeAll(entries))
 }
 
 // The multi-image encoder accepts only complete buffers, just like Image.encode.
@@ -877,9 +841,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     truncated.pixels.resize(3)
     let entries: [1] Image = [truncated]
 
-    var errorOutcome: Swag.Error
-    discard catch Ico.encodeAll(entries) into errorOutcome
-    Swag.require(errorOutcome.value() is InvalidFormatError)
+    requireError(try Ico.encodeAll(entries), InvalidFormatError)
 }
 
 // ICO DIB pixels carry straight alpha, including when the source image is premultiplied.

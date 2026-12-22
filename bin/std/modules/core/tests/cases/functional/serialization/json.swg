@@ -178,9 +178,7 @@ func assertJsonPayload(value: JsonPayload)->bool
 
     let invalidInput:   string = "{\"state\":[4,5,7]}"
     var invalidDecoder: Serialization.Decoder!{Serialization.Read.Json}
-    var errorOutcome:   Swag.Error
-    catch CoreTests.readAndDelete!{JsonArrayEnumPayload, Serialization.Read.Json}(ref invalidDecoder, cast([..] const u8, invalidInput)) into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try CoreTests.readAndDelete!{JsonArrayEnumPayload, Serialization.Read.Json}(ref invalidDecoder, cast([..] const u8, invalidInput)))
 }
 
 #test
@@ -192,10 +190,8 @@ func assertJsonPayload(value: JsonPayload)->bool
     Swag.require(decoded.state == .Busy)
 
     let input = "{\"state\":\"missing\"}"
-    var decoder:      Serialization.Decoder!{Serialization.Read.Json}
-    var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{JsonStringEnumPayload, Serialization.Read.Json}(ref decoder, cast([..] const u8, input)) into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    requireError(try CoreTests.readAndDelete!{JsonStringEnumPayload, Serialization.Read.Json}(ref decoder, cast([..] const u8, input)))
 }
 
 // Permissive reading leaves a required string enum valid and continues with the next field.
@@ -639,19 +635,15 @@ func stripJsonFixtureBlanks(input: string)->String
         "{\"value\":-1e39}"]
     for input in InvalidFloats
     {
-        var decoder:    Serialization.Decoder!{Serialization.Read.Json}
-        var errOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{JsonF32Payload, Serialization.Read.Json}(ref decoder, cast([..] const u8, input)) into errOutcome
-        Swag.require(errOutcome.value() != null)
+        var decoder: Serialization.Decoder!{Serialization.Read.Json}
+        requireError(try CoreTests.readAndDelete!{JsonF32Payload, Serialization.Read.Json}(ref decoder, cast([..] const u8, input)))
     }
 
     const InvalidF64 = ["{\"value\":1e309}", "{\"value\":-1e309}"]
     for input in InvalidF64
     {
-        var decoder:    Serialization.Decoder!{Serialization.Read.Json}
-        var errOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{JsonFloatPayload, Serialization.Read.Json}(ref decoder, cast([..] const u8, input)) into errOutcome
-        Swag.require(errOutcome.value() != null)
+        var decoder: Serialization.Decoder!{Serialization.Read.Json}
+        requireError(try CoreTests.readAndDelete!{JsonFloatPayload, Serialization.Read.Json}(ref decoder, cast([..] const u8, input)))
     }
 }
 
@@ -806,9 +798,7 @@ func stripJsonFixtureBlanks(input: string)->String
     Swag.require(decoded.text == payload.text)
 
     let rawControl = "{\"text\":\"before\x01after\"}"
-    var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{JsonStringPayload, Serialization.Read.Json}(ref decoder, cast([..] const u8, rawControl)) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.SyntaxError)
+    requireError(try CoreTests.readAndDelete!{JsonStringPayload, Serialization.Read.Json}(ref decoder, cast([..] const u8, rawControl)), Errors.SyntaxError)
 }
 
 // Every escaped lane is written in order, even when a group spans a block edge.
@@ -916,11 +906,8 @@ func stripJsonFixtureBlanks(input: string)->String
 
     for input in InvalidJson
     {
-        var decoder:    Serialization.Decoder!{Serialization.Read.Json}
-        var errOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{JsonPayload, Serialization.Read.Json}(ref decoder, cast([..] const u8, input)) into errOutcome
-        let err = errOutcome.value()
-        Swag.require(err != null)
+        var decoder: Serialization.Decoder!{Serialization.Read.Json}
+        requireError(try CoreTests.readAndDelete!{JsonPayload, Serialization.Read.Json}(ref decoder, cast([..] const u8, input)))
     }
 }
 
@@ -983,10 +970,8 @@ func stripJsonFixtureBlanks(input: string)->String
 #test
 {
     const InvalidUtf8: [12] u8 = [0x7B, 0x22, 0x74, 0x65, 0x78, 0x74, 0x22, 0x3A, 0x22, 0xFF, 0x22, 0x7D]
-    var decoder:      Serialization.Decoder!{Serialization.Read.Json}
-    var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{JsonStringPayload, Serialization.Read.Json}(ref decoder, InvalidUtf8) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.SyntaxError)
+    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    requireError(try CoreTests.readAndDelete!{JsonStringPayload, Serialization.Read.Json}(ref decoder, InvalidUtf8), Errors.SyntaxError)
 }
 
 #test
@@ -998,9 +983,7 @@ func stripJsonFixtureBlanks(input: string)->String
     var output:  ConcatBuffer
     output.setBucketSize(4)
     output.addBytes("prefix")
-    var errorOutcome: Swag.Error
-    discard catch encoder.writeAll(ref output, value) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.SerializationError)
+    requireError(try encoder.writeAll(ref output, value), Errors.SerializationError)
     Swag.require(output.toString() == "prefix")
     expect encoder.writeAll(ref output, JsonStringPayload{text: "good"})
     Swag.require(output.toString() == "prefix{\"text\":\"good\"}")
@@ -1017,9 +1000,7 @@ func stripJsonFixtureBlanks(input: string)->String
 
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
     expect decoder.start("false")
-    var outcome: Swag.Error
-    catch decoder.readTypedContent(ref text, String) into outcome
-    Swag.require(outcome.value() is Errors.SyntaxError)
+    requireError(try decoder.readTypedContent(ref text, String), Errors.SyntaxError)
     Swag.require(text == "previous" and not allocation.released)
 
     expect decoder.start("\r\n  \"1234567890123456\\")
@@ -1071,9 +1052,7 @@ func stripJsonFixtureBlanks(input: string)->String
     Swag.require(decoded.id == 37 and decoded.name == "done")
 
     let duplicate = Format.toString("{%,\"id\":99}", fields)
-    var outcome: Swag.Error
-    catch CoreTests.readAndDelete!{JsonPayload, Serialization.Read.Json}(ref decoder, duplicate.toSlice()) into outcome
-    Swag.require(outcome.value() is Errors.SyntaxError)
+    requireError(try CoreTests.readAndDelete!{JsonPayload, Serialization.Read.Json}(ref decoder, duplicate.toSlice()), Errors.SyntaxError)
 }
 
 // Nested objects reuse the index of the outermost one: an object above the linear search limit
@@ -1218,9 +1197,7 @@ func stripJsonFixtureBlanks(input: string)->String
 
     const Input = #raw """{"flags":[true,"invalid",false],"fixed":[true,null,false],"tail":97}"""
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
-    var outcome: Swag.Error
-    catch CoreTests.readAndDelete!{Fields, Serialization.Read.Json}(ref decoder, Input) into outcome
-    Swag.require(outcome.value() is Errors.SyntaxError)
+    requireError(try CoreTests.readAndDelete!{Fields, Serialization.Read.Json}(ref decoder, Input), Errors.SyntaxError)
 
     decoder.flags |= .IgnoreStructFieldError
     let decoded = expect decoder.readAll!{Fields}(Input)
@@ -1398,9 +1375,7 @@ func stripJsonFixtureBlanks(input: string)->String
 
     // Unknown nested objects still validate decoded property names.
     const Invalid = #raw """{"left":[{"pair":{"x":2,"y":3},"unknown":[{"z":0,"\u007a":1}]}],"tail":97}"""
-    var outcome: Swag.Error
-    catch CoreTests.readAndDelete!{Tree, Serialization.Read.Json}(ref decoder, Invalid) into outcome
-    Swag.require(outcome.value() is Errors.SyntaxError)
+    requireError(try CoreTests.readAndDelete!{Tree, Serialization.Read.Json}(ref decoder, Invalid), Errors.SyntaxError)
 }
 
 // A scalar prefix leaves the nested values of an indexed array available for typed reads.

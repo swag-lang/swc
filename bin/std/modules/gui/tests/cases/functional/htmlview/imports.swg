@@ -28,7 +28,7 @@ private func styleImportWidth(view: *HtmlView, id: string)->f32
 </style>
 <link rel="stylesheet" href="../styles/main.css?v=17#current" media="screen and (min-width: 500px)">
 <div id=order>Order</div><div id=media>Media</div><div id=outside>Outside</div>
-<div id=late>Late</div><div id=conditional>Conditional</div><div id=inline>Inline</div>
+<div id=late>Late</div><div id=conditional>Conditional</div><div id=inline>Inline</div><div id=flexible>Flexible</div>
 """)
     expect File.writeAllText(Path.combine(styles, "main.css"), """
 @charset "UTF-8";
@@ -36,7 +36,8 @@ private func styleImportWidth(view: *HtmlView, id: string)->f32
 @import 'first.css';
 @import url(second.css);
 @import 'first.css';
-@import 'late.css' supports((display: grid));
+@import 'flexible.css' supports(display: grid) screen;
+@import 'late.css' supports((display: subgrid));
 @media screen { @import 'late.css'; }
 #media { height: 20px }
 @import 'late.css';
@@ -50,6 +51,7 @@ private func styleImportWidth(view: *HtmlView, id: string)->f32
     expect File.writeAllText(Path.combine(styles, "first.css"), "#order { width: 100px }")
     expect File.writeAllText(Path.combine(styles, "second.css"), "#order { width: 140px }")
     expect File.writeAllText(Path.combine(styles, "late.css"), "#late, #conditional { width: 99px }")
+    expect File.writeAllText(Path.combine(styles, "flexible.css"), "#flexible { width: 88px }")
     expect File.writeAllText(Path.combine(scratch, "outside.css"), "#outside { width: 99px }")
 
     var host: Testing.HeadlessHost
@@ -66,6 +68,7 @@ private func styleImportWidth(view: *HtmlView, id: string)->f32
         Swag.require(view.setFixedViewport(sample.viewport, 300))
         Swag.require(styleImportWidth(view, "order") == sample.order and styleImportWidth(view, "media") == sample.media)
         Swag.require(styleImportWidth(view, "inline") == 72)
+        Swag.require((styleImportWidth(view, "flexible") == 88) == (sample.viewport >= 500))
         Swag.require(styleImportWidth(view, "outside") == 40 and
                      styleImportWidth(view, "late") == 40 and
                      styleImportWidth(view, "conditional") == 40)

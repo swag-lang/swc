@@ -22,6 +22,8 @@ public:
     std::span<const uint32_t> addressTakenLabelIndices() const { return addressTakenLabelIndices_.span(); }
     bool                      hasUnsupportedControlFlowForCfgLiveness() const { return hasUnsupportedControlFlowForCfgLiveness_; }
     bool                      supportsDeadCodeLiveness() const { return supportsDeadCodeLiveness_; }
+    // Every successor of every instruction is known, as a liveness question over the graph needs.
+    bool hasExactFlow() const { return supportsDeadCodeLiveness_ && !hasUnsupportedControlFlowForCfgLiveness_; }
 
     // True iff the CFG contains a back-edge (a successor pointing to an
     // earlier-or-equal instruction index). A cycle, in any linear layout of

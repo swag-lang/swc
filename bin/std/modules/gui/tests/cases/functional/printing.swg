@@ -228,9 +228,7 @@ impl IPageSource for SourcePaper
     Swag.require(layout.rows[1] == TextRow{11, 11})
     let range = expect PrintDlg.parseRange(" 2 - 3 ", layout.pageCount)
     Swag.require(range.first == 1 and range.end == 3)
-    var rejected: Swag.Error
-    discard catch PrintDlg.parseRange("3-2", layout.pageCount) into rejected
-    Swag.require(rejected.value() is PrintError)
+    requireError(try PrintDlg.parseRange("3-2", layout.pageCount), PrintError)
 
     let folder = Testing.tempFilePath("gui-print-range-", "")
     expect Directory.create(folder)

@@ -250,6 +250,151 @@ SWC_TEST_BEGIN(CoffReader_DiscardsDuplicateComdatsWithTheirAssociativeSections)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(CoffReader_LeavesOutUnreachableComdats)
+{
+    constexpr uint32_t CODE = PE::SCN_CNT_CODE | PE::SCN_MEM_EXECUTE | PE::SCN_MEM_READ;
+    constexpr uint32_t DATA = PE::SCN_CNT_INITIALIZED_DATA | PE::SCN_MEM_READ;
+    struct Input
+    {
+        const char* name;
+        const char* section;
+        uint32_t    characteristics;
+        uint8_t     selection;
+        uint32_t    parent;
+        const char* target;
+        bool        kept;
+    };
+    constexpr Input inputs[] = {
+        {"root", ".text$mn", CODE, 0, 0, "called", true},
+        {"called", ".text$mn", CODE, PE::COMDAT_SELECT_ANY, 0, "constant", true},
+        {"called_unwind", ".xdata", DATA, PE::COMDAT_ASSOCIATIVE, 2, "handler", true},
+        {"handler", ".text$mn", CODE, PE::COMDAT_NO_DUPLICATES, 0, nullptr, true},
+        {"constant", ".rdata", DATA, PE::COMDAT_SELECT_ANY, 0, nullptr, true},
+        {"unused", ".text$mn", CODE, PE::COMDAT_NO_DUPLICATES, 0, "unused_constant", false},
+        {"unused_unwind", ".xdata", DATA, PE::COMDAT_ASSOCIATIVE, 6, nullptr, false},
+        {"unused_constant", ".rdata", DATA, PE::COMDAT_SELECT_ANY, 0, "unused", false},
+        {"state", ".data", DATA | PE::SCN_MEM_WRITE, PE::COMDAT_SELECT_ANY, 0, nullptr, true},
+        {"initializer", ".CRT$XCU", DATA, PE::COMDAT_SELECT_ANY, 0, "initialize", true},
+        {"initialize", ".text$mn", CODE, PE::COMDAT_SELECT_ANY, 0, nullptr, true},
+        {"forced", ".text$mn", CODE, PE::COMDAT_SELECT_ANY, 0, nullptr, true},
+        {"survivor", ".text$mn", CODE, PE::COMDAT_SELECT_ANY, 0, nullptr, true},
+        {"exported", ".text$mn", CODE, PE::COMDAT_SELECT_ANY, 0, nullptr, true},
+        {"image_target", ".text$mn", CODE, PE::COMDAT_SELECT_ANY, 0, nullptr, true},
+    };
+
+    for (const bool prune : {false, true})
+    {
+        std::vector<CoffObject> objects(1);
+        for (const Input& input : inputs)
+        {
+            CoffInputSection section;
+            section.name            = input.section;
+            section.characteristics = input.characteristics | (input.selection ? PE::SCN_LNK_COMDAT : 0);
+            section.comdatSelection = input.selection;
+            section.comdatParent    = input.parent;
+            section.bytes.appendLe32(0);
+            if (input.target)
+                section.relocs.push_back({.type = PE::REL_AMD64_ADDR32NB, .symbolName = input.target});
+            objects[0].definedSymbols.push_back({.name = input.name, .sectionIndex = static_cast<uint32_t>(objects[0].sections.size())});
+            objects[0].sections.push_back(std::move(section));
+        }
+
+        LinkImage image;
+        image.exports.push_back({.name = "public", .symbolName = "exported"});
+        LinkSection own;
+        own.name = ".own";
+        own.bytes.resize(8, std::byte{0});
+        own.relocs.push_back({.offset = 0, .kind = LinkRelocKind::Rva32, .symbolName = "image_target"});
+        own.relocs.push_back({.offset = 4, .kind = LinkRelocKind::Rva32, .symbolName = "folded"});
+        image.sections.push_back(std::move(own));
+
+        const std::vector<Utf8>              forced = {"forced"};
+        const std::unordered_map<Utf8, Utf8> aliases{{"folded", "survivor"}};
+        const CoffLinkRoots                  roots{.forcedSymbols = forced, .aliases = &aliases};
+        Diagnostic                           diag;
+        if (!mergeCoffObjectsIntoImage(image, diag, std::move(objects), prune ? &roots : nullptr))
+            return Result::Error;
+        for (const Input& input : inputs)
+            if (std::ranges::contains(image.symbols, Utf8(input.name), &LinkSymbol::name) != (input.kept || !prune))
+                return Result::Error;
+    }
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(CoffReader_FoldsIdenticalUnobservedFunctions)
+{
+    constexpr uint32_t CODE = PE::SCN_CNT_CODE | PE::SCN_MEM_EXECUTE | PE::SCN_MEM_READ;
+    constexpr uint32_t DATA = PE::SCN_CNT_INITIALIZED_DATA | PE::SCN_MEM_READ;
+
+    std::vector<CoffObject> objects(1);
+    CoffObject&             object = objects[0];
+    const auto              add    = [&](const char* name, const char* section, const uint32_t characteristics, const uint8_t selection, const uint32_t parent, const std::initializer_list<uint8_t> bytes) -> CoffInputSection& {
+        object.definedSymbols.push_back({.name = name, .sectionIndex = static_cast<uint32_t>(object.sections.size())});
+        CoffInputSection& result = object.sections.emplace_back();
+        result.name              = section;
+        result.characteristics   = characteristics | (selection ? PE::SCN_LNK_COMDAT : 0);
+        result.comdatSelection   = selection;
+        result.comdatParent      = parent;
+        for (const uint8_t value : bytes)
+            result.bytes.pushBack(std::byte{value});
+        return result;
+    };
+    // A jump to 'target', with an unwind record that names the function and carries 'unwind'.
+    const auto addFunction = [&](const char* name, const char* target, const uint8_t unwind) {
+        add(name, ".text$mn", CODE, PE::COMDAT_SELECT_ANY, 0, {0xE9, 0, 0, 0, 0}).relocs.push_back({.offset = 1, .type = PE::REL_AMD64_REL32, .symbolName = target});
+        const auto parent = static_cast<uint32_t>(object.sections.size());
+        const Utf8 record = std::format("{}_unwind", name);
+        add(record.c_str(), ".xdata", DATA, PE::COMDAT_ASSOCIATIVE, parent, {unwind, 0, 0, 0}).relocs.push_back({.type = PE::REL_AMD64_ADDR32NB, .symbolName = name});
+    };
+
+    add("root", ".text$mn", CODE, 0, 0, {});
+    const auto rootCall = [&](const char* target) {
+        CoffInputSection& caller = object.sections[0];
+        caller.bytes.pushBack(std::byte{0xE8});
+        caller.relocs.push_back({.offset = static_cast<uint32_t>(caller.bytes.size()), .type = PE::REL_AMD64_REL32, .symbolName = target});
+        caller.bytes.appendLe32(0);
+    };
+    addFunction("leaf_a", "external", 1);
+    addFunction("leaf_b", "external", 1);        // the same function
+    addFunction("caller_a", "leaf_a", 1);
+    addFunction("caller_b", "leaf_b", 1);        // the same once its callee folds
+    addFunction("other_target", "root", 1);      // another callee
+    addFunction("other_unwind", "external", 2);  // another unwind record
+    addFunction("observed_a", "external", 1);    // its address is stored
+    addFunction("observed_b", "external", 1);    // its address is computed
+    addFunction("virtual_a", "external", 3);
+    addFunction("virtual_b", "external", 3);     // both only fill virtual tables
+    addFunction("recursive_a", "recursive_a", 1);
+    addFunction("recursive_b", "recursive_b", 1);
+    for (const char* target : {"leaf_a", "leaf_b", "caller_a", "caller_b", "other_target", "other_unwind", "observed_a", "observed_b", "recursive_a", "recursive_b"})
+        rootCall(target);
+    CoffInputSection& table = add("table", ".rdata", DATA, 0, 0, {0, 0, 0, 0, 0, 0, 0, 0});
+    table.relocs.push_back({.type = PE::REL_AMD64_ADDR64, .symbolName = "observed_a"});
+    CoffInputSection& virtualTable = add("??_7Shape@@6B@", ".rdata", DATA, 0, 0, {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
+    virtualTable.relocs.push_back({.offset = 0, .type = PE::REL_AMD64_ADDR64, .symbolName = "virtual_a"});
+    virtualTable.relocs.push_back({.offset = 8, .type = PE::REL_AMD64_ADDR64, .symbolName = "virtual_b"});
+    // lea rax, [rip + observed_b]
+    CoffInputSection& reader = add("reader", ".text$mn", CODE, 0, 0, {0x48, 0x8D, 0x05, 0, 0, 0, 0});
+    reader.relocs.push_back({.offset = 3, .type = PE::REL_AMD64_REL32, .symbolName = "observed_b"});
+
+    LinkImage           image;
+    const CoffLinkRoots roots;
+    Diagnostic          diag;
+    if (!mergeCoffObjectsIntoImage(image, diag, std::move(objects), &roots))
+        return Result::Error;
+    const auto same = [&](const char* left, const char* right) {
+        const auto first  = std::ranges::find(image.symbols, Utf8(left), &LinkSymbol::name);
+        const auto second = std::ranges::find(image.symbols, Utf8(right), &LinkSymbol::name);
+        return first != image.symbols.end() && second != image.symbols.end() && first->sectionIndex == second->sectionIndex && first->value == second->value;
+    };
+    if (!same("leaf_a", "leaf_b") || !same("leaf_a_unwind", "leaf_b_unwind") || !same("caller_a", "caller_b") ||
+        !same("virtual_a", "virtual_b") || !same("recursive_a", "recursive_b"))
+        return Result::Error;
+    if (same("observed_a", "observed_b") || same("leaf_a", "other_unwind") || same("leaf_a", "other_target") || same("leaf_a", "caller_a"))
+        return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(CoffReader_ReadsWeakExternalFallbacks)
 {
     for (const uint32_t mode : {PE::WEAK_SEARCH_NOLIBRARY, PE::WEAK_SEARCH_LIBRARY, PE::WEAK_SEARCH_ALIAS})

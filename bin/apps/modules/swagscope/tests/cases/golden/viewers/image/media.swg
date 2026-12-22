@@ -34,7 +34,7 @@ using Core, Pixel, Gui, Viewers
     completeViewerBackgroundLoad(ref host, ref view.load)
     window.toggleInformation()
     completeInformation(ref host, window)
-    window.information.entry.modified = "2026-01-01 12:00"
+    pinInformationDates(window)
     window.refreshInformation()
     window.infoSheet.setTitle("scope-metadata.png")
     window.infoSheet.setIdentity("fixtures / images")

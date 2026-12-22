@@ -366,6 +366,8 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     defer discardIsolatedScopeFixture(moviePath)
     let picturePath = isolatedScopeFixture("png/sample.png")
     defer discardIsolatedScopeFixture(picturePath)
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host, light: true)
     defer host.shutdown()

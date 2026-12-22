@@ -119,7 +119,7 @@ ivec2 nearestCell(vec2 position)
 vec4 surfaceHistory(ScreenView view, vec2 uv, float depth, out float support, out vec4 sampleCount)
 {
     vec4 depths = textureGather(prismTexture2D(historyDepth, pc.previousDepth, view.samplers.x), uv);
-    vec4 accepted = step(abs(depths.wzxy - depth), vec4(pc.depthTolerance * depth));
+    vec4 accepted = step(abs(depths.wzxy - depth), vec4(pc.depthTolerance * viewReach(view, depth)));
     if (all(equal(accepted, vec4(1.0))))
     {
         support = 1.0;
@@ -166,8 +166,9 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
     vec3 n = mat3(view.view) * center.normal;
     vec2 scale = 2.0 * view.viewport.zw / view.projection.xy;
     vec2 p = vec2(signalPixel(view, cell, pc.scale, signalOffset(view, pc.scale))) + 0.5;
-    vec2 xy = (p * view.viewport.zw * 2.0 - 1.0 - view.jitter.xy) / view.projection.xy;
-    float footprint = max(abs(scale.y) * center.depth, 1e-6);
+    // The points of an orthographic pixel all have the same position across the view.
+    vec2 xy = isOrthographic(view) ? vec2(0.0) : (p * view.viewport.zw * 2.0 - 1.0 - view.jitter.xy) / view.projection.xy;
+    float footprint = max(abs(scale.y) * viewSpread(view, center.depth), 1e-6);
     vec3 sum = value.rgb * value.a;
     float total = value.a;
     float supportSum = 1.0;
@@ -191,7 +192,7 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
             continue;
         SignalGuide other = readGuide(pc.guide, q);
         vec3 delta = vec3(xy, -1.0) * (other.depth - center.depth);
-        delta.xy += vec2(offset) * scale * other.depth;
+        delta.xy += vec2(offset) * scale * viewSpread(view, other.depth);
         float plane = abs(dot(n, delta)) / footprint;
         float support = smoothstep(0.8, 0.99, dot(center.normal, other.normal)) *
                         (1.0 - smoothstep(0.25, 1.0, plane));

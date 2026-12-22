@@ -64,7 +64,8 @@ belong to platform.portability.108 and platform.portability.109.
 
 ### app.scope.files.004 â€” Search with a filter syntax and present results in Explorer
 
-- Evidence: Explorer's filter matches names in the current listing only. Everything's
+- Evidence: Explorer's query takes a name, `ext:`, `size:` and `modified:`, for the current listing
+  or for the folders below it, and shows the latter with their locations. Everything's
   [search syntax](https://www.voidtools.com/support/everything/searching/) adds operators,
   wildcards and functions such as `ext:`, `size:` and `dm:`.
 - Next: parse a query with spaces as AND, `|` as OR, `!` as NOT, quoted phrases, wildcards, an

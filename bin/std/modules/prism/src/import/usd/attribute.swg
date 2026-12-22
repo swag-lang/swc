@@ -111,15 +111,20 @@ impl Property
         return result
     }
 
+    private mtd const sampleBefore(code: f64)->u64 => .samples.before(code)
+}
+
+impl TimeSamples
+{
     // Returns the last sample at or before `code`, the first one when there is none.
-    private mtd const sampleBefore(code: f64)->u64
+    mtd const before(code: f64)->u64
     {
         var low  = 0_u64
-        var high = .sampleCount()
+        var high = Math.min(.times.count, .values.count)
         while high - low > 1
         {
             let middle = (low + high) / 2
-            if .samples.times[middle] <= code
+            if .times[middle] <= code
             {
                 low = middle
             }

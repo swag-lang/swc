@@ -46,6 +46,22 @@ impl ViewerWindow
         }
     }
 
+    // Lists hidden files and folders, or leaves them out, in every Explorer of the window.
+    mtd applyHiddenItems(show: bool)
+    {
+        let owner = .workspace?.primary orelse me
+        owner.showHiddenItems = show
+        owner.explorer?.refreshHiddenItems()
+        if let scene = .workspace?.scene()
+        {
+            for view in scene.views where view.document and view.document != owner
+            {
+                view.document.showHiddenItems = show
+                view.document.explorer?.refreshHiddenItems()
+            }
+        }
+    }
+
     // Returns the plugin of the viewer shown, when it has options of its own.
     mtd activeViewOptions()->{plugin: maybe *Viewer.Plugin, view: maybe *Wnd}
     {

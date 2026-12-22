@@ -34,6 +34,7 @@ struct Row
         detail:      RichString         // Second line under the wording of a choice, or empty.
         icon:        Icon               // Glyph before a link, action or toggle, or after a choice; invalid for none.
         checked:     bool               // Whether a choice is the value in force, or a toggle is on.
+        plain:       bool               // Whether an action reads in the text color, as a menu entry does.
         critical:    bool               // Whether an enabled command uses the theme critical ink for content removal.
         disabled:    bool               // Whether the row cannot be activated.
         canDecrease: bool               // Whether a stepper can step down.
@@ -224,7 +225,10 @@ impl Page
     // menu entry made with [[Gui.MenuCtrl.addItem]] does: a command of an exclusive group is a
     // choice, a checkable one a switch, any other an action. Activating the row sends the command to
     // `target` at once. A hidden command adds nothing. Like a menu entry, the row borrows `id`.
-    mtd addCommand(id: WndId, target: *Wnd)
+    //
+    // An action reads in the accent of a link unless `accented` is false, which suits a page whose
+    // accent already marks the choice in force.
+    mtd addCommand(id: WndId, target: *Wnd, accented = true)
     {
         let state = target.sendComputeCommandStateEvent(id)
         if state.updatedFields.has(.Hidden) and state.hidden
@@ -249,6 +253,7 @@ impl Page
         }
 
         let row = .rows.backPtr()
+        row.plain    = not accented
         row.critical = state.updatedFields.has(.RenderingHint) and state.renderingHint.has(.Critical)
         if state.updatedFields.has(.Shortcut)
         {

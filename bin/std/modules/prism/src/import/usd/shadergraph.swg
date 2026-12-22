@@ -104,7 +104,10 @@ struct ShaderGraph
     reads:   Array!{TextureRead}
     readsDisplayColor: bool
     steps:   u32
-    code:    f64     // Time code the inputs are read at.
+    cutoff:  f32                      // Opacity below which a comparison node hides the surface, zero without one.
+    unknown: Array!{String}           // Nodes that were not understood: what they feed is wrong.
+    lost:    Array!{String}           // Features understood that a scene cannot hold.
+    code:    f64                      // Time code the inputs are read at.
     sampled: Array!{SampledInput}     // Inputs with time samples met so far.
 }
 
@@ -115,8 +118,33 @@ struct SampledInput
     varies:   bool     // Whether its samples differ.
 }
 
+impl TextureRead
+{
+    mtd const matches(other: TextureRead)->bool
+    {
+        return .path == other.path and
+               .colorSpace == other.colorSpace and
+               .wrapS == other.wrapS and
+               .wrapT == other.wrapT and
+               .hasFallback == other.hasFallback and
+               .fallback == other.fallback and
+               .coordinates.matches(other.coordinates)
+    }
+}
+
 impl CoordinateMap
 {
+    mtd const matches(other: CoordinateMap)->bool
+    {
+        return .primvar == other.primvar and
+               .uu == other.uu and
+               .uv == other.uv and
+               .u0 == other.u0 and
+               .vu == other.vu and
+               .vv == other.vv and
+               .v0 == other.v0
+    }
+
     // Applies this map after `first`.
     mtd const after(first: CoordinateMap)->CoordinateMap
     {
@@ -169,6 +197,101 @@ impl CoordinateMap
 
 impl ShaderGraph
 {
+    // Forgets the surface read so far, to read it as it is at `code`. The inputs with time samples
+    // stay known.
+    mtd restart(code: f64)
+    {
+        .code   = code
+        .steps  = 0
+        .cutoff = 0
+        .readsDisplayColor = false
+        .reads.clear()
+        .unknown.clear()
+        .lost.clear()
+    }
+
+    // Reports whether an input met so far changes in time.
+    mtd const isMoving()->bool
+    {
+        for input in .sampled where input.varies
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Reports whether the value of input `name` of shader `prim` changes in time.
+    mtd varies(prim: u32, name: string)->bool
+    {
+        if let property = .inputAttribute(prim, name)
+        {
+            return .isAnimated(property)
+        }
+
+        return false
+    }
+
+    // Returns the time codes, increasing, where an animated input has a sample.
+    mtd const sampleCodes()->Array!{f64}
+    {
+        var samples: Array!{f64}
+        for input in .sampled where input.varies
+        {
+            samples.add(input.property.samples.times[0 until input.property.sampleCount()])
+        }
+
+        samples.sort()
+        var result: #returntype
+        for code in samples where Math.isFinite(code) and (result.isEmpty() or code > result.back())
+        {
+            result.add(code)
+        }
+
+        return result
+    }
+
+    // Records that a node of the network was not understood.
+    mtd ignore(node: string)
+    {
+        .unknown.add(node)
+    }
+
+    // Records that a feature of the surface has no place in a scene.
+    mtd lose(feature: string)
+    {
+        .lost.add(feature)
+    }
+
+    // Lists what the network lost in the scene.
+    mtd report()
+    {
+        for list in [ref .unknown, ref .lost]
+        {
+            for feature in deref list
+            {
+                .builder.ignore(deref feature)
+            }
+        }
+    }
+
+    // Returns the material that holds the shader `prim`, or `prim` itself without one.
+    mtd const materialOf(prim: u32)->u32
+    {
+        var current = prim
+        while current != NoPrim
+        {
+            if .builder.stage.prims[current].typeName == "Material"
+            {
+                return current
+            }
+
+            current = .builder.stage.prims[current].parent
+        }
+
+        return prim
+    }
+
     // Returns the value of input `name` of shader `prim`, not authored when it has none.
     mtd input(prim: u32, name: string)->Signal => .evaluate(prim, Format.toString("inputs:%", name), 0)
 
@@ -381,7 +504,7 @@ impl ShaderGraph
             return .evaluateMaterialX(prim, id[3 to], output, depth)
         }
 
-        .builder.ignore(id.isEmpty() ? "USD shader without an id" : id.toString())
+        .ignore(id.isEmpty() ? "USD shader without an id" : id.toString())
         return {}
     }
 
@@ -405,10 +528,20 @@ impl ShaderGraph
     }
 
     // Records a texture read, reusing an equal one, and returns a signal of its raw channels.
+    //
+    // Two reads can be equal at one time and not at another, so an animated network keeps each: its
+    // reads are the same ones in the same order at every time.
     mtd addRead(read: TextureRead)->Signal
     {
         var result = Signal{scale: [1, 1, 1, 1], offset: [0, 0, 0, 0], isAuthored: true}
         result.read = cast(u32, .reads.count)
+        let isShared = not .isMoving()
+        for ref known, index in .reads where isShared and known.matches(read)
+        {
+            result.read = cast(u32, index)
+            return result
+        }
+
         .reads.add(read)
         return result
     }
@@ -541,7 +674,7 @@ impl ShaderGraph
             return CoordinateMap{u0: u, v0: v}.after(.coordinatesOf(prim, "in1", depth))
         }
 
-        .builder.ignore(id)
+        .ignore(id)
         return {primvar: "st"}
     }
 

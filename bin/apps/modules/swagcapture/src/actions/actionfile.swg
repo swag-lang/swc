@@ -386,6 +386,7 @@ impl IActionUI for ActionFile
             }
 
         case .CaptureFileLocation:
+            main.flushCaptureSave(capture.file)
             if not Env.showInFileExplorer(capture.file)
             {
                 MessageDlg.error(unwrap main.surface, appStrings().msg_FailedLocateCapture)
@@ -398,6 +399,9 @@ impl IActionUI for ActionFile
             }
 
         case .FileDetails:
+
+            // The box shows the size of the file, which a first save may still be writing.
+            main.flushCaptureSave(capture.file)
             showFileDetails(main, capture)
         }
 

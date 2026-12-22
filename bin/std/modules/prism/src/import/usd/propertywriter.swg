@@ -82,76 +82,11 @@ impl ObjectTracks
     }
 }
 
-// What the inputs of a preview surface, and the nodes of its textures, take from a material.
-namespace SurfaceInputs
-{
-    func reflectionScale(material: Material)->Vector4 => {1, material.roughness, material.metallic, 1}
-    func coatScale(material: Material)->Vector4 => {material.clearcoat.factor, 1, 1, 1}
-    func coatRoughnessScale(material: Material)->Vector4 => {1, material.clearcoat.roughness, 1, 1}
-    func glow(material: Material)->Vector3 => material.emissive * material.emissiveStrength
-
-    func occlusionScale(material: Material)->Vector4
-    {
-        let strength = material.occlusionStrength
-        return {strength, strength, strength, 1}
-    }
-
-    func occlusionBias(material: Material)->Vector4
-    {
-        let rest = 1 - material.occlusionStrength
-        return {rest, rest, rest, 0}
-    }
-
-    func normalScale(material: Material)->Vector4 => {2 * material.normalScale, 2 * material.normalScale, 2, 1}
-    func normalBias(material: Material)->Vector4 => {-material.normalScale, -material.normalScale, -1, 0}
-
-    func emissiveScale(material: Material)->Vector4
-    {
-        let color = glow(material)
-        return {color.x, color.y, color.z, 1}
-    }
-
-    // Returns how much the surface covers the background: an opaque one hides what it does not
-    // transmit, and metals transmit nothing.
-    func opacity(material: Material)->f32
-    {
-        return material.alphaMode == .Opaque ? 1 - material.transmission * (1 - material.metallic) : material.baseColor.w
-    }
-
-    // Returns the translation of the transform of texture coordinates for flipped ones.
-    //
-    // The transform maps coordinates whose V points down. Between two flips of V, it keeps its
-    // scale, turns the other way round, and moves the origin from the top to the bottom.
-    func translation(transform: TextureTransform)->Vector2
-    {
-        let scale = transform.scale
-        return {transform.offset.x + transform.rotation.sin() * scale.y,
-                1 - transform.offset.y - transform.rotation.cos() * scale.y}
-    }
-}
-
-// An attribute of the network of a material that a clip animates.
-private struct AnimatedInput
-{
-    prim:     u32
-    name:     string
-    typeName: string
-    slot:     TextureSlot     // Texture the prim reads or places.
-    evaluate: func(*const Material, TextureSlot)->Value
-}
-
-private func number(value: f32)->Value    => scalarValue!{f32}(.Float, value)
-private func pair(value: Vector2)->Value  => scalarValue!{Vector2}(.Vec2f, value)
-private func color(value: Vector3)->Value => scalarValue!{Vector3}(.Vec3f, value)
-private func quad(value: Vector4)->Value  => scalarValue!{Vector4}(.Vec4f, value)
-
-private func diffuseColor(material: *const Material, _: TextureSlot)->Value
-{
-    return color({material.baseColor.x, material.baseColor.y, material.baseColor.z})
-}
-
 impl SceneWriter
 {
+    // Reports whether the clip drives the material being written.
+    mtd const isAnimated()->bool => not .materialChannels.isEmpty()
+
     // Reports whether the clip drives `path` of the material being written.
     mtd const animates(path: AnimationPath)->bool
     {
@@ -242,157 +177,75 @@ impl SceneWriter
         settleSamples(ref .layer.prims[prim])
     }
 
-    // Adds the time samples of the material being written to the shaders under its prim `parent`.
-    mtd animateMaterial(parent: u32, source: Material)
+    // Adds the time samples of the material being written to its prim and its shaders, the last
+    // prims of the layer.
+    //
+    // At each time, the networks are written again for the material as it is then, and leave their
+    // numbers. So the two surfaces of a material always say the same.
+    mtd animateMaterial(prim: u32, source: Material, look: MaterialLook) fail
     {
-        if .materialChannels.isEmpty()
+        if not .isAnimated()
         {
             return
-        }
-
-        let inputs = .animatedInputs(parent, source)
-        for input in inputs
-        {
-            // A texture node without a factor has no attribute for it yet.
-            let prim = ref .layer.prims[input.prim]
-            if prim.property(input.name) == null
-            {
-                prim.author(input.name, input.typeName, input.evaluate(ref source, input.slot))
-            }
         }
 
         // A product of two properties, or a turn around a corner, bends between their keyframes.
         let glows  = .animates(.Emissive) and .animates(.EmissiveStrength)
         let clears = .animates(.Transmission) and .animates(.Metallic)
-        var turns  = false
+        var isBent = glows or clears or (look.isLayered and .bendsOpenPbr(source))
         for channel in .materialChannels
         {
-            turns = turns or channel.path == .TextureRotation
+            isBent = isBent or channel.path == .TextureRotation
         }
 
+        let end      = cast(u32, .layer.prims.count)
+        let parent   = .layer.prims[prim].parent
+        let name     = .layer.prims[prim].name
         var material = source
-        for time in .timesOf(.materialChannels, glows or clears or turns)
+        for time in .timesOf(.materialChannels, isBent)
         {
+            try checkExportCancellation()
             for channel in .materialChannels
             {
                 .pose(channel, time, materialNumbers(ref material, channel.path, channel.slot))
             }
 
-            for input in inputs
+            let posed = .layer.addPrim(parent, name, "Material")
+            try .writeNetworks(posed, material, look)
+            Swag.assert(.layer.prims.count - posed == end - prim)
+            for index in end - prim
             {
-                for ref property in .layer.prims[input.prim].properties where property.name == input.name
-                {
-                    property.samples.times.add(.clip.timeCode(time))
-                    property.samples.values.add(input.evaluate(ref material, input.slot))
-                    break
-                }
+                .takeSamples(prim + index, posed + index, time)
             }
+
+            .layer.prims.resize(end)
+            .layer.prims[parent].children.removeBack()
         }
 
-        for input in inputs
+        for index in prim until end
         {
-            settleSamples(ref .layer.prims[input.prim])
+            settleSamples(ref .layer.prims[index])
         }
     }
 
-    // Lists the attributes that hold the numbers of `source` in the network written under `parent`.
-    private mtd const animatedInputs(parent: u32, source: Material)->Array!{AnimatedInput}
+    // Adds the numbers of prim `posed` as samples of the same attributes of `prim`.
+    private mtd takeSamples(prim, posed: u32, time: f32)
     {
-        var result: #returntype
-
-        // Inputs of the surface. A connected one leaves its factor to the texture node.
-        func add(layer: *const Layer, result: *Array!{AnimatedInput}, prim: u32, name, typeName: string, evaluate: func(*const Material, TextureSlot)->Value)
+        let code       = .clip.timeCode(time)
+        let properties = ref .layer.prims[prim].properties
+        for ref property, index in .layer.prims[posed].properties
         {
-            let property = layer.prims[prim].property(name)
-            if property != null and not property.targets.isExplicit
+            switch property.value.type
             {
-                result.add(AnimatedInput{prim, name, typeName, .BaseColor, evaluate})
-            }
-        }
-
-        let layer   = ref .layer
-        let surface = .childNamed(parent, "Surface")
-        add(layer, ref result, surface, "inputs:opacity", "float", func(material, _) => number(SurfaceInputs.opacity(material)))
-
-        // A threshold of zero would blend a surface that is cut.
-        add(layer, ref result, surface, "inputs:opacityThreshold", "float", func(material, _) => number(Math.max(material.alphaCutoff, 1e-4)))
-        if source.unlit
-        {
-            add(layer, ref result, surface, "inputs:emissiveColor", "color3f", ref diffuseColor)
-        }
-        else
-        {
-            add(layer, ref result, surface, "inputs:diffuseColor", "color3f", ref diffuseColor)
-            add(layer, ref result, surface, "inputs:metallic", "float", func(material, _) => number(material.metallic))
-            add(layer, ref result, surface, "inputs:roughness", "float", func(material, _) => number(material.roughness))
-            add(layer, ref result, surface, "inputs:emissiveColor", "color3f", func(material, _) => color(SurfaceInputs.glow(material)))
-            add(layer, ref result, surface, "inputs:ior", "float", func(material, _) => number(material.ior))
-            add(layer, ref result, surface, "inputs:clearcoat", "float", func(material, _) => number(material.clearcoat.factor))
-            add(layer, ref result, surface, "inputs:clearcoatRoughness", "float", func(material, _) => number(material.clearcoat.roughness))
-        }
-
-        // Factors and transforms of the textures.
-        for slot in TextureSlot
-        {
-            var kind = slot
-            let name = Reflection.enumName(TextureSlot, ref kind, fullyQualified: false)
-            let prim = .childNamed(parent, name)
-            if prim == NoPrim
-            {
-                continue
-            }
-
-            const Scale = "inputs:scale"
-            const Bias  = "inputs:bias"
-            switch slot
-            {
-            case .BaseColor:
-                result.add(AnimatedInput{prim, Scale, "float4", slot, func(material, _) => quad(material.baseColor)})
-
-            case .MetallicRoughness:
-                result.add(AnimatedInput{prim, Scale, "float4", slot, func(material, _) => quad(SurfaceInputs.reflectionScale(material))})
-
-            case .Occlusion:
-                result.add(AnimatedInput{prim, Scale, "float4", slot, func(material, _) => quad(SurfaceInputs.occlusionScale(material))})
-                result.add(AnimatedInput{prim, Bias, "float4", slot, func(material, _) => quad(SurfaceInputs.occlusionBias(material))})
-
-            case .Normal:
-                result.add(AnimatedInput{prim, Scale, "float4", slot, func(material, _) => quad(SurfaceInputs.normalScale(material))})
-                result.add(AnimatedInput{prim, Bias, "float4", slot, func(material, _) => quad(SurfaceInputs.normalBias(material))})
-
-            case .Emissive:
-                result.add(AnimatedInput{prim, Scale, "float4", slot, func(material, _) => quad(SurfaceInputs.emissiveScale(material))})
-
-            case .Clearcoat:
-                result.add(AnimatedInput{prim, Scale, "float4", slot, func(material, _) => quad(SurfaceInputs.coatScale(material))})
-
-            case .ClearcoatRoughness:
-                result.add(AnimatedInput{prim, Scale, "float4", slot, func(material, _) => quad(SurfaceInputs.coatRoughnessScale(material))})
+            case .Float, .Vec2f, .Vec3f, .Vec4f:
+                Swag.assert(properties[index].name == property.name)
+                properties[index].samples.times.add(code)
+                properties[index].samples.values.add(#move property.value)
 
             default:
                 break
             }
-
-            let place = .childNamed(parent, Format.toString("%Transform", name))
-            if place != NoPrim
-            {
-                result.add(AnimatedInput{place, "inputs:rotation", "float", slot, func(material, slot) => number(material.texture(slot).transform.rotation.toDegrees())})
-                result.add(AnimatedInput{place, Scale, "float2", slot, func(material, slot) => pair(material.texture(slot).transform.scale)})
-                result.add(AnimatedInput{place, "inputs:translation", "float2", slot, func(material, slot) => pair(SurfaceInputs.translation(material.texture(slot).transform))})
-            }
         }
-
-        return result
-    }
-
-    private mtd const childNamed(parent: u32, name: string)->u32
-    {
-        for child in .layer.prims[parent].children where .layer.prims[child].name == name
-        {
-            return child
-        }
-
-        return NoPrim
     }
 
     // Returns the seconds, increasing, where the attributes that `channels` drive need a sample.
@@ -467,7 +320,12 @@ func checkLosses(scene: Scene, index: u32, tree: NodeTree) fail
             object = "light"
 
         case .Material:
-            if canHold(scene.materials[channel.target], channel.path, channel.slot)
+
+            // The networks hold every number, but not the texture of the opacity.
+            let material = ref scene.materials[channel.target]
+            if not channel.path.isTextureTransform() or
+               channel.slot != .Opacity or
+               not material.texture(.Opacity).isPresent()
             {
                 continue
             }
@@ -510,30 +368,4 @@ private func isMoving(sampler: *const AnimationSampler)->bool
     }
 
     return false
-}
-
-// Reports whether a preview surface follows `path` of `material`, or `material` does not read it.
-private func canHold(material: Material, path: AnimationPath, slot: TextureSlot)->bool
-{
-    if path.isTextureTransform()
-    {
-        switch slot
-        {
-        case .BaseColor: return true
-        case .MetallicRoughness, .Normal, .Occlusion, .Emissive, .Clearcoat, .ClearcoatRoughness: return true
-        default:         return material.unlit or not material.texture(slot).isPresent()
-        }
-    }
-
-    switch path
-    {
-    case .BaseColor, .Metallic, .Roughness, .NormalScale,
-         .OcclusionStrength, .Emissive, .EmissiveStrength:
-        return true
-
-    case .AlphaCutoff, .Ior, .Clearcoat, .ClearcoatRoughness: return true
-    case .Transmission:         return material.unlit or (material.alphaMode == .Opaque and not material.texture(.Transmission).isPresent())
-    case .ClearcoatNormalScale: return material.unlit or not material.texture(.ClearcoatNormal).isPresent()
-    default: return material.unlit
-    }
 }

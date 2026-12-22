@@ -11,7 +11,7 @@ private const MaterialPaths: [..] const AnimationPath = [
     .AlphaCutoff, .Ior, .Specular, .SpecularColor, .Clearcoat, .ClearcoatRoughness, .ClearcoatNormalScale,
     .SheenColor, .SheenRoughness, .Transmission, .Thickness, .AttenuationDistance, .AttenuationColor,
     .Iridescence, .IridescenceIor, .IridescenceThicknessMinimum, .IridescenceThicknessMaximum,
-    .AnisotropyStrength, .Dispersion]
+    .AnisotropyStrength, .AnisotropyRotation, .Dispersion, .DiffuseTransmission, .DiffuseTransmissionColor]
 
 // What the inputs of an animated material reach. The parts of a scene material are fixed, so one
 // that shows at any time is there from the start.
@@ -21,30 +21,35 @@ struct SurfaceRange
     clears:       bool     // Whether the surface is transparent at some time.
     isCoated:     bool     // Whether it has a clear coat at some time.
     hasSheen:     bool
+    hasFilm:      bool        // Whether it is iridescent at some time.
+    isScattering: bool        // Whether it transmits diffuse light at some time.
     emissivePeak: f32 = 1     // Largest component of the emission, which the strength takes at every time.
 }
 
 impl MaterialAssembly
 {
-    // Reads the animated inputs of material `prim` at each of their samples, once `surface`, the
-    // one at rest, has met them.
-    mtd rangeOf(prim: u32, surface: Surface)->SurfaceRange
+    // Reads the animated inputs at each of their samples, once `surface`, the one at rest, has met
+    // them.
+    mtd rangeOf(surface: Surface)->SurfaceRange
     {
         var result: #returntype
-        let codes = .sampleCodes()
+        let codes = .graph.sampleCodes()
         if codes.isEmpty()
         {
             return result
         }
 
         result.isAnimated = true
-        var other = MaterialAssembly{reader: .reader, graph: {builder: .reader.builder, sampled: .graph.sampled}}
+        var other = .twin()
         for code in codes
         {
-            let reached = other.readAt(prim, code)
+            let reached = other.readAt(code)
             result.clears   = result.clears or (not reached.opacity.isTextured() and reached.opacity.offset[0] < 1)
             result.isCoated = result.isCoated or (not reached.clearcoat.isTextured() and reached.clearcoat.offset[0] > 0)
             result.hasSheen = result.hasSheen or (not reached.sheenColor.isTextured() and reached.sheenColor.color() != Vector3.Zero)
+
+            result.hasFilm      = result.hasFilm or (not reached.iridescence.isTextured() and reached.iridescence.offset[0] > 0)
+            result.isScattering = result.isScattering or (not reached.diffuseTransmission.isTextured() and reached.diffuseTransmission.offset[0] > 0)
 
             let emission = reached.emissive.isTextured() ? reached.emissive.scale : reached.emissive.offset
             for index in 3 where Math.isFinite(emission[index])
@@ -62,40 +67,26 @@ impl MaterialAssembly
         return result
     }
 
-    // Returns the time codes, increasing, where an animated input has a sample.
-    mtd const sampleCodes()->Array!{f64}
+    // Returns an assembly that reads the same shaders at other times.
+    mtd const twin()->MaterialAssembly
     {
-        var samples: Array!{f64}
-        for input in .graph.sampled where input.varies
-        {
-            samples.add(input.property.samples.times[0 until input.property.sampleCount()])
-        }
-
-        samples.sort()
-        var result: #returntype
-        for code in samples where Math.isFinite(code) and (result.isEmpty() or code > result.back())
-        {
-            result.add(code)
-        }
-
+        var result: #returntype = {reader: .reader, graph: {builder: .reader.builder, sampled: .graph.sampled}}
+        result.shader  = .shader
+        result.preview = .preview
         return result
     }
 
-    // Reads the surface of material `prim` as it is at `code`.
-    mtd readAt(prim: u32, code: f64)->Surface
-    {
-        .graph.code  = code
-        .graph.steps = 0
-        .graph.reads.clear()
-        return .readSurface(prim)
-    }
-
-    // Bakes the animated properties of material `prim`, which this assembly holds at rest, and
-    // returns their channels, for the object 0.
+    // Bakes the animated properties of the material, which this assembly holds at rest, and returns
+    // their channels, for the object 0.
     //
     // An image does not change in time: an input that would alter its texels is left out.
-    mtd animate(prim: u32)->Array!{AnimationChannel} fail
+    mtd animate()->Array!{AnimationChannel} fail
     {
+        if not .range.isAnimated
+        {
+            return {}
+        }
+
         let builder = .reader.builder
         var baker   = PropertyBaker{builder: builder, isBent: true}
         for input in .graph.sampled where input.varies
@@ -119,7 +110,6 @@ impl MaterialAssembly
         {
             rest:       *const MaterialAssembly
             other:      MaterialAssembly
-            prim:       u32
             properties: Array!{BakedProperty}
             turned:     [TextureSlotCount] bool     // Slots whose coordinates turn.
             isRemasked: bool     // Whether the threshold starts or stops cutting the surface.
@@ -127,11 +117,12 @@ impl MaterialAssembly
         }
 
         // The images are the ones found at rest.
-        let graph = ShaderGraph{builder: builder, sampled: .graph.sampled}
-        var poses = Poses{rest: me, other: {reader: .reader, graph: graph}, prim: prim, properties: baker.properties}
+        var poses = Poses{rest: me, other: .twin(), properties: baker.properties}
         poses.other.sources = .sources
         poses.other.range   = .range
         poses.other.pose    = me
+        poses.other.spaces  = .spaces
+        poses.other.tiles   = .tiles
 
         func evaluate(properties: Array!{BakedProperty}, material: *Material, values: *Array!{f32})
         {
@@ -146,7 +137,7 @@ impl MaterialAssembly
         {
             let rest    = work.rest
             let other   = ref work.other
-            let surface = other.readAt(work.prim, code)
+            let surface = other.readAt(code)
             other.placed.clear()
             other.texCoordNames = rest.texCoordNames
             if other.graph.reads.count == rest.graph.reads.count

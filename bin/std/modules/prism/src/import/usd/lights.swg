@@ -60,14 +60,7 @@ func lightAt(element: *const Prim, units: f64, world: Affine, code: f64, traits:
     let exposure     = inputAt(element, "exposure", code, 0)
     let isNormalized = inputAt(element, "normalize", code, 0) != 0
     var result: #returntype
-
-    var color = inputColor(element, code)
-    if inputAt(element, "enableColorTemperature", code, 0) != 0
-    {
-        color = color * temperatureColor(inputAt(element, "colorTemperature", code, 6500))
-    }
-
-    result.color = color
+    result.color = emittedColor(element, code)
 
     // Sizes on each axis, in meters.
     let scaleX = world.axisScale(0)
@@ -191,7 +184,7 @@ func isNarrowed(element: *const Prim, code: f64)->bool
 }
 
 // Returns the light parameter `name`, which older files author without its namespace.
-private func inputAt(element: *const Prim, name: string, code, fallback: f64)->f64
+func inputAt(element: *const Prim, name: string, code, fallback: f64)->f64
 {
     const Namespace = "inputs:"
     for ref property in element.properties where property.name.count == Namespace.count + name.count
@@ -207,6 +200,18 @@ private func inputAt(element: *const Prim, name: string, code, fallback: f64)->f
     }
 
     return element.numberAt(name, code, fallback)
+}
+
+// Returns the linear color of the light prim `element`, its temperature included.
+func emittedColor(element: *const Prim, code: f64)->Vector3
+{
+    let color = inputColor(element, code)
+    if inputAt(element, "enableColorTemperature", code, 0) == 0
+    {
+        return color
+    }
+
+    return color * temperatureColor(inputAt(element, "colorTemperature", code, 6500))
 }
 
 private func inputColor(element: *const Prim, code: f64)->Vector3

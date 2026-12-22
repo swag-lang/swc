@@ -86,6 +86,9 @@ impl OrderedSet
     #[Inline]
     mtd const isEmpty()->bool => .count == 0
 
+    // Returns whether both sets hold equal keys in the same order.
+    mtd const opEquals(other: OrderedSet)->bool => .keys == other.keys
+
     // Returns the number of keys that fit without allocating.
     #[Inline]
     mtd const capacity()->u64 => .keys.capacity

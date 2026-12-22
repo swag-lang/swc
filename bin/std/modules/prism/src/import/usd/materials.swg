@@ -5,6 +5,9 @@ using Core, Core.Math
 // Reflectance at normal incidence of a dielectric of index 1.5, the unit of the specular color.
 private const DielectricReflectance = 0.04_f32
 
+// Output of a material for every renderer that has none of its own.
+private const UniversalOutput = "outputs:surface"
+
 // Creates the materials of a scene from the ones the prims of its stage are bound to.
 //
 // A material enters the scene the first time a prim uses it. A gprim says whether its back
@@ -14,8 +17,10 @@ struct MaterialReader
     builder: *SceneBuilder
     images:  TextureImages
     bound:   Array!{BoundMaterial}
-    indices: HashTable!{u64, u32}     // Index in `bound` by material prim and sidedness.
-    tracks:  HashTable!{u32, Array!{AnimationChannel}}     // Channels of each animated material prim, for its scene materials.
+    indices: HashTable!{u64, u32}               // Index in `bound` by material prim and sidedness.
+    tiled:   HashTable!{u32, TiledMaterial}     // Materials of the scene that have a variety per tile.
+    adapted: HashTable!{String, u32}            // Copies of materials that read other texture coordinate sets.
+    tracks:  HashTable!{u32, Array!{AnimationChannel}}     // Channels of the animated materials of the scene, which their copies share.
 }
 
 // Turns the look of one material into slots and factors.
@@ -26,27 +31,141 @@ struct MaterialAssembly
     sources:       Array!{u32}     // Image source of each read of the graph, `NoImage` when it is unusable.
     material:      Material
     texCoordNames: Array!{String}
-    range:         SurfaceRange          // What the animated inputs reach.
+    spaces:        Array!{TileSpace}      // Where the tiled textures are read, empty without any.
+    tiles:         TileKey                // Tile assembled for each of `spaces`.
+    tangentSet:    u32 = Swag.U32.Max     // See [[TiledMaterial.tangentSet]].
+    shader:        u32 = NoPrim           // Surface shader the material is read from.
+    preview:       u32 = NoPrim           // Preview surface that completes the shader of a render context.
+    range:         SurfaceRange           // What the animated inputs reach.
     pose:          maybe *const MaterialAssembly     // The material at rest, whose images this one reads at another time.
-    placed:        Array!{TexelTerm}     // Channels of the textures of an animated material, in the order they are placed.
+    placed:        Array!{TexelTerm}      // Channels of the textures of an animated material, in the order they are placed.
 }
 
 impl MaterialReader
 {
     func create(builder: *SceneBuilder)->MaterialReader => {builder: builder, images: {builder: builder}}
 
-    // Returns the material bound to the gprim or subset `prim`, created on its first use.
+    // Returns the material bound to the gprim or subset `prim` and those of its variants, created
+    // on their first use.
     mtd materialFor(prim: u32)->BoundMaterial fail
     {
         try checkImportCancellation("USD")
-        let binding = MaterialBinding.create(.builder, prim)
-        let source  = binding.find()
+        var binding = MaterialBinding.create(.builder, prim)
+        var result  = try .readBound(binding)
+        for variant in cast(u32, .builder.variants.count) where binding.isChangedBy(variant)
+        {
+            binding.variant = variant
+            let other = try .readBound(binding)
+            if other.material == result.material
+            {
+                continue
+            }
+
+            // The vertices have one color for every look.
+            if other.readsDisplayColor != result.readsDisplayColor and
+               inheritedProperty(.builder.stage, binding.ancestors.toSlice(), "primvars:displayColor")
+            {
+                .builder.ignore("USD material variants that differ by displayColor")
+            }
+
+            result.variants.add(VariantMaterial{variant, .withTexCoords(other, ref result.texCoordNames)})
+        }
+
+        return result
+    }
+
+    // Returns the material of `bound`, or a copy that finds its texture coordinates in `names`,
+    // which gets the ones it lacks.
+    private mtd withTexCoords(bound: BoundMaterial, names: *Array!{String})->u32
+    {
+        var indices: Array!{u32}
+        var isSame = true
+        for ref name, position in bound.texCoordNames
+        {
+            var index = 0_u64
+            while index < names.count and names[index] != deref name
+            {
+                index += 1
+            }
+
+            if index == names.count
+            {
+                names.add(deref name)
+            }
+
+            indices.add(cast(u32, index))
+            isSame = isSame and index == position
+        }
+
+        if isSame
+        {
+            return bound.material
+        }
+
+        var key = Format.toString("%", bound.material)
+        for index in indices
+        {
+            key += Format.toString(":%", index)
+        }
+
+        if let known = .adapted.tryFind(key)
+        {
+            return known.value
+        }
+
+        var material = .builder.scene.materials[bound.material]
+        for ref reference in material.textures where reference.isPresent()
+        {
+            reference.texCoord = indices[reference.texCoord]
+        }
+
+        let result = cast(u32, .builder.scene.materials.count)
+        .builder.scene.materials.add(#move material)
+        .adapted.add(key, result)
+        if let known = .tracks.tryFind(bound.material)
+        {
+            var channels = known.value
+            .addTracks(result, #move channels)
+        }
+
+        if let known = .tiled.tryFind(bound.material)
+        {
+            var tiled = TiledMaterial{source: known.value.source, spaces: known.value.spaces, texCoordNames: deref names}
+            for ref space in tiled.spaces
+            {
+                space.texCoord = indices[space.texCoord]
+            }
+
+            if known.value.tangentSet != Swag.U32.Max
+            {
+                tiled.tangentSet = indices[known.value.tangentSet]
+            }
+
+            .tiled.add(result, #move tiled)
+        }
+
+        return result
+    }
+
+    // Drives material `target` of the scene with `channels`.
+    private mtd addTracks(target: u32, channels: #move Array!{AnimationChannel})
+    {
+        if not channels.isEmpty()
+        {
+            .builder.attach(target, channels)
+            .tracks.add(target, #move channels)
+        }
+    }
+
+    private mtd readBound(binding: MaterialBinding)->BoundMaterial fail
+    {
+        let source = binding.find()
         if source == NoPrim
         {
             return {}
         }
 
-        let isDoubleSided = .isDoubleSided(binding.ancestors.toSlice())
+        let isDoubleSided = binding.isDoubleSided()
         let key = Math.make64(source, isDoubleSided ? 1 : 0)
         if let known = .indices.tryFind(key)
         {
@@ -55,50 +174,53 @@ impl MaterialReader
 
         var result:   BoundMaterial
         var material: Material
+        var tiled:    TiledMaterial
+        var tracks:   Array!{AnimationChannel}
         if let sibling = .indices.tryFind(Math.make64(source, isDoubleSided ? 0 : 1))
         {
             result   = .bound[sibling.value]
             material = .builder.scene.materials[result.material]
+            if let known = .tiled.tryFind(result.material)
+            {
+                tiled = known.value
+                tiled.isPlaced = false
+                tiled.materials.clear()
+            }
+
+            if let known = .tracks.tryFind(result.material)
+            {
+                tracks = known.value
+            }
         }
         else
         {
             var assembly = MaterialAssembly{reader: me, graph: {builder: .builder, code: .builder.timeStart}}
             assembly.assemble(source)
-            if assembly.range.isAnimated
+
+            // The channels of a tiled material come with its tiles.
+            if assembly.spaces.isEmpty()
             {
-                .tracks.add(source, try assembly.animate(source))
+                tracks = try assembly.animate()
             }
 
+            tiled                    = {source: source, spaces: assembly.spaces, texCoordNames: assembly.texCoordNames, tangentSet: assembly.tangentSet}
             result.texCoordNames     = #move assembly.texCoordNames
             result.readsDisplayColor = assembly.graph.readsDisplayColor
-            material = #move assembly.material
+            material                 = #move assembly.material
         }
 
         material.doubleSided = isDoubleSided
         result.material      = cast(u32, .builder.scene.materials.count)
         .builder.scene.materials.add(#move material)
-        if let tracks = .tracks.tryFind(source)
-        {
-            .builder.attach(result.material, tracks.value)
-        }
-
+        .addTracks(result.material, #move tracks)
         .indices.add(key, cast(u32, .bound.count))
         .bound.add(result)
-        return result
-    }
-
-    // Reads `doubleSided` on the gprim: the prim itself, or the parent of a subset.
-    private mtd const isDoubleSided(ancestors: [..] const u32)->bool
-    {
-        for ancestor in ancestors[0 until Math.min(ancestors.count, 2_u64)]
+        if not tiled.spaces.isEmpty()
         {
-            if let property = .builder.stage.prims[ancestor].property("doubleSided")
-            {
-                return property.value.number(0) != 0
-            }
+            .tiled.add(result.material, #move tiled)
         }
 
-        return false
+        return result
     }
 }
 
@@ -108,12 +230,13 @@ impl MaterialAssembly
     {
         .material.name = .reader.builder.nameOf(prim)
         let surface = .readSurface(prim)
-        .range = .rangeOf(prim, surface)
+        .range = .rangeOf(surface)
 
         // Find the files first: an input whose texture is unusable becomes a constant.
+        .findTiles(surface)
         for read in .graph.reads
         {
-            .sources.add(.reader.images.open(read.path))
+            .sources.add(.open(read))
         }
 
         .placeSurface(surface)
@@ -124,22 +247,28 @@ impl MaterialAssembly
     {
         var surface = source
         let plain   = Surface{}
-        surface.baseColor          = .usable(surface.baseColor, plain.baseColor)
-        surface.opacity            = .usable(surface.opacity, plain.opacity)
-        surface.metallic           = .usable(surface.metallic, plain.metallic)
-        surface.roughness          = .usable(surface.roughness, plain.roughness)
-        surface.emissive           = .usable(surface.emissive, plain.emissive)
-        surface.normal             = .usable(surface.normal, plain.normal)
-        surface.occlusion          = .usable(surface.occlusion, plain.occlusion)
-        surface.reflectance        = .usable(surface.reflectance, plain.reflectance)
-        surface.specular           = .usable(surface.specular, plain.specular)
-        surface.specularColor      = .usable(surface.specularColor, plain.specularColor)
-        surface.clearcoat          = .usable(surface.clearcoat, plain.clearcoat)
-        surface.clearcoatRoughness = .usable(surface.clearcoatRoughness, plain.clearcoatRoughness)
-        surface.clearcoatNormal    = .usable(surface.clearcoatNormal, plain.clearcoatNormal)
-        surface.sheenColor         = .usable(surface.sheenColor, plain.sheenColor)
-        surface.sheenRoughness     = .usable(surface.sheenRoughness, plain.sheenRoughness)
-        surface.transmission       = .usable(surface.transmission, plain.transmission)
+        surface.baseColor                = .usable(surface.baseColor, plain.baseColor)
+        surface.opacity                  = .usable(surface.opacity, plain.opacity)
+        surface.metallic                 = .usable(surface.metallic, plain.metallic)
+        surface.roughness                = .usable(surface.roughness, plain.roughness)
+        surface.emissive                 = .usable(surface.emissive, plain.emissive)
+        surface.normal                   = .usable(surface.normal, plain.normal)
+        surface.occlusion                = .usable(surface.occlusion, plain.occlusion)
+        surface.reflectance              = .usable(surface.reflectance, plain.reflectance)
+        surface.specular                 = .usable(surface.specular, plain.specular)
+        surface.specularColor            = .usable(surface.specularColor, plain.specularColor)
+        surface.clearcoat                = .usable(surface.clearcoat, plain.clearcoat)
+        surface.clearcoatRoughness       = .usable(surface.clearcoatRoughness, plain.clearcoatRoughness)
+        surface.clearcoatNormal          = .usable(surface.clearcoatNormal, plain.clearcoatNormal)
+        surface.sheenColor               = .usable(surface.sheenColor, plain.sheenColor)
+        surface.sheenRoughness           = .usable(surface.sheenRoughness, plain.sheenRoughness)
+        surface.transmission             = .usable(surface.transmission, plain.transmission)
+        surface.iridescence              = .usable(surface.iridescence, plain.iridescence)
+        surface.filmThickness            = .usable(surface.filmThickness, plain.filmThickness)
+        surface.thickness                = .usable(surface.thickness, plain.thickness)
+        surface.anisotropyMap            = .usable(surface.anisotropyMap, plain.anisotropyMap)
+        surface.diffuseTransmission      = .usable(surface.diffuseTransmission, plain.diffuseTransmission)
+        surface.diffuseTransmissionColor = .usable(surface.diffuseTransmissionColor, plain.diffuseTransmissionColor)
 
         .placeBaseColor(surface)
         .placeMetallicRoughness(surface)
@@ -150,49 +279,163 @@ impl MaterialAssembly
         .placeLayers(surface)
     }
 
-    // Reads the first surface output whose shader is known: the universal one, then the ones of
-    // render contexts such as MaterialX.
+    // Reads the surface of material `prim`.
+    //
+    // The universal output comes first: a file made for real-time viewers keeps there the look they
+    // can draw. The output of a render context such as MaterialX is preferred when it describes a
+    // layer that `UsdPreviewSurface` has no input for, and every node it uses is understood.
     mtd readSurface(prim: u32)->Surface
     {
         var outputs: Array!{String}
-        outputs.add("outputs:surface")
         for ref property in .reader.builder.stage.prims[prim].properties
         {
-            if property.name.startsWith("outputs:") and property.name.endsWith(":surface")
+            if property.name != UniversalOutput and
+               property.name.startsWith("outputs:") and
+               property.name.endsWith(":surface")
             {
                 outputs.add(property.name)
             }
         }
 
-        var unknown: String
+        let universal = .findShader(prim, UniversalOutput)
         for output in outputs
         {
-            let shader = .graph.outputShader(prim, output.toString())
+            let shader = .findShader(prim, output.toString())
             if shader == NoPrim
             {
                 continue
             }
 
-            let id   = shaderId(ref .reader.builder.stage.prims[shader])
-            let name = surfaceIdentifier(id)
-            if Surface.canRead(name)
+            var graph   = ShaderGraph{builder: .reader.builder, code: .graph.code}
+            let surface = Surface.read(ref graph, shader, .shaderName(shader))
+            if universal != NoPrim
             {
-                return Surface.read(ref .graph, shader, name)
+                if not graph.readsDisplayColor and
+                   not surface.exceedsPreview() and
+                   not .exceedsLater(ref graph, shader)
+                {
+                    continue
+                }
+
+                if graph.unknown.count
+                {
+                    graph.report()
+                    continue
+                }
             }
 
-            if unknown.isEmpty()
-            {
-                unknown = id.isEmpty() ? String.from("USD shader without an id") : id
-            }
+            .graph   = graph
+            .shader  = shader
+            .preview = universal
+            return .settle(surface)
         }
 
-        if not unknown.isEmpty()
+        if universal != NoPrim
         {
-            .reader.builder.ignore(unknown)
+            .shader = universal
+            return .settle(Surface.read(ref .graph, universal, .shaderName(universal)))
         }
 
+        .reportUnknownShader(prim, outputs.toSlice())
         .graph.readsDisplayColor = true
         return {}
+    }
+
+    // Reports whether an animated surface gets a layer that `UsdPreviewSurface` has no input for.
+    mtd const exceedsLater(graph: *const ShaderGraph, shader: u32)->bool
+    {
+        var other = ShaderGraph{builder: .reader.builder, sampled: graph.sampled}
+        for code in graph.sampleCodes()
+        {
+            other.restart(code)
+            let surface = Surface.read(ref other, shader, .shaderName(shader))
+            if surface.exceedsPreview()
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Completes `surface`, what the chosen shader gives at the first time, and lists what is lost.
+    //
+    // An animated network is read again, once all its animated inputs are known: a layer that one
+    // of them hides at the first time is there from the start.
+    mtd settle(surface: Surface)->Surface
+    {
+        var result: #returntype = surface
+        if .preview != NoPrim
+        {
+            .completeFromPreview(ref result, .preview)
+        }
+
+        if .graph.isMoving()
+        {
+            result = .readAt(.graph.code)
+        }
+
+        .graph.report()
+        return result
+    }
+
+    // Reads the chosen shader as it is at `code`.
+    mtd readAt(code: f64)->Surface
+    {
+        if .shader == NoPrim
+        {
+            return {}
+        }
+
+        .graph.restart(code)
+        var result: #returntype = Surface.read(ref .graph, .shader, .shaderName(.shader))
+        if .preview != NoPrim
+        {
+            .completeFromPreview(ref result, .preview)
+        }
+
+        return result
+    }
+
+    // Takes from the preview surface `shader` what the shader of a render context has no input for.
+    mtd completeFromPreview(surface: *Surface, shader: u32)
+    {
+        if .shaderName(shader) == PreviewSurfaceId and not surface.occlusion.isTextured()
+        {
+            surface.occlusion = .graph.scalarInput(shader, "occlusion", 1)
+        }
+    }
+
+    mtd const shaderName(shader: u32)->String
+    {
+        let id = shaderId(ref .reader.builder.stage.prims[shader])
+        return surfaceIdentifier(id)
+    }
+
+    // Returns the shader that `output` of material `prim` gives, or `NoPrim` when it has none that
+    // can be read.
+    mtd const findShader(prim: u32, output: string)->u32
+    {
+        let shader = .graph.outputShader(prim, output)
+        return shader != NoPrim and Surface.canRead(.shaderName(shader)) ? shader : NoPrim
+    }
+
+    // Names the first surface shader of material `prim`, none of which can be read.
+    mtd reportUnknownShader(prim: u32, outputs: [..] const String)
+    {
+        var names: Array!{String}
+        names.add(UniversalOutput)
+        names.add(outputs)
+        for name in names
+        {
+            let shader = .graph.outputShader(prim, name.toString())
+            if shader != NoPrim
+            {
+                let id = shaderId(ref .reader.builder.stage.prims[shader])
+                .reader.builder.ignore(id.isEmpty() ? "USD shader without an id" : id.toString())
+                return
+            }
+        }
     }
 
     // Returns `signal`, or the constant that stands in for its texture when that is unusable: the
@@ -245,6 +488,7 @@ impl MaterialAssembly
         }
 
         let source = ref .graph.reads[read]
+        let placed = .placementOf(source)
         var reference: TextureRef
         if .pose
         {
@@ -252,6 +496,14 @@ impl MaterialAssembly
             if not reference.isPresent()
             {
                 return false
+            }
+
+            // Other coordinates would read other tiles, which the primitives are cut for.
+            if .tileOf(source) != .pose.tileOf(.pose.graph.reads[read])
+            {
+                .reader.builder.ignore("USD animated coordinates of texture tiles")
+                .material.setTexture(slot, reference)
+                return true
             }
         }
         else
@@ -262,24 +514,25 @@ impl MaterialAssembly
                 return false
             }
 
-            reference.texture = .reader.images.textureFor(image, source.wrapS, source.wrapT)
+            reference.texture = .reader.images.textureFor(image, placed.wrapS, placed.wrapT)
         }
 
-        reference.transform = source.coordinates.toTextureTransform()
-        reference.texCoord  = cast(u32, .texCoordNames.count)
-        for name, index in .texCoordNames where deref name == source.coordinates.primvar
-        {
-            reference.texCoord = cast(u32, index)
-            break
-        }
-
-        if reference.texCoord == .texCoordNames.count
-        {
-            .texCoordNames.add(source.coordinates.primvar)
-        }
-
+        reference.transform = placed.transform
+        reference.texCoord  = .setOf(source.coordinates.primvar)
         .material.setTexture(slot, reference)
         return true
+    }
+
+    // Returns the texture coordinate set of the primvar `name`, a new one the first time.
+    mtd setOf(name: string)->u32
+    {
+        for known, index in .texCoordNames where deref known == name
+        {
+            return cast(u32, index)
+        }
+
+        .texCoordNames.add(name)
+        return cast(u32, .texCoordNames.count - 1)
     }
 
     // Reports whether two reads fetch the same texel for every vertex.
@@ -287,18 +540,16 @@ impl MaterialAssembly
     {
         let a = ref .graph.reads[first]
         let b = ref .graph.reads[second]
-        return a.wrapS == b.wrapS and
-               a.wrapT == b.wrapT and
-               a.coordinates.primvar == b.coordinates.primvar and
-               a.coordinates.toTextureTransform() == b.coordinates.toTextureTransform()
+        return a.coordinates.primvar == b.coordinates.primvar and .placementOf(a) == .placementOf(b)
     }
 
-    // Places the scalar `signal` in one channel of `slot` and returns its factor.
-    mtd placeScalar(slot: TextureSlot, channel: u32, signal: Signal)->f32
+    // Places the scalar `signal` in one channel of `slot` and returns its factor, at most
+    // `maximum` when a texture gives the rest.
+    mtd placeScalar(slot: TextureSlot, channel: u32, signal: Signal, maximum = 1_f32)->f32
     {
         var terms: [4] TexelTerm
         terms[channel] = .term(signal, 0, false)
-        let factor = splitFactor(ref terms[channel], 1, .range.isAnimated)
+        let factor = splitFactor(ref terms[channel], maximum, .range.isAnimated)
         if terms[channel].source != NoImage
         {
             discard .place(slot, terms, signal.read, false)
@@ -519,11 +770,54 @@ impl MaterialAssembly
             .material.sheen.roughness = .placeScalar(.SheenRoughness, 3, surface.sheenRoughness)
         }
 
-        .material.transmission        = .placeScalar(.Transmission, 0, surface.transmission)
-        .material.volume              = surface.volume
-        .material.iridescence         = surface.iridescence
-        .material.anisotropy.strength = Math.saturate(surface.anisotropy)
-        .material.dispersion          = surface.dispersion
+        .material.transmission               = .placeScalar(.Transmission, 0, surface.transmission)
+        .material.dispersion                 = surface.dispersion
+        .material.volume.thickness           = .placeScalar(.Thickness, 1, surface.thickness, Swag.F32.Max)
+        .material.volume.attenuationDistance = surface.attenuationDistance
+        .material.volume.attenuationColor    = surface.attenuationColor
+        .material.anisotropy                 = {Math.saturate(surface.anisotropy), surface.anisotropyRotation}
+        if surface.anisotropyMap.isTextured()
+        {
+            var terms: [4] TexelTerm
+            for i in 3_u32
+            {
+                terms[i] = .term(surface.anisotropyMap, i, false)
+            }
+
+            discard .place(.Anisotropy, terms, surface.anisotropyMap.read, false)
+        }
+
+        if .range.hasFilm or surface.iridescence.isTextured() or surface.iridescence.offset[0] > 0
+        {
+            .material.iridescence.factor = .placeScalar(.Iridescence, 0, surface.iridescence)
+            .material.iridescence.ior    = surface.filmIor
+            .placeFilm(surface.filmThickness)
+        }
+
+        if .range.isScattering or
+           surface.diffuseTransmission.isTextured() or
+           surface.diffuseTransmission.offset[0] > 0
+        {
+            let color = .placeColor(.DiffuseTransmissionColor, surface.diffuseTransmissionColor)
+            .material.diffuseTransmission.factor = .placeScalar(.DiffuseTransmission, 3, surface.diffuseTransmission)
+            .material.diffuseTransmission.color  = color
+        }
+    }
+
+    // Places the thickness of the thin film, whose texture goes from the minimum to the maximum.
+    mtd placeFilm(signal: Signal)
+    {
+        let film = ref .material.iridescence
+        var terms: [4] TexelTerm
+        terms[1] = .term(signal, 0, false)
+        film.thicknessMinimum = terms[1].offset
+        film.thicknessMaximum = terms[1].offset + terms[1].scale
+        if terms[1].source != NoImage
+        {
+            terms[1].scale  = 1
+            terms[1].offset = 0
+            discard .place(.IridescenceThickness, terms, signal.read, false)
+        }
     }
 }
 

@@ -161,8 +161,22 @@ impl Tile
             }
         }
 
-        block.chromaTransform = min(block.transform, LargestChromaTransform[size])
-        try .reconstruct(block, columns, rows)
+        let chromaTransform = state.chromaTransforms[size]
+        if chromaTransform == NoChromaTransform
+        {
+            fail InvalidFormatError{"VP9 block has no valid shape for the chroma sampling"}
+        }
+
+        block.chromaTransform = min(block.transform, chromaTransform)
+        if state.bitDepth == 8
+        {
+            try .reconstruct!{u8}(block, columns, rows)
+        }
+        else
+        {
+            try .reconstruct!{u16}(block, columns, rows)
+        }
+
         block.filterLevel = state.filterLevels[block.segment, block.references[0], cast(u32, inter and block.interMode != .Zero)]
     }
 

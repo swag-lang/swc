@@ -63,20 +63,31 @@ impl ShaderGraph
             return source.mapped([-1, -1, -1, -1], [amount, amount, amount, amount])
         }
 
+        // An opacity compared with a constant is the one of a masked surface.
+        if isKind(node, "ifgreatereq") and
+           .inputNumber(prim, "in1", 0) == 1 and
+           .inputNumber(prim, "in2", 0) == 0
+        {
+            .cutoff = cast(f32, .inputNumber(prim, "value2", 0))
+            return .evaluate(prim, "inputs:value1", depth)
+        }
+
         if Utf8.startsWith(node, "combine")
         {
             return .evaluateCombine(prim, depth)
         }
 
-        .builder.ignore(Format.toString("ND_%", node))
+        .ignore(Format.toString("ND_%", node))
         return {}
     }
 
     // Returns `color` multiplied by the scalar `weight`.
     mtd weighted(weight, color: Signal)->Signal
     {
-        // A constant weight of zero hides whatever texture the color reads.
-        if not weight.isTextured() and weight.offset[0] == 0
+        // A constant weight of zero hides whatever texture the color reads. An animated one shows
+        // it later.
+        let isHidden = not weight.isTextured() and weight.offset[0] == 0
+        if isHidden and not (color.isTextured() and .isMoving())
         {
             return {}
         }
@@ -89,7 +100,7 @@ impl ShaderGraph
     {
         if first.isTextured() and second.isTextured()
         {
-            .builder.ignore(Format.toString("ND_% of two textures", node))
+            .ignore(Format.toString("ND_% of two textures", node))
             return first
         }
 
@@ -123,7 +134,7 @@ impl ShaderGraph
         // A quotient by a texture is not one texture read.
         if second.isTextured()
         {
-            .builder.ignore(Format.toString("ND_% by a texture", node))
+            .ignore(Format.toString("ND_% by a texture", node))
             return first
         }
 
@@ -180,7 +191,7 @@ impl ShaderGraph
             {
                 if result.isTextured() and .reads[result.read].path != .reads[part.read].path
                 {
-                    .builder.ignore("ND_combine of two textures")
+                    .ignore("ND_combine of two textures")
                     continue
                 }
 
@@ -228,6 +239,13 @@ impl ShaderGraph
         if Utf8.startsWith(node, "gltf_normalmap")
         {
             return texel.mapped([2, 2, 2, 1], [-1, -1, -1, 0])
+        }
+
+        if Utf8.startsWith(node, "gltf_iridescence_thickness")
+        {
+            let thinnest = cast(f32, .inputNumber(prim, "thicknessMin", 100))
+            let range    = cast(f32, .inputNumber(prim, "thicknessMax", 400)) - thinnest
+            return texel.component(1).mapped([range, range, range, range], [thinnest, thinnest, thinnest, thinnest])
         }
 
         let channel = output == "outa" ? texel.component(3) : isSingleFloat(node) ? texel.component(0) : texel

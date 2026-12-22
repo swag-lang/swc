@@ -72,16 +72,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.010 — Decode the remaining VP9 profiles and track layouts
 
-- Evidence: profile 0 matches libvpx on its conformance vectors and plays from Matroska, WebM and
-  classic MP4. Profiles 1 through 3 are refused: other chroma samplings, RGB and 10 or 12 bits per
-  sample. A displayed picture of another size than its track, a hidden picture after the displayed
-  one in a superframe, and VP9 in fragmented MP4 are refused too. Reading coefficients takes about
-  half of the instructions of a noisy 1080p clip.
+- Evidence: every profile matches libvpx on its conformance vectors and plays from Matroska, WebM
+  and MP4, classic or fragmented. RGB pictures are refused, because planar pictures only name YUV
+  matrices. A movie fragment that holds more than one track, as FFmpeg writes video with sound, is
+  refused for H.264 and VP9 alike. Reading coefficients takes about half of the instructions of a
+  noisy 1080p clip.
   [FFmpeg VP9 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/vp9.c)
-- Next: generalize reconstruction and the loop filter over chroma sampling and sample depth,
-  reusing the deep planes of H.264 and HEVC.
-- Done when: the profile 1 through 3 libvpx vectors match, tracks that change size present each
-  picture at its size, and fragmented VP9 MP4 seeks against reference planes.
+- Next: read every track of a movie fragment, then choose how planar output names RGB samples.
+- Done when: the RGB fixtures match reference planes, and a fragmented MP4 with sound seeks against
+  the classic one.
 - Related: std.video.011, std.video.046, app.scope.binary.011
 
 ### std.video.011 — Decode timed AV1 in Matroska, WebM and MP4
@@ -392,17 +391,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
 - Related: std.video.046, std.video.047
 
-### std.video.051 — Expose chapters, track dispositions and container attachments
+### std.video.051 — Play Matroska editions and find late container lists
 
-- Evidence: the decoder interface exposes playable audio and text tracks, with no chapter,
-  edition, attachment or unified stream-descriptor API. FFmpeg's Matroska and MOV readers
-  publish chapters and stream metadata through their demuxing interface.
+- Evidence: readers publish track descriptions, chapters and attachments. Ordered editions are listed
+  in file order and not played, and a chapter that names another segment is left out. A chapter or
+  attachment list behind the first cluster is found only through a seek table.
   [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: publish bounded read-only descriptors for stable track identity, language and dispositions,
-  chapter edits, and attachments as byte ranges. Begin with Matroska chapters and attachments,
-  then map equivalent MP4 and MOV metadata.
-- Done when: nested chapters and default or forced track flags retain original identity and times,
-  and a caller can inspect an attachment's name, type and declared size before reading its bytes.
+- Next: publish whether an edition is ordered, then map its chapters onto one presentation timeline.
+- Done when: an ordered edition plays in its stated order or is flagged to callers, and a list stored
+  after the media without a seek table is found once the background index has walked the file.
 - Related: std.video.047, app.scope.video.004
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
@@ -420,15 +417,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   placement fixture matches reference layout, and unavailable syntax has a source-linked diagnostic.
 - Related: app.scope.subtitle.002, app.scope.subtitle.005, app.scope.video.008
 
-### std.video.053 — Read embedded MP4 subtitles and bitmap subtitle tracks
+### std.video.053 — Read bitmap subtitle tracks and the remaining embedded text
 
-- Evidence: Matroska exposes SRT and ASS/SSA-family text. The MP4 reader exposes no subtitle
-  track, and bitmap subtitles cannot use `Subtitle.Track`'s string payload.
+- Evidence: Matroska exposes SRT and ASS/SSA-family text, and classic MP4 sample tables expose
+  `tx3g` and `wvtt`. Bitmap subtitles cannot use `Subtitle.Track`'s string payload. A movie
+  fragment that holds text fails the whole file, and Matroska `S_TEXT/WEBVTT` and MP4 `stpp`
+  tracks are left out. MP4 text is read sample by sample at open, which costs one round trip per
+  cue across a network share.
   [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: connect MP4 timed text (`tx3g` and `wvtt`) to the subtitle timeline. Specify an optional
-  bounded bitmap presentation and validate one Matroska PGS track before adding DVB subtitles.
-- Done when: independent text and bitmap fixtures expose the correct track, overlay content and
-  time range after linear playback and a random seek, without decoding unrelated attachments.
+- Next: specify an optional bounded bitmap presentation and validate one Matroska PGS track before
+  adding DVB subtitles. Then read `S_TEXT/WEBVTT` through the WebVTT cue path MP4 uses.
+- Done when: bitmap fixtures expose the correct track, overlay content and time range after linear
+  playback and a random seek, and a fragmented MP4 with text plays with its cues.
 - Related: std.video.051, std.video.052, app.scope.video.008
 
 ### std.video.054 — Open video from caller-owned byte streams

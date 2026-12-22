@@ -51,6 +51,10 @@ cmd_ReadCameras      Lister les caméras
 ui_Camera            Caméra
 ui_FreeCamera        Caméra libre
 ui_CameraNumber      Caméra %
+cmd_SelectVariant    Choisir une variante de matériaux
+ui_Variant           Matériaux
+ui_OwnMaterials      Par défaut
+ui_VariantNumber     Variante %
 ui_Animation         Animation
 cmd_ReplayAnimation  Rejouer l’animation
 ui_Clip           Séquence

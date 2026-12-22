@@ -479,7 +479,7 @@ func requireSameMotion(scene: *Scene)
                         wanted[index] *= factor
                     }
                 }
-                else if channel.path == .EmissiveStrength or channel.path == .Transmission
+                else if channel.path == .EmissiveStrength
                 {
                     continue
                 }
@@ -583,15 +583,6 @@ func addMaterial(scene: *Scene, material: Material)->u32
     drive(ref scene, cut, .AlphaCutoff, keyframes(1, [0, 2], [0.5, 0.9]))
     requireSameMotion(ref scene)
 
-    // A surface that starts to transmit clears.
-    let glass = addMaterial(ref scene, Material{metallic: 0})
-    drive(ref scene, glass, .Transmission, keyframes(1, [0, 2], [0, 0.8]))
-    var importer: Usd.Importer
-    let loader:   ISceneImporter = ref importer
-    var read = expect loader.load((expect Usd.encode(scene, .Text)).toSlice(), null, {})
-    Swag.require(read.materials[glass].alphaMode == .Blend)
-    requireAt(ref read, glass, .BaseColor, 1, [1, 1, 1, 0.6])
-
     // The channels of textures.
     scene.images.add(Pixel.Image.create(1, 1, .RGB8, [188_u8, 100_u8, 50_u8]))
     scene.textures.add({image: 0})
@@ -639,6 +630,222 @@ func addMaterial(scene: *Scene, material: Material)->u32
     Swag.require(false)
 }
 
+// Returns the prim named `name` under the prim of the only material of `layer`.
+func shaderNamed(layer: *const Usd.Layer, name: string)->*const Usd.Prim
+{
+    for ref prim in layer.prims where prim.name == name
+    {
+        return prim
+    }
+
+    Swag.require(false)
+    return ref layer.prims[0]
+}
+
+// The layers a preview surface lacks move in an OpenPBR surface, also when they start hidden.
+#test
+{
+    var scene: Scene
+    let ramp   = keyframes(1, [0, 2], [0, 0.8])
+    let velvet = addMaterial(ref scene, {})
+    drive(ref scene, velvet, .SheenColor, keyframes(3, [0, 2], [0, 0, 0, 1, 0.5, 0.25]))
+    drive(ref scene, velvet, .SheenRoughness, keyframes(1, [0, 1, 2], [0.2, 0.9, 0.4], .Step))
+
+    let bubble = addMaterial(ref scene, Material{metallic: 0})
+    drive(ref scene, bubble, .Iridescence, ramp)
+    drive(ref scene, bubble, .IridescenceIor, keyframes(1, [0, 2], [1.3, 1.8]))
+    drive(ref scene, bubble, .IridescenceThicknessMaximum, keyframes(1, [0, 2], [200, 600]))
+
+    let brushed = addMaterial(ref scene, Material{roughness: 0.4})
+    drive(ref scene, brushed, .AnisotropyStrength, keyframes(1, [0, 2], [0.2, 0.8]))
+    drive(ref scene, brushed, .AnisotropyRotation, keyframes(1, [0, 2], [0, 1.5]))
+    drive(ref scene, brushed, .Roughness, keyframes(1, [0, 2], [0.4, 0.8]))
+
+    var amber = Material{metallic: 0, roughness: 0.1}
+    amber.volume = {1, 0.5, {0.9, 0.6, 0.3}}
+    let glass = addMaterial(ref scene, amber)
+    drive(ref scene, glass, .Transmission, ramp)
+    drive(ref scene, glass, .Dispersion, keyframes(1, [0, 2], [0, 3]))
+    drive(ref scene, glass, .BaseColor, keyframes(4, [0, 2], [1, 1, 1, 1, 0.5, 0.75, 1, 1]))
+    drive(ref scene, glass, .Thickness, keyframes(1, [0, 2], [0, 2]))
+    drive(ref scene, glass, .AttenuationDistance, keyframes(1, [0, 2], [0.5, 2]))
+    drive(ref scene, glass, .AttenuationColor, keyframes(3, [0, 2], [0.9, 0.6, 0.3, 0.2, 0.6, 1]))
+
+    let leaf = addMaterial(ref scene, Material{metallic: 0})
+    drive(ref scene, leaf, .DiffuseTransmission, ramp)
+    drive(ref scene, leaf, .DiffuseTransmissionColor, keyframes(3, [0, 2], [1, 1, 1, 0.25, 0.5, 0.1]))
+
+    let tint = addMaterial(ref scene, Material{metallic: 0})
+    drive(ref scene, tint, .Specular, keyframes(1, [0, 2], [1, 0.25]))
+    drive(ref scene, tint, .SpecularColor, keyframes(3, [0, 2], [1, 1, 1, 1, 0.5, 0.25]))
+
+    let lace = addMaterial(ref scene, Material{baseColor: {1, 1, 1, 0.8}, alphaMode: .Mask, alphaCutoff: 0.5, sheen: {{1, 1, 1}, 0.5}})
+    drive(ref scene, lace, .AlphaCutoff, keyframes(1, [0, 2], [0.5, 0.9]))
+    drive(ref scene, lace, .EmissiveStrength, keyframes(1, [0, 2], [0, 5]))
+    drive(ref scene, lace, .Emissive, keyframes(3, [0, 2], [1, 0.5, 0, 0, 0.5, 1]))
+    requireSameMotion(ref scene)
+}
+
+// So do the factors and the coordinates of their textures, one of which is black at first.
+#test
+{
+    const Slots = [TextureSlot.BaseColor, .MetallicRoughness, .SheenColor, .SheenRoughness, .Transmission,
+                   .Thickness, .Specular, .Iridescence, .IridescenceThickness, .ClearcoatNormal, .Occlusion]
+    var scene:  Scene
+    let pixels: [8] u8 = [200, 40, 90, 255, 10, 220, 130, 128]
+    scene.images.add(Pixel.Image.create(2, 1, .RGBA8, pixels))
+    scene.textures.add({image: 0})
+    var rich = Material{metallic: 1, roughness: 1}
+    rich.clearcoat   = {0.5, 0.25, 1}
+    rich.iridescence = {1, 1.4, 200, 600}
+    rich.volume      = {thickness: 1}
+    for slot in Slots
+    {
+        rich.setTexture(slot, {texture: 0})
+    }
+
+    let target = addMaterial(ref scene, rich)
+    let ramp   = keyframes(1, [0, 2], [0, 0.8])
+    drive(ref scene, target, .BaseColor, keyframes(4, [0, 2], [1, 1, 1, 1, 0.5, 0.25, 1, 1]))
+    drive(ref scene, target, .Roughness, keyframes(1, [0, 2], [1, 0.5]))
+    drive(ref scene, target, .SheenColor, keyframes(3, [0, 2], [0, 0, 0, 1, 0.5, 0.25]))
+    drive(ref scene, target, .SheenRoughness, keyframes(1, [0, 2], [1, 0.25]))
+    drive(ref scene, target, .Transmission, ramp)
+    drive(ref scene, target, .Thickness, keyframes(1, [0, 2], [1, 3]))
+    drive(ref scene, target, .Specular, keyframes(1, [0, 2], [1, 0.25]))
+    drive(ref scene, target, .IridescenceThicknessMinimum, keyframes(1, [0, 2], [200, 100]))
+    drive(ref scene, target, .ClearcoatNormalScale, keyframes(1, [0, 2], [1, 0.5]))
+    drive(ref scene, target, .OcclusionStrength, keyframes(1, [0, 2], [1, 0.5]))
+    drive(ref scene, target, .TextureOffset, keyframes(2, [0, 2], [0, 0, 1, 0.5]), .SheenColor)
+    drive(ref scene, target, .TextureOffset, keyframes(2, [0, 2], [0, 0, 1, 0.5]), .BaseColor)
+    requireSameMotion(ref scene)
+}
+
+// The two surfaces of a material hold the same samples of what they both have.
+#test
+{
+    var scene: Scene
+    let target = addMaterial(ref scene, Material{metallic: 0, sheen: {{1, 1, 1}, 0.5}})
+    scene.meshes[0].primitives[0].colors.clear()
+    drive(ref scene, target, .BaseColor, keyframes(4, [0, 1, 2], [1, 1, 1, 1, 0, 0.5, 1, 1, 0.5, 0, 0, 1]))
+    drive(ref scene, target, .Roughness, keyframes(1, [0, 2], [0.5, 1], .Step))
+    drive(ref scene, target, .Clearcoat, keyframes(1, [0, 2], [0, 1]))
+    var writer = Usd.SceneWriter{scene: ref scene, options: {timeCodesPerSecond: 10}, textureDirectory: "textures"}
+    expect writer.write()
+    const Pairs = [["inputs:diffuseColor", "inputs:base_color"],
+                   ["inputs:roughness", "inputs:specular_roughness"],
+                   ["inputs:clearcoat", "inputs:coat_weight"]]
+    let surface = shaderNamed(ref writer.layer, "Surface")
+    let layered = shaderNamed(ref writer.layer, "OpenPbr")
+    for pair in Pairs
+    {
+        let first  = ref (unwrap surface.property(pair[0])).samples
+        let second = ref (unwrap layered.property(pair[1])).samples
+        Swag.require(first.times.count >= 3 and first.times == second.times)
+        for value, index in first.values
+        {
+            Swag.require(Slice.equals(value.bytes.toSlice(), second.values[index].bytes.toSlice()))
+        }
+    }
+
+    // A still input has no sample, and nothing is left of the poses.
+    Swag.require(layered.property("inputs:fuzz_roughness")!.samples.times.isEmpty())
+    var materials = 0
+    for ref prim in writer.layer.prims where prim.typeName == "Material"
+    {
+        materials += 1
+    }
+
+    Swag.require(materials == 1)
+}
+
+// A surface that starts to transmit clears in the preview surface too.
+#test
+{
+    var scene: Scene
+    let glass = addMaterial(ref scene, Material{metallic: 0})
+    drive(ref scene, glass, .Transmission, keyframes(1, [0, 2], [0, 0.8]))
+    var writer = Usd.SceneWriter{scene: ref scene, options: {}, textureDirectory: "textures"}
+    expect writer.write()
+    let opacity = unwrap shaderNamed(ref writer.layer, "Surface").property("inputs:opacity")
+    Swag.require(opacity.samples.values.count == 2)
+    requireClose(cast(f32, opacity.samples.values[0].number(0)), 1)
+    requireClose(cast(f32, opacity.samples.values[1].number(0)), 0.2)
+}
+
+// A MaterialX network that says more only at some time replaces the preview surface.
+#test
+{
+    const Text = """
+        def Cube "A" ( prepend apiSchemas = ["MaterialBindingAPI"] )
+        {
+            rel material:binding = </M>
+        }
+        def Material "M"
+        {
+            token outputs:surface.connect = </M/P.outputs:surface>
+            token outputs:mtlx:surface.connect = </M/S.outputs:out>
+            def Shader "P"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                float inputs:roughness = 0.25
+            }
+            def Shader "S"
+            {
+                uniform token info:id = "ND_open_pbr_surface_surfaceshader"
+                float inputs:specular_roughness = 0.75
+                float inputs:fuzz_weight.timeSamples = { 0: 0, 24: FUZZ }
+                color3f inputs:fuzz_color = (1, 0.5, 0)
+            }
+        }
+        """
+
+    func fuzzy(weight: string)->Scene
+    {
+        var text = String.from(Text)
+        text.replace("FUZZ", weight)
+        return expect sceneOfUsda(text)
+    }
+
+    var velvet = fuzzy("1")
+    requireClose(velvet.materials[0].roughness, 0.75)
+    requireAt(ref velvet, 0, .SheenColor, 0.5, [0.5, 0.25, 0])
+    let still = fuzzy("0")
+    requireClose(still.materials[0].roughness, 0.25)
+    Swag.require(still.animations.isEmpty())
+}
+
+// The look of a variant that reads other texture coordinates is a copy of its material, which moves
+// like it.
+#test
+{
+    var scene: Scene
+    scene.images.add(Pixel.Image.create(1, 1, .RGB8, [188_u8, 100_u8, 50_u8]))
+    scene.textures.add({image: 0})
+    scene.variants.add("Other")
+    for set in 2_u32
+    {
+        var material: Material
+        material.setTexture(.BaseColor, {texture: 0, texCoord: set})
+        scene.materials.add(material)
+        drive(ref scene, set, .BaseColor, keyframes(4, [0, 2], [1, 1, 1, 1, 0.5, 0.5, 0.5, 1]))
+    }
+
+    scene.meshes.add(square(0))
+    let part = ref scene.meshes[0].primitives[0]
+    part.colors.clear()
+    part.texCoordSets.add(part.texCoordSets[0])
+    part.variants.add(VariantMaterial{0, 1})
+    place(ref scene, Node{mesh: 0})
+
+    var read = roundTripUsd(scene, .Package)
+    let look = ref read.meshes[0].primitives[0]
+    Swag.require(look.variants.count == 1 and look.variants[0].material != look.material)
+    Swag.require(read.materials[look.variants[0].material].texture(.BaseColor).texCoord == 1)
+    requireAt(ref read, look.material, .BaseColor, 1, [0.75, 0.75, 0.75, 1])
+    requireAt(ref read, look.variants[0].material, .BaseColor, 1, [0.75, 0.75, 0.75, 1])
+}
+
 // What USD has no attribute for is refused by name, unless it changes nothing.
 #test
 {
@@ -666,17 +873,18 @@ func addMaterial(scene: *Scene, material: Material)->u32
     drive(ref scene, 0, .LightRange, moving)
     Swag.require(failure(scene).contains("channel 3 animates LightRange of light 0"))
 
+    // The texture of the opacity is not written.
+    let slide = keyframes(2, [0, 1], [0, 0, 1, 1])
     var painted: Scene
     let paint = addMaterial(ref painted, {})
-    drive(ref painted, paint, .TextureOffset, keyframes(2, [0, 1], [0, 0, 1, 1]), .SheenColor)
-    Swag.require(failure(painted).isEmpty())
     drive(ref painted, paint, .SheenRoughness, moving)
-    Swag.require(failure(painted).contains("channel 1 animates SheenRoughness of material 0"))
-    painted.materials[0].unlit = true
+    drive(ref painted, paint, .TextureOffset, slide, .Opacity)
     Swag.require(failure(painted).isEmpty())
+    painted.textures.add({image: NoImage})
+    painted.materials[0].setTexture(.Opacity, {texture: 0})
+    Swag.require(failure(painted).contains("channel 1 animates TextureOffset of material 0"))
 
     // Without a clip, nothing is lost.
-    painted.materials[0].unlit = false
     Swag.require((expect Usd.encode(painted, .Text, {animation: NoAnimation})).count > 0)
 }
 

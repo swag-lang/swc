@@ -33,10 +33,10 @@
 #include "Support/Report/Assert.h"
 #include "Support/Report/Diagnostic.h"
 #include "Support/Report/HardwareException.h"
+#include "Support/Thread/JobManager.h"
 
 #ifdef __linux__
 #include "Backend/JIT/JITThreadStorage.Linux.h"
-#include "Support/Thread/JobManager.h"
 #include <unistd.h>
 #endif
 

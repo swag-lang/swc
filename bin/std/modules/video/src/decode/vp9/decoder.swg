@@ -264,7 +264,7 @@ private func surfaceFormat(header: *const ParsedFrameHeader, current: SurfaceFor
     case 0, 1, 3: result.matrix = .Bt601
     case 2:       result.matrix = .Bt709
     case 5:       result.matrix = .Bt2020
-    case 7:       fail UnsupportedFormatError{"VP9 decoding does not support RGB pictures"}
+    case 7:       result.matrix = .Identity
     default:      fail UnsupportedFormatError{"VP9 decoding does not support this color space"}
     }
 

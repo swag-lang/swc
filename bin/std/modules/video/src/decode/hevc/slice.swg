@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns slice segment headers, reference picture sets, and prediction weights.
 //
 #global namespace Hevc
@@ -12,11 +12,10 @@ using Core, Core.Errors
 //
 // The syntax always states this offset around the eight-bit midpoint. Sample prediction scales
 // the result to the stream bit depth later; using the Main 10 midpoint here would scale it twice.
-func deriveChromaOffset(deltaOffset, weight: s32, denominator: u32)->s32
+func deriveChromaOffset(deltaOffset, weight: s32, denominator: u32, midpoint: s32)->s32
 {
-    const Midpoint = 128_s32
-    let predicted = Midpoint - ((Midpoint * weight) >> denominator)
-    return Math.clamp(deltaOffset + predicted, -Midpoint, Midpoint - 1)
+    let predicted = midpoint - ((midpoint * weight) >> denominator)
+    return Math.clamp(deltaOffset + predicted, -midpoint, midpoint - 1)
 }
 
 // Network abstraction layer unit types, Table 7-1. Only the ones this decoder acts on are named.
@@ -51,6 +50,9 @@ const ListCount = 2_u32
 
 // Reports whether a unit type carries coded picture data.
 func isVideoCodingNal(nalType: u32)->bool => nalType <= NalReservedIrapVcl23
+
+// Reports whether the two header bytes of a unit place it in the base layer, the only one decoded.
+func isBaseLayerNal(first, second: u8)->bool => not (first & 1) and not (second >> 3)
 
 // Reports whether a unit type starts an intra random access point picture, clause 3.73.
 func isIrapNal(nalType: u32)->bool => nalType >= NalBlaWLp and nalType <= NalReservedIrapVcl23
@@ -593,7 +595,9 @@ impl SliceHeader
             .chromaLog2WeightDenom = cast(u32, delta)
         }
 
-        let lists = .sliceType == SliceTypeB ? 2_u32 : 1_u32
+        // The offsets are stated at 8-bit precision, or at the full one with that extension.
+        let midpoint = sps.highPrecisionOffsets ? 1_s32 << (sps.bitDepthChroma - 1) : 128_s32
+        let lists    = .sliceType == SliceTypeB ? 2_u32 : 1_u32
         for list in lists
         {
             for index in .numRefIdx[list]
@@ -630,7 +634,7 @@ impl SliceHeader
                     weight.chromaWeight[component] = (1 << .chromaLog2WeightDenom) + reader.se()
 
                     let deltaOffset = reader.se()
-                    weight.chromaOffset[component] = deriveChromaOffset(deltaOffset, weight.chromaWeight[component], .chromaLog2WeightDenom)
+                    weight.chromaOffset[component] = deriveChromaOffset(deltaOffset, weight.chromaWeight[component], .chromaLog2WeightDenom, midpoint)
                 }
             }
         }

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns coding tree and coding unit syntax, prediction units, and the residual quadtree.
 //
 #global namespace Hevc
@@ -68,6 +68,11 @@ impl Decoder
             .beginQuantizationGroup(x0, y0)
         }
 
+        if header.cuChromaQpOffsetEnabled and log2CbSize >= sps.ctbLog2Size - pps.diffCuChromaQpOffsetDepth
+        {
+            .isCuChromaQpOffsetCoded = false
+        }
+
         if not split
         {
             try .codingUnit(x0, y0, log2CbSize, depth)
@@ -106,6 +111,8 @@ impl Decoder
             bypass = .cabac.decision(CtxCuTransquantBypassFlag) != 0
         }
 
+        .isExactUnit = bypass
+
         var skip = false
         if header.sliceType != SliceTypeI
         {
@@ -121,6 +128,11 @@ impl Decoder
             }
 
             skip = .cabac.decision(CtxCuSkipFlag + context) != 0
+        }
+
+        if bypass
+        {
+            .markExactBlocks(x0, y0, nCbS)
         }
 
         .fillBlocks(.ctDepth.storage(), x0, y0, nCbS, cast(u8, depth))
@@ -161,6 +173,16 @@ impl Decoder
         }
 
         .fillBlocks(.predMode.storage(), x0, y0, nCbS, isIntra ? ModeIntra : ModeInter)
+        if isIntra and
+           partMode == Part2Nx2N and
+           sps.pcmEnabled and
+           log2CbSize >= sps.pcmLog2MinSize and
+           log2CbSize <= sps.pcmLog2MaxSize and
+           .cabac.terminate()
+        {
+            try .rawCodingUnit(x0, y0, nCbS)
+            return
+        }
 
         if isIntra
         {
@@ -174,6 +196,71 @@ impl Decoder
         }
 
         try .interCodingUnit(x0, y0, log2CbSize, partMode, bypass)
+    }
+
+    private mtd markExactBlocks(x0, y0, size: s32)
+    {
+        let blocks = cast(u64, size) >> MinBlockLog2
+        let origin = .edgeFlags.storage() + .blockIndex(x0, y0)
+        for row in blocks
+        {
+            for column in blocks
+            {
+                origin[row * .gridWidth + column] |= BlockIsExact
+            }
+        }
+    }
+
+    // Copies the samples of a coding unit that stores them raw, clauses 7.3.8.7 and 8.4.4.1.
+    private mtd rawCodingUnit(x0, y0, size: s32) fail
+    {
+        let sps   = unwrap .activeSps
+        let frame = unwrap .current
+        var reader: BitReader
+        reader.init(.cabac.unreadBytes())
+        for component in sps.chromaArrayType ? 3_u32 : 1_u32
+        {
+            let scaleX    = component ? sps.subWidthC : 1_u32
+            let scaleY    = component ? sps.subHeightC : 1_u32
+            let width     = cast(u32, size) / scaleX
+            let height    = cast(u32, size) / scaleY
+            let codedBits = component ? sps.pcmBitDepthChroma : sps.pcmBitDepthLuma
+            if component and not frame.chromaWidth
+            {
+                // Opacity uses luma alone.
+                for width * height
+                {
+                    reader.skip(codedBits)
+                }
+
+                continue
+            }
+
+            let shift   = (component ? sps.bitDepthChroma : sps.bitDepthLuma) - codedBits
+            let stride  = component ? frame.strideChroma : frame.strideLuma
+            let samples = component ? frame.chromaAtMutable(component - 1, x0 / cast(s32, scaleX), y0 / cast(s32, scaleY)) : frame.lumaAtMutable(x0, y0)
+            for row in cast(u64, height)
+            {
+                for column in cast(u64, width)
+                {
+                    samples[row * stride + column] = cast(u16, reader.read(codedBits) << shift)
+                }
+            }
+        }
+
+        if reader.overran
+        {
+            fail InvalidFormatError{"HEVC raw block runs past the end of its slice segment"}
+        }
+
+        try .cabac.resume((reader.bitPos + 7) >> 3)
+        if sps.pcmLoopFilterDisabled
+        {
+            .markExactBlocks(x0, y0, size)
+        }
+
+        .fillBlocks(.intraModeY.storage(), x0, y0, size, IntraDc)
+        .finishCodingUnit(x0, y0, size)
     }
 
     // Decodes the prediction and residual of an intra coding unit.
@@ -769,6 +856,14 @@ impl Decoder
             {
                 .readQuantizationDelta()
             }
+
+            if .header.cuChromaQpOffsetEnabled and
+               (cbfCb or cbfCr) and
+               not bypass and
+               not .isCuChromaQpOffsetCoded
+            {
+                .readChromaQpOffset()
+            }
         }
 
         .cbfLumaAt(x0, y0, size, cbfLuma)
@@ -801,6 +896,16 @@ impl Decoder
             .reconstructResidual(ref block)
         }
 
+        // Cross-component prediction carries part of the luma residual over to chroma. An intra
+        // block allows it only when chroma takes the luma mode, clause 7.3.8.12.
+        let isCrossPredicted = pps.crossComponentPrediction and
+                               cbfLuma and
+                               (not isIntra or cast(u32, chromaMode) == lumaMode)
+        if isCrossPredicted
+        {
+            Memory.copy(ref .lumaResidual, ref .residual, cast(u64, block.size) * block.size * #sizeof(s32))
+        }
+
         if isIntra
         {
             .addResidual(ref block, cbfLuma)
@@ -825,6 +930,11 @@ impl Decoder
             for component in 1 to 2_u32
             {
                 let flags = component == 1 ? cbfCb : cbfCr
+                if isCrossPredicted
+                {
+                    discard .readResidualScale(component - 1)
+                }
+
                 for index in subBlocks where (flags & (1_u32 << index)) != 0
                 {
                     let yChroma = chromaTop + cast(s32, index) * chromaSize
@@ -838,9 +948,10 @@ impl Decoder
         for component in 1 to 2_u32
         {
             let flags = component == 1 ? cbfCb : cbfCr
+            let scale = isCrossPredicted ? .readResidualScale(component - 1) : 0_s32
             for index in subBlocks
             {
-                let coded   = (flags & (1_u32 << index)) != 0
+                var coded   = (flags & (1_u32 << index)) != 0
                 let yChroma = chromaTop + cast(s32, index) * chromaSize
                 var chroma: TransformBlock
                 chroma.x         = xChroma
@@ -867,6 +978,12 @@ impl Decoder
                     .reconstructResidual(ref chroma)
                 }
 
+                if scale
+                {
+                    .addLumaResidual(chroma.size * chroma.size, scale, replaces: not coded)
+                    coded = true
+                }
+
                 if isIntra
                 {
                     .addResidual(ref chroma, coded)
@@ -877,6 +994,54 @@ impl Decoder
                 }
             }
         }
+    }
+
+    // Reads how much of the luma residual one chroma component takes, in eighths, clause 7.3.8.12.
+    private mtd readResidualScale(chroma: u32)->s32
+    {
+        var magnitude = 0_u32
+        while magnitude < 4 and .cabac.decision(CtxLog2ResScaleAbs + 4 * chroma + magnitude) != 0
+        {
+            magnitude += 1
+        }
+
+        if not magnitude
+        {
+            return 0
+        }
+
+        let scale = 1_s32 << (magnitude - 1)
+        return .cabac.decision(CtxResScaleSignFlag + chroma) ? -scale : scale
+    }
+
+    // Adds the scaled luma residual to a chroma one, equation 7-85. Both have the same depth.
+    private mtd addLumaResidual(count: u32, scale: s32, replaces: bool)
+    {
+        for index in count
+        {
+            let predicted = (scale * .lumaResidual[index]) >> 3
+            .residual[index] = replaces ? predicted : .residual[index] + predicted
+        }
+    }
+
+    // Selects the chroma quantization offsets of a coding unit, clause 7.3.8.14.
+    private mtd readChromaQpOffset()
+    {
+        let pps = unwrap .activePps
+        .isCuChromaQpOffsetCoded = true
+        .cuChromaQpOffset        = [0, 0]
+        if not .cabac.decision(CtxCuChromaQpOffsetFlag)
+        {
+            return
+        }
+
+        var index = 0_u32
+        while index + 1 < pps.chromaQpOffsetListLen and .cabac.decision(CtxCuChromaQpOffsetIdx) != 0
+        {
+            index += 1
+        }
+
+        .cuChromaQpOffset = [pps.cbQpOffsetList[index], pps.crQpOffsetList[index]]
     }
 
     // Reads one quantization parameter delta, clause 7.3.8.12.

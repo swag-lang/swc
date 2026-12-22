@@ -86,7 +86,7 @@ internal func addFolder(host: *Testing.HeadlessHost, explorer: *Explorer, name: 
         .attempted = true
     }
 
-    entry.mosaic  = folderMosaic(ref mosaic)
+    entry.media.setMosaic(folderMosaic(ref mosaic))
     entry.texture = host.app.renderer.addImage(ref mosaic)
     explorer.entries.add(#move entry)
 }
@@ -131,9 +131,8 @@ internal func fillMixedFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     explorer.entries[11].members = 48
     with let sound = ref explorer.entries[at - 2]
     {
-        .music.track  = "Voice over"
-        .music.artist = "Studio B"
-        .duration     = 185
+        .media.setMusic({track: "Voice over", artist: "Studio B"})
+        .duration = 185
     }
 
     var service: ThumbnailService
@@ -174,18 +173,16 @@ internal func fillFilmFolder(host: *Testing.HeadlessHost, window: *ViewerWindow,
                     8 * 1024 * 1024 * 1024,
                     lengths[index] * 60)
         let last = explorer.entries.count - 1
-        explorer.entries[last].movie.title   = name
-        explorer.entries[last].movie.date    = years[index]
-        explorer.entries[last].movie.preview = wide ? .Frame : .Poster
+        explorer.entries[last].media.setMovie({title: name, date: years[index], preview: wide ? .Frame : .Poster})
     }
 
-    with let first = ref explorer.entries[0]
+    with let film = ref explorer.entries[0].media.edit().movie
     {
-        .movie.imdbRating = "8.1/10"
-        .movie.director   = "Ridley Scott"
-        .movie.actors     = "Harrison Ford, Rutger Hauer"
-        .movie.overview   = "A science-fiction film directed by Ridley Scott, adapted from the novel by Philip K. Dick."
-        .movie.sources    = "Wikipedia · Wikidata"
+        .imdbRating = "8.1/10"
+        .director   = "Ridley Scott"
+        .actors     = "Harrison Ford, Rutger Hauer"
+        .overview   = "A science-fiction film directed by Ridley Scott, adapted from the novel by Philip K. Dick."
+        .sources    = "Wikipedia · Wikidata"
     }
 
     var point: ViewerResumePoint
@@ -210,7 +207,7 @@ internal func fillMusicLibrary(host: *Testing.HeadlessHost, explorer: *Explorer)
     {
         addPictured(host, explorer, Format.toString("%.flac", album), boardPicture(96, 96, tops[index], bottoms[index]), 30 * 1024 * 1024)
         let last = explorer.entries.count - 1
-        explorer.entries[last].music = {title: album, artist: artists[index], date: years[index]}
+        explorer.entries[last].media.setMusic({title: album, artist: artists[index], date: years[index]})
     }
 
     explorer.selected = 0
@@ -235,7 +232,7 @@ internal func fillAlbum(host: *Testing.HeadlessHost, explorer: *Explorer)
         }
 
         let last = explorer.entries.count - 1
-        explorer.entries[last].music = {title: "Discovery", artist: "Daft Punk", date: "2001-03-12"}
+        explorer.entries[last].media.setMusic({title: "Discovery", artist: "Daft Punk", date: "2001-03-12"})
     }
 
     explorer.selected = 2
@@ -344,8 +341,8 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     let explorer = unwrap window.explorer
     for name in ["01 - First track.flac", "02 - Second track.flac"]
     {
-        explorer.entries.add({name: name, path: name, attempted: true, duration: 120,
-                              music: {title: "Discovery", artist: "Daft Punk", date: "2001", source: "tags"}})
+        explorer.entries.add({name: name, path: name, attempted: true, duration: 120})
+        explorer.entries[explorer.entries.count - 1].media.setMusic({title: "Discovery", artist: "Daft Punk", date: "2001", source: "tags"})
     }
 
     showBoard(ref host, window, "Music", "Discovery")
@@ -495,7 +492,8 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
         var picture = index == 5 ? Image.create(1, 1, .RGBA8) :
                       boardPicture(120, 120, tops[index], bottoms[index])
         var entry = ExplorerEntry{name: name, path: name, directory: true, albumTrack: "01.flac",
-                                  attempted: true, music: {title: name, artist: artists[index], date: years[index], source: "tags"}}
+                                  attempted: true}
+        entry.media.setMusic({title: name, artist: artists[index], date: years[index], source: "tags"})
         entry.texture = host.app.renderer.addImage(ref picture)
         explorer.entries.add(#move entry)
     }

@@ -571,6 +571,11 @@ impl ViewerWindow
             return
         }
 
+        if .isArchivePreview() and Path.equals(fileName, .currentFile) and .runContainerFileAction(chosen)
+        {
+            return
+        }
+
         let texts = appStrings()
         switch chosen
         {
@@ -607,6 +612,38 @@ impl ViewerWindow
         case ViewerCommands.CopyName:
             Clipboard.setString(Path.fileName(fileName) orelse fileName)
         }
+    }
+
+    private mtd runContainerFileAction(chosen: WndId)->bool
+    {
+        let explorer = unwrap .explorer
+        switch chosen
+        {
+        case ViewerCommands.CopyPath, ViewerCommands.CopyLocation:
+            Clipboard.setString(.logicalFile())
+        case ViewerCommands.CopyName:
+            let path = .logicalFile()
+            Clipboard.setString(Path.fileName(path) orelse path)
+        case ViewerCommands.Locate, ViewerCommands.RevealArchive:
+            .runFileAction(ViewerCommands.RevealArchive, explorer.nativeArchivePath())
+        case TabCommands.OpenItem, ViewerCommands.OpenDefault, ViewerCommands.OpenWith:
+            let index = explorer.selected
+            if explorer.hasArchiveEntry(index) and explorer.readerEntryPath(index) == .logicalFile() and
+               (chosen == TabCommands.OpenItem or explorer.archiveEntryCanOpenExternally(index))
+            {
+                explorer.runArchiveEntryAction(chosen, index)
+            }
+            else
+            {
+                let texts = appStrings()
+                let caption = chosen == TabCommands.OpenItem ? texts.tab_OpenItem :
+                              (chosen == ViewerCommands.OpenDefault ? texts.ui_MenuOpenDefault : texts.ui_MenuOpenWith)
+                .reportFileActionFailure(caption)
+            }
+        default:
+            return false
+        }
+        return true
     }
 
     private mtd reportFileActionFailure(action: string)

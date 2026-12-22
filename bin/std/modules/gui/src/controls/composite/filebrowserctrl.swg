@@ -1369,8 +1369,8 @@ impl FileBrowserCtrl
 
         var typed = String.from(.typedIsPath() ? "" : .pathField.text())
         typed.trim()
-        let nameMatcher = assume Text.NameMatcher.create(typed.toString())
-        let now         = Time.DateTime.now()
+        let nameFilter = assume Text.NameFilter.create(typed.toString(), wildcards: true)
+        let now        = Time.DateTime.now()
 
         for ref fi in .currentEntries
         {
@@ -1396,7 +1396,7 @@ impl FileBrowserCtrl
                 continue
             }
 
-            if typed.count and not nameMatcher.isMatch(fname)
+            if not nameFilter.isMatch(fname)
             {
                 continue
             }
@@ -1414,13 +1414,13 @@ impl FileBrowserCtrl
             line.userData0 = fi
             line.canCheck  = .options.mode == .SelectFiles and not fi.isDirectory()
 
-            // The words typed in the path field are marked where they were found in the name.
-            if typed.count
+            // The first words typed in the path field are marked where they were found in the name.
+            let matches = nameFilter.findAll(fname)
+            if not matches.isEmpty()
             {
                 let nameItem = unwrap line.items[0]
-                let matches  = nameMatcher.findAll(fname)
                 nameItem.matchStart = cast(u32, matches[0].start)
-                nameItem.matchCount = cast(u32, typed.count)
+                nameItem.matchCount = cast(u32, matches[0].length)
             }
 
             // In a save the rows are context, not choices.

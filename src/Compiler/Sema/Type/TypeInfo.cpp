@@ -355,7 +355,8 @@ TypeRef TypeInfo::payloadTypeRef() const noexcept
 
 bool TypeInfo::tryGetAggregateMemberIndexByName(size_t& outIndex, const TaskContext& ctx, const IdentifierRef name) const noexcept
 {
-    if (!isAggregateStruct())
+    // A literal member without a name, as the 7 of `{x, 7}`, has an invalid identifier: no name reaches it.
+    if (!isAggregateStruct() || !name.isValid())
         return false;
 
     const auto& names = payloadAggregate_.names;

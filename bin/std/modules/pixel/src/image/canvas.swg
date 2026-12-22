@@ -25,7 +25,7 @@ using Core, Core.Errors, Core.Math
 // path.lineTo(224, 32)
 // path.lineTo(128, 224)
 // path.close()
-// canvas.painter.fillPath(&path, Color.fromRgb(247, 249, 0))
+// canvas.painter.fillPath(ref path, Color.fromRgb(247, 249, 0))
 //
 // var image = try canvas.toImage()
 // try image.save("triangle.png")

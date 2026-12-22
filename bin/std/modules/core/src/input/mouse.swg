@@ -62,19 +62,11 @@ impl Mouse
         // the same position, within 'doubleClickTimeMs'.
         for v in MouseButton
         {
-            .doubleClicked[v] = false
-            if .currentState.pressed[v] and
-               not .previousState.pressed[v] and
-               .previousState.pressedTime[v]
-            {
-                if .currentState.pressedTime[v] - .previousState.pressedTime[v] < .doubleClickTimeMs
-                {
-                    if .currentState.pressedPos[v] == .previousState.pressedPos[v]
-                    {
-                        .doubleClicked[v] = true
-                    }
-                }
-            }
+            .doubleClicked[v] = .currentState.pressed[v] and
+                                not .previousState.pressed[v] and
+                                .previousState.pressedTime[v] != 0 and
+                                .currentState.pressedTime[v] - .previousState.pressedTime[v] < .doubleClickTimeMs and
+                                .currentState.pressedPos[v] == .previousState.pressedPos[v]
         }
     }
 

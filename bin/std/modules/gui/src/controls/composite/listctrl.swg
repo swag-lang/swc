@@ -757,14 +757,12 @@ impl IWnd for ListView
             for idx in 1 until .list.header.items.count
             {
                 var x = .columnPosition(.list.header.items[idx]!.column)
-                x -= .scrollPos.x
                 x -= metrics.header_Separator * 0.5
                 painter.drawLine(x, rect.y, x, rect.bottom(), colors.listItem_Line, 1)
             }
 
             let last = unwrap .list.header.items.back()
             var x    = .columnPosition(last.column)
-            x -= .scrollPos.x
             x += last.width
             x += metrics.header_Separator * 0.5
             painter.drawLine(x, rect.y, x, rect.bottom(), colors.listItem_Line, 1)
@@ -805,8 +803,11 @@ private impl ListView
             pos.x     = .columnPosition(item.column)
             pos.width = .list.header.itemWidthForColumn(item.column)
         }
+        else
+        {
+            pos.x -= .scrollPos.x
+        }
 
-        pos.x -= .scrollPos.x
         pos.x += .list.leftTextMargin + line.leftTextMargin
 
         // A row keeps its content clear of its own leading edge. A list with a header takes that
@@ -937,9 +938,15 @@ private impl ListView
         painter.fillRect(width - DropMarkThickness, line - DropMarkCapReach, DropMarkThickness, DropMarkCapReach * 2 + DropMarkThickness, color)
     }
 
+    // Returns where a column stands in this view: a frozen one stays, the others follow the scroll.
     mtd columnPosition(column: u32)->f32
     {
         var x = .list.header.itemPositionForColumn(column)
+        if not .list.header.isColumnFrozen(column)
+        {
+            x -= .scrollPos.x
+        }
+
         x += .list.header.surfaceRect().x
         x -= .surfaceRect().x
         return x
@@ -1021,10 +1028,27 @@ private impl ListView
             painter.fillRect(Math.Rectangle{rect.x + inset, y, Math.max(rect.width - 2 * inset, 0), metrics.separator_HairlineSize}, colors.line)
         }
 
+        // The columns that scroll pass under the edge of the frozen ones.
+        let frozenEdge = .frozenEdge()
+
         var format: RichStringFormat
         for itemIt, idxItem in line.items
         {
-            let item = unwrap itemIt
+            let item    = unwrap itemIt
+            let covered = frozenEdge > 0 and not .list.header.isColumnFrozen(item.column)
+            if covered
+            {
+                painter.pushClippingRect(Math.Rectangle{frozenEdge, rect.y, Math.max(.position.width - frozenEdge, 0), rect.height})
+            }
+
+            defer
+            {
+                if covered
+                {
+                    painter.popClippingRect()
+                }
+            }
+
             var colorFg: Color
             if item.colorFg.a and not isSelected
             {
@@ -1138,6 +1162,18 @@ private impl ListView
 
             Theme.drawIconText(painter, layout.content, layout.icon, ref item.name, format, metrics.iconText_Margin)
         }
+    }
+
+    // Returns the trailing edge of the frozen columns in this view, or zero when none is held.
+    mtd frozenEdge()->f32
+    {
+        if .list.header == null
+        {
+            return 0
+        }
+
+        let extent = .list.header.frozenExtent()
+        return extent > 0 ? extent + .list.header.surfaceRect().x - .surfaceRect().x : 0
     }
 
     mtd hitTest(surfacePos: Math.Point, includeSectionHeadings = false)->u32

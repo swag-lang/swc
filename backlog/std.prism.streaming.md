@@ -1354,18 +1354,18 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   demand while shared classic-cut consumers keep their own priority.
 - Related: std.prism.streaming.001, std.prism.geometry.006
 
-### std.prism.streaming.044 — Honor disabled on-demand cooking after a cached pack fails
+### std.prism.streaming.044 — Honor disabled on-demand cooking after a fine mesh level fails
 
-- Evidence: the texture and mesh paths respect `onDemand` after
-  a lookup miss. If a pack reported as a hit is removed before
-  its header read or fails during a level read, the recovery
-  can still cook and publish a replacement.
-- Next: use the same source fallback policy at pack rejection
-  as at lookup miss. Remove a previously valid pack between lookup
-  and open, and separately fail a fine-level read, with on-demand
-  cooking disabled and enabled.
-- Done when: disabled on-demand cooking loads the source without
-  invoking an encoder or publishing a replacement pack.
+- Evidence: a texture or mesh pack that is missing, or refused at its header,
+  falls back to its source without cooking when `onDemand` is off. A mesh
+  pack that fails later, while a fine level is read, still cooks and publishes
+  a replacement: `MeshStreaming.levelsFailed` keeps the resident levels drawn
+  during the repair, and the whole source has no cooked levels to replace them.
+- Next: fail a fine-level read with on-demand cooking disabled. Swap the
+  resident levels for the source geometry in one step, or keep the levels
+  already resident and stop asking for the failed ones.
+- Done when: disabled on-demand cooking neither simplifies a mesh nor
+  publishes a pack after a level read fails, and the mesh stays drawn.
 - Related: std.assets.001
 
 ### std.prism.streaming.045 — Apply cluster residency plans against the current trim budget
@@ -1459,21 +1459,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: the base becomes drawable before the optional
   detail finishes, and the renderer publishes only complete levels.
 - Related: std.prism.streaming.003, std.prism.streaming.050
-
-### std.prism.streaming.054 — Stop cancelled texture cooks between mip levels
-
-- Evidence: a texture cook can finish filtering and encoding
-  its entire mip chain after its last ticket is released.
-  `decodeCooked` checks cancellation before pack publication,
-  then still assembles the output the loader will discard.
-- Next: check cancellation at mip boundaries and before
-  assembling the delivery. Deactivate the last user during a
-  cold cook and use a new texture to measure how soon worker
-  capacity becomes available.
-- Done when: a cancelled cook stops at the next safe boundary,
-  writes no partial pack and leaves a shared cook running when
-  another ticket still needs it.
-- Related: std.prism.streaming.003
 
 ### std.prism.streaming.055 — Service unsampled texture demand and priority edits
 
@@ -1740,7 +1725,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: attaching a small batch adds work proportional to
   the new catalog rows and actual slot changes, and later handoffs
   render the new meshes with matching bounds.
-- Related: std.prism.geometry.042
 
 ### std.prism.streaming.079 — Trim completed Vulkan transfer staging after a burst
 
@@ -1772,7 +1756,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   decode capacity for residency.
 - Done when: the independent tail can become resident before
   the blocked encode finishes and the cook queue stays bounded.
-- Related: std.prism.streaming.054, std.prism.streaming.064
+- Related: std.prism.streaming.064
 
 ### std.prism.streaming.081 — Keep the traced proxy drawable during classic mesh recooking
 
@@ -1833,22 +1817,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   pending, and stale source generations cannot produce cache hits
   for different input bytes.
 - Related: std.prism.streaming.020, std.prism.streaming.064
-
-### std.prism.streaming.085 — Cancel paged mesh reads in one loader batch
-
-- Evidence: pausing or deactivating a paged mesh stops every
-  cluster's request, including empty handles. Releasing each
-  handle locks the loader and attempts to advance its queue.
-  A mesh with 50,000 clusters and eight live reads can perform
-  50,000 such calls while changing cells.
-- Next: instrument this deactivation and batch only valid
-  tickets, using the active page list where possible. Check
-  that cancelling the mesh submits no additional read still
-  waiting in the same cancellation set.
-- Done when: cancellation work tracks live tickets and the
-  loader releases their resources without delaying unrelated
-  meshes.
-- Related: std.prism.streaming.013, std.prism.streaming.073
 
 ### std.prism.streaming.086 — Consume final GPU demand while servicing without draws
 
@@ -2214,7 +2182,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: all ready decodes finish with bounded stack
   depth, the loader still observes priorities and every
   cancelled load releases its slot and data.
-- Related: std.prism.streaming.085, std.assets.002
+- Related: std.assets.002
 
 ### std.prism.streaming.129 — Bound classic cut request construction during mesh demand updates
 
@@ -2230,20 +2198,6 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 - Done when: one dense primitive's finer cuts do not monopolize
   frame-boundary preparation and an independent base still advances.
 - Related: std.prism.streaming.116
-
-### std.prism.streaming.130 — Keep deferred pack reads independent of working-directory changes
-
-- Evidence: opening a world or disk-backed HLOD pack by relative
-  path reads its catalog from the current directory and retains the
-  relative spelling for later ranges. Changing directories before
-  prefetch can put otherwise valid meshes into a terminal read failure.
-- Next: open a world pack and an HLOD level from relative paths,
-  change to a directory without those files, then prefetch with spare
-  GPU memory. Preserve an absolute backing path from the opening
-  operation, including descriptors returned by a disk cook.
-- Done when: deferred ranges still read from the opened pack after
-  a directory change and an actually missing pack reports its failure.
-- Related: std.prism.streaming.047
 
 ### std.prism.streaming.131 — Preserve frame preparation overlap for inactive HLOD reserves
 

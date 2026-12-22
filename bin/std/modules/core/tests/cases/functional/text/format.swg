@@ -108,6 +108,8 @@ struct ShortestFloatCase
         Swag.require(minimumBinary.storage()[index] == '0')
     }
 
+    Swag.require(Format.toString("%{X}", Swag.S64.Min) == "-8000000000000000")
+
     let wide = Format.toString("%{D0255}", 7)
     Swag.require(wide.count == 255)
     Swag.require(wide.storage()[0] == '0' and wide.storage()[254] == '7')

@@ -333,9 +333,4 @@ impl IAllocator for ScratchAllocator
         .releaseAll()
         request.address = null
     }
-
-    mtd impl assertAllocated(request: *AllocatorRequest)
-    {
-        // Not supported: the scratch allocator does not track individual blocks.
-    }
 }

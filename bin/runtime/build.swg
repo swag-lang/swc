@@ -185,8 +185,6 @@ namespace Swag.Build
         Export            // The module only exports dependency metadata/API and does not produce a native artifact.
     }
 
-    // The native backend sub category.
-    //
     // Whether an executable is a windowed or a console application.
     //
     // Windows builds a windowed application by default; 'Console' attaches it to a console instead.
@@ -197,6 +195,7 @@ namespace Swag.Build
         Console
     }
 
+    // The shape of the documentation generated for a module.
     enum DocKind
     {
         None         // Do not generate documentation for that module

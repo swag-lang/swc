@@ -13,7 +13,7 @@ resources
   probe constants buffer 288 bytes Storage, imported
   instance culling input buffer 4096 bytes Storage, imported
   culled instances buffer 4096 bytes Storage | Indirect | CopySource, imported
-  instance visibility buffer 4096 bytes Storage, imported
+  instance visibility buffer 6148 bytes Storage, imported
   g-buffer target 96x96 Rgb10A2+Rgba16Float+Rgba8Srgb s1 sampled sampled-depth, transient
   occlusion depth pyramid texture 64x64 Rg32Float levels 7 storage, transient
   linear depth texture 96x96 R32Float storage, history

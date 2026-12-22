@@ -1,0 +1,69 @@
+#global internal
+
+using Core, Core.Math
+
+// Serves no file: the documents of these tests refer to none.
+struct EmptyAssetSource {}
+
+impl Usd.IAssetSource for EmptyAssetSource
+{
+    mtd impl read(path: string)->Array!{u8} fail
+    {
+        fail Usd.invalidError("USD test file % does not exist", path)
+    }
+}
+
+// Builds the scene of the USDA document `body`, whose header is added, in meters with Y up.
+func sceneOfUsda(body: string, metadata: string = "metersPerUnit = 1", options: ImportOptions = {})->Scene fail
+{
+    var source: EmptyAssetSource
+    let text  = Format.toString("#usda 1.0\n(\n%\n)\n%", metadata, body)
+    let layer = try Usd.readText(text.toSlice(), "test.usda")
+    let assets: Usd.IAssetSource = ref source
+    let stage = try Usd.compose(layer, assets)
+    return try Usd.buildScene(stage.layer, assets, options)
+}
+
+// Returns the message of the failure of `sceneOfUsda`, empty when it succeeds.
+func failureOfUsda(body: string, options: ImportOptions = {})->String
+{
+    discard catch sceneOfUsda(body, options: options) as e
+    {
+        return Errors.message(e)
+    }
+
+    return {}
+}
+
+func isNear(a, b: Vector3, tolerance: f32 = 1e-5)->bool => a.isEqualEpsilon(b, tolerance)
+
+// Returns the node named `name`, which the scene must have.
+func nodeNamed(scene: *const Scene, name: string)->u32
+{
+    for node, index in scene.nodes where node.name == name
+    {
+        return cast(u32, index)
+    }
+
+    Swag.panic("the scene has no such node", #curlocation)
+}
+
+// Returns whether every triangle of `primitive` faces the way its vertex normals point.
+func facesOutward(primitive: *const Primitive)->bool
+{
+    for triangle in primitive.triangleCount()
+    {
+        let a      = primitive.indices[triangle * 3]
+        let b      = primitive.indices[triangle * 3 + 1]
+        let c      = primitive.indices[triangle * 3 + 2]
+        let origin = primitive.positions[a]
+        let area   = (primitive.positions[b] - origin).cross(primitive.positions[c] - origin)
+        let normal = primitive.normals[a] + primitive.normals[b] + primitive.normals[c]
+        if area.dot(normal) <= 0
+        {
+            return false
+        }
+    }
+
+    return true
+}

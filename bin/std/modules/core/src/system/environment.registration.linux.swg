@@ -79,17 +79,9 @@ private impl DesktopRegistration
             return false
         }
 
-        for byte in value
+        for byte in value where not Latin1.isAsciiLetterOrDigit(byte) and byte != '.' and byte != '_' and byte != '-'
         {
-            if not ((byte >= 'a' and byte <= 'z') or
-                    (byte >= 'A' and byte <= 'Z') or
-                    (byte >= '0' and byte <= '9') or
-                    byte == '.' or
-                    byte == '_' or
-                    byte == '-')
-            {
-                return false
-            }
+            return false
         }
 
         return true
@@ -136,6 +128,7 @@ private impl DesktopRegistration
 
     mtd const saveDesktop(appName, friendly, appPath: string)->String fail
     {
+        const Group = "Desktop Entry"
         if not validId(appName) or
            not validText(appPath) or
            not Path.isRooted(appPath) or
@@ -154,14 +147,14 @@ private impl DesktopRegistration
             fail Swag.SystemError{"cannot read the existing desktop entry"}
         }
 
-        .setString(keyFile, "Desktop Entry".buffer, "Type".buffer, "Application".buffer)
-        .setString(keyFile, "Desktop Entry".buffer, "Exec".buffer, execCommand(appPath).storage())
-        .setString(keyFile, "Desktop Entry".buffer, "Terminal".buffer, "false".buffer)
-        .setString(keyFile, "Desktop Entry".buffer, "TryExec".buffer, String.from(appPath).storage())
-        if friendly.count != 0 or .hasKey(keyFile, "Desktop Entry".buffer, "Name".buffer, null) == 0
+        .setString(keyFile, Group.buffer, "Type".buffer, "Application".buffer)
+        .setString(keyFile, Group.buffer, "Exec".buffer, execCommand(appPath).storage())
+        .setString(keyFile, Group.buffer, "Terminal".buffer, "false".buffer)
+        .setString(keyFile, Group.buffer, "TryExec".buffer, String.from(appPath).storage())
+        if friendly.count != 0 or .hasKey(keyFile, Group.buffer, "Name".buffer, null) == 0
         {
             let displayName = String.from(friendly.count != 0 ? friendly : appName)
-            .setString(keyFile, "Desktop Entry".buffer, "Name".buffer, displayName.storage())
+            .setString(keyFile, Group.buffer, "Name".buffer, displayName.storage())
         }
 
         var length: u64
@@ -230,24 +223,7 @@ private impl DesktopRegistration
         }
 
         let arguments = [mimeRoot.toString()]
-        with let info = StartInfo{fileName: "update-mime-database", arguments: arguments}
-        {
-            .standardInput  = .Discard
-            .standardOutput = .Discard
-            .standardError  = .Discard
-        }
-
-        var process = try startProcess(info)
-        defer
-        {
-            if process.isRunning()
-            {
-                discard catch process.kill()
-            }
-        }
-
-        let finished = try process.tryWaitForExit(Time.Duration.fromMilliseconds(2000))
-        if not finished or process.exitCode() != 0
+        if not try runDesktopTool("update-mime-database", arguments)
         {
             fail Swag.SystemError{"cannot update the user MIME database"}
         }

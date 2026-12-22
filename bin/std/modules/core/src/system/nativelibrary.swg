@@ -51,12 +51,7 @@ impl NativeLibrary
             return null
         }
 
-        for byte in name where byte == 0
-        {
-            return null
-        }
-
-        return nativeLibrarySymbol(.handle, name)
+        return Env.hasZeroByte(name) ? null : nativeLibrarySymbol(.handle, name)
     }
 
     // Releases the loaded library. Repeated calls have no effect.
@@ -84,7 +79,7 @@ impl NativeLibrary
     // loading also fails when the platform loader cannot resolve the file or one of its dependencies.
     func load(path: string)->NativeLibrary fail
     {
-        for byte in path where byte == 0
+        if Env.hasZeroByte(path)
         {
             fail BadParameterError{"native library paths must not contain zero bytes"}
         }

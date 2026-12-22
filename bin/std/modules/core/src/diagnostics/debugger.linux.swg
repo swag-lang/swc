@@ -42,25 +42,13 @@ func log(msg: string)
 
     let previousError = Linux.errno()
     defer Linux.errno(previousError)
-    var blocked, previous, pending: Linux.sigset_t
-    if Linux.sigemptyset(ref blocked) != 0 or Linux.sigaddset(ref blocked, Linux.SIGPIPE) != 0
+    var signals: BrokenPipeGuard
+    if signals.begin() != 0
     {
         return
     }
 
-    if Linux.pthread_sigmask(Linux.SIG_BLOCK, ref blocked, ref previous) != 0
-    {
-        return
-    }
-
-    defer discard Linux.pthread_sigmask(Linux.SIG_SETMASK, ref previous, null)
-    if Linux.sigpending(ref pending) != 0
-    {
-        return
-    }
-
-    let alreadyPending = Linux.sigismember(ref pending, Linux.SIGPIPE) == 1
-    var offset         = 0_u64
+    var offset = 0_u64
     while offset < msg.count
     {
         let written = Linux.write(2, msg.buffer + offset, Math.min(msg.count - offset, 0x7FFFF000_u64))
@@ -76,10 +64,9 @@ func log(msg: string)
             continue
         }
 
-        if written < 0 and error == Linux.EPIPE and not alreadyPending
+        if written < 0
         {
-            var noWait: Linux.timespec
-            while Linux.sigtimedwait(ref blocked, null, ref noWait) < 0 and Linux.errno() == Linux.EINTR {}
+            signals.discardBrokenPipe(error)
         }
 
         return

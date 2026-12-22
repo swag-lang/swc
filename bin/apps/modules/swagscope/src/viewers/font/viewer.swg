@@ -1254,7 +1254,7 @@ func embeddingText(fsType: u16)->String
 func createFontDocument(parent: *Wnd, content: *ViewerContent, sampleEdit: maybe *EditBox = null)->*DocumentView
 {
     let document = DocumentView.create(parent, unwrap content.face, unwrap content.typeFace, #move content.source, sampleEdit)
-    content.face = null
+    content.face             = null
     document.pageStarts      = #move content.pageStarts
     document.glyphCharacters = #move content.glyphCharacters
     document.glyphNames      = #move content.glyphNames

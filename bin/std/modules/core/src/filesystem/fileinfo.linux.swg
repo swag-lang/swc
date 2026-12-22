@@ -69,5 +69,6 @@ func info(fullName: string)->FileInfo fail
     {
         return memory
     }
+
     return try nativeInfoAt(Linux.AT_FDCWD, fullName, fullName)
 }

@@ -29,7 +29,8 @@ internal func openObservedDevice(options: DeviceOptions, onCompile: maybe func||
     let validation      = options.validation or Env.variable("SWAG_PRISM_VALIDATION") == "1"
     let device: IDevice = try VulkanDevice.openObserved({validation: validation, shaderFallbacks: options.shaderFallbacks,
                                                          shaderCompiler: options.shaderCompiler},
-                                                        onCompile, profile)
+                                                        onCompile,
+                                                        profile)
     return device
 }
 

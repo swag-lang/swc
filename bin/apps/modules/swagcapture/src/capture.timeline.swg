@@ -58,11 +58,15 @@ impl Capture
             return false
         }
 
-        let live = File.MountPrivacy.query(.linkedImage)
-        .privateSourceLost = live.channel != .privateSource.channel or
-                             live.instance != .privateSource.instance or
-                             not File.exists(.linkedImage)
+        .privateSourceLost = not isPrivateSourceLive(.linkedImage, .privateSource)
         return not .privateSourceLost
+    }
+
+    // Returns whether `path` is still there, on the very mount `policy` was read from.
+    func isPrivateSourceLive(path: string, policy: File.MountPrivacy)->bool
+    {
+        let live = File.MountPrivacy.query(path)
+        return live.channel == policy.channel and live.instance == policy.instance and File.exists(path)
     }
 
     // Private videos are read from their mount. Library captures keep their original media beside the SCC.
@@ -601,10 +605,16 @@ impl Capture
     // Writes the animation, with its annotations, as an animated GIF at `path`.
     //
     // Each frame is shown on the canvas in turn to be rendered; the frame at the playhead is
-    // shown again afterwards.
-    mtd exportAnimation(path: string) fail
+    // shown again afterwards. The interface thread can export a capture it shows. Another thread
+    // exports a copy of its own, and gives the `exchange` that composes its annotated frames.
+    mtd exportAnimation(path: string, progress: maybe *CaptureVideoExportProgress = null, exchange: maybe *CaptureFrameExchange = null) fail
     {
-        let frames   = unwrap .frames
+        if .mediaMissing or not .frames
+        {
+            fail InvalidFormatError{"the capture has no animation to export"}
+        }
+
+        let frames   = .frames
         let playhead = .playhead
         defer catch .showFrame(playhead)
 
@@ -615,8 +625,15 @@ impl Capture
         let start  = .trimStart()
         let finish = .trimEnd()
         let count  = frames.frameCount()
-        for frame in frames.frameAt(start) until count
+        let first  = frames.frameAt(start)
+        let total  = Math.max(frames.frameAt(finish) - first, 1)
+        for frame in first until count
         {
+            if Swag.isCancelled()
+            {
+                fail Mp4.SoftwareTrimCancelledError{}
+            }
+
             let shown = Math.max(frames.timeOf(frame), start)
             if shown >= finish
             {
@@ -625,27 +642,16 @@ impl Capture
 
             let next = frame + 1 < count ? frames.timeOf(frame + 1) : frames.endTime
             try .showFrame(frame)
-            try writer.addFrame(.toImage(), Math.min(next, finish) - shown)
+            var composed: Image
+            let picture = try .exportedFrame(ref composed, exchange)
+            try writer.addFrame(deref picture, Math.min(next, finish) - shown)
+            if progress
+            {
+                setVideoExportProgress(progress, .Converting, Math.min(frame - first + 1, total), total)
+            }
         }
 
         try writer.end()
-    }
-
-    // Exports the animation to a GIF named after the capture in the temporary folder, and puts
-    // that file on the clipboard.
-    mtd copyAnimation() fail
-    {
-        let folder = Path.combine(Env.getSpecialDirectory(.Temp).toString(), "Swag Capture")
-        try Directory.create(folder, recurse: true)
-
-        var name = String.from(Path.fileNameWithoutExtension(.displayName()) orelse "animation")
-        name += ".gif"
-        let path = Path.combine(folder, name)
-        try .exportAnimation(path)
-
-        var files: Array!{String}
-        files.add(path)
-        Clipboard.setFiles(files.toSlice())
     }
 
     // Keeps `frames` open as the frames of the capture.

@@ -83,6 +83,7 @@ using Swag, Core, Gui, Pixel, Video
     f.gui.acceptModalFileDialog(exported)
     f.main.sendCommandEvent(ActionFile.SaveAsImage)
     f.gui.pump()
+    f.waitMediaExport()
     Swag.require(f.gui.autoHandled and File.exists(exported))
     Swag.require(f.capture.playhead == 2 and File.exists(source))
     let afterExport = expect File.readAllBytes(source)
@@ -111,7 +112,9 @@ using Swag, Core, Gui, Pixel, Video
     expect Directory.create(folder)
     defer discard catch Directory.delete(folder, recurse: true)
     let library = f.setupLibraryWnd()
-    expect library.exportCapture(document, folder)
+    var files: Array!{String}
+    files.add(document)
+    f.exportLibraryFiles(library, files, folder)
     var name = String.from(Path.fileNameWithoutExtension(document) orelse "capture")
     name += ".mp4"
     let libraryVideo  = Path.combine(folder, name)
@@ -129,6 +132,7 @@ using Swag, Core, Gui, Pixel, Video
     f.main.copyLibraryImage(document)
     f.main.copyJob!.task.wait()
     f.gui.pump()
+    f.waitMediaExport()
     let copied = Clipboard.getFiles()
     Swag.require(copied.count == 1 and not Path.equals(copied[0], source))
     defer

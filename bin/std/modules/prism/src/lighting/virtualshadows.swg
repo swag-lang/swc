@@ -136,24 +136,24 @@ struct VirtualCamera
 // What a streamed primitive held on the GPU when the virtual shadow maps last looked at it.
 struct VirtualGeometry
 {
-    resident:   u32     // Finest resident level of detail.
-    indexCount: u32
-    clusters:   u64      // Residency count of its cluster hierarchy.
-    tracked:    bool     // Seeded page cuts report which levels lack detail.
-    missing:    u32      // Levels waiting for clusters.
-    classic:    u32      // Levels waiting for classic geometry.
-    dirty:      u32      // Levels whose missing geometry has arrived.
-    clusterInvalidated: u32   // Levels queued for invalidation since the last cluster arrival.
+    resident:           u32     // Finest resident level of detail.
+    indexCount:         u32
+    clusters:           u64      // Residency count of its cluster hierarchy.
+    tracked:            bool     // Seeded page cuts report which levels lack detail.
+    missing:            u32      // Levels waiting for clusters.
+    classic:            u32      // Levels waiting for classic geometry.
+    dirty:              u32      // Levels whose missing geometry has arrived.
+    clusterInvalidated: u32      // Levels queued for invalidation since the last cluster arrival.
 }
 
 impl VirtualGeometry
 {
     mtd clusterArrived(stamp: u64, tracked: bool)
     {
-        .clusters           = stamp
+        .clusters = stamp
         .clusterInvalidated = tracked ? .missing : Swag.U32.Max
-        .dirty             |= .clusterInvalidated
-        .missing            = 0
+        .dirty    |= .clusterInvalidated
+        .missing  = 0
     }
 
     // Older feedback can find another level that drew before the upload. A level already
@@ -173,7 +173,7 @@ impl VirtualGeometry
         }
 
         let repeated = (.clusterInvalidated & levels) != 0
-        .dirty              |= levels & ~.clusterInvalidated
+        .dirty |= levels & ~.clusterInvalidated
         .clusterInvalidated |= levels
         return repeated
     }
@@ -230,8 +230,8 @@ struct VirtualFrameSlot
     clear:      bool     // Whether the frame starts the state of the GPU over.
     serial:     u64
     stats:      VirtualShadowStats     // The counters the CPU knows for the frame.
-    frameIndex: u64                   // Index of the frame in the renderer's profiler.
-    frameStart: u64                   // Profiler clock at the start of that frame.
+    frameIndex: u64     // Index of the frame in the renderer's profiler.
+    frameStart: u64     // Profiler clock at the start of that frame.
 }
 
 // Where the counters of a frame sit in the state of the GPU, after `Counters`.
@@ -320,19 +320,19 @@ struct VirtualShadowMaps
     eye:           Vector3                // Camera position of the last update.
 
     // The world as the last update saw it.
-    cursor:          ChangeCursor
-    boxes:           Array!{WorldBox}
-    moving:          Array!{bool}                    // Per instance slot, whether its casters were drawn apart from the still ones.
-    placed:          Array!{VirtualPlacement}        // Per instance slot, its box in its own space and its transform.
-    deferred:        Array!{VirtualInvalidation}     // Pages of coarse levels only moving casters invalidated, left drawn until the level's turn ([[updatePeriod]]).
-    layered:         bool                            // Whether the pages keep the depths of their still casters apart: the world has moving instances.
-    movingCount:     u32                             // Moving instances of the world at the last update.
-    changes:         Array!{u32}
-    fallbackCasters: HashSet!{u32}                // Primitives whose shadow cut overflowed since this view last drew.
-    repeatedFeedback: u32                        // Older feedback already covered by the queued cluster invalidations.
-    geometry:        Array!{VirtualGeometry}      // Per streamed mesh, what its primitive held on the GPU at the last update.
-    streamedParts:   Array!{VirtualPlacement}     // Only changed primitives within those instances.
-    streamed:        Array!{u32}                  // Instances whose streamed geometry changed since then.
+    cursor:           ChangeCursor
+    boxes:            Array!{WorldBox}
+    moving:           Array!{bool}                    // Per instance slot, whether its casters were drawn apart from the still ones.
+    placed:           Array!{VirtualPlacement}        // Per instance slot, its box in its own space and its transform.
+    deferred:         Array!{VirtualInvalidation}     // Pages of coarse levels only moving casters invalidated, left drawn until the level's turn ([[updatePeriod]]).
+    layered:          bool                            // Whether the pages keep the depths of their still casters apart: the world has moving instances.
+    movingCount:      u32                             // Moving instances of the world at the last update.
+    changes:          Array!{u32}
+    fallbackCasters:  HashSet!{u32}                // Primitives whose shadow cut overflowed since this view last drew.
+    repeatedFeedback: u32                          // Older feedback already covered by the queued cluster invalidations.
+    geometry:         Array!{VirtualGeometry}      // Per streamed mesh, what its primitive held on the GPU at the last update.
+    streamedParts:    Array!{VirtualPlacement}     // Only changed primitives within those instances.
+    streamed:         Array!{u32}                  // Instances whose streamed geometry changed since then.
 
     // The GPU side.
     state:         BufferHandle
@@ -517,7 +517,9 @@ impl VirtualShadowMaps
                                   RedrawLight)
         result += Format.toString("#define VSM_GROUP_WORD %u\n#define VSM_MATRIX_WORD %u\n#define VSM_EARLIER_WORD %u\n#define VSM_INVERSE_WORD %u\n", GroupWord, MatrixWord, EarlierWord, InverseWord)
         result += Format.toString("#define VSM_COUNT_STALE %u\n#define VSM_COUNT_REDRAWN %u\n#define VSM_REDRAWN_SLOT %u\n",
-                                  cast(u32, VirtualCounter.Stale), cast(u32, VirtualCounter.Redrawn), RedrawnSlot)
+                                  cast(u32, VirtualCounter.Stale),
+                                  cast(u32, VirtualCounter.Redrawn),
+                                  RedrawnSlot)
         result += Format.toString("#define VSM_COUNT_REQUESTED %u\n#define VSM_COUNT_CACHED %u\n#define VSM_COUNT_DRAWN %u\n#define VSM_COUNT_INVALIDATED %u\n#define VSM_COUNT_EVICTED %u\n",
                                   cast(u32, VirtualCounter.Requested),
                                   cast(u32, VirtualCounter.Cached),
@@ -928,15 +930,15 @@ impl VirtualShadowMaps
         target[7] = .clearState ? 0 : 1
         try device.flushBuffer(frame.input, 0, bytes)
 
-        frame.published = false
-        frame.pending   = true
-        frame.clear     = .clearState
-        frame.serial    = .serial
-        frame.stats     = .current
+        frame.published  = false
+        frame.pending    = true
+        frame.clear      = .clearState
+        frame.serial     = .serial
+        frame.stats      = .current
         frame.frameIndex = frameIndex
         frame.frameStart = frameStart
-        .clearState     = false
-        .uncaptured     = false
+        .clearState      = false
+        .uncaptured      = false
         return slot
     }
 
@@ -1091,9 +1093,9 @@ impl VirtualShadowMaps
 
         .planSlots(camera, slotLimit(settings.virtual), settings.virtual.fullPagesPerFrame)
         .current = {poolPages: .pages, slots: .slots, movingInstances: .movingCount, deferred: .deferredPages()}
-        .current.changedCasters = cast(u32, streamed.count)
+        .current.changedCasters   = cast(u32, streamed.count)
         .current.repeatedFeedback = .repeatedFeedback
-        .repeatedFeedback = 0
+        .repeatedFeedback         = 0
         for group in .groups
         {
             .current.movingSlots += group.movingCount

@@ -14,7 +14,7 @@ struct SavedSceneView
     history:     NavigationHistory
     location:    LocationViewRequest
     places:      bool
-    tree:        bool   // Older sessions used the same flag for the left pane and tree mode.
+    tree:        bool     // Older sessions used the same flag for the left pane and tree mode.
     leftPane:    bool
     treeMode:    bool
 }
@@ -66,8 +66,9 @@ impl SavedScene
         }
 
         var explorer = Swag.U64.Max
-        for ref view, index in .views where not view.leftPane and not view.tree and
-                                           (view.places or not view.explorer.path.isEmpty() or scan.isDirectory(view.path))
+        for ref view, index in .views where not view.leftPane and
+                                            not view.tree and
+                                            (view.places or not view.explorer.path.isEmpty() or scan.isDirectory(view.path))
         {
             if explorer != Swag.U64.Max
             {
@@ -106,7 +107,7 @@ impl ViewerWorkspace
         var selected: u64
         for sceneValue, index in .scenes
         {
-            let scene = unwrap sceneValue
+            let scene    = unwrap sceneValue
             let explorer = scene.explorerPaneIndex()
             if explorer != Swag.U64.Max
             {
@@ -135,14 +136,17 @@ impl ViewerWorkspace
             record.comparison   = scene.comparisonState
             for ref view, viewIndex in scene.views
             {
-                let owner = view.document orelse .primary
+                let owner  = view.document orelse .primary
                 let places = view.sessionShowsPlaces()
-                if not places and (handoff or explorer == Swag.U64.Max or view.leftPane) and not owner.privacy.mayRemember(view.path)
+                if not places and
+                   (handoff or explorer == Swag.U64.Max or view.leftPane) and
+                   not owner.privacy.mayRemember(view.path)
                 {
                     if handoff
                     {
                         record.views.add({cellPlusOne: scene.cellOf(viewIndex) + 1})
                     }
+
                     continue
                 }
 
@@ -168,6 +172,7 @@ impl ViewerWorkspace
                 {
                     history = restartNavigationHistory(ref view.explorerHistory, ref owner.privacy)
                 }
+
                 if places
                 {
                     record.views.add({places: true, leftPane: view.leftPane, treeMode: view.treeMode,
@@ -192,6 +197,7 @@ impl ViewerWorkspace
                         permitted = false
                         break
                     }
+
                     record.views.add({cellPlusOne: cell, location: permitted ? view.location : LocationViewRequest{}})
                 }
                 else if handoff or explorer == Swag.U64.Max
@@ -238,7 +244,10 @@ impl ViewerWorkspace
             .activation = Math.max(.activation, record.recent)
             for ref view in record.views where not view.places
             {
-                .restoreScan.addPath(view.path, checkFolder: record.supportsExplorerPair() and view.explorer.path.isEmpty() and not .indexRestartSession.active)
+                .restoreScan.addPath(view.path,
+                                     checkFolder: record.supportsExplorerPair() and
+                                                  view.explorer.path.isEmpty() and
+                                                  not .indexRestartSession.active)
                 for path in view.location.paths
                 {
                     .restoreScan.addPath(deref path)
@@ -291,7 +300,9 @@ impl ViewerWorkspace
             scene.columnCuts.validate()
             scene.rowCuts.validate()
             let explorer = record.explorerPaneIndex(ref .restoreScan)
-            if explorer != Swag.U64.Max and not record.views[explorer].places and not .primary.privacy.mayRemember(record.views[explorer].path)
+            if explorer != Swag.U64.Max and
+               not record.views[explorer].places and
+               not .primary.privacy.mayRemember(record.views[explorer].path)
             {
                 continue
             }
@@ -307,12 +318,13 @@ impl ViewerWorkspace
                 {
                     let restored = scene.views.emplaceInitAddress()
                     restored.cellPlusOne = view.cellPlusOne
-                    restored.leftPane = view.leftPane or view.tree
-                    restored.treeMode = view.treeMode or view.tree
+                    restored.leftPane    = view.leftPane or view.tree
+                    restored.treeMode    = view.treeMode or view.tree
                     if .indexRestartSession.active
                     {
                         restored.explorerHistory = restartNavigationHistory(ref view.history, ref .primary.privacy)
                     }
+
                     if restored.explorerHistory.entries.isEmpty()
                     {
                         restored.explorerHistory.push("")
@@ -344,6 +356,7 @@ impl ViewerWorkspace
                         permitted = false
                         break
                     }
+
                     scene.views.add({cellPlusOne: view.cellPlusOne, location: permitted ? #move view.location : LocationViewRequest{}})
                 }
                 else if explorer != Swag.U64.Max and not .indexRestartSession.active
@@ -435,10 +448,12 @@ private func restartNavigationHistory(history: *const NavigationHistory, privacy
     {
         return {}
     }
+
     for path in history.entries where path.count and not privacy.mayRemember(deref path)
     {
         return {}
     }
+
     return deref history
 }
 

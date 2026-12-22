@@ -9,10 +9,10 @@ using Core, Core.Math
 {
     let device = openTestDevice()
     defer closeTestDevice(device)
-    let gpu: IDevice = device
-    let features = gpu.features()
-    var scene = texturedSquare({})
-    let texel: [4] u8 = [128, 218, 218, 255]
+    let gpu:   IDevice = device
+    let features       = gpu.features()
+    var scene          = texturedSquare({})
+    let texel: [4] u8  = [128, 218, 218, 255]
     scene.images.add(Pixel.Image.create(1, 1, .RGBA8, texel))
     scene.materials[0] = lambertian({0.8, 0.6, 0.4})
     scene.materials[0].setTexture(.Normal, {texture: 0})
@@ -27,8 +27,8 @@ using Core, Core.Math
     var world: RenderWorld
     world.extract(scene)
     discard world.addLight({kind: .Directional, intensity: 3}, Matrix4x4.createLookAt({0, 0, 0}, {0, -1, -0.5}, {0, 1, 0}).inverted())
-    let instance = world.instanceOf(1)
-    let original = world.transform(instance)
+    let instance  = world.instanceOf(1)
+    let original  = world.transform(instance)
     var reflected = Matrix4x4.createScale({-1, 1, 1})
     reflected.m[3, 0] = original.m[3, 0]
     var camera: OrbitCamera
@@ -39,17 +39,17 @@ using Core, Core.Math
     let modes = Renderer.supportsInstanceCulling(features) and features.primitiveIds ? 2 : 1
     for mode in modes
     {
-        let culls = mode == 1
+        let culls    = mode == 1
         var renderer = expect Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
-        renderer.settings.samples                = 1
-        renderer.settings.toneMapper             = .Clamp
-        renderer.settings.solarSky.enabled        = false
-        renderer.settings.environmentIntensity   = 0
-        renderer.settings.shadows.enabled        = false
-        renderer.settings.gpuCulling             = culls
-        renderer.settings.gpuOcclusion           = false
-        renderer.settings.visibilityBuffer       = culls
-        renderer.settings.screenSpace.enabled    = culls
+        renderer.settings.samples              = 1
+        renderer.settings.toneMapper           = .Clamp
+        renderer.settings.solarSky.enabled     = false
+        renderer.settings.environmentIntensity = 0
+        renderer.settings.shadows.enabled      = false
+        renderer.settings.gpuCulling           = culls
+        renderer.settings.gpuOcclusion         = false
+        renderer.settings.visibilityBuffer     = culls
+        renderer.settings.screenSpace.enabled  = culls
         expect renderer.upload(scene)
         for 4
         {
@@ -65,7 +65,7 @@ using Core, Core.Math
         device.waitForShaderCooks()
         device.swapCooked()
         let before = device.stats()
-        var gate = Sync.Event.create()
+        var gate   = Sync.Event.create()
         var blocked: Swag.Work
         blocked.submit(func|ref gate|() { discard expect gate.waitFor(15_000_ms) }, .Background, ref device.cookDispatcher)
         defer

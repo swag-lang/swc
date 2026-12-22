@@ -525,3 +525,23 @@ func checkOddBytes(source: *ByteSource, count: u64)
     discard catch closed.openLayout(layout) into rejected
     Swag.require(rejected.value() is BadParameterError)
 }
+
+// A stream of no bytes reads as one, though an empty array has no storage to point at.
+#test
+{
+    var empty: Array!{u8}
+    var source = ByteSource.openMemory(empty.toSlice())
+    Swag.require(source.size() == 0 and source.remaining() == 0)
+    expect source.readStored(0, [])
+    var buffer: [4] u8
+    Swag.require((expect source.read(buffer)) == 0)
+
+    var error: Swag.Error
+    discard catch source.readStored(0, buffer) into error
+    Swag.require(error.value() is InvalidFormatError)
+
+    var odd:    OddBytes
+    let layout: IByteLayout = ref odd
+    let view = expect source.openLayout(layout)
+    Swag.require(view.size() == 0)
+}

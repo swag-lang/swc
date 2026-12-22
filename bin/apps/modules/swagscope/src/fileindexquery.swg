@@ -6,7 +6,7 @@ using Core
 // Without a name fragment, the directories themselves are results too.
 struct FileSearchQuery
 {
-    text: String
+    text:      String
     leafStart: u64
 }
 
@@ -32,6 +32,7 @@ impl FileSearchQuery
         {
             return false
         }
+
         if not .leafStart
         {
             return true
@@ -58,14 +59,16 @@ impl FileSearchQuery
         }
 
         let folderPattern = .text.toString()[until .leafStart - 1]
-        let separator = Utf8.lastIndexOf(folderPattern, '/'_rune)
-        let folderName = separator == Swag.U64.Max ? folderPattern : folderPattern[separator + 1 to]
-        let query = me
+        let separator     = Utf8.lastIndexOf(folderPattern, '/'_rune)
+        let folderName    = separator == Swag.U64.Max ? folderPattern : folderPattern[separator + 1 to]
+        let query         = me
         var anchors: Array!{u32}
-        discard index.search(folderName, ref anchors, accept: func|query, index|(id)
-        {
-            return index.entry(id).attributes.has(.Directory) and query.isScopeRoot(index.path(id))
-        })
+        discard index.search(folderName,
+                             ref anchors,
+                             accept: func|query, index|(id)
+                             {
+                                 return index.entry(id).attributes.has(.Directory) and query.isScopeRoot(index.path(id))
+                             })
         if anchors.isEmpty()
         {
             ids.clear()
@@ -79,6 +82,7 @@ impl FileSearchQuery
         {
             inside[id] = true
         }
+
         for id in 1 until inside.count
         {
             if id % 4096 == 0 and Swag.isCancelled()
@@ -86,6 +90,7 @@ impl FileSearchQuery
                 ids.clear()
                 return 0
             }
+
             if inside[index.parent(cast(u32, id))]
             {
                 inside[id] = true
@@ -93,10 +98,13 @@ impl FileSearchQuery
         }
 
         let includeFolders = name.count == 0
-        return index.search(name, ids, limit, accept: func|ref inside, index, includeFolders|(id)
-        {
-            return includeFolders ? inside[id] : id != 0 and inside[index.parent(id)]
-        })
+        return index.search(name,
+                            ids,
+                            limit,
+                            accept: func|ref inside, index, includeFolders|(id)
+                            {
+                                return includeFolders ? inside[id] : id != 0 and inside[index.parent(id)]
+                            })
     }
 
     private mtd const containsScope(path: string)->bool
@@ -105,6 +113,7 @@ impl FileSearchQuery
         {
             return true
         }
+
         let folderPattern = .text.toString()[until .leafStart]
         if absoluteScope(folderPattern)
         {
@@ -119,10 +128,12 @@ impl FileSearchQuery
             {
                 return false
             }
+
             if at == 0 or path[at - 1] == '/'
             {
                 return true
             }
+
             start = at + 1
         }
     }
@@ -130,8 +141,8 @@ impl FileSearchQuery
     private mtd const isScopeRoot(path: string)->bool
     {
         let folderPattern = .text.toString()[until .leafStart]
-        let suffix = folderPattern[until folderPattern.count - 1]
-        let folder = Utf8.endsWith(path, "/") ? path[until path.count - 1] : path
+        let suffix        = folderPattern[until folderPattern.count - 1]
+        let folder        = Utf8.endsWith(path, "/") ? path[until path.count - 1] : path
         if absoluteScope(folderPattern)
         {
             return Utf8.compare(folder, suffix, .Latin1NoCase) == 0

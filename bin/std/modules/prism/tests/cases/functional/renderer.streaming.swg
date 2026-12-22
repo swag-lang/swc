@@ -37,8 +37,9 @@ const LevelBytes = 262_144_u64
                            32, 96, 192, 254, 32, 96, 192, 255, 255, 255, 255, 0]
     Memory.copy(image.pixels.storage(), pixels.buffer, pixels.count)
 
-    let cook           = TextureCook.create(true, .Rgba8, linearLight: true)
-    let cooked         = expect cook.cook(image)
+    let cook   = TextureCook.create(true, .Rgba8, linearLight: true)
+    let cooked = expect cook.cook(image)
+
     // The two boxes have source weights (2, 2, 1) and (1, 2, 2) over five.
     let middle: [8] u8 = [170, 174, 188, 51, 171, 182, 220, 153]
     Swag.require(cooked.levels.count == 3)
@@ -120,9 +121,9 @@ const LevelBytes = 262_144_u64
         deref byte = cast(u8, (index * 53 + (index >> 7)) & 255)
     }
 
-    var cook   = TextureCook.create(true, .Rgba8, linearLight: false)
-    var key    = Cook.KeyBuilder.create(TextureCook.cooker())
-    cook.key   = key.finish()
+    var cook = TextureCook.create(true, .Rgba8, linearLight: false)
+    var key  = Cook.KeyBuilder.create(TextureCook.cooker())
+    cook.key = key.finish()
     let cooked = expect cook.cook(image)
     cook.write(cooked, ref cache)
 
@@ -148,7 +149,7 @@ const LevelBytes = 262_144_u64
             buffer.resize(size)
             var read = Streaming.Read{resource: TextureCook.Resource, offset: start, size, outputSize: size, destination: buffer.toSlice(), borrowedDestination: true}
             var completions: Streaming.CompletionQueue
-            let requests: [1] *Streaming.Read = [ref read]
+            let requests:    [1] *Streaming.Read = [ref read]
             reader.submit(requests, ref completions)
             Swag.require(completions.reads.count == 1 and not read.failed and read.stored.isEmpty())
             Swag.require(read.chunks.isEmpty() == localTexture and read.checkInPlace != localTexture)
@@ -158,7 +159,7 @@ const LevelBytes = 262_144_u64
             }
 
             var offset = 0_u64
-            let count = level == tail ? levels - tail : 1
+            let count  = level == tail ? levels - tail : 1
             for i in count
             {
                 let mip = cooked.levels[level + count - 1 - i].toSlice()
@@ -940,7 +941,7 @@ const LevelBytes = 262_144_u64
         }
 
         let first = halve(ref image, null)
-        let last = halve(ref first, null)
+        let last  = halve(ref first, null)
         for channel in 4
         {
             Swag.require(first.pixels[channel] == 0 and first.pixels[4 + channel] == 102)

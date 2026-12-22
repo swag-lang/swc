@@ -273,7 +273,8 @@ impl Renderer
             }
 
             if let vulkan = .deferredPipelines where .settings.tracedReflections.enabled and
-                                                     .rayStructures.isBuilt() and TracedReflections.supports(vulkan.caps)
+                                                     .rayStructures.isBuilt() and
+                                                     TracedReflections.supports(vulkan.caps)
             {
                 TracedReflections.prepareHardwareTrace(vulkan)
             }
@@ -326,13 +327,13 @@ impl Renderer
         let savedVisibility  = .visibilityInGBuffer
         defer
         {
-            .multisample = savedMultisample
+            .multisample         = savedMultisample
             .visibilityInGBuffer = savedVisibility
         }
 
         let screen = .settings.screenSpace.enabled and ScreenSpaceLighting.supports(.device.features())
-        .multisample         = .settings.samples > 1
-        let visibility       = .supportsVisibilityBuffer()
+        .multisample = .settings.samples > 1
+        let visibility = .supportsVisibilityBuffer()
         .visibilityInGBuffer = screen and visibility and .device.features().maxColorImages >= 4
         var queued: HashSet!{u64}
         var index = 0_u32

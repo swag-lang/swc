@@ -22,15 +22,15 @@ internal
     const WheelZoomStep = 1.12_f32
 
     // The measures of the tracks presentation, after `scope.midi`.
-    const LaneColumn  = 208.0     // Width of the column the names of the tracks stand in.
-    const AxisTop     = 40.0      // Distance from the strip to the line of bar numbers.
-    const PlotTop     = 60.0      // Distance from the strip to the top of the lanes.
-    const PlotBottom  = 168.0     // Room kept under the lanes for the transport and the readings.
-    const TransportRoom = 72.0    // Room kept under the key rows for the transport.
-    const LanePadding = 12.0      // Air at the top and the bottom of a lane.
-    const NoteHeight  = 7.0       // Height of the rule of a note.
-    const BarStride   = 4_u64     // Bars between two numbered bar lines.
-    const DotSize     = 8.0       // Diameter of the dot of a track.
+    const LaneColumn    = 208.0     // Width of the column the names of the tracks stand in.
+    const AxisTop       = 40.0      // Distance from the strip to the line of bar numbers.
+    const PlotTop       = 60.0      // Distance from the strip to the top of the lanes.
+    const PlotBottom    = 168.0     // Room kept under the lanes for the transport and the readings.
+    const TransportRoom = 72.0      // Room kept under the key rows for the transport.
+    const LanePadding   = 12.0      // Air at the top and the bottom of a lane.
+    const NoteHeight    = 7.0       // Height of the rule of a note.
+    const BarStride     = 4_u64     // Bars between two numbered bar lines.
+    const DotSize       = 8.0       // Diameter of the dot of a track.
 }
 
 // How the roll lays the piece out.
@@ -585,20 +585,19 @@ impl RollView
         let top    = .trackLaneTop()
         let bottom = Math.max(.clientRect().height - PlotBottom, top + 1)
 
-        let client = .clientRect()
+        let client  = .clientRect()
         let visible = Math.Rectangle{.scrollPos.x, top, client.width, bottom - top}
-        let names = .theme().createDefaultFont(.themeMetrics().defaultFontSize)
+        let names   = .theme().createDefaultFont(.themeMetrics().defaultFontSize)
         .paintTrackLanes(painter, colors, names, mono, visible, left, .scroll.stripInset() + AxisTop)
     }
 
     // The opening presentation of the reader, without a dependency on a window or scroll bar.
-    mtd paintTrackLanes(painter: *Painter, colors: *const ThemeColors, names, mono: *Font,
-                        visible: Math.Rectangle, left, axisY: f32, compact = false)
+    mtd paintTrackLanes(painter: *Painter, colors: *const ThemeColors, names, mono: *Font, visible: Math.Rectangle, left, axisY: f32, compact = false)
     {
-        let top     = visible.y
-        let bottom  = visible.bottom()
-        let spacing = visible.height / cast(f32, Math.max(.lanes.count, 1))
-        let padding = compact ? Math.min(LanePadding, spacing * 0.18) : LanePadding
+        let top        = visible.y
+        let bottom     = visible.bottom()
+        let spacing    = visible.height / cast(f32, Math.max(.lanes.count, 1))
+        let padding    = compact ? Math.min(LanePadding, spacing * 0.18) : LanePadding
         let noteHeight = compact ? Math.min(NoteHeight, Math.max(spacing * 0.24, 2)) : NoteHeight
 
         // Every fourth bar is numbered and drawn across the lanes; the first stands at the edge.
@@ -650,12 +649,12 @@ impl RollView
                 continue
             }
 
-            let index  = cast(u64, .laneOfTrack[note.track])
-            let lane   = ref .lanes[index]
+            let index   = cast(u64, .laneOfTrack[note.track])
+            let lane    = ref .lanes[index]
             let laneTop = top + cast(f32, index) * spacing
-            let range  = Math.max(cast(f32, lane.highKey - lane.lowKey), 1)
-            let spread = Math.max(spacing - 2 * padding - noteHeight, 0)
-            var color  = colors.series[index % colors.series.count]
+            let range   = Math.max(cast(f32, lane.highKey - lane.lowKey), 1)
+            let spread  = Math.max(spacing - 2 * padding - noteHeight, 0)
+            var color   = colors.series[index % colors.series.count]
             if .isTrackFaint(lane.track)
             {
                 color = Color.lerp(colors.ground, color, 0.35)
@@ -673,7 +672,7 @@ impl RollView
             let laneTop = top + cast(f32, index) * spacing
             let x       = visible.x + (compact ? 12 : ContentInset + 20)
             let isFaint = .isTrackFaint(lane.track)
-            var color = colors.series[index % colors.series.count]
+            var color   = colors.series[index % colors.series.count]
             if isFaint
             {
                 color = Color.lerp(colors.ground, color, 0.35)

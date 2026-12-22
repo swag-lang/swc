@@ -22,11 +22,11 @@ internal struct LevelChoice
 // Where one draw stands between levels of detail, kept from frame to frame.
 internal struct LevelTransition
 {
-    shown:    u32     // Level the draw shows, or fades from.
-    target:   u32     // Level it fades toward; `shown` when it does not.
-    progress: f32     // Share of the pixels `target` draws.
-    frame:    u64     // Last frame that drew it.
-    generation: u32   // Owner of the instance slot.
+    shown:      u32     // Level the draw shows, or fades from.
+    target:     u32     // Level it fades toward; `shown` when it does not.
+    progress:   f32     // Share of the pixels `target` draws.
+    frame:      u64     // Last frame that drew it.
+    generation: u32     // Owner of the instance slot.
 }
 
 // The levels of detail the draws of a renderer show, and their crossfades (std.prism.024).
@@ -98,9 +98,12 @@ internal impl LevelFades
     mtd advance(key: u64, levels: [..] const GpuMeshLevel, resident: u32, scale, allowed: f32, generation: u32 = 0)->LevelChoice
     {
         let found = .transitions.tryFind(key)
+
         // A replacement pack can publish fewer levels than the previous layout.
-        if not found or found.value.generation != generation or
-           found.value.shown >= levels.count or found.value.target >= levels.count
+        if not found or
+           found.value.generation != generation or
+           found.value.shown >= levels.count or
+           found.value.target >= levels.count
         {
             let level = chooseLevel(levels, resident, NoLevel, scale, allowed, .hysteresis)
             let fresh = LevelTransition{shown: level, target: level, frame: .frame, generation}
@@ -112,6 +115,7 @@ internal impl LevelFades
             {
                 discard .transitions.add(key, fresh)
             }
+
             return {level: level}
         }
 

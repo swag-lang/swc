@@ -77,6 +77,7 @@ func writeZipFixture()->String
                 Swag.require(index < expected.count and item.id == expected[index] and not item.disabled)
                 index += 1
             }
+
             Swag.require(index == expected.count)
             handled = true
             Swag.require(host.clickPopupMenuItem(ViewerCommands.OpenChosen))
@@ -117,11 +118,11 @@ func buildZipLinkFixture()->Array!{u8}
     entries[0].name = "art.svg"
     entries[0].plain.add("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"18\" height=\"12\"><rect width=\"18\" height=\"12\" fill=\"red\"/></svg>")
     entries[0].packed = entries[0].plain
-    entries[1].name = "note.rtf"
+    entries[1].name   = "note.rtf"
     entries[1].plain.add("{\\rtf1\\ansi Embedded note}")
     entries[1].packed = entries[1].plain
-    entries[2].name = "pages.pdf"
-    entries[2].plain = expect File.readAllBytes(scopeTestFixturePath("pdf/sample.pdf"))
+    entries[2].name   = "pages.pdf"
+    entries[2].plain  = expect File.readAllBytes(scopeTestFixturePath("pdf/sample.pdf"))
     entries[2].packed = entries[2].plain
     let path = Gui.Testing.tempFilePath("scope-archive-content-", ".zip")
     defer discard catch File.delete(path)
@@ -142,6 +143,7 @@ func buildZipLinkFixture()->Array!{u8}
             index = position
             break
         }
+
         Swag.require(index != Swag.U64.Max)
         openArchiveMember(ref host, explorer, index)
         completeQueuedViewerFile(ref host, window)
@@ -167,6 +169,7 @@ func buildZipLinkFixture()->Array!{u8}
             let pdf = assume cast(*PdfDocument.Panel, window.currentView)
             Swag.require(pdf.pdfView.pageCount() != 0)
         }
+
         window.openExplorer(path)
         completeExplorer(ref host, explorer)
     }
@@ -180,7 +183,7 @@ func buildZipLinkFixture()->Array!{u8}
     var host: Testing.HeadlessHost
     host.setup(920, 680)
     defer host.shutdown()
-    let workspace = ViewerWorkspace.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let workspace     = ViewerWorkspace.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let archiveWindow = workspace.primary
     archiveWindow.openExplorer(path)
     let archive = unwrap archiveWindow.explorer
@@ -197,13 +200,14 @@ func buildZipLinkFixture()->Array!{u8}
             Swag.require(clicked)
         }
     }
+
     archive.showEntryMenu(0, archive.surfaceRect().center())
     host.app.sigFrame.clear()
     host.pump()
     Swag.require(clicked)
     Swag.require(workspace.scenes.count == 2)
     Swag.require(archiveWindow.explorerActive)
-    let document = workspace.activeDocument()
+    let document    = workspace.activeDocument()
     let destination = unwrap document.explorer
     completeExplorer(ref host, destination)
     completeArchiveMemberOpen(ref host, destination)
@@ -215,7 +219,7 @@ func buildZipLinkFixture()->Array!{u8}
     workspace.selectScene(1)
     Swag.require(workspace.activeDocument() == document and not document.isExploring())
     document.runFileAction(TabCommands.OpenItem, document.currentFile)
-    let another = workspace.activeDocument()
+    let another       = workspace.activeDocument()
     let anotherSource = unwrap another.explorer
     completeExplorer(ref host, anotherSource)
     completeArchiveMemberOpen(ref host, anotherSource)
@@ -604,7 +608,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     var session:         ViewerSession = {}
     with var pluginHost: ViewerPluginHost
     {
-        .sourceContent = null
+        .sourceContent   = null
         .thumbnail       = false
         .embedded        = false
         .session         = ref session
@@ -909,7 +913,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
         Swag.require(child.packedRange.known and child.packedRange.length == child.member.compressedSize)
         Swag.require(explorer.archiveBudgetFor(explorer.listing.path).members == level)
         let crumbs = ref explorer.address.breadcrumb.items
-        let shown = crumbs.count - level
+        let shown  = crumbs.count - level
         Swag.require(crumbs[shown - 1].name == Path.fileName(root))
         for ancestor in shown until crumbs.count
         {

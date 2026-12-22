@@ -365,7 +365,7 @@ private impl EmbeddedViewer
         var next:      ViewerSession
         with var host: ViewerPluginHost
         {
-            .sourceContent = null
+            .sourceContent   = null
             .thumbnail       = me.informationOnly or me.owner.thumbnailMode
             .embedded        = true
             .session         = ref next

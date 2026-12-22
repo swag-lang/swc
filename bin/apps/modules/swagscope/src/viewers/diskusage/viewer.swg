@@ -160,8 +160,8 @@ impl Panel
         let bar = stripFor(me, 56)
         discard addHeaderAction(bar, .Export, texts().ui_Export, Action.Export)
         .refreshButton = addHeaderAction(bar, .Update, texts().ui_Refresh, Action.Refresh)
-        .stop = addHeaderAction(bar, .Stop, texts().ui_Stop, Action.Stop)
-        .pause = addHeaderAction(bar, .Pause, texts().ui_Pause, Action.Pause)
+        .stop          = addHeaderAction(bar, .Stop, texts().ui_Stop, Action.Stop)
+        .pause         = addHeaderAction(bar, .Pause, texts().ui_Pause, Action.Pause)
         with .metric = ComboBox.create(bar, {0, 0, 144, 32}, "scope.diskUsage.sizeMetric")
         {
             .dockStyle = .Right
@@ -189,10 +189,11 @@ impl Panel
         let statusBar = stripFor(me, .themeMetrics().hintLine_Height, .Bottom)
         with .spinner = Spinner.create(statusBar)
         {
-            .dockStyle = .Left
+            .dockStyle       = .Left
             .backgroundStyle = .Transparent
             .hide()
         }
+
         .status = addLabel(statusBar, "", dock: .Center, fixed: true)
     }
 
@@ -278,7 +279,10 @@ impl Panel
         let tools = stripFor(parent, 36)
         with .mapButton = IconButton.createQuiet(tools, Action.MapMenu)
         {
+            // The control measures its glyph with its words, so the glyph comes first.
             .dockStyle = .Right
+            .maxSize.y = .themeMetrics().quiet_Height
+            .setIcon(.theme().icon(.Grid, themeRowIconSize(.themeMetrics())))
             .setQuietText(texts().ui_Treemap)
         }
 
@@ -295,9 +299,12 @@ impl Panel
         with .clearType = IconButton.createQuiet(tools, Action.ClearType, menu: false)
         {
             .dockStyle = .Right
+            .maxSize.y = .themeMetrics().quiet_Height
+            .setIcon(.theme().icon(.Filter, themeRowIconSize(.themeMetrics())))
             .setQuietText(texts().ui_ClearType)
             .hide()
         }
+
         addSectionTitle(tools, texts().ui_FileTypes)
         .createTypeList(parent)
     }
@@ -332,14 +339,18 @@ impl Panel
                 }
             }
 
-            .sigLeftDoubleClicked += func|panel = me|(_, _)
-            {
-                panel.sendCommandEvent(Action.Open)
-            }
+            .sigLeftDoubleClicked += func|panel = me|(_, _) { panel.activateSelection() }
+            .sigExpanded  += func|panel = me|(_, line) { panel.toggleRow(line.index) }
+            .sigCollapsed += func|panel = me|(_, line) { panel.toggleRow(line.index) }
 
             .sigRightClicked += func|panel = me|(_, point)
             {
-                panel.showSelectionMenu(point)
+                let row = panel.filesList.focusIndex
+                if row < panel.projected.rows.count
+                {
+                    panel.selectEntry(panel.projected.rows[row].entry.id, fromList: true)
+                    panel.showSelectionMenu(panel.filesList.listView.localToSurface(point))
+                }
             }
         }
 
@@ -347,7 +358,7 @@ impl Panel
         {
             if evt.key == .Return
             {
-                panel.sendCommandEvent(Action.Open)
+                panel.activateSelection()
                 evt.accepted = true
             }
         }
@@ -364,7 +375,7 @@ impl Panel
             .addColumn(texts().ui_Extension, 84)
             .header.addColumn(texts().ui_Size, 76, {}, .Right)
             .header.addColumn(texts().ui_Files, 72, {}, .Right)
-            .onFillVirtualLine   = ref fillTypeRow
+            .onFillVirtualLine       = ref fillTypeRow
             .header.sigColumnClicked += func|panel = me|(_, column)
             {
                 let columns = ["Extension", "Size", "Files"]
@@ -374,10 +385,13 @@ impl Panel
                     panel.sendCommandEvent(TypeSortAction, [option.toString()])
                 }
             }
+
             .sigSelectionChanged += func|panel = me|(list)
             {
                 let index = list.focusIndex
-                if not panel.updating and index < panel.projected.types.count and list.isLineSelected(index)
+                if not panel.updating and
+                   index < panel.projected.types.count and
+                   list.isLineSelected(index)
                 {
                     let option = Format.toString("--extension=%", panel.projected.types[index].name)
                     panel.sendCommandEvent(FilterTypeAction, [option.toString()])
@@ -389,14 +403,14 @@ impl Panel
     mtd refresh()
     {
         .stopTimer(ref .liveTimer)
-        .live = .Unavailable
-        .livePending = false
-        .cached = false
-        .restoring = false
-        .upgradePending = false
-        .preview = {}
-        .volumeMetadata = false
-        .folderScan = false
+        .live                    = .Unavailable
+        .livePending             = false
+        .cached                  = false
+        .restoring               = false
+        .upgradePending          = false
+        .preview                 = {}
+        .volumeMetadata          = false
+        .folderScan              = false
         .resetPending            = true
         .awaitingFirstProjection = true
         .query.visibleRoot       = 0
@@ -429,7 +443,7 @@ impl Panel
             return
         }
 
-        let scan = .state == .Running
+        let scan   = .state == .Running
         let follow = .livePending and .state == .Complete
         if not scan and
            not follow and
@@ -450,11 +464,11 @@ impl Panel
                     revealPath: #move .revealPending,
                     revealDirectory: .revealDirectory,
                     toggles: #move .toggles}
-        .requestRevision   = .displayRevision
-        .query.reveal      = false
-        .resetPending      = false
-        .projectPending    = false
-        .livePending       = false
+        .requestRevision = .displayRevision
+        .query.reveal    = false
+        .resetPending    = false
+        .projectPending  = false
+        .livePending     = false
         let panel = me
         .work.start(func|panel|()->WorkResult fail
         {
@@ -569,30 +583,61 @@ impl Panel
             return
         }
 
-        if .selected.directory
-        {
-            .toggles.add({.selected.id, .projected.mode == .Tree and .projected.filtered})
-            .requestProjection()
-        }
-        else if not .selected.link
+        if .selected.directory or not .selected.link
         {
             let option = Format.toString("--path=%", .selected.path)
-            .sendCommandEvent(ViewerCommands.Open, [option.toString()])
+            .sendCommandEvent(.selected.directory ? ViewerCommands.OpenPlace : ViewerCommands.Open, [option.toString()])
         }
     }
 
-    private mtd showSelectionMenu(position: Math.Point)
+    // Answers a double click or Enter: a folder of the tree opens in place, anything else in Scope.
+    private mtd activateSelection()
+    {
+        if .hasSelection and .selected.directory and .projected.mode == .Tree
+        {
+            .toggleFolder(.selected.id)
+        }
+        else
+        {
+            .sendCommandEvent(Action.Open)
+        }
+    }
+
+    private mtd toggleRow(row: u32)
+    {
+        if row < .projected.rows.count
+        {
+            .toggleFolder(.projected.rows[row].entry.id)
+        }
+    }
+
+    private mtd toggleFolder(id: u32)
+    {
+        .toggles.add({id, .projected.mode == .Tree and .projected.filtered})
+        .requestProjection()
+    }
+
+    // Offers what the Explorer offers for the same file or folder. The analysis is left out: this
+    // is already it.
+    mtd showSelectionMenu(position: Math.Point)
     {
         if not .hasSelection
         {
             return
         }
 
-        let menu = MenuCtrl.createPopup(.filesList, owner: me)
+        let window = viewerWindowFor(me)
+        if .selected.directory
+        {
+            window.showLocationMenu(.selected.path, position, directory: true, place: true, analyze: false)
+            return
+        }
+
+        let menu = MenuCtrl.createPopup(window, owner: window)
         menu.addItem(Action.Open)
-        menu.addItem(Action.Locate)
-        menu.addItem(Action.CopyPath)
-        discard menu.doModal(.filesList.listView.localToSurface(position), autoDestroy: true)
+        window.addFileActions(menu)
+        setPathMenuArguments(menu, .selected.path)
+        discard menu.doModal(position, autoDestroy: true)
     }
 
     private mtd locateSelection()
@@ -641,7 +686,7 @@ impl Panel
                             help: "Compare file contents and group identical files.")
         discard entries.add(labels.ui_Export, .Export, func|panel|() { panel.chooseExport() }, disabled: not .projected.ready, bindId: Action.Export, help: "Save the scan results to a CSV or JSON report.")
         discard entries.add(.query.allocated ? labels.ui_Allocated : labels.ui_Logical, .Histogram, func|panel|() { panel.toggleMetric() }, bindId: Action.Metric, help: "Switch between logical size and filesystem allocation.")
-        discard entries.add(labels.ui_OpenFile, .OpenFile, func|panel|() { panel.openSelection() }, disabled: noSelection, bindId: Action.Open, help: "Open or zoom into the selected file or folder.")
+        discard entries.add(labels.ui_OpenFile, .OpenFile, func|panel|() { panel.openSelection() }, disabled: noSelection, bindId: Action.Open, help: "Open the selected file, or show the selected folder in the Explorer.")
         discard entries.add(labels.ui_Locate, .Folder, func|panel|() { panel.locateSelection() }, disabled: noSelection, bindId: Action.Locate, help: "Reveal the selected file or folder in the system file manager.")
         discard entries.add(labels.ui_CopyPath, .Copy, func|panel|() { Clipboard.setString(panel.selected.path) }, disabled: noSelection, bindId: Action.CopyPath, help: "Copy the full path of the selected entry.")
     }
@@ -658,6 +703,7 @@ impl Panel
         {
             .query.visibleRoot = 0
         }
+
         .resultsPending = mode != .Tree
         .clearSelection()
         .filesList.setVirtualCount(0)
@@ -791,13 +837,13 @@ private impl IWnd for Panel
         let error     = .work.finishDiagnostic(ref outcome)
         if not cancelled
         {
-            .cached = outcome.cached
-            .restoring = outcome.restoring
+            .cached         = outcome.cached
+            .restoring      = outcome.restoring
             .upgradePending = outcome.upgradePending
-            .preview = outcome.preview
+            .preview        = outcome.preview
             .volumeMetadata = outcome.volumeMetadata
-            .folderScan = outcome.folderScan
-            .live = outcome.live
+            .folderScan     = outcome.folderScan
+            .live           = outcome.live
             if .displayRevision == .requestRevision
             {
                 .resultsPending = outcome.resultsPending
@@ -841,20 +887,22 @@ private impl IWnd for Panel
             {
                 .stopTimer(ref .liveTimer)
             }
+
             .livePending = .livePending or (outcome.liveMore and .state == .Complete)
-            .nextPath = #move outcome.path
+            .nextPath    = #move outcome.path
         }
 
         if not cancelled and outcome.projection.ready and .displayRevision == .requestRevision
         {
-            .discarded = #move .projected
-            .projected = #move outcome.projection
+            .discarded               = #move .projected
+            .projected               = #move outcome.projection
             .awaitingFirstProjection = false
-            .query.visibleRoot = .projected.root.id
+            .query.visibleRoot       = .projected.root.id
             if outcome.selectionRemoved
             {
                 .clearSelection()
             }
+
             .publishProjection()
         }
         else
@@ -888,13 +936,15 @@ private func stripFor(parent: *Wnd, height: f32, dock = DockStyle.Top)->*Wnd
 
 private func addHeaderAction(parent: *Wnd, icon: ThemeIcons, title: string, command: WndId)->*IconButton
 {
-    let size = themeRowIconSize(parent.themeMetrics())
+    let size        = themeRowIconSize(parent.themeMetrics())
     with let button = IconButton.create(parent, parent.theme().icon(icon, size), {0, 0, 32, 32}, command, flags: .IconOnly | .CenterContent)
     {
         .dockStyle = .Right
-        .toolTip = title
+        .maxSize.y = 32
+        .toolTip   = title
         .setForm(.Rectangle)
     }
+
     return button
 }
 

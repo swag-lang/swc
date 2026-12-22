@@ -1025,6 +1025,119 @@ SWC_TEST_BEGIN(LoopUnroll_ClampSelectsBecomePackedMinMax)
 }
 SWC_TEST_END()
 
+// Two bytes or words extended to 32 bits, added or subtracted there and clamped to the range of the
+// element are one packed saturating operation. Another bound, or an unsigned clamp of a difference
+// that may be negative, keeps the scalar loop.
+SWC_TEST_BEGIN(LoopUnroll_ClampedNarrowSumBecomesSaturatingLanes)
+{
+    constexpr MicroReg out   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg left  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg right = MicroReg::virtualIntReg(3);
+    constexpr MicroReg count = MicroReg::virtualIntReg(4);
+    constexpr MicroReg low   = MicroReg::virtualIntReg(5);
+    constexpr MicroReg high  = MicroReg::virtualIntReg(6);
+    constexpr MicroReg index = MicroReg::virtualIntReg(7);
+    constexpr MicroReg a     = MicroReg::virtualIntReg(8);
+    constexpr MicroReg b     = MicroReg::virtualIntReg(9);
+
+    struct Shape
+    {
+        MicroOpBits width;
+        bool        isSigned;
+        MicroOp     operation;
+        int64_t     low;
+        int64_t     high;
+        MicroCond   below;    // Equal leaves the low clamp out
+        MicroCond   above;    // Equal leaves the high clamp out
+        MicroOp     expected; // Move when the loop must stay scalar
+    };
+    const Shape shapes[] = {
+        {MicroOpBits::B16, true, MicroOp::Add, -32768, 32767, MicroCond::Less, MicroCond::Greater, MicroOp::VecSatAddS16},
+        {MicroOpBits::B16, true, MicroOp::Subtract, -32768, 32767, MicroCond::LessOrEqual, MicroCond::GreaterOrEqual, MicroOp::VecSatSubS16},
+        {MicroOpBits::B8, true, MicroOp::Add, -128, 127, MicroCond::Less, MicroCond::Greater, MicroOp::VecSatAddS8},
+        {MicroOpBits::B8, false, MicroOp::Add, 0, 255, MicroCond::Equal, MicroCond::Greater, MicroOp::VecSatAddU8},
+        {MicroOpBits::B8, false, MicroOp::Add, 0, 255, MicroCond::Equal, MicroCond::Above, MicroOp::VecSatAddU8},
+        {MicroOpBits::B8, false, MicroOp::Subtract, 0, 255, MicroCond::Less, MicroCond::Equal, MicroOp::VecSatSubU8},
+        {MicroOpBits::B16, false, MicroOp::Subtract, 0, 65535, MicroCond::Less, MicroCond::Greater, MicroOp::VecSatSubU16},
+        {MicroOpBits::B16, true, MicroOp::Add, -32768, 32766, MicroCond::Less, MicroCond::Greater, MicroOp::Move},
+        {MicroOpBits::B16, true, MicroOp::Add, -32768, 32767, MicroCond::Equal, MicroCond::Greater, MicroOp::Move},
+        {MicroOpBits::B16, true, MicroOp::Add, -32768, 32767, MicroCond::Less, MicroCond::Above, MicroOp::Move},
+        {MicroOpBits::B8, false, MicroOp::Subtract, 0, 255, MicroCond::Equal, MicroCond::Above, MicroOp::Move},
+        {MicroOpBits::B8, false, MicroOp::Subtract, 0, 255, MicroCond::Below, MicroCond::Equal, MicroOp::Move},
+    };
+
+    for (const Shape& shape : shapes)
+    {
+        MicroBuilder             builder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.vectorize = true;
+        builder.setBackendBuildCfg(config);
+
+        const auto&    conv     = CallConv::get(CallConvKind::Swag);
+        const auto     header   = builder.createLabel();
+        const auto     exit     = builder.createLabel();
+        const uint64_t scale    = getNumBytes(shape.width);
+        const ApInt    lowBound = ApInt(static_cast<uint32_t>(shape.low), 32);
+        const ApInt    upBound  = ApInt(static_cast<uint32_t>(shape.high), 32);
+        builder.emitLoadRegReg(out, conv.intArgRegs[0], MicroOpBits::B64);
+        builder.emitLoadRegReg(left, conv.intArgRegs[1], MicroOpBits::B64);
+        builder.emitLoadRegReg(right, conv.intArgRegs[2], MicroOpBits::B64);
+        builder.emitLoadRegReg(count, conv.intArgRegs[3], MicroOpBits::B64);
+        builder.emitLoadRegImm(low, lowBound, MicroOpBits::B32);
+        builder.emitLoadRegImm(high, upBound, MicroOpBits::B32);
+        builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+        builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        for (const auto& [value, base] : {std::pair{a, left}, std::pair{b, right}})
+        {
+            const MicroReg address = MicroReg::virtualIntReg(value == a ? 10 : 11);
+            builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, base, index, scale, 0, MicroOpBits::B64);
+            if (shape.isSigned)
+                builder.emitLoadSignedExtendRegMem(value, address, 0, MicroOpBits::B32, shape.width);
+            else
+                builder.emitLoadZeroExtendRegMem(value, address, 0, MicroOpBits::B32, shape.width);
+        }
+
+        builder.emitOpBinaryRegReg(a, b, shape.operation, MicroOpBits::B32);
+        if (shape.below != MicroCond::Equal)
+        {
+            builder.emitCmpRegImm(a, lowBound, MicroOpBits::B32);
+            builder.emitLoadCondRegReg(a, low, shape.below, MicroOpBits::B32);
+        }
+        if (shape.above != MicroCond::Equal)
+        {
+            builder.emitCmpRegImm(a, upBound, MicroOpBits::B32);
+            builder.emitLoadCondRegReg(a, high, shape.above, MicroOpBits::B32);
+        }
+
+        builder.emitLoadAmcMemReg(out, index, scale, 0, MicroOpBits::B64, a, shape.width);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.placeLabel(exit);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+        uint32_t saturating = 0;
+        uint32_t packed     = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const auto* ops = inst.ops(builder.operands());
+            if (!ops || inst.op != MicroInstrOpcode::OpBinaryRegRegReg || ops[3].opBits != MicroOpBits::B256)
+                continue;
+            ++packed;
+            saturating += ops[4].microOp == shape.expected;
+        }
+
+        if (shape.expected == MicroOp::Move ? packed != 0 : saturating == 0 || packed != saturating)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A byte loop `c[i] = a[i] + b[i]` over u8 arrays runs in the native 8-bit width. Its lanes
 // are single bytes, so the vector loop uses the packed byte add.
 SWC_TEST_BEGIN(LoopUnroll_ByteLanesBecomePackedByteAdd)

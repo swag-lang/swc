@@ -110,19 +110,12 @@ private func previewImageData(isGray: bool)->Array!{u8} fail
     var reader = #move expect Reader.open(fileName)
     for reduced in [false, true]
     {
-        var error: Swag.Error
-        discard catch reader.renderPage(0, {reduceJpeg2000Images: reduced, maxDimension: 0}) into error
-        Swag.require(error.value() is Errors.BadParameterError)
-        discard catch reader.renderPage(0, {reduceJpeg2000Images: reduced, maxPixels: 0}) into error
-        Swag.require(error.value() is Errors.BadParameterError)
-        discard catch reader.renderPage(0, {reduceJpeg2000Images: reduced, maxDimension: 10}) into error
-        Swag.require(Errors.message(error.value()) == "rendered PDF page exceeds the configured dimension limit")
-        discard catch reader.renderPage(0, {reduceJpeg2000Images: reduced, maxPixels: 10}) into error
-        Swag.require(Errors.message(error.value()) == "rendered PDF page exceeds the configured pixel limit")
+        requireError(try reader.renderPage(0, {reduceJpeg2000Images: reduced, maxDimension: 0}), Errors.BadParameterError)
+        requireError(try reader.renderPage(0, {reduceJpeg2000Images: reduced, maxPixels: 0}), Errors.BadParameterError)
+        requireError(try reader.renderPage(0, {reduceJpeg2000Images: reduced, maxDimension: 10}), message: "rendered PDF page exceeds the configured dimension limit")
+        requireError(try reader.renderPage(0, {reduceJpeg2000Images: reduced, maxPixels: 10}), message: "rendered PDF page exceeds the configured pixel limit")
     }
 
-    var malformed: Swag.Error
-    discard catch reader.renderPage(0, {reduceJpeg2000Images: true}) into malformed
-    Swag.require(malformed.value() is Errors.InvalidFormatError)
+    requireError(try reader.renderPage(0, {reduceJpeg2000Images: true}), Errors.InvalidFormatError)
     Swag.require(reader.parser.jpxPreviewScale == 0 and not reader.parser.jpxPreviewCache.count)
 }

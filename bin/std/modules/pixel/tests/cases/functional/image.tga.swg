@@ -47,10 +47,7 @@ func addTgaPaletteColor(cb: *ConcatBuffer, b, g, r: u8)
 
 private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
 {
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("limited.tga", bytes, options) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("limited.tga", bytes, options))
 }
 
 // Decode every 16-bit word plus an odd tail, with unaligned buffers and sentinels.
@@ -990,11 +987,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     cb.addNative(2_u8)
     cb.addNative(3_u8)
 
-    var img: Image
-    var err28Outcome: Swag.Error
-    catch { img = try Image.decode("bad.tga", nnBytes(cb.toSlice()), {}) } into err28Outcome
-    let err28 = err28Outcome.value()
-    Swag.require(err28 != null)
+    requireError(try Image.decode("bad.tga", nnBytes(cb.toSlice()), {}))
 }
 
 // Error: color-mapped images require palette data.
@@ -1004,11 +997,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     addTgaImageHeader(ref cb, TGA_TYPE_MAP, 8_u8, 0_u8, 1_u16, 1_u16)
     cb.addNative(0_u8)
 
-    var img: Image
-    var err29Outcome: Swag.Error
-    catch { img = try Image.decode("bad.tga", nnBytes(cb.toSlice()), {}) } into err29Outcome
-    let err29 = err29Outcome.value()
-    Swag.require(err29 != null)
+    requireError(try Image.decode("bad.tga", nnBytes(cb.toSlice()), {}))
 }
 
 // Error: row interleaving modes are unsupported and cannot be decoded as sequential rows.
@@ -1026,10 +1015,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     cb.addNative(8_u8)
     cb.addNative(9_u8)
 
-    var img: Image
-    var interlaceErrorOutcome: Swag.Error
-    catch { img = try Image.decode("interleaved.tga", nnBytes(cb.toSlice()), {}) } into interlaceErrorOutcome
-    Swag.require(interlaceErrorOutcome.value() != null)
+    requireError(try Image.decode("interleaved.tga", nnBytes(cb.toSlice()), {}))
 }
 
 // Encode full SIMD blocks and tails from RGB/RGBA into TGA's BGR/BGRA order.
@@ -1382,8 +1368,6 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     for pixelFormat in [PixelFormat.GrayAlpha8, PixelFormat.Gray16]
     {
         let image = Image.create(1, 1, pixelFormat)
-        var errorOutcome: Swag.Error
-        catch { discard try image.encodeToBytes("unsupported.tga") } into errorOutcome
-        Swag.require(errorOutcome.value() != null)
+        requireError(try image.encodeToBytes("unsupported.tga"))
     }
 }

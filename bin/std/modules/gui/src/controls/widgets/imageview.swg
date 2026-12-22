@@ -2,6 +2,14 @@
 
 using Core, Pixel
 
+// Chooses which extent of the picture [[Gui.ImageView]] matches to its viewport in fitted mode.
+enum ImageViewFit
+{
+    Whole      // The complete picture stays visible.
+    Width      // The picture spans the viewport's width; a tall one is panned vertically.
+    Height     // The picture spans the viewport's height; a wide one is panned horizontally.
+}
+
 // Displays a still image or image set with viewer-oriented zooming and panning.
 //
 // The view owns its image data and renderer texture. Mouse-wheel zoom is centred on the pointer,
@@ -20,12 +28,15 @@ struct ImageView
 
         readonly
         {
-            zoom:       f32  = 1          // Requested scale outside fitted mode.
-            isFitted:   bool = true       // Whether the image is scaled to the available viewport.
-            panOffset:  Math.Point        // Image-centre offset from the viewport centre, in logical units.
-            movie:      Movie             // Image-set playback state, or an empty movie for a still image.
-            rotationQuarterTurns: u32     // Clockwise quarter turns applied to the displayed content.
-            isMirrored: bool              // Whether the displayed content is reflected before rotation.
+            zoom:       f32  = 1              // Requested scale outside fitted mode.
+            isFitted:   bool = true           // Whether the image is scaled to the available viewport.
+            fit:        ImageViewFit          // Extent matched to the viewport in fitted mode.
+            gridZoom:   f32                   // Smallest scale showing the pixel grid, or zero without one.
+            panOffset:  Math.Point            // Image-centre offset from the viewport centre, in logical units.
+            movie:      Movie                 // Image-set playback state, or an empty movie for a still image.
+            rotationQuarterTurns: u32         // Clockwise quarter turns applied to the displayed content.
+            isMirrored: bool                  // Whether the displayed content is reflected before rotation.
+            sampling:   InterpolationMode     // How texels are read when the picture is scaled.
         }
     }
 
@@ -40,6 +51,7 @@ struct ImageView
     regionIndex:  u32
     tileRender:   ImageViewTileRender
     fitPreview:   ImageViewFitPreview
+    pixelFilter:  ImageViewFilterState
     tiledImage:   bool
 
     // Size of the planar picture the view shows, in its own pixels.
@@ -208,9 +220,52 @@ private impl ImageView
         return result
     }
 
+    // Draws the visible edges of the source pixels, in a tone that reads over light and dark ones.
+    mtd paintPixelGrid(painter: *Painter, client: Math.Rectangle)
+    {
+        if not .showsPixelGrid()
+        {
+            return
+        }
+
+        let content = .contentRect()
+        let visible = Math.Rectangle.intersect(client, content)
+        let frame   = .regionFrame()
+        let image   = .currentImage()
+        let turned  = (.rotationQuarterTurns & 1) != 0
+        let across  = frame ? frame.width : image.width
+        let down    = frame ? frame.height : image.height
+        let pitchX  = content.width / cast(f32, turned ? down : across)
+        let pitchY  = content.height / cast(f32, turned ? across : down)
+        let hair    = 1 / painter.contentScale()
+        let tone    = Color{r: 128, g: 128, b: 128, a: 150}
+
+        let firstX = cast(s32, Math.ceil((visible.x - content.x) / pitchX))
+        let lastX  = cast(s32, Math.floor((visible.right() - content.x) / pitchX))
+        for index in firstX until Math.max(lastX + 1, firstX)
+        {
+            let x = painter.snapToDeviceX(content.x + cast(f32, index) * pitchX)
+            painter.fillRect(Math.Rectangle{x, visible.y, hair, visible.height}, tone)
+        }
+
+        let firstY = cast(s32, Math.ceil((visible.y - content.y) / pitchY))
+        let lastY  = cast(s32, Math.floor((visible.bottom() - content.y) / pitchY))
+        for index in firstY until Math.max(lastY + 1, firstY)
+        {
+            let y = painter.snapToDeviceY(content.y + cast(f32, index) * pitchY)
+            painter.fillRect(Math.Rectangle{visible.x, y, visible.width, hair}, tone)
+        }
+    }
+
     mtd updateUploadedFrame()
     {
-        let frame = ref .movie.frame
+        var filtered: Image
+        if .pixelFilter.isActive()
+        {
+            filtered = .pixelFilter.filtered(ref .movie.frame)
+        }
+
+        let frame = filtered.isValid() ? ref filtered : ref .movie.frame
         if not .uploadedTexture.isValid() or
            .uploadedTexture.width != frame.width or
            .uploadedTexture.height != frame.height or
@@ -244,6 +299,7 @@ private impl ImageView
         let oldRect = .contentRect()
 
         .isFitted = false
+        .fit      = .Whole
         .zoom     = Math.clamp(value, MinZoom, MaxZoom)
 
         if anchor and oldRect.width > 0 and oldRect.height > 0 and oldZoom > 0
@@ -307,7 +363,9 @@ impl IWnd for ImageView
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
-        if evt.task == ref .tileRender.task or evt.task == ref .fitPreview.task
+        if evt.task == ref .tileRender.task or
+           evt.task == ref .fitPreview.task or
+           evt.task == ref .pixelFilter.task
         {
             .invalidate()
         }
@@ -334,6 +392,7 @@ impl IWnd for ImageView
         if .hasDrawing() or (.tiledImage and not fit.isValid())
         {
             .paintTiledContent(painter, client)
+            .paintPixelGrid(painter, client)
             return
         }
 
@@ -342,7 +401,13 @@ impl IWnd for ImageView
             .tileRender.cancel()
         }
 
-        let texture = fit.isValid() ? fit : .uploadedTexture
+        var texture  = fit.isValid() ? fit : .uploadedTexture
+        let filtered = .filteredTexture(painter)
+        if filtered.isValid()
+        {
+            texture = filtered
+        }
+
         if not .hasContent() or not texture.isValid()
         {
             painter.fillRect(client, .themeColors().view_Bk)
@@ -353,7 +418,7 @@ impl IWnd for ImageView
         let destination = .contentRect()
         let sourceRect  = .sourceRect()
         let tint        = .themeColors().imageRect_Fg
-        let transparent = source.isValid() and source.pixelFormat.hasAlpha()
+        let transparent = source.isValid() and source.pixelFormat.hasAlpha() and texture.pixelFormat.hasAlpha()
 
         // A picture that covers the view with opaque samples hides the ground completely, and a
         // video repaints this view as many times a second as it has frames. Filling first would
@@ -363,6 +428,9 @@ impl IWnd for ImageView
             painter.fillRect(client, .themeColors().view_Bk)
         }
 
+        let sampling = painter.interpolationMode()
+        painter.setInterpolationMode(.sampling)
+        defer painter.setInterpolationMode(sampling)
         if transparent
         {
             painter.fillRect(destination, Brush.createHatch(.CheckBoardLarge, .themeColors().colorPicker_BackAlpha))
@@ -380,6 +448,7 @@ impl IWnd for ImageView
             painter.drawTexture(sourceRect, texture, tint)
         }
 
+        .paintPixelGrid(painter, client)
         if .movie.isValid() and .movie.frameCount > 1 and not .movie.isPaused
         {
             .invalidate()
@@ -453,6 +522,9 @@ impl ImageView
     const MinZoom = 0.02_f32     // Smallest supported scale.
     const MaxZoom = 64.0_f32     // Largest supported scale.
 
+    // Smallest distance between two lines of the pixel grid, in logical units.
+    const MinGridSpacing = 4.0_f32
+
     // Creates an empty image viewer.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ImageView
@@ -503,6 +575,7 @@ impl ImageView
         .planarHeight         = 0
         .zoom                 = 1
         .isFitted             = true
+        .fit                  = .Whole
         .panOffset            = {}
         .rotationQuarterTurns = 0
         .isMirrored           = false
@@ -1030,12 +1103,14 @@ impl ImageView
     private mtd clearForReplacement(scaleRatio: f32)
     {
         let fitted = .isFitted
+        let fit    = .fit
         let scaled = .zoom / scaleRatio
         let offset = .panOffset
         let turns  = .rotationQuarterTurns
         let mirror = .isMirrored
         .clear()
         .isFitted   = fitted
+        .fit        = fit
         .zoom       = Math.clamp(scaled, MinZoom, MaxZoom)
         .panOffset  = offset
         .rotationQuarterTurns = turns
@@ -1073,7 +1148,7 @@ impl ImageView
         var uploaded: Texture
         if movie.isValid()
         {
-            uploaded = .app().renderer.addImage(movie.frame)
+            uploaded = .app().renderer.addImage(.pixelFilter.isActive() ? .pixelFilter.filtered(ref movie.frame) : movie.frame)
             if not uploaded.isValid()
             {
                 return false
@@ -1094,6 +1169,7 @@ impl ImageView
         .reportedMovieFailure = false
         .uploadedTexture      = uploaded
         .isFitted             = true
+        .fit                  = .Whole
         .zoom                 = 1
         .panOffset            = {}
         .sigZoomChanged.call(me)
@@ -1114,7 +1190,7 @@ impl ImageView
 
     // Returns the scale that fits the current content into the padded viewport.
     //
-    // The scale uses the content's display dimensions and orientation. Returns one before
+    // [[Gui.ImageView.fit]] names the extent matched to the viewport. The scale uses the content's display dimensions and orientation. Returns one before
     // content or a viewport is available.
     mtd const fittedZoom()->f32
     {
@@ -1124,8 +1200,15 @@ impl ImageView
             return 1
         }
 
-        let size = .contentSize()
-        return Math.min(client.width / size.width, client.height / size.height)
+        let size   = .contentSize()
+        let across = client.width / size.width
+        let down   = client.height / size.height
+        switch #complete .fit
+        {
+        case .Whole:  return Math.min(across, down)
+        case .Width:  return across
+        case .Height: return down
+        }
     }
 
     // Sets an explicit image scale and leaves fitted mode.
@@ -1164,10 +1247,13 @@ impl ImageView
     // viewport can already show below the limit.
     mtd const canZoomOut()->bool => .effectiveZoom() > MinZoom
 
-    // Fits the complete image inside the viewport and recentres it.
-    mtd zoomToFit()
+    // Fits the image to the viewport, whole or along one extent, and recentres it.
+    //
+    // The scale follows the viewport until an explicit zoom replaces it.
+    mtd zoomToFit(fit = ImageViewFit.Whole)
     {
         .isFitted  = true
+        .fit       = fit
         .panOffset = {}
         .sigZoomChanged.call(me)
         .invalidate()
@@ -1188,6 +1274,40 @@ impl ImageView
         .panOffset = clamped
         .sigPanChanged.call(me)
         .invalidate()
+    }
+
+    // Chooses how texels are read when the picture is scaled.
+    //
+    // `.Pixel`, the default, keeps every source pixel a flat square. `.Linear` blends neighbours.
+    // The choice survives image changes.
+    mtd setSampling(mode: InterpolationMode)
+    {
+        if .sampling == mode
+        {
+            return
+        }
+
+        .sampling = mode
+        .tileRender.clear()
+        .invalidate()
+    }
+
+    // Draws the edges of the source pixels over a picture shown at `minimumZoom` or larger.
+    //
+    // Zero removes the grid. No line is drawn while the edges would stand closer than
+    // [[Gui.ImageView.MinGridSpacing]], and a vector drawing, which has no pixels, shows none.
+    // The choice survives image changes.
+    mtd setPixelGrid(minimumZoom: f32)
+    {
+        .gridZoom = Math.max(minimumZoom, 0)
+        .invalidate()
+    }
+
+    // Reports whether the pixel grid is drawn over the picture at its current scale.
+    mtd const showsPixelGrid()->bool
+    {
+        let scale = .effectiveZoom()
+        return .gridZoom > 0 and .hasPicture() and scale >= Math.max(.gridZoom, MinGridSpacing)
     }
 
     // Displays one image pixel per logical unit and recentres it.

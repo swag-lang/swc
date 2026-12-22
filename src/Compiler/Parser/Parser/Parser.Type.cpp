@@ -328,20 +328,30 @@ AstNodeRef Parser::parseSubType(const bool allowNullableSuffix)
     return subNodeRef;
 }
 
+// The type after a pointer, slice or array prefix, which chains as in '[X] [Y] T'. An array without
+// dimensions deduces its size.
+template<AstNodeId ID>
+AstNodeRef Parser::parsePointeeType(const TokenRef startTok, const std::span<const AstNodeRef> dimensions)
+{
+    TokenRef         constRef;
+    const AstNodeRef child = parseTypeOperand(constRef);
+    if (child.isInvalid())
+        return AstNodeRef::invalid();
+
+    auto [nodeRef, nodePtr]     = ast_->makeNode<ID>(startTok);
+    nodePtr->nodePointeeTypeRef = child;
+    if constexpr (ID == AstNodeId::ArrayType)
+        nodePtr->spanDimensionsRef = dimensions.empty() ? SpanRef::invalid() : ast_->pushSpan(dimensions);
+    return wrapConstType(nodeRef, constRef);
+}
+
 AstNodeRef Parser::parseSubTypeNoQualifiers()
 {
     // Move parameter type
     const TokenRef tokMoveRef = consumeIf(TokenId::ModifierMove);
     if (tokMoveRef.isValid())
     {
-        TokenRef         constRef;
-        const AstNodeRef child = parseTypeOperand(constRef);
-        if (child.isInvalid())
-            return AstNodeRef::invalid();
-
-        auto [nodeRef, nodePtr]     = ast_->makeNode<AstNodeId::MoveRefType>(tokMoveRef);
-        nodePtr->nodePointeeTypeRef = child;
-        return wrapConstType(nodeRef, constRef);
+        return parsePointeeType<AstNodeId::MoveRefType>(tokMoveRef);
     }
 
     // Forwarding parameter type: '#fwd T' declares a parameter emitted in two variants,
@@ -395,13 +405,7 @@ AstNodeRef Parser::parseSubTypeNoQualifiers()
     const TokenRef tokStarRef = consumeIf(TokenId::SymAsterisk);
     if (tokStarRef.isValid())
     {
-        TokenRef         constRef;
-        const AstNodeRef child = parseTypeOperand(constRef);
-        if (child.isInvalid())
-            return AstNodeRef::invalid();
-        auto [nodeRef, nodePtr]     = ast_->makeNode<AstNodeId::ValuePointerType>(tokStarRef);
-        nodePtr->nodePointeeTypeRef = child;
-        return wrapConstType(nodeRef, constRef);
+        return parsePointeeType<AstNodeId::ValuePointerType>(tokStarRef);
     }
 
     // Array or slice
@@ -415,13 +419,7 @@ AstNodeRef Parser::parseSubTypeNoQualifiers()
         {
             if (expectAndConsumeClosing(TokenId::SymRightBracket, leftBracket).isInvalid())
                 return AstNodeRef::invalid();
-            TokenRef         constRef;
-            const AstNodeRef child = parseTypeOperand(constRef);
-            if (child.isInvalid())
-                return AstNodeRef::invalid();
-            auto [nodeRef, nodePtr]     = ast_->makeNode<AstNodeId::BlockPointerType>(startTok);
-            nodePtr->nodePointeeTypeRef = child;
-            return wrapConstType(nodeRef, constRef);
+            return parsePointeeType<AstNodeId::BlockPointerType>(startTok);
         }
 
         // [..] Slice
@@ -429,13 +427,7 @@ AstNodeRef Parser::parseSubTypeNoQualifiers()
         {
             if (expectAndConsumeClosing(TokenId::SymRightBracket, leftBracket).isInvalid())
                 return AstNodeRef::invalid();
-            TokenRef         constRef;
-            const AstNodeRef child = parseTypeOperand(constRef);
-            if (child.isInvalid())
-                return AstNodeRef::invalid();
-            auto [nodeRef, nodePtr]     = ast_->makeNode<AstNodeId::SliceType>(startTok);
-            nodePtr->nodePointeeTypeRef = child;
-            return wrapConstType(nodeRef, constRef);
+            return parsePointeeType<AstNodeId::SliceType>(startTok);
         }
 
         // [?] Static array deduced size
@@ -443,14 +435,7 @@ AstNodeRef Parser::parseSubTypeNoQualifiers()
         {
             if (expectAndConsumeClosing(TokenId::SymRightBracket, leftBracket).isInvalid())
                 return AstNodeRef::invalid();
-            TokenRef         constRef;
-            const AstNodeRef child = parseTypeOperand(constRef);
-            if (child.isInvalid())
-                return AstNodeRef::invalid();
-            auto [nodeRef, nodePtr] = ast_->makeNode<AstNodeId::ArrayType>(startTok);
-            nodePtr->spanDimensionsRef.setInvalid();
-            nodePtr->nodePointeeTypeRef = child;
-            return wrapConstType(nodeRef, constRef);
+            return parsePointeeType<AstNodeId::ArrayType>(startTok);
         }
 
         // []
@@ -483,16 +468,7 @@ AstNodeRef Parser::parseSubTypeNoQualifiers()
         if (expectAndConsumeClosing(TokenId::SymRightBracket, leftBracket).isInvalid())
             return AstNodeRef::invalid();
 
-        // Recursively parse the rest of the type (handles chaining like [X][Y])
-        TokenRef         constRef;
-        const AstNodeRef child = parseTypeOperand(constRef);
-        if (child.isInvalid())
-            return AstNodeRef::invalid();
-
-        auto [nodeRef, nodePtr]     = ast_->makeNode<AstNodeId::ArrayType>(startTok);
-        nodePtr->spanDimensionsRef  = ast_->pushSpan(dimensions.span());
-        nodePtr->nodePointeeTypeRef = child;
-        return wrapConstType(nodeRef, constRef);
+        return parsePointeeType<AstNodeId::ArrayType>(startTok, dimensions.span());
     }
 
     return parseSingleType();

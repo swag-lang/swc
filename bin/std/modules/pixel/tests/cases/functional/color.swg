@@ -123,8 +123,5 @@ private func checkColorValue(color: *Color, text: string) fail { discard try Str
     Swag.require(bytes.a == 255 and bytes.r == 16 and bytes.g == 32 and bytes.b == 48)
 
     var single: Color
-    var incompleteOutcome: Swag.Error
-    catch checkColorValue(ref single, "0") into incompleteOutcome
-    let incomplete = incompleteOutcome.value()
-    Swag.require(incomplete != null)
+    requireError(try checkColorValue(ref single, "0"))
 }

@@ -61,9 +61,7 @@ using Swag
     discard expect File.writeAllBytes(invalid, [0_u8])
     discard expect File.writeAllBytes(database, [0_u8])
 
-    var failure: Swag.Error
-    catch catalog.rebuild() into failure
-    Swag.require(failure.value() is Errors.InvalidFormatError)
+    requireError(try catalog.rebuild(), Errors.InvalidFormatError)
     Swag.require(catalog.count == 1 and catalog.searchName("intact").contains(id))
     expect File.delete(invalid)
     expect catalog.rebuild()

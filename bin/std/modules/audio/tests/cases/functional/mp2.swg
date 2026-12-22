@@ -71,19 +71,14 @@ private func mp2Load(name: string)->SoundFile
                  not frame.headerSize)
     Swag.require((expect packetFrameCount(.Mp2, layer2.toSlice())) == 1152)
 
-    var error: Swag.Error
-    discard catch elementaryFrame(.Mp2, layer3.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
-    discard catch elementaryFrame(.Mp3, layer2.toSlice()) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try elementaryFrame(.Mp2, layer3.toSlice()), InvalidFormatError)
+    requireError(try elementaryFrame(.Mp3, layer2.toSlice()), UnsupportedFormatError)
     for header in [[0xFF_u8, 0xFD, 0x0C, 0], [0xFF_u8, 0xFD, 0xF0, 0]]
     {
-        discard catch elementaryFrame(.Mp2, header) into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try elementaryFrame(.Mp2, header), InvalidFormatError)
     }
 
-    discard catch elementaryFrame(.Mp2, [0xFF, 0xFD, 0, 0]) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try elementaryFrame(.Mp2, [0xFF, 0xFD, 0, 0]), UnsupportedFormatError)
 }
 
 // Damaged samples still decode to a whole packet, and a packet that is cut is refused.
@@ -106,9 +101,6 @@ private func mp2Load(name: string)->SoundFile
     let output = cast([*] void, ref pcm[0])
     Swag.require((expect itf.decodePacket(output, #sizeof(pcm), frame.toSlice())) == #sizeof(pcm))
 
-    var error: Swag.Error
-    discard catch itf.decodePacket(output, #sizeof(pcm), frame.toSlice()[until frame.count - 1]) into error
-    Swag.require(error.value() is InvalidFormatError)
-    discard catch itf.decodePacket(output, #sizeof(pcm) - 2, frame.toSlice()) into error
-    Swag.require(error.value() is BadParameterError)
+    requireError(try itf.decodePacket(output, #sizeof(pcm), frame.toSlice()[until frame.count - 1]), InvalidFormatError)
+    requireError(try itf.decodePacket(output, #sizeof(pcm) - 2, frame.toSlice()), BadParameterError)
 }

@@ -160,6 +160,29 @@ namespace PostRaPeephole
                (reg == stackPointer || reg == framePointer || reg == localStackBase);
     }
 
+    const MicroInstrOperand* distinctIntCopy(const Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
+    {
+        if (ctx.isClaimed(copyRef))
+            return nullptr;
+        const MicroInstrOperand* copy = copyInst.ops(*ctx.operands);
+        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
+            ctx.isPrivateFrameBase(copy[0].reg) || ctx.isPrivateFrameBase(copy[1].reg))
+            return nullptr;
+        return copy;
+    }
+
+    const MicroInstrOperand* scalarIntCopy(const Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
+    {
+        const MicroInstrOperand* copy = distinctIntCopy(ctx, copyRef, copyInst);
+        return copy && (copy[2].opBits == MicroOpBits::B32 || copy[2].opBits == MicroOpBits::B64) ? copy : nullptr;
+    }
+
+    const MicroInstrOperand* fullIntCopy(const Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
+    {
+        const MicroInstrOperand* copy = distinctIntCopy(ctx, copyRef, copyInst);
+        return copy && copy[2].opBits == MicroOpBits::B64 ? copy : nullptr;
+    }
+
     bool hasConformanceIssue(const Context& ctx, const MicroInstr& inst, const MicroInstrOperand* ops)
     {
         MicroConformanceIssue issue;

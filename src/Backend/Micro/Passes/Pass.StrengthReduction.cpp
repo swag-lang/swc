@@ -396,6 +396,19 @@ namespace
             emitCopy(dst, wideReg);
         }
 
+        // Halve the difference before adding the high product back, for a multiplier one bit too wide.
+        void emitMagicFixup(MicroReg dst, MicroReg dividendReg, uint32_t shift) const
+        {
+            const MicroReg fixupReg = allocVirtualReg();
+            emitCopy(fixupReg, dividendReg);
+            emitOpRegReg(fixupReg, dst, MicroOp::Subtract);
+            emitOpRegImm(fixupReg, MicroOp::ShiftRight, 1);
+            emitOpRegReg(fixupReg, dst, MicroOp::Add);
+            if (shift > 1)
+                emitOpRegImm(fixupReg, MicroOp::ShiftRight, shift - 1);
+            emitCopy(dst, fixupReg);
+        }
+
         // dst = dst / C for a non-power-of-two unsigned constant.
         // With the fixup: q = ((n - mulhi(n, M)) >> 1 + mulhi(n, M)) >> (shift - 1).
         void emitUnsignedDivide(MicroReg dst, const Math::UnsignedDivisionMagic& magic) const
@@ -417,14 +430,7 @@ namespace
                 const MicroReg dividendReg = allocVirtualReg();
                 emitCopy(dividendReg, dst);
                 emitWideHigh32(dst, dividendReg, magic.multiplier, 32);
-                const MicroReg fixupReg = allocVirtualReg();
-                emitCopy(fixupReg, dividendReg);
-                emitOpRegReg(fixupReg, dst, MicroOp::Subtract);
-                emitOpRegImm(fixupReg, MicroOp::ShiftRight, 1);
-                emitOpRegReg(fixupReg, dst, MicroOp::Add);
-                if (magic.shift > 1)
-                    emitOpRegImm(fixupReg, MicroOp::ShiftRight, magic.shift - 1);
-                emitCopy(dst, fixupReg);
+                emitMagicFixup(dst, dividendReg, magic.shift);
                 return;
             }
 
@@ -443,14 +449,7 @@ namespace
             const MicroReg dividendReg = allocVirtualReg();
             emitCopy(dividendReg, dst);
             emitOpRegReg(dst, magicReg, MicroOp::MultiplyHighUnsigned);
-            const MicroReg fixupReg = allocVirtualReg();
-            emitCopy(fixupReg, dividendReg);
-            emitOpRegReg(fixupReg, dst, MicroOp::Subtract);
-            emitOpRegImm(fixupReg, MicroOp::ShiftRight, 1);
-            emitOpRegReg(fixupReg, dst, MicroOp::Add);
-            if (magic.shift > 1)
-                emitOpRegImm(fixupReg, MicroOp::ShiftRight, magic.shift - 1);
-            emitCopy(dst, fixupReg);
+            emitMagicFixup(dst, dividendReg, magic.shift);
         }
 
         // Keep the original dividend when it is non-negative. The biased value
@@ -888,7 +887,7 @@ namespace
         void collect()
         {
             const auto& cfg = context_->builder->controlFlowGraph();
-            if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness())
+            if (!cfg.hasLoop() || !cfg.hasExactFlow())
                 return;
             const auto  refs  = cfg.instructionRefs();
             const auto& loops = MicroPassHelpers::naturalLoopsFor(context_->ssaState, cfg, *dom_);
@@ -1066,7 +1065,7 @@ namespace
         }
         std::optional<uint64_t> upperBound(MicroReg reg, MicroInstrRef at, MicroOpBits bits)
         {
-            if (!cfg_.supportsDeadCodeLiveness() || cfg_.hasUnsupportedControlFlowForCfgLiveness())
+            if (!cfg_.hasExactFlow())
                 return {};
             if (!built_)
             {

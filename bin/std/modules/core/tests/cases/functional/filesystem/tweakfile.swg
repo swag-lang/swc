@@ -43,11 +43,7 @@ struct TweakBeta
 
     tweak.registerFolder!{TweakCycle}(ref cycle)
 
-    var err2Outcome: Swag.Error
-    discard catch tweak.parse("/TweakCycle\nfoo $bar\nbar $foo\n") into err2Outcome
-    let err2 = err2Outcome.value()
-    Swag.require(err2 != null)
-    Swag.require(err2 is Errors.SyntaxError)
+    requireError(try tweak.parse("/TweakCycle\nfoo $bar\nbar $foo\n"), Errors.SyntaxError)
 }
 
 // A reference to its own field is a cycle just like a multi-field reference loop.
@@ -62,9 +58,7 @@ struct TweakBeta
     var tweak: File.TweakFile
     tweak.registerFolder(ref value)
 
-    var errorOutcome: Swag.Error
-    discard catch tweak.parse("/TweakSelfCycle\nvalue $value\n") into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.SyntaxError)
+    requireError(try tweak.parse("/TweakSelfCycle\nvalue $value\n"), Errors.SyntaxError)
     Swag.require(value.value == 0)
 }
 
@@ -82,10 +76,7 @@ struct TweakBeta
     var tweak: File.TweakFile
     tweak.registerFolder!{TweakLoop}(ref loop)
 
-    var errOutcome: Swag.Error
-    discard catch tweak.parse("/TweakLoop\nfirst $second\nsecond $third\nthird $second\n") into errOutcome
-    let err = errOutcome.value()
-    Swag.require(err is Errors.SyntaxError)
+    requireError(try tweak.parse("/TweakLoop\nfirst $second\nsecond $third\nthird $second\n"), Errors.SyntaxError)
 }
 
 namespace TweakDeep

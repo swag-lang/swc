@@ -213,17 +213,13 @@ func assertBlake3OutputDigest(output: [..] const u8, expected: Hash.Sha256.Diges
 
 #test
 {
-    var badKey:   [31] u8
-    var digest:   [32] u8
-    var keyError: Swag.Error
-    discard catch Hash.Blake3.computeKeyed(badKey, "", digest) into keyError
-    Swag.require(keyError.value() is Errors.BadParameterError)
+    var badKey: [31] u8
+    var digest: [32] u8
+    requireError(try Hash.Blake3.computeKeyed(badKey, "", digest), Errors.BadParameterError)
 
     var hash = Hash.Blake3.create()
     hash.clear()
-    var finalizeError: Swag.Error
-    discard catch hash.finalize(digest) into finalizeError
-    Swag.require(finalizeError.value() is Errors.BadParameterError)
+    requireError(try hash.finalize(digest), Errors.BadParameterError)
 }
 
 #test

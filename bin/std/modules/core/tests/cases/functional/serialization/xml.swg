@@ -355,11 +355,9 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
                 Swag.require(syntax.seek == offset)
 
                 let payload = XmlTextPayload{value: value}
-                var output:     ConcatBuffer
-                var encoder:    Serialization.Encoder!{Serialization.Write.Xml}
-                var writeError: Swag.Error
-                discard catch encoder.writeAll(ref output, payload) into writeError
-                Swag.require(writeError.value() is Errors.SerializationError)
+                var output:  ConcatBuffer
+                var encoder: Serialization.Encoder!{Serialization.Write.Xml}
+                requireError(try encoder.writeAll(ref output, payload), Errors.SerializationError)
             }
         }
     }
@@ -371,9 +369,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
     let value = XmlTextPayload{value: "before\x01after"}
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
-    var error:   Swag.Error
-    discard catch encoder.writeAll(ref output, value) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try encoder.writeAll(ref output, value), Errors.SerializationError)
 }
 
 // XML output rejects invalid UTF-8 bytes instead of emitting an invalid document.
@@ -384,9 +380,7 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
 
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
-    var error:   Swag.Error
-    discard catch encoder.writeAll(ref output, value) into error
-    Swag.require(error.value() is Errors.SerializationError)
+    requireError(try encoder.writeAll(ref output, value), Errors.SerializationError)
 }
 
 // XML string content keeps leading and trailing whitespace.
@@ -569,9 +563,7 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
     expect decoder.start("<values>1 2 3 4</values>")
     expect decoder.readTypedContent(ref values, #typeof(values))
     Swag.require(Slice.equals(values, [1_u16, 2, 3]))
-    var outcome: Swag.Error
-    catch decoder.end() into outcome
-    Swag.require(outcome.value() is Errors.SyntaxError)
+    requireError(try decoder.end(), Errors.SyntaxError)
 
     let reader: Serialization.IDecoder = ref decoder
     expect reader.start("<bytes>0 127 255 32</bytes>")
@@ -647,9 +639,7 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
 
     var output:  ConcatBuffer
     var encoder: Serialization.Encoder!{Serialization.Write.Xml}
-    var error:   Swag.Error
-    discard catch encoder.writeAll(ref output, value) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    requireError(try encoder.writeAll(ref output, value), Errors.UnsupportedFormatError)
 }
 
 // Missing fields in a permissive direct read keep their destination values.
@@ -665,18 +655,14 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
     Swag.require(payload.first == 31 and payload.second == -47)
 
     const UnknownElement = "<root><first>31</first><second>-47</second><unexpected>89</unexpected></root>"
-    var outcome: Swag.Error
-    catch CoreTests.readAndDelete!{XmlSparsePayload, Serialization.Read.Xml}(ref decoder, UnknownElement) into outcome
-    Swag.require(outcome.value() is Errors.SyntaxError)
+    requireError(try CoreTests.readAndDelete!{XmlSparsePayload, Serialization.Read.Xml}(ref decoder, UnknownElement), Errors.SyntaxError)
 }
 
 // The same missing fields fail in strict mode.
 #test
 {
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
-    var outcome: Swag.Error
-    catch CoreTests.readAndDelete!{XmlSparsePayload, Serialization.Read.Xml}(ref decoder, XmlSparseInput) into outcome
-    Swag.require(outcome.value() is Errors.SyntaxError)
+    requireError(try CoreTests.readAndDelete!{XmlSparsePayload, Serialization.Read.Xml}(ref decoder, XmlSparseInput), Errors.SyntaxError)
 }
 
 // Direct reads decode escaped enum text and recover from an unknown value in permissive mode.
@@ -712,11 +698,7 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
     Swag.require(payload.label == .Checked and payload.tail == 37)
 
     expect decoder.start(Unknown)
-    var outcome: Swag.Error
-    catch decoder.readTypedContent(ref payload, Record) into outcome
-    let error = outcome.value()
-    Swag.require(error is Errors.SerializationError)
-    Swag.require(Errors.message(error) == "serialized value is not a member of the requested enum")
+    requireError(try decoder.readTypedContent(ref payload, Record), Errors.SerializationError, "serialized value is not a member of the requested enum")
     Swag.require(payload.label == .Checked and payload.tail == 37)
 
     decoder.flags = .IgnoreStructFieldError
@@ -751,11 +733,7 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
     var decoder: Serialization.Decoder!{Serialization.Read.Xml}
     decoder.flags = .IgnoreStructFieldError
     expect decoder.start("<r><text>new &amp; text</text><tail>73</tail></r>")
-    var outcome: Swag.Error
-    catch decoder.readTypedContent(ref payload, BorrowedRecord) into outcome
-    let error = outcome.value()
-    Swag.require(error is Errors.SerializationError)
-    Swag.require(Errors.message(error) == "deserializing a borrowed string is unsupported")
+    requireError(try decoder.readTypedContent(ref payload, BorrowedRecord), Errors.SerializationError, "deserializing a borrowed string is unsupported")
     Swag.require(payload.text == "retained" and payload.tail == 97)
 }
 
@@ -781,9 +759,7 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
     Swag.require(payload.tail == 37)
 
     const Unbalanced = "<root><number>7rest<inner>discard</other></number><text>valid</text><tail>37</tail></root>"
-    var outcome: Swag.Error
-    catch CoreTests.readAndDelete!{Record, Serialization.Read.Xml}(ref decoder, Unbalanced) into outcome
-    Swag.require(outcome.value() is Errors.SyntaxError)
+    requireError(try CoreTests.readAndDelete!{Record, Serialization.Read.Xml}(ref decoder, Unbalanced), Errors.SyntaxError)
 }
 
 // Fields are elements in declaration order, a sequence holds blank-separated values, and text
@@ -814,11 +790,8 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
 
     for input in InvalidXml
     {
-        var decoder:    Serialization.Decoder!{Serialization.Read.Xml}
-        var errOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{XmlPayload, Serialization.Read.Xml}(ref decoder, cast([..] const u8, input)) into errOutcome
-        let err = errOutcome.value()
-        Swag.require(err != null)
+        var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+        requireError(try CoreTests.readAndDelete!{XmlPayload, Serialization.Read.Xml}(ref decoder, cast([..] const u8, input)))
     }
 }
 
@@ -833,10 +806,8 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
 
     for input in InvalidXml
     {
-        var decoder:      Serialization.Decoder!{Serialization.Read.Xml}
-        var errorOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{XmlPayload, Serialization.Read.Xml}(ref decoder, cast([..] const u8, input)) into errorOutcome
-        Swag.require(errorOutcome.value() is Errors.SyntaxError)
+        var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+        requireError(try CoreTests.readAndDelete!{XmlPayload, Serialization.Read.Xml}(ref decoder, cast([..] const u8, input)), Errors.SyntaxError)
     }
 }
 
@@ -897,10 +868,8 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
 
     for input in InvalidRoots
     {
-        var decoder:    Serialization.Decoder!{Serialization.Read.Xml}
-        var errOutcome: Swag.Error
-        catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(ref decoder, cast([..] const u8, input)) into errOutcome
-        Swag.require(errOutcome.value() is SyntaxError)
+        var decoder: Serialization.Decoder!{Serialization.Read.Xml}
+        requireError(try CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(ref decoder, cast([..] const u8, input)), SyntaxError)
     }
 
     const ValidRoots = [XmlUnicodeDocument, "<frà><value>x</value></frà>"]
@@ -983,11 +952,9 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
 // XML input is rejected at the boundary when its bytes are not valid UTF-8.
 #test
 {
-    let invalidXml:   [4] u8 = ['<'_u8, 'p', '>', 0xFF]
-    var decoder:      Serialization.Read.Xml
-    var errorOutcome: Swag.Error
-    catch decoder.startRead(invalidXml) into errorOutcome
-    Swag.require(errorOutcome.value() is SyntaxError)
+    let invalidXml: [4] u8 = ['<'_u8, 'p', '>', 0xFF]
+    var decoder:    Serialization.Read.Xml
+    requireError(try decoder.startRead(invalidXml), SyntaxError)
 }
 
 #test
@@ -1043,11 +1010,9 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
 // XML 1.0 rejects forbidden controls but permits tab, line feed, and carriage return in text.
 #test
 {
-    let invalidXml:   String = "<p><value>before\x01after</value></p>"
-    var decoder:      Serialization.Decoder!{Serialization.Read.Xml}
-    var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(ref decoder, invalidXml.toSlice()) into errorOutcome
-    Swag.require(errorOutcome.value() is SyntaxError)
+    let invalidXml: String = "<p><value>before\x01after</value></p>"
+    var decoder:    Serialization.Decoder!{Serialization.Read.Xml}
+    requireError(try CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(ref decoder, invalidXml.toSlice()), SyntaxError)
 
     let validXml: String = "<p><value>a\tb\nc\rd</value></p>"
     let decoded = expect decoder.readAll!{XmlTextPayload}(validXml.toSlice())
@@ -1063,11 +1028,9 @@ func checkXmlFixedReadFailure!{T}(input: string, original: T)
 // XML character data cannot contain the reserved `]]>` terminator.
 #test
 {
-    let invalidXml:   String = "<p><value>before]]>after</value></p>"
-    var decoder:      Serialization.Decoder!{Serialization.Read.Xml}
-    var errorOutcome: Swag.Error
-    catch CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(ref decoder, invalidXml.toSlice()) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.SyntaxError)
+    let invalidXml: String = "<p><value>before]]>after</value></p>"
+    var decoder:    Serialization.Decoder!{Serialization.Read.Xml}
+    requireError(try CoreTests.readAndDelete!{XmlTextPayload, Serialization.Read.Xml}(ref decoder, invalidXml.toSlice()), Errors.SyntaxError)
 }
 
 // Numeric dispatch keeps the value width and leaves the following tag unread.

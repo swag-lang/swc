@@ -7,14 +7,18 @@ using Core, Pixel
 struct Document
 {
     html:          String
-    readingWidth:  f32 = 680
-    readingHeight: f32 = 850
+    readingWidth:  f32  = 680
+    readingHeight: f32  = 850
     paragraphs:    u64
     tables:        u64
     images:        u64
     omitted:       u64
     simplified:    bool
     properties:    Package.DocumentProperties     // What the package says of the document.
+    acceptedHtml:  String                         // The projection with every change accepted; empty when the document has none.
+    changes:       Array!{Docx.Change}            // The tracked changes, in the order of the text.
+    showingMarkup: bool = true                    // Whether the page draws the tracked changes; it reads the accepted text otherwise.
+    currentChange: u64                            // The change the reader last moved to, counted from 1, or 0 for none.
 }
 
 private struct Inline
@@ -370,7 +374,38 @@ private struct PausedParagraph
     start:     u64
     below:     String
     lateAt:    f64
+    lists:     Array!{OpenList}
     measures:  [7] f64     // The line height, indent, spacings, characters and frame bottoms of the paused paragraph.
+}
+
+// The deleted text being read in place of its `text:change` mark. Its first paragraph continues the open one, and
+// the text after the mark continues its last.
+private struct DeletedText
+{
+    active:     bool
+    inline:     bool
+    depth:      u64     // The depth of the mark.
+    paragraphs: u64
+}
+
+// What stands before the text of a paragraph: the mark or number of its item or heading.
+private struct Label
+{
+    text:     String
+    room:     f64     // Points of the first line that the label takes at least.
+    followed: String
+    run:      Docx.RunFormat
+}
+
+// One open `text:list` and the item that is open in it.
+private struct OpenList
+{
+    style:    u64     // The position of its style in the catalog, or `Swag.U64.Max`.
+    name:     String
+    run:      u64      // The numbers it counts with, which later lists can continue.
+    pending:  bool     // The item has not shown its label yet.
+    value:    u32      // The number that the item sets, when `numbered`.
+    numbered: bool
 }
 
 private struct Repeated
@@ -388,11 +423,24 @@ private struct Reader
     late archive: *const Archive.Zip
     styles:       Odf.StyleCatalog
     document:     Document
+    source:       string = ""     // The content part, which the deleted text is read again from.
+    depth:        u64             // The nesting of the elements read so far, and of the open body and skipped element.
+    bodyDepth:    u64    = Swag.U64.Max
+    skipDepth:    u64    = Swag.U64.Max
+    sawBody:      bool
+    showMarkup:   bool   = true     // Draws the tracked changes; otherwise the text reads as if they were accepted.
+    review:       ReviewIndex
+    authors:      Array!{String}
+    openChanges:  Array!{u64}     // The changes whose text is open, counted from 1, innermost last.
+    deletion:     DeletedText
+    openComments: Array!{String}     // The names of the commented ranges that are open.
+    pendingMarks: String             // Anchors that wait for the next paragraph.
+    asides:       Array!{Aside}      // The notes and comments being read, innermost last.
+    footnotes:    Array!{Aside}
+    endnotes:     Array!{Aside}
+    comments:     Array!{Aside}
     paragraph:    String
     tag:          String
-    specialText:  String
-    specialDepth: u64    = Swag.U64.Max
-    specialLabel: String
     runText:      String
     run:          Docx.RunFormat
     inlines:      Array!{Inline}
@@ -429,13 +477,18 @@ private struct Reader
     textChars:    u64
     frameBelow:   f64     // The bottom of the widest frames the paragraph anchors.
     frameBeside:  f64     // The bottom of the frames that text flows beside.
-    lists:        Array!{bool}
-    listNames:    Array!{String}
+    lists:        Array!{OpenList}
+    listRuns:     Array!{Odf.ListNumbers}
+    listIds:      HashTable!{String, u64}     // The numbers of the lists that others name to continue them.
+    outline:      Odf.ListNumbers             // The numbers of the headings.
     titleDepth:   u64    = Swag.U64.Max
     encodedBytes: u64
     formulaParts: u64
     textPreview:  bool
 }
+
+// The tint of commented text, which leaves the text of a light page its own color.
+private const CommentTint = "FFF2B8"
 
 private const PreviewStyleLimit = 512_u64
 private const LineFactor        = 1.15_f64     // A line is this many times its font size tall.
@@ -467,8 +520,9 @@ func loadPreview(fileName: string)->Preview fail
 
     var reader: Reader
     reader.archive     = ref archive
+    reader.source      = content
     reader.textPreview = true
-    var document = try reader.read(content)
+    var document = try reader.read()
     return {html: #move document.html}
 }
 
@@ -476,6 +530,7 @@ private func readStyledPreview(content: string, parts: *const Package.PartReader
 {
     var reader: Reader
     reader.archive     = parts.archive
+    reader.source      = content
     reader.textPreview = true
     try reader.styles.read(try parts.text("styles.xml", required: false, limit: RichThumbnailXmlLimit))
     try reader.styles.read(content)
@@ -485,7 +540,7 @@ private func readStyledPreview(content: string, parts: *const Package.PartReader
     }
 
     reader.styles.finish()
-    let document = try reader.read(content)
+    let document = try reader.read()
     if document.html.isEmpty() or Swag.isCancelled()
     {
         return {}
@@ -520,6 +575,11 @@ impl Document
             result += .omitted == 1 ? String.from(texts().ui_OneOmitted) : Format.toString(texts().ui_Omitted, .omitted)
         }
 
+        if .changes.count
+        {
+            result += .changes.count == 1 ? String.from(Docx.texts().ui_OneChange) : Format.toString(Docx.texts().ui_Changes, .changes.count)
+        }
+
         if .simplified
         {
             result += texts().ui_LayoutSimplified
@@ -533,13 +593,20 @@ impl Document
         let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.text", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
         let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
         let content = try parts.text("content.xml")
-        var reader: Reader
-        reader.fileName = fileName
-        reader.archive  = ref archive
-        try reader.styles.read(try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024))
-        try reader.styles.read(content)
-        reader.styles.finish()
-        var result = try reader.read(content)
+        var styles: Odf.StyleCatalog
+        try styles.read(try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024))
+        try styles.read(content)
+        styles.finish()
+        let review = try ReviewIndex.parse(content)
+        var reader = Reader{fileName: fileName, archive: ref archive, source: content, styles: styles, review: review}
+        var result = try reader.read()
+        if result.changes.count
+        {
+            var accepting = Reader{fileName: fileName, archive: ref archive, source: content, styles: #move styles, review: review, showMarkup: false}
+            var accepted  = try accepting.read()
+            result.acceptedHtml = #move accepted.html
+        }
+
         result.properties = Package.DocumentProperties.read(fileName, ref archive)
         return result
     }
@@ -577,7 +644,7 @@ private impl Reader
     mtd checkSize() fail
     {
         let htmlLimit = .textPreview ? RichThumbnailHtmlLimit : 32 * 1024 * 1024_u64
-        let held      = .heldBytes + .floats.count + .document.html.count + .paragraph.count + .runText.count + .specialText.count
+        let held      = .heldBytes + .floats.count + .document.html.count + .paragraph.count + .runText.count
         if held > htmlLimit or .document.paragraphs > 100_000
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
@@ -610,7 +677,7 @@ private impl Reader
         var escaped: String
         Package.appendHtmlEscaped(ref escaped, .runText)
         .textChars += .runText.count
-        .run.appendHtml(ref .paragraph, escaped)
+        .appendRun(escaped)
         .runText.clear()
     }
 
@@ -618,26 +685,264 @@ private impl Reader
     {
         .ensureParagraph()
         .flushRun()
-        .run.appendHtml(ref .paragraph, source)
+        .appendRun(source)
     }
 
-    mtd finishSpecial()
+    // Appends markup in the format of the open run and of the review marks over it: insertions are underlined and
+    // deletions struck out in the color of their author, reformatted text is bold and a commented range is tinted.
+    mtd appendRun(source: string)
     {
-        if .specialText.isEmpty()
+        var run = .run
+        if not .openComments.isEmpty() and (run.highlight.isEmpty() or run.highlight == "none")
         {
-            .specialLabel.clear()
-            .specialDepth = Swag.U64.Max
+            run.highlight = CommentTint
+        }
+
+        if .showMarkup and not .openChanges.isEmpty()
+        {
+            let change = ref .document.changes[.openChanges.back() - 1]
+            run.color = change.color()
+            if change.kind == .RunFormat
+            {
+                run.bold = .On
+            }
+            else if change.removes()
+            {
+                run.strike = .On
+            }
+            else
+            {
+                run.underline = .On
+            }
+        }
+
+        run.appendHtml(ref .paragraph, source)
+    }
+
+    // Opens the change of a region at its first mark, and returns its number, or 0 when the region is unknown.
+    mtd openChange(id: string)->u64
+    {
+        let found = .review.byId.tryFind(String.from(id))
+        if not found or .document.changes.count >= Docx.MaxChanges
+        {
+            .document.simplified = true
+            return 0
+        }
+
+        let region = ref .review.regions[found.value]
+        if region.change
+        {
+            return region.change
+        }
+
+        var author = 0_u64
+        while author < .authors.count and .authors[author] != region.author
+        {
+            author += 1
+        }
+
+        if author == .authors.count
+        {
+            .authors.add(region.author)
+        }
+
+        let paragraph = .document.paragraphs + 1
+        .document.changes.add(Docx.Change{kind: region.kind,
+                                          id: region.id,
+                                          author: region.author,
+                                          date: region.date,
+                                          authorIndex: cast(u32, author),
+                                          paragraph: paragraph,
+                                          lastParagraph: paragraph,
+                                          inTable: not .tables.isEmpty()})
+        region.change = .document.changes.count
+        return region.change
+    }
+
+    // Leaves the anchor that the change list leads to. Reformatted text also shows the number of its entry.
+    mtd markChange(change: u64)
+    {
+        if not .showMarkup
+        {
             return
         }
 
-        .paragraph += " <small>["
-        .paragraph += .specialLabel
-        .paragraph += ": "
-        Package.appendHtmlEscaped(ref .paragraph, .specialText)
-        .paragraph += "]</small>"
-        .specialText.clear()
-        .specialLabel.clear()
-        .specialDepth = Swag.U64.Max
+        let item   = ref .document.changes[change - 1]
+        var anchor = Format.toString("<a id=\"%\"></a>", Docx.changeAnchor(change - 1))
+        if item.kind == .RunFormat
+        {
+            anchor += Format.toString("<a href=\"#docx-change-entry-%\"><sup style=\"color:#%\">%</sup></a>", change, item.color(), change)
+        }
+
+        .appendMark(anchor)
+    }
+
+    // Marks stand in the open paragraph, or wait for the next one.
+    mtd appendMark(markup: string)
+    {
+        .flushRun()
+        if .tag.isEmpty()
+        {
+            .pendingMarks += markup
+        }
+        else
+        {
+            .paragraph += markup
+        }
+    }
+
+    // Reads the text that a deletion took out of the body where its mark stands.
+    mtd readDeletion(id: string) fail
+    {
+        let found = .review.byId.tryFind(String.from(id))
+        if not found or .deletion.active
+        {
+            .document.simplified = true
+            return
+        }
+
+        // A mark that repeats stands for the same text, which is read once.
+        let region = .review.regions[found.value]
+        let change = .openChange(id)
+        if not change or not .showMarkup or region.change
+        {
+            return
+        }
+
+        .markChange(change)
+        .openChanges.add(change)
+        .deletion = {active: true, inline: not .tag.isEmpty(), depth: .depth}
+        let opening = .deletion.inline ? .openingTag() : String{}
+        let tag     = .tag
+        let run     = .run
+        var scan    = Package.Scanner.create(.source[region.start until region.end])
+        var token: Package.Token
+        while scan.next(ref token)
+        {
+            try .readToken(ref token)
+        }
+
+        if scan.damaged or .depth != .deletion.depth
+        {
+            fail Errors.InvalidFormatError{texts().err_Invalid}
+        }
+
+        .flushRun()
+        if .deletion.inline and .tag.isEmpty()
+        {
+            // A deleted list or table closed the paragraph, whose text goes on below it.
+            .tag           = tag
+            .run           = run
+            .paragraphAt   = .document.html.count
+            .document.html += opening
+        }
+
+        .deletion = {}
+        .closeChange(id)
+    }
+
+    mtd closeChange(id: string)
+    {
+        let found = .review.byId.tryFind(String.from(id))
+        if not found
+        {
+            return
+        }
+
+        .flushRun()
+        let change = .review.regions[found.value].change
+        for index in .openChanges.count where .openChanges[index] == change
+        {
+            .openChanges.removeAt(index)
+            break
+        }
+    }
+
+    // Whether the element is a paragraph of the deleted text itself, which joins the text around its mark.
+    mtd const inDeletedText()->bool => .deletion.active and .deletion.inline and .depth == .deletion.depth + 1 and .asides.isEmpty()
+
+    // Notes and comments pause the text that refers to them, so that their paragraphs project on their own.
+    mtd openAside(token: *const Package.Token) fail
+    {
+        .ensureParagraph()
+        .flushRun()
+        if .asides.count >= 8
+        {
+            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+        }
+
+        var aside = Aside{depth: .depth, paragraphs: .document.paragraphs}
+        if token.isElement("annotation")
+        {
+            aside.kind     = .Comment
+            aside.name     = token.attribute("name") orelse ""
+            aside.reply    = (token.attribute("parent-name") orelse "").count > 0
+            aside.resolved = token.attribute("resolved") == "true"
+        }
+        else if token.attribute("note-class") == "endnote"
+        {
+            aside.kind = .Endnote
+        }
+
+        .pauseText()
+        aside.openChanges  = #move .openChanges
+        aside.openComments = #move .openComments
+        .openChanges.clear()
+        .openComments.clear()
+        .asides.add(#move aside)
+    }
+
+    mtd closeAside()
+    {
+        var html  = .resumeText()
+        var aside = .asides.popBack()
+        let notes = aside.kind == .Comment ? ref .comments : aside.kind == .Endnote ? ref .endnotes : ref .footnotes
+        .document.paragraphs = aside.paragraphs
+        .heldBytes           += html.count
+        aside.html           = #move html
+        aside.index          = notes.count + 1
+        .openChanges         = #move aside.openChanges
+        .openComments        = #move aside.openComments
+        .appendRun(aside.referenceHtml())
+        if aside.kind == .Comment and .review.ranged.tryFind(aside.name) and .openComments.count < 64
+        {
+            .openComments.add(aside.name)
+        }
+
+        notes.add(#move aside)
+    }
+
+    // The attribution of an aside stands outside its paragraphs.
+    mtd asideField(token: *const Package.Token)->AsideField
+    {
+        if .asides.isEmpty() or not .tag.isEmpty() or .depth != .asides.back().depth + 1
+        {
+            return .None
+        }
+
+        if .asides.back().kind != .Comment
+        {
+            return token.isElement("note-citation") ? .Citation : .None
+        }
+
+        return token.isElement("creator") ? .Author : token.isElement("date") ? .Date : .None
+    }
+
+    mtd addAsideText(text: string) fail
+    {
+        let aside = .asides.backPtr()
+        if text.count > 4096
+        {
+            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+        }
+
+        switch #complete aside.field
+        {
+        case .None:     return
+        case .Citation: aside.citation = text
+        case .Author:   aside.author = text
+        case .Date:     aside.date = text
+        }
     }
 
     mtd finishParagraph()
@@ -807,7 +1112,7 @@ private impl Reader
         let page    = .layout
         let framed  = .frameBelow > 0 or .frameBeside > 0
         var wrapped = wrapText(.paragraph.isEmpty() ? "<br>" : .paragraph.toString(), .charactersPerLine())
-        let inFlow  = .tables.isEmpty() and .rows.isEmpty() and not .section.active and .lists.isEmpty()
+        let inFlow  = .tables.isEmpty() and .rows.isEmpty() and not .section.active
         let room    = page.columnHeight()
         while inFlow and not framed and not .paragraph.isEmpty() and .pageColumn + 1 < page.columns
         {
@@ -874,7 +1179,7 @@ private impl Reader
         }
         else if .section.active
         {
-            if .lists.isEmpty() and .rows.isEmpty()
+            if .rows.isEmpty()
             {
                 .section.blocks.add({.paragraphAt, height, .section.forced})
                 .section.forced = false
@@ -893,7 +1198,6 @@ private impl Reader
         let page = .layout
         let room = page.columnHeight()
         if not .measuring() or
-           not .lists.isEmpty() or
            not .tables.isEmpty() or
            not .rows.isEmpty() or
            .section.active or
@@ -912,11 +1216,18 @@ private impl Reader
     mtd startParagraph(token: *const Package.Token)
     {
         .finishParagraph()
-        let properties = .styles.lookup(token.attribute("style-name") orelse "", .Paragraph)
+        var properties = .styles.lookup(token.attribute("style-name") orelse "", .Paragraph)
         .document.simplified = .document.simplified or properties.limited
+        let label = .placeLabel(token, ref properties)
         .run      = {}
         .run.size = 24
         properties.applyRun(ref .run)
+        if not .openChanges.isEmpty() and .document.changes[.openChanges.back() - 1].text.count
+        {
+            // The list shows the paragraphs of a change apart.
+            .document.changes[.openChanges.back() - 1].addText(" ")
+        }
+
         .beginMeasure(ref properties)
         .overflowColumn()
         var level = properties.paragraph.heading()
@@ -927,7 +1238,10 @@ private impl Reader
         }
 
         .tag = level ? Format.toString("h%", level) : String.from("p")
-        let master = properties.masterPage.count and (not .document.paragraphs or properties.masterPage != .masterName)
+        let flowing = .paused.isEmpty()
+        let master  = flowing and
+                      properties.masterPage.count and
+                      (not .document.paragraphs or properties.masterPage != .masterName)
         if .section.active and (master or properties.paragraph.pageBefore == .On)
         {
             .closeSection()
@@ -955,7 +1269,7 @@ private impl Reader
 
             .masterName = properties.masterPage
         }
-        else if properties.paragraph.pageBefore == .On and .document.paragraphs
+        else if flowing and properties.paragraph.pageBefore == .On and .document.paragraphs
         {
             if .layout.columns <= 1
             {
@@ -964,7 +1278,7 @@ private impl Reader
 
             .advancePage()
         }
-        else if properties.columnBreak and .document.paragraphs
+        else if flowing and properties.columnBreak and .document.paragraphs
         {
             .advanceColumn()
         }
@@ -992,6 +1306,193 @@ private impl Reader
         .document.html += Format.toString("<% style=\"", .tag)
         Package.appendHtmlEscaped(ref .document.html, css)
         .document.html += "\">"
+        .appendLabel(ref label)
+        if flowing and not .pendingMarks.isEmpty()
+        {
+            .paragraph += .pendingMarks
+            .pendingMarks.clear()
+        }
+    }
+
+    // The label of the paragraph that `token` opens, and the place of its text: the item of a list, or the number of
+    // a heading. The first paragraph of an item shows its label, and the others stand at the margin of its text.
+    mtd placeLabel(token: *const Package.Token, properties: *Odf.Properties)->Label
+    {
+        func apply(properties: *Odf.Properties, spot: Odf.LabelPlace)
+        {
+            properties.paragraph.left       = cast(s32, Math.round(Math.clamp(spot.left, -1584, 1584) * 20))
+            properties.paragraph.first      = cast(s32, Math.round(Math.clamp(spot.first, -1584, 1584) * 20))
+            properties.paragraph.indentMask |= 5
+        }
+
+        var result: #returntype
+        let format   = ref properties.paragraph
+        let ownLeft  = (format.indentMask & 1) != 0
+        let ownFirst = (format.indentMask & 4) != 0
+        let left     = ownLeft ? cast(f64, format.left) / 20 : 0
+        let first    = ownFirst ? cast(f64, format.first) / 20 : 0
+        if not .lists.isEmpty()
+        {
+            let depth = .lists.count - 1
+            let list  = .lists.backPtr()
+            var unstyled: Odf.ListStyle
+            let style = list.style == Swag.U64.Max ? ref unstyled : ref .styles.labels[list.style]
+            let level = style.level(depth)
+            var spot  = level.place(left, first, ownLeft, ownFirst)
+            if list.pending
+            {
+                let numbers = ref .listRuns[list.run]
+                numbers.advance(style, depth, list.value, list.numbered)
+                list.pending = false
+                result       = {style.label(numbers, depth), spot.room, level.followed, level.run}
+            }
+
+            if result.text.isEmpty()
+            {
+                spot.first = ownFirst ? first : 0
+            }
+
+            apply(properties, spot)
+            return result
+        }
+
+        if not token.isElement("h") or token.attribute("is-list-header") == "true"
+        {
+            return result
+        }
+
+        // A heading whose style names another list, or none, is out of the numbering of the outline.
+        let depth = catch StrConv.toU64(token.attribute("outline-level") orelse "1") orelse 1
+        if not depth or
+           depth > Odf.ListLevels or
+           not .styles.outline.levels[depth - 1].defined or
+           (properties.listNamed and properties.listStyle != .styles.outline.name)
+        {
+            return result
+        }
+
+        let restart = token.attribute("restart-numbering") == "true" ? catch StrConv.toU32(token.attribute("start-value") orelse "1") orelse 1 : 0_u32
+        .outline.advance(ref .styles.outline, depth - 1, restart, token.attribute("restart-numbering") == "true")
+        let level = ref .styles.outline.levels[depth - 1]
+        let text  = .styles.outline.label(ref .outline, depth - 1)
+        if text.isEmpty()
+        {
+            return result
+        }
+
+        let spot = level.place(left, first, ownLeft, ownFirst)
+        apply(properties, spot)
+        return {text, spot.room, level.followed, level.run}
+    }
+
+    // Writes the label ahead of the text, over the room that the hanging first line leaves for it.
+    mtd appendLabel(label: *const Label)
+    {
+        if label.text.isEmpty()
+        {
+            return
+        }
+
+        var escaped: String
+        Package.appendHtmlEscaped(ref escaped, label.text)
+        if label.room > 0
+        {
+            let numbers: Globalization.NumberFormatInfo
+            .paragraph += Format.toString("<span style=\"display:inline-block;text-indent:0;min-width:%pt;box-sizing:border-box;padding-right:3pt;\">", numbers.format(label.room, 2))
+        }
+
+        var run = .run
+        run.overlay(ref label.run)
+        run.appendHtml(ref .paragraph, escaped)
+        .textChars += label.text.count
+        if label.room > 0
+        {
+            .paragraph += "</span>"
+        }
+        else if label.followed == "space" or label.followed == "listtab"
+        {
+            .paragraph += "&nbsp;"
+        }
+    }
+
+    // Opens a list with new numbers, or with those of the list that it continues.
+    mtd openList(token: *const Package.Token) fail
+    {
+        .finishParagraph()
+        var list: OpenList
+        list.name = token.attribute("style-name") orelse ""
+        if list.name.isEmpty() and not .lists.isEmpty()
+        {
+            list.name = .lists.back().name
+        }
+
+        list.style = .styles.labelsOf(list.name)
+        list.run   = Swag.U64.Max
+        if not .lists.isEmpty()
+        {
+            list.run = .lists.back().run
+        }
+        else if let name = token.attribute("continue-list")
+        {
+            if let found = .listIds.tryFind(String.from(name))
+            {
+                list.run = found.value
+            }
+        }
+        else if token.attribute("continue-numbering") == "true"
+        {
+            for index in .listRuns.count
+            {
+                let entry = .listRuns.count - 1 - index
+                if .listRuns[entry].style == list.name
+                {
+                    list.run = entry
+                    break
+                }
+            }
+        }
+
+        if list.run == Swag.U64.Max
+        {
+            if .listRuns.count >= 65_536 or .lists.count >= 64
+            {
+                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            }
+
+            list.run = .listRuns.count
+            .listRuns.add({style: list.name})
+        }
+
+        let id = token.attribute("id") orelse ""
+        if id.count and id.count <= 256 and .lists.isEmpty()
+        {
+            let key = String.from(id)
+            if let known = .listIds.tryFind(key)
+            {
+                known.value = list.run
+            }
+            else
+            {
+                .listIds.add(key, list.run)
+            }
+        }
+
+        .lists.add(#move list)
+    }
+
+    mtd openItem(token: *const Package.Token)
+    {
+        .finishParagraph()
+        if .lists.isEmpty()
+        {
+            return
+        }
+
+        let list = .lists.backPtr()
+        list.pending = token.isElement("list-item")
+        let start = token.attribute("start-value")
+        list.numbered = start != null
+        list.value    = catch StrConv.toU32(start orelse "") orelse 1
     }
 
     mtd startCell(token: *const Package.Token) fail
@@ -1200,7 +1701,6 @@ private impl Reader
         if page.columns <= 1 or
            not .rows.isEmpty() or
            not .paused.isEmpty() or
-           not .lists.isEmpty() or
            not .tables.isEmpty()
         {
             return
@@ -1262,8 +1762,7 @@ private impl Reader
            .layout.columns > 1 or
            not .paused.isEmpty() or
            not .rows.isEmpty() or
-           not .tables.isEmpty() or
-           not .lists.isEmpty()
+           not .tables.isEmpty()
         {
             .document.simplified = true
             return
@@ -1443,8 +1942,8 @@ private impl Reader
         return Odf.imageHtml(.fileName, .archive, path, width, height, description, ref .encodedBytes)
     }
 
-    // A text box pauses the anchor paragraph and projects its own paragraphs on their own.
-    mtd openBox()
+    // Sets the open paragraph and the projection aside, for content that projects its own paragraphs.
+    mtd pauseText()
     {
         var paused: PausedParagraph
         paused.html      = #move .document.html
@@ -1457,6 +1956,7 @@ private impl Reader
         paused.start     = .paragraphAt
         paused.below     = #move .lateFloats
         paused.lateAt    = .lateAt
+        paused.lists     = #move .lists
         paused.measures  = [.lineHeight, .indent, .spaceBefore, .spaceAfter, cast(f64, .textChars), .frameBelow, .frameBeside]
         .heldBytes       += paused.html.count + paused.paragraph.count
         .paused.add(#move paused)
@@ -1466,16 +1966,15 @@ private impl Reader
         .runText.clear()
         .inlines.clear()
         .floats.clear()
-        .frames.backPtr().boxOpen = true
+        .lists.clear()
     }
 
-    mtd closeBox()
+    // Returns what was projected since `pauseText`, and goes back to the paused paragraph.
+    mtd resumeText()->String
     {
         .finishParagraph()
         var paused = .paused.popBack()
-        let frame  = .frames.backPtr()
-        frame.text     = #move .document.html
-        frame.boxOpen  = false
+        var result: #returntype = #move .document.html
         .heldBytes     -= Math.min(.heldBytes, paused.html.count + paused.paragraph.count)
         .document.html = #move paused.html
         .paragraph     = #move paused.paragraph
@@ -1487,6 +1986,7 @@ private impl Reader
         .paragraphAt   = paused.start
         .lateFloats    = #move paused.below
         .lateAt        = paused.lateAt
+        .lists         = #move paused.lists
         .lineHeight    = paused.measures[0]
         .indent        = paused.measures[1]
         .spaceBefore   = paused.measures[2]
@@ -1494,6 +1994,21 @@ private impl Reader
         .textChars     = cast(u64, paused.measures[4])
         .frameBelow    = paused.measures[5]
         .frameBeside   = paused.measures[6]
+        return result
+    }
+
+    mtd openBox()
+    {
+        .pauseText()
+        .frames.backPtr().boxOpen = true
+    }
+
+    mtd closeBox()
+    {
+        var text  = .resumeText()
+        let frame = .frames.backPtr()
+        frame.text    = #move text
+        frame.boxOpen = false
     }
 
     // The side a frame floats to, or empty when its text does not flow beside it. `offset` is
@@ -1833,17 +2348,516 @@ private impl Reader
         }
     }
 
-    mtd read(source: string)->Document fail
+    // Reads one token of the text, of a header or of the text that a deletion took out.
+    mtd readToken(token: *const Package.Token) fail
+    {
+        if token.kind == .Start
+        {
+            .depth += 1
+            try .startElement(token)
+        }
+        else if token.kind == .Text and .bodyDepth != Swag.U64.Max and .skipDepth == Swag.U64.Max
+        {
+            try .readText(token.text.toString())
+        }
+
+        if token.kind == .End or token.empty
+        {
+            if not .depth
+            {
+                fail Errors.InvalidFormatError{texts().err_Invalid}
+            }
+
+            try .endElement(token)
+        }
+
+        try .checkSize()
+    }
+
+    mtd readText(text: string) fail
+    {
+        if .titleDepth != Swag.U64.Max and not .frames.isEmpty()
+        {
+            .frames.backPtr().description += text
+            if .frames.backPtr().description.count > 1024
+            {
+                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            }
+        }
+        else if not .asides.isEmpty() and .asides.back().field != .None
+        {
+            try .addAsideText(text)
+        }
+        else if not .tag.isEmpty()
+        {
+            .runText += text
+            if not .openChanges.isEmpty() and .paused.isEmpty()
+            {
+                let change = ref .document.changes[.openChanges.back() - 1]
+                change.addText(text)
+                change.lastParagraph = .document.paragraphs + 1
+            }
+        }
+    }
+
+    mtd startElement(token: *const Package.Token) fail
+    {
+        if token.isElement("body")
+        {
+            .bodyDepth = .depth
+            .sawBody   = true
+        }
+        else if .skipDepth == Swag.U64.Max and .bodyDepth != Swag.U64.Max
+        {
+            if token.isElement("scripts") or
+               token.isElement("script") or
+               token.isElement("event-listeners") or
+               token.isElement("tracked-changes") or
+               token.isElement("binary-data") or
+               (.textPreview and token.isElement("image")) or
+               (token.isElement("section") and (token.attribute("display") == "none" or token.attribute("is-hidden") == "true"))
+            {
+                .skipDepth = .depth
+            }
+            else if token.isElement("note") or token.isElement("annotation")
+            {
+                if .textPreview
+                {
+                    .skipDepth = .depth
+                }
+                else
+                {
+                    try .openAside(token)
+                }
+            }
+            else if .asideField(token) != .None
+            {
+                .asides.backPtr().field = .asideField(token)
+            }
+            else if token.isElement("annotation-end")
+            {
+                .flushRun()
+                let name = token.attribute("name") orelse ""
+                for index in .openComments.count where .openComments[index] == name
+                {
+                    .openComments.removeAt(index)
+                    break
+                }
+            }
+            else if token.isElement("change-start") and not .textPreview
+            {
+                .flushRun()
+                let change = .openChange(token.attribute("change-id") orelse "")
+                if change
+                {
+                    .markChange(change)
+                    .openChanges.add(change)
+                }
+            }
+            else if token.isElement("change-end")
+            {
+                .closeChange(token.attribute("change-id") orelse "")
+            }
+            else if token.isElement("change") and not .textPreview
+            {
+                try .readDeletion(token.attribute("change-id") orelse "")
+            }
+            else if token.isElement("object") or
+                    token.isElement("object-ole") or
+                    token.isElement("plugin") or
+                    token.isElement("applet")
+            {
+                if not .textPreview
+                {
+                    if token.isElement("object") and
+                       not .frames.isEmpty() and
+                       .formulaParts < 512
+                    {
+                        .formulaParts += 1
+                        let parts = Package.PartReader{.fileName, .archive, texts().err_Invalid, texts().err_TooLarge}
+                        let frame = .frames.backPtr()
+                        if frame.formula.isEmpty()
+                        {
+                            frame.formula = inlineMath(ref parts, token.attribute("href") orelse "")
+                        }
+                    }
+
+                    if .frames.isEmpty() or
+                       .frames.back().formula.isEmpty() or
+                       not token.isElement("object")
+                    {
+                        .runText += texts().ui_ObjectOmitted
+                        .document.omitted += 1
+                    }
+                }
+
+                .skipDepth = .depth
+            }
+            else if token.isElement("section")
+            {
+                .openSection(token, .depth)
+            }
+            else if token.isElement("p") or token.isElement("h")
+            {
+                if .inDeletedText()
+                {
+                    .deletion.paragraphs += 1
+                }
+
+                if not .inDeletedText() or .deletion.paragraphs > 1 or .tag.isEmpty()
+                {
+                    .startParagraph(token)
+                }
+            }
+            else if token.isElement("span") or token.isElement("a")
+            {
+                .flushRun()
+                var item       = Inline{name: token.name, run: .run}
+                let properties = .styles.lookup(token.attribute("style-name") orelse "", .Text)
+                properties.applyRun(ref .run)
+                .document.simplified = .document.simplified or properties.limited
+                if token.isElement("a")
+                {
+                    let href   = token.attribute("href") orelse ""
+                    let inside = href.count > 0 and href[0] == '#'_u8
+                    item.link = inside or Package.safeExternalTarget(href)
+                    if item.link
+                    {
+                        .paragraph += "<a href=\""
+                        Package.appendHtmlEscaped(ref .paragraph, href)
+                        .paragraph += inside ? "\">" : "\" rel=\"noopener noreferrer\">"
+                    }
+                }
+
+                .inlines.add(item)
+            }
+            else if token.isElement("line-break")
+            {
+                .appendTrusted("<br>")
+            }
+            else if token.isElement("tab")
+            {
+                .appendTrusted("&emsp;")
+            }
+            else if token.isElement("s")
+            {
+                let count = catch StrConv.toU32(token.attribute("c") orelse "1") orelse 0
+                if count > 8192
+                {
+                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                }
+
+                for count
+                {
+                    .runText += "\u00A0"
+                }
+            }
+            else if token.isElement("bookmark") or token.isElement("bookmark-start")
+            {
+                .flushRun()
+                .paragraph += "<a id=\""
+                Package.appendHtmlEscaped(ref .paragraph, token.attribute("name") orelse "")
+                .paragraph += "\"></a>"
+            }
+            else if token.isElement("frame")
+            {
+                var frame: Frame
+                frame.anchor = token.attribute("anchor-type") orelse "as-char"
+                frame.style  = .styles.lookup(token.attribute("style-name") orelse "", .Graphic)
+                frame.page   = catch StrConv.toU32(token.attribute("anchor-page-number") orelse "0") orelse 0
+                let width  = Odf.points(token.attribute("width") orelse "")
+                let height = Odf.points(token.attribute("height") orelse token.attribute("min-height") orelse "")
+                let offset = Odf.points(token.attribute("x") orelse "")
+                let raise  = Odf.points(token.attribute("y") orelse "")
+                if width.valid and height.valid and width.value > 0 and height.value > 0
+                {
+                    frame.width  = cast(u32, Math.round(width.value * 4 / 3))
+                    frame.height = cast(u32, Math.round(height.value * 4 / 3))
+                }
+
+                frame.measure  = width.valid ? width.value : 0
+                frame.extent   = height.valid ? height.value : 0
+                frame.x        = offset.valid ? offset.value : 0
+                frame.placed   = offset.valid
+                frame.y        = raise.valid ? raise.value : 0
+                frame.placedUp = raise.valid
+                .frames.add(#move frame)
+            }
+            else if token.isElement("text-box") and
+                    not .frames.isEmpty() and
+                    .frames.back().anchor != "as-char"
+            {
+                .openBox()
+            }
+            else if token.isElement("soft-page-break") and .paused.isEmpty()
+            {
+                .advancePage()
+
+                // Writer saved the break where a page ended, and the next page takes the master that follows.
+                var changed   = false
+                let following = .styles.nextOf(.masterName.toString())
+                if not following.isEmpty() and not .section.active
+                {
+                    let found = .styles.layoutOf(following.toString())
+                    if found.found
+                    {
+                        changed     = found.page.columns != .layout.columns
+                        .layout     = found.page
+                        .masterName = following
+                    }
+                }
+
+                if .tag.isEmpty()
+                {
+                    .pageRule(changed)
+                    .syncColumns()
+                    .releasePageFrames(ref .document.html)
+                }
+                else if .paragraph.isEmpty() and .runText.isEmpty()
+                {
+                    // The break opens the paragraph, so all of it belongs to the new page.
+                    let opening = .openingTag()
+                    .document.html.removeBack(.document.html.count - .paragraphAt)
+                    .pageRule(changed)
+                    .syncColumns()
+                    .releasePageFrames(ref .document.html)
+                    .paragraphAt   = .document.html.count
+                    .document.html += opening
+                }
+                else
+                {
+                    .releasePageFrames(ref .floats)
+                }
+            }
+            else if token.isElement("image")
+            {
+                let href = String.from(token.attribute("href") orelse "")
+                if .frames.isEmpty()
+                {
+                    let html = .image(href, 0, 0, texts().ui_ImageDescription)
+                    if html.isEmpty()
+                    {
+                        .runText += texts().ui_ImageOmitted
+                        .document.omitted += 1
+                    }
+                    else
+                    {
+                        .appendTrusted(html)
+                        .document.images += 1
+                    }
+                }
+                else
+                {
+                    if .frames.backPtr().paths.count >= 8
+                    {
+                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    }
+
+                    .frames.backPtr().paths.add(href)
+                }
+            }
+            else if token.isElement("title") or token.isElement("desc")
+            {
+                if not .frames.isEmpty()
+                {
+                    .titleDepth = .depth
+                }
+            }
+            else if token.isElement("table")
+            {
+                .finishParagraph()
+                .syncColumns()
+                let properties = .styles.lookup(token.attribute("style-name") orelse "", .Table)
+                var entry: TableColumns
+                entry.width    = properties.tableWidth
+                entry.share    = properties.tableShare
+                entry.startAt  = .document.html.count
+                .document.html += "<table style=\""
+                Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
+                .document.html += "\">"
+                .tables.add(#move entry)
+                .document.tables     += 1
+                .document.simplified = .document.simplified or properties.limited
+            }
+            else if token.isElement("table-column")
+            {
+                .readColumn(token)
+            }
+            else if token.isElement("table-header-rows")
+            {
+                .flushColumns()
+                .document.html += "<thead>"
+            }
+            else if token.isElement("table-row")
+            {
+                .finishParagraph()
+                .flushColumns()
+                let properties = .styles.lookup(token.attribute("style-name") orelse "", .Row)
+                .rows.add(try .repeated(token, "number-rows-repeated"))
+                if .tables.count == 1
+                {
+                    .tables.backPtr().cursor     = 0
+                    .tables.backPtr().rowHeight  = 0
+                    .tables.backPtr().rowMinimum = properties.rowHeight
+                }
+
+                .rowStyles.add(properties.cellCss)
+                .document.simplified = .document.simplified or properties.limited
+                .document.html       += "<tr>"
+            }
+            else if token.isElement("table-cell")
+            {
+                try .startCell(token)
+            }
+            else if token.isElement("covered-table-cell")
+            {
+                // The spanning origin represents the occupied slot. Covered cells may
+                // retain saved content for later editing, which is hidden in Writer.
+                if .tables.count == 1
+                {
+                    .tables.backPtr().cursor += catch StrConv.toU32(token.attribute("number-columns-repeated") orelse "1") orelse 1
+                }
+
+                .skipDepth = .depth
+            }
+            else if token.isElement("list")
+            {
+                try .openList(token)
+            }
+            else if token.isElement("list-item") or token.isElement("list-header")
+            {
+                .openItem(token)
+            }
+        }
+    }
+
+    mtd endElement(token: *const Package.Token) fail
+    {
+        if .skipDepth == .depth
+        {
+            .skipDepth = Swag.U64.Max
+        }
+        else if .skipDepth == Swag.U64.Max and .bodyDepth != Swag.U64.Max
+        {
+            if not .asides.isEmpty() and .asides.back().depth == .depth
+            {
+                .closeAside()
+            }
+            else if token.isElement("p") or token.isElement("h")
+            {
+                if not .inDeletedText()
+                {
+                    .finishParagraph()
+                }
+            }
+            else if (token.isElement("span") or token.isElement("a")) and not .inlines.isEmpty()
+            {
+                .flushRun()
+                let item = .inlines.popBack()
+                if item.link
+                {
+                    .paragraph += "</a>"
+                }
+
+                .run = item.run
+            }
+            else if token.isElement("section") and .section.active and .section.depth == .depth
+            {
+                .closeSection()
+            }
+            else if token.isElement("text-box") and not .frames.isEmpty() and .frames.back().boxOpen
+            {
+                .closeBox()
+            }
+            else if token.isElement("frame")
+            {
+                .finishFrame()
+            }
+            else if token.isElement("table-cell") and not .cells.isEmpty()
+            {
+                .finishParagraph()
+                if .tables.count == 1 and .cellRows <= 1
+                {
+                    .tables.backPtr().rowHeight = Math.max(.tables.back().rowHeight, .cellHeight + .cellPadding)
+                }
+
+                .document.html += "</td>"
+                try .repeatContent(.cells.popBack())
+            }
+            else if token.isElement("table-row") and not .rows.isEmpty()
+            {
+                .finishParagraph()
+                if .tables.count == 1
+                {
+                    let table = .tables.backPtr()
+                    table.height += Math.max(table.rowHeight, table.rowMinimum) * cast(f64, .rows.back().count)
+                }
+
+                .document.html += "</tr>"
+                discard .rowStyles.popBack()
+                try .repeatContent(.rows.popBack())
+            }
+            else if token.isElement("table-header-rows")
+            {
+                .document.html += "</thead>"
+            }
+            else if token.isElement("table") and not .tables.isEmpty()
+            {
+                .finishParagraph()
+                .flushColumns()
+                let finished = .tables.popBack()
+                .document.html += "</table>"
+                if .tables.isEmpty() and .measuring()
+                {
+                    // The rows give the table its height, and a balanced section takes the whole table as a block.
+                    if .section.active
+                    {
+                        .section.blocks.add({finished.startAt, finished.height, .section.forced})
+                        .section.forced = false
+                    }
+                    else
+                    {
+                        .fill += finished.height
+                    }
+                }
+            }
+            else if (token.isElement("list-item") or token.isElement("list-header")) and not .lists.isEmpty()
+            {
+                .finishParagraph()
+                .lists.backPtr().pending = false
+            }
+            else if token.isElement("list") and not .lists.isEmpty()
+            {
+                .finishParagraph()
+                discard .lists.popBack()
+            }
+        }
+
+        if not .asides.isEmpty() and .depth == .asides.back().depth + 1
+        {
+            .asides.backPtr().field = .None
+        }
+
+        if .titleDepth == .depth
+        {
+            .titleDepth = Swag.U64.Max
+        }
+
+        if .bodyDepth == .depth
+        {
+            .bodyDepth = Swag.U64.Max
+        }
+
+        .depth -= 1
+    }
+
+    mtd read()->Document fail
     {
         .document.html = ""
         .layout        = .styles.page
         .masterName    = .styles.first
-        var scan    = Package.Scanner.create(source)
+        var scan = Package.Scanner.create(.source)
         var token: Package.Token
-        var depth   = 0_u64
-        var body    = Swag.U64.Max
-        var skip    = Swag.U64.Max
-        var sawBody = false
         while scan.next(ref token)
         {
             if .textPreview and Swag.isCancelled()
@@ -1851,451 +2865,7 @@ private impl Reader
                 return {}
             }
 
-            if token.kind == .Start
-            {
-                depth += 1
-                if token.isElement("body")
-                {
-                    body    = depth
-                    sawBody = true
-                }
-                else if skip == Swag.U64.Max and body != Swag.U64.Max
-                {
-                    if token.isElement("scripts") or
-                       token.isElement("script") or
-                       token.isElement("event-listeners") or
-                       token.isElement("tracked-changes") or
-                       token.isElement("binary-data") or
-                       (.textPreview and token.isElement("image")) or
-                       (token.isElement("section") and (token.attribute("display") == "none" or token.attribute("is-hidden") == "true"))
-                    {
-                        skip = depth
-                    }
-                    else if token.isElement("note") or token.isElement("annotation")
-                    {
-                        if not .textPreview
-                        {
-                            .flushRun()
-                            .specialDepth = depth
-                            .specialLabel = token.isElement("note") ? String.from(texts().ui_Footnote) : String.from(texts().ui_Comment)
-                        }
-
-                        skip = depth
-                    }
-                    else if token.isElement("object") or
-                            token.isElement("object-ole") or
-                            token.isElement("plugin") or
-                            token.isElement("applet")
-                    {
-                        if not .textPreview
-                        {
-                            if token.isElement("object") and
-                               not .frames.isEmpty() and
-                               .formulaParts < 512
-                            {
-                                .formulaParts += 1
-                                let parts = Package.PartReader{.fileName, .archive, texts().err_Invalid, texts().err_TooLarge}
-                                let frame = .frames.backPtr()
-                                if frame.formula.isEmpty()
-                                {
-                                    frame.formula = inlineMath(ref parts, token.attribute("href") orelse "")
-                                }
-                            }
-
-                            if .frames.isEmpty() or
-                               .frames.back().formula.isEmpty() or
-                               not token.isElement("object")
-                            {
-                                .runText += texts().ui_ObjectOmitted
-                                .document.omitted += 1
-                            }
-                        }
-
-                        skip = depth
-                    }
-                    else if token.isElement("section")
-                    {
-                        .openSection(ref token, depth)
-                    }
-                    else if token.isElement("p") or token.isElement("h")
-                    {
-                        .startParagraph(ref token)
-                    }
-                    else if token.isElement("span") or token.isElement("a")
-                    {
-                        .flushRun()
-                        var item       = Inline{name: token.name, run: .run}
-                        let properties = .styles.lookup(token.attribute("style-name") orelse "", .Text)
-                        properties.applyRun(ref .run)
-                        .document.simplified = .document.simplified or properties.limited
-                        if token.isElement("a")
-                        {
-                            let href = token.attribute("href") orelse ""
-                            item.link = href.count > 0 and href[0] == '#'_u8
-                            if item.link
-                            {
-                                .paragraph += "<a href=\""
-                                Package.appendHtmlEscaped(ref .paragraph, href)
-                                .paragraph += "\">"
-                            }
-                        }
-
-                        .inlines.add(item)
-                    }
-                    else if token.isElement("line-break")
-                    {
-                        .appendTrusted("<br>")
-                    }
-                    else if token.isElement("tab")
-                    {
-                        .appendTrusted("&emsp;")
-                    }
-                    else if token.isElement("s")
-                    {
-                        let count = catch StrConv.toU32(token.attribute("c") orelse "1") orelse 0
-                        if count > 8192
-                        {
-                            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-                        }
-
-                        for count
-                        {
-                            .runText += "\u00A0"
-                        }
-                    }
-                    else if token.isElement("bookmark") or token.isElement("bookmark-start")
-                    {
-                        .flushRun()
-                        .paragraph += "<a id=\""
-                        Package.appendHtmlEscaped(ref .paragraph, token.attribute("name") orelse "")
-                        .paragraph += "\"></a>"
-                    }
-                    else if token.isElement("frame")
-                    {
-                        var frame: Frame
-                        frame.anchor = token.attribute("anchor-type") orelse "as-char"
-                        frame.style  = .styles.lookup(token.attribute("style-name") orelse "", .Graphic)
-                        frame.page   = catch StrConv.toU32(token.attribute("anchor-page-number") orelse "0") orelse 0
-                        let width  = Odf.points(token.attribute("width") orelse "")
-                        let height = Odf.points(token.attribute("height") orelse token.attribute("min-height") orelse "")
-                        let offset = Odf.points(token.attribute("x") orelse "")
-                        let raise  = Odf.points(token.attribute("y") orelse "")
-                        if width.valid and height.valid and width.value > 0 and height.value > 0
-                        {
-                            frame.width  = cast(u32, Math.round(width.value * 4 / 3))
-                            frame.height = cast(u32, Math.round(height.value * 4 / 3))
-                        }
-
-                        frame.measure  = width.valid ? width.value : 0
-                        frame.extent   = height.valid ? height.value : 0
-                        frame.x        = offset.valid ? offset.value : 0
-                        frame.placed   = offset.valid
-                        frame.y        = raise.valid ? raise.value : 0
-                        frame.placedUp = raise.valid
-                        .frames.add(#move frame)
-                    }
-                    else if token.isElement("text-box") and
-                            not .frames.isEmpty() and
-                            .frames.back().anchor != "as-char"
-                    {
-                        .openBox()
-                    }
-                    else if token.isElement("soft-page-break") and .paused.isEmpty()
-                    {
-                        .advancePage()
-
-                        // Writer saved the break where a page ended, and the next page takes the master that follows.
-                        var changed   = false
-                        let following = .styles.nextOf(.masterName.toString())
-                        if not following.isEmpty() and not .section.active
-                        {
-                            let found = .styles.layoutOf(following.toString())
-                            if found.found
-                            {
-                                changed     = found.page.columns != .layout.columns
-                                .layout     = found.page
-                                .masterName = following
-                            }
-                        }
-
-                        if .tag.isEmpty()
-                        {
-                            .pageRule(changed)
-                            .syncColumns()
-                            .releasePageFrames(ref .document.html)
-                        }
-                        else if .paragraph.isEmpty() and .runText.isEmpty()
-                        {
-                            // The break opens the paragraph, so all of it belongs to the new page.
-                            let opening = .openingTag()
-                            .document.html.removeBack(.document.html.count - .paragraphAt)
-                            .pageRule(changed)
-                            .syncColumns()
-                            .releasePageFrames(ref .document.html)
-                            .paragraphAt   = .document.html.count
-                            .document.html += opening
-                        }
-                        else
-                        {
-                            .releasePageFrames(ref .floats)
-                        }
-                    }
-                    else if token.isElement("image")
-                    {
-                        let href = String.from(token.attribute("href") orelse "")
-                        if .frames.isEmpty()
-                        {
-                            let html = .image(href, 0, 0, texts().ui_ImageDescription)
-                            if html.isEmpty()
-                            {
-                                .runText += texts().ui_ImageOmitted
-                                .document.omitted += 1
-                            }
-                            else
-                            {
-                                .appendTrusted(html)
-                                .document.images += 1
-                            }
-                        }
-                        else
-                        {
-                            if .frames.backPtr().paths.count >= 8
-                            {
-                                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-                            }
-
-                            .frames.backPtr().paths.add(href)
-                        }
-                    }
-                    else if token.isElement("title") or token.isElement("desc")
-                    {
-                        if not .frames.isEmpty()
-                        {
-                            .titleDepth = depth
-                        }
-                    }
-                    else if token.isElement("table")
-                    {
-                        .finishParagraph()
-                        .syncColumns()
-                        let properties = .styles.lookup(token.attribute("style-name") orelse "", .Table)
-                        var entry: TableColumns
-                        entry.width    = properties.tableWidth
-                        entry.share    = properties.tableShare
-                        entry.startAt  = .document.html.count
-                        .document.html += "<table style=\""
-                        Package.appendHtmlEscaped(ref .document.html, properties.cellCss)
-                        .document.html += "\">"
-                        .tables.add(#move entry)
-                        .document.tables     += 1
-                        .document.simplified = .document.simplified or properties.limited
-                    }
-                    else if token.isElement("table-column")
-                    {
-                        .readColumn(ref token)
-                    }
-                    else if token.isElement("table-header-rows")
-                    {
-                        .flushColumns()
-                        .document.html += "<thead>"
-                    }
-                    else if token.isElement("table-row")
-                    {
-                        .finishParagraph()
-                        .flushColumns()
-                        let properties = .styles.lookup(token.attribute("style-name") orelse "", .Row)
-                        .rows.add(try .repeated(ref token, "number-rows-repeated"))
-                        if .tables.count == 1
-                        {
-                            .tables.backPtr().cursor     = 0
-                            .tables.backPtr().rowHeight  = 0
-                            .tables.backPtr().rowMinimum = properties.rowHeight
-                        }
-
-                        .rowStyles.add(properties.cellCss)
-                        .document.simplified = .document.simplified or properties.limited
-                        .document.html       += "<tr>"
-                    }
-                    else if token.isElement("table-cell")
-                    {
-                        try .startCell(ref token)
-                    }
-                    else if token.isElement("covered-table-cell")
-                    {
-                        // The spanning origin represents the occupied slot. Covered cells may
-                        // retain saved content for later editing, which is hidden in Writer.
-                        if .tables.count == 1
-                        {
-                            .tables.backPtr().cursor += catch StrConv.toU32(token.attribute("number-columns-repeated") orelse "1") orelse 1
-                        }
-
-                        skip = depth
-                    }
-                    else if token.isElement("list")
-                    {
-                        .finishParagraph()
-                        var name = String.from(token.attribute("style-name") orelse "")
-                        if name.isEmpty() and not .listNames.isEmpty()
-                        {
-                            name = .listNames.back()
-                        }
-
-                        let kind     = .styles.lists.tryFind(name)
-                        let numbered = kind and kind.value
-                        .lists.add(numbered)
-                        .listNames.add(name)
-                        .document.html += numbered ? "<ol>" : "<ul>"
-                        if token.attribute("continue-list") != null or token.attribute("continue-numbering") == "true"
-                        {
-                            .document.simplified = true
-                        }
-                    }
-                    else if token.isElement("list-item")
-                    {
-                        .finishParagraph()
-                        .document.html += "<li>"
-                    }
-                }
-            }
-            else if token.kind == .Text and .specialDepth != Swag.U64.Max
-            {
-                .specialText += token.text
-                if .specialText.count > 8192
-                {
-                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-                }
-            }
-            else if token.kind == .Text and body != Swag.U64.Max and skip == Swag.U64.Max
-            {
-                if .titleDepth != Swag.U64.Max and not .frames.isEmpty()
-                {
-                    .frames.backPtr().description += token.text
-                    if .frames.backPtr().description.count > 1024
-                    {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-                    }
-                }
-                else if not .tag.isEmpty()
-                {
-                    .runText += token.text
-                }
-            }
-
-            if token.kind == .End or token.empty
-            {
-                if skip == depth
-                {
-                    if .specialDepth == depth
-                    {
-                        .finishSpecial()
-                    }
-
-                    skip = Swag.U64.Max
-                }
-                else if skip == Swag.U64.Max and body != Swag.U64.Max
-                {
-                    if token.isElement("p") or token.isElement("h")
-                    {
-                        .finishParagraph()
-                    }
-                    else if (token.isElement("span") or token.isElement("a")) and not .inlines.isEmpty()
-                    {
-                        .flushRun()
-                        let item = .inlines.popBack()
-                        if item.link
-                        {
-                            .paragraph += "</a>"
-                        }
-
-                        .run = item.run
-                    }
-                    else if token.isElement("section") and .section.active and .section.depth == depth
-                    {
-                        .closeSection()
-                    }
-                    else if token.isElement("text-box") and not .frames.isEmpty() and .frames.back().boxOpen
-                    {
-                        .closeBox()
-                    }
-                    else if token.isElement("frame")
-                    {
-                        .finishFrame()
-                    }
-                    else if token.isElement("table-cell") and not .cells.isEmpty()
-                    {
-                        .finishParagraph()
-                        if .tables.count == 1 and .cellRows <= 1
-                        {
-                            .tables.backPtr().rowHeight = Math.max(.tables.back().rowHeight, .cellHeight + .cellPadding)
-                        }
-
-                        .document.html += "</td>"
-                        try .repeatContent(.cells.popBack())
-                    }
-                    else if token.isElement("table-row") and not .rows.isEmpty()
-                    {
-                        .finishParagraph()
-                        if .tables.count == 1
-                        {
-                            let table = .tables.backPtr()
-                            table.height += Math.max(table.rowHeight, table.rowMinimum) * cast(f64, .rows.back().count)
-                        }
-
-                        .document.html += "</tr>"
-                        discard .rowStyles.popBack()
-                        try .repeatContent(.rows.popBack())
-                    }
-                    else if token.isElement("table-header-rows")
-                    {
-                        .document.html += "</thead>"
-                    }
-                    else if token.isElement("table") and not .tables.isEmpty()
-                    {
-                        .finishParagraph()
-                        .flushColumns()
-                        let finished = .tables.popBack()
-                        .document.html += "</table>"
-                        if .tables.isEmpty() and .measuring()
-                        {
-                            // The rows give the table its height, and a balanced section takes the whole table as a block.
-                            if .section.active
-                            {
-                                .section.blocks.add({finished.startAt, finished.height, .section.forced})
-                                .section.forced = false
-                            }
-                            else
-                            {
-                                .fill += finished.height
-                            }
-                        }
-                    }
-                    else if token.isElement("list-item")
-                    {
-                        .finishParagraph()
-                        .document.html += "</li>"
-                    }
-                    else if token.isElement("list") and not .lists.isEmpty()
-                    {
-                        .finishParagraph()
-                        .document.html += .lists.popBack() ? "</ol>" : "</ul>"
-                        discard .listNames.popBack()
-                    }
-                }
-
-                if .titleDepth == depth
-                {
-                    .titleDepth = Swag.U64.Max
-                }
-
-                if body == depth
-                {
-                    body = Swag.U64.Max
-                }
-
-                depth -= 1
-            }
-
-            try .checkSize()
+            try .readToken(ref token)
             if .textPreview and
                .document.paragraphs >= RichThumbnailParagraphLimit and
                .tag.isEmpty() and
@@ -2322,8 +2892,21 @@ private impl Reader
             .pageFrames.clear()
         }
 
+        if .footnotes.count or .endnotes.count or .comments.count
+        {
+            .document.html += asidesHtml(.footnotes.toSlice(), texts().ui_Footnotes)
+            .document.html += asidesHtml(.endnotes.toSlice(), texts().ui_Endnotes)
+            .document.html += asidesHtml(.comments.toSlice(), texts().ui_Comments)
+        }
+
+        if .showMarkup
+        {
+            .document.html += Docx.changesHtml(.document.changes.toSlice())
+        }
+
         if scan.damaged or
-           not sawBody or
+           not .asides.isEmpty() or
+           not .sawBody or
            not .paused.isEmpty() or
            not .inlines.isEmpty() or
            not .frames.isEmpty() or
@@ -2353,7 +2936,7 @@ private impl Reader
     {
         let background   = .styles.pageColor.isEmpty() ? String.from("FFFFFF") : .styles.pageColor
         let insets       = .styles.page.cssInsets()
-        var html: String = "<html><head><style>p,h1,h2,h3,h4,h5,h6{margin:0;font-size:inherit;font-weight:normal}table{border-collapse:collapse}td{vertical-align:top}</style></head><body style=\"padding:"
+        var html: String = "<html><head><style>p,h1,h2,h3,h4,h5,h6{margin:0;font-size:inherit;font-weight:normal}table{border-collapse:collapse}td{vertical-align:top}section h2{font-size:14pt;font-weight:bold;margin:18pt 0 6pt}</style></head><body style=\"padding:"
         html += insets.toString()
         html += ";box-sizing:border-box;"
         let rgb  = catch StrConv.toU32(Format.toString("0x%", background)) orelse 0xFFFFFF_u32

@@ -89,8 +89,6 @@ namespace SemaGeneric
     void appendResolvedGenericBinding(const GenericParamDesc& param, const GenericResolvedArg& arg, SmallVector<SemaClone::ParamBinding>& outBindings);
     void appendResolvedGenericBindings(std::span<const GenericParamDesc> params, std::span<const GenericResolvedArg> resolvedArgs, size_t count, SmallVector<SemaClone::ParamBinding>& outBindings);
 
-    Result resolveGenericTypeArg(Sema& sema, AstNodeRef nodeRef, GenericResolvedArg& outArg);
-    Result normalizeGenericConstantArg(Sema& sema, AstNodeRef nodeRef, GenericResolvedArg& outArg);
     Result resolveExplicitGenericArg(Sema& sema, const GenericParamDesc& param, AstNodeRef nodeRef, GenericResolvedArg& outArg);
 
     bool hasMissingGenericArgs(std::span<const GenericResolvedArg> resolvedArgs);
@@ -177,10 +175,6 @@ namespace SemaGeneric
         bool       loadOwnerStructGenericArgs(Sema& sema, const SymbolFunction& function, SmallVector<GenericParamDesc>& outParams, SmallVector<GenericInstanceKey>& outArgs);
         void       collectAmbientGenericFunctions(const Sema& sema, SmallVector<const SymbolFunction*>& outFunctions);
 
-        Utf8 formatResolvedGenericArg(Sema& sema, const GenericResolvedArg& arg);
-        Utf8 formatGenericInstanceKey(Sema& sema, const GenericInstanceKey& key);
-
-        void appendFormattedBinding(Utf8& out, std::string_view name, const Utf8& value);
         Utf8 formatResolvedGenericBindings(Sema& sema, const ResolvedGenericBindingSource& source);
         Utf8 formatGenericInstanceBindings(Sema& sema, std::span<const GenericParamDesc> params, std::span<const GenericInstanceKey> args);
 

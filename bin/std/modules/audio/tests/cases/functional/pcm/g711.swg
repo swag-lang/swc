@@ -104,7 +104,5 @@ using Swag, Core
     writer.setPosition(32)
     writer.writeLittleEndian(1_u16)
     discard expect File.writeAllBytes(path, invalid.toSlice())
-    var error: Swag.Error
-    discard catch SoundFile.load(path) into error
-    Swag.require(error.value() is Errors.InvalidFormatError)
+    requireError(try SoundFile.load(path), Errors.InvalidFormatError)
 }

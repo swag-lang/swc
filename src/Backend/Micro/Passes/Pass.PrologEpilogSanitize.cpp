@@ -2199,8 +2199,7 @@ namespace
         if (!exitIsTarget && (!entryLabels.empty() || !hasOnlyPredecessor(graph, fallthroughRef, branchIndex) ||
                               !matchEarlyExit(context, conv, epilogue, fallthroughRef, prologue, &earlyReturn)))
         {
-            if (windows || uniqueTarget || targetIndex <= branchIndex || !graph.supportsDeadCodeLiveness() ||
-                graph.hasUnsupportedControlFlowForCfgLiveness() || !graph.addressTakenLabelIndices().empty())
+            if (windows || uniqueTarget || targetIndex <= branchIndex || !graph.hasExactFlow() || !graph.addressTakenLabelIndices().empty())
                 return false;
 
             // Labels retained in the entry sequence cannot be reached after the

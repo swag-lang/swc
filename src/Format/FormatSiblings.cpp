@@ -347,36 +347,41 @@ namespace FormatSiblings
         return shape;
     }
 
-    uint32_t assignedStatementStart(const FormatModel& model, const uint32_t valuePiece, const uint32_t valueLast)
+    namespace
     {
-        const uint32_t op = prevCode(model, valuePiece);
-        if (op == INVALID_PIECE || !model.piece(op).roles.hasAny({FormatRoleE::AssignOp, FormatRoleE::InitAssign}))
-            return INVALID_PIECE;
-
-        const uint32_t depth = model.piece(op).depth;
-        uint32_t       start = INVALID_PIECE;
-        for (uint32_t p = model.prevPiece(op); p != INVALID_PIECE; p = model.prevPiece(p))
+        // The piece a statement-level construct starts on when it is the value of
+        // an assignment or declaration, or INVALID when it is not.
+        uint32_t assignedStatementStart(const FormatModel& model, const uint32_t valuePiece, const uint32_t valueLast)
         {
-            const FormatPiece& piece = model.piece(p);
-            if (piece.depth < depth)
+            const uint32_t op = prevCode(model, valuePiece);
+            if (op == INVALID_PIECE || !model.piece(op).roles.hasAny({FormatRoleE::AssignOp, FormatRoleE::InitAssign}))
                 return INVALID_PIECE;
-            if (piece.depth == depth && piece.hasRole(FormatRoleE::StmtStart))
+
+            const uint32_t depth = model.piece(op).depth;
+            uint32_t       start = INVALID_PIECE;
+            for (uint32_t p = model.prevPiece(op); p != INVALID_PIECE; p = model.prevPiece(p))
             {
-                start = p;
-                break;
+                const FormatPiece& piece = model.piece(p);
+                if (piece.depth < depth)
+                    return INVALID_PIECE;
+                if (piece.depth == depth && piece.hasRole(FormatRoleE::StmtStart))
+                {
+                    start = p;
+                    break;
+                }
             }
-        }
 
-        // The value has to end the statement.
-        const uint32_t next = nextCode(model, valueLast);
-        if (next != INVALID_PIECE)
-        {
-            const FormatPiece& piece = model.piece(next);
-            if (piece.depth >= depth && !(piece.depth == depth && piece.hasRole(FormatRoleE::StmtStart) && model.gapHasNewline(next)))
-                return INVALID_PIECE;
-        }
+            // The value has to end the statement.
+            const uint32_t next = nextCode(model, valueLast);
+            if (next != INVALID_PIECE)
+            {
+                const FormatPiece& piece = model.piece(next);
+                if (piece.depth >= depth && !(piece.depth == depth && piece.hasRole(FormatRoleE::StmtStart) && model.gapHasNewline(next)))
+                    return INVALID_PIECE;
+            }
 
-        return start;
+            return start;
+        }
     }
 
     std::vector<std::vector<BranchRef>> branchGroups(const FormatModel& model, const bool chains, const FormatAlignMode guards)

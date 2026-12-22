@@ -95,12 +95,8 @@ impl Streaming.ISource for CatalogReadSource
     var commands: Commands.Catalog
     expect cells.registerCommands(ref commands, "world", "Test World")
     Swag.require(commands.entries("world").count == 3)
-    var invalid: Swag.Error
-    catch commands.run("world", WorldStreaming.MountPack.name, ["--path="]) into invalid
-    Swag.require(not invalid.isEmpty())
-    var rejected: Swag.Error
-    catch commands.run("world", WorldStreaming.ReserveHlod.name, ["--meshes=8", "--primitives=4"]) into rejected
-    Swag.require(not rejected.isEmpty())
+    requireError(try commands.run("world", WorldStreaming.MountPack.name, ["--path="]))
+    requireError(try commands.run("world", WorldStreaming.ReserveHlod.name, ["--meshes=8", "--primitives=4"]))
     var accepted: HlodReservation
     expect commands.run("world", WorldStreaming.ReserveHlod.name, ["--meshes=8", "--primitives=16"], func|ref accepted|(value) fail
     {
@@ -181,9 +177,7 @@ impl Streaming.ISource for CatalogReadSource
     expect cells.prefetch(10, first)
     Swag.require(cells.contains(10))
     expect cells.prefetch(20, second)
-    var duplicate: Swag.Error
-    catch cells.prefetch(10, []) into duplicate
-    Swag.require(not duplicate.isEmpty())
+    requireError(try cells.prefetch(10, []))
     Swag.require(world.instanceCount() == 0 and not cells.isReady(10))
 
     let target = expect gpu.createTarget({width: 16, height: 16})
@@ -389,9 +383,7 @@ impl Streaming.ISource for CatalogReadSource
     let shifted = Matrix4x4.createTranslation({128.125, 3, -127.75})
     requireMatrix(world.transform(grid), shifted, 0)
 
-    var invalid: Swag.Error
-    catch cells.setGridOrigin(next, 0) into invalid
-    Swag.require(not invalid.isEmpty())
+    requireError(try cells.setGridOrigin(next, 0))
     requireMatrix(world.transform(grid), shifted, 0)
     expect cells.setGridOrigin(next, 128)
     requireMatrix(world.transform(grid), local, 0)

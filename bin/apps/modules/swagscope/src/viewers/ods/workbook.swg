@@ -56,7 +56,7 @@ private struct Reader
     emptyRows:        Array!{EmptyRows}
     rowOmitted:       u64
     rowBytes:         u64
-    chartAttempts:    u32
+    late drawings:    *DrawingReader
     note:             Xlsx.WorksheetNote
     noteDepth:        u64 = Swag.U64.Max
     noteField:        u32     // 1 while reading the author, 2 while reading a paragraph.
@@ -445,6 +445,45 @@ private impl Reader
         }
     }
 
+    // Reads one drawing with its group, and advances the scanner past it. A drawing of a repeated cell has no
+    // single place and is left out.
+    mtd readDrawing(scan: *Package.Scanner, first: *const Package.Token, onSheet: bool)
+    {
+        let body    = drawingSource(scan, first)
+        let allowed = onSheet or (.rowRepeat == 1 and .cellRepeat == 1 and .columnIndex < 512)
+        if not .parts or not allowed
+        {
+            .sheet.simplifiedStyles = true
+            return
+        }
+
+        let place = onSheet ? DrawingPlace{onSheet: true} : DrawingPlace{cell: {.rowIndex, .columnIndex}}
+        var pictures: Array!{Xlsx.WorksheetPicture}
+        .drawings.read(first, body, place, .parts, ref pictures)
+        for index in pictures.count
+        {
+            let picture = ref pictures[index]
+            let bytes   = picture.chart.retainedBytes() + picture.shape.readingBytes() + #sizeof(Xlsx.WorksheetPicture)
+            if bytes > 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
+            {
+                .drawings.limited = true
+                break
+            }
+
+            .sheet.readingBytes += bytes
+            if not onSheet
+            {
+                .chartColumns = Math.max(.chartColumns, .columnIndex + 1, picture.lastColumn() + 1)
+                .rowHasChart  = true
+            }
+
+            .sheet.pictures.add(#move pictures[index])
+        }
+
+        .sheet.simplifiedStyles = .sheet.simplifiedStyles or .drawings.limited
+        .drawings.limited       = false
+    }
+
     mtd read(source: string)->Xlsx.Workbook fail
     {
         var scan        = Package.Scanner.create(source)
@@ -494,51 +533,17 @@ private impl Reader
                     {
                         shapes = depth
                     }
-                    else if token.isElement("frame") and shapes != Swag.U64.Max and depth == shapes + 1
-                    {
-                        var picture = readChartFrame(ref scan, ref token, .chartAttempts < 64 ? .parts : null, {}, absolute: true)
-                        .chartAttempts = Math.min(.chartAttempts + 1, 64)
-                        let bytes = picture.chart.retainedBytes() + #sizeof(Xlsx.WorksheetPicture)
-                        if not picture.chart.series.isEmpty() and bytes <= 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
-                        {
-                            .sheet.readingBytes += bytes
-                            .sheet.pictures.add(#move picture)
-                        }
-
-                        .sheet.simplifiedStyles = true
-                        depth -= 1
-                        continue
-                    }
-                    else if token.isElement("frame") and
+                    else if isDrawing(ref token) and
                             table != Swag.U64.Max and
-                            row != Swag.U64.Max and
-                            .cellPresent
+                            ((shapes != Swag.U64.Max and depth == shapes + 1) or (row != Swag.U64.Max and .cellPresent))
                     {
-                        let allowed = .rowRepeat == 1 and
-                                      .cellRepeat == 1 and
-                                      .columnIndex < 512 and
-                                      .chartAttempts < 64
-                        .chartAttempts = Math.min(.chartAttempts + 1, 64)
-                        let anchor  = Xlsx.Address{.rowIndex, .columnIndex}
-                        var picture = readChartFrame(ref scan, ref token, allowed ? .parts : null, anchor)
-                        let bytes   = picture.chart.retainedBytes() + #sizeof(Xlsx.WorksheetPicture)
-                        if not picture.chart.series.isEmpty() and bytes <= 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
-                        {
-                            .sheet.readingBytes += bytes
-                            .chartColumns       = Math.max(.chartColumns, .columnIndex + 1, picture.lastColumn() + 1)
-                            .sheet.pictures.add(#move picture)
-                            .rowHasChart = true
-                        }
-
-                        // Chart decorations beyond the reading projection and other frames are simplified.
-                        .sheet.simplifiedStyles = true
+                        .readDrawing(ref scan, ref token, onSheet: shapes != Swag.U64.Max)
                         depth -= 1
                         continue
                     }
                     else if token.isElement("annotation") or
                             token.isElement("scripts") or
                             token.isElement("tracked-changes") or
-                            token.isElement("frame") or
                             token.isElement("forms") or
                             token.isElement("shapes")
                     {
@@ -726,12 +731,15 @@ func load(fileName: string)->Xlsx.Workbook fail
     let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
     let source  = try parts.text("content.xml")
     var styles: Styles
-    try styles.read(try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024))
+    let common  = try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024)
+    try styles.read(common)
     try styles.read(source)
     styles.finish()
+    var drawings = DrawingReader{common: common, content: source}
     var reader: Reader
-    reader.styles = ref styles
-    reader.parts  = ref parts
+    reader.styles   = ref styles
+    reader.drawings = ref drawings
+    reader.parts    = ref parts
     var result = try reader.read(source)
     result.styles = #move styles.cells
     readViewSettings(ref result, try parts.text("settings.xml", required: false, limit: 2 * 1024 * 1024))

@@ -33,6 +33,7 @@ struct Texts
     err_Invalid:             string = "This EPUB book has a damaged structure."
     err_TooLarge:            string = "This EPUB book is too large to open safely."
     err_UnsupportedChapter:  string = "This EPUB book has a chapter format that cannot be read."
+    err_Protected:           string = "This EPUB book is encrypted, so its chapters cannot be read here."
     err_NoChapters:          string = "This EPUB book contains no readable chapters."
     ui_OneChapter:           string = "1 chapter"      // Length of a one-chapter book.
     ui_Chapters:             string = "% chapters"     // Length of a longer book.

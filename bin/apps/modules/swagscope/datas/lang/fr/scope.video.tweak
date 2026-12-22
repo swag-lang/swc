@@ -79,8 +79,6 @@ ui_FramePng       Image PNG
 hint_Pause       lire ou mettre en pause
 hint_Arrows      ← →
 hint_Seek        10 secondes
-ui_TipMute       Couper ou rétablir le son (M)
-ui_TipVolume     Volume
 ui_TipTracks     Audio et sous-titres
 ui_TipOptions    Options de lecture
 ui_OptionSpeed       Vitesse

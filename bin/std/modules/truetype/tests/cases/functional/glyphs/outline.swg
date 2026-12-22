@@ -9,9 +9,7 @@ using Swag, Core
         0x00, 0x00, 0x00, 0x00, 0x09, 0x01])
 
     var faceData: FaceImpl
-    var rejected: Swag.Error
-    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 1, 1) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 1, 1))
 }
 
 #test
@@ -24,9 +22,7 @@ using Swag, Core
         0x00, 0x01, 0x00, 0x00])
 
     var faceData: FaceImpl
-    var rejected: Swag.Error
-    discard catch appendSimpleGlyph(ref faceData, glyphData.toSlice(), 1, 1) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try appendSimpleGlyph(ref faceData, glyphData.toSlice(), 1, 1))
 }
 
 #test

@@ -9,7 +9,14 @@ internal struct PageSource
     resourcesId: u32
     mediaBoxId:  u32
     cropBoxId:   u32
-    rotate:      s64
+    rotate:      s64     // Clockwise degrees the document turns the page by.
+    turn:        s64     // Clockwise degrees the reader adds for display.
+}
+
+internal impl PageSource
+{
+    // Returns the rotation the page is shown through: the document's own, then the reader's.
+    mtd const displayRotate()->s64 => .rotate + .turn
 }
 
 // Stores a page-local boundary in the PDF's bottom-left user coordinates.
@@ -38,7 +45,7 @@ struct PageGeometry
         mediaBox:    Math.Rectangle     // Resolved MediaBox in the PDF's bottom-left user coordinates.
         cropBox:     Math.Rectangle     // Explicit or inherited CropBox in the same coordinates when hasCropBox is true.
         hasCropBox:  bool               // Whether the page contains or inherits a valid CropBox.
-        displaySize: Math.Point         // Width and height in points after intersecting the boxes and applying page rotation.
+        displaySize: Math.Point         // Width and height in points after intersecting the boxes and applying the page and reader rotations.
         bleedBox:    PageBox            // Page-local BleedBox, or an empty boundary when absent or invalid.
         trimBox:     PageBox            // Page-local TrimBox, or an empty boundary when absent or invalid.
         artBox:      PageBox            // Page-local ArtBox, or an empty boundary when absent or invalid.
@@ -133,6 +140,7 @@ internal struct ReaderSource
     snapshot:       ReaderSnapshot
     fileName:       String
     authentication: ReaderAuthentication
+    quarterTurns:   u32     // The added turn of [[Gui.Pdf.Reader.setRotation]].
 }
 
 internal impl ReaderSource
@@ -144,6 +152,7 @@ internal impl ReaderSource
         result.snapshot       = .snapshot
         result.parser.bytes   = result.snapshot.bytes()
         try indexDocument(ref result.parser, ref result.documentMetadata, ref result.sources, authenticated: ref .authentication)
+        result.setRotation(.quarterTurns)
         return result
     }
 }
@@ -167,6 +176,7 @@ struct Reader
         snapshot:         ReaderSnapshot
         parser:           PdfParser
         sources:          Array!{PageSource}
+        quarterTurns:     u32
         destinations:     DestinationResolver
     }
 }
@@ -201,6 +211,7 @@ impl Reader
     //
     // The returned reader owns its snapshot reference and mutable parser state. It reuses any
     // authentication already established and never reopens the source path or borrows a password.
+    // It shows the pages through the same [[Gui.Pdf.Reader.setRotation]] turn.
     // A cancelled calling task may fail with [[Gui.Pdf.DecodeCancelledError]].
     mtd const fork()->Reader fail
     {
@@ -217,7 +228,7 @@ impl Reader
         authentication.encryptionMethod    = .parser.encryptionMethod
         authentication.stringEncryption    = .parser.stringEncryption
         authentication.encryptMetadata     = .parser.encryptMetadata
-        return {.snapshot, .sourceFileName, #move authentication}
+        return {.snapshot, .sourceFileName, #move authentication, .quarterTurns}
     }
 
     // Returns the path the document was opened from.
@@ -241,6 +252,25 @@ impl Reader
 
     // Returns the number of pages found in the page tree.
     mtd const pageCount()->u64 => .sources.count
+
+    // Turns every page read from now on by `quarterTurns` clockwise quarter turns, taken modulo
+    // four, on top of the rotation the document gives it.
+    //
+    // The document is not changed. The turn applies to page sizes, page content, renders and link
+    // bounds. Bookmark, link and named destinations keep the position they have on the page as the
+    // document rotates it, whatever the turn, and so do inventory bounds. Page text does not
+    // depend on the turn either.
+    mtd setRotation(quarterTurns: u32)
+    {
+        .quarterTurns = quarterTurns % 4
+        for ref source in .sources
+        {
+            source.turn = cast(s64, .quarterTurns) * 90
+        }
+    }
+
+    // Returns the clockwise quarter turns [[Gui.Pdf.Reader.setRotation]] adds, from 0 to 3.
+    mtd const rotation()->u32 => .quarterTurns
 
     // Returns owned bookmarks and their local destinations without decoding page content.
     //
@@ -332,7 +362,7 @@ impl Reader
         }
 
         let source = .sources[index]
-        let region = try pageBox(ref .parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate)
+        let region = try pageBox(ref .parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.displayRotate())
         return decodePageLinks(ref .parser, source.objectId, region, .sources.toSlice(), ref .destinations)
     }
 
@@ -424,7 +454,7 @@ impl Reader
         }
 
         let source = .sources[index]
-        return try pageBox(ref .parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate)
+        return try pageBox(ref .parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.displayRotate())
     }
 
     // Lists the annotations, attachments, form fields, layers, signatures, script actions and

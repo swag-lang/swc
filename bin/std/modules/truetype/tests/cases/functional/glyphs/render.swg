@@ -23,15 +23,11 @@ using Swag, Core
     Swag.require(rgbaRow.count == 8)
     Swag.require(rgbaRow[0] == 12 and rgbaRow[7] == 19)
 
-    var badRowOutcome: Swag.Error
-    discard catch gray.row(2) into badRowOutcome
-    Swag.require(badRowOutcome.value() != null)
+    requireError(try gray.row(2))
 
     var badPitch: Bitmap
     badPitch.set(1, 3, 2, ref grayPixels[0], .Gray)
-    var badPitchOutcome: Swag.Error
-    discard catch badPitch.row(0) into badPitchOutcome
-    Swag.require(badPitchOutcome.value() != null)
+    requireError(try badPitch.row(0))
 }
 
 #test
@@ -231,10 +227,7 @@ func referenceSdfInside(edges: [..] const Edge, x, y: f64)->bool
 
     discard expect face.setPixelSize(0, 20)
     discard expect face.loadChar('A', .Default)
-    var err15Outcome: Swag.Error
-    discard catch face.loadGlyph(face.glyphCount + 1, .Default) into err15Outcome
-    let err15 = err15Outcome.value()
-    Swag.require(err15 != null)
+    requireError(try face.loadGlyph(face.glyphCount + 1, .Default))
 }
 
 // Multi-channel SDF: four bytes per pixel, padded like the single-channel SDF, and the

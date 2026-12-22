@@ -283,8 +283,6 @@ func requirePitch(samples: [..] const s16, hertz: f64, label: string)
 
     for rate in [7_999_u32, 192_001]
     {
-        var outcome: Swag.Error
-        discard catch Midi.Synthesizer.create(rate) into outcome
-        Swag.require(outcome.value() is Errors.BadParameterError)
+        requireError(try Midi.Synthesizer.create(rate), Errors.BadParameterError)
     }
 }

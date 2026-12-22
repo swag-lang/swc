@@ -21,9 +21,7 @@ using Swag
     var reader = ByteStream.openRead(input)
     reader.setPosition(1)
 
-    var outcome: Swag.Error
-    discard catch reader.readNative!{String}() into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
+    requireError(try reader.readNative!{String}(), Errors.BadParameterError)
     Swag.require(reader.position() == 1 and not reader.isEof())
 }
 
@@ -158,9 +156,7 @@ using Swag
     const Truncated: [3] u8 = [0x45, 0x80, 0x80]
     var truncated = ByteStream.openRead(Truncated)
     truncated.setPosition(1)
-    var failure: Swag.Error
-    discard catch truncated.readVarint() into failure
-    Swag.require(failure.value() is Errors.OverflowError)
+    requireError(try truncated.readVarint(), Errors.OverflowError)
     Swag.require(truncated.position() == Truncated.count)
 }
 
@@ -216,9 +212,7 @@ using Swag
         invalidEncoding[10] = 0x45
 
         var invalidReader = ByteStream.openRead(invalidEncoding)
-        var overflowOutcome: Swag.Error
-        discard catch invalidReader.readVarint() into overflowOutcome
-        Swag.require(overflowOutcome.value() is Errors.OverflowError)
+        requireError(try invalidReader.readVarint(), Errors.OverflowError)
         Swag.require(invalidReader.position() == 10)
         let following = expect invalidReader.readVarint()
         Swag.require(following == 0x45 and invalidReader.position() == invalidEncoding.count)
@@ -347,11 +341,7 @@ using Swag
         var reader = ByteStream.openRead(input[0 until 1 + available])
         reader.setPosition(1)
 
-        var outcome: Swag.Error
-        discard catch reader.readSizedString() into outcome
-        let error = outcome.value()
-        Swag.require(error is Errors.OverflowError)
-        Swag.require(Errors.message(error) == "byte stream overflow")
+        requireError(try reader.readSizedString(), Errors.OverflowError, "byte stream overflow")
         Swag.require(reader.position() == 1)
     }
 }
@@ -364,11 +354,7 @@ using Swag
     writer.writeSizedString("too long")
 
     var reader = ByteStream.openRead(buffer.toSlice())
-    var errOutcome: Swag.Error
-    discard catch reader.readSizedString(4) into errOutcome
-    let error = errOutcome.value()
-    Swag.require(error is Errors.OverflowError)
-    Swag.require(Errors.message(error) == "sized string is too long")
+    requireError(try reader.readSizedString(4), Errors.OverflowError, "sized string is too long")
     Swag.require(reader.position() == #sizeof(u32) and reader.peekU8() == 't')
 }
 
@@ -381,11 +367,7 @@ using Swag
     buffer.resize(buffer.count - 2)
 
     var reader = ByteStream.openRead(buffer.toSlice())
-    var errOutcome: Swag.Error
-    discard catch reader.readSizedString() into errOutcome
-    let error = errOutcome.value()
-    Swag.require(error is Errors.OverflowError)
-    Swag.require(Errors.message(error) == "sized string is longer than the remaining input")
+    requireError(try reader.readSizedString(), Errors.OverflowError, "sized string is longer than the remaining input")
     Swag.require(reader.position() == #sizeof(u32) and reader.peekU8() == 's')
 }
 
@@ -407,19 +389,13 @@ using Swag
     stream.setPosition(1)
 
     var byte: u8 = 0xA5
-    var oversizedReadOutcome: Swag.Error
-    discard catch stream.readBytes(ref byte, Swag.U64.Max) into oversizedReadOutcome
-    let error = oversizedReadOutcome.value()
-    Swag.require(error is Errors.OverflowError)
+    requireError(try stream.readBytes(ref byte, Swag.U64.Max), Errors.OverflowError)
     Swag.require(byte == 0xA5 and stream.position() == 1)
 
     let next = expect stream.readNative!{u8}()
     Swag.require(next == 0x20 and stream.position() == 2)
 
-    var nativeReadOutcome: Swag.Error
-    discard catch stream.readNative!{u32}() into nativeReadOutcome
-    let nativeError = nativeReadOutcome.value()
-    Swag.require(nativeError is Errors.OverflowError)
+    requireError(try stream.readNative!{u32}(), Errors.OverflowError)
     Swag.require(stream.position() == 2)
 
     var tail: [2] u8
@@ -428,10 +404,7 @@ using Swag
     Swag.require(stream.position() == input.count)
 
     expect stream.readBytes(ref byte, 0)
-    var endReadOutcome: Swag.Error
-    discard catch stream.readBytes(ref byte, 1) into endReadOutcome
-    let endError = endReadOutcome.value()
-    Swag.require(endError is Errors.OverflowError)
+    requireError(try stream.readBytes(ref byte, 1), Errors.OverflowError)
     Swag.require(byte == 0xA5 and stream.position() == input.count)
 }
 

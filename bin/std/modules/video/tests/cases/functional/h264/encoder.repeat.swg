@@ -22,9 +22,7 @@ using Swag, Core, Core.Errors, Pixel
             defer discard catch File.delete(path)
             var encoder = expect H264.Encoder.create(50, 34, keyInterval: 3, quantizationQp: qp, sliceCount: sliceCount)
             var writer  = expect Mp4.FragmentedWriter.create(path, 50, 34, 90_000, encoder.decoderConfig())
-            var rejected: Swag.Error
-            discard catch encoder.repeatPrevious(0, 3_000) into rejected
-            Swag.require(rejected.value() is BadParameterError)
+            requireError(try encoder.repeatPrevious(0, 3_000), BadParameterError)
 
             expect writer.addPacket(expect encoder.encode(ref frame, 0, 3_000))
             for index in 1_u64 until 5

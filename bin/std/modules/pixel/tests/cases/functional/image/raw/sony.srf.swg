@@ -44,10 +44,7 @@ using Swag, Core, Core.Errors
 
     Swag.require(Hash.Crc32.compute(words.toSlice()) == 0xE62F336C_u32)
 
-    var error: Swag.Error
-    discard catch Raw.readSonySrfKey(bytes.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.readSonySrfKey(bytes.toSlice()), InvalidFormatError)
     bytes[0] ^= 0x80
-    discard catch Raw.unpackSonySrfWords(bytes.toSlice(), Seed, samples.buffer) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.unpackSonySrfWords(bytes.toSlice(), Seed, samples.buffer), InvalidFormatError)
 }

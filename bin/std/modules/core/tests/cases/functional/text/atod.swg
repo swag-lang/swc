@@ -119,7 +119,5 @@ func requireGeneralResult(text: string, numberFormat: Globalization.NumberFormat
     let exponent = expect StrConv.Atod.parse("2E+2]")
     Swag.require(exponent.value == 200 and exponent.eat == 4)
 
-    var incompleteOutcome: Swag.Error
-    discard catch StrConv.Atod.parse("7e+]") into incompleteOutcome
-    Swag.require(incompleteOutcome.value() is Errors.SyntaxError)
+    requireError(try StrConv.Atod.parse("7e+]"), Errors.SyntaxError)
 }

@@ -79,14 +79,8 @@ using Swag, Core
 
     const Deferred = "<?xml version='1.0'?><svg width='120' height='60'><image width='120' height='60' href='unavailable.png'/></svg>"
     Swag.require((expect Svg.parseImageSize(Deferred)) == Math.Vector2{120, 60})
-    var contentErrorOutcome: Swag.Error
-    discard catch Svg.Drawing.parse(Deferred) into contentErrorOutcome
-    let contentError = contentErrorOutcome.value()
-    Swag.require(contentError != null)
-    var sizeErrorOutcome: Swag.Error
-    discard catch Svg.parseImageSize("<svg/>") into sizeErrorOutcome
-    let sizeError = sizeErrorOutcome.value()
-    Swag.require(sizeError != null)
+    requireError(try Svg.Drawing.parse(Deferred))
+    requireError(try Svg.parseImageSize("<svg/>"))
 }
 
 // XML allows tabs and line endings before the equals sign of an attribute.

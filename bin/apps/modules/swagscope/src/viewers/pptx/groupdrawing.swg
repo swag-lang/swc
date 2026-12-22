@@ -7,15 +7,22 @@ struct SlideGroup
 {
     shapes:    Array!{SlideShape}
     supported: bool = true
+    omissions: u32     // The `SlideOmission` bits that explain an unsupported group.
     placementSupported: bool = true
 }
 
 impl SlideGroup
 {
+    private mtd simplify(omissions: u32)
+    {
+        .supported = false
+        .omissions |= omissions
+    }
+
     // Reads one group and places its children by the group's flips, translation, scale and rotation.
     // A non-uniform scale applies only to unrotated children, because it would skew a rotated one.
     // Text and strokes keep their authored size, as Impress and PowerPoint draw them.
-    func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0)->SlideGroup fail
+    func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0, frames: maybe *const SlideFrameContent = null)->SlideGroup fail
     {
         var result:      #returntype
         var scan              = Package.Scanner.create(source)
@@ -56,10 +63,6 @@ impl SlideGroup
                     if groupDepth == 2 and not token.empty
                     {
                         nestedGroupStart = at
-                    }
-                    else if groupDepth == 2
-                    {
-                        result.supported = false
                     }
                 }
 
@@ -118,10 +121,6 @@ impl SlideGroup
                 {
                     shapeStart = at
                     shapeName  = token.name
-                    if token.isElement("graphicFrame")
-                    {
-                        result.supported = false
-                    }
                 }
             }
 
@@ -144,8 +143,13 @@ impl SlideGroup
                         let nested = try SlideGroup.parse(source[nestedGroupStart until scan.offset],
                                                           theme,
                                                           images,
-                                                          pageWidth)
-                        result.supported = result.supported and nested.supported
+                                                          pageWidth,
+                                                          frames)
+                        if not nested.supported
+                        {
+                            result.simplify(nested.omissions)
+                        }
+
                         result.placementSupported = result.placementSupported and nested.placementSupported
                         result.shapes.add(nested.shapes.toSlice())
                         if result.shapes.count > 2048
@@ -164,11 +168,23 @@ impl SlideGroup
                token.name == shapeName and
                (token.kind == .End or token.empty)
             {
-                var shape = try SlideShape.parse(source[shapeStart until scan.offset], theme, images, pageWidth)
+                let shapeSource = source[shapeStart until scan.offset]
+                var shape       = try SlideShape.parse(shapeSource, theme, images, pageWidth)
+                var extra: Array!{SlideShape}
+                if token.isElement("graphicFrame")
+                {
+                    let none = SlideFrameContent{[], [], ""}
+                    try shape.readFrame(shapeSource, frames orelse ref none, theme, images, pageWidth, {scaleX, scaleY}, ref extra)
+                }
+
                 if not shape.hidden
                 {
-                    result.supported = result.supported and not shape.unsupported
                     result.shapes.add(shape)
+                    result.shapes.add(extra.toSlice())
+                    if shape.unsupported
+                    {
+                        result.simplify(shape.omissions)
+                    }
                 }
 
                 shapeStart = Swag.U64.Max
@@ -216,7 +232,7 @@ impl SlideGroup
 
         if not result.placementSupported
         {
-            result.supported = false
+            result.simplify(SlideOmission.Placement)
             return result
         }
 
@@ -229,7 +245,7 @@ impl SlideGroup
         {
             if not shape.positioned
             {
-                result.supported = false
+                result.simplify(SlideOmission.Placement)
                 continue
             }
 

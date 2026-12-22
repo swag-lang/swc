@@ -91,9 +91,7 @@ def "P" (references = </Base>) {
 
     let huge  = "#usda 1.2\ndef \"P\" {\n int[] a = edit [minsize 4000000000000]\n}\n"
     let layer = expect Usd.readLayer(cast([..] const u8, huge), "root.usda")
-    var error: Swag.Error
-    discard catch composeLayer(layer) into error
-    Swag.require(error.value() is Errors.OverflowError)
+    requireError(try composeLayer(layer), Errors.OverflowError)
 }
 
 // Damaged edits fail or compose, and never go out of bounds.

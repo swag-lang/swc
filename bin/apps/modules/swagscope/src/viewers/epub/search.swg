@@ -42,7 +42,7 @@ impl RegexSearchResult
     }
 }
 
-// The HTML reader and search offsets both start after a UTF-8 byte-order mark.
+// The HTML reader starts after a UTF-8 byte-order mark, and so does the text searched here.
 func chapterSearchText(bytes: [..] const u8)->string fail
 {
     let start = Text.hasBom(bytes, .Utf8) ? Text.bomLength(.Utf8) : 0
@@ -101,7 +101,7 @@ private func readSearchChapter(path: string, limit: u64)->Array!{u8} fail
 // Owns one pattern and its budgets from the first chapter to the published result.
 struct RegexSearch
 {
-    subject:        Array!{u8}     // The matcher borrows its last subject for captures.
+    subject:        HtmlDocumentText     // The matcher borrows its last subject for captures.
     matcher:        ViewerRegexSearch
     pending:        Array!{Viewer.SearchMatch}
     remainingBytes: u64
@@ -138,18 +138,15 @@ impl RegexSearch
         }
 
         .remainingBytes -= bytes.count
-        let text = catch chapterSearchText(bytes.toSlice())
+        let source = catch chapterSearchText(bytes.toSlice())
         {
             .sourceStatus = .Unavailable
             return false
         }
 
-        if not text.count
-        {
-            return true
-        }
-
-        defer .subject = #move bytes
+        let previous = #move .subject
+        .subject = HtmlDocumentText.parse(source)
+        let text   = .subject.text.toString()
         var offset = 0_u64
         while offset < text.count
         {

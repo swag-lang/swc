@@ -516,6 +516,15 @@ namespace
             }
         }
 
+        // Whether an `else` branch is the `if` of an `else if` chain.
+        bool startsElseIf(const NodeSpan& elseSpan)
+        {
+            if (!model_->piece(elseSpan.minPiece).is(TokenId::KwdIf))
+                return false;
+            const uint32_t beforeIf = prevCode(elseSpan.minPiece);
+            return beforeIf != INVALID_PIECE && model_->piece(beforeIf).is(TokenId::KwdElse);
+        }
+
         // Marks the `else` keyword unless the
         // branch continues as an `else if` chain.
         void classifyElseBody(const AstNodeRef elseRef, const uint32_t headPiece)
@@ -526,12 +535,8 @@ namespace
             const NodeSpan elseSpan = spanOf(elseRef);
             if (!elseSpan.valid())
                 return;
-            if (model_->piece(elseSpan.minPiece).is(TokenId::KwdIf))
-            {
-                const uint32_t beforeIf = prevCode(elseSpan.minPiece);
-                if (beforeIf != INVALID_PIECE && model_->piece(beforeIf).is(TokenId::KwdElse))
-                    return;
-            }
+            if (startsElseIf(elseSpan))
+                return;
 
             const uint32_t before = prevCode(elseSpan.minPiece);
 
@@ -610,14 +615,10 @@ namespace
             const NodeSpan elseSpan = spanOf(elseRef);
             if (!elseSpan.valid())
                 return;
-            if (model_->piece(elseSpan.minPiece).is(TokenId::KwdIf))
+            if (startsElseIf(elseSpan))
             {
-                const uint32_t beforeIf = prevCode(elseSpan.minPiece);
-                if (beforeIf != INVALID_PIECE && model_->piece(beforeIf).is(TokenId::KwdElse))
-                {
-                    pendingElseIfs_[elseRef.get()] = static_cast<uint32_t>(chainIndex);
-                    return;
-                }
+                pendingElseIfs_[elseRef.get()] = static_cast<uint32_t>(chainIndex);
+                return;
             }
 
             uint32_t elseKeyword = prevCode(elseSpan.minPiece);

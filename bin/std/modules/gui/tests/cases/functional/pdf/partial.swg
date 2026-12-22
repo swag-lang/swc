@@ -60,9 +60,7 @@ using Core, Pixel, Pdf
 #test
 {
     var reader = expect Reader.open(guiTestFixturePath("partial-content-stream.pdf"))
-    var outcome: Swag.Error
-    discard catch reader.loadPageText(0) into outcome
-    Swag.require(not outcome.isEmpty())
+    requireError(try reader.loadPageText(0))
 
     var page = expect reader.loadPage(0, allowPartial: true)
     Swag.require(page.omissions.count == 2)

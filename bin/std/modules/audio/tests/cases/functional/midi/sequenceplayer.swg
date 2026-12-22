@@ -147,11 +147,7 @@ func failsCreate(events: #move Array!{Midi.Event}, seconds: f64)->bool
     discard expect voice.updateNoSound()
     Swag.require(voice.playbackSampleFrame() == 5 * Rate and player.position == 5 * Rate)
 
-    var outcome: Swag.Error
-    discard catch sound.readPayload(0, 16) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
-    discard catch SoundFile.fromSource(ref player, 0, 2, 100) into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
-    discard catch SoundFile.fromSource(ref player, Rate, 9, 100) into outcome
-    Swag.require(outcome.value() is Errors.BadParameterError)
+    requireError(try sound.readPayload(0, 16), Errors.UnsupportedFormatError)
+    requireError(try SoundFile.fromSource(ref player, 0, 2, 100), Errors.BadParameterError)
+    requireError(try SoundFile.fromSource(ref player, Rate, 9, 100), Errors.BadParameterError)
 }

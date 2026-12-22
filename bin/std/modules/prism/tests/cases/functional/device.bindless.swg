@@ -110,9 +110,6 @@ const BindlessSlots: [2] RecordedSlot = [{kind: .Texture, offset: 0, samplerOffs
     Swag.require(not gpu.features().compute)
     let buffer = expect gpu.createBuffer(BufferDesc{size: 16, usage: .Vertex}, [])
 
-    var error: Swag.Error
-    discard catch gpu.createBufferDescriptor(buffer, 0, 16) into error
-    Swag.require(Errors.message(error.value()) == "the recording device has no storage buffers")
-    discard catch gpu.createComputePipeline({shaders: {glslCompute: "compute", name: "test.device.bindless"}}) into error
-    Swag.require(Errors.message(error.value()) == "the recording device has no compute")
+    requireError(try gpu.createBufferDescriptor(buffer, 0, 16), message: "the recording device has no storage buffers")
+    requireError(try gpu.createComputePipeline({shaders: {glslCompute: "compute", name: "test.device.bindless"}}), message: "the recording device has no compute")
 }

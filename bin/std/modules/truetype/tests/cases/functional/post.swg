@@ -216,9 +216,7 @@ func truncatePostTable(font: *Array!{u8}, length: u32)
 {
     let bytes = loadFontBytes("arial-regular.ttf")
     let font  = expect buildPostFormat2Font(bytes.toSlice(), 200, 258, 201, 259, ["OnlyOne"], true)
-    var rejected: Swag.Error
-    discard catch Face.load(font.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try Face.load(font.toSlice()))
 }
 
 // Format 2.5 offsets address the same Macintosh standard glyph names.
@@ -285,9 +283,7 @@ func truncatePostTable(font: *Array!{u8}, length: u32)
     let bytes = loadFontBytes("arial-regular.ttf")
     var font  = expect buildPostFormat3Font(bytes.toSlice())
     truncatePostTable(ref font, 11)
-    var rejected: Swag.Error
-    discard catch Face.load(font.toSlice()) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try Face.load(font.toSlice()))
 }
 
 // A full batch of Pascal strings leaves the final record subject to its declared length.
@@ -325,9 +321,7 @@ func truncatePostTable(font: *Array!{u8}, length: u32)
     var truncated: FaceImpl
     truncated.face.setGlyphCount(5)
     table.removeBack()
-    var rejected: Swag.Error
-    catch parsePostGlyphNames(ref truncated.postNames, truncated.face.glyphCount, table.toSlice(), 0x00020000) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parsePostGlyphNames(ref truncated.postNames, truncated.face.glyphCount, table.toSlice(), 0x00020000))
 }
 
 // Long runs of equal-length names can include irregular strings and a partial tail.
@@ -363,9 +357,7 @@ func truncatePostTable(font: *Array!{u8}, length: u32)
     var truncated: FaceImpl
     truncated.face.setGlyphCount(GlyphCount)
     table.removeBack()
-    var rejected: Swag.Error
-    catch parsePostGlyphNames(ref truncated.postNames, GlyphCount, table.toSlice(), 0x00020000) into rejected
-    Swag.require(rejected.value() != null)
+    requireError(try parsePostGlyphNames(ref truncated.postNames, GlyphCount, table.toSlice(), 0x00020000))
 }
 
 // A shared post table owns its names and lazily built reverse index until the last face closes.

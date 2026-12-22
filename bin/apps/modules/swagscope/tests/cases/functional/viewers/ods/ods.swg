@@ -42,7 +42,12 @@ using Core, Gui, Viewers
 #test
 {
     let workbook = expect Ods.load(scopeTestFixturePath("ods/monthly-budget.ods"))
-    Swag.require(workbook.sheets.count >= 1 and workbook.cells > 50)
+    Swag.require(workbook.sheets.count >= 1 and workbook.cells >= 50)
+
+    // The tip drawn over a cell stays out of its value.
+    let sheet = ref workbook.sheets[0]
+    Swag.require(sheet.pictures.count == 2)
+    Swag.require(not sheet.pictures[0].chart.series.isEmpty() and Utf8.contains(sheet.pictures[1].shape.text.text, "more entries? Start"))
     var formulas = 0_u64
     for sheet in workbook.sheets
     {

@@ -21,9 +21,6 @@ using Swag, Core, Core.Errors
         Swag.require(Raw.readPanasonicC7Pair(Packed.buffer, index) == (first | (second << 14)))
     }
 
-    var error: Swag.Error
-    discard catch Raw.decodePanasonicC7(samples, Packed[until 31], 9, 2) into error
-    Swag.require(error.value() is InvalidFormatError)
-    discard catch Raw.decodePanasonicC7(samples, Packed, 8, 2) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Raw.decodePanasonicC7(samples, Packed[until 31], 9, 2), InvalidFormatError)
+    requireError(try Raw.decodePanasonicC7(samples, Packed, 8, 2), InvalidFormatError)
 }

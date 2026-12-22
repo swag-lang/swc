@@ -12,8 +12,10 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.Th
         return {}
     }
 
-    let doc = catch Document.load(fileName) { return {} }
-    return try renderRichDocumentThumbnail(doc.html, maxSide, colors: doc.paper ? null : colors)
+    let doc      = catch Document.load(fileName) { return {} }
+    let width    = readingStyle(ref doc).maxContentWidth
+    let viewport = Math.Point{width, doc.pageHeight > 0 ? cast(f32, doc.pageHeight) / 15 : width * 1.25}
+    return try renderRichDocumentThumbnail(doc.html, maxSide, viewport, doc.paper ? null : colors)
 }
 
 // Reads formatted RTF body content before offering its raw source as basic text.
@@ -40,17 +42,22 @@ func viewerPlugin()->Viewer.Plugin
 
 alias Panel = RichDocumentPage!{Document}
 
+func readingStyle(doc: *const Document)->HtmlStyle
+{
+    var style = HtmlStyle.theme()
+    style.maxContentWidth = doc.pageWidth > 0 ? cast(f32, doc.pageWidth) / 15 : 680
+    style.followTheme     = not doc.paper
+    return style
+}
+
 func createViewer(host: Viewer.Host)
 {
-    discard Panel.create(host,
-                         "scope.rtf",
-                         ref texts().ui_Preparing,
-                         func(doc)->HtmlStyle
-                         {
-                             var style = HtmlStyle.theme()
-                             style.maxContentWidth = 680
-                             style.followTheme     = not doc.paper
-                             return style
-                         },
-                         withOutline: false)
+    let view = Panel.create(host, "scope.rtf", ref texts().ui_Preparing, ref readingStyle)
+    view.openLinks = true
+    host.setInformation(func|view|(sheet)
+    {
+        var data: MediaInfoData
+        view.document.properties.describe(ref data)
+        data.describe(sheet)
+    })
 }

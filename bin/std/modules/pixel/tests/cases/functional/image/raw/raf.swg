@@ -96,11 +96,7 @@ func makeRafTestFile(jpeg, thumbnail: [..] const u8, thumbnailOrientation = 0_u1
 
     writer.setPosition(84)
     writer.writeBigEndian(Swag.U32.Max)
-    var boundsError: Swag.Error
-    discard catch Image.decode("bad-offset.raf", file.toSlice()) into boundsError
-    Swag.require(boundsError.value() is InvalidFormatError)
+    requireError(try Image.decode("bad-offset.raf", file.toSlice()), InvalidFormatError)
 
-    var headerError: Swag.Error
-    discard catch Image.decode("short.raf", file.toSlice()[0 until 84]) into headerError
-    Swag.require(headerError.value() is InvalidFormatError)
+    requireError(try Image.decode("short.raf", file.toSlice()[0 until 84]), InvalidFormatError)
 }

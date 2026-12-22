@@ -38,12 +38,17 @@ struct ViewerReadingState
     contentSettingsApplied: bool
     imageZoom:              f32  = 1
     imageFitted:            bool = true
+    imageFit:               ImageViewFit
     imagePan:               Math.Point
+    imageRendition:         Pixel.ImageRendition
+    imageClipping:          bool
     imageRotation:          u32
     imageMirrored:          bool
     pdfZoom:                f32  = 1
     pdfZoomMode:            PdfZoomMode
     pdfLayout:              PdfPageLayout
+    pdfCoverPage:           bool
+    pdfRotation:            u32
     page:                   u64
     pdfPositionPage:        u64  = Swag.U64.Max
     pdfPositionPoint:       Math.Point
@@ -237,6 +242,8 @@ impl ViewerReadingState
             .pdfZoom          = view.pdfView.zoom
             .pdfZoomMode      = view.pdfView.zoomMode
             .pdfLayout        = view.pdfView.pageLayout
+            .pdfCoverPage     = view.pdfView.coverPage
+            .pdfRotation      = view.pdfView.rotation
             .page             = view.pdfView.pageIndex
             .pdfPositionPage  = position.pageIndex
             .pdfPositionPoint = position.point
@@ -303,11 +310,14 @@ impl ViewerReadingState
             .traceLayout  = view.timeline!.captureTrackLayout()
 
         case Viewers.Picture.Panel as view:
-            .imageZoom     = view.imageView.zoom
-            .imageFitted   = view.imageView.isFitted
-            .imagePan      = view.imageView.panOffset
-            .imageRotation = view.imageView.rotationQuarterTurns
-            .imageMirrored = view.imageView.isMirrored
+            .imageZoom      = view.imageView.zoom
+            .imageFitted    = view.imageView.isFitted
+            .imageFit       = view.imageView.fit
+            .imagePan       = view.imageView.panOffset
+            .imageRendition = view.analysis.rendition
+            .imageClipping  = view.analysis.markClipping
+            .imageRotation  = view.imageView.rotationQuarterTurns
+            .imageMirrored  = view.imageView.isMirrored
 
         case Viewers.Hex.Panel as view:
             .fileIdentity    = viewerFileIdentity(view.fileVersion)
@@ -332,6 +342,12 @@ impl ViewerReadingState
             .volume              = view.volume
             .muted               = view.muted
             .playbackRate        = view.playbackRate
+
+        case Viewers.Midi.Panel as view:
+            .seconds = view.playback.position()
+            .playing = view.playback.isPlaying
+            .volume  = view.playback.volume
+            .muted   = view.playback.isMuted
 
         case Viewers.Film.Panel as view:
             if view.hasFrame
@@ -384,6 +400,7 @@ impl ViewerReadingState
         switch unwrap session.view
         {
         case Viewers.PlainText.Panel as view:
+            view.leaveFileEnd()
             view.setZoom(.zoom, remember: false)
             if view.wrapping != .wrapping
             {
@@ -432,6 +449,8 @@ impl ViewerReadingState
             return
         }
 
+        view.setRotation(.pdfRotation)
+        view.pdfView.setCoverPage(.pdfCoverPage)
         view.pdfView.setPageLayout(.pdfLayout)
         view.pdfView.setZoom(.pdfZoom)
         view.pdfView.setZoomMode(.pdfZoomMode)
@@ -567,7 +586,7 @@ impl ViewerReadingState
 
             if .imageFitted
             {
-                view.imageView.zoomToFit()
+                view.imageView.zoomToFit(.imageFit)
             }
             else
             {
@@ -575,6 +594,7 @@ impl ViewerReadingState
             }
 
             view.imageView.setPanOffset(.imagePan)
+            view.setInspection(.imageRendition, .imageClipping)
 
         case Viewers.Hex.Panel as view:
             .restoreHex(view)
@@ -606,6 +626,21 @@ impl ViewerReadingState
             }
 
             if view.playing != .playing
+            {
+                view.togglePlayback()
+            }
+
+        case Viewers.Midi.Panel as view:
+
+            // An edited score keeps the place and the level it is being heard at.
+            view.setVolume(.volume)
+            view.setMuted(.muted)
+            if .seconds > 0
+            {
+                view.jumpTo(.seconds)
+            }
+
+            if view.playback.isPlaying != .playing
             {
                 view.togglePlayback()
             }

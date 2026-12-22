@@ -32,13 +32,9 @@ func openFullByteSink()->ByteSink
     Swag.require(systemError.errorID == cast(u64, Linux.ENOSPC))
     Swag.require(sink.position() == 1 and not sink.stream.isOpen())
 
-    var rejected: Swag.Error
-    discard catch sink.writeByte(0x33) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch sink.patch(0, cast([..] const u8, "x")) into rejected
-    Swag.require(rejected.value() is BadParameterError)
-    discard catch sink.flush() into rejected
-    Swag.require(rejected.value() is BadParameterError)
+    requireError(try sink.writeByte(0x33), BadParameterError)
+    requireError(try sink.patch(0, cast([..] const u8, "x")), BadParameterError)
+    requireError(try sink.flush(), BadParameterError)
     expect sink.close()
 }
 
@@ -63,9 +59,7 @@ func openFullByteSink()->ByteSink
         Swag.require(systemError.errorID == cast(u64, Linux.ENOSPC))
         Swag.require(sink.position() == accepted and not sink.stream.isOpen())
 
-        var rejected: Swag.Error
-        discard catch sink.writeByte(0x33) into rejected
-        Swag.require(rejected.value() is BadParameterError)
+        requireError(try sink.writeByte(0x33), BadParameterError)
         expect sink.close()
         Swag.require(sink.position() == accepted)
     }

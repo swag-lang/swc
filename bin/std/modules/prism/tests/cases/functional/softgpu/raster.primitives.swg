@@ -72,9 +72,7 @@ func drawnPixels(state: *const RasterState, vertices: [..] const VertexOutput)->
 
     // Without restart the vertices 3, restart-less 4 and 5 join the strip: the index is out of range.
     state.primitiveRestart = false
-    var err: Swag.Error
-    discard catch Raster.drawIndexed(ref state, vertices, indices, ref attachments, cast(IFragmentRunner, runner)) into err
-    Swag.require(not err.isEmpty())
+    requireError(try Raster.drawIndexed(ref state, vertices, indices, ref attachments, cast(IFragmentRunner, runner)))
 }
 
 // The primitive id counts primitives from zero, and gl_FrontFacing follows the winding.
@@ -244,15 +242,11 @@ func drawnPixels(state: *const RasterState, vertices: [..] const VertexOutput)->
     attachments.colorCount = 2
     var runner = SolidRunner{color: {1, 1, 1, 1}}
     var state: RasterState
-    var err:   Swag.Error
-    discard catch Raster.draw(ref state, rectangle(8, 0, 0, 8, 8, 0), ref attachments, cast(IFragmentRunner, runner)) into err
-    Swag.require(not err.isEmpty())
+    requireError(try Raster.draw(ref state, rectangle(8, 0, 0, 8, 8, 0), ref attachments, cast(IFragmentRunner, runner)))
 
     var multisampled = MemoryAttachment.create(4, 4, 4)
     var onlyOne      = colorOnly(ref multisampled)
-    var err2: Swag.Error
-    discard catch Raster.draw(ref state, rectangle(4, 0, 0, 4, 4, 0), ref onlyOne, cast(IFragmentRunner, runner)) into err2
-    Swag.require(not err2.isEmpty())
+    requireError(try Raster.draw(ref state, rectangle(4, 0, 0, 4, 4, 0), ref onlyOne, cast(IFragmentRunner, runner)))
 }
 
 // Sixteen-bit indices select vertices, and 0xFFFF restarts a strip.

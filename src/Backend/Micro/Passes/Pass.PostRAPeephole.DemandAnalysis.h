@@ -42,7 +42,7 @@ namespace PostRaPeephole
         bool solve(const MicroControlFlowGraph& graph, const F& transfer)
         {
             cfg = &graph;
-            if (!cfg->supportsDeadCodeLiveness() || cfg->hasUnsupportedControlFlowForCfgLiveness())
+            if (!cfg->hasExactFlow())
                 return false;
             refs = cfg->instructionRefs();
             blocks.clear();

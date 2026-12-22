@@ -59,7 +59,5 @@ private func templateImagePdf(samples: [..] const u8)->Array!{u8}
 
     samples[samples.count - 1] = 0
     let noTerminator = templateImagePdf(samples.toSlice())
-    var error: Swag.Error
-    discard catch Document.decode(noTerminator.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Document.decode(noTerminator.toSlice()), InvalidFormatError)
 }

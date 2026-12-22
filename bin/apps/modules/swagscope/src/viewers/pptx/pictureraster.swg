@@ -37,6 +37,18 @@ private func intrinsicSize(bytes: [..] const u8, mediaType: string)->Math.Vector
 // The outline of a picture frame at the origin, as an SVG path.
 private func framePath(shape: *const SlideShape, w, h: f64)->String
 {
+    if shape.vector
+    {
+        var result: String
+        let outline = shape.geometry()
+        for ref path in outline.paths where path.fill != .None
+        {
+            result += path.svgData({})
+        }
+
+        return result
+    }
+
     if shape.ellipse
     {
         return Format.toString("M0 %{f3}A%{f3} %{f3} 0 1 0 %{f3} %{f3}A%{f3} %{f3} 0 1 0 0 %{f3}Z", h / 2, w / 2, h / 2, w, h / 2, w / 2, h / 2, h / 2)
@@ -95,7 +107,7 @@ impl SlideShape
         }
 
         let negative = .blipCrop.x < 0 or .blipCrop.y < 0 or .blipCrop.z < 0 or .blipCrop.w < 0
-        let shaped   = .ellipse or .round or .roundFull or .diamond or .triangle
+        let shaped   = .vector or .ellipse or .round or .roundFull or .diamond or .triangle
         let outlined = .picture and not .line.isEmpty()
         let turned   = .rotation != 0 or .flipHorizontal or .flipVertical
         if .picture and
@@ -132,6 +144,7 @@ impl SlideShape
             .roundFull = false
             .diamond   = false
             .triangle  = false
+            .vector    = false
         }
         else
         {
@@ -366,6 +379,7 @@ impl SlideShape
     mtd bakeCallout()
     {
         if not .wedgeRectCallout or
+           .vector or
            .fill.isEmpty() or
            not .positioned or
            .bounds.width < 1 or

@@ -148,8 +148,6 @@ func readPolicies(thread: *const Threading.Thread)
     expect first.open(root, false)
     defer first.close()
     var second: File.MountPrivacyPublisher
-    var error:  Swag.Error
-    discard catch second.open(root, true) into error
-    Swag.require(error.value() != null)
+    requireError(try second.open(root, true))
     Swag.require(not File.MountPrivacy.query(root).privateMode)
 }

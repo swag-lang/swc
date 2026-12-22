@@ -35,11 +35,8 @@ using Swag
     Swag.require(expect catalog.displayPath(file) == "final.scc")
     Swag.require(expect catalog.listFolder(childFolder).isEmpty())
 
-    var failure: Swag.Error
-    discard catch catalog.delete(parent) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
-    discard catch catalog.rename(parent, "Invalid", childFolder) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
+    requireError(try catalog.delete(parent), Errors.BadParameterError)
+    requireError(try catalog.rename(parent, "Invalid", childFolder), Errors.BadParameterError)
 
     expect catalog.delete(file)
     expect catalog.delete(childFolder)
@@ -60,17 +57,12 @@ using Swag
     let childEntry = unwrap catalog.find(child)
     Swag.require(childEntry.info.parentId == folder)
 
-    var failure:       Swag.Error
     var duplicateInfo: FileStore.UserInfo
     duplicateInfo.id   = folder
     duplicateInfo.name = "Replacement"
-    discard catch catalog.createFile(#move duplicateInfo) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
+    requireError(try catalog.createFile(#move duplicateInfo), Errors.BadParameterError)
     Swag.require(catalog.contains(folder))
-    discard catch catalog.createFolder("Assets", Guid128{}) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
-    discard catch catalog.createFile("invalid", file) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
-    discard catch catalog.rename(file, "Assets", Guid128{}) into failure
-    Swag.require(failure.value() is Errors.BadParameterError)
+    requireError(try catalog.createFolder("Assets", Guid128{}), Errors.BadParameterError)
+    requireError(try catalog.createFile("invalid", file), Errors.BadParameterError)
+    requireError(try catalog.rename(file, "Assets", Guid128{}), Errors.BadParameterError)
 }

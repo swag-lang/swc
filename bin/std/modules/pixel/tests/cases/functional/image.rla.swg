@@ -49,9 +49,7 @@ func makeRla(raster: [..] const u8, width, height: u16, colors, matte, depth, ma
     setRlaOffset(data.storage() + 740, top)
     setRlaOffset(data.storage() + 744, 740 + 8)
 
-    var error: Swag.Error
-    discard catch Image.decode("window.RLA", data.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("window.RLA", data.toSlice()), InvalidFormatError)
 
     data.resize(data.count - 3)
     const LastMatte: [4] u8 = [0, 2, 2, 80]
@@ -105,19 +103,14 @@ func makeRla(raster: [..] const u8, width, height: u16, colors, matte, depth, ma
 #test
 {
     var data = makeRla([0_u8, 2, 2, 42], 3, 1, 1, 0, 8, 0)
-    var error: Swag.Error
-    discard catch Image.decode("limited.rla", data.toSlice(), {maxPixels: 2}) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Image.decode("limited.rla", data.toSlice(), {maxPixels: 2}), UnsupportedFormatError)
 
     data[746] = 3
-    discard catch Image.decode("long-run.rla", data.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("long-run.rla", data.toSlice()), InvalidFormatError)
 
     setRlaOffset(data.storage() + 740, 743)
-    discard catch Image.decode("offset.rla", data.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Image.decode("offset.rla", data.toSlice()), InvalidFormatError)
 
     setRlaWord(data.storage() + 612, 1)
-    discard catch Image.decode("field.rla", data.toSlice()) into error
-    Swag.require(error.value() is UnsupportedFormatError)
+    requireError(try Image.decode("field.rla", data.toSlice()), UnsupportedFormatError)
 }

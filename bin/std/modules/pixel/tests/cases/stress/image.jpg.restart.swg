@@ -82,9 +82,7 @@ private func largeRestartJpeg(corrupt: bool)->Array!{u8}
     for count in [1_u32, 4]
     {
         Swag.setWorkerCount(count)
-        var error: Swag.Error
-        catch { discard try Image.decode("corrupt-restart.jpg", corrupt.toSlice()) } into error
-        Swag.require(error.value() is InvalidFormatError)
+        requireError(try Image.decode("corrupt-restart.jpg", corrupt.toSlice()), InvalidFormatError)
     }
 }
 
@@ -123,8 +121,6 @@ private func largeRestartJpeg(corrupt: bool)->Array!{u8}
 
         task.cancel()
         discard start.raise()
-        var outcome: Swag.Error
-        catch { discard try task.take() } into outcome
-        Swag.require(outcome.value() is Jpg.DecodeCancelledError)
+        requireError(try task.take(), Jpg.DecodeCancelledError)
     }
 }

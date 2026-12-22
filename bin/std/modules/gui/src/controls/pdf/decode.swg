@@ -4879,7 +4879,7 @@ internal func decodePage(parser: *PdfParser, source: PageSource, decode: PageDec
     try checkDecodeCancellation()
     parser.readOptionalContent()
     let pageId           = source.objectId
-    let resolved         = try pageBox(parser, pageId, source.mediaBoxId, source.cropBoxId, source.rotate)
+    let resolved         = try pageBox(parser, pageId, source.mediaBoxId, source.cropBoxId, source.displayRotate())
     let x0               = resolved.box.x
     let y0               = resolved.box.y
     let mediaWidth       = resolved.box.width
@@ -4995,7 +4995,7 @@ private func collectPages(parser: *PdfParser, pages: *Array!{PageSource}, nodeId
     if parser.name(parser.dict(id, "Type")) == "Page"
     {
         // The size and content readers resolve a leaf's own fields when they need them.
-        pages.add(PageSource{id, inheritedResources, inheritedMediaBox, inheritedCropBox, nextRotate})
+        pages.add(PageSource{objectId: id, resourcesId: inheritedResources, mediaBoxId: inheritedMediaBox, cropBoxId: inheritedCropBox, rotate: nextRotate})
         return
     }
 

@@ -132,10 +132,7 @@ private func strokedPath(y: f32)->LinePathList
     for content in Invalid
     {
         let bytes = singlePagePdf("", cast([..] const u8, content), "")
-        var strokeErrorOutcome: Swag.Error
-        discard catch Document.decode(bytes.toSlice()) into strokeErrorOutcome
-        let strokeError = strokeErrorOutcome.value()
-        Swag.require(strokeError != null)
+        requireError(try Document.decode(bytes.toSlice()))
     }
 }
 

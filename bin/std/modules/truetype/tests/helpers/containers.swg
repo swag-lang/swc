@@ -78,7 +78,7 @@ func buildFontCollection(fileNames: [..] const string)->Array!{u8}
         }
     }
 
-    writeBigU32(ref result, 0, imageTag('t'_u32, 't'_u32, 'c'_u32, 'f'_u32))
+    writeBigU32(ref result, 0, tableTag("ttcf"))
     writeBigU32(ref result, 4, 0x0001_0000)
     writeBigU32(ref result, 8, cast(u32, fileNames.count))
     for offset, index in fontOffsets

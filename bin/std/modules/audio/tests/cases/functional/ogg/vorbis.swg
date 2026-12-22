@@ -187,10 +187,7 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
     var bytes: Array!{u8}
     bytes.add("not an ogg stream, not even close")
     expect File.writeAllBytes(path.toString(), bytes.toSlice())
-    var errOutcome: Swag.Error
-    discard catch SoundFile.load(path.toString()) into errOutcome
-    let err = errOutcome.value()
-    Swag.require((err is Errors.InvalidFormatError))
+    requireError(try SoundFile.load(path.toString()), Errors.InvalidFormatError)
 }
 
 // A raw Vorbis header packet is rejected when a packet stream presents it as audio.
@@ -203,7 +200,5 @@ private func vorbisAssertCloseTo(name: string, sampleRate, channels: u32)
 
     const Packets: [1] SoundPacket = [SoundPacket{0, 1, 1}]
     var sound = expect SoundFile.openPacketStream(path.toString(), .Vorbis, template.sampleRateHz(), template.numChannels(), 1, Packets, template.decoderConfig.toSlice())
-    var rejected: Swag.Error
-    discard catch audioDecodeSoundPcm16(ref sound) into rejected
-    Swag.require(rejected.value() is Errors.InvalidFormatError)
+    requireError(try audioDecodeSoundPcm16(ref sound), Errors.InvalidFormatError)
 }

@@ -29,8 +29,6 @@ private func mmrImagePdf(samples: [..] const u8, decode = "[0 1]")->Array!{u8}
         }
     }
 
-    var error: Swag.Error
     let truncated = mmrImagePdf(samples.toSlice()[until samples.count - 1])
-    discard catch Document.decode(truncated.toSlice()) into error
-    Swag.require(error.value() is InvalidFormatError)
+    requireError(try Document.decode(truncated.toSlice()), InvalidFormatError)
 }

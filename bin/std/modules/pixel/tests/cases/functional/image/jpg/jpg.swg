@@ -44,9 +44,7 @@ func assertLoadedJpg(fileName: string, width, height: s32, b, g, r: u8)
         expect Jpg.decodeRgbInto(ref actual, input.toSlice())
         Swag.require(actual.pixels.buffer == pixels)
 
-        var errorOutcome: Swag.Error
-        catch { try Jpg.decodeRgbInto(ref actual, input.toSlice(), expected.width + 1, expected.height) } into errorOutcome
-        Swag.require(errorOutcome.value() is InvalidFormatError)
+        requireError(try Jpg.decodeRgbInto(ref actual, input.toSlice(), expected.width + 1, expected.height), InvalidFormatError)
         Swag.require(actual.pixels.buffer == pixels)
         Swag.require(Memory.compare(actual.pixels.storage(), expected.pixels.storage(), actual.byteCount) == 0)
 
@@ -544,23 +542,13 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     record.value = "payload"
     image.metadata.add(record)
 
-    var encoded:      ConcatBuffer
-    var errorOutcome: Swag.Error
-    catch { encoded = try image.encode("nul-metadata-tag.jpg") } into errorOutcome
-    let error = errorOutcome.value()
-    Swag.require(error is UnsupportedFormatError)
-    Swag.require(Errors.message(error) == "JPEG metadata tags cannot contain NUL")
+    requireError(try image.encode("nul-metadata-tag.jpg"), UnsupportedFormatError, "JPEG metadata tags cannot contain NUL")
 }
 
 #test
 {
     let image = Image.create(1, 1, .Gray16)
-    var encoded:      ConcatBuffer
-    var errorOutcome: Swag.Error
-    catch { encoded = try image.encode("unsupported-gray16.jpg") } into errorOutcome
-    let error = errorOutcome.value()
-    Swag.require(error is UnsupportedFormatError)
-    Swag.require(Errors.message(error) == "JPEG encoder supports Gray8, BGR8, RGB8, BGRA8, and RGBA8")
+    requireError(try image.encode("unsupported-gray16.jpg"), UnsupportedFormatError, "JPEG encoder supports Gray8, BGR8, RGB8, BGRA8, and RGBA8")
 }
 
 // Invalid and truncated buffers should fail without producing an image.
@@ -589,9 +577,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     var reader = expect ImageReader.decode("progressive.jpg", bytes.toSlice()[until end])
     Swag.require(reader.info.frames[0].width == 660 and reader.info.frames[0].height == 441)
 
-    var errorOutcome: Swag.Error
-    catch { discard try reader.read(0) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try reader.read(0))
 }
 
 // The baseline and progressive fixtures encode the same noise pattern with a one-MCU
@@ -660,9 +646,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 
     Swag.require(symbol != U64.Max)
     bytes[symbol] = 16
-    var errorOutcome: Swag.Error
-    catch { discard try Image.decode("dc-symbol.jpg", bytes.toSlice()) } into errorOutcome
-    Swag.require(errorOutcome.value() is InvalidFormatError)
+    requireError(try Image.decode("dc-symbol.jpg", bytes.toSlice()), InvalidFormatError)
 }
 
 // Three codes of one bit cannot exist, so a table that counts them is damaged.
@@ -691,9 +675,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     }
 
     Swag.require(bytes[table] >= 3)
-    var errorOutcome: Swag.Error
-    catch { discard try Image.decode("code-lengths.jpg", bytes.toSlice()) } into errorOutcome
-    Swag.require(errorOutcome.value() is InvalidFormatError)
+    requireError(try Image.decode("code-lengths.jpg", bytes.toSlice()), InvalidFormatError)
 }
 
 // A component can only name one of the four quantization tables.
@@ -708,9 +690,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
         }
     }
 
-    var errorOutcome: Swag.Error
-    catch { discard try Image.decode("quant-table.jpg", bytes.toSlice()) } into errorOutcome
-    Swag.require(errorOutcome.value() is InvalidFormatError)
+    requireError(try Image.decode("quant-table.jpg", bytes.toSlice()), InvalidFormatError)
 }
 
 // The final MCU must be followed by an actual EOI marker, not synthetic EOF padding.
@@ -718,10 +698,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
 {
     let bytes = expect File.readAllBytes(getTestFixturePath("h1v1.jpg"))
     Swag.require(bytes.count > 2)
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("missing-eoi.jpg", Swag.makeSlice(bytes.buffer, bytes.count - 2), {}) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("missing-eoi.jpg", Swag.makeSlice(bytes.buffer, bytes.count - 2), {}))
 }
 
 #test
@@ -741,10 +718,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     Swag.require(sofOffset != Swag.U64.Max)
     bytes[sofOffset + 11] = 0     // The first component's horizontal sampling factor.
 
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("zero-sampling.jpg", bytes.toSlice()) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("zero-sampling.jpg", bytes.toSlice()))
 }
 
 #test
@@ -763,10 +737,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     bytes[sosOffset + 7] = bytes[sosOffset + 5]
     var options: DecodeOptions
     options.decodePixels = false
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("duplicate-scan-component.jpg", bytes.toSlice(), options) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("duplicate-scan-component.jpg", bytes.toSlice(), options))
 }
 
 #test
@@ -797,10 +768,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     bytes[sosOffset + 7] = bytes[sosOffset + 5]
     var options: DecodeOptions
     options.decodePixels = false
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("duplicate-component-id.jpg", bytes.toSlice(), options) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("duplicate-component-id.jpg", bytes.toSlice(), options))
 }
 
 #test
@@ -820,10 +788,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     Swag.require(dhtOffset != Swag.U64.Max)
     bytes[dhtOffset + 4] = 0x20     // Huffman table class 2 is reserved.
 
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("invalid-huffman-class.jpg", bytes.toSlice()) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("invalid-huffman-class.jpg", bytes.toSlice()))
 }
 
 #test
@@ -843,10 +808,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     Swag.require(sosOffset != Swag.U64.Max)
     bytes[sosOffset + 6] = 0x40     // DC Huffman table id 4 is outside the supported range.
 
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("invalid-sos-table.jpg", bytes.toSlice()) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("invalid-sos-table.jpg", bytes.toSlice()))
 }
 
 #test
@@ -866,10 +828,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     Swag.require(sosOffset != Swag.U64.Max)
     bytes[sosOffset + 6] = 0x04     // AC Huffman table id 4 is outside the supported range.
 
-    var image:        Image
-    var errorOutcome: Swag.Error
-    catch { image = try Image.decode("invalid-sos-table.jpg", bytes.toSlice()) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("invalid-sos-table.jpg", bytes.toSlice()))
 }
 
 #test

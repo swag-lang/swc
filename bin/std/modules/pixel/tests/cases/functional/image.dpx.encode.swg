@@ -75,9 +75,6 @@ using Swag, Core, Core.Errors
 #test
 {
     let source = Image.create(2, 2, .RGB8)
-    var error: Swag.Error
-    discard catch source.encodeToBytes("image.dpx", Dpx.EncodeOptions{bitDepth: 7}) into error
-    Swag.require(error.value() is BadParameterError)
-    discard catch source.encodeToBytes("image.dpx", Jpg.EncodeOptions{}) into error
-    Swag.require(error.value() is BadParameterError)
+    requireError(try source.encodeToBytes("image.dpx", Dpx.EncodeOptions{bitDepth: 7}), BadParameterError)
+    requireError(try source.encodeToBytes("image.dpx", Jpg.EncodeOptions{}), BadParameterError)
 }

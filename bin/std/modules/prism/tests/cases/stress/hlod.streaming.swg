@@ -138,10 +138,9 @@ using Core, Core.Math
         Swag.require(built.count == 1024 and catalog.meshes.count == 1025)
     }
 
-    var scene:   Scene
-    var limited: Swag.Error
-    discard catch scene.loadHlodLevel(path.toString(), 128, maxIndexBytes: 4096) into limited
-    Swag.require(not limited.isEmpty() and scene.meshes.isEmpty())
+    var scene: Scene
+    requireError(try scene.loadHlodLevel(path.toString(), 128, maxIndexBytes: 4096))
+    Swag.require(scene.meshes.isEmpty())
     let blocks = expect scene.loadHlodLevel(path.toString(), 128)
     Swag.require(blocks.count == 1024 and scene.meshes.count == 1024)
     var payload: u64

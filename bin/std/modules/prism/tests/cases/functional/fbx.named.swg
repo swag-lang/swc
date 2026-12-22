@@ -171,9 +171,7 @@ func movedBy(keys: string, time: f32)->Vector3
     for keys in ["Key: 0,1", "Key: 0,1,U", "Key: 0,1,U,s,1", "Key: 0,1,U,s,1,2,a", "Key: 0,1,X", "Key: 0,1,L,0,2,L", "Key: 0,L,L", "Key: 0,1,U,p"]
     {
         let channels = Format.toString("Channel: \"Transform\" {\nChannel: \"T\" {\nChannel: \"X\" {\n%\n}\n}\n}", keys)
-        var error: Swag.Error
-        discard catch decode(modelOf("A", "Null", ""), RootA, channels) into error
-        Swag.require(error.value() is Errors.InvalidFormatError)
+        requireError(try decode(modelOf("A", "Null", ""), RootA, channels), Errors.InvalidFormatError)
     }
 }
 

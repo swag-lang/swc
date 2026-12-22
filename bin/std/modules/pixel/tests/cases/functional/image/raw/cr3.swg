@@ -124,14 +124,10 @@ private func makeCr3TestFile(jpeg, preview: [..] const u8, extended, wrongOffset
 {
     let jpeg  = expect File.readAllBytes(getTestFixturePath("pillow-gray-1x1.jpg"))
     let wrong = makeCr3TestFile(jpeg.toSlice(), jpeg.toSlice(), true, true)
-    var offsetError: Swag.Error
-    catch { discard try Raw.findCr3Preview(wrong.toSlice(), 0) } into offsetError
-    Swag.require(offsetError.value() is InvalidFormatError)
+    requireError(try Raw.findCr3Preview(wrong.toSlice(), 0), InvalidFormatError)
 
     let valid = makeCr3TestFile(jpeg.toSlice(), jpeg.toSlice(), true, false)
-    var headerError: Swag.Error
-    catch { discard try Raw.findCr3Preview(valid.toSlice()[0 until 12], 0) } into headerError
-    Swag.require(headerError.value() is InvalidFormatError)
+    requireError(try Raw.findCr3Preview(valid.toSlice()[0 until 12], 0), InvalidFormatError)
 }
 
 #test
@@ -155,7 +151,5 @@ private func makeCr3TestFile(jpeg, preview: [..] const u8, extended, wrongOffset
         writer.writeBigEndian(0x66726565_u32)     // free
     }
 
-    var budgetError: Swag.Error
-    catch { discard try Raw.findCr3Preview(file.toSlice(), 0) } into budgetError
-    Swag.require(budgetError.value() is UnsupportedFormatError)
+    requireError(try Raw.findCr3Preview(file.toSlice(), 0), UnsupportedFormatError)
 }

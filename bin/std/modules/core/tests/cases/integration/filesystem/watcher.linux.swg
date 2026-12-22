@@ -105,9 +105,7 @@
     let file    = Path.combine(outside, "unobserved")
     discard expect File.writeAllBytes(file, ['x'_u8])
     Swag.require((expect watcher.next(20)).status == .TimedOut)
-    var error: Swag.Error
-    discard catch Directory.watch(link) into error
-    Swag.require(error.value() != null)
+    requireError(try Directory.watch(link))
 }
 
 #[Swag.TestTag("integration.watcher")]

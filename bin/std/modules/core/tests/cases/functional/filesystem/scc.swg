@@ -273,10 +273,7 @@ namespace Scc
     expect reader.initialize(path)
     var preview = expect reader.readChunk(previewId)
     Swag.require(Slice.equals(preview.toSlice(), "small preview"))
-    var damagedErrorOutcome: Swag.Error
-    discard catch reader.readChunk(imageId) into damagedErrorOutcome
-    let damagedError = damagedErrorOutcome.value()
-    Swag.require(damagedError != null)
+    requireError(try reader.readChunk(imageId))
 }
 
 // Stored bytes can pass their own checksum while the decoded checksum is inconsistent.
@@ -301,9 +298,7 @@ namespace Scc
     let stored = expect reader.readStoredChunk(id)
     Swag.require(Slice.equals(stored.toSlice(), Payload))
 
-    var outcome: Swag.Error
-    discard catch reader.readChunk(id) into outcome
-    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    requireError(try reader.readChunk(id), Errors.InvalidFormatError)
 }
 
 // Predefined Deflate and a caller-provided codec both round-trip independently.
@@ -327,10 +322,7 @@ namespace Scc
 
     var reader: Scc.Reader
     expect reader.initialize(path)
-    var missingCodecOutcome: Swag.Error
-    discard catch reader.readChunk(customId) into missingCodecOutcome
-    let missingCodec = missingCodecOutcome.value()
-    Swag.require(missingCodec != null)
+    requireError(try reader.readChunk(customId))
     reader.registerCodec(ref custom)
 
     let customBytes  = expect reader.readChunk(customId)
@@ -359,9 +351,7 @@ namespace Scc
 
     var reader: Scc.Reader
     expect reader.initialize(path, {maxDecodedChunk: DeclaredSize})
-    var outcome: Swag.Error
-    discard catch reader.readChunk(id) into outcome
-    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+    requireError(try reader.readChunk(id), Errors.UnsupportedFormatError)
 }
 
 // Stored chunks can be copied without knowing their codec; corruption is rejected before the
@@ -401,9 +391,7 @@ namespace Scc
 
     var damaged = stored
     damaged[0] = damaged[0] ^ 1
-    var badChecksum: Swag.Error
-    discard catch copy.addStoredChunk(damaged.toSlice(), info) into badChecksum
-    Swag.require(badChecksum.value() != null)
+    requireError(try copy.addStoredChunk(damaged.toSlice(), info))
     expect copy.addStoredChunk(stored.toSlice(), info)
     source.close()
     expect copy.saveAtomic(copyPath)
@@ -435,10 +423,7 @@ namespace Scc
     var limits: Scc.ReadLimits
     limits.maxHeaderSize = 1
     var reader: Scc.Reader
-    var limitErrorOutcome: Swag.Error
-    discard catch reader.initialize(path, limits) into limitErrorOutcome
-    let limitError = limitErrorOutcome.value()
-    Swag.require(limitError != null)
+    requireError(try reader.initialize(path, limits))
     expect File.delete(path)
 }
 
@@ -603,9 +588,7 @@ namespace Scc
     reader.close()
 
     discard expect writer.addChunk("new payload", {id: reusedId})
-    var duplicate: Swag.Error
-    discard catch writer.addChunk("extra", {id: reusedId}) into duplicate
-    Swag.require(duplicate.value() is Errors.BadParameterError)
+    requireError(try writer.addChunk("extra", {id: reusedId}), Errors.BadParameterError)
     expect writer.saveAtomic(path)
     expect reader.initialize(path)
     let data = expect reader.readChunk(reusedId)
@@ -661,10 +644,7 @@ namespace Scc
     entry.primaryChunk = sccTestId("05438e64-524b-4ba7-ac81-794e80bf4733")
     writer.manifest().entries.add(entry)
 
-    var invalidOutcome: Swag.Error
-    discard catch writer.saveAtomic(path) into invalidOutcome
-    let invalid = invalidOutcome.value()
-    Swag.require(invalid != null)
+    requireError(try writer.saveAtomic(path))
     let bytes = expect File.readAllBytes(path)
     Swag.require(Slice.equals(bytes.toSlice(), "keep me"))
 }
@@ -691,9 +671,7 @@ namespace Scc
     writer.manifest().entries.add(first)
     writer.manifest().entries.add(second)
 
-    var errorOutcome: Swag.Error
-    discard catch writer.saveAtomic(path) into errorOutcome
-    Swag.require(errorOutcome.value() is Errors.InvalidFormatError)
+    requireError(try writer.saveAtomic(path), Errors.InvalidFormatError)
     Swag.require((expect File.readAllText(path)) == "keep me")
 }
 
@@ -855,15 +833,11 @@ namespace Scc
     discard expect writer.addChunk("payload", {})
 
     writer.setIdentity(Guid128{}, 1)
-    var nullIdOutcome: Swag.Error
-    discard catch writer.saveAtomic(path) into nullIdOutcome
-    Swag.require(nullIdOutcome.value() is Errors.BadParameterError)
+    requireError(try writer.saveAtomic(path), Errors.BadParameterError)
     Swag.require((expect File.readAllText(path)) == "keep me")
 
     writer.setIdentity(sccTestId("a4fe2ad0-71e9-4df8-aa9f-367c76d08d92"), 0)
-    var zeroGenerationOutcome: Swag.Error
-    discard catch writer.saveAtomic(path) into zeroGenerationOutcome
-    Swag.require(zeroGenerationOutcome.value() is Errors.BadParameterError)
+    requireError(try writer.saveAtomic(path), Errors.BadParameterError)
     Swag.require((expect File.readAllText(path)) == "keep me")
 }
 
@@ -901,9 +875,7 @@ namespace Scc
 
     var reader: Scc.Reader
     expect reader.initialize(firstPath)
-    var outcome: Swag.Error
-    catch reader.initialize(secondPath, {maxDecodedChunk: 1}) into outcome
-    Swag.require(outcome.value() is Errors.OverflowError)
+    requireError(try reader.initialize(secondPath, {maxDecodedChunk: 1}), Errors.OverflowError)
     Swag.require(reader.id() == firstId and reader.generation() == 3)
     Swag.require(reader.manifest().name == "Original document")
     Swag.require(reader.findChunk(firstChunk) != null and reader.findChunk(secondChunk) == null)
@@ -952,9 +924,7 @@ namespace Scc
     for damagedLength in [0_u64, Scc.PrefixSize - 1, Scc.PrefixSize + headerSize - 1]
     {
         expect File.writeAllBytes(badPath, wire[until damagedLength])
-        var outcome: Swag.Error
-        discard catch reader.initialize(badPath) into outcome
-        Swag.require(outcome.value() is Errors.InvalidFormatError)
+        requireError(try reader.initialize(badPath), Errors.InvalidFormatError)
         Swag.require(reader.id() == identity and reader.generation() == 7)
         Swag.require(reader.manifest().name == "Still available")
         let payload = expect reader.readChunk(chunkId)
@@ -964,9 +934,7 @@ namespace Scc
     var corrupt = original
     corrupt[24] = corrupt[24] ^ 1
     expect File.writeAllBytes(badPath, corrupt.toSlice())
-    var checksumOutcome: Swag.Error
-    discard catch reader.initialize(badPath) into checksumOutcome
-    Swag.require(checksumOutcome.value() is Errors.InvalidFormatError)
+    requireError(try reader.initialize(badPath), Errors.InvalidFormatError)
     Swag.require(reader.id() == identity and reader.generation() == 7)
     let payload = expect reader.readChunk(chunkId)
     Swag.require(Slice.equals(payload.toSlice(), "reader remains usable"))
@@ -1031,9 +999,7 @@ namespace Scc
     reader.close()
     bytes[8] = 1
     discard expect File.writeAllBytes(path, bytes.toSlice())
-    var obsolete: Swag.Error
-    catch reader.initialize(path) into obsolete
-    Swag.require(obsolete.value() is Errors.InvalidVersion)
+    requireError(try reader.initialize(path), Errors.InvalidVersion)
 }
 
 // Payload and chunk-offset values crossing varint boundaries leave the fixed-point header layout
@@ -1136,40 +1102,30 @@ namespace Scc
     var over: Scc.Writer
     over.initialize(sccTestId(Kind), {maxHeaderSize: headerSize - 1})
     over.setIdentity(sccTestId(ContainerId), 1)
-    var headerLimitError: Swag.Error
-    discard catch over.saveAtomic(overPath) into headerLimitError
-    Swag.require(headerLimitError.value() is Errors.OverflowError)
+    requireError(try over.saveAtomic(overPath), Errors.OverflowError)
 
     let payloadId1 = sccTestId("10182736-4554-4f00-8a77-665544332211")
     let payloadId2 = sccTestId("20182736-4554-4f00-8a77-665544332211")
     var countLimited: Scc.Writer
     countLimited.initialize(sccTestId(Kind), {maxChunkCount: 1})
     discard expect countLimited.addChunk("one", {id: payloadId1})
-    var countError: Swag.Error
-    discard catch countLimited.addChunk("two", {id: payloadId2}) into countError
-    Swag.require(countError.value() is Errors.OverflowError)
+    requireError(try countLimited.addChunk("two", {id: payloadId2}), Errors.OverflowError)
 
     var decodedLimited: Scc.Writer
     decodedLimited.initialize(sccTestId(Kind), {maxDecodedChunk: 4, maxStoredChunk: 8})
     discard expect decodedLimited.addChunk("1234", {id: payloadId1})
-    var decodedError: Swag.Error
-    discard catch decodedLimited.addChunk("12345", {id: payloadId2}) into decodedError
-    Swag.require(decodedError.value() is Errors.OverflowError)
+    requireError(try decodedLimited.addChunk("12345", {id: payloadId2}), Errors.OverflowError)
 
     var storedLimited: Scc.Writer
     storedLimited.initialize(sccTestId(Kind), {maxStoredChunk: 4, maxDecodedChunk: 8})
     discard expect storedLimited.addChunk("1234", {id: payloadId1})
-    var storedError: Swag.Error
-    discard catch storedLimited.addChunk("12345", {id: payloadId2}) into storedError
-    Swag.require(storedError.value() is Errors.OverflowError)
+    requireError(try storedLimited.addChunk("12345", {id: payloadId2}), Errors.OverflowError)
 
     var compressed: Array!{u8}
     compressed.resize(256)
     var ratioLimited: Scc.Writer
     ratioLimited.initialize(sccTestId(Kind), {maxExpansionRatio: 1})
-    var ratioError: Swag.Error
-    discard catch ratioLimited.addChunk(compressed.toSlice(), {id: payloadId1, codecId: Scc.deflateCodecId()}) into ratioError
-    Swag.require(ratioError.value() is Errors.OverflowError)
+    requireError(try ratioLimited.addChunk(compressed.toSlice(), {id: payloadId1, codecId: Scc.deflateCodecId()}), Errors.OverflowError)
 }
 
 // Empty v2 containers roundtrip, and unknown root/nested fields survive read/edit/write.
@@ -1278,9 +1234,7 @@ namespace Scc
     var futureRoot = expect sccTestRecordAtVersion(ref baselineHeader, rootId, 2)
     expect sccTestWriteHeader(path, ref futureRoot)
     var rootReader: Scc.Reader
-    var rootError:  Swag.Error
-    discard catch rootReader.initialize(path) into rootError
-    Swag.require(rootError.value() is Errors.InvalidVersion)
+    requireError(try rootReader.initialize(path), Errors.InvalidVersion)
 
     let manifestPointer = unwrap baselineHeader.findField(5)
     var futureManifest  = expect sccTestRecordAtVersion(manifestPointer, sccTestId(ManifestTypeId), 2)
@@ -1291,9 +1245,7 @@ namespace Scc
     expect currentRoot.addFieldMove(5, #move futureManifest)
     expect sccTestWriteHeader(path, ref currentRoot)
     var manifestReader: Scc.Reader
-    var manifestError:  Swag.Error
-    discard catch manifestReader.initialize(path) into manifestError
-    Swag.require(manifestError.value() is Errors.InvalidVersion)
+    requireError(try manifestReader.initialize(path), Errors.InvalidVersion)
 }
 
 // V2 rejects both a damaged SCC envelope checksum and malformed TagBin header bytes.
@@ -1315,10 +1267,8 @@ namespace Scc
     var corruptChecksum = original
     corruptChecksum[24] = corruptChecksum[24] ^ 1
     expect File.writeAllBytes(crcPath, corruptChecksum.toSlice())
-    var reader:        Scc.Reader
-    var checksumError: Swag.Error
-    discard catch reader.initialize(crcPath) into checksumError
-    Swag.require(checksumError.value() is Errors.InvalidFormatError)
+    var reader: Scc.Reader
+    requireError(try reader.initialize(crcPath), Errors.InvalidFormatError)
 
     var corruptHeader = original
     corruptHeader[Scc.PrefixSize] = corruptHeader[Scc.PrefixSize] ^ 1
@@ -1327,7 +1277,5 @@ namespace Scc
     prefix.setPosition(24)
     prefix.writeLittleEndian(updatedHeaderChecksum)
     expect File.writeAllBytes(path, corruptHeader.toSlice())
-    var tagBinError: Swag.Error
-    discard catch reader.initialize(path) into tagBinError
-    Swag.require(tagBinError.value() is Errors.SerializationError)
+    requireError(try reader.initialize(path), Errors.SerializationError)
 }

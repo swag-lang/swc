@@ -173,11 +173,7 @@ private const Rgba: [1556]u8 = [
 
 #test
 {
-    var outcome: Swag.Error
-    catch { discard try Image.decode("limited.jxr", Rgba, DecodeOptions{maxPixels: 62}) } into outcome
-    Swag.require(outcome.value() is UnsupportedFormatError)
-    catch { discard try Image.decode("truncated.wdp", Rgba[until Rgba.count - 10]) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
-    catch { discard try Image.decode("invalid.jxr", Gray[1 to]) } into outcome
-    Swag.require(outcome.value() is InvalidFormatError)
+    requireError(try Image.decode("limited.jxr", Rgba, DecodeOptions{maxPixels: 62}), UnsupportedFormatError)
+    requireError(try Image.decode("truncated.wdp", Rgba[until Rgba.count - 10]), InvalidFormatError)
+    requireError(try Image.decode("invalid.jxr", Gray[1 to]), InvalidFormatError)
 }

@@ -65,26 +65,21 @@ func checkBlock!{T}(block: *const Jp2Tier1.HtBlock, expected: [..] const u8)
         checkBlock!{s64}(ref block, expected.toSlice())
 
         // The last two bytes locate the streams, and the magnitudes stay below the subband's.
-        var output:  [64] s32
+        var output: [64] s32
         let coefficients = output[until cast(u64, shape.width) * shape.height]
-        var outcome: Swag.Error
         block.cleanup = cleanup.toSlice()[until 1]
-        discard catch Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref block) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref block), InvalidFormatError)
         block.cleanup = Overlong
-        discard catch Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref block) into outcome
-        Swag.require(outcome.value() is InvalidFormatError)
+        requireError(try Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref block), InvalidFormatError)
         block.cleanup = cleanup.toSlice()
         if not shape.verticalCausal and shape.passes == 3
         {
             block.magnitudeBits = block.bitPlanes
-            discard catch Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref block) into outcome
-            Swag.require(outcome.value() is InvalidFormatError)
+            requireError(try Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref block), InvalidFormatError)
         }
 
         block.magnitudeBits = 31
-        discard catch Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref block) into outcome
-        Swag.require(outcome.value() is UnsupportedFormatError)
+        requireError(try Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref block), UnsupportedFormatError)
     }
 }
 
@@ -125,8 +120,6 @@ func assertHighThroughputImage(image: Image, tolerance: s32)
     for mode in [0xC0_u8, 0x41, 0x42, 0x44, 0x60]
     {
         bytes[style] = mode
-        var outcome: Swag.Error
-        discard catch Image.decode("mode.j2c", bytes.toSlice()) into outcome
-        Swag.require(outcome.value() is UnsupportedFormatError)
+        requireError(try Image.decode("mode.j2c", bytes.toSlice()), UnsupportedFormatError)
     }
 }

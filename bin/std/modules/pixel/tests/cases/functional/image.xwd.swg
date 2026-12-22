@@ -35,9 +35,7 @@ private func makeXwdHeader(width, height, depth, bits, stride, visual: u32, bigE
 
 private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {})
 {
-    var errorOutcome: Swag.Error
-    catch { discard try Image.decode("invalid.xwd", bytes, options) } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
+    requireError(try Image.decode("invalid.xwd", bytes, options))
 }
 
 // Packed big-endian RGB skips the window name and scanline padding.
@@ -200,12 +198,9 @@ private func requireXwdFailure(bytes: [..] const u8, options: DecodeOptions = {}
     Swag.require(Memory.compare(decodedBgr.pixels.storage(), BgrExpected.buffer, BgrExpected.count) == 0)
 
     let alpha = Image.create(1, 1, .RGBA8)
-    var issue: Swag.Error
-    discard catch alpha.encodeToBytes("alpha.xwd") into issue
-    Swag.require(issue.value() is UnsupportedFormatError)
+    requireError(try alpha.encodeToBytes("alpha.xwd"), UnsupportedFormatError)
 
-    discard catch gray.encodeToBytes("options.xwd", Jpg.EncodeOptions{}) into issue
-    Swag.require(issue.value() is BadParameterError)
+    requireError(try gray.encodeToBytes("options.xwd", Jpg.EncodeOptions{}), BadParameterError)
 }
 
 // A real Filesamples XWD opens and survives a lossless decode-encode-decode cycle.

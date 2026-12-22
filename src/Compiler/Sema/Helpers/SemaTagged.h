@@ -33,10 +33,9 @@ namespace SemaTagged
     // The tagged union declaring a payload member, or null for any other field.
     const SymbolStruct* ownerUnion(const SymbolVariable& member);
 
-    uint64_t    valueBits(TaskContext& ctx, ConstantRef value);
-    Utf8        caseName(Sema& sema, const SymbolStruct& tagged, ConstantRef value);
-    Utf8        caseShortName(Sema& sema, const SymbolStruct& tagged, ConstantRef value);
-    ConstantRef caseFromBits(Sema& sema, const SymbolStruct& tagged, uint64_t bits);
+    uint64_t valueBits(TaskContext& ctx, ConstantRef value);
+    Utf8     caseName(Sema& sema, const SymbolStruct& tagged, ConstantRef value);
+    Utf8     caseShortName(Sema& sema, const SymbolStruct& tagged, ConstantRef value);
 
     // A use reads the tag type and the case table, both settled once the union is complete.
     Result waitUnion(Sema& sema, const SymbolStruct& tagged);

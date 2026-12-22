@@ -61,9 +61,7 @@ using Core, Core.Math
     expect ring.flush()
     Swag.require(device.flushes == 1)
 
-    var error: Swag.Error
-    discard catch ring.allocate(200) into error
-    Swag.require(Errors.message(error.value()) == "the upload ring region of this frame is full")
+    requireError(try ring.allocate(200), message: "the upload ring region of this frame is full")
 
     // Staged bytes reach a texture through a copy recorded after the flush.
     let texture = expect gpu.createTexture({width: 2, height: 2, format: .Rgba8, mipmaps: false}, [])

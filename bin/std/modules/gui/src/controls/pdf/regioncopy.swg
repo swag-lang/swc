@@ -115,7 +115,7 @@ internal impl PdfView
             return
         }
 
-        if .pageLayout == .Single and index != .pageIndex
+        if not .isPageShown(index)
         {
             .regionCopy.bounds = {}
             return
@@ -134,7 +134,7 @@ internal impl PdfView
 
     mtd paintRegionCopy(painter: *Painter)
     {
-        if .regionCopy.bounds.isEmpty() or (.pageLayout == .Single and .regionCopy.index != .pageIndex)
+        if .regionCopy.bounds.isEmpty() or not .isPageShown(.regionCopy.index)
         {
             return
         }

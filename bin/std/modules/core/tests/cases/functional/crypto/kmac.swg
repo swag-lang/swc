@@ -66,11 +66,8 @@ func kmacHexBytes(text: string)->Array!{u8}
     var key:    [1] u8
     var empty:  Array!{u8}
     var output: [1] u8
-    var error:  Swag.Error
-    discard catch Crypto.kmac128(empty.toSlice(), "", "", output) into error
-    Swag.require(error.value() is Errors.BadParameterError)
-    discard catch Crypto.kmac256(key, "", "", empty.toSlice()) into error
-    Swag.require(error.value() is Errors.BadParameterError)
+    requireError(try Crypto.kmac128(empty.toSlice(), "", "", output), Errors.BadParameterError)
+    requireError(try Crypto.kmac256(key, "", "", empty.toSlice()), Errors.BadParameterError)
 }
 
 #test

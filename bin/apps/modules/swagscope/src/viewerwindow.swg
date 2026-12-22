@@ -261,6 +261,7 @@ struct ViewerWindow
         textBookmarkFiles: Array!{ViewerTextBookmarkFile}
         textTabWidth:      s32 = 4
         textMonospace:     bool
+        textLogsAtEnd:     bool
         codeTabWidth:      s32 = 4
     }
 
@@ -916,6 +917,7 @@ impl IWnd for ViewerWindow
             .rememberTextBookmarkSessions()
             .textTabWidth  = Viewers.PlainText.defaultTabWidth()
             .textMonospace = Viewers.PlainText.defaultMonospace()
+            .textLogsAtEnd = Viewers.PlainText.opensLogsAtEnd()
             .codeTabWidth  = Viewers.Code.defaultTabWidth()
             if .explorer and .explorer.isLocallyVisible()
             {
@@ -935,6 +937,7 @@ impl IWnd for ViewerWindow
         .privacy.serializeState(evt.serializer)
         catch evt.serializer.serialize("ViewerWindow.textTabWidth", ref me.textTabWidth)
         catch evt.serializer.serialize("ViewerWindow.textMonospace", ref me.textMonospace)
+        catch evt.serializer.serialize("ViewerWindow.textLogsAtEnd", ref me.textLogsAtEnd)
         catch evt.serializer.serialize("ViewerWindow.codeTabWidth", ref me.codeTabWidth)
         catch evt.serializer.serialize("ViewerWindow.themeIndex", ref me.themeIndex)
         catch evt.serializer.serialize("ViewerWindow.language", ref me.language)
@@ -973,6 +976,7 @@ impl IWnd for ViewerWindow
 
             Viewers.PlainText.setDefaultTabWidth(.textTabWidth)
             Viewers.PlainText.setDefaultMonospace(.textMonospace)
+            Viewers.PlainText.setOpensLogsAtEnd(.textLogsAtEnd)
             Viewers.Code.setDefaultTabWidth(.codeTabWidth)
             .themeIndex = Math.min(.themeIndex, cast(u32, AppearanceTheme.Document))
             if .rightPanelWidth > 0

@@ -191,6 +191,8 @@ struct StyleCatalog
     index:     HashTable!{String, u64}
     defaults:  [StyleFamily.count] Properties
     lists:     HashTable!{String, bool}
+    labels:    Array!{ListStyle}     // How the lists number and place their items.
+    outline:   ListStyle             // How the headings do.
     pageColor: String
     page:      PageGeometry     // The layout of the first master page, which gives the reading surface.
     layouts:   Array!{PageLayout}
@@ -216,6 +218,21 @@ impl StyleCatalog
         }
 
         return result
+    }
+
+    // The position of a list style, or `Swag.U64.Max` for one that the document does not declare.
+    mtd const labelsOf(name: string)->u64
+    {
+        for index in .labels.count
+        {
+            let entry = .labels.count - 1 - index
+            if .labels[entry].name == name
+            {
+                return entry
+            }
+        }
+
+        return Swag.U64.Max
     }
 
     // The master page that follows a page of `master` when Writer breaks it, or empty.
@@ -265,6 +282,8 @@ impl StyleCatalog
         var inStyle   = false
         var isDefault = false
         var listName:    String
+        var labels:      ListStyle
+        var level     = Swag.U64.Max     // The open level of `labels`.
         var building:    PageGeometry
         var layoutName:  String
         var layoutColor: String
@@ -286,6 +305,12 @@ impl StyleCatalog
                     }
 
                     current.properties.masterPage = master
+                    if let name = token.attribute("list-style-name")
+                    {
+                        current.properties.listNamed = true
+                        current.properties.listStyle = name.count <= 256 ? name : ""
+                    }
+
                     if current.name.count > 256 or current.parent.count > 256
                     {
                         fail Errors.UnsupportedFormatError{Odt.texts().err_TooLarge}
@@ -446,6 +471,41 @@ impl StyleCatalog
                     building.declared      += 1
                 }
 
+                if token.isElement("list-style") or token.isElement("outline-style")
+                {
+                    labels      = {}
+                    labels.name = token.attribute("name") orelse ""
+                    level       = Swag.U64.Max
+                }
+                else if token.isElement("list-level-style-number") or
+                        token.isElement("list-level-style-bullet") or
+                        token.isElement("list-level-style-image") or
+                        token.isElement("outline-level-style")
+                {
+                    let depth = catch StrConv.toU64(token.attribute("level") orelse "") orelse 0
+                    level = Swag.U64.Max
+                    if depth and depth <= ListLevels
+                    {
+                        level = depth - 1
+                        labels.levels[level].readKind(ref token)
+                    }
+                }
+                else if level != Swag.U64.Max and (token.isElement("list-level-properties") or token.isElement("list-level-label-alignment"))
+                {
+                    labels.levels[level].readPlacement(ref token)
+                }
+                else if level != Swag.U64.Max and token.isElement("text-properties")
+                {
+                    var look: Properties
+                    look.readText(ref token, ref .fonts, automaticColors)
+                    labels.levels[level].run = look.run
+                    if labels.levels[level].bullet.count
+                    {
+                        // The marks of symbol fonts are read as the characters that they draw.
+                        labels.levels[level].run.family.clear()
+                    }
+                }
+
                 if token.isElement("list-style")
                 {
                     listName = token.attribute("name") orelse ""
@@ -502,10 +562,15 @@ impl StyleCatalog
                 if token.isElement("list-style")
                 {
                     listName.clear()
+                    .labels.add(labels)
+                }
+                else if token.isElement("outline-style")
+                {
+                    .outline = labels
                 }
             }
 
-            if .styles.count > 4096 or .lists.count > 1024
+            if .styles.count > 4096 or .lists.count > 1024 or .labels.count > 2048
             {
                 fail Errors.UnsupportedFormatError{Odt.texts().err_TooLarge}
             }

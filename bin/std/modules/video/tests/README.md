@@ -3101,6 +3101,8 @@ three planes as `ffmpeg -flags bitexact -idct simple` decodes them.
 | `ffmpeg-mpeg2-pcm24-stereo.pcm` | FFmpeg's decode of that sound, PCM16 | 23,040 | `bc5162cc7e7ff5fb9745ca25b96ec8b02afb5bc13fd4d7128f15bac304366a13` |
 | `ffmpeg-mpeg2-pcm16-5.1.vob` | Six pictures of `ffmpeg-mpeg2.mkv` with 0.12 s of sines, `-c:a pcm_dvd -sample_fmt s16`, 5.1 | 73,728 | `532fd619e522d41e274a2d6ba31f61aa8f286b02e3bfeb3f0faa9f72a9240b64` |
 | `ffmpeg-mpeg2-pcm16-5.1.pcm` | FFmpeg's decode of that sound, PCM16 | 69,120 | `b2624abca831296e55f68e431c4491784e7f6cbb41d9baa67ea9d259039523c4` |
+| `ffmpeg-h264-late-picture.mkv` | libx264 `testsrc` 64x48 delayed by 0.48 s, beside FLAC sound, SubRip text and two chapters that start at zero | 19,047 | `3ce81e64c7aba930c15fbd8080804ebb3a6f062e551647fe1814fd3e105859b3` |
+| `ffmpeg-h264-late-picture.pcm` | FFmpeg's decode of that sound from 0.48 s on, PCM16 | 30,720 | `b30f4f0e44de4e96546810be57ee976753a03a0fad3811370c01fcd6d854ce56` |
 
 All of them are synthetic and use the license of this repository.
 

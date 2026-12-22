@@ -392,18 +392,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
 - Related: std.video.046, std.video.047
 
-### std.video.051 — Place Matroska side data on the picture timeline and play its editions
+### std.video.051 — Play Matroska editions and find late container lists
 
-- Evidence: readers publish track descriptions, chapters and attachments. A Matroska file whose
-  first picture is at 0.5 s shows that picture at zero, while its subtitles and chapters keep their
-  segment times and so appear 0.5 s late; sound is placed the same way. Ordered editions are listed
+- Evidence: readers publish track descriptions, chapters and attachments. Ordered editions are listed
   in file order and not played, and a chapter that names another segment is left out. A chapter or
   attachment list behind the first cluster is found only through a seek table.
   [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: subtract the time of the first displayed picture from sound, subtitle and chapter times
-  together, without reading a cluster at open just for that.
-- Done when: a file with a late first picture keeps sound, text, chapters and pictures aligned
-  from file and memory, and an ordered edition plays in its stated order or is flagged to callers.
+- Next: publish whether an edition is ordered, then map its chapters onto one presentation timeline.
+- Done when: an ordered edition plays in its stated order or is flagged to callers, and a list stored
+  after the media without a seek table is found once the background index has walked the file.
 - Related: std.video.047, app.scope.video.004
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation

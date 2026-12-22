@@ -104,6 +104,9 @@ func commandHelp(id: string)->string
     case "scope.code.zoomMenu":                     return appStrings().help_CodeZoomMenu
     case "scope.code.language.swag":                return appStrings().help_CodeLanguageSwag
     case "scope.code.matchingDelimiter":            return appStrings().help_CodeMatchingDelimiter
+    case "scope.code.delimiterMarks":               return appStrings().help_CodeDelimiterMarks
+    case "scope.code.nextSymbol":                   return appStrings().help_CodeNextSymbol
+    case "scope.code.previousSymbol":               return appStrings().help_CodePreviousSymbol
     case "scope.code.wrap":                         return appStrings().help_CodeWrap
     case "scope.code.numbers":                      return appStrings().help_CodeNumbers
     case "scope.code.blanks":                       return appStrings().help_CodeBlanks

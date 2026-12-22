@@ -641,6 +641,9 @@ help_CodeSetZoom  Régler le zoom du code sur un pourcentage.
 help_CodeZoomMenu  Ouvrir le menu des niveaux de zoom.
 help_CodeLanguageSwag  Lire le fichier comme du code source Swag.
 help_CodeMatchingDelimiter  Aller au délimiteur qui correspond à celui du curseur.
+help_CodeDelimiterMarks  Encadrer le délimiteur au curseur et son correspondant, ou signaler qu’il n’en a pas.
+help_CodeNextSymbol  Sélectionner le nom de la déclaration suivante, fonction ou type par exemple.
+help_CodePreviousSymbol  Sélectionner le nom de la déclaration précédente, fonction ou type par exemple.
 help_CodeWrap  Retourner à la ligne les lignes longues selon la largeur de la fenêtre, ou arrêter.
 help_CodeNumbers  Afficher ou masquer les numéros de ligne.
 help_CodeBlanks  Afficher ou masquer les espaces et les tabulations.

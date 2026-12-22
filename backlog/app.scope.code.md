@@ -6,17 +6,16 @@ source structure, and navigation to local references. Shared source text behavio
 
 Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/codebasics). It is feature evidence for this viewer, not a code or runtime dependency.
 
-### app.scope.code.001 — Source files have no outline or symbol navigation
+### app.scope.code.001 — Symbol outlines cover one group of languages
 
-- Evidence: `Viewers.Code.Panel` colors tokens but exposes no functions, types, headings, regions, or
-  breadcrumbs. [File Viewer Plus 7](https://fileviewerplus.com/support/source_code_files)
-  exposes a syntax tree for navigation. Geany's Symbols pane lists `optbug`, `optname`, and
-  `parse_options` with line numbers in Git's `parse-options.c`. Scope shows the same C source
-  with highlighting and line numbers but no outline. [Source](https://github.com/git/git/blob/master/parse-options.c)
-- Next: define a lightweight read-only symbol provider whose results retain whole-file byte
-  ranges. Start with Swag and a C function/type provider, with indentation and marker fallbacks.
-- Done when: symbols form a filterable hierarchy, track the visible scope, jump before the
-  full file is resident, and malformed syntax yields partial symbols instead of losing the outline.
+- Evidence: `scanSourceSymbols` lists the declarations of Swag, C, C++, C#, Java, JavaScript,
+  TypeScript, Go, Rust and Python. The other languages of the generic lexer, such as Kotlin, Swift,
+  PHP, Ruby, shell, SQL and CSS, still open without an outline. The reading line names the enclosing
+  symbols, but its path is plain text.
+- Next: add recognizers to `DeclarationHead` for the remaining brace languages, then a provider
+  based on markers and indentation for the rest.
+- Done when: every highlighted language with named declarations has an outline, and each symbol of
+  the reading path can be chosen to go to it.
 
 ### app.scope.code.002 — Source code cannot fold regions
 
@@ -54,16 +53,15 @@ Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/c
 - Done when: distant seeks restore the same style spans as a sequential read without synchronous
   full-file passes, and the documented lexical limits match the conformance tests.
 
-### app.scope.code.006 — Highlight delimiters and expose indentation and scope
+### app.scope.code.006 — Source code has no indentation guides or sticky scope
 
-- Evidence: the resident-text bracket jump ignores delimiters drawn as strings or comments. It
-  has no inline cue for either matched or unmatched delimiters. Sticky scope and indentation
-  guides are absent.
-- Next: mark matching and unmatched delimiters, distinguishing an unmatched delimiter from a
-  partner outside the loaded window. Add indentation guides and sticky scope.
-- Done when: the scope path stays visible and navigable, guides honor tabs and mixed widths,
-  marks distinguish delimiter states, each cue can be disabled independently, and streamed seeks
-  reconstruct sufficient context without a synchronous whole-file rescan.
+- Evidence: the editor frames the delimiter at the caret and its partner, and the reading line
+  names the enclosing symbols, but nothing shows indentation levels and the header of a scope
+  leaves the view with its first line.
+- Next: add indentation guides, then keep the header lines of the enclosing symbols in view.
+- Done when: the scope path stays visible and navigable, guides honor tabs and mixed widths, each
+  cue can be disabled independently, and streamed seeks reconstruct sufficient context without a
+  synchronous whole-file rescan.
 - Related: app.scope.code.001, app.scope.code.002, app.scope.code.005
 
 ### app.scope.code.007 — Paths, URLs, includes, and source references are inert text

@@ -397,15 +397,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   access point and match reference packet times and A/V alignment across discontinuities while
   retaining bounded input buffers.
 
-### std.video.049 — Decode MPEG-2 video for program and transport streams
+### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
-- Evidence: `std/video` includes MPEG-4 Part 2 and lacks an MPEG-2 picture decoder. FFmpeg
-  handles MPEG-2 frame and field pictures, alternate scans and presentation order.
-  [FFmpeg MPEG-1/2 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/mpeg12dec.c)
-- Next: implement progressive MPEG-2 intra, predicted and bidirectional pictures, then connect
-  transport and program-stream inputs. Add field pictures using the same presentation contract.
-- Done when: representative MPEG-2 TV and DVD-compatible files match reference planes and
-  presentation order and seek correctly across GOPs, including explicit handling of field order.
+- Evidence: MPEG-1 and MPEG-2 pictures decode from program streams, elementary streams, Matroska
+  and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
+  stream has been decoded. MPEG Layer II and the linear PCM of DVD video have no decoder in the
+  audio module, so such programs open silent. Opening reads the whole file before the first
+  picture. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture
+  dimensions fails. The interlaced frames state no field order to a consumer.
+- Next: run the conformance streams, then add Layer II and DVD linear PCM to the audio module and
+  offer them here. Publish the field order with the frame, and finish the index in the background.
+- Done when: the conformance streams match their references, and a DVD title with Layer II or
+  linear PCM sound plays in sync and shows its first picture without a full read.
 - Related: std.video.048, std.video.006
 
 ### std.video.050 — Decode ProRes picture tracks in QuickTime files

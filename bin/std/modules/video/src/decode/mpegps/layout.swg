@@ -22,8 +22,9 @@ struct StreamLayout
     streamId: u8
     marks:    Array!{Mpeg2.TimeMark}     // Times stated along the stream, in stream order.
     extents:  Array!{Extent}
-    count:    u64     // Bytes of the elementary stream.
-    samples:  u8      // Description of linear PCM samples, from the first packet.
+    count:    u64            // Bytes of the elementary stream.
+    samples:  u8             // Description of linear PCM samples, from the first packet.
+    cancel:   maybe *u32     // Ends the pass that indexes the stream, while it lasts.
 }
 
 impl StreamLayout
@@ -84,6 +85,7 @@ impl IByteLayout for StreamLayout
 
     mtd const impl read(stored: *ByteSource, offset: u64, buffer: [..] u8) fail
     {
+        try checkCancelled(.cancel)
         var done  = 0_u64
         var index = .extentAt(offset)
         while done < buffer.count

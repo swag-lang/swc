@@ -641,7 +641,7 @@ internal func archivePage(host: *Testing.HeadlessHost, light: bool)->*ViewerWind
     Swag.require(back.isVisible() and explorer.address.edit.isLocallyVisible())
 }
 
-func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
+internal func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
     for 16
     {

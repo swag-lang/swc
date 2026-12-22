@@ -1,6 +1,6 @@
 //! Format: MPEG-4 Part 2 (Simple and Advanced Simple Profile) decoder component.
-//! Supported: Rectangular 8-bit 4:2:0 video object layers: I, P and B video object planes, half-sample motion, four motion vectors a macroblock, unrestricted vectors, intra AC/DC prediction, and both the H.263 and MPEG quantisers.
-//! Not supported: Quarter-sample motion, global motion compensation, interlacing, data partitioning, reversible codes, sprites, and arbitrary object shapes.
+//! Supported: Rectangular 8-bit 4:2:0 video object layers: I, P, B and GMC planes, half- and quarter-sample motion, four motion vectors a macroblock, unrestricted vectors, interlaced pictures, intra AC/DC prediction, data partitioning with reversible codes, and both the H.263 and MPEG quantisers.
+//! Not supported: Static sprites, sprite brightness, scalability, reduced resolution, new prediction, complexity estimation, and arbitrary object shapes.
 //! Role: This file owns motion vectors: decoding them, predicting them, and compensating with them.
 //
 #global namespace Mpeg4
@@ -8,11 +8,90 @@
 
 using Core, Core.Errors
 
-// One motion vector, in half samples.
+// One motion vector, in half samples or, in a layer that says so, in quarter samples.
 struct Vector
 {
     x: s32
     y: s32
+}
+
+// How the motion of one macroblock is stated.
+enum MotionShape: u8
+{
+    One        // One vector for the macroblock.
+    Four       // One for each luminance block.
+    Fields     // One for each field.
+    Global     // The motion the plane states for the whole picture.
+}
+
+// The motion of one macroblock from one reference.
+struct Motion
+{
+    vectors: [4] Vector     // What the neighbours predict from, whatever the shape.
+    fields:  [2] Vector     // The vectors of the two fields, counting lines of a field.
+    selects: [2] u8         // The reference field each field is taken from.
+    shape:   MotionShape
+}
+
+impl Motion
+{
+    // One vector for the whole macroblock.
+    func uniform(vector: Vector)->Motion
+    {
+        var result: #returntype
+        for index in 4_u64
+        {
+            result.vectors[index] = vector
+        }
+
+        return result
+    }
+
+    // The two vectors of field motion, clause 7.6.5. The neighbours predict from their mean, in
+    // lines of the frame.
+    func ofFields(fields: [2] Vector, selects: [2] u8)->Motion
+    {
+        let x = fields[0].x + fields[1].x
+        var result: #returntype = Motion.uniform(Vector{(x >> 1) | (x & 1), fields[0].y + fields[1].y})
+        result.fields  = fields
+        result.selects = selects
+        result.shape   = .Fields
+        return result
+    }
+}
+
+// One plane of a reference, or one field of it with the stride of two lines.
+struct Reference
+{
+    samples: [*] const u8
+    origin:  u64     // The first sample of the picture inside the padded plane.
+    stride:  u64
+    width:   u32
+    height:  u32
+    rows:    u32 = FramePadding     // Lines of padding above and below.
+}
+
+impl Reference
+{
+    // The same plane reduced to one of its two fields.
+    mtd const field(bottom: u8)->Reference
+    {
+        return Reference{samples: .samples, origin: .origin + (bottom ? .stride : 0), stride: .stride * 2, width: .width, height: .height / 2, rows: .rows / 2}
+    }
+
+    // Where a block of `width` by `height` samples starts in the plane.
+    //
+    // A vector may point outside the picture. The position is clamped to where the replicated
+    // edge still supplies a whole block and the extra sample interpolation needs. A clamped
+    // block lies wholly in the padding, where every position repeats the edge, so the bound may
+    // depend on the block size without changing a sample.
+    #[Swag.Inline]
+    mtd const locate(x, y: s32, width, height: s32)->[*] const u8
+    {
+        let atX = Math.clamp(x, -cast(s32, FramePadding), cast(s32, .width + FramePadding) - width - 2)
+        let atY = Math.clamp(y, -cast(s32, .rows), cast(s32, .height + .rows) - height - 2)
+        return .samples + cast(u64, cast(s64, .origin) + cast(s64, atY) * cast(s64, .stride) + cast(s64, atX))
+    }
 }
 
 // The middle of three values, which is what the format predicts a vector with.
@@ -82,6 +161,12 @@ func wrapVector(value: s32, fcode: u32)->s32
     }
 
     return result
+}
+
+// A predicted vector moved by a coded difference.
+func addVectors(predicted, delta: Vector, fcode: u32)->Vector
+{
+    return {wrapVector(predicted.x + delta.x, fcode), wrapVector(predicted.y + delta.y, fcode)}
 }
 
 // Turns the luminance vectors of one macroblock into the vector its chrominance uses,
@@ -173,6 +258,45 @@ private func interpolatePair(a, b: Math.Simd.U8x16, rounding: u32)->Math.Simd.U8
     return rounding ? average - ((a ^ b) & Math.Simd.splat(1_u8)) : average
 }
 
+// The chrominance vector of a macroblock, clause 7.6.5. Quarter-sample vectors are halved first,
+// towards zero, so the same rounding serves both. `habit` is how the encoder halved the vector
+// of a macroblock that has one.
+func chromaVectorOf(motion: *const Motion, quarterSample: bool, habit: QuarterChroma)->Vector
+{
+    if not quarterSample
+    {
+        return chromaVector(motion.vectors)
+    }
+
+    if habit != .Standard and motion.shape == .One
+    {
+        let vector = motion.vectors[0]
+        return {reduceSingleChroma(halveQuarter(vector.x, habit)), reduceSingleChroma(halveQuarter(vector.y, habit))}
+    }
+
+    var halves: [4] Vector
+    for index in 4_u64
+    {
+        halves[index] = {motion.vectors[index].x / 2, motion.vectors[index].y / 2}
+    }
+
+    return chromaVector(halves)
+}
+
+// The chrominance vector of one field. The lines of a quarter-sample field vector are halved
+// towards the top of the picture rather than towards zero. With `plainLines` the encoder dropped
+// the last bit of the lines of a half-sample vector instead of rounding it.
+func chromaFieldVector(vector: Vector, quarterSample, plainLines: bool)->Vector
+{
+    if plainLines and not quarterSample
+    {
+        return {reduceSingleChroma(vector.x), vector.y >> 1}
+    }
+
+    let halved = quarterSample ? Vector{vector.x / 2, vector.y >> 1} : vector
+    return {reduceSingleChroma(halved.x), reduceSingleChroma(halved.y)}
+}
+
 // Reports whether the four luminance blocks of a macroblock move together.
 //
 // They do whenever the macroblock codes one vector, which is most of the time, and one sixteen
@@ -196,7 +320,7 @@ func sameVectors(vectors: [4] Vector)->bool
 // destination already holds: the mean of the two references of a bidirectional block, clause
 // 7.6.7.
 #[Swag.Inline]
-private func writeLine!{Size: u64, Blend: bool}(destination: [*] u8, pixels: Math.Simd.U8x16)
+func writeLine!{Size: u64, Blend: bool}(destination: [*] u8, pixels: Math.Simd.U8x16)
 {
     #static if Size == 16
     {
@@ -222,29 +346,22 @@ private func writeLine!{Size: u64, Blend: bool}(destination: [*] u8, pixels: Mat
     }
 }
 
-// Predicts one square block of `Size` samples, 8 or 16, from a reference plane, interpolating
-// where the vector points between samples, clause 7.6.2. The block is written outright, or with
-// `Blend` averaged into the first prediction the destination already holds.
+// Predicts one block of `Size` by `Rows` samples, 16 or 8 wide, from a reference plane,
+// interpolating where the vector points between samples, clause 7.6.2. The block is written
+// outright, or with `Blend` averaged into the first prediction the destination already holds.
 //
 // Rounding control shifts every average by half a level, which is what keeps a long chain of
 // predicted pictures from drifting.
-func compensate!{Size: u64, Blend: bool}(destination: [*] u8, destinationStride: u64, source: [*] const u8, sourceOrigin, sourceStride: u64, x, y: s32, vector: Vector, rounding, planeWidth, planeHeight: u32)
+func compensate!{Size: u64, Rows: u64, Blend: bool}(destination: [*] u8, destinationStride: u64, reference: *const Reference, x, y: s32, vector: Vector, rounding: u32)
 {
-    // A vector may point outside the picture. Clamp to where the replicated edge still
-    // supplies a whole block and the extra sample needed for half-sample interpolation. A
-    // clamped block lies wholly in the padding, where every position repeats the edge, so the
-    // bound may depend on the block size without changing a sample.
-    let limit = cast(s32, FramePadding) - cast(s32, Size) - 2
-    let fullX = Math.clamp(x + (vector.x >> 1), -cast(s32, FramePadding), cast(s32, planeWidth) + limit)
-    let fullY = Math.clamp(y + (vector.y >> 1), -cast(s32, FramePadding), cast(s32, planeHeight) + limit)
-    let halfX = (vector.x & 1) != 0
-    let halfY = (vector.y & 1) != 0
-    let at    = cast(u64, (cast(s64, sourceOrigin) + cast(s64, fullY) * cast(s64, sourceStride) + cast(s64, fullX)))
-    let first = source + at
+    let halfX        = (vector.x & 1) != 0
+    let halfY        = (vector.y & 1) != 0
+    let sourceStride = reference.stride
+    let first        = reference.locate(x + (vector.x >> 1), y + (vector.y >> 1), Size, Rows)
 
     if not halfX and not halfY
     {
-        for row in Size
+        for row in Rows
         {
             #static if Size == 16
             {
@@ -262,7 +379,7 @@ func compensate!{Size: u64, Blend: bool}(destination: [*] u8, destinationStride:
     if halfX != halfY
     {
         let step = halfX ? 1_u64 : sourceStride
-        for row in Size
+        for row in Rows
         {
             let line = first + row * sourceStride
             #static if Size == 16
@@ -285,7 +402,7 @@ func compensate!{Size: u64, Blend: bool}(destination: [*] u8, destinationStride:
         // Each line is summed across once and serves the row above it and the row below.
         let bias  = Math.Simd.splatWide(cast(u16, 2 - rounding))
         var above = Math.Simd.widen(Math.Simd.load(first)) + Math.Simd.widen(Math.Simd.load(first + 1))
-        for row in Size
+        for row in Rows
         {
             let line    = first + (row + 1) * sourceStride
             let below   = Math.Simd.widen(Math.Simd.load(line)) + Math.Simd.widen(Math.Simd.load(line + 1))
@@ -298,7 +415,7 @@ func compensate!{Size: u64, Blend: bool}(destination: [*] u8, destinationStride:
     {
         let bias  = Math.Simd.splat(cast(u16, 2 - rounding))
         var above = Math.Simd.widenLow(loadPixels(first)) + Math.Simd.widenLow(loadPixels(first + 1))
-        for row in Size
+        for row in Rows
         {
             let line    = first + (row + 1) * sourceStride
             let below   = Math.Simd.widenLow(loadPixels(line)) + Math.Simd.widenLow(loadPixels(line + 1))
@@ -306,5 +423,142 @@ func compensate!{Size: u64, Blend: bool}(destination: [*] u8, destinationStride:
             writeLine!{Size, Blend}(destination + row * destinationStride, Math.Simd.packUnsigned(samples, samples))
             above = below
         }
+    }
+}
+
+// Filters `lines` rows of `Size` samples between their neighbours with the eight taps of clause
+// 7.6.2.2. `Step` is the distance between two taps: one sample across, one row of the working
+// block down. The caller has mirrored the block at both ends, three samples each way.
+#[Swag.Inline]
+private func filterQuarter!{Step: u64}(destination: [*] u8, source: [*] const u8, lines, rounding: u32)
+{
+    let bias = Math.Simd.splatWide(cast(s16, 16 - rounding))
+    for row in cast(u64, lines)
+    {
+        let line  = source + row * QuarterStride
+        let near  = quarterPair(line, line + Step)
+        let next  = quarterPair(line - Step, line + 2 * Step)
+        let third = quarterPair(line - 2 * Step, line + 3 * Step)
+        let far   = quarterPair(line - 3 * Step, line + 4 * Step)
+        let sum   = near * Math.Simd.splatWide(20_s16) - next * Math.Simd.splatWide(6_s16) + third * Math.Simd.splatWide(3_s16) - far
+        Math.Simd.store(destination + row * QuarterStride, Math.Simd.packUnsigned((sum + bias) >> 5_u32))
+    }
+}
+
+#[Swag.Inline]
+private func quarterPair(first, second: [*] const u8)->Math.Simd.S16x16
+{
+    return cast #bit(Math.Simd.S16x16, Math.Simd.widen(Math.Simd.load(first)) + Math.Simd.widen(Math.Simd.load(second)))
+}
+
+// Averages a second set of rows into the first.
+#[Swag.Inline]
+private func averageRows(rows: [*] u8, others: [*] const u8, lines, rounding: u32)
+{
+    for row in cast(u64, lines)
+    {
+        let at = row * QuarterStride
+        Math.Simd.store(rows + at, interpolatePair(Math.Simd.load(rows + at), Math.Simd.load(others + at), rounding))
+    }
+}
+
+// The rows of a working block of `compensateQuarter` stand this far apart: a block, its extra
+// column, and the mirrored samples at both ends.
+private const QuarterStride = 32_u64
+
+// Predicts one block of `Size` by `Rows` samples from a reference plane at a quarter-sample
+// position, clause 7.6.2.2.
+//
+// The half samples come from an eight-tap filter that never reads outside the block and its one
+// extra row and column: past them it reads the block back in reverse. A quarter sample is the
+// mean of the half sample and the whole sample beside it. The rows are resolved first, and the
+// columns are filtered from the result.
+func compensateQuarter!{Size: u64, Rows: u64, Blend: bool}(destination: [*] u8, destinationStride: u64, reference: *const Reference, x, y: s32, vector: Vector, rounding: u32)
+{
+    let quarterX = vector.x & 3
+    let quarterY = vector.y & 3
+    if not quarterX and not quarterY
+    {
+        compensate!{Size, Rows, Blend}(destination, destinationStride, reference, x, y, Vector{vector.x >> 1, vector.y >> 1}, rounding)
+        return
+    }
+
+    // The block sits three rows and three columns into its working copy.
+    const Origin = 3 * QuarterStride + 3
+    var whole: [(Rows + 8) * QuarterStride] u8
+    let source = reference.locate(x + (vector.x >> 2), y + (vector.y >> 2), Size, Rows)
+    let block  = whole.buffer + Origin
+    for row in Rows + 1
+    {
+        let from = source + row * reference.stride
+        let into = block + row * QuarterStride
+        Math.Simd.store(into, Math.Simd.load(from))
+        into[Size] = from[Size]
+        for index in 3_u64
+        {
+            into[Size + 1 + index]  = into[Size - index]
+            (into - (index + 1))[0] = into[index]
+        }
+    }
+
+    let lines = cast(u32, Rows) + 1
+    var across: [(Rows + 8) * QuarterStride] u8
+    var rows  = block
+    if quarterX
+    {
+        rows = across.buffer + Origin
+        filterQuarter!{1}(rows, block, lines, rounding)
+        if quarterX & 1
+        {
+            averageRows(rows, block + (quarterX >> 1), lines, rounding)
+        }
+    }
+
+    var down: [Rows * QuarterStride] u8
+    if quarterY
+    {
+        for index in 3_u64
+        {
+            Math.Simd.store(rows - (index + 1) * QuarterStride, Math.Simd.load(rows + index * QuarterStride))
+            Math.Simd.store(rows + (Rows + 1 + index) * QuarterStride, Math.Simd.load(rows + (Rows - index) * QuarterStride))
+        }
+
+        filterQuarter!{QuarterStride}(down.buffer, rows, Rows, rounding)
+        if quarterY & 1
+        {
+            averageRows(down.buffer, rows + cast(u64, quarterY >> 1) * QuarterStride, Rows, rounding)
+        }
+
+        rows = down.buffer
+    }
+
+    for row in Rows
+    {
+        writeLine!{Size, Blend}(destination + row * destinationStride, Math.Simd.load(rows + row * QuarterStride))
+    }
+}
+
+// Predicts one block in the units of the plane, and as a first or a second prediction.
+#[Swag.Inline]
+func fetch!{Size: u64, Rows: u64}(destination: [*] u8, destinationStride: u64, reference: *const Reference, x, y: s32, vector: Vector, rounding: u32, quarterSample, average: bool)
+{
+    if quarterSample
+    {
+        if average
+        {
+            compensateQuarter!{Size, Rows, true}(destination, destinationStride, reference, x, y, vector, rounding)
+        }
+        else
+        {
+            compensateQuarter!{Size, Rows, false}(destination, destinationStride, reference, x, y, vector, rounding)
+        }
+    }
+    else if average
+    {
+        compensate!{Size, Rows, true}(destination, destinationStride, reference, x, y, vector, rounding)
+    }
+    else
+    {
+        compensate!{Size, Rows, false}(destination, destinationStride, reference, x, y, vector, rounding)
     }
 }

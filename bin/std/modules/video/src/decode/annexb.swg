@@ -17,12 +17,13 @@ struct AnnexBNal
     size:    u64     // Payload bytes before any trailing zeros.
 }
 
-// A picture parameter set that takes effect at one sample of a start-code-delimited stream.
+// A parameter set that takes effect at one sample of a start-code-delimited stream.
 struct AnnexPictureSet
 {
     offset: u64
     sample: u32
     size:   u16
+    key:    u16     // Tells the sets that replace each other from the others, zero when only one set changes.
 }
 
 struct AnnexBScanner

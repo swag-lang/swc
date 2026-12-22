@@ -1646,7 +1646,6 @@ impl ItemDecoder
         let bytes = try container.itemBytes(item, ref .storage)
         .decoder.reset()
         .decoder.monochromeStillOnly = true
-        .decoder.allowIdentityMatrix = true
         .decoder.lumaOnly = opacity
         if .configuration.buffer != layout.configuration.buffer or item.kind == Hev1Id
         {

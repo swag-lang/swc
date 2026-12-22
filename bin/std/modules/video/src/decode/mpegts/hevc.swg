@@ -41,7 +41,7 @@ impl HevcParser
             discard reader.read(4)
             let layers = reader.read(3)
             discard reader.bit()
-            try Hevc.readProfileTierLevel(ref reader, layers)
+            discard try Hevc.readProfileTierLevel(ref reader, layers)
             id = reader.ue()
 
         default:
@@ -62,9 +62,10 @@ impl HevcParser
 
         if try .sets.define(setKind, id, sequence, unit, sample)
         {
-            // Another definition is legitimate here; the set list decides where it may be.
-            .probe.renewablePpsId = setKind == .Picture ? id : Swag.U32.Max
-            try .probe.readParameterSet(kind, payload)
+            if kind != Hevc.NalVps
+            {
+                discard try .probe.readParameterSet(kind, payload)
+            }
         }
     }
 
@@ -149,9 +150,11 @@ impl IPictureParser for HevcParser
 
         let kind  = cast(u32, unit.head[0]) >> 1
         let layer = ((cast(u32, unit.head[0]) & 1) << 5) | (unit.head[1] >> 3)
+
+        // A decoder of the base layer ignores the units of every other one, clause 7.4.2.2.
         if layer
         {
-            fail UnsupportedFormatError{"H.265 stream uses more than one layer"}
+            return .Part
         }
 
         if Hevc.isVideoCodingNal(kind)
@@ -219,6 +222,6 @@ impl IPictureParser for HevcParser
             }
         }
 
-        try stream.openAnnexB(PictureHevc, config.toSlice(), #move frames, .sets.changes.toSlice(), .sets.changedId)
+        try stream.openAnnexB(PictureHevc, config.toSlice(), #move frames, .sets.changes.toSlice())
     }
 }

@@ -289,3 +289,94 @@ func checkConformance(name: string, pictures: u32)
 {
     checkConformance("hevc-wpp-a-ericsson-main10-2.bit", 48)
 }
+
+// PCM coding units of 8x8 to 32x32 samples between arithmetic-coded ones.
+#test
+{
+    checkConformance("hevc-ipcm-a-nec-3.bit", 1)
+}
+
+// PCM coding units whose stored depth is lower than the picture depth.
+#test
+{
+    checkConformance("hevc-ipcm-b-nec-3.bit", 1)
+}
+
+// Wavefront rows with two slices in each row.
+#test
+{
+    checkConformance("hevc-wpp-d-ericsson-main-2.bit", 48)
+}
+
+// Wavefront rows where slices and dependent segments both end mid-row.
+#test
+{
+    checkConformance("hevc-wpp-f-ericsson-main-2.bit", 48)
+}
+
+// A video parameter set identifier other than zero.
+#test
+{
+    checkConformance("hevc-vpsid-a-vidyo-2.bit", 33)
+}
+
+// Parameter sets carrying every optional field.
+#test
+{
+    checkConformance("hevc-ps-a-vidyo-3.bit", 25)
+}
+
+// Transform-skip blocks, with sign hiding and large coefficients.
+#test
+{
+    checkConformance("hevc-tskip-a-ms-3.bit", 17)
+}
+
+// An IDR picture that discards the pictures not yet shown.
+#test
+{
+    checkConformance("hevc-nooutprior-a-qualcomm-1.bit", 50)
+}
+
+// Picture parameter sets that change between pictures, with their own chroma quantizer offsets.
+#test
+{
+    checkConformance("hevc-pps-a-qualcomm-7.bit", 81)
+}
+
+// Missing reference pictures, and a picture parameter set sent before its sequence.
+#test
+{
+    checkConformance("hevc-rps-c-ericsson-5.bit", 40)
+}
+
+// The 4:4:4 range extensions: cross-component prediction, residual DPCM, persistent Rice adaptation.
+#test
+{
+    checkConformance("hevc-wpp-high-tp-444-8bit-rext-apple-2.bit", 3)
+}
+
+// Intra 4:2:2 chroma angle adjustment, ten bits.
+#test
+{
+    checkConformance("hevc-adjust-ipred-angle-a-rext-mitsubishi-1.bit", 3)
+}
+
+// Scaling lists over 4:4:4 transforms, 32x32 chroma included.
+#test
+{
+    checkConformance("hevc-qmatrix-a-rext-sony-1.bit", 20)
+}
+
+// Extension data and flags a decoder has to skip.
+#test
+{
+    checkConformance("hevc-ext-a-ericsson-4.bit", 3)
+}
+
+// Units that bypass the transform and the quantizer, between units that are filtered. Neither
+// loop filter may touch a lossless sample.
+#test
+{
+    checkConformance("x265-cu-lossless.hevc", 8)
+}

@@ -208,9 +208,10 @@ func programFixture(png: *const Array!{u8})->Array!{u8}
         let path   = scopeTestFixturePath(name)
         let holder = expect Archive.loadContents(path)
         Swag.require(not holder.entries.isEmpty() and Archive.hasContents(path))
-        for ref entry in holder.entries
+        for ref entry in holder.entries where not entry.converted
         {
             let bytes = expect Archive.Zip.loadEntry(path, entry)
+            Swag.require(Utf8.startsWith(entry.path, "Textures/") == (name == "glb/transparency-mask.glb"))
             Swag.require(bytes.count == entry.uncompressedSize and Archive.contentsExtension(bytes.toSlice()) == (Path.extension(entry.path) orelse ""))
         }
     }
@@ -517,4 +518,163 @@ func offersContents(menu: *MenuCtrl)->bool
     explorer.goUp()
     completeExplorer(ref host, explorer)
     Swag.require(explorer.listing.path == path)
+}
+
+// Lists `path` and reads every object back as a model that holds nothing else.
+func requireObjects(path: string, names: [..] const string)
+{
+    let archive = expect Archive.loadContents(path)
+    var found: Array!{String}
+    for ref entry in archive.entries where entry.converted
+    {
+        found.add(entry.path)
+        let bytes = expect Archive.Zip.loadEntry(path, entry, expectedVersion: archive.sourceVersion)
+        let scene = expect Prism.Scene.decode(bytes.toSlice(), entry.path)
+        Swag.require(scene.triangleCount() != 0 and scene.lights.isEmpty() and scene.cameras.isEmpty())
+        var placed = 0
+        for node in scene.nodes where node.mesh != Prism.NoMesh
+        {
+            placed += 1
+        }
+
+        Swag.require(placed == 1)
+    }
+
+    Swag.require(found.count == names.count, "unexpected number of objects")
+    for name, index in names
+    {
+        Swag.require(found[index] == name, found[index])
+    }
+
+    Archive.releaseModelScene()
+}
+
+// The objects of a scene follow its hierarchy: a node that places a mesh and holds others gives a file
+// and a folder of the same name.
+#test
+{
+    let path = scopeTestFixturePath("gltf/nodes.gltf")
+    Swag.require(Archive.hasContents(path))
+    requireObjects(path, ["Objects/Root.usdz", "Objects/Root/Child.usdz", "Objects/Root/Child/Leaf.usdz"])
+
+    var listing = ExplorerListing{archive: expect Archive.loadContents(path), isArchive: true}
+    let top     = listing.children("Objects/")
+    Swag.require(top.count == 2)
+    for ref entry in top
+    {
+        // The size of an object is unknown until it is written, and the listing says none.
+        Swag.require(entry.directory == not entry.converted and entry.size == 0 and entry.sizeText().isEmpty())
+    }
+
+    Archive.releaseModelScene()
+}
+
+// A model of one object has nothing to take apart, and keeps its pictures at the top.
+#test
+{
+    let mesh = scopeTestFixturePath("stl/tetrahedron.stl")
+    Swag.require((expect Archive.loadContents(mesh)).entries.isEmpty() and not Archive.hasContents(mesh))
+
+    let cube = expect Archive.loadContents(scopeTestFixturePath("glb/cube.glb"))
+    Swag.require(cube.entries.count == 1 and
+                 not cube.entries[0].converted and
+                 Path.directoryName(cube.entries[0].path) == null)
+
+    let package = expect Archive.loadContents(scopeTestFixturePath("usdz/tetrahedron.usdz"))
+    for ref entry in package.entries
+    {
+        Swag.require(not entry.converted)
+    }
+
+    Archive.releaseModelScene()
+}
+
+const TwoTriangles = """
+    v 0 0 0
+    v 1 0 0
+    v 0 1 0
+    o ns:Left
+    f 1 2 3
+    o Right
+    f 1 2 3
+    o right
+    f 1 2 3
+    """
+
+// Every scene format gives its objects. Names that a file system refuses or confuses are changed, and
+// the objects of a package join its own files.
+#test
+{
+    var source: Array!{u8}
+    text(ref source, TwoTriangles)
+    let path = writeFixture(".obj", source)
+    defer discard catch File.delete(path)
+    Swag.require(Archive.hasContents(path))
+    requireObjects(path, ["Objects/ns_Left.usdz", "Objects/Right.usdz", "Objects/right (2).usdz"])
+
+    let scene   = expect Prism.Scene.load(path)
+    let package = writeFixture(".usdz", expect Prism.Usd.encode(scene, .Package))
+    defer discard catch File.delete(package)
+    let archive = expect Archive.loadContents(package)
+    Swag.require(archive.entries.count == 4 and archive.contents == .None)
+    Swag.require(archive.tryFindEntry("scene.usdc") != null)
+    for ref entry in archive.entries where entry.converted
+    {
+        let bytes  = expect Archive.Zip.loadEntry(package, entry, expectedVersion: archive.sourceVersion)
+        let single = expect Prism.Scene.decode(bytes.toSlice(), entry.path)
+        Swag.require(single.triangleCount() == 1)
+    }
+
+    // The test of an archive checks what the file stores, so the objects are left out of it.
+    let report = expect archive.verify(package)
+    Swag.require(report.verified == 1 and report.other == 0)
+
+    // A new revision of the file is read again.
+    text(ref source, "\no Third\nf 1 2 3\n")
+    discard expect File.writeAllBytes(path, source.toSlice())
+    requireObjects(path, ["Objects/ns_Left.usdz", "Objects/Right.usdz", "Objects/right (2).usdz", "Objects/Third.usdz"])
+}
+
+// A damaged scene says why it lists nothing.
+#test
+{
+    var error: Swag.Error
+    discard catch Archive.loadContents(scopeTestFixturePath("gltf/badaccessor.gltf")) into error
+    Swag.require(not error.isEmpty())
+    Archive.releaseModelScene()
+}
+
+// An object opens alone in the model viewer, and the whole scene is extracted under its hierarchy.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(920, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(scopeTestFixturePath("gltf/nodes.gltf"))
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.entries.count == 1 and
+                 explorer.entries[0].directory and
+                 explorer.entries[0].name == "Objects")
+
+    let target = Gui.Testing.tempFilePath("scope-objects-", "")
+    defer discard catch Directory.delete(target, recurse: true)
+    explorer.extractTo(target, all: true)
+    completeExtraction(ref host, explorer)
+    Swag.require(explorer.extraction.error.isEmpty() and explorer.extraction.written == 3)
+    let leaf = expect Prism.Scene.load(Path.combine(target, "Objects", "Root", "Child/Leaf.usdz"))
+    Swag.require(leaf.triangleCount() != 0)
+
+    explorer.activate(0)
+    completeExplorer(ref host, explorer)
+    var index = 0_u64
+    while explorer.entries[index].directory
+    {
+        index += 1
+    }
+
+    openArchiveMember(ref host, explorer, index)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.currentFile.endsWith("Root.usdz") and window.choices[window.activeChoiceIndex].key == "model")
 }

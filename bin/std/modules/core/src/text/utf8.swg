@@ -100,39 +100,6 @@ private
 // It is separate from the general form because the general one splats four vectors and tests a
 // slice per byte of the tail: on the short runs a parser reads — a word, an attribute value — that
 // preparation costs more than the search itself.
-private func indexOfByte(src: [*] const u8, length: u64, what: u8)->u64
-{
-    const VectorSize = #sizeof(Simd.U8x16)
-
-    var offset = 0_u64
-    if length >= VectorSize
-    {
-        let needle = Simd.splat(what)
-        while length - offset >= VectorSize
-        {
-            let mask = Simd.bitmask(Simd.load(src + offset) == needle)
-            if mask
-            {
-                return offset + Math.trailingZeros(mask)
-            }
-
-            offset += VectorSize
-        }
-    }
-
-    while offset < length
-    {
-        if src[offset] == what
-        {
-            return offset
-        }
-
-        offset += 1
-    }
-
-    return Swag.U64.Max
-}
-
 // Stores the runes of `what` as bytes when they are at most four ASCII characters, and returns
 // whether they are.
 private func asciiBytes(what: [..] const rune, bytes: *[4] u8)->bool
@@ -198,7 +165,7 @@ private func indexOfAnyAscii(src: [*] const u8, length: u64, what: [..] const u8
     let count = what.count
     if count == 1
     {
-        return indexOfByte(src, length, what[0])
+        return Slice.findLinear(Swag.makeSlice(src, length), what[0])
     }
 
     if count == 2
@@ -1032,7 +999,7 @@ func indexOf(src: [..] const u8, what: rune, startByteIndex = 0_u64)->u64
             return Swag.U64.Max
         }
 
-        let result = indexOfByte(src.buffer + startByteIndex, length - startByteIndex, cast(u8, what))
+        let result = Slice.findLinear(src[startByteIndex to], cast(u8, what))
         return result == Swag.U64.Max ? result : startByteIndex + result
     }
 

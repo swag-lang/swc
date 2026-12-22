@@ -31,13 +31,13 @@ func info(fullName: string)->FileInfo fail
 
     var fileTime: SYSTEMTIME
     catch FileTimeToSystemTime(ref attributes.ftCreationTime, ref fileTime)
-    result.creationTime.setWallClock(Time.wallClockFields(fileTime))
+    result.creationTime = Time.dateTimeFromSystem(fileTime)
 
     catch FileTimeToSystemTime(ref attributes.ftLastAccessTime, ref fileTime)
-    result.lastAccessTime.setWallClock(Time.wallClockFields(fileTime))
+    result.lastAccessTime = Time.dateTimeFromSystem(fileTime)
 
     catch FileTimeToSystemTime(ref attributes.ftLastWriteTime, ref fileTime)
-    result.lastWriteTime.setWallClock(Time.wallClockFields(fileTime))
+    result.lastWriteTime = Time.dateTimeFromSystem(fileTime)
 
     return result
 }

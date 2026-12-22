@@ -35,6 +35,9 @@ belong to platform.portability.108 and platform.portability.109.
   identifiers. Scope exposes the operation through its command catalog. The Lens file
   prefix searches published indexes in the background and refreshes when they change.
   It can also search completed disk analyses and saved folder checkpoints.
+  An explicit query can read an existing snapshot while a realtime viewer pauses indexing.
+  When volume records are unavailable, the query can start a resumable scan of accessible
+  directories and search its published batches.
 - Next: Benchmark a million entries, then add SIMD and bounded parallel matching where the
   measurements justify it. Add presorted orders and a virtual results view for interactive use.
 - Done when: A substring query returns its count and first visible rows in under 10 ms on the

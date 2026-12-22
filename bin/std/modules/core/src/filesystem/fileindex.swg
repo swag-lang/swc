@@ -442,6 +442,14 @@ impl Index
     // Returns whether more directories remain to be read.
     mtd const scanning()->bool => .active
 
+    // Reports whether a directory has been processed by the scan. Use
+    // [[Core.FileIndex.Index.failures]] to check for incomplete reads.
+    mtd const directoryScanned(id: u32)->bool
+    {
+        return id < .entries.count and .entries[id].attributes.has(.Directory) and
+               not .entries[id].attributes.has(.ReparsePoint) and (not .active or id < .nextDir)
+    }
+
     // Returns the number of directory reads that failed.
     mtd const failures()->u64 => .errors
 

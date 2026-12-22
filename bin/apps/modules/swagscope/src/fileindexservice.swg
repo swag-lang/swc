@@ -85,6 +85,7 @@ private struct IndexRequest
     refresh: bool
     monitor: bool
     cacheChanged: bool
+    searchFallback: bool
 }
 
 private struct IndexedLocation
@@ -94,6 +95,8 @@ private struct IndexedLocation
     snapshot: FileIndexSnapshot
     loaded: bool
     warmed: bool
+    folderScanTried: bool
+    folderSizes: ExplorerFolderSizes
     error: String
     stamp: FileIndex.JournalStamp
     checkAt: u64
@@ -113,6 +116,7 @@ private struct FileIndexService
     started: bool
     stopping: bool
     revision: u64
+    folderSizeRevision: u64
     worker: Swag.Task
     executor: Swag.Executor
 }
@@ -120,15 +124,39 @@ private struct FileIndexService
 private var g_FileIndexes: FileIndexService
 
 // The Explorer suggests a path after presenting its filesystem listing.
-func warmFileIndex(path: string, cacheChanged = false)
+func warmFileIndex(path: string, cacheChanged = false, searchFallback = false)
 {
     discard path
     discard cacheChanged
+    discard searchFallback
     #static if WINDOWS
     {
         if not Env.isSandboxed()
         {
-            g_FileIndexes.enqueue({path: String.from(path), warm: true, cacheChanged: cacheChanged})
+            g_FileIndexes.enqueue({path: String.from(path), warm: true, cacheChanged: cacheChanged, searchFallback: searchFallback})
+        }
+    }
+}
+
+// An explicit Lens query can read an existing snapshot even while indexing is paused.
+func loadSearchCache(path: string)
+{
+    discard path
+    #static if WINDOWS
+    {
+        if not path.count or Env.isSandboxed()
+        {
+            return
+        }
+        let volume = FileIndex.volumeLocation(path)
+        if volume.root.isEmpty() or g_FileIndexes.snapshot(volume.root).storage
+        {
+            return
+        }
+        var index: FileIndex.Index
+        if FileIndexCache.loadForSearch(ref index, volume.root, preferNames: true)
+        {
+            g_FileIndexes.seedSearchCache(ref volume, #move index)
         }
     }
 }
@@ -188,6 +216,33 @@ func fileIndexRevision()->u64
     g_FileIndexes.mutex.lock()
     defer g_FileIndexes.mutex.unlock()
     return g_FileIndexes.revision
+}
+
+func refreshIndexedFolderSizes(folder: string, entries: [..] ExplorerEntry, revision: *u64)->bool
+{
+    g_FileIndexes.mutex.lock()
+    defer g_FileIndexes.mutex.unlock()
+    if deref revision == g_FileIndexes.folderSizeRevision
+    {
+        return false
+    }
+    deref revision = g_FileIndexes.folderSizeRevision
+
+    var match: maybe *const ExplorerFolderSizes
+    for location in g_FileIndexes.locations
+    {
+        let sizes = ref location!.folderSizes
+        if sizes.root.count > (match?.root.count orelse 0) and containsIndexedRoot(sizes.root, folder)
+        {
+            match = sizes
+        }
+    }
+    if match
+    {
+        return match.apply(folder, entries)
+    }
+    let empty: ExplorerFolderSizes
+    return empty.apply(folder, entries)
 }
 
 func hasPublishedFileIndex()->bool
@@ -359,6 +414,7 @@ private impl FileIndexService
             return
         }
         for queued in .queue where queued.warm and request.warm and queued.cacheChanged == request.cacheChanged and
+                                     queued.searchFallback == request.searchFallback and
                                      Path.equals(queued.path, request.path)
         {
             .mutex.unlock()
@@ -420,6 +476,32 @@ private impl FileIndexService
             deref stamp = location.stamp
         }
         return location.snapshot.retain()
+    }
+
+    mtd seedSearchCache(volume: *const FileIndex.VolumeLocation, index: #move FileIndex.Index)
+    {
+        var snapshot = FileIndexSnapshot.create(#move index)
+        .mutex.lock()
+        defer .mutex.unlock()
+        if .stopping
+        {
+            return
+        }
+        var location = .find(volume.root)
+        if not location
+        {
+            location = .locations.addNew()
+            location.root = volume.root
+            location.volume = volume.identity
+        }
+        if not location.snapshot.storage and (location.volume.isEmpty() or location.volume == volume.identity)
+        {
+            location.volume = volume.identity
+            location.snapshot = #move snapshot
+            location.loaded = true
+            location.stale = true
+            .revision += 1
+        }
     }
 
     mtd publishedRoots()->Array!{String}
@@ -685,7 +767,8 @@ private impl FileIndexService
 
         let sameVolume = location.warmed and location.volume == volume.identity
         let alreadyNames = location.snapshot.storage?.index.isNamesOnly() orelse false
-        if request.warm and not request.refresh and sameVolume and (not request.cacheChanged or alreadyNames)
+        let needFallback = request.searchFallback and not alreadyNames and not location.folderScanTried
+        if request.warm and not request.refresh and sameVolume and not request.cacheChanged and not needFallback
         {
             if location.snapshot.storage
             {
@@ -701,7 +784,10 @@ private impl FileIndexService
         {
             previous = #move location.snapshot
             location.loaded = false
+            location.folderScanTried = false
+            location.folderSizes = {}
             .revision += 1
+            .folderSizeRevision += 1
         }
         if request.warm
         {
@@ -714,6 +800,14 @@ private impl FileIndexService
         previous = {}
 
         var index: FileIndex.Index
+        if request.cacheChanged and alreadyNames and not changedVolume
+        {
+            if FileIndexCache.loadForSizes(ref index, root, checkpoint)
+            {
+                .publishSizes(location, ref index, checkpoint)
+            }
+            return
+        }
         var progress: String
         if request.warm and not request.cacheChanged
         {
@@ -740,6 +834,18 @@ private impl FileIndexService
             location.stale = request.warm and not current
             .mutex.unlock()
             .publish(location, #move index, loaded: true)
+            if not namesOnly or location.folderSizes.root.isEmpty()
+            {
+                let cached = .snapshot(root)
+                if cached.storage and not namesOnly
+                {
+                    .publishSizes(location, ref cached.storage.index, checkpoint)
+                }
+                else if FileIndexCache.loadForSizes(ref index, root, checkpoint)
+                {
+                    .publishSizes(location, ref index, checkpoint)
+                }
+            }
             if current and (not request.warm or namesOnly)
             {
                 if progress.count
@@ -771,10 +877,16 @@ private impl FileIndexService
             return
         }
 
+        var folderCache: String
         if not index.tryVolumeNames(root, checkpoint, progress)
         {
-            // Opening Explorer never starts a recursive fallback over a whole drive.
-            if request.warm
+            let retained = .snapshot(root)
+            if request.searchFallback and retained.storage and not retained.storage.index.scanning()
+            {
+                return
+            }
+            // A plain Explorer visit does not start a recursive fallback over the drive.
+            if request.warm and not request.searchFallback
             {
                 .mutex.lock()
                 if not .stopping
@@ -794,7 +906,23 @@ private impl FileIndexService
                 return
             }
 
-            catch .scanDirectories(ref index, root, checkpoint) as error
+            if request.searchFallback
+            {
+                location.folderScanTried = true
+                folderCache = catch FileIndexCache.folderSearchPath(root) orelse {}
+                if folderCache.count and not changedVolume
+                {
+                    catch { try FileIndexCache.load(ref index, folderCache, checkpoint) }
+                    if index.count() and Path.equals(index.path(0), root) and not index.scanning()
+                    {
+                        .publishSizes(location, ref index, checkpoint)
+                        .publish(location, #move index, loaded: true)
+                        return
+                    }
+                }
+            }
+            let minimumPublish = request.searchFallback ? retained.storage?.index.count() orelse 0 : 0
+            catch .scanDirectories(ref index, root, checkpoint, location, folderCache, minimumPublish) as error
             {
                 .mutex.lock()
                 location.error = Errors.message(error)
@@ -805,16 +933,27 @@ private impl FileIndexService
 
         if checkpoint()
         {
-            let save = not index.failures() or index.usesVolumeMetadata()
+            let save = folderCache.count != 0 or not index.failures() or index.usesVolumeMetadata()
             .publish(location, #move index, loaded: false, select: not request.monitor)
+            let published = .snapshot(root)
+            if published.storage
+            {
+                .publishSizes(location, ref published.storage.index, checkpoint)
+            }
             if save
             {
-                let published = .snapshot(root)
                 if published.storage
                 {
                     catch
                     {
-                        try FileIndexCache.save(ref published.storage.index, root, checkpoint)
+                        if folderCache.count
+                        {
+                            try FileIndexCache.saveFolderSearch(ref published.storage.index, folderCache, checkpoint)
+                        }
+                        else
+                        {
+                            try FileIndexCache.save(ref published.storage.index, root, checkpoint)
+                        }
                         if progress.count
                         {
                             discard catch File.delete(progress)
@@ -823,6 +962,22 @@ private impl FileIndexService
                 }
             }
         }
+    }
+
+    mtd publishSizes(location: *IndexedLocation, index: *const FileIndex.Index, checkpoint: FileIndex.Checkpoint)
+    {
+        var sizes = ExplorerFolderSizes.build(index, checkpoint)
+        if sizes.root.isEmpty()
+        {
+            return
+        }
+
+        var previous: ExplorerFolderSizes
+        .mutex.lock()
+        previous = #move location.folderSizes
+        location.folderSizes = #move sizes
+        .folderSizeRevision += 1
+        .mutex.unlock()
     }
 
     mtd publish(location: *IndexedLocation, index: #move FileIndex.Index, loaded: bool, select = true)
@@ -856,9 +1011,13 @@ private impl FileIndexService
         .mutex.unlock()
     }
 
-    func scanDirectories(index: *FileIndex.Index, root: string, checkpoint: FileIndex.Checkpoint) fail
+    mtd scanDirectories(index: *FileIndex.Index, root: string, checkpoint: FileIndex.Checkpoint,
+                        location: *IndexedLocation, folderCache: string, minimumPublish: u64) fail
     {
-        try index.begin(root)
+        if not index.scanning() or not Path.equals(index.path(0), root)
+        {
+            try index.begin(root)
+        }
         var mounts: HashSet!{String}
         let drives = catch Directory.drives() orelse {}
         for ref drive in drives where drive.count > 1
@@ -867,8 +1026,29 @@ private impl FileIndexService
         }
 
         let visit = func|ref mounts, root|(folder: string) => Path.equals(folder, root) or not mounts.contains(String.from(folder))
+        var nextPublish = Time.monotonicMicroseconds() + 120_000
+        var nextCheckpoint = Time.monotonicMicroseconds() + 15_000_000
+        var publishedCount = Math.max(index.count(), minimumPublish)
         while index.scanning() and checkpoint() and index.advance(visit)
         {
+            let now = Time.monotonicMicroseconds()
+            if index.count() > publishedCount and now >= nextPublish
+            {
+                publishedCount = index.count()
+                var partial = deref index
+                .publish(location, #move partial, loaded: false)
+                // Large snapshots cost more to clone. Leave progressively more room for scanning.
+                nextPublish = now + Math.max(750_000_u64, (Time.monotonicMicroseconds() - now) * 8)
+            }
+            if folderCache.count and now >= nextCheckpoint
+            {
+                if index.count() >= minimumPublish
+                {
+                    .publishSizes(location, index, checkpoint)
+                }
+                catch { try FileIndexCache.saveFolderSearch(index, folderCache, checkpoint) }
+                nextCheckpoint = Time.monotonicMicroseconds() + 30_000_000
+            }
         }
     }
 

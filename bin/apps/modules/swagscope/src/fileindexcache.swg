@@ -19,13 +19,33 @@ impl FileIndexCache
         let metadata = catch FileIndexCache.path(root) orelse String{}
         let names = catch FileIndexCache.path(root, namesOnly: true) orelse String{}
         let progress = preferNames ? (catch FileIndexCache.diskProgressPath(root) orelse String{}) : String{}
-        let paths = [preferNames ? names : metadata, preferNames ? metadata : names, progress]
+        let folders = preferNames ? (catch FileIndexCache.folderSearchPath(root) orelse String{}) : String{}
+        let paths = [preferNames ? names : metadata, preferNames ? metadata : names, folders, progress]
         for path in paths where path.count
         {
             catch
             {
                 try FileIndexCache.load(index, path.toString(), checkpoint)
                 if index.count() and Path.equals(index.path(0), root)
+                {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    func loadForSizes(index: *FileIndex.Index, root: string, checkpoint: FileIndex.Checkpoint)->bool
+    {
+        let metadata = catch FileIndexCache.path(root) orelse String{}
+        let folders = catch FileIndexCache.folderSearchPath(root) orelse String{}
+        let progress = catch FileIndexCache.diskProgressPath(root) orelse String{}
+        for path in [metadata, folders, progress] where path.count
+        {
+            catch
+            {
+                try FileIndexCache.load(index, path.toString(), checkpoint)
+                if index.count() and not index.isNamesOnly() and Path.equals(index.path(0), root)
                 {
                     return true
                 }
@@ -80,6 +100,22 @@ impl FileIndexCache
     {
         let fileName = try FileIndexCache.path(root)
         return fileName.count ? Format.toString("%.mft-progress", fileName) : String{}
+    }
+
+    func folderSearchPath(root: string)->String fail
+    {
+        let fileName = try FileIndexCache.path(root)
+        return fileName.count ? Format.toString("%.folder-search", fileName) : String{}
+    }
+
+    func saveFolderSearch(index: *const FileIndex.Index, fileName: string, checkpoint: FileIndex.Checkpoint) fail
+    {
+        if not fileName.count
+        {
+            return
+        }
+        try Directory.create(Path.directoryName(fileName) orelse "", recurse: true)
+        try index.saveProgress(fileName, checkpoint)
     }
 
     func saveDiskProgress(index: *const FileIndex.Index, root: string) fail

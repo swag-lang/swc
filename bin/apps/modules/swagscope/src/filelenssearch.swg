@@ -7,6 +7,7 @@ struct FileLensSearch
     load: Viewer.BackgroundLoad!{SearchResults}
     timer: maybe *Timer
     query: String
+    location: String
     revision: u64
     results: SearchResults
     warming: bool
@@ -16,13 +17,14 @@ impl FileLensSearch
 {
     mtd request(window: *ViewerWindow, query: string)
     {
+        let path = window.isExploring() ? (window.explorer?.listing.path orelse String{}) : window.currentFile
         if not .timer
         {
             .timer = window.addTimer(100_ms)
-            warmFileIndex(Env.getSpecialDirectory(.UserAppData))
-            if not window.currentFile.isEmpty()
+            warmFileIndex(Env.getSpecialDirectory(.UserAppData), searchFallback: true)
+            if not path.isEmpty()
             {
-                warmFileIndex(window.currentFile)
+                warmFileIndex(path, searchFallback: true)
             }
         }
 
@@ -45,7 +47,17 @@ impl FileLensSearch
 
         .query = query
         .revision = revision
-        .load.start(query, func(text)->SearchResults fail => findPublishedFiles(text, LensFilesAlone), window)
+        .location = path
+        let search = me
+        .load.start(func|search|()->SearchResults fail
+        {
+            if fileIndexPaused()
+            {
+                loadSearchCache(Env.getSpecialDirectory(.UserAppData))
+                loadSearchCache(search.location)
+            }
+            return findPublishedFiles(search.query, LensFilesAlone)
+        }, window)
     }
 
     mtd tick(window: *ViewerWindow)

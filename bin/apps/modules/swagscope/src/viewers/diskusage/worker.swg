@@ -231,7 +231,11 @@ impl Worker
     {
         if .pendingSave and not .disableCache and not .currentLive and .index.count() > 1
         {
-            catch FileIndexCache.saveDiskProgress(ref .index, .rootPath) {}
+            catch
+            {
+                try FileIndexCache.saveDiskProgress(ref .index, .rootPath)
+                warmFileIndex(.rootPath, cacheChanged: true)
+            }
         }
     }
 

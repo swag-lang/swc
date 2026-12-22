@@ -252,6 +252,7 @@ struct Explorer
     loadingWantedSince:    u64
     loadingShownSince:     u64
     watchTimer:            maybe *Timer
+    folderSizeRevision:    u64 = Swag.U64.Max
     watchRefreshAt:        u64
     watchReload:           bool
     refreshPending:        bool
@@ -1117,6 +1118,15 @@ impl Explorer
         .sortPublishedEntries()
         .updateSortIndicators()
         .fill()
+    }
+
+    private mtd refreshFolderSizes()->bool
+    {
+        if .privateView or .listing.isArchive or .listing.isFileStore or .showingPlaces()
+        {
+            return false
+        }
+        return refreshIndexedFolderSizes(.listing.path, .entries.toSlice(), ref .folderSizeRevision)
     }
 
     private mtd sortPublishedEntries()
@@ -2591,6 +2601,8 @@ impl Explorer
         }
 
         .entries = #move .listing.entries
+        .folderSizeRevision = Swag.U64.Max
+        discard .refreshFolderSizes()
         .sortOrder.clear()
         .shown.clear()
         .selected = Swag.U64.Max
@@ -3297,7 +3309,7 @@ impl Explorer
             switch id
             {
             case .Type:       text = entry.directory ? appStrings().ui_Folder : (Path.extension(entry.name) orelse "")
-            case .Size:       text = entry.directory ? "" : displaySize(entry.size)
+            case .Size:       text = entry.sizeText()
             case .Modified:   text = explorerDetailTime(entry.when, language)
             case .Created:    text = explorerDetailTime(entry.createdWhen, language)
             case .Accessed:   text = explorerDetailTime(entry.accessedWhen, language)
@@ -4197,6 +4209,15 @@ impl IWnd for Explorer
         if .load.started
         {
             return
+        }
+
+        if .refreshFolderSizes()
+        {
+            if .sortColumn == 2
+            {
+                .sortPublishedEntries()
+            }
+            .fill()
         }
 
         let now = Time.monotonicMicroseconds()
@@ -5276,15 +5297,15 @@ impl ExplorerGrid
         }
     }
 
-    // Returns what a file weighs, written at the right of its facts; nothing for a folder.
+    // Returns the size shown beside a tile's facts when the size is available.
     mtd sizeText(entry: *const ExplorerEntry)->String
     {
-        if entry.directory or not entry.size or .posters or .board == .Covers
+        if .posters or .board == .Covers or (not entry.directory and not entry.size)
         {
             return {}
         }
 
-        return displaySize(entry.size)
+        return entry.sizeText()
     }
 
     mtd paintArchiveReading(painter: *Painter, rect: Math.Rectangle, column: u32, text: string, font: *Font, ink: Color, right = false)
@@ -5901,9 +5922,10 @@ impl IWnd for ExplorerGrid
         let kind    = entry.archiveLink and entry.archiveIndex < members.count ? Viewers.Archive.linkKindText(members[entry.archiveIndex].linkKind) :
                       entry.directory ? text.ui_Folder : (Path.extension(entry.name) orelse text.explore_File)
         result += Format.toString("\n%: %", text.explore_Type, kind)
-        if not entry.directory
+        let size = entry.sizeText()
+        if not size.isEmpty()
         {
-            result += Format.toString("\n%: %", text.explore_Size, displaySize(entry.size))
+            result += Format.toString("\n%: %", text.explore_Size, size)
         }
 
         if entry.when.year

@@ -15,6 +15,7 @@ struct ExplorerEntry
     name:           String
     path:           String
     size:           u64
+    folderSize:     ExplorerFolderSize
     creationStamp:  u64
     modifiedStamp:  u64
     modified:       String
@@ -74,6 +75,19 @@ struct ExplorerFileStoreBreadcrumb
 impl ExplorerEntry
 {
     mtd const viewerFileName()->string => .fileStoreId.isNull() ? .path.toString() : .name.toString()
+
+    mtd const sizeText()->String
+    {
+        if not .directory
+        {
+            return displaySize(.size)
+        }
+        if .folderSize.complete
+        {
+            return displaySize(.folderSize.bytes)
+        }
+        return .folderSize.bytes ? Format.toString("≥ %", displaySize(.folderSize.bytes)) : String{}
+    }
 
     mtd const sameListingState(other: *const ExplorerEntry)->bool =>
         .path == other.path and
@@ -156,7 +170,9 @@ impl ExplorerEntry
             order = Text.compareNames(Path.extension(.name) orelse "", Path.extension(other.name) orelse "")
 
         case 2:
-            order = .size == other.size ? 0 : (.size < other.size ? -1 : 1)
+            let size = .directory ? .folderSize.bytes : .size
+            let otherSize = other.directory ? other.folderSize.bytes : other.size
+            order = size == otherSize ? 0 : (size < otherSize ? -1 : 1)
 
         case 3:
             order = Latin1.compareNatural(.modified, other.modified)

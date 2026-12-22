@@ -1012,8 +1012,8 @@ impl ViewerWindow
             if not results.entryCount()
             {
                 let message = .fileLensSearch.load.started ? texts.lens_SearchingIndex :
-                              .fileLensSearch.warming ? texts.lens_LoadingIndex :
-                              hasPublishedFileIndex() ? texts.lens_NoIndexedMatches : texts.lens_NoFileIndex
+                              hasPublishedFileIndex() ? texts.lens_NoIndexedMatches :
+                              .fileLensSearch.warming ? texts.lens_LoadingIndex : texts.lens_NoFileIndex
                 let section = results.addSection(texts.lens_IndexedFiles)
                 section.addEntry(message, Lens.Match{matched: true}).disabled = true
             }

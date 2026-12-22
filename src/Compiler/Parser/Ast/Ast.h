@@ -7,7 +7,7 @@
 #include "Support/Core/PointerSet.h"
 #include "Support/Core/RefTypes.h"
 #include "Support/Report/Assert.h"
-#include "Support/Thread/JobManager.h"
+#include "Support/Thread/ThreadIndex.h"
 
 SWC_BEGIN_NAMESPACE();
 
@@ -218,7 +218,7 @@ public:
     static uint32_t refLocal(uint32_t globalRef) { return globalRef & LOCAL_MASK; }
 
 private:
-    static uint32_t chooseShard() { return JobManager::threadIndex() % SHARD_COUNT; }
+    static uint32_t chooseShard() { return ThreadIndex::current() % SHARD_COUNT; }
 
     template<typename T>
     void appendSpan(SmallVector<T>& out, SpanRef spanRef) const;

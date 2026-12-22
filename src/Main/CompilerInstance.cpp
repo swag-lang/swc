@@ -41,6 +41,7 @@
 #include "Support/Report/Diagnostic.h"
 #include "Support/Report/Logger.h"
 #include "Support/Thread/JobManager.h"
+#include "Support/Thread/ThreadIndex.h"
 
 SWC_BEGIN_NAMESPACE();
 
@@ -434,12 +435,12 @@ const ModuleApiPerThreadData& CompilerInstance::moduleApiPerThreadData(const siz
 
 Arena& CompilerInstance::threadArena()
 {
-    return perThreadData_[JobManager::threadIndex()].arena;
+    return perThreadData_[ThreadIndex::current()].arena;
 }
 
 const AttributeList* CompilerInstance::internAttributes(const AttributeList& attrs)
 {
-    PerThreadData& data      = perThreadData_[JobManager::threadIndex()];
+    PerThreadData& data      = perThreadData_[ThreadIndex::current()];
     const uint32_t hash      = attrs.hash();
     const auto [first, last] = data.attributeLists.equal_range(hash);
     for (auto it = first; it != last; ++it)
@@ -455,7 +456,7 @@ const AttributeList* CompilerInstance::internAttributes(const AttributeList& att
 
 ModuleApiPerThreadData& CompilerInstance::threadModuleApiData()
 {
-    return perThreadData_[JobManager::threadIndex()].moduleApi;
+    return perThreadData_[ThreadIndex::current()].moduleApi;
 }
 
 void CompilerInstance::setDeferredBuilder(std::unique_ptr<NativeBackendBuilder> builder)
@@ -875,7 +876,7 @@ const Runtime::ProcessInfo& CompilerInstance::processInfo()
 void CompilerInstance::initPerThreadRuntimeContextForJit()
 {
     std::call_once(runtimeCompilerOnce_, [this] { setupRuntimeCompiler(); });
-    PerThreadData& td                  = perThreadData_[JobManager::threadIndex()];
+    PerThreadData& td                  = perThreadData_[ThreadIndex::current()];
     td.runtimeContext.allocator        = runtimeAllocator();
     td.runtimeContext.defaultAllocator = td.runtimeContext.allocator;
     if (!td.runtimeContext.compilerRaise)

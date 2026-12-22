@@ -36,6 +36,7 @@
 
 #ifdef __linux__
 #include "Backend/JIT/JITThreadStorage.Linux.h"
+#include "Support/Thread/JobManager.h"
 #include <unistd.h>
 #endif
 

@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Compiler/Parser/Parser/Parser.h"
+#include "Main/TaskContext.h"
 #include "Support/Core/StringMap.h"
 #include "Support/Core/Utf8Helper.h"
 #include "Support/Math/Hash.h"

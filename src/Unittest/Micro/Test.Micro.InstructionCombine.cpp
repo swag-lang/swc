@@ -9078,6 +9078,50 @@ SWC_TEST_BEGIN(InstCombine_AbsoluteValueSignMask_KeepsOtherReaders)
 }
 SWC_TEST_END()
 
+// An integer load whose readers all move it into vector registers loads there itself. A reader
+// that needs the integer, a move of another width, or a call in between keeps the load.
+SWC_TEST_BEGIN(InstCombine_LoadReadOnlyByFloatMovesSkipsGeneralRegister)
+{
+    constexpr MicroReg base  = MicroReg::intReg(8);
+    constexpr MicroReg value = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index = MicroReg::virtualIntReg(2);
+
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (uint32_t variant = 0; variant < 5; ++variant)
+        {
+            const MicroReg left  = MicroReg::virtualFloatReg(1);
+            const MicroReg right = MicroReg::virtualFloatReg(2);
+            MicroBuilder   builder(ctx);
+            builder.emitLoadRegReg(index, MicroReg::intReg(9), MicroOpBits::B64);
+            if (variant == 1)
+                builder.emitLoadAmcRegMem(value, bits, base, index, 8, 16, MicroOpBits::B64);
+            else
+                builder.emitLoadRegMem(value, base, 16, bits);
+            const MicroInstrRef loadRef = builder.instructions().lastInstructionRef();
+            builder.emitLoadRegMem(left, base, 24, bits);
+            if (variant == 4)
+                builder.placeLabel(builder.createLabel());
+            builder.emitLoadRegReg(right, value, variant == 3 ? MicroOpBits::B128 : bits);
+            builder.emitOpBinaryRegReg(right, left, MicroOp::FloatAdd, bits);
+            builder.emitLoadRegReg(left, value, bits);
+            builder.emitOpBinaryRegReg(left, right, MicroOp::FloatMultiply, bits);
+            builder.emitLoadMemReg(base, 32, left, bits);
+            if (variant == 2)
+                builder.emitLoadMemReg(base, 40, value, bits);
+            builder.emitRet();
+
+            SWC_RESULT(runInstCombinePass(builder));
+            const MicroInstr* load = builder.instructions().ptr(loadRef);
+            if (!load || load->ops(builder.operands())[0].reg.isVirtualFloat() != (variant < 2))
+                return Result::Error;
+        }
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

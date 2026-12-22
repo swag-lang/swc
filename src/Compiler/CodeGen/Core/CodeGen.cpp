@@ -88,11 +88,6 @@ namespace
         return nullptr;
     }
 
-    bool isTemporaryDropBlock(const AstNodeId id)
-    {
-        return id == AstNodeId::FunctionBody || id == AstNodeId::EmbeddedBlock || id == AstNodeId::TopLevelBlock || id == AstNodeId::SwitchCaseBody;
-    }
-
     bool isLazyEvaluationNode(const AstNodeId id)
     {
         switch (id)
@@ -1424,7 +1419,7 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         if (isTemporaryDropEvaluationBoundary(parent, flushRootRef))
             break;
 
-        if (isTemporaryDropBlock(parent.id()))
+        if (isStatementBlock(parent.id()))
             break;
 
         flushRootRef = parentRef;

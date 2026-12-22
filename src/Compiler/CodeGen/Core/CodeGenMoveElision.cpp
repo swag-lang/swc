@@ -16,11 +16,6 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
-    bool isPlainBlock(const AstNodeId id)
-    {
-        return id == AstNodeId::FunctionBody || id == AstNodeId::EmbeddedBlock || id == AstNodeId::TopLevelBlock || id == AstNodeId::SwitchCaseBody;
-    }
-
     // Contexts whose whole subtree makes any use unsafe for elision: defer bodies run at
     // scope exit (after the move), and closures/nested functions capture.
     bool isEscapeContext(const AstNodeId id)
@@ -187,7 +182,7 @@ namespace
                 escapeDepth++;
 
             // Cache the lexical owner shared by declarations in this block.
-            if (isPlainBlock(node.id()))
+            if (isStatementBlock(node.id()))
                 blockRefs.push_back(walker.currentNodeRef());
 
             switch (node.id())
@@ -215,7 +210,7 @@ namespace
             if (isEscapeContext(node.id()))
                 escapeDepth--;
 
-            if (isPlainBlock(node.id()))
+            if (isStatementBlock(node.id()))
                 blockRefs.pop_back();
 
             return Result::Continue;
@@ -319,7 +314,7 @@ bool CodeGenMoveElision::canElideMoveSource(CodeGen& codeGen, const SymbolVariab
             return false;
         if (visit.parentNodeRef(up) == info.declBlockRef)
             return true;
-        if (!isPlainBlock(parent->id()))
+        if (!isStatementBlock(parent->id()))
             return false;
     }
 }
@@ -642,7 +637,7 @@ void CodeGenMoveElision::selectReturnStorageLocals(CodeGen& codeGen)
             walk.functionDepth++;
         if (node.is(AstNodeId::DeferStmt))
             walk.deferMarks.push_back(walk.bodyUses.size());
-        if (isPlainBlock(node.id()))
+        if (isStatementBlock(node.id()))
             walk.blocks.push_back({.inScope = walk.inScope.size(), .activeDefers = walk.activeDefers, .deferUses = walk.deferUses.size()});
 
         if (node.is(AstNodeId::Identifier))
@@ -711,7 +706,7 @@ void CodeGenMoveElision::selectReturnStorageLocals(CodeGen& codeGen)
             }
         }
 
-        if (isPlainBlock(node.id()))
+        if (isStatementBlock(node.id()))
         {
             const ReturnStorageBlock& block = walk.blocks.back();
             walk.inScope.resize(block.inScope);

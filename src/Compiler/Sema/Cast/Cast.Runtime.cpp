@@ -61,11 +61,6 @@ namespace
         return {ptr, std::strlen(ptr)};
     }
 
-    std::span<const std::byte> byteSpanFromCStringView(std::string_view view)
-    {
-        return {reinterpret_cast<const std::byte*>(view.data()), view.size()};
-    }
-
     // Retagging array/slice bytes as string would retain the wrong payload
     // representation for storage lowering, comparisons, and struct opSet.
     void foldByteStringConstant(Sema& sema, CastRequest& castRequest, std::span<const std::byte> bytes)
@@ -809,7 +804,7 @@ Result Cast::castToSlice(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRe
             {
                 const ConstantValue&   srcCst   = sema.cstMgr().get(castRequest.constantFoldingSrc());
                 const std::string_view view     = stringViewFromCStringConstant(srcCst);
-                const ConstantValue    sliceCst = ConstantValue::makeSliceBorrowedCounted(ctx, dstType.payloadTypeRef(), byteSpanFromCStringView(view), view.size(), dstType.flags());
+                const ConstantValue    sliceCst = ConstantValue::makeSliceBorrowedCounted(ctx, dstType.payloadTypeRef(), std::as_bytes(std::span(view)), view.size(), dstType.flags());
                 castRequest.outConstRef         = sema.cstMgr().addConstant(ctx, sliceCst);
             }
 

@@ -840,6 +840,7 @@
         <ClInclude Include="src\Format\FormatPassUtil.h"/>
         <ClInclude Include="src\Format\FormatJob.h"/>
         <ClInclude Include="src\Format\Formatter.h"/>
+        <ClInclude Include="src\Format\FormatNamedStyle.h"/>
         <ClInclude Include="src\Format\FormatOptions.h"/>
         <ClInclude Include="src\Format\FormatOptionsLoader.h"/>
         <ClInclude Include="src\Compiler\Lexer\Tokens.Def.inc"/>

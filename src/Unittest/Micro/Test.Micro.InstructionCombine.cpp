@@ -545,7 +545,7 @@ SWC_TEST_END()
 // Every reader of one general-register copy of a lane takes the lane from the vector register in
 // a single sweep. The rewrites share the pin on the vector register's definition, so a copy that
 // debug information keeps alive for many readers is not forwarded one reader per sweep, which
-// ran the pre-register-allocation loop out of sweeps in the `pixel` module.
+// ran the pre-register-allocation loop out of sweeps.
 SWC_TEST_BEGIN(InstCombine_LaneCopyReadByManyUsers_ForwardsEveryReaderInOneSweep)
 {
     constexpr MicroReg base       = MicroReg::virtualIntReg(1);

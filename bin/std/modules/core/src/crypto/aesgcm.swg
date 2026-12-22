@@ -460,14 +460,6 @@ private func aesGcmGhashData(state: *[16] u8, hashKey: [16] u8, data: [..] const
     Crypto.secureClear(Swag.makeSlice(ref scalarAccumulator, 1))
 }
 
-private func aesGcmWriteU64(destination: [*] u8, value: u64)
-{
-    for index in 8
-    {
-        destination[index] = cast(u8, (value >> cast(u32, (7 - index) * 8)) & 0xFF)
-    }
-}
-
 #[Swag.Inline]
 private func aesGcmLoadNoncePrefix(nonce: [*] const u8)->U64x2
 {
@@ -552,8 +544,8 @@ private func aesGcmTag!{ParallelHash: bool}(tagMask: *const ([16] u8), associate
 private func aesGcmFinishTag(tagMask: *const ([16] u8), associatedSize, ciphertextSize: u64, hashKey: [16] u8, state: *[16] u8)
 {
     var lengths: [16] u8
-    aesGcmWriteU64(ref lengths[0], associatedSize * 8)
-    aesGcmWriteU64(ref lengths[8], ciphertextSize * 8)
+    Math.writeBigEndian!{u64}(ref lengths[0], associatedSize * 8)
+    Math.writeBigEndian!{u64}(ref lengths[8], ciphertextSize * 8)
     aesGcmGhashBlock(state, hashKey, ref lengths[0])
 
     Crypto.secureClear(lengths)

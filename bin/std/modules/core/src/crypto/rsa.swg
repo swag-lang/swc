@@ -38,15 +38,12 @@ private func rsaReadWords(bytes: [..] const u8)->[64] u64
     for index in fullWords
     {
         let offset = bytes.count - (index + 1) * 8
-        var word: u64
-        Swag.memcpy(ref word, bytes.buffer + offset, 8)
-        result[index] = Swag.byteSwap(word)
+        result[index] = Math.readBigEndian!{u64}(bytes.buffer + offset)
     }
 
     if bytes.count % 8
     {
-        result[fullWords] = (cast(u64, bytes[0]) << 24) | (cast(u64, bytes[1]) << 16) |
-                            (cast(u64, bytes[2]) << 8) | cast(u64, bytes[3])
+        result[fullWords] = Math.readBigEndian!{u32}(bytes.buffer)
     }
 
     return result
@@ -779,21 +776,6 @@ private func rsaApply(modulus, exponent, input: [..] const u8, privateOperation:
     return try rsaApplyWithContext(modulus, exponent, input, privateOperation, ref context)
 }
 
-private func rsaSha256(data: [..] const u8)->[32] u8
-{
-    let digest = Hash.Sha256.compute(data)
-    var result: #returntype
-    for index in 8
-    {
-        result[index * 4]     = Math.byteAt(digest[index], 3)
-        result[index * 4 + 1] = Math.byteAt(digest[index], 2)
-        result[index * 4 + 2] = Math.byteAt(digest[index], 1)
-        result[index * 4 + 3] = Math.byteAt(digest[index], 0)
-    }
-
-    return result
-}
-
 private func rsaMgf1Sha256(seed: [..] const u8, destination: [..] u8)
 {
     var counter = 0_u32
@@ -803,12 +785,9 @@ private func rsaMgf1Sha256(seed: [..] const u8, destination: [..] u8)
         var hash: Hash.Sha256
         hash.update(seed)
         var encodedCounter: [4] u8
-        encodedCounter[0] = Math.byteAt(counter, 3)
-        encodedCounter[1] = Math.byteAt(counter, 2)
-        encodedCounter[2] = Math.byteAt(counter, 1)
-        encodedCounter[3] = Math.byteAt(counter, 0)
+        Math.writeBigEndian!{u32}(encodedCounter.buffer, counter)
         hash.update(encodedCounter)
-        let digest = rsaSha256Bytes(hash.finalize())
+        let digest = sha2DigestBytes!{8}(hash.finalize())
         let count  = Math.min(destination.count - offset, RsaSha256Size)
         Swag.memcpy(destination.buffer + offset, ref digest[0], count)
         hash.reset()
@@ -817,20 +796,6 @@ private func rsaMgf1Sha256(seed: [..] const u8, destination: [..] u8)
         offset  += count
         counter += 1
     }
-}
-
-private func rsaSha256Bytes(digest: Hash.Sha256.Digest)->[32] u8
-{
-    var result: #returntype
-    for index in 8
-    {
-        result[index * 4]     = Math.byteAt(digest[index], 3)
-        result[index * 4 + 1] = Math.byteAt(digest[index], 2)
-        result[index * 4 + 2] = Math.byteAt(digest[index], 1)
-        result[index * 4 + 3] = Math.byteAt(digest[index], 0)
-    }
-
-    return result
 }
 
 private func rsaValidPublicExponent(exponent: [..] const u8)->bool
@@ -910,7 +875,7 @@ public func rsaOaepSha256Encrypt(modulus, publicExponent, plaintext, label: [..]
     var encoded: [512] u8
     defer Crypto.secureClear(encoded)
     let dataLength = width - RsaSha256Size - 1
-    let labelHash  = rsaSha256(label)
+    let labelHash  = sha256Bytes(label)
     defer Crypto.secureClear(labelHash)
     Swag.memcpy(ref encoded[33], ref labelHash[0], RsaSha256Size)
     let delimiter = dataLength - plaintext.count - 1
@@ -990,7 +955,7 @@ public func rsaOaepSha256Decrypt(modulus, privateExponent, ciphertext, label: [.
         dataBlock[index] = encoded[33 + index] ^ dataMask[index]
     }
 
-    let labelHash = rsaSha256(label)
+    let labelHash = sha256Bytes(label)
     defer Crypto.secureClear(labelHash)
     var invalid = cast(u8, encoded[0] != 0)
     invalid |= cast(u8, not Crypto.constantTimeEqual(dataBlock[0 until RsaSha256Size], labelHash))
@@ -1041,7 +1006,7 @@ public func rsaPssSha256Sign(modulus, privateExponent, message: [..] const u8, s
     let width         = context.byteCount
     let dataLength    = width - RsaSha256Size - 1
     let paddingLength = width - (2 * RsaSha256Size) - 2
-    let messageHash   = rsaSha256(message)
+    let messageHash   = sha256Bytes(message)
     defer Crypto.secureClear(messageHash)
     var salt: [RsaSha256Size] u8
     defer Crypto.secureClear(salt)
@@ -1051,7 +1016,7 @@ public func rsaPssSha256Sign(modulus, privateExponent, message: [..] const u8, s
     defer Crypto.secureClear(hashInput)
     Swag.memcpy(ref hashInput[8], ref messageHash[0], RsaSha256Size)
     Swag.memcpy(ref hashInput[8 + RsaSha256Size], ref salt[0], RsaSha256Size)
-    let encodedHash = rsaSha256(hashInput)
+    let encodedHash = sha256Bytes(hashInput)
     defer Crypto.secureClear(encodedHash)
 
     var dataBlock: [512] u8
@@ -1112,11 +1077,11 @@ public func rsaPssSha256Verify(modulus, publicExponent, message, signature: [..]
 
     invalid |= cast(u8, dataBlock[paddingLength] != 1)
 
-    let messageHash = rsaSha256(message)
+    let messageHash = sha256Bytes(message)
     var hashInput: [8 + 2 * RsaSha256Size] u8
     Swag.memcpy(ref hashInput[8], ref messageHash[0], RsaSha256Size)
     Swag.memcpy(ref hashInput[8 + RsaSha256Size], ref dataBlock[paddingLength + 1], RsaSha256Size)
-    let expectedHash = rsaSha256(hashInput)
+    let expectedHash = sha256Bytes(hashInput)
     let valid        = invalid == 0 and Crypto.constantTimeEqual(expectedHash, encoded[dataLength until dataLength + RsaSha256Size])
     Crypto.secureClear(mask)
     Crypto.secureClear(dataBlock)

@@ -207,7 +207,7 @@ private func decodeFrames!{Owned: bool}(result: *Array!{u8}, buffer: [..] const 
             fail InvalidFormatError{"truncated LZ4 frame magic"}
         }
 
-        let magic = readLe32(frame.buffer)
+        let magic = Math.readLittleEndian!{u32}(frame.buffer)
         if magic == FrameMagic
         {
             offset += try decodeFrame!{Owned}(result, frame, limit)
@@ -219,7 +219,7 @@ private func decodeFrames!{Owned: bool}(result: *Array!{u8}, buffer: [..] const 
                 fail InvalidFormatError{"truncated LZ4 skippable frame header"}
             }
 
-            let size = cast(u64, readLe32(frame.buffer + 4))
+            let size = cast(u64, Math.readLittleEndian!{u32}(frame.buffer + 4))
             if size > frame.count - 8
             {
                 fail InvalidFormatError{"truncated LZ4 skippable frame"}
@@ -272,7 +272,7 @@ private func readDescriptor(frame: [..] const u8)->FrameDescriptor fail
         fail UnsupportedFormatError{"LZ4 frame requires an external dictionary"}
     }
 
-    let size = hasSize ? readLe64(frame.buffer + 6) : Swag.U64.Max
+    let size = hasSize ? Math.readLittleEndian!{u64}(frame.buffer + 6) : Swag.U64.Max
     return {flags: flags, body: body, blockSize: 1_u64 << (8 + 2 * sizeCode), size: size}
 }
 
@@ -372,7 +372,7 @@ private func readBlock!{VerifyChecksum: bool = true}(frame: [..] const u8, offse
         fail InvalidFormatError{"truncated LZ4 frame block header"}
     }
 
-    let field = readLe32(frame.buffer + offset)
+    let field = Math.readLittleEndian!{u32}(frame.buffer + offset)
     let start = offset + 4
     let size  = cast(u64, field & ~StoredBlock)
     if size > desc.blockSize or size > frame.count - start
@@ -536,7 +536,7 @@ private func checkDigest(frame: [..] const u8, offset: u64, bytes: [..] const u8
         fail InvalidFormatError{"truncated LZ4 frame checksum"}
     }
 
-    if readLe32(frame.buffer + offset) != checksum(bytes)
+    if Math.readLittleEndian!{u32}(frame.buffer + offset) != checksum(bytes)
     {
         fail InvalidFormatError{"LZ4 frame checksum mismatch"}
     }
@@ -569,10 +569,10 @@ private func checksum(bytes: [..] const u8)->u32
             while bytes.count - offset >= 16
             {
                 let input = bytes.buffer + offset
-                lane0  = Swag.rol(lane0 + readLe32(input) * Prime2, 13) * Prime1
-                lane1  = Swag.rol(lane1 + readLe32(input + 4) * Prime2, 13) * Prime1
-                lane2  = Swag.rol(lane2 + readLe32(input + 8) * Prime2, 13) * Prime1
-                lane3  = Swag.rol(lane3 + readLe32(input + 12) * Prime2, 13) * Prime1
+                lane0  = Swag.rol(lane0 + Math.readLittleEndian!{u32}(input) * Prime2, 13) * Prime1
+                lane1  = Swag.rol(lane1 + Math.readLittleEndian!{u32}(input + 4) * Prime2, 13) * Prime1
+                lane2  = Swag.rol(lane2 + Math.readLittleEndian!{u32}(input + 8) * Prime2, 13) * Prime1
+                lane3  = Swag.rol(lane3 + Math.readLittleEndian!{u32}(input + 12) * Prime2, 13) * Prime1
                 offset += 16
             }
 
@@ -613,7 +613,7 @@ private func checksum(bytes: [..] const u8)->u32
     hash += cast #wrap (u32, bytes.count)
     while bytes.count - offset >= 4
     {
-        hash   = Swag.rol(hash + readLe32(bytes.buffer + offset) * Prime3, 17) * Prime4
+        hash   = Swag.rol(hash + Math.readLittleEndian!{u32}(bytes.buffer + offset) * Prime3, 17) * Prime4
         offset += 4
     }
 

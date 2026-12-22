@@ -313,7 +313,7 @@ private impl DwaDctStream
             28, 21, 14, 7, 15, 22, 29, 36, 43, 50, 57, 58, 51, 44, 37, 30,
             23, 31, 38, 45, 52, 59, 60, 53, 46, 39, 47, 54, 61, 62, 55, 63]
 
-        block[0] = dwaCoefficient(readU16(.averages.buffer + .average * 2))
+        block[0] = dwaCoefficient(Math.readLittleEndian!{u16}(.averages.buffer + .average * 2))
         .average += 1
         var position = 1_u64
         var last: u64
@@ -486,7 +486,7 @@ func decodeDwa(packed: [..] const u8, expected, width, rows: u64, channels: [..]
     var fields: [11] u64
     for index in fields.count
     {
-        fields[index] = readU64(packed.buffer + index * 8)
+        fields[index] = Math.readLittleEndian!{u64}(packed.buffer + index * 8)
     }
 
     let header: DwaHeader = {fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6], fields[7], fields[8], fields[9], fields[10]}
@@ -499,7 +499,7 @@ func decodeDwa(packed: [..] const u8, expected, width, rows: u64, channels: [..]
     var rules: Array!{DwaRule}
     if header.version == 2
     {
-        let bytes = packed.count - offset >= 2 ? cast(u64, readU16(packed.buffer + offset)) : 0
+        let bytes = packed.count - offset >= 2 ? cast(u64, Math.readLittleEndian!{u16}(packed.buffer + offset)) : 0
         if bytes < 2 or bytes > packed.count - offset
         {
             fail InvalidFormatError{"OpenEXR DWA channel rules have an invalid size"}
@@ -557,7 +557,7 @@ func decodeDwa(packed: [..] const u8, expected, width, rows: u64, channels: [..]
         try inflateDwa(ref scratch.zlib, acGroup, header.acCount * 2, ref scratch.unpacked)
         for index in header.acCount
         {
-            work.coefficients[index] = readU16(scratch.unpacked.storage() + index * 2)
+            work.coefficients[index] = Math.readLittleEndian!{u16}(scratch.unpacked.storage() + index * 2)
         }
     }
     else if header.acCount or acGroup.count

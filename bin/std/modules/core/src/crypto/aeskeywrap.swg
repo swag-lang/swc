@@ -29,17 +29,6 @@ private func aesKeyWrapWriteLength(value: u32, destination: [*] u8)
     }
 }
 
-private func aesKeyWrapReadLength(source: [*] const u8)->u32
-{
-    var value = 0_u32
-    for index in 4
-    {
-        value = (value << 8) | cast(u32, source[index])
-    }
-
-    return value
-}
-
 #[Swag.NoInline]
 private func aesKeyUnwrapFixedRoundsHardware!{Rounds: u32}(aes: *Aes, a: *[AesKeyWrapIntegritySize] u8, data: [..] u8)
 {
@@ -391,7 +380,7 @@ func aesKeyUnwrapWithPadding(wrappingKey, wrapped: [..] const u8, keyData: [..] 
         invalid |= a[index] ^ AesKeyWrapPaddedIvPrefix[index]
     }
 
-    let messageLength = aesKeyWrapReadLength(ref a[4])
+    let messageLength = Math.readBigEndian!{u32}(ref a[4])
     let validLength   = messageLength > paddedLength - 8 and messageLength <= paddedLength
     if not validLength
     {

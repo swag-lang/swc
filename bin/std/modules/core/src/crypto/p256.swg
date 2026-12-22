@@ -472,18 +472,6 @@ private func p256ScalarIsValid(value: P256Field)->bool
     return p256LessThan(value, P256Order) and nonZero
 }
 
-private func p256DigestBytes(digest: Hash.Sha256.Digest)->[32] u8
-{
-    var result: #returntype
-    let words = cast([*] u32, result.buffer)
-    for index in digest.count
-    {
-        words[index] = Math.nativeToBigEndian(digest[index])
-    }
-
-    return result
-}
-
 internal func p256Rfc6979Nonce(privateKey: [..] const u8, digest: [32] u8)->[32] u8
 {
     Swag.assert(privateKey.count == P256ScalarSize)
@@ -1129,7 +1117,7 @@ func p256EcdsaSign(privateKey, message: [..] const u8, signature: [..] u8) fail
 
     var privateScalar = try p256ScalarDecode(privateKey)
     defer Crypto.secureClear(Swag.makeSlice(ref privateScalar, 1))
-    var messageDigest = p256DigestBytes(Hash.Sha256.compute(message))
+    var messageDigest = sha256Bytes(message)
     defer Crypto.secureClear(Swag.makeSlice(ref messageDigest, 1))
     var nonceBytes = p256Rfc6979Nonce(privateKey, messageDigest)
     defer Crypto.secureClear(Swag.makeSlice(ref nonceBytes, 1))
@@ -1214,7 +1202,7 @@ func p256EcdsaVerify(publicKey, message, signature: [..] const u8)->bool fail
         return false
     }
 
-    var messageDigest = p256DigestBytes(Hash.Sha256.compute(message))
+    var messageDigest = sha256Bytes(message)
     defer Crypto.secureClear(Swag.makeSlice(ref messageDigest, 1))
     let zRaw = p256ReadInteger(messageDigest)
     var z    = p256OrderReduce(zRaw)

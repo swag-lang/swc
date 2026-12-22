@@ -8,6 +8,7 @@ using Core, Gui, Viewers
 {
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("odt/sample.odt"), false, 1040, 720)
+    isolateScopeFileSequence(window)
     window.sendCommandEvent(ViewerCommands.Outline)
     window.applyLayout()
     host.finishAnimations()
@@ -30,6 +31,7 @@ using Core, Gui, Viewers
     let window = framedViewerWindow(ref host, scopeTestFixturePath("odt/sample.odt"), true, 560, 400)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
+    isolateScopeFileSequence(window)
     let panel = assume cast(*Odt.Panel, window.currentView)
     Swag.require(panel.view != null)
     Swag.require(panel.view.navigateToFragment("#next-visit"))
@@ -67,4 +69,11 @@ using Core, Gui, Viewers
 #test
 {
     picturedViewer(scopeTestFixturePath("odt/next-masters.odt"), true, "viewer.odt.next-masters.paper", 1000, 800)
+}
+
+// Tracked changes, a commented range and note marks stand in the text, above the notes and comments they lead to, on Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("odt/review.odt"), true, "viewer.odt.review.paper", 800, 1100)
 }

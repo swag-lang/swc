@@ -310,6 +310,10 @@ func commandHelp(id: string)->string
     case "scope.docx.nextChange":                   return appStrings().help_DocxNextChange
     case "scope.docx.previousChange":               return appStrings().help_DocxPreviousChange
     case "scope.docx.goToChange":                   return appStrings().help_DocxGoToChange
+    case "scope.odt.setMarkup":                     return appStrings().help_DocxSetMarkup
+    case "scope.odt.nextChange":                    return appStrings().help_DocxNextChange
+    case "scope.odt.previousChange":                return appStrings().help_DocxPreviousChange
+    case "scope.odt.goToChange":                    return appStrings().help_DocxGoToChange
     case "scope.shortcut.openTarget":               return appStrings().help_ShortcutOpenTarget
     case "scope.shortcut.copyTarget":               return appStrings().help_ShortcutCopyTarget
     case "scope.explore.up":                        return appStrings().help_ExploreUp

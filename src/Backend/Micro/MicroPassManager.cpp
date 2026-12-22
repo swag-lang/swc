@@ -421,7 +421,7 @@ namespace
         // A long chain of tests can fold one link per sweep. A sweep that makes the function smaller
         // than it has ever been is progress, and its size bounds how often that can happen, so the
         // budget only counts the sweeps since the last one.
-        uint32_t smallestCount = std::numeric_limits<uint32_t>::max();
+        uint32_t smallestCount = context.instructions ? context.instructions->count() : 0;
         uint32_t sweepLimit    = settings.maxIterations;
         for (uint32_t iteration = 0; iteration < sweepLimit; ++iteration)
         {

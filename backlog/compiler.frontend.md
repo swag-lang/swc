@@ -180,3 +180,21 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: treat a failed constraint as a rejected candidate when the generic arguments are written,
   as inference does, and report it only when no candidate is left.
 - Done when: explicit and inferred arguments select the same overload.
+
+### compiler.frontend.025 — Widen the inlined result of an expression-bodied function literal
+
+- Evidence: with `#[Swag.Inline] func m32(high, low: u16)->u32 => (cast(u32, high) << 16) | low`, the
+  literal `func(p, q: u16)->u64 => m32(p, q)` returns garbage in the upper 32 bits. A named function, a
+  block body with `return`, or a `u32` result is correct. Release and devmode JIT both fail.
+- Next: compare the implicit cast of the literal's inferred return with that of a named function.
+- Done when: the literal returns 0x22000022 for 0x2200 and 0x22 in JIT and native tests, in both
+  configurations.
+
+### compiler.frontend.026 — Keep a bit cast passed to an inlined function
+
+- Evidence: `toInt(cast #bit(f32, Math.byteSwap(bits)))`, where `toInt(sample: f32)` is a small private
+  function and `bits` a `u32`, converts the integer value to `f32` instead of reinterpreting it: bytes
+  3F 00 00 00 give 32767 instead of 16384. Storing the swapped value in a variable first is correct.
+- Next: reduce the case without Core and check the substitution of an argument that is a bit cast of an
+  inlined call.
+- Done when: the direct and the stored form agree in JIT and native tests, in both configurations.

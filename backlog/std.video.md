@@ -435,3 +435,22 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   reference helper of the tests, which share the current rule.
 - Done when: odd-sized 4:2:0 and 4:2:2 pictures match libavif as closely as even ones, on both paths.
 - Related: std.video.046
+
+### std.video.059 — Play every decodable sound of MP4 and QuickTime files
+
+- Evidence: `mp4.swg` offers AAC-LC, AC-3 and MPEG audio only. The audio module also decodes Opus, FLAC,
+  E-AC-3, DTS core, Vorbis, ALAC, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
+  and `SoundFile.openPcmPacketStream` takes all the fixed-width ones. PCM tables have one entry per
+  sample frame, and the 1,048,576-entry limit refuses them. QuickTime version 2 entries are refused.
+- Next: replace the `isAac`, `isAc3` and `isMpegAudio` flags of `Track` by one encoding, and move sound
+  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `alac`, `.mp3`, `ms` tags and
+  esds types 0xA9 and 0xDD. Index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`,
+  `alaw`, `ipcm`, `fpcm`, with `enda` and `pcmC`) and `ima4` by chunk; `stsc` counts sample frames when
+  the only `stts` duration is one. Split an E-AC-3 sample into its frames. Cut PCM chunks at the edit
+  list, and take the Opus pre-skip from the edit list once. Report `isPlayable` from the decoder
+  configuration, and leave out sound that cannot be indexed when the film has pictures.
+- Decision: a PCM channel layout outside WAVE order needs a channel remap that the PCM stream lacks.
+- Done when: classic and fragmented files of each format match FFmpeg, exactly for PCM and lossless,
+  including tracks of more than 1,048,576 frames, `opus-timescale*.mp4`, and the sound files of the
+  FATE `mov` folder; fixtures and refusals of truncated entries are committed.
+- Related: std.video.047, std.audio.025, app.scope.video.020

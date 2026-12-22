@@ -768,11 +768,11 @@ impl SoundFile
             case 1: result.waveSpeakerMask = 0x0004
             case 2: result.waveSpeakerMask = 0x0003
             case 3: result.waveSpeakerMask = 0x0007
-            case 4: result.waveSpeakerMask = encoding == .Flac ? 0x0033 : 0x0107
+            case 4: result.waveSpeakerMask = encoding == .Flac or encoding == .Opus or encoding == .Vorbis ? 0x0033 : 0x0107
             case 5: result.waveSpeakerMask = 0x0037
             case 6: result.waveSpeakerMask = 0x003F
-            case 7: result.waveSpeakerMask = 0x070F
-            case 8: result.waveSpeakerMask = 0x063F
+            case 7: result.waveSpeakerMask = encoding == .Alac ? 0x013F : 0x070F
+            case 8: result.waveSpeakerMask = encoding == .Alac ? 0x00FF : 0x063F
             }
         }
 

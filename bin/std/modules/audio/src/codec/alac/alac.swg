@@ -25,9 +25,6 @@ private const ElementProgram      = 5_u32
 private const ElementFill         = 6_u32
 private const ElementEnd          = 7_u32
 
-// Speaker masks of the layouts the format defines, in WAVE order.
-private const SpeakerMasks: [9] u32 = [0, 0x0004, 0x0003, 0x0007, 0x0107, 0x0037, 0x003F, 0x013F, 0x00FF]
-
 // Where each decoded channel lands in the WAVE order of the same speakers: the center comes first
 // and the low-frequency channel last.
 private const ChannelSlots: [9, 8] u32 = [
@@ -40,9 +37,6 @@ private const ChannelSlots: [9, 8] u32 = [
     [2, 0, 1, 4, 5, 3, 0, 0],
     [2, 0, 1, 4, 5, 6, 3, 0],
     [2, 6, 7, 0, 1, 4, 5, 3]]
-
-// Returns the WAVE speaker mask of a stream of `channels` channels.
-internal func speakerMask(channels: u32)->u32 => channels <= MaxChannels ? SpeakerMasks[channels] : 0
 
 // What the configuration states about every packet of a stream.
 internal struct StreamConfig
@@ -483,7 +477,7 @@ impl IPacketCodec for Codec
                     let target  = output + ChannelSlots[total, decoded + channel]
                     for frame in count
                     {
-                        target[frame * total] = cast(s16, samples[frame] >> toPcm16)
+                        target[frame * total] = cast #wrap(s16, samples[frame] >> toPcm16)
                     }
                 }
 

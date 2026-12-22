@@ -87,7 +87,42 @@ struct IndexedFile
 struct IndexedFiles
 {
     count: u64
-    entries: Array!{IndexedFile}
+    private groups: Array!{IndexedMatchGroup}
+}
+
+private struct IndexedMatchGroup
+{
+    snapshot: FileIndexSnapshot
+    ids: Array!{u32}
+}
+
+impl IndexedFiles
+{
+    mtd const readPage(offset, size: u64, entries: *Array!{IndexedFile})
+    {
+        entries.clear()
+        var skip = offset
+        for ref group in .groups
+        {
+            if skip >= group.ids.count
+            {
+                skip -= group.ids.count
+                continue
+            }
+
+            let index = ref group.snapshot.storage!.index
+            let count = Math.min(group.ids.count - skip, size - entries.count)
+            for id in group.ids.toSlice()[skip until skip + count]
+            {
+                entries.add({path: index.path(id), directory: index.entry(id).attributes.has(.Directory)})
+            }
+            if entries.count == size
+            {
+                return
+            }
+            skip = 0
+        }
+    }
 }
 
 private struct IndexRequest
@@ -269,7 +304,7 @@ func hasPublishedFileIndex()->bool
     return false
 }
 
-func findPublishedFiles(text: string, limit: u64)->IndexedFiles
+func findPublishedFiles(text: string)->IndexedFiles
 {
     var roots = g_FileIndexes.publishedRoots()
     let query = FileSearchQuery.create(text)
@@ -279,13 +314,12 @@ func findPublishedFiles(text: string, limit: u64)->IndexedFiles
         roots.sort(func(a, b) => a.count <=> b.count)
     }
     var result: #returntype
-    var ids: Array!{u32}
     var seen: HashSet!{String}
     var childRoots: Array!{string}
     for root, index in roots
     {
         let rootPath = root.toString()
-        let snapshot = g_FileIndexes.snapshot(rootPath)
+        var snapshot = g_FileIndexes.snapshot(rootPath)
         let storage = snapshot.storage
         if not storage
         {
@@ -308,22 +342,21 @@ func findPublishedFiles(text: string, limit: u64)->IndexedFiles
             }
         }
 
-        // Disjoint indexes only need paths for rows the lens can display.
+        // Keep only identifiers for paging. Paths are needed here only to deduplicate overlapping indexes.
         let overlaps = hasParent or not childRoots.isEmpty()
-        let matches = query.search(ref storage.index, ref ids, overlaps ? Swag.U64.Max : limit - result.entries.count)
-        if not overlaps
+        var ids: Array!{u32}
+        discard query.search(ref storage.index, ref ids, Swag.U64.Max)
+        if overlaps
         {
-            result.count += matches
-        }
-        for id in ids
-        {
-            if Swag.isCancelled()
+            var kept: u64
+            for id in ids
             {
-                return result
-            }
-            var path = storage.index.path(id)
-            if overlaps
-            {
+                if Swag.isCancelled()
+                {
+                    return result
+                }
+
+                let path = storage.index.path(id)
                 var shared = hasParent
                 if not shared
                 {
@@ -343,12 +376,15 @@ func findPublishedFiles(text: string, limit: u64)->IndexedFiles
                         continue
                     }
                 }
-                result.count += 1
+                ids[kept] = id
+                kept += 1
             }
-            if result.entries.count < limit
-            {
-                result.entries.add({path: #move path, directory: storage.index.entry(id).attributes.has(.Directory)})
-            }
+            ids.resize(kept)
+        }
+        if not ids.isEmpty()
+        {
+            result.count += ids.count
+            result.groups.add({snapshot: #move snapshot, ids: #move ids})
         }
     }
     return result

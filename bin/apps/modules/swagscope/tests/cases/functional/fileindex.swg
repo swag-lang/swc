@@ -175,22 +175,25 @@ using Core, Gui, Swag, Viewers.DiskUsage
         Threading.Thread.sleep(1_ms)
     }
 
-    let indexed = findPublishedFiles("scope-index-fixture.txt", 64)
-    Swag.require(indexed.count == 2 and indexed.entries.count == 2)
+    let indexed = findPublishedFiles("scope-index-fixture.txt")
+    var page: Array!{IndexedFile}
+    indexed.readPage(0, 64, ref page)
+    Swag.require(indexed.count == 2 and page.count == 2)
     var foundFirst, foundSecond: bool
-    for ref hit in indexed.entries
+    for ref hit in page
     {
         Swag.require(not hit.directory)
         foundFirst = foundFirst or Path.equals(hit.path, Path.combine(first, FirstName))
         foundSecond = foundSecond or Path.equals(hit.path, Path.combine(second, SecondName))
     }
     Swag.require(foundFirst and foundSecond)
-    let bounded = findPublishedFiles("scope-index-fixture.txt", 1)
-    Swag.require(bounded.count == 2 and bounded.entries.count == 1)
+    indexed.readPage(1, 1, ref page)
+    Swag.require(page.count == 1)
 
-    let folder = findPublishedFiles("scope-index-perso/", 1)
-    Swag.require(folder.count == 5 and folder.entries.count == 1)
-    Swag.require(folder.entries[0].directory and Path.equals(folder.entries[0].path, first))
+    let folder = findPublishedFiles("scope-index-perso/")
+    folder.readPage(0, 1, ref page)
+    Swag.require(folder.count == 5 and page.count == 1)
+    Swag.require(page[0].directory and Path.equals(page[0].path, first))
     let contents = expect searchIndexedFiles("scope-index-Perso/", 16, scratch)
     Swag.require(contents.count == 5 and contents.paths.count == 5 and Path.equals(contents.paths[0], first))
     let movies = expect searchIndexedFiles("scope-index-Perso/.mp4", 16, scratch)
@@ -201,8 +204,9 @@ using Core, Gui, Swag, Viewers.DiskUsage
     Swag.require(absolute.count == 1 and Path.equals(absolute.paths[0], child.paths[0]))
     #static if WINDOWS
     {
-        let native = findPublishedFiles("scope-index-Perso\\", 1)
-        Swag.require(native.count == folder.count and Path.equals(native.entries[0].path, first))
+        let native = findPublishedFiles("scope-index-Perso\\")
+        native.readPage(0, 1, ref page)
+        Swag.require(native.count == folder.count and Path.equals(page[0].path, first))
     }
 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
@@ -338,4 +342,84 @@ using Core, Gui, Swag, Viewers.DiskUsage
     completeExplorer(ref host, explorer)
     Swag.require(Path.equals(explorer.listing.path, first))
     window.destroy()
+}
+
+// The Lens can reach every match and go back through an overlapping indexed tree.
+#test
+{
+    const Count = 2 * LensFilesAlone + 3
+    const Query = "/scope-index-page-fixture"
+    let root = Testing.tempFilePath("scope-index-pages-", "")
+    let child = Path.combine(root, "subdirectory")
+    expect Directory.create(child, recurse: true)
+    defer discard catch Directory.delete(root, recurse: true)
+    for index in Count
+    {
+        let folder = index % 2 ? root : child
+        let name = Format.toString("scope-index-page-fixture-%.txt", index)
+        expect File.writeAllText(Path.combine(folder, name), "page")
+    }
+
+    let deadline = Time.monotonicMicroseconds() + 10_000_000
+    for folder in [root, child]
+    {
+        expect startFileIndex(folder.toString(), true)
+        while fileIndexStatus(folder.toString()).running
+        {
+            Swag.require(Time.monotonicMicroseconds() < deadline)
+            Threading.Thread.sleep(1_ms)
+        }
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    defer window.destroy()
+    window.lens.open(Query)
+    let lensDeadline = Time.monotonicMicroseconds() + 10_000_000
+    while window.fileLensSearch.load.started
+    {
+        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
+        host.pump()
+        Threading.Thread.sleep(1_ms)
+    }
+
+    let search = ref window.fileLensSearch
+    let first = String.from(window.lens.chosenEntry()!.title)
+    var seen: HashSet!{String}
+    for page in 3
+    {
+        let offset = page * LensFilesAlone
+        for LensFilesAlone
+        {
+            if search.pageOffset >= offset
+            {
+                break
+            }
+            host.keyPress(.PageDown)
+        }
+        Swag.require(search.pageOffset == offset and not search.load.started)
+        let section = unwrap window.lens.results.sections[0]
+        Swag.require(section.count == Count and section.entries.count == Math.min(LensFilesAlone, Count - offset))
+        for ref entry in section.entries
+        {
+            Swag.require(not seen.contains(entry.title))
+            seen.add(entry.title)
+        }
+    }
+    Swag.require(seen.count == Count)
+    host.keyPress(.PageDown)
+    Swag.require(search.pageOffset == 2 * LensFilesAlone and not search.load.started)
+
+    for 3 * LensFilesAlone
+    {
+        if search.pageOffset == 0
+        {
+            break
+        }
+        host.keyPress(.PageUp)
+    }
+    Swag.require(search.pageOffset == 0 and not search.load.started)
+    Swag.require(window.lens.results.sections[0]!.entries[0].title == first)
 }

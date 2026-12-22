@@ -373,7 +373,11 @@ impl IWnd for View
             }
 
         case .Wheel:
-            .scrollBy(-evt.delta.y * .themeMetrics().lens_RowHeight)
+            let scroll = -evt.delta.y
+            if not .pageAtScrollEdge(scroll)
+            {
+                .scrollBy(scroll * .themeMetrics().lens_RowHeight)
+            }
 
         case .Released where evt.button == .Right:
             let row = .rowAt(pos)
@@ -1334,10 +1338,10 @@ private impl View
 
         switch key
         {
-        case .Up:       .moveChoice(-1)
-        case .Down:     .moveChoice(1)
-        case .PageUp:   .moveChoice(-page)
-        case .PageDown: .moveChoice(page)
+        case .Up:       .moveResultChoice(-1)
+        case .Down:     .moveResultChoice(1)
+        case .PageUp:   .moveResultChoice(-page)
+        case .PageDown: .moveResultChoice(page)
         case .Return:   .runChosen()
         case .Tab:      return .completeCommandLine()
         case .Escape:   .backOut()
@@ -1347,6 +1351,16 @@ private impl View
         }
 
         return true
+    }
+
+    mtd moveResultChoice(delta: s64)
+    {
+        let before = .chosen
+        .moveChoice(delta)
+        if .chosen == before
+        {
+            discard .changeSourcePage(forward: delta > 0)
+        }
     }
 
     mtd showChosenMenu(position: Math.Point)->bool
@@ -1736,7 +1750,7 @@ private impl View
             return {Math.round(bounds.horzCenter() - width * 0.5), top, width, room}
         }
 
-        let overflow = .contentHeight() > room - fixed
+        let overflow = .contentHeight() > room - fixed or .hasSourcePaging()
         let paging   = overflow ? metrics.quiet_Height : 0
         let height   = fixed + paging + .fittedContentHeight(Math.max(room - fixed - paging, 0))
         return {Math.round(bounds.horzCenter() - width * 0.5), top, width, height}
@@ -1752,7 +1766,7 @@ private impl View
         let available = Math.max(bottom - top, 0)
         let roomForPaging = available >= metrics.lens_RowHeight + metrics.quiet_Height
         let paging = .results.prefix == .File ? (roomForPaging ? metrics.quiet_Height : 0) :
-                     .contentHeight() > available ? metrics.quiet_Height : 0
+                     (.contentHeight() > available or .hasSourcePaging()) ? metrics.quiet_Height : 0
         return {body.x, top, body.width, Math.max(available - paging, 0)}
     }
 
@@ -1940,7 +1954,7 @@ private impl View
         let list = .listRect()
         .scroll = Math.clamp(.scroll, 0, .maxScroll())
         .placeInlineChoices()
-        let overflow = .contentHeight() > list.height
+        let overflow = .contentHeight() > list.height or .hasSourcePaging()
         .previousPage.show(overflow)
         .nextPage.show(overflow)
         if not overflow
@@ -1951,8 +1965,47 @@ private impl View
         let metrics = .themeMetrics()
         .previousPage.setPosition({list.x + metrics.lens_TextInset, list.bottom(), .previousPage.position.width, metrics.quiet_Height})
         .nextPage.setPosition({list.right() - metrics.lens_TextInset - .nextPage.position.width, list.bottom(), .nextPage.position.width, metrics.quiet_Height})
-        .previousPage.enable(.scroll > 0)
-        .nextPage.enable(.scroll < .maxScroll())
+        .previousPage.enable(.scroll > 0 or .hasSourcePage(forward: false))
+        .nextPage.enable(.scroll < .maxScroll() or .hasSourcePage(forward: true))
+    }
+
+    mtd hasSourcePaging()->bool
+    {
+        let paging = ref .results.paging
+        return paging.show and paging.total > paging.size
+    }
+
+    mtd hasSourcePage(forward: bool)->bool
+    {
+        let paging = ref .results.paging
+        return paging.show and (forward ? paging.size < paging.total - paging.offset : paging.offset != 0)
+    }
+
+    mtd changeSourcePage(forward: bool)->bool
+    {
+        if not .hasSourcePage(forward)
+        {
+            return false
+        }
+
+        let paging = .results.paging
+        paging.show!(forward ? paging.offset + paging.size : paging.offset - paging.size)
+        .refresh()
+        if not forward
+        {
+            .chosen = .rows.count
+            .moveChoice(-1)
+        }
+        return true
+    }
+
+    mtd pageAtScrollEdge(direction: f32)->bool
+    {
+        if direction == 0 or (direction > 0 ? .scroll < .maxScroll() : .scroll > 0)
+        {
+            return false
+        }
+        return .changeSourcePage(forward: direction > 0)
     }
 
     // Returns how far the list scrolls: far enough for its last row, and on to the start of a
@@ -1989,6 +2042,12 @@ private impl View
 
     mtd pageResults(direction: f32)
     {
+        if .pageAtScrollEdge(direction)
+        {
+            .input.setFocus()
+            return
+        }
+
         let step = direction * Math.max(.listRect().height - .themeMetrics().lens_RowHeight, .themeMetrics().lens_RowHeight)
 
         // Back to the start of a row, so a page still overlaps the last one by a row at least;

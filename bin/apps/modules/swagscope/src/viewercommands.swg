@@ -1064,7 +1064,7 @@ impl ViewerWindow
         let current = search.resultsQuery == results.query
         let count = current ? cast(u32, Math.min(search.results.count, Swag.U32.Max)) : 0_u32
         var matches: maybe *Lens.Section
-        for ref item in search.results.entries where current or query.matches(item.path, item.directory)
+        for ref item in search.page where current or query.matches(item.path, item.directory)
         {
             if not matches
             {
@@ -1078,6 +1078,10 @@ impl ViewerWindow
         }
         if matches
         {
+            if current
+            {
+                results.setPaging(search.pageOffset, LensFilesAlone, search.results.count, func|search|(offset) { search.showPage(offset) })
+            }
             return
         }
 

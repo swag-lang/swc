@@ -11,6 +11,9 @@ struct FileLensSearch
     revision: u64
     results: IndexedFiles
     resultsQuery: String
+    pageQuery: String
+    pageOffset: u64
+    page: Array!{IndexedFile}
     warming: bool
 }
 
@@ -18,6 +21,16 @@ impl FileLensSearch
 {
     mtd request(window: *ViewerWindow, query: string)
     {
+        if .pageQuery != query
+        {
+            .pageQuery  = query
+            .pageOffset = 0
+            if .resultsQuery == query
+            {
+                .showPage(0)
+            }
+        }
+
         let path = window.isExploring() ? (window.explorer?.listing.path orelse String{}) : window.currentFile
         if not .timer
         {
@@ -53,8 +66,15 @@ impl FileLensSearch
                 loadSearchCache(Env.getSpecialDirectory(.UserAppData))
                 loadSearchCache(search.location)
             }
-            return findPublishedFiles(search.query, LensFilesAlone)
+            return findPublishedFiles(search.query)
         }, window)
+    }
+
+    mtd showPage(offset: u64)
+    {
+        let last = .results.count ? .results.count - 1 : 0_u64
+        .pageOffset = Math.min(offset, last / LensFilesAlone * LensFilesAlone)
+        .results.readPage(.pageOffset, LensFilesAlone, ref .page)
     }
 
     mtd tick(window: *ViewerWindow)
@@ -62,9 +82,16 @@ impl FileLensSearch
         if not .isSearching(window)
         {
             window.stopTimer(ref .timer)
+            .results = {}
+            .resultsQuery.clear()
+            .pageQuery.clear()
             if .load.started
             {
                 .load.task.cancel()
+            }
+            else
+            {
+                .query.clear()
             }
         }
         else if not .load.started and (.revision != fileIndexRevision() or .warming != fileIndexStatus("").running)
@@ -83,7 +110,8 @@ impl FileLensSearch
         let cancelled = .load.task.isCancelled()
         var found: IndexedFiles
         discard .load.finishDiagnostic(ref found)
-        if cancelled
+        let searching = .isSearching(window)
+        if cancelled or not searching
         {
             .query.clear()
         }
@@ -91,8 +119,9 @@ impl FileLensSearch
         {
             .results      = #move found
             .resultsQuery = .query
+            .showPage(.pageOffset)
         }
-        if .isSearching(window)
+        if searching
         {
             window.lens.refresh()
         }

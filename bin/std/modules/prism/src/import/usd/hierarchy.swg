@@ -16,14 +16,18 @@ struct SceneReader
     builder:                  *SceneBuilder
     materials:                MaterialReader
     cutter:                   PolygonCutter
-    isPlacingInstances:       bool     // Whether the meshes being read are prototypes of a point instancer.
     private animation:        Animation
     private channels:         HashTable!{u32, Array!{AnimationChannel}}     // Transform channels of each animated prim, for its next instances.
+    private visibilities:     HashTable!{u32, u32}        // Sampler of each prim that shows and hides, for its next instances.
+    domes:                    Array!{Dome}                // Dome lights found so far.
     private meshes:           HashTable!{String, u32}     // Meshes built so far, by `meshKey`.
+    pointChannels:            HashTable!{u32, u32}        // Sampler of the target weights of each mesh with animated points.
     private displayMaterials: HashTable!{u32, u32}        // Materials of the gprims without one, by their traits.
     private unitNode:         u32 = NoNode                // Node that converts the units and the axes of the stage, or `NoNode`.
     private visits:           u64
     private depth:            u64     // Prims being visited, one inside the other.
+    stageCorners:             u64     // Face corners of the subdivided meshes of the stage, once counted.
+    stageCurvePoints:         u64     // Points of the curves of the stage, once counted.
     instanceCount:            u64     // Mesh instances placed so far, held under `ImportOptions.maxInstances`.
 }
 
@@ -31,9 +35,10 @@ struct SceneReader
 private struct Surroundings
 {
     parent:    u32    = NoNode     // Node of the closest ancestor, `NoNode` for a root of the scene.
-    world:     Affine     // Transform of that node to world space.
-    unit:      Affine     // Transform of the root of the stage to world space.
-    isVisible: bool   = true
+    world:     Affine              // Transform of that node to world space.
+    unit:      Affine              // Transform of the root of the stage to world space.
+    isVisible: bool   = true       // Whether the prim and its ancestors are shown at the first second.
+    blinks:    bool                // Whether an ancestor shows and hides over time.
     purpose:   string = "default"
 }
 
@@ -75,6 +80,7 @@ impl SceneReader
         }
 
         builder.primStack.clear()
+        try .lightEnvironment()
         if not .animation.channels.isEmpty()
         {
             builder.scene.animations.add(#move .animation)
@@ -113,15 +119,20 @@ impl SceneReader
             inside.world = (try .placeNode(index, prim, transform)).multiplied(inside.world)
         }
 
-        let visibility = element.property("visibility")
-        if visibility != null and visibility.sampleCount() > 1
+        // A node hides its subtree, except for a prim that it does not hold: one that resets the
+        // stack takes the state of its ancestors.
+        let isApart   = parent != around.parent
+        let isVisible = element.tokenAt("visibility", builder.timeStart, "inherited") != "invisible"
+        inside.isVisible = around.isVisible and isVisible
+        inside.purpose   = element.tokenAt("purpose", builder.timeStart, around.purpose)
+        builder.scene.nodes[index].visible = isVisible and (around.isVisible or not isApart)
+        if isApart and around.blinks
         {
-            builder.ignore("UsdGeomImageable.visibility.timeSamples")
+            builder.ignore("UsdGeomImageable.visibility.timeSamples above a prim that resets its transform")
         }
 
-        inside.isVisible = around.isVisible and element.tokenAt("visibility", builder.timeStart, "inherited") != "invisible"
-        inside.purpose   = element.tokenAt("purpose", builder.timeStart, around.purpose)
-        builder.scene.nodes[index].visible = inside.isVisible
+        let blinks = isBlinking(element)
+        inside.blinks = around.blinks or blinks
 
         // Guides and proxies stand for the geometry that is drawn.
         let isDrawn = inside.purpose != "guide" and inside.purpose != "proxy"
@@ -151,6 +162,11 @@ impl SceneReader
             }
 
             return
+        }
+
+        if blinks
+        {
+            .animateVisibility(index, prim)
         }
 
         if parent == NoNode
@@ -194,23 +210,32 @@ impl SceneReader
         case "PointInstancer":
             try .placeInstances(index, prim)
 
+        case "DomeLight", "DomeLight_1":
+            .reportAnimation(prim, "UsdLuxDomeLight.timeSamples")
+            if inside.isVisible
+            {
+                .addDome(prim, inside.world)
+            }
+
         case "Camera":
+            .reportAnimation(prim, "UsdGeomCamera.timeSamples")
             builder.scene.nodes[index].camera = cast(u32, builder.scene.cameras.count)
             builder.scene.cameras.add(readCamera(builder, prim, inside.world))
 
         case "DistantLight", "SphereLight", "RectLight", "DiskLight", "CylinderLight":
+            .reportAnimation(prim, "UsdLuxLightAPI.timeSamples")
             builder.scene.nodes[index].light = cast(u32, builder.scene.lights.count)
             builder.scene.lights.add(readLight(builder, prim, inside.world))
 
         default:
             if isDrawable(typeName)
             {
-                if let points = builder.stage.prims[prim].property("points") where points.sampleCount() > 1
+                if let points = builder.stage.prims[prim].property("points") where points.sampleCount() > 1 and typeName != "Mesh"
                 {
                     builder.ignore("UsdGeomPointBased.points.timeSamples")
                 }
 
-                builder.scene.nodes[index].mesh = try .meshOf(prim)
+                .placeMesh(index, try .meshOf(prim))
             }
             else if let feature = ignoredSchema(typeName)
             {
@@ -278,6 +303,49 @@ impl SceneReader
         return matrix
     }
 
+    // Names `feature` as ignored when a property of `prim` changes over time, besides those that
+    // place and show it.
+    private mtd reportAnimation(prim: u32, feature: string)
+    {
+        for ref property in .builder.stage.prims[prim].properties where property.sampleCount() > 1 and not isPlacing(property.name)
+        {
+            .builder.ignore(feature)
+        }
+    }
+
+    // Adds the channel that shows and hides node `index` as `prim` does.
+    private mtd animateVisibility(index, prim: u32)
+    {
+        if let known = .visibilities.tryFind(prim)
+        {
+            .animation.channels.add({index, AnimationPath.Visibility, known.value})
+            return
+        }
+
+        let builder  = .builder
+        let property = unwrap builder.stage.prims[prim].property("visibility")
+        var sampler  = AnimationSampler{components: 1, interpolation: .Step}
+        for sample in property.sampleCount()
+        {
+            let time = builder.seconds(property.samples.times[sample])
+            if Math.isFinite(time) and (sampler.times.isEmpty() or time > sampler.times.back())
+            {
+                sampler.times.add(time)
+                sampler.values.add(isShowing(ref property.samples.values[sample]) ? 1 : 0)
+            }
+        }
+
+        if sampler.times.isEmpty()
+        {
+            return
+        }
+
+        let result = cast(u32, .animation.samplers.count)
+        .animation.samplers.add(#move sampler)
+        .animation.channels.add({index, AnimationPath.Visibility, result})
+        .visibilities.add(prim, result)
+    }
+
     // Adds the channels of the transform of `prim` for node `index`. The nodes of its instances
     // share the keyframes.
     private mtd animateNode(index, prim: u32, transform: LocalTransform) fail
@@ -311,6 +379,20 @@ impl SceneReader
         .channels.add(prim, #move added)
     }
 
+    // Gives `mesh` to node `index`, with the animation of its points.
+    mtd placeMesh(index, mesh: u32)
+    {
+        let node = ref .builder.scene.nodes[index]
+        node.mesh = mesh
+        if let sampler = .pointChannels.tryFind(mesh)
+        {
+            let clip = ref .animation.samplers[sampler.value]
+            node.weights.resize(clip.components)
+            sampleValues(clip, 0, node.weights.toSlice())
+            .animation.channels.add(AnimationChannel{index, .Weights, sampler.value})
+        }
+    }
+
     // Returns the mesh of the gprim `prim`, or `NoMesh` when it draws nothing. The instances of a
     // prototype share it.
     mtd meshOf(prim: u32)->u32 fail
@@ -324,18 +406,26 @@ impl SceneReader
         }
 
         var primitives: Array!{Primitive}
+        var clip:       AnimationSampler
         switch builder.stage.prims[source].typeName.toString()
         {
-        case "Mesh":   primitives = try .readMesh(source)
+        case "Mesh":   primitives = try .readMesh(source, ref clip)
         case "Points": primitives = try .readPoints(source)
+        case "BasisCurves", "NurbsCurves": primitives = try .readCurves(source)
         default:       primitives = try .readShape(source)
         }
 
+        try .splitTiles(source, ref primitives)
         var result = NoMesh
         if not primitives.isEmpty()
         {
             result = cast(u32, builder.scene.meshes.count)
             builder.scene.meshes.add(Mesh{name: builder.nameOf(source), primitives: #move primitives})
+            if clip.components
+            {
+                .pointChannels.add(result, cast(u32, .animation.samplers.count))
+                .animation.samplers.add(#move clip)
+            }
         }
 
         .meshes.add(key, result)
@@ -357,6 +447,14 @@ impl SceneReader
         if prototype.typeName != element.typeName
         {
             return prim
+        }
+
+        for ref variant in .builder.variants
+        {
+            if variant.bindings.contains(prim) or variant.bindings.contains(element.prototype)
+            {
+                return prim
+            }
         }
 
         for ref property in element.properties where not isPlacing(property.name)
@@ -382,7 +480,7 @@ impl SceneReader
     private mtd const meshKey(prim: u32)->String
     {
         let builder = .builder
-        var result: #returntype = Format.toString("% %", prim, .isPlacingInstances)
+        var result: #returntype = Format.toString("%", prim)
         for ancestor, depth in builder.primStack where depth + 1 < builder.primStack.count
         {
             for ref property in builder.stage.prims[ancestor].properties
@@ -396,6 +494,17 @@ impl SceneReader
                 {
                     let bytes = property.value.bytes.toSlice()
                     result += Format.toString(" %=%:%", name, bytes.count, Hash.xxHash64(bytes))
+                }
+            }
+
+            for ref variant, index in builder.variants
+            {
+                if let changed = variant.bindings.tryFind(ancestor)
+                {
+                    for ref property in changed.value
+                    {
+                        result += Format.toString(" %:%=%", index, property.name, .targetsKey(property))
+                    }
                 }
             }
         }
@@ -448,7 +557,20 @@ impl SceneReader
             primitive.material = .displayMaterial(prim, primitive)
         }
 
-        let material = ref builder.scene.materials[primitive.material]
+        primitive.variants = bound.variants
+        for ref mapping in primitive.variants where mapping.material == NoMaterial
+        {
+            mapping.material = .displayMaterial(prim, primitive)
+        }
+
+        // The tangents follow the first look that reads them.
+        var reader = primitive.material
+        for ref mapping in primitive.variants where not builder.scene.materials[reader].readsTangentFrame()
+        {
+            reader = mapping.material
+        }
+
+        let material = ref builder.scene.materials[reader]
         if material.readsTangentFrame()
         {
             primitive.generateTangents(material.tangentTexCoord())
@@ -527,6 +649,7 @@ func isDrawable(typeName: string)->bool
     switch typeName
     {
     case "Mesh", "Points", "Cube", "Sphere", "Cone", "Plane": return true
+    case "BasisCurves", "NurbsCurves": return true
     case "Cylinder", "Cylinder_1", "Capsule", "Capsule_1":    return true
     }
 
@@ -535,17 +658,14 @@ func isDrawable(typeName: string)->bool
 
 // Returns the schema of a prim type the importer does not read, or null for one with nothing to
 // draw.
-private func ignoredSchema(typeName: string)->maybe string
+func ignoredSchema(typeName: string)->maybe string
 {
     switch typeName
     {
     case "", "Xform", "Scope", "SkelRoot", "Skeleton": return null
-    case "BasisCurves":   return "UsdGeomBasisCurves"
-    case "NurbsCurves":   return "UsdGeomNurbsCurves"
     case "HermiteCurves": return "UsdGeomHermiteCurves"
     case "NurbsPatch":    return "UsdGeomNurbsPatch"
     case "TetMesh":       return "UsdGeomTetMesh"
-    case "DomeLight", "DomeLight_1": return "UsdLuxDomeLight"
     case "PortalLight":   return "UsdLuxPortalLight"
     case "GeometryLight": return "UsdLuxGeometryLight"
     case "PluginLight":   return "UsdLuxPluginLight"
@@ -553,6 +673,29 @@ private func ignoredSchema(typeName: string)->maybe string
     }
 
     return typeName
+}
+
+// Reports whether a sample of `visibility` shows its prim; one that is blocked does.
+private func isShowing(value: *const Value)->bool => value.text() != "invisible"
+
+// Reports whether `prim` shows and hides over time.
+private func isBlinking(prim: *const Prim)->bool
+{
+    let property = prim.property("visibility")
+    if property == null
+    {
+        return false
+    }
+
+    for sample in 1 until Math.max(property.sampleCount(), 1_u64)
+    {
+        if isShowing(ref property.samples.values[sample]) != isShowing(ref property.samples.values[0])
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Reports whether a property places or shows a gprim without changing its geometry.

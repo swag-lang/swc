@@ -277,6 +277,10 @@ struct Indexer
     pending:   Array!{String}              // Sites whose index is being built.
     cycles:    u64                         // Arcs refused because they come back to a pending site.
     nodeCount: u64                         // Nodes made so far.
+    choices:   Array!{VariantChoice}       // Variants met in the sets that only choose materials.
+    forced:    VariantChoice               // Variant to select in the sets of that name, whatever is authored. None when it is empty.
+
+    private scopes: HashTable!{String, VariantChanges}     // What the sets met so far change.
 }
 
 // The identity, in every table of maps.
@@ -984,7 +988,7 @@ impl Indexer
                     continue
                 }
 
-                let selected = .selectionOf(index, order.toSlice(), deref set)
+                let selected = .choose(index, order.toSlice(), deref set)
                 if selected.isEmpty()
                 {
                     continue
@@ -1016,6 +1020,98 @@ impl Indexer
         }
 
         return false
+    }
+
+    // Returns the variant to use for `set`, and lists its variants when they are material ones.
+    private mtd choose(index: *const PrimIndex, order: [..] const u32, set: string)->String
+    {
+        let selected = .selectionOf(index, order, set)
+        if .forced.variant.count and .forced.variantSet != set
+        {
+            return selected
+        }
+
+        // Every site of the prim that has the set must agree.
+        var owners: Array!{*const Prim}
+        var isMaterial = true
+        for position in order
+        {
+            let node = ref index.nodes[position]
+            for ref spec in node.specs
+            {
+                let prim = .primOf(node.stack, deref spec)
+                for ref candidate, setIndex in prim.variantSets where candidate.name == set
+                {
+                    owners.add(prim)
+                    let layer = .layers.stacks[node.stack].layers[spec.stackLayer].layer
+                    let key   = Format.toString("%:%:%", layer, spec.prim, setIndex)
+                    if not .scopes.contains(key)
+                    {
+                        var changes: VariantChanges
+                        for ref variant in candidate.variants where variant.prim != NoPrim
+                        {
+                            readVariantChanges(.layers.layer(layer), variant.prim, ref changes)
+                        }
+
+                        .scopes.add(key, changes)
+                    }
+
+                    let changes = .scopes[key]
+                    isMaterial = isMaterial and changes.bindsMaterials and not changes.changesOther
+                }
+            }
+        }
+
+        if not isMaterial or owners.isEmpty()
+        {
+            for owner in owners
+            {
+                for ref candidate in owner.variantSets where candidate.name == set and candidate.variants.count > 1
+                {
+                    .layers.report("USD variant set \"%\"", set)
+                }
+            }
+
+            return selected
+        }
+
+        for owner in owners
+        {
+            for ref candidate in owner.variantSets where candidate.name == set
+            {
+                for ref variant in candidate.variants
+                {
+                    if .forced.variant.isEmpty()
+                    {
+                        .addChoice(owner, set, variant.name, selected)
+                    }
+                    else if .forced.variant == variant.name
+                    {
+                        return variant.name
+                    }
+                }
+            }
+        }
+
+        return selected
+    }
+
+    private mtd addChoice(owner: *const Prim, set, variant, selected: string)
+    {
+        let isDefault = variant == selected and String.toLower(variant) == "default"
+        for ref known in .choices where known.variantSet == set and known.variant == variant
+        {
+            known.isDefault = known.isDefault or isDefault
+            return
+        }
+
+        if .choices.count == MaxMaterialVariants
+        {
+            .layers.report("USD material variants beyond the first %", MaxMaterialVariants)
+            return
+        }
+
+        .choices.add(VariantChoice{set, variant, variantDisplayName(owner, variant), isDefault})
     }
 
     // Returns the variant that the strongest opinion selects for `set`, empty for none.

@@ -319,14 +319,3 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 - Done when: readers can copy the recognized text in reading order, return to its source region,
   and cancel an extraction. Missing providers and uncertain or empty results have distinct states.
 - Related: platform.portability.069
-
-### app.capture.049 — Sizing a form bakes its shadow again at every move
-
-- Evidence: `Capture.bakeFormShadow` paints and blurs a mask of up to 1536 pixels a side each time
-  the form changes, so once per move while a mark is drawn or sized. On the Mesa software renderer,
-  with a mark across a 1720 by 830 zone, a frame took about 70 ms; it took about 48 ms with the mask
-  held to 512 pixels, and 40 ms with the old mask kept. No hardware renderer was measured.
-- Next: measure the same gesture on a graphics card. If the bake matters there, use a smaller mask
-  during the gesture and bake the full one at its end.
-- Done when: the cost of a move while sizing a large mark no longer includes a full bake, and the
-  shadow at rest keeps its present pixels.

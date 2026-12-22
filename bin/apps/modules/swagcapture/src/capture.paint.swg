@@ -134,12 +134,8 @@ impl Capture
     // Bakes the form into a small, transparent mask. The Gaussian is
     // applied once in capture coordinates, so view zoom only scales the same
     // shadow instead of changing its radius or rebuilding full-size targets.
-    func bakeFormShadow(layer: *Layer, painter: *Painter, f: IForm, bounds: Math.Rectangle, quickMode = false)->f32
+    func bakeFormShadow(layer: *Layer, painter: *Painter, f: IForm, bounds: Math.Rectangle, scale: f32, quickMode = false)
     {
-        let extent     = Math.max(bounds.width, bounds.height)
-        let maxLogical = cast(f32, MaxFormShadowDim) / painter.contentScale()
-        let scale      = Math.min(1.0_f32,
-                                  (maxLogical - 2 * FormShadowMargin - 1) / extent)
         let width  = cast(s32, Math.ceil(bounds.width * scale)) + 2 * FormShadowMargin
         let height = cast(s32, Math.ceil(bounds.height * scale)) + 2 * FormShadowMargin
 
@@ -158,7 +154,14 @@ impl Capture
 
         layer.end()
         layer.blur(Math.max((quickMode ? 4.0_f32 : FormShadowRadius) * scale * painter.contentScale(), 0.5))
-        return scale
+    }
+
+    // The capture-to-mask scale that holds the shadow mask of `bounds` to `maxDim` device pixels.
+    func formShadowScale(painter: *Painter, bounds: Math.Rectangle, maxDim: s32)->f32
+    {
+        let extent     = Math.max(bounds.width, bounds.height)
+        let maxLogical = cast(f32, maxDim) / painter.contentScale()
+        return Math.min(1.0_f32, (maxLogical - 2 * FormShadowMargin - 1) / extent)
     }
 
     // Places the blurred mask from its capture-space bake. The shadow's radius
@@ -299,6 +302,7 @@ impl Capture
         let shadowDirty = entry.dirty or
                           entry.shadow.contentTarget == null or
                           entry.scale != scale or
+                          (entry.shadowDraft and not .interactiveMove) or
                           not formContentFresh(f)
 
         let fresh = not entry.dirty and
@@ -408,7 +412,10 @@ impl Capture
 
         if base.paintShadow and shadowDirty
         {
-            entry.shadowScale = bakeFormShadow(ref entry.shadow, painter, f, boundRect)
+            let restScale = formShadowScale(painter, boundRect, MaxFormShadowDim)
+            entry.shadowScale = .interactiveMove ? formShadowScale(painter, boundRect, GestureFormShadowDim) : restScale
+            entry.shadowDraft = entry.shadowScale < restScale
+            bakeFormShadow(ref entry.shadow, painter, f, boundRect, entry.shadowScale)
         }
         else if not base.paintShadow and entry.shadow.contentTarget != null
         {
@@ -534,7 +541,8 @@ impl Capture
         var shadowScale: f32
         if base.paintShadow
         {
-            shadowScale = bakeFormShadow(ref shadow, painter, f, boundRect, quickMode)
+            shadowScale = formShadowScale(painter, boundRect, MaxFormShadowDim)
+            bakeFormShadow(ref shadow, painter, f, boundRect, shadowScale, quickMode)
         }
 
         var colForm: Color

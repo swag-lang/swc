@@ -76,14 +76,16 @@ func filterChromaVerticalPair(line: [*] u16, stride: s64, tc, maximum: s32)
 #[Swag.Inline]
 private func holdNear(original, value, limit: Simd.S16x8)->Simd.S16x8 => Math.max(Math.min(value, original + limit), original - limit)
 
-// The deblocking parameters of one slice, which the loop filter needs long after the slice that
-// carried them was parsed.
+// What the loop filters need of one slice, long after the slice that carried it was parsed.
 struct SliceDeblock
 {
     disabled:               bool
     loopFilterAcrossSlices: bool
     betaOffsetDiv2:         s8
     tcOffsetDiv2:           s8
+
+    // Order count of each reference. The same index can name another picture in the next slice.
+    refPoc: [ListCount, MaxRefPics] s32
 }
 
 // The bits of the per-block edge grid: which of a block's two leading edges start a transform or
@@ -128,7 +130,6 @@ private struct DeblockContext
 {
     decoder:   *Decoder
     vertical:  bool
-    stepX:     u32
     stepY:     u32
     bandCount: u32
     laneCount: u32
@@ -173,30 +174,14 @@ impl Decoder
         let sps   = unwrap .activeSps
         let first = row << sps.ctbLog2Size
         let end   = Math.min(first + sps.ctbSize, sps.height)
-        var y     = first
-        while y < end
+        for vertical in [true, false]
         {
-            var x = 0_u32
-            while x < sps.width
+            var y = first
+            while y < end
             {
-                .filterBlockEdge(cast(s32, x), cast(s32, y), true)
-                x += 8
+                .filterBlockRow(y, vertical)
+                y += vertical ? 4 : 8
             }
-
-            y += 4
-        }
-
-        y = first
-        while y < end
-        {
-            var x = 0_u32
-            while x < sps.width
-            {
-                .filterBlockEdge(cast(s32, x), cast(s32, y), false)
-                x += 4
-            }
-
-            y += 8
         }
     }
 
@@ -204,29 +189,19 @@ impl Decoder
     private mtd filterEdges(vertical: bool)
     {
         let sps       = unwrap .activeSps
-        let stepX     = vertical ? 8_u32 : 4_u32
         let stepY     = vertical ? 4_u32 : 8_u32
         let bandCount = (sps.height + stepY - 1) / stepY
         let laneCount = Math.min(Swag.workerCount(), DeblockLanes, bandCount)
 
         if laneCount > 1
         {
-            var context = DeblockContext{me, vertical, stepX, stepY, bandCount, laneCount}
+            var context = DeblockContext{me, vertical, stepY, bandCount, laneCount}
             parallel for |ref context| parIndex in cast(u64, laneCount)
             {
-                let index = cast(u32, parIndex)
-                let width = context.decoder.activeSps!.width
-                var band  = index
+                var band = cast(u32, parIndex)
                 while band < context.bandCount
                 {
-                    let y = band * context.stepY
-                    var x = 0_u32
-                    while x < width
-                    {
-                        context.decoder.filterBlockEdge(cast(s32, x), cast(s32, y), context.vertical)
-                        x += context.stepX
-                    }
-
+                    context.decoder.filterBlockRow(band * context.stepY, context.vertical)
                     band += context.laneCount
                 }
             }
@@ -234,45 +209,61 @@ impl Decoder
             return
         }
 
-        var y = 0_u32
-        while y < sps.height
+        for band in bandCount
         {
-            var x = 0_u32
-            while x < sps.width
-            {
-                .filterBlockEdge(cast(s32, x), cast(s32, y), vertical)
-                x += stepX
-            }
-
-            y += stepY
+            .filterBlockRow(band * stepY, vertical)
         }
     }
 
-    // Filters the leading edge of one four-sample block, when it carries one.
+    // Filters the leading edges of one row of four-sample blocks.
     //
-    // Most blocks carry none, so the test for one is inlined in the loops that scan the picture.
-    #[Swag.Inline]
-    private mtd filterBlockEdge(x, y: s32, vertical: bool)
+    // Most blocks carry none, so eight flags are tested at once. Vertical edges only filter on the
+    // eight-sample grid, which is every other block.
+    private mtd filterBlockRow(y: u32, vertical: bool)
     {
-        if vertical and not x
-        {
-            return
-        }
-
         if not vertical and not y
         {
             return
         }
 
-        let index = .blockIndex(x, y)
-        let flags = .edgeFlags[index]
-        let mask  = vertical ? EdgeTransformLeft | EdgePredictionLeft : EdgeTransformTop | EdgePredictionTop
-        if (flags & mask) == 0
-        {
-            return
-        }
+        const LeftEdges = 0x0005_0005_0005_0005_u64
+        const TopEdges  = 0x0A0A_0A0A_0A0A_0A0A_u64
+        #assert(LeftEdges & 0xFF == EdgeTransformLeft | EdgePredictionLeft)
+        #assert(TopEdges & 0xFF == EdgeTransformTop | EdgePredictionTop)
 
-        .filterFlaggedEdge(x, y, vertical, index, flags)
+        let origin = .blockIndex(0, cast(s32, y))
+        let flags  = .edgeFlags.storage() + origin
+        let mask   = vertical ? LeftEdges : TopEdges
+        let width  = cast(u64, .gridWidth)
+        var column = 0_u64
+        while column < width
+        {
+            var edges = 0_u64
+            if column + 8 <= width
+            {
+                edges = cast([*] const u64, flags + column)[0]
+            }
+            else
+            {
+                Memory.copy(ref edges, flags + column, width - column)
+            }
+
+            edges &= mask
+            if vertical and not column
+            {
+                edges &= ~0xFF_u64
+            }
+
+            while edges
+            {
+                let offset = Swag.trailingZeros(edges) / 8
+                let block  = column + offset
+                edges &= ~(0xFF_u64 << (offset * 8))
+                .filterFlaggedEdge(cast(s32, block << MinBlockLog2), cast(s32, y), vertical, origin + block, flags[block])
+            }
+
+            column += 8
+        }
     }
 
     // Filters an edge the block flags carry, when the filter may cross it and has a strength.
@@ -281,7 +272,10 @@ impl Decoder
         let sps = unwrap .activeSps
         let xP  = vertical ? x - 1 : x
         let yP  = vertical ? y : y - 1
-        if not .filterAcrossAllowed(x, y, xP, yP)
+
+        // An edge inside a coding tree block separates samples of one slice and one tile.
+        let isOuter = (cast(u32, (vertical ? x : y)) & (sps.ctbSize - 1)) == 0
+        if isOuter and not .filterAcrossAllowed(x, y, xP, yP)
         {
             return
         }
@@ -341,7 +335,8 @@ impl Decoder
             return false
         }
 
-        let slice = ref .sliceParams[cast(u64, .ctbSliceIndex[current])]
+        // The later of the two slices decides for the boundary they share, clause 8.7.3.2.
+        let slice = ref .sliceParams[Math.max(.ctbSliceIndex[current], .ctbSliceIndex[neighbour])]
         return slice.loopFilterAcrossSlices or .ctbSliceAddr[current] == .ctbSliceAddr[neighbour]
     }
 
@@ -359,12 +354,37 @@ impl Decoder
             return 1
         }
 
-        return .motionDiffers(ref .motion[indexQ], ref .motion[indexP]) ? 1_u32 : 0_u32
+        let motionQ = ref .motion[indexQ]
+        let motionP = ref .motion[indexP]
+        let sliceQ  = .sliceOfBlock(indexQ)
+        let sliceP  = .sliceOfBlock(indexP)
+
+        // Blocks of one prediction unit share its whole record, which settles most of the others.
+        if sliceQ == sliceP and motionQ.isSame(motionP)
+        {
+            return 0
+        }
+
+        return motionDiffers(motionQ, motionP, ref .sliceParams[sliceQ], ref .sliceParams[sliceP]) ? 1_u32 : 0_u32
+    }
+
+    // Returns which entry of `sliceParams` covers a four-sample block.
+    private mtd const sliceOfBlock(index: u64)->u64
+    {
+        if .sliceParams.count == 1
+        {
+            return 0
+        }
+
+        let width = cast(u64, .gridWidth)
+        let x     = cast(s32, (index % width) << MinBlockLog2)
+        let y     = cast(s32, (index / width) << MinBlockLog2)
+        return .ctbSliceIndex[.ctbAddressRs(x, y)]
     }
 
     // Reports whether two prediction blocks differ enough for the edge between them to be
-    // filtered, clause 8.7.2.4.
-    private mtd const motionDiffers(left, right: *const PuMotion)->bool
+    // filtered, clause 8.7.2.4. Each side names its references through its own slice.
+    private func motionDiffers(left, right: *const PuMotion, leftSlice, rightSlice: *const SliceDeblock)->bool
     {
         var leftPoc, rightPoc: [2] s32
         var leftCount, rightCount = 0_u32
@@ -372,13 +392,13 @@ impl Decoder
         {
             if (cast(u32, left.predFlags) & (1_u32 << list)) != 0
             {
-                leftPoc[leftCount] = .refList.poc[list, cast(u32, left.refIdx[list])]
+                leftPoc[leftCount] = leftSlice.refPoc[list, cast(u32, left.refIdx[list])]
                 leftCount += 1
             }
 
             if (cast(u32, right.predFlags) & (1_u32 << list)) != 0
             {
-                rightPoc[rightCount] = .refList.poc[list, cast(u32, right.refIdx[list])]
+                rightPoc[rightCount] = rightSlice.refPoc[list, cast(u32, right.refIdx[list])]
                 rightCount += 1
             }
         }
@@ -398,7 +418,7 @@ impl Decoder
 
             let leftList  = (left.predFlags & 1) != 0 ? 0_u32 : 1_u32
             let rightList = (right.predFlags & 1) != 0 ? 0_u32 : 1_u32
-            return .motionFar(left, leftList, right, rightList)
+            return motionFar(left, leftList, right, rightList)
         }
 
         if not leftCount
@@ -416,21 +436,21 @@ impl Decoder
         if leftPoc[0] == leftPoc[1]
         {
             // Both vectors point at the same picture, so both pairings have to be close.
-            let straight = .motionFar(left, 0, right, 0) or .motionFar(left, 1, right, 1)
-            let crossed  = .motionFar(left, 0, right, 1) or .motionFar(left, 1, right, 0)
+            let straight = motionFar(left, 0, right, 0) or motionFar(left, 1, right, 1)
+            let crossed  = motionFar(left, 0, right, 1) or motionFar(left, 1, right, 0)
             return straight and crossed
         }
 
         if sameOrder
         {
-            return .motionFar(left, 0, right, 0) or .motionFar(left, 1, right, 1)
+            return motionFar(left, 0, right, 0) or motionFar(left, 1, right, 1)
         }
 
-        return .motionFar(left, 0, right, 1) or .motionFar(left, 1, right, 0)
+        return motionFar(left, 0, right, 1) or motionFar(left, 1, right, 0)
     }
 
     // Reports whether two motion vectors differ by a whole sample or more.
-    private mtd const motionFar(left: *const PuMotion, leftList: u32, right: *const PuMotion, rightList: u32)->bool
+    private func motionFar(left: *const PuMotion, leftList: u32, right: *const PuMotion, rightList: u32)->bool
     {
         let dx = Math.abs(cast(s32, left.mv[leftList, 0]) - cast(s32, right.mv[rightList, 0]))
         let dy = Math.abs(cast(s32, left.mv[leftList, 1]) - cast(s32, right.mv[rightList, 1]))

@@ -14,6 +14,11 @@ contains a chain, reused scoped IDs, bound slices and missing endpoints. The nat
 and flow IDs to connect three synthetic events, with one direct link that bypasses the middle
 event. Both fixtures are authored for this repository.
 
+`ts/mpeg2-clip.ts` is an MPEG transport stream of FFmpeg 6.1.1's synthetic `testsrc2` picture, made with
+`-f lavfi -i testsrc2=s=64x48:r=25:d=0.4 -c:v mpeg2video -g 5 -bf 0 -q:v 12 -bitexact -threads 1 -f mpegts`,
+SHA-256 `6c35282d421e5afe67ac6b3f7862409075e9140c5147eff4965e67978105135b`. `ts/area.ts` is TypeScript,
+written for this repository.
+
 `sfs/media-demo.sfs/` is a browsable Swag File Store fixture. Open the directory in Swag Scope's
 Explorer. Its `catalog.sfs` indexes 16 media and document items and five virtual folders, including
 an empty folder and a folder nested under Videos. The readme item references `basin.png` and

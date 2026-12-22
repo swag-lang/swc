@@ -1,6 +1,6 @@
 //! Format: MPEG-2 transport stream reader, ISO/IEC 13818-1.
-//! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC and H.265/HEVC pictures, ADTS AAC-LC, AC-3, E-AC-3, DTS core, and MPEG Layer III sound, clock breaks, and lost packets.
-//! Not supported: MPEG-1, MPEG-2, and VC-1 video, scrambled programs, LATM and MPEG Layer II sound, subtitles, and programs whose pictures change their sequence parameters or their packet identifier.
+//! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, MPEG-1, and MPEG-2 pictures, ADTS AAC-LC, AC-3, E-AC-3, DTS core, and MPEG Layer III sound, clock breaks, and lost packets.
+//! Not supported: VC-1 video, scrambled programs, LATM and MPEG Layer II sound, subtitles, and programs whose pictures change their sequence parameters or their packet identifier.
 //! Role: This file indexes one program in a single pass over the file and drives the picture and sound decoders.
 //
 #global namespace MpegTs
@@ -68,7 +68,9 @@ impl Decoder
             .info.codecName = "H.265 / HEVC"
 
         case .MpegVideo:
-            fail UnsupportedFormatError{"MPEG transport stream carries MPEG-1 or MPEG-2 video, which is not supported"}
+            var parser: Mpeg2Parser
+            try .indexPictures(source, program, track.pid, ref parser)
+            .info.codecName = Mpeg2.codecName(parser.sequence.isMpeg1)
 
         default:
             fail UnsupportedFormatError{"MPEG transport stream carries pictures in an unsupported video codec"}

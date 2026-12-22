@@ -245,6 +245,7 @@ impl Frame
         {
         case 1:     .matrix = .Bt709
         case 9, 10: .matrix = .Bt2020
+        case 0:     .matrix = sps.chromaFormat == 3 ? .Identity : .Bt601
         default:    .matrix = .Bt601
         }
     }

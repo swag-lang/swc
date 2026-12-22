@@ -1,6 +1,6 @@
 #global private
 
-using Core, Pixel
+using Core, Gui, Pixel, Threading
 
 // Orders `features` the plain way: every image is compared exactly with all those left.
 func orderPlainly(features: [..] *const ImageStatistics.HaarFeatures)->Array!{u64}
@@ -113,4 +113,126 @@ func orderPlainly(features: [..] *const ImageStatistics.HaarFeatures)->Array!{u6
     Swag.require(order.count == images.count)
     Swag.require(Slice.equals(order.toSlice(), orderPlainly(features.toSlice()).toSlice()))
     Swag.require(orderBySimilarity([]).isEmpty())
+}
+
+// Fills `view` with `count` captures in shades and slopes that differ, sorted by size.
+func addShades(view: *LibraryView, count: u64)
+{
+    for index in count
+    {
+        let shade = cast(u8, (index * 37) % 200)
+        let slope = cast(u8, (index * 91) % 256)
+        var image = Image.create(32, 32, .BGRA8)
+        image.fillGradient(Color.fromRgb(shade, shade, shade),
+                           Color.fromRgb(slope, slope, slope),
+                           Color.fromRgb(slope, shade, slope),
+                           Color.fromRgb(shade, slope, shade))
+        let item = testAddLibraryItem(view, Format.toString("shade-%.scc", index), count - index, 1)
+        item.haar = ImageStatistics.quickExtractHaarFeatures(image, 32)
+    }
+}
+
+// A large library is ordered by similarity on a worker. The page keeps its order, its selection and
+// its searches meanwhile, and the refresh that follows the end of the worker shows the new order.
+#test
+{
+    var f: HeadlessFixture
+    f.setup()
+    defer f.shutdown()
+    f.main.libWnd = LibraryWnd.create(f.main)
+    let lib  = f.main.libWnd
+    let view = lib.view
+    addShades(view, SimilarInlineLimit + 44)
+
+    var features: Array!{*const ImageStatistics.HaarFeatures}
+    for item in view.items
+    {
+        features.add(ref item.haar)
+    }
+
+    let order    = orderBySimilarity(features.toSlice())
+    let before   = view.items
+    let selected = before[7]
+    view.selModel.select(7)
+
+    // Only the end of the worker asks for the refresh this test paints.
+    g_DirtyList = false
+    lib.setSortMethod(.Similar)
+    Swag.require(view.rankThread.isValid() and view.isBusy())
+    Swag.require(view.items[0] == before[0] and view.items[1] == before[1])
+    lib.setSearch("shade-7")
+    Swag.require(view.items.count == 11 and view.items[0] == before[7])
+    lib.setSearch("")
+    view.selModel.clear()
+    view.selModel.select(7)
+
+    var watch: Time.Stopwatch
+    watch.start()
+    while not g_DirtyList
+    {
+        Swag.require(watch.elapsedMilliseconds() < 20_000, "the end of the ranking asked for no refresh")
+        Thread.yield()
+    }
+
+    f.gui.pump()
+    f.gui.paint(f.main)
+    Swag.require(not view.isBusy())
+    for place, rank in order
+    {
+        Swag.require(view.items[rank] == before[place])
+        Swag.require(view.selModel.isSelected(cast(u32, rank)) == (view.items[rank] == selected))
+    }
+
+    // The ranks serve every later refresh, without another worker.
+    lib.setSortMethod(.FileSize)
+    lib.setSortMethod(.Similar)
+    Swag.require(not view.rankThread.isValid())
+    Swag.require(view.items[1] == before[order[1]])
+}
+
+// Leaving the order and removing captures stop the worker first.
+#test
+{
+    var stopped: Thread
+    stopped.requestEnd.raise()
+    let blank = ImageStatistics.HaarFeatures{}
+    var features: Array!{*const ImageStatistics.HaarFeatures}
+    features.add(ref blank)
+    Swag.require(orderBySimilarity(features.toSlice(), ref stopped).isEmpty())
+
+    var f: HeadlessFixture
+    f.setup()
+    defer f.shutdown()
+    f.main.libWnd = LibraryWnd.create(f.main)
+    let lib  = f.main.libWnd
+    let view = lib.view
+    addShades(view, SimilarInlineLimit + 44)
+
+    lib.setSortMethod(.Similar)
+    Swag.require(view.rankThread.isValid())
+    lib.setSortMethod(.FileSize)
+    Swag.require(not view.rankThread.isValid())
+    Swag.require(view.items[0].fi.size > view.items[1].fi.size)
+
+    lib.setSortMethod(.Similar)
+    Swag.require(view.rankThread.isValid())
+    view.removeFiles([String.from("shade-3.scc")])
+    Swag.require(not view.rankThread.isValid())
+    Swag.require(view.items.count == SimilarInlineLimit + 43)
+}
+
+// Destroying a view joins the worker that ranks its captures.
+#test
+{
+    var f: HeadlessFixture
+    f.setup()
+    defer f.shutdown()
+    let view = f.setupLibraryWnd().view
+    view.imgSpin = Spinner.create(f.main)
+    addShades(view, SimilarInlineLimit + 44)
+
+    view.libWnd.setSortMethod(.Similar)
+    Swag.require(view.rankThread.isValid())
+    view.destroyNow()
+    Swag.require(not view.rankThread.isValid())
 }

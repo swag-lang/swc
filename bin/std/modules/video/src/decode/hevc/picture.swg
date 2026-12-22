@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr pictures with 4:2:0, 4:2:2, or 4:4:4 sampling and matching depths from 8 to 10, I/P/B slices, tiles, wavefront parallel processing, dependent slice segments, sample adaptive offset, and in-loop deblocking.
-//! Not supported: GBR 4:4:4, bit depths above 10, pulse code modulation blocks, separate colour planes, additional range-extension tools, and multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns access units, picture lifetime, slice segment data, and entropy synchronization.
 //
 #global namespace Hevc
@@ -61,9 +61,11 @@ impl Decoder
 
         let layerId         = (cast(u32, payload[0] & 1) << 5) | cast(u32, (payload[1] >> 3) & 0x1F)
         let temporalIdPlus1 = cast(u32, payload[1] & 7)
+
+        // A decoder of the base layer ignores the units of every other one, clause 7.4.2.2.
         if layerId
         {
-            fail InvalidFormatError{"HEVC decoder does not support nonzero layer IDs"}
+            return false
         }
 
         if not temporalIdPlus1
@@ -81,7 +83,18 @@ impl Decoder
             return false
 
         case NalSps, NalPps:
-            try .readParameterSet(nalType, body)
+
+            // The filters of an open picture still read its sets, which this one may replace.
+            if .current
+            {
+                let size = cast(u32, payload.count)
+                .waitingSets.add([cast(u8, size >> 24), cast(u8, (size >> 16) & 0xFF), cast(u8, (size >> 8) & 0xFF), cast(u8, size & 0xFF)])
+                .waitingSets.add(payload)
+                return false
+            }
+
+            try .installWaitingSets()
+            discard try .readParameterSet(nalType, body)
             return false
 
         case NalAud, NalEos, NalEob, NalFillerData, NalPrefixSei, NalSuffixSei:
@@ -96,12 +109,44 @@ impl Decoder
         return try .decodeSliceSegment(body, nalType, temporalId, deferPicture)
     }
 
+    // Installs the sets that arrived while the previous picture was open.
+    private mtd installWaitingSets() fail
+    {
+        if not .waitingSets.count
+        {
+            return
+        }
+
+        var units: Array!{u8}
+        Core.swap(ref units, ref .waitingSets)
+        let data   = units.toSlice()
+        var offset = 0_u64
+        while offset < data.count
+        {
+            let size = (cast(u64, data[offset]) << 24) |
+                       (cast(u64, data[offset + 1]) << 16) |
+                       (cast(u64, data[offset + 2]) << 8) |
+                       cast(u64, data[offset + 3])
+            let unit = data[offset + 4 until offset + 4 + size]
+            offset += 4 + size
+            discard try .readParameterSet(cast(u32, (unit[0] >> 1)) & 0x3F, unit[2 until size])
+        }
+    }
+
     // Decodes one slice segment, clauses 7.3.6.1 and 7.3.8.1.
     //
     // Returns whether the unit started a new picture, which is what tells the caller a picture
     // finished before it.
     private mtd decodeSliceSegment(body: [..] const u8, nalType, temporalId: u32, deferPicture: bool)->bool fail
     {
+        // A caller feeding units one at a time takes the picture that just closed from here; one
+        // feeding whole access units closed it already.
+        if body.count and body[0] & 0x80 != 0
+        {
+            .finishedFrame = try .finishPicture()
+            try .installWaitingSets()
+        }
+
         unescapeRbsp(ref .rbsp, body)
         var reader: BitReader
         reader.init(.rbsp.toSlice())
@@ -154,13 +199,17 @@ impl Decoder
             // A picture whose first segment was lost cannot be reconstructed.
             fail InvalidFormatError{"HEVC slice segment continues a picture that was never started"}
         }
+        else if sps != .activeSps or pps != .activePps
+        {
+            fail InvalidFormatError{"HEVC slice segments of one picture name different parameter sets"}
+        }
 
         if not header.dependent
         {
             .previousHeader = header
             .sliceAddrRs    = header.segmentAddress
             .sliceIndex     = cast(u32, .sliceParams.count)
-            .sliceParams.add(SliceDeblock{header.deblockingDisabled, header.loopFilterAcrossSlices, cast(s8, header.betaOffsetDiv2), cast(s8, header.tcOffsetDiv2)})
+            .sliceParams.add(SliceDeblock{header.deblockingDisabled, header.loopFilterAcrossSlices, cast(s8, header.betaOffsetDiv2), cast(s8, header.tcOffsetDiv2), [pps.cbQpOffset, pps.crQpOffset]})
         }
 
         .header = header
@@ -170,7 +219,8 @@ impl Decoder
         if not header.dependent
         {
             try .applyReferencePictureSet(ref header, sps)
-            .sliceParams[.sliceIndex].refPoc = .refList.poc
+            .sliceParams[.sliceIndex].refPoc      = .refList.poc
+            .sliceParams[.sliceIndex].refLongTerm = .refList.longTerm
         }
 
         if deferPicture
@@ -263,9 +313,6 @@ impl Decoder
     // Opens a new picture and prepares every per-picture table, clause 8.1.3.
     private mtd startPicture(sps: *const Sps, pps: *const Pps, header: *const SliceHeader, nalType: u32) fail
     {
-        // A caller feeding units one at a time takes the picture that just closed from here; one
-        // feeding whole access units closed it already.
-        .finishedFrame = try .finishPicture()
         try .activate(sps, pps)
 
         .updatePictureOrder(nalType, header.temporalId, header.pocLsb, sps)
@@ -444,7 +491,9 @@ impl Decoder
         {
             for column in frame.colWidth
             {
-                let source = ref .motion[cast(u64, (row * step)) * cast(u64, .gridWidth) + cast(u64, (column * step))]
+                let block  = cast(u64, (row * step)) * cast(u64, .gridWidth) + cast(u64, (column * step))
+                let source = ref .motion[block]
+                let slice  = ref .sliceParams[.sliceOfBlock(block)]
 
                 var record: ColMotion
                 record.predFlags = source.predFlags
@@ -459,13 +508,10 @@ impl Decoder
                     record.mv[list, 1] = source.mv[list, 1]
 
                     let index = cast(u32, source.refIdx[list])
-                    if index < .refList.count[list]
+                    record.refPoc[list] = slice.refPoc[list, index]
+                    if slice.refLongTerm[list, index]
                     {
-                        record.refPoc[list] = .refList.poc[list, index]
-                        if .refList.longTerm[list, index]
-                        {
-                            record.longTermRef |= cast(u8, (1_u32 << list))
-                        }
+                        record.longTermRef |= cast(u8, (1_u32 << list))
                     }
                 }
 
@@ -515,6 +561,7 @@ impl Decoder
            not .header.segmentAddress and
            sps.widthInCtbs >= 2 and
            bounds.count == cast(u64, sps.heightInCtbs) + 1 and
+           not .header.cuChromaQpOffsetEnabled and
            .allowWavefrontWorkers and
            not .rowFiltering and
            Swag.workerCount() > 1
@@ -540,6 +587,12 @@ impl Decoder
             .cuQpDeltaVal = 0
         }
 
+        // The chroma offsets last until a unit states others, or the slice ends.
+        if not .header.dependent
+        {
+            .cuChromaQpOffset = [0, 0]
+        }
+
         // A segment that starts a coding tree block row resumes the wavefront rather than the
         // slice, so the row decision comes before the dependent-segment one, clause 9.3.1.
         .claimCodingTreeBlock()
@@ -551,13 +604,13 @@ impl Decoder
         {
             .cabac.restore(ref .wppState)
         }
-        else if .header.dependent and .dependentState.valid
+        else if .header.dependent and .dependentState.valid and not startsRow and not startsTile
         {
             .cabac.restore(ref .dependentState)
         }
         else
         {
-            .cabac.initContexts(.header.initType, .header.sliceQp, sps.explicitRdpcm)
+            .cabac.initContexts(.header.initType, .header.sliceQp, pps.extendedContexts)
         }
 
         for
@@ -617,7 +670,7 @@ impl Decoder
             try .startSubstream(ref substream, ref bounds)
             if newTile
             {
-                .cabac.initContexts(.header.initType, .header.sliceQp, sps.explicitRdpcm)
+                .cabac.initContexts(.header.initType, .header.sliceQp, pps.extendedContexts)
             }
             else if .wppState.valid and .aboveRightAvailable(nextRs, sps)
             {
@@ -625,7 +678,7 @@ impl Decoder
             }
             else
             {
-                .cabac.initContexts(.header.initType, .header.sliceQp, sps.explicitRdpcm)
+                .cabac.initContexts(.header.initType, .header.sliceQp, pps.extendedContexts)
             }
 
             .qpYPrev      = .header.sliceQp
@@ -817,8 +870,9 @@ impl Decoder
         // Motion vector scaling states its distances against the order count of the picture being
         // decoded, clause 8.5.3.2.8. A row decoder that does not carry that count scales every
         // temporal and spatial candidate against zero, and predicts from the wrong place.
-        worker.pocValue = .pocValue
-        worker.saoUsed  = false
+        worker.pocValue         = .pocValue
+        worker.saoUsed          = false
+        worker.cuChromaQpOffset = [0, 0]
 
         worker.zScan.buffer         = .zScan.buffer
         worker.zScan.count          = .zScan.count
@@ -902,7 +956,7 @@ impl Decoder
         }
         else
         {
-            .cabac.initContexts(.header.initType, .header.sliceQp, .activeSps!.explicitRdpcm)
+            .cabac.initContexts(.header.initType, .header.sliceQp, .activePps!.extendedContexts)
         }
 
         for column in job.width

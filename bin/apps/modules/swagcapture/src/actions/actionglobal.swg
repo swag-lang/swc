@@ -126,7 +126,7 @@ impl MainWnd
         // editor: in library mode there is no form to draw and no form to style, so they leave
         // with it instead of standing empty. The recent strip is a strip of the editor too.
         .recentBar.show(.showRecent and not .libraryMode)
-        .libWnd.view.imgSpin.show(.libraryMode and g_UpdatingLib)
+        .libWnd.view.imgSpin.show(.libraryMode and .libWnd.view.isBusy())
 
         let outgoing = .libraryMode ? .editArea : cast(*Wnd, .libWnd)
         let incoming = .libraryMode ? cast(*Wnd, .libWnd) : .editArea

@@ -325,8 +325,8 @@ private func readAttachments(cursor: *Cursor, list: Element)->Array!{AttachmentI
 
 impl Layout
 {
-    // Describes the tracks this layout selected, and the chapters and attachments of its segment.
-    mtd describeContainer(bytes: [..] const u8)->ContainerInfo
+    // Describes every declared track, in file order.
+    mtd const describeTracks()->Array!{TrackInfo}
     {
         var result: #returntype
         for ref track, index in .tracks where not .audioOnly or index != .selectedVideo
@@ -336,14 +336,15 @@ impl Layout
                 break
             }
 
-            with let info = result.tracks.emplaceInitAddress()
+            with let info = result.emplaceInitAddress()
             {
-                .id        = track.uid
-                .codecId   = containerText(track.codecId.toSlice())
-                .title     = containerText(track.name.toSlice())
-                .language  = containerText(track.language.toSlice())
-                .isDefault = track.isDefault
-                .isForced  = track.isForced
+                .id         = track.uid
+                .codecId    = containerText(track.codecId.toSlice())
+                .title      = containerText(track.name.toSlice())
+                .language   = containerText(track.language.toSlice())
+                .isDefault  = track.isDefault
+                .isForced   = track.isForced
+                .isPlayable = track.isPlayable()
                 switch track.kind
                 {
                 case VideoTrackType:    .kind = .Picture
@@ -353,6 +354,14 @@ impl Layout
             }
         }
 
+        return result
+    }
+
+    // Describes the tracks this layout selected, and the chapters and attachments of its segment.
+    mtd describeContainer(bytes: [..] const u8)->ContainerInfo
+    {
+        var result: #returntype
+        result.tracks = .describeTracks()
         for index in .audioTracks
         {
             result.soundTracks.add(cast(u32, index))
@@ -389,4 +398,23 @@ impl Layout
 impl IContainerInfoDecoder for Decoder
 {
     mtd const impl containerInfo()->*const ContainerInfo => ref .container
+}
+
+impl ITrackListDecoder for Decoder
+{
+    mtd impl readTracks(source: *ByteSource)->Array!{TrackInfo} fail
+    {
+        let region = try source.mapFile()
+        var layout:  Layout
+        var refusal: Swag.Error
+        discard catch layout.parseMetadata(region.bytes(), readCues: false) into refusal
+
+        // A file without anything to play is refused once all its tracks were read.
+        if refusal.value() and not layout.hasTrackTable
+        {
+            fail refusal.value()
+        }
+
+        return layout.describeTracks()
+    }
 }

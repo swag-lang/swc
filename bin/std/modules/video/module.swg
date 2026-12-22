@@ -117,6 +117,10 @@ The built-in formats cover these streams.
   reports how long its pictures take to encode and how many slots the capture missed.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
+- [[Video.Reader.readTracks]] lists the tracks of an ISO-BMFF or Matroska file before it is opened,
+  and tells which ones this module decodes. When it decodes the sound of such a file and not its
+  pictures, the reader opens with the sound tracks, no picture, and the codec it lacks in
+  [[Video.StreamInfo.unavailablePictureCodec]].
 - ISO-BMFF and Matroska readers describe every declared track ([[Video.TrackInfo]]) and chapter
   ([[Video.ChapterInfo]]). Matroska also lists attached files ([[Video.AttachmentInfo]]), read on
   demand through [[Video.Reader.readAttachment]]. A malformed chapter or attachment list is left

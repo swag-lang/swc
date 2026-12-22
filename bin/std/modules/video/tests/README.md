@@ -3284,3 +3284,29 @@ last in their rows.
 | `fate-dvb-subtitles.mkv` | `sub/dvbsubtest_filter.ts`: its subtitles up to 17.6 s | 6,953 | `71bf64d16a63a6c4852b92c1f2035f5e8e6939f105c25052b52ba2f7f5d83136` |
 | `fate-ts-dvb-subtitles.ts` | The same subtitles in a transport stream | 24,628 | `303f744ce8bdc9ca02a2fbe7e0e227455527e7543a56809c498ca26a3d33c3b6` |
 | `generated-dvb-subtitles.mkv` | Six pages with regions of 2, 4 and 8 bits | 8,630 | `5cfc63c43191bbb8a9438283f2de3448b1eb57a56da9bba2b7d8d40a2d0d28c4` |
+
+### Tracks without a decoder
+
+QuickTime Animation pictures beside two AAC tracks, and H.264 beside Vorbis and AAC, all from FFmpeg
+6.1.1:
+
+```bash
+in="-f lavfi -i testsrc2=s=32x32:r=5:d=1.5 -f lavfi -i sine=440:r=16000:d=1.5 -f lavfi -i sine=700:r=16000:d=1.5"
+tags="-metadata:s:a:0 language=eng -metadata:s:a:1 language=fra -bitexact"
+rle="-map 0 -map 1 -map 2 -c:v qtrle -pix_fmt rgb24 -c:a aac -aac_pns 0 -b:a 24k $tags"
+ffmpeg $in $rle ffmpeg-animation-aac.mov
+ffmpeg $in $rle -movflags +frag_keyframe+empty_moov+default_base_moof -frag_duration 500000 \
+  ffmpeg-fragments-animation-aac.mov
+ffmpeg $in -map 0 -map 1 -map 2 -c:v libx264 -c:a:0 libvorbis -c:a:1 aac -b:a 24k $tags \
+  ffmpeg-h264-vorbis-aac.mp4
+```
+
+The `.pcm` file holds the first 24,000 samples of FFmpeg's decode of the second sound track of
+`ffmpeg-animation-aac.mov`.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `ffmpeg-animation-aac.mov` | 14,606 | `0c420c8fdfbeaed3fe7252c12ac4bb47719b6770435e7633be47493b5a0636a0` |
+| `ffmpeg-fragments-animation-aac.mov` | 15,427 | `619eaac3b002811303cf3b4c5321200678b96f5926b0a75f2deb8336b107a2c0` |
+| `ffmpeg-h264-vorbis-aac.mp4` | 13,584 | `199b3e30b9363f4ea36f2582379c8a08c250ee2d34fdcbf0c393d7ff0c06b267` |
+| `ffmpeg-animation-aac.pcm` | 48,000 | `ceebaadc3a01e5c26cedb867d9eca88ebd680247fdf1fe266ffd15c3fed9666b` |

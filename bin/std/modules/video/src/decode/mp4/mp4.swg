@@ -1,5 +1,5 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, VP9, or ProRes video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. The same tracks are read from movie fragments, whose samples may follow classic tables.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, VP9, or ProRes video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
 //! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/H.264/H.265/VP9/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
@@ -367,6 +367,7 @@ internal struct Layout
     hasFragments:     bool
     movieTimescale:   u32
     unsupportedCodec: u32
+    lacksDecoder:     bool     // The movie has pictures in `unsupportedCodec` alone, and sound to play.
     fileType:         IsoBmffFileType
 }
 
@@ -742,14 +743,50 @@ impl Layout
         try .checkPictureTrack()
     }
 
-    // Fails when the movie has pictures and none this module decodes.
-    mtd const checkPictureTrack() fail
+    // Reads what the movie box declares, without its fragments or anything after it.
+    mtd parseTrackList(source: *ByteSource) fail
+    {
+        while source.position() < source.size()
+        {
+            let box = try readBox(source, source.size())
+            if box.kind == FileTypeId and not .fileType.present
+            {
+                .fileType = catch readFileType(source, box.end) orelse {}
+            }
+            else if box.kind == MovieId
+            {
+                try .parseMovie(source, box.end)
+                return
+            }
+
+            try source.seek(box.end)
+        }
+
+        fail InvalidFormatError{"MP4 stream has no movie box"}
+    }
+
+    // Leaves out the pictures of a movie when this module decodes none of them and has sound to
+    // play. Fails when it has none.
+    mtd checkPictureTrack() fail
     {
         if not .hasVideo or .track.hasDescription
         {
             return
         }
 
+        if .unsupportedCodec and not .audioTracks.isEmpty()
+        {
+            .hasVideo     = false
+            .lacksDecoder = true
+            return
+        }
+
+        try .refusePictures()
+    }
+
+    // Fails with the reason the pictures cannot be decoded.
+    mtd const refusePictures() fail
+    {
         if .unsupportedCodec
         {
             fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support the MP4 '%' video codec", describeId(.unsupportedCodec)))}
@@ -834,9 +871,9 @@ impl Layout
                 if candidate.handler == VideoHandlerId or candidate.handler == PictureHandlerId
                 {
                     .hasVideo = true
-                    if candidate.hasDescription and
-                       (candidate.isJpeg or candidate.isCodedVideo()) and
-                       not .track.hasDescription
+                    let isDecoded = candidate.hasDescription and (candidate.isJpeg or candidate.isCodedVideo())
+                    .markPlayable(ref candidate, isDecoded)
+                    if isDecoded and not .track.hasDescription
                     {
                         .track = #move candidate
                     }
@@ -849,10 +886,13 @@ impl Layout
                         candidate.hasDescription and
                         (candidate.isAac or candidate.isMpegAudio or candidate.isAc3)
                 {
+                    .markPlayable(ref candidate, true)
                     .audioTracks.add(#move candidate)
                 }
                 else if candidate.textKind != .None
                 {
+                    // QuickTime text is read for chapters alone.
+                    .markPlayable(ref candidate, candidate.textKind != .QuickTime)
                     .addTextTrack(ref candidate)
                 }
             }
@@ -2618,6 +2658,16 @@ impl IDecoder for Decoder
     {
         var layout: Layout
         try layout.parse(source)
+        if layout.lacksDecoder
+        {
+            if .skipsText
+            {
+                try layout.refusePictures()
+            }
+
+            .info.unavailablePictureCodec = describeId(layout.unsupportedCodec)
+        }
+
         .info.isoBmffFileType = layout.fileType
         var frames: Array!{FrameEntry}
         var times:  Array!{s64}
@@ -2841,10 +2891,20 @@ impl IDecoder for Decoder
         {
             if .soundTracks.isEmpty()
             {
+                if layout.lacksDecoder
+                {
+                    try layout.refusePictures()
+                }
+
                 fail UnsupportedFormatError{"MP4 file has no playable audio samples"}
             }
 
-            .info.codecName = .soundTracks[0].sampleEncoding() == .AacLc ? "AAC-LC audio" : "MPEG audio"
+            switch .soundTracks[0].sampleEncoding()
+            {
+            case .AacLc: .info.codecName = "AAC-LC audio"
+            case .Ac3:   .info.codecName = "AC-3 audio"
+            default:     .info.codecName = "MPEG audio"
+            }
         }
 
         if not .skipsText

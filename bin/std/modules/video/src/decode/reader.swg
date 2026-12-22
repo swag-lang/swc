@@ -119,6 +119,15 @@ internal interface IPictureOnlyDecoder
     mtd skipOtherTracks()
 }
 
+// Internal capability for a container that lists its tracks before a decoder is chosen.
+//
+// It is called without an instance, as [[Video.IVideoSignatureProbe]] is.
+internal interface ITrackListDecoder
+{
+    // Reads the description of every declared track, from the start of `source`.
+    mtd readTracks(source: *ByteSource)->Array!{TrackInfo} fail
+}
+
 // Describes one program of a stream that multiplexes several of them.
 struct ProgramInfo
 {
@@ -490,6 +499,30 @@ impl Reader
         result.source = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
         try result.start(fileName, pictureOnly, program)
         return result
+    }
+
+    // Reads the description of the tracks of `fileName`, in container order, without opening them.
+    //
+    // [[Video.TrackInfo.isPlayable]] tells the tracks this module decodes, so a caller can choose
+    // before [[Video.Reader.open]] builds the indexes of the file, or say why it refuses the file. The
+    // metadata of the container alone is read, whatever the length of the media.
+    //
+    // Matroska and ISO-BMFF describe their tracks. Any other format fails with
+    // [[Core.Errors.UnsupportedFormatError]].
+    func readTracks(fileName: string)->Array!{TrackInfo} fail
+    {
+        var source   = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
+        var head: [SignatureBytes] u8
+        let count    = try source.read(head)
+        let selected = selectDecoder(fileName, head[until count])
+        try source.seek(0)
+        let decoder = selected ? Swag.makeInterface(null, selected.type, ITrackListDecoder) : null
+        if not decoder
+        {
+            fail UnsupportedFormatError{"video format does not describe its tracks"}
+        }
+
+        return try decoder.readTracks(ref source)
     }
 
     // Opens an encoded stream held in memory, without copying it.

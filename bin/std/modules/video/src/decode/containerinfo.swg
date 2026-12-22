@@ -28,6 +28,10 @@ struct TrackInfo
         language:  String        // ISO 639-2 code or BCP 47 tag, or empty when unspecified.
         isDefault: bool          // The track is meant to be selected when the viewer states no preference.
         isForced:  bool          // The track holds subtitles to show even when the viewer asked for none.
+
+        // This module decodes the codec the track declares. No packet was read to tell, so a damaged
+        // stream or a rarer coding tool can still fail.
+        isPlayable: bool
     }
 }
 

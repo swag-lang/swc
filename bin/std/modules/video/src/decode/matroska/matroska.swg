@@ -438,6 +438,12 @@ private impl Track
                                             .codecId == VobSubSubtitleCodecId or
                                             .codecId == DvbSubtitleCodecId)
 
+    // Whether this module decodes the track, whatever it carries.
+    internal mtd const isPlayable()->bool
+    {
+        return .isPlayableVideo() or .isPlayableAudio() or .isPlayableSubtitle() or .isPictureSubtitle()
+    }
+
     mtd const pictureSubtitleFormat()->Subtitle.PictureFormat
     {
         return .codecId == PgsSubtitleCodecId ? .Pgs : (.codecId == VobSubSubtitleCodecId ? .VobSub : .Dvb)
@@ -726,6 +732,7 @@ internal struct Layout
     stopAtSync:              bool     // Whether a cluster is read only up to its first clean picture, for a key picture read alone.
     audioOnly:               bool     // The segment has playable sound and no playable picture; `selectedVideo` is an empty stand-in.
     unavailablePictureCodec: String
+    hasTrackTable:           bool     // Every declared track is in `tracks`.
 }
 
 // How far behind the walk the mapped pages are handed back, and in what steps.
@@ -1976,6 +1983,7 @@ private impl Layout
     // Chooses one default picture track and every playable sound and subtitle track.
     mtd selectTracks() fail
     {
+        .hasTrackTable = true
         var firstVideoCodec: String
         for track, index in .tracks where track.kind == VideoTrackType and track.isEnabled
         {

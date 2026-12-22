@@ -130,18 +130,26 @@ internal func buildExactPalette(result: *IndexedPixels, pixels: [..] const u32, 
     return true
 }
 
+// Rounding decides between colors at the same distance and spreads with the dithering errors.
+// 'Math.mulAdd' keeps both roundings, so the indexes do not depend on the contractions that the
+// compiler finds in the loops that choose them.
+
 // Distances are measured between premultiplied colors, so hidden colors weigh nothing.
 // Green errors are the most visible ones.
 const AxisScale: F32x4 = [0.75, 1, 0.6, 1]
 
+const LaneNumbers: U32x8 = [0, 1, 2, 3, 4, 5, 6, 7]
+
 #[Swag.Inline]
-func toPoint(color: u32)->F32x4
+func premultiplied(color: u32)->F32x4
 {
-    let alpha        = cast(f32, color >> 24) / 255
-    let scale        = alpha / 255
-    let point: F32x4 = [cast(f32, color & 255) * scale, cast(f32, (color >> 8) & 255) * scale, cast(f32, (color >> 16) & 255) * scale, alpha]
-    return point * AxisScale
+    let alpha = cast(f32, color >> 24) / 255
+    let scale = alpha / 255
+    return [cast(f32, color & 255) * scale, cast(f32, (color >> 8) & 255) * scale, cast(f32, (color >> 16) & 255) * scale, alpha]
 }
+
+#[Swag.Inline]
+func toPoint(color: u32)->F32x4 => premultiplied(color) * AxisScale
 
 func toColor(point: F32x4)->u32
 {
@@ -175,71 +183,203 @@ struct ColorBox
     spread:     f32     // Weighted squared error along that axis.
 }
 
-// Candidate colors stored by axis, four at a time.
+// Eight candidate colors stored by axis, with the color each lane stands for.
+struct CandidateGroup
+{
+    axes:    [4] F32x8
+    indexes: U32x8
+}
+
+// Finds the palette color nearest to a point.
+//
+// The color space is cut into cells. The first search in a cell lists the colors that are the
+// nearest one of some point of that cell, and later searches only visit this short list.
 struct PaletteSearch
 {
-    axes:   [4] Array!{F32x4}
-    groups: u32
+    cells:  Array!{u32}                // First group and group count of a visited cell, or zero.
+    groups: Array!{CandidateGroup}     // All colors, then the list of every visited cell.
+    all:    u32                        // Groups holding all colors.
 }
 
 impl PaletteSearch
 {
+    const ColorSteps  = 32_u32
+    const AlphaSteps  = 4_u32
+    const CellCount   = ColorSteps * ColorSteps * ColorSteps * AlphaSteps
+    const CountBits   = 6_u32
+    const MaxGroups   = 65_536_u64
+    const Unreachable = 1e9_f32
+    const CellSize:    F32x4 = [0.75 / 32, 1.0 / 32, 0.6 / 32, 1.0 / 4]
+    const CellScale:   F32x4 = [32 / 0.75, 32, 32 / 0.6, 4]
+
     mtd open(points: [..] const F32x4)
     {
-        const Unreachable = 1e9_f32
-        .groups = cast(u32, (points.count + 3) / 4)
-        for ref axis, a in .axes
-        {
-            axis.clear()
-            for group in .groups
-            {
-                var lanes: [4] f32
-                for lane in 4_u32
-                {
-                    let index = group * 4 + lane
-                    lanes[lane] = index < points.count ? points[index][a] : Unreachable
-                }
+        .groups.clear()
+        var group = emptyGroup()
+        var used: u32
 
-                axis.add(Simd.load(lanes))
+        // Equally distant colors resolve to the first one in this order.
+        for first in 4_u32
+        {
+            var index = first
+            while index < points.count
+            {
+                .push(ref group, ref used, points[index], index)
+                index += 4
             }
+        }
+
+        .flush(ref group, ref used)
+        .all = cast(u32, .groups.count)
+
+        // A short list gains nothing from the cells.
+        .cells.clear()
+        if .all > 2
+        {
+            .cells.resize(CellCount)
         }
     }
 
-    #[Swag.Inline]
-    mtd const nearest(point: F32x4)->u32
+    func emptyGroup()->CandidateGroup
     {
-        const Step: F32x4 = [4, 4, 4, 4]
-        let red            = Simd.splat(point[0])
-        let green          = Simd.splat(point[1])
-        let blue           = Simd.splat(point[2])
-        let alpha          = Simd.splat(point[3])
-        let reds           = .axes[0].storage()
-        let greens         = .axes[1].storage()
-        let blues          = .axes[2].storage()
-        let alphas         = .axes[3].storage()
-        var best           = Simd.splat(1e30_f32)
-        var chosen:  F32x4
-        var current: F32x4 = [0, 1, 2, 3]
-        for group in .groups
+        var result: #returntype
+        for ref axis in result.axes
         {
-            let r        = reds[group] - red
-            let g        = greens[group] - green
-            let b        = blues[group] - blue
-            let a        = alphas[group] - alpha
+            deref axis = Simd.splatWide(Unreachable)
+        }
+
+        return result
+    }
+
+    #[Swag.Inline]
+    mtd push(group: *CandidateGroup, used: *u32, point: F32x4, index: u32)
+    {
+        let lane = deref used
+        for axis in 4
+        {
+            cast([*] f32, ref group.axes[axis])[lane] = point[axis]
+        }
+
+        cast([*] u32, ref group.indexes)[lane] = index
+        deref used += 1
+        if deref used == 8
+        {
+            .flush(group, used)
+        }
+    }
+
+    mtd flush(group: *CandidateGroup, used: *u32)
+    {
+        if deref used
+        {
+            .groups.add(deref group)
+            deref group = emptyGroup()
+            deref used  = 0
+        }
+    }
+
+    // Lists the colors that can be the nearest one inside a cell.
+    mtd fillCell(cell: u32)->u32
+    {
+        // The margin covers the rounding of the cell position and of the distances.
+        const Margin = 1e-4_f32
+        let coordinates: [4] u32 = [cell % ColorSteps,
+                                    cell / ColorSteps % ColorSteps,
+                                    cell / (ColorSteps * ColorSteps) % ColorSteps,
+                                    cell / (ColorSteps * ColorSteps * ColorSteps)]
+        var closest: [MaximumPaletteColors / 8] F32x8
+        var reach = Simd.splatWide(1e30_f32)
+        for i in .all
+        {
+            let group = .groups.storage() + i
+            var low, high: F32x8
+            for axis in 4
+            {
+                let start  = cast(f32, coordinates[axis]) * CellSize[axis] - Margin
+                let end    = start + CellSize[axis] + 2 * Margin
+                let before = Simd.splatWide(start) - group.axes[axis]
+                let after  = group.axes[axis] - Simd.splatWide(end)
+                let gap    = Math.max(Math.max(before, after), Simd.splatWide(0_f32))
+                let far    = Math.max(Math.abs(before), Math.abs(after))
+                low  += gap * gap
+                high += far * far
+            }
+
+            closest[i] = low
+            reach      = Math.min(reach, high)
+        }
+
+        let limit = Simd.splatWide(Simd.minimum(reach) + Margin)
+        let first = cast(u32, .groups.count)
+        var group = emptyGroup()
+        var used: u32
+        for i in .all
+        {
+            var mask = Simd.bitmask(closest[i] <= limit)
+            while mask
+            {
+                let lane   = Math.trailingZeros(mask)
+                let source = .groups.storage() + i
+                let point: F32x4 = [source.axes[0][lane], source.axes[1][lane], source.axes[2][lane], source.axes[3][lane]]
+                let index = source.indexes[lane]
+                .push(ref group, ref used, point, index)
+                mask &= mask - 1
+            }
+        }
+
+        .flush(ref group, ref used)
+        return (first << CountBits) | (cast(u32, .groups.count) - first)
+    }
+
+    #[Swag.Inline]
+    mtd nearest(point: F32x4)->u32
+    {
+        var span = .all
+        if .cells.count
+        {
+            let place = Simd.truncateToS32(point * CellScale)
+            let red   = Math.min(cast(u32, place[0]), ColorSteps - 1)
+            let green = Math.min(cast(u32, place[1]), ColorSteps - 1)
+            let blue  = Math.min(cast(u32, place[2]), ColorSteps - 1)
+            let alpha = Math.min(cast(u32, place[3]), AlphaSteps - 1)
+            let cell  = red + ColorSteps * (green + ColorSteps * (blue + ColorSteps * alpha))
+            let known = .cells.storage()[cell]
+            if known
+            {
+                span = known
+            }
+            else if .groups.count < MaxGroups
+            {
+                span = .fillCell(cell)
+                .cells.storage()[cell] = span
+            }
+        }
+
+        let red    = Simd.splatWide(point[0])
+        let green  = Simd.splatWide(point[1])
+        let blue   = Simd.splatWide(point[2])
+        let alpha  = Simd.splatWide(point[3])
+        let groups = .groups.storage() + (span >> CountBits)
+        var best   = Simd.splatWide(1e30_f32)
+        var chosen: U32x8
+        for i in span & ((1 << CountBits) - 1)
+        {
+            let group    = groups + i
+            let r        = group.axes[0] - red
+            let g        = group.axes[1] - green
+            let b        = group.axes[2] - blue
+            let a        = group.axes[3] - alpha
             let distance = r * r + g * g + b * b + a * a
             let closer   = distance < best
-            best    = Simd.select(closer, distance, best)
-            chosen  = Simd.select(closer, current, chosen)
-            current += Step
+            best   = Simd.select(closer, distance, best)
+            chosen = Simd.select(closer, Simd.splatWide(i), chosen)
         }
 
-        var lane: u32
-        for i in 1_u32 until 4 where best[i] < best[lane]
-        {
-            lane = i
-        }
-
-        return cast(u32, chosen[lane])
+        // Ties go to the first color of the list.
+        let ties = best == Simd.splatWide(Simd.minimum(best))
+        let slot = Simd.select(ties, chosen * 8 + LaneNumbers, Simd.splatWide(Swag.U32.Max))
+        let at   = Simd.minimum(slot)
+        return groups[at / 8].indexes[at & 7]
     }
 }
 
@@ -388,7 +528,7 @@ func choosePoints(samples: [..] ColorSample, limit: u32)->Array!{F32x4}
         for sample in samples
         {
             let sum = ref sums[search.nearest(sample.point)]
-            sum.point  += sample.point * Simd.splat(sample.weight)
+            sum.point  = Math.mulAdd(sample.point, Simd.splat(sample.weight), sum.point)
             sum.weight += sample.weight
         }
 
@@ -431,16 +571,24 @@ func ditherPixels(result: *IndexedPixels, pixels: [..] const u32, width: u32, po
         for step in width
         {
             let x     = forward ? step : width - 1 - step
-            let wish  = Math.clamp(toPoint(source[x]) + current[x], Zero, AxisScale)
+            let wish  = Math.clamp(Math.mulAdd(premultiplied(source[x]), AxisScale, current[x]), Zero, AxisScale)
             let index = search.nearest(wish)
             let gap   = wish - points[index]
             target[x] = cast(u8, index)
             let place = current + x
             let below = next + x
-            (place + ahead)[0] += gap * Simd.splat(0.4375_f32)
-            (below - ahead)[0] += gap * Simd.splat(0.1875_f32)
-            below[0] += gap * Simd.splat(0.3125_f32)
-            (below + ahead)[0] += gap * Simd.splat(0.0625_f32)
+            var ahead0  = (place + ahead)[0]
+            var behind1 = (below - ahead)[0]
+            var under1  = below[0]
+            var ahead1  = (below + ahead)[0]
+            ahead0  += gap * Simd.splat(0.4375_f32)
+            behind1 += gap * Simd.splat(0.1875_f32)
+            under1  += gap * Simd.splat(0.3125_f32)
+            ahead1  += gap * Simd.splat(0.0625_f32)
+            (place + ahead)[0] = ahead0
+            (below - ahead)[0] = behind1
+            below[0]           = under1
+            (below + ahead)[0] = ahead1
         }
     }
 }

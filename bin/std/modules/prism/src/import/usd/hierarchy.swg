@@ -359,6 +359,14 @@ impl SceneReader
             return prim
         }
 
+        for ref variant in .builder.variants
+        {
+            if variant.bindings.contains(prim) or variant.bindings.contains(element.prototype)
+            {
+                return prim
+            }
+        }
+
         for ref property in element.properties where not isPlacing(property.name)
         {
             let other = prototype.property(property.name)
@@ -396,6 +404,17 @@ impl SceneReader
                 {
                     let bytes = property.value.bytes.toSlice()
                     result += Format.toString(" %=%:%", name, bytes.count, Hash.xxHash64(bytes))
+                }
+            }
+
+            for ref variant, index in builder.variants
+            {
+                if let changed = variant.bindings.tryFind(ancestor)
+                {
+                    for ref property in changed.value
+                    {
+                        result += Format.toString(" %:%=%", index, property.name, .targetsKey(property))
+                    }
                 }
             }
         }
@@ -448,7 +467,20 @@ impl SceneReader
             primitive.material = .displayMaterial(prim, primitive)
         }
 
-        let material = ref builder.scene.materials[primitive.material]
+        primitive.variants = bound.variants
+        for ref mapping in primitive.variants where mapping.material == NoMaterial
+        {
+            mapping.material = .displayMaterial(prim, primitive)
+        }
+
+        // The tangents follow the first look that reads them.
+        var reader = primitive.material
+        for ref mapping in primitive.variants where not builder.scene.materials[reader].readsTangentFrame()
+        {
+            reader = mapping.material
+        }
+
+        let material = ref builder.scene.materials[reader]
         if material.readsTangentFrame()
         {
             primitive.generateTangents(material.tangentTexCoord())

@@ -17,7 +17,8 @@ struct MaterialReader
     builder: *SceneBuilder
     images:  TextureImages
     bound:   Array!{BoundMaterial}
-    indices: HashTable!{u64, u32}     // Index in `bound` by material prim and sidedness.
+    indices: HashTable!{u64, u32}        // Index in `bound` by material prim and sidedness.
+    adapted: HashTable!{String, u32}     // Copies of materials that read other texture coordinate sets.
 }
 
 // Turns the look of one material into slots and factors.
@@ -34,18 +35,95 @@ impl MaterialReader
 {
     func create(builder: *SceneBuilder)->MaterialReader => {builder: builder, images: {builder: builder}}
 
-    // Returns the material bound to the gprim or subset `prim`, created on its first use.
+    // Returns the material bound to the gprim or subset `prim` and those of its variants, created
+    // on their first use.
     mtd materialFor(prim: u32)->BoundMaterial fail
     {
         try checkImportCancellation("USD")
-        let binding = MaterialBinding.create(.builder, prim)
-        let source  = binding.find()
+        var binding = MaterialBinding.create(.builder, prim)
+        var result  = try .readBound(binding)
+        for variant in cast(u32, .builder.variants.count) where binding.isChangedBy(variant)
+        {
+            binding.variant = variant
+            let other = try .readBound(binding)
+            if other.material == result.material
+            {
+                continue
+            }
+
+            // The vertices have one color for every look.
+            if other.readsDisplayColor != result.readsDisplayColor and
+               inheritedProperty(.builder.stage, binding.ancestors.toSlice(), "primvars:displayColor")
+            {
+                .builder.ignore("USD material variants that differ by displayColor")
+            }
+
+            result.variants.add(VariantMaterial{variant, .withTexCoords(other, ref result.texCoordNames)})
+        }
+
+        return result
+    }
+
+    // Returns the material of `bound`, or a copy that finds its texture coordinates in `names`,
+    // which gets the ones it lacks.
+    private mtd withTexCoords(bound: BoundMaterial, names: *Array!{String})->u32
+    {
+        var indices: Array!{u32}
+        var isSame = true
+        for ref name, position in bound.texCoordNames
+        {
+            var index = 0_u64
+            while index < names.count and names[index] != deref name
+            {
+                index += 1
+            }
+
+            if index == names.count
+            {
+                names.add(deref name)
+            }
+
+            indices.add(cast(u32, index))
+            isSame = isSame and index == position
+        }
+
+        if isSame
+        {
+            return bound.material
+        }
+
+        var key = Format.toString("%", bound.material)
+        for index in indices
+        {
+            key += Format.toString(":%", index)
+        }
+
+        if let known = .adapted.tryFind(key)
+        {
+            return known.value
+        }
+
+        var material = .builder.scene.materials[bound.material]
+        for ref reference in material.textures where reference.isPresent()
+        {
+            reference.texCoord = indices[reference.texCoord]
+        }
+
+        let result = cast(u32, .builder.scene.materials.count)
+        .builder.scene.materials.add(#move material)
+        .adapted.add(key, result)
+        return result
+    }
+
+    private mtd readBound(binding: MaterialBinding)->BoundMaterial fail
+    {
+        let source = binding.find()
         if source == NoPrim
         {
             return {}
         }
 
-        let isDoubleSided = .isDoubleSided(binding.ancestors.toSlice())
+        let isDoubleSided = binding.isDoubleSided()
         let key = Math.make64(source, isDoubleSided ? 1 : 0)
         if let known = .indices.tryFind(key)
         {
@@ -74,20 +152,6 @@ impl MaterialReader
         .indices.add(key, cast(u32, .bound.count))
         .bound.add(result)
         return result
-    }
-
-    // Reads `doubleSided` on the gprim: the prim itself, or the parent of a subset.
-    private mtd const isDoubleSided(ancestors: [..] const u32)->bool
-    {
-        for ancestor in ancestors[0 until Math.min(ancestors.count, 2_u64)]
-        {
-            if let property = .builder.stage.prims[ancestor].property("doubleSided")
-            {
-                return property.value.number(0) != 0
-            }
-        }
-
-        return false
     }
 }
 

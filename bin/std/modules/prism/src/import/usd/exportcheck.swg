@@ -159,6 +159,19 @@ private func checkMesh(scene: Scene, mesh: Mesh, index: u64) fail
                               primitive.material)
         }
 
+        for ref mapping in primitive.variants
+        {
+            if mapping.variant >= scene.variants.count or
+               (mapping.material != NoMaterial and mapping.material >= scene.materials.count)
+            {
+                fail invalidError("USD cannot store mesh %: primitive % gives variant % the material %, and one of them is missing",
+                                  index,
+                                  part,
+                                  mapping.variant,
+                                  mapping.material)
+            }
+        }
+
         try checkGeometry(primitive, index, part)
     }
 }

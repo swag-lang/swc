@@ -2,10 +2,16 @@
 
 using Core, Core.Math
 
-// Builds the scene of the composed stage `stage`, reading its textures from `source`.
-func buildScene(stage: Layer, source: IAssetSource, options: ImportOptions)->Scene fail
+// Builds the scene of the composed stage `stage`, reading its textures from `source`. `variants`
+// are the other looks of the stage.
+func buildScene(stage: Layer, source: IAssetSource, options: ImportOptions, variants: [..] const MaterialVariant = [])->Scene fail
 {
-    var builder = SceneBuilder{stage: ref stage, source: source, options: options}
+    var builder = SceneBuilder{stage: ref stage, source: source, options: options, variants: variants}
+    for ref variant in variants
+    {
+        builder.scene.variants.add(variant.name)
+    }
+
     builder.primNodes.resize(stage.prims.count)
     builder.primNodes.fill(NoNode)
 
@@ -36,7 +42,7 @@ func buildScene(stage: Layer, source: IAssetSource, options: ImportOptions)->Sce
 private func importLayer(root: Layer, source: IAssetSource, options: ImportOptions)->Scene fail
 {
     let composition = try compose(root, source)
-    var result      = try buildScene(composition.layer, source, options)
+    var result      = try buildScene(composition.layer, source, options, composition.variants.toSlice())
     for message in composition.missing
     {
         result.ignoredExtensions.add(deref message)
@@ -68,6 +74,9 @@ The scene then holds the stage at its `startTimeCode`:
 - Distant, sphere, rect, disk and cylinder lights, in photometric units, and cameras.
 - Skeletons, blend shapes and materials. The `UsdPreviewSurface` network of a material is read,
   unless its MaterialX network says more and holds only known nodes.
+- The variant sets that only choose materials, as [[Prism.Scene.variants]]. The materials the stage
+  selects are the ones without a variant; a selected variant named `default` is not listed. Any
+  other variant set stays with its selection, and is listed in [[Prism.Scene.ignoredExtensions]].
 - The animation of transforms, skeletons and blend shapes, as one clip. A transform stack that is not
   a translation, a rotation and a scale is sampled, and loses its shear if it has one.
 

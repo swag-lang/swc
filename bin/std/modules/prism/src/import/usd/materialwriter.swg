@@ -52,15 +52,12 @@ impl SceneWriter
         .tinted.fill(false)
         for ref mesh in .scene.meshes
         {
-            for ref primitive in mesh.primitives where primitive.material != NoMaterial
+            for ref primitive in mesh.primitives
             {
-                if primitive.colors.isEmpty()
+                .noteColors(primitive.material, not primitive.colors.isEmpty())
+                for ref mapping in primitive.variants
                 {
-                    .colored[primitive.material] = false
-                }
-                else
-                {
-                    .tinted[primitive.material] = true
+                    .noteColors(mapping.material, not primitive.colors.isEmpty())
                 }
             }
         }
@@ -68,6 +65,23 @@ impl SceneWriter
         for index in .colored.count
         {
             .colored[index] = .colored[index] and .tinted[index]
+        }
+    }
+
+    private mtd noteColors(material: u32, hasColors: bool)
+    {
+        if material == NoMaterial
+        {
+            return
+        }
+
+        if hasColors
+        {
+            .tinted[material] = true
+        }
+        else
+        {
+            .colored[material] = false
         }
     }
 

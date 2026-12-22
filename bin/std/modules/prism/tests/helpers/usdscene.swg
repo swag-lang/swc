@@ -17,11 +17,13 @@ impl Usd.IAssetSource for EmptyAssetSource
 func sceneOfUsda(body: string, metadata: string = "metersPerUnit = 1", options: ImportOptions = {})->Scene fail
 {
     var source: EmptyAssetSource
-    let text  = Format.toString("#usda 1.0\n(\n%\n)\n%", metadata, body)
-    let layer = try Usd.readText(text.toSlice(), "test.usda")
+    let text   = Format.toString("#usda 1.0\n(\n%\n)\n%", metadata, body)
+    let layer  = try Usd.readText(text.toSlice(), "test.usda")
     let assets: Usd.IAssetSource = ref source
-    let stage = try Usd.compose(layer, assets)
-    return try Usd.buildScene(stage.layer, assets, options)
+    let stage  = try Usd.compose(layer, assets)
+    var result = try Usd.buildScene(stage.layer, assets, options, stage.variants.toSlice())
+    result.ignoredExtensions.add(stage.missing.toSlice())
+    return result
 }
 
 // Returns the message of the failure of `sceneOfUsda`, empty when it succeeds.
@@ -79,12 +81,12 @@ func roundTripUsd(scene: Scene, format: Usd.FileFormat, options: Usd.ExportOptio
         let layer  = expect Usd.readLayer(unwrap source.package.read(name), name)
         let stage  = expect Usd.compose(layer, ref source)
         Swag.require(stage.missing.isEmpty())
-        return expect Usd.buildScene(stage.layer, ref source, {})
+        return expect Usd.buildScene(stage.layer, ref source, {}, stage.variants.toSlice())
     }
 
     var source = Usd.FileSource.create(null, Swag.U64.Max, 0)
     let layer  = expect Usd.readLayer(bytes.toSlice(), "scene.usd")
     let stage  = expect Usd.compose(layer, ref source)
     Swag.require(stage.missing.isEmpty())
-    return expect Usd.buildScene(stage.layer, ref source, {})
+    return expect Usd.buildScene(stage.layer, ref source, {}, stage.variants.toSlice())
 }

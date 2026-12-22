@@ -1,5 +1,4 @@
 #include "pch.h"
-#include "Main/ExitCodes.h"
 #include "Main/WorkspaceLayout.h"
 #include "Support/Os/Os.h"
 #include "Unittest/Support/Host.Tests.Linux.h"

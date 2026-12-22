@@ -2346,6 +2346,48 @@ SWC_TEST_BEGIN(InstCombine_BuildScalarPreservesStoresReadByWideVector)
 }
 SWC_TEST_END()
 
+// Displacements are signed: a vector read that starts below the slot observes its stores, and an
+// address formed below it can reach them.
+SWC_TEST_BEGIN(InstCombine_BuildScalarPreservesStoresReadFromBelowTheBase)
+{
+    const MicroReg     stack  = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg base   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg low    = MicroReg::virtualIntReg(2);
+    constexpr MicroReg high   = MicroReg::virtualIntReg(3);
+    constexpr MicroReg word   = MicroReg::virtualIntReg(4);
+    constexpr MicroReg escape = MicroReg::virtualIntReg(5);
+    constexpr MicroReg packed = MicroReg::virtualFloatReg(1);
+    const uint64_t     below8 = static_cast<uint64_t>(-8);
+    for (const bool escapes : {false, true})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadAddressRegMem(base, stack, 32, MicroOpBits::B64);
+        builder.emitLoadRegReg(low, MicroReg::intReg(2), MicroOpBits::B32);
+        builder.emitLoadRegReg(high, MicroReg::intReg(3), MicroOpBits::B32);
+        builder.emitLoadMemReg(base, 0, low, MicroOpBits::B32);
+        builder.emitLoadMemReg(base, 4, high, MicroOpBits::B32);
+        builder.emitLoadRegMem(word, base, 0, MicroOpBits::B64);
+        if (escapes)
+        {
+            builder.emitLoadAddressRegMem(escape, base, below8, MicroOpBits::B64);
+            builder.emitLoadMemReg(MicroReg::intReg(8), 0, escape, MicroOpBits::B64);
+        }
+        else
+        {
+            builder.emitLoadVecRegMem(packed, base, below8, MicroOpBits::B128);
+            builder.emitStoreVecMemReg(MicroReg::intReg(8), 0, packed, MicroOpBits::B128);
+        }
+        builder.emitLoadRegReg(MicroReg::intReg(0), word, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemReg) != (escapes ? 3 : 2))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // The same round trip on a frame slot stays scalar: inside a loop that slot
 // is slot promotion's and the vectorizer's to take.
 SWC_TEST_BEGIN(InstCombine_MemoryFoldTriple_LeavesLoopFrameSlot)

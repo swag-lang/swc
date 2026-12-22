@@ -546,12 +546,10 @@ namespace PostRaPeephole
         if (ctx.isClaimed(ref) || !MicroInstr::isCompareOrTest(inst.op))
             return false;
 
-        const MicroInstrRef jumpRef = ctx.previousRef(ref);
-        const MicroInstr*   jump    = ctx.instruction(jumpRef);
-        if (!jump || jump->op != MicroInstrOpcode::JumpCond)
-            return false;
-        const MicroInstrOperand* jumpOps = jump->ops(*ctx.operands);
-        if (!jumpOps || jumpOps[0].cpuCond == MicroCond::Unconditional)
+        const MicroInstrRef      jumpRef = ctx.previousRef(ref);
+        const MicroInstr*        jump    = ctx.instruction(jumpRef);
+        const MicroInstrOperand* jumpOps = jump ? MicroPassHelpers::conditionalJumpOperands(*jump, *ctx.operands) : nullptr;
+        if (!jumpOps)
             return false;
 
         const MicroInstrRef earlierRef = ctx.previousRef(jumpRef);

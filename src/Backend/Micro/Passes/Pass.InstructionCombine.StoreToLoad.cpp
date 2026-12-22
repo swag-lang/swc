@@ -64,22 +64,6 @@ namespace InstructionCombine
             cache.resize(static_cast<size_t>(end - cache.begin()));
         }
 
-        // Byte-range overlap test. Only meaningful when the two accesses
-        // share the same base register — different bases are handled by
-        // the caller as "may alias" since we have no pointer-provenance
-        // information.
-        // A displacement is signed. An access that ends at the base, such as
-        // the eight bytes at `[b - 8]`, would wrap its unsigned end to zero and
-        // read as disjoint from everything, itself included.
-        bool rangesOverlap(uint64_t offA, MicroOpBits bitsA, uint64_t offB, MicroOpBits bitsB)
-        {
-            const int64_t startA = static_cast<int64_t>(offA);
-            const int64_t startB = static_cast<int64_t>(offB);
-            const int64_t endA   = startA + static_cast<int64_t>(getNumBytes(bitsA));
-            const int64_t endB   = startB + static_cast<int64_t>(getNumBytes(bitsB));
-            return !(endA <= startB || endB <= startA);
-        }
-
         // The slot a load or a store names: `[base + off]`, or
         // `[base + index * scale + off]` for an indexed access.
         struct MemoryAccess
@@ -133,7 +117,7 @@ namespace InstructionCombine
                 const MicroOpBits bits     = store.bits;
                 const uint64_t    off      = store.off;
                 const bool        sameBase = entry.base == store.base && entry.index == store.index && entry.scale == store.scale;
-                const bool        disjoint = sameBase && !rangesOverlap(entry.off, entry.bits, off, bits);
+                const bool        disjoint = sameBase && !rangesOverlap(entry.off, getNumBytes(entry.bits), off, getNumBytes(bits));
                 return !sameBase || !disjoint;
             });
             cache.resize(static_cast<size_t>(end - cache.begin()));

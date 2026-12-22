@@ -252,7 +252,7 @@ impl FileStream
             const Limit = Swag.U64.Max >> 1
             if offset > Limit
             {
-                let count = 0_u64 - offset
+                let count = 0_u64 - #wrap offset
                 if count > base
                 {
                     fail Errors.BadParameterError{"seek before the start of the memory file"}

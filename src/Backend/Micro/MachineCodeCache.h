@@ -1,7 +1,6 @@
 #pragma once
 #include "Backend/Encoder/EncoderDebugInfo.h"
 #include "Backend/Micro/MicroRelocation.h"
-#include "Support/Core/ByteArray.h"
 #include "Support/Core/Utf8.h"
 
 SWC_BEGIN_NAMESPACE();

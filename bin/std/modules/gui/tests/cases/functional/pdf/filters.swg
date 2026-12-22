@@ -182,14 +182,14 @@ using Core, Pdf
     let encoded  = expect File.readAllBytes(guiTestFixturePath("pdf.ccitt-g4.bin"))
     let expected = expect File.readAllBytes(guiTestFixturePath("pdf.ccitt-g4.samples.bin"))
 
-    var params = CcittParameters{k: -1, columns: 64, rows: 48}
+    var params = Ccitt.Parameters{k: -1, columns: 64, rows: 48}
 
-    let decoded = expect decodeCcittFax(encoded.toSlice(), params)
+    let decoded = expect Ccitt.decodeFax(encoded.toSlice(), params)
     Swag.require(Slice.equals(decoded.toSlice(), expected.toSlice()))
 
     // `BlackIs1` names the sample value black takes, so the same stream decodes to the complement.
     params.blackIs1 = true
-    let inverted = expect decodeCcittFax(encoded.toSlice(), params)
+    let inverted = expect Ccitt.decodeFax(encoded.toSlice(), params)
     Swag.require(inverted.count == expected.count)
     for value, index in inverted
     {
@@ -203,9 +203,9 @@ using Core, Pdf
 {
     let encoded = expect File.readAllBytes(guiTestFixturePath("pdf.ccitt-g4.bin"))
 
-    var params = CcittParameters{k: -1, columns: 64, rows: 60}
+    var params = Ccitt.Parameters{k: -1, columns: 64, rows: 60}
 
-    let decoded = expect decodeCcittFax(encoded.toSlice(), params)
+    let decoded = expect Ccitt.decodeFax(encoded.toSlice(), params)
     Swag.require(decoded.count == 60 * 8)
     for index in 48 * 8 until decoded.count
     {
@@ -214,7 +214,7 @@ using Core, Pdf
 
     params.columns = 0
     var widthErrorOutcome: Swag.Error
-    discard catch decodeCcittFax(encoded.toSlice(), params) into widthErrorOutcome
+    discard catch Ccitt.decodeFax(encoded.toSlice(), params) into widthErrorOutcome
     let widthError = widthErrorOutcome.value()
     Swag.require(widthError != null)
 }

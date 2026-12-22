@@ -294,7 +294,7 @@ impl RayTracingScene
                 continue
             }
 
-            let testsHit = scene.testsHits(primitive.material)
+            let testsHit = scene.primitiveTestsHits(cast(u32, index))
             let geometries: [1] AccelerationGeometry = [{vertexBuffer: .positions,
                                                          vertexCount: cast(u32, scene.vertices.count),
                                                          indexBuffer: .indices,
@@ -364,7 +364,7 @@ impl RayTracingScene
             inputs.indices   = try device.createBuffer({size: indices.count, usage: .AccelerationInput}, indices.toSlice())
         }
 
-        let testsHit = scene.testsHits(record.material)
+        let testsHit = scene.primitiveTestsHits(primitive)
         let geometries: [1] AccelerationGeometry = [{vertexBuffer: inputs.positions,
                                                      vertexCount: span.vertexCount,
                                                      indexBuffer: inputs.indices,

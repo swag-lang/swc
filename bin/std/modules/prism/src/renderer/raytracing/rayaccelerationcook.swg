@@ -32,6 +32,11 @@ impl RayAccelerationCook
             key.addNumber("coverage", cast(u64, material.flags & RayScene.RayCandidateFlags))
         }
 
+        for index in scene.primitives.count where scene.variantCandidates.contains(cast(u32, index))
+        {
+            key.addNumber("variant", index)
+        }
+
         let transforms = source.worldTransforms()
         key.add("transforms", sourceBytes(transforms.toSlice()))
         for ref node in source.nodes

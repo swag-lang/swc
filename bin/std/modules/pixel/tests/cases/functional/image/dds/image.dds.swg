@@ -842,3 +842,48 @@ func ddsRoundtrip(source: Image)->Image
     let retained = expect source.decode()
     Swag.require(Slice.equals(decoded.pixels.toSlice(), retained.pixels.toSlice()))
 }
+
+// Decodes a texture large enough to use workers and compares it with slices that decode on one thread.
+func checkTextureWorkers(dxgiFormat, blockBytes, width, height: u32)
+{
+    const RowsPerSlice = 8_u32
+    let columns  = (width + 3) / 4
+    let rows     = (height + 3) / 4
+    let rowBytes = cast(u64, columns) * blockBytes
+    var blocks: Array!{u8}
+    blocks.resize(rowBytes * rows)
+    var seed = 0x2545F491_u32
+    for ref value in blocks
+    {
+        seed        ^= seed << 13
+        seed        ^= seed >> 17
+        seed        ^= seed << 5
+        deref value = cast(u8, seed >> 24)
+    }
+
+    let fixture = ddsDxgiBlockFixture(dxgiFormat, blocks.toSlice(), width, height).toArray()
+    let whole   = expect Image.decode("workers.dds", fixture.toSlice())
+    let stride  = cast(u64, whole.rowStride)
+    var row: u32
+    while row < rows
+    {
+        let count = Math.min(RowsPerSlice, rows - row)
+        let lines = Math.min(count * 4, height - row * 4)
+        let part  = blocks.toSlice()[row * rowBytes until (row + count) * rowBytes]
+        let piece = ddsDxgiBlockFixture(dxgiFormat, part, width, lines).toArray()
+        let image = expect Image.decode("slice.dds", piece.toSlice())
+        let base  = cast(u64, height - row * 4 - lines) * stride
+        Swag.require(image.pixelFormat == whole.pixelFormat)
+        Swag.require(Slice.equals(image.pixels.toSlice(), whole.pixels.toSlice()[base until base + lines * stride]))
+        row += count
+    }
+}
+
+// The sizes cross the worker thresholds and end inside a block.
+#test
+{
+    const Bc1 = 71_u32
+    const Bc7 = 98_u32
+    checkTextureWorkers(Bc7, 16, 1026, 259)
+    checkTextureWorkers(Bc1, 8, 1026, 1031)
+}

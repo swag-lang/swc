@@ -227,7 +227,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
         Swag.require(Utf8.contains(information, plugin.displayName()))
         Swag.require(Utf8.contains(information, Path.fileName(plugin.smokeFixture) orelse ""))
         Swag.require(window.infoSheet.action == null and window.infoSheet.secondary == null)
-        window.closeInformation()
+        window.toggleInformation()
     }
 }
 

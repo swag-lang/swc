@@ -50,7 +50,7 @@ impl Timeline
         let size         = .themeMetrics()
         let groupHeight  = Math.ceil(2 * size.inspector_RowGap)
         let eventPitch   = .eventHeight() + .eventGap()
-        let labelHeight  = Math.ceil(.headingFont.height + .monoFont.height + size.action_Gap)
+        let labelHeight  = Math.ceil(.headingFont.height + .monoFont.height + TraceSpacing)
         let headerHeight = Math.max(size.control_InspectorHeight, Math.max(eventPitch, labelHeight))
         let filter       = .trackFilter.toString()
         for ref display, index in .tracks
@@ -438,7 +438,7 @@ impl Timeline
 
         let size = .themeMetrics()
         let left = .clientRect().x + size.inspector_LabelGap
-        return {left, y, size.menuPopup_IconSize + size.action_Gap, height}
+        return {left, y, size.menuPopup_IconSize + TraceSpacing, height}
     }
 
     mtd paintTrackHeader(painter: *Painter, index: u32, left, y, room, height: f32)
@@ -446,7 +446,7 @@ impl Timeline
         let track      = ref .document.tracks[index]
         let size       = .themeMetrics()
         let colors     = .themeColors()
-        let gap        = size.action_Gap
+        let gap        = TraceSpacing
         let dot        = size.corner_Control
         let iconSlot   = size.menuPopup_IconSize + gap
         let detail     = track.displayDetail()

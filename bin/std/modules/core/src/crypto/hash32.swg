@@ -11,10 +11,8 @@ public interface IHash32
 
 // Returns a 32-bit hash of the bytes in `buffer`.
 //
-// Tuned for the short keys a hash table actually stores. [[Core.Hash.Crc32]] walks a lookup
-// table one byte at a time below its 64 byte unrolled block, which dominates the
-// cost of a table probe; this reads the buffer in 8 byte chunks, overlaps the
-// tail instead of stepping through it, and never reads outside the range.
+// Tuned for the short keys a hash table actually stores: it reads the buffer in 8-byte chunks,
+// overlaps the tail instead of stepping through it, and never reads outside the range.
 #[ConstExpr, Safety(.All, false)]
 public func hashBytes32(buffer: maybe [..] const u8)->u32
 {
@@ -34,9 +32,7 @@ public func hashBytes32(buffer: maybe [..] const u8)->u32
             var cursor = data
             while true
             {
-                var chunk: u64
-                Memory.copy(cast([*] void, ref chunk), cast([*] const void, cursor), #sizeof(chunk))
-                result ^= Math.littleEndianToNative(chunk)
+                result ^= Math.readLittleEndian!{u64}(cursor)
                 result *= Mix2
                 result ^= result >> 29
                 cursor += 8
@@ -49,20 +45,14 @@ public func hashBytes32(buffer: maybe [..] const u8)->u32
             // Re-reading the last 8 bytes is cheaper than a byte loop and stays in bounds
             if length & 7
             {
-                var chunk: u64
-                Memory.copy(cast([*] void, ref chunk), cast([*] const void, data + length - 8), #sizeof(chunk))
-                result ^= Math.littleEndianToNative(chunk)
+                result ^= Math.readLittleEndian!{u64}(data + length - 8)
                 result *= Mix2
             }
         }
         else if length >= 4
         {
-            var head: u32
-            var tail: u32
-            Memory.copy(cast([*] void, ref head), cast([*] const void, data), #sizeof(head))
-            Memory.copy(cast([*] void, ref tail), cast([*] const void, data + length - 4), #sizeof(tail))
-            head   = Math.littleEndianToNative(head)
-            tail   = Math.littleEndianToNative(tail)
+            let head = Math.readLittleEndian!{u32}(data)
+            let tail = Math.readLittleEndian!{u32}(data + length - 4)
             result ^= cast(u64, head) | (cast(u64, tail) << 32)
             result *= Mix2
         }

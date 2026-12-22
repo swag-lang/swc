@@ -453,7 +453,7 @@ impl Application
                 LinuxDesktop.syncInputFocus(context, surface.app)
 
             case 12:
-                surface.invalidate()
+                surface.invalidatePresentation()
 
             case 17:
                 surface.windowId = 0

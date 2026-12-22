@@ -17,7 +17,6 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Hex)
         .create       = ref createViewer
-        .readsContent = true
         .smokeFixture = "hex/sample.hex"
         .addSelectors("*")
     }
@@ -353,7 +352,6 @@ struct Panel
     details:               String
     structure:             Structure     // What the binary readers recognized; the tabs and the inspector read it.
     load:                  Viewer.BackgroundLoad!{Loaded}
-    encoded:               Array!{u8}
     services:              Viewer.HostServices
     failureReason:         String
 }
@@ -1429,22 +1427,7 @@ impl Panel
         result.grid.refreshLayout()
         result.refreshInspector()
         result.refreshZoom()
-        if let memory = host.contentBytes()
-        {
-            result.encoded.add(memory)
-            result.load.start(func|result|()->Loaded fail
-            {
-                var loaded: Loaded
-                loaded.document.openContent(#move result.encoded)
-                return loaded
-            },
-                              result)
-        }
-        else
-        {
-            result.load.start(host.fileName(), ref loadDocument, result)
-        }
-
+        result.load.start(host.fileName(), ref loadDocument, result)
         return result
     }
 

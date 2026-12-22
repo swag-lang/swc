@@ -305,8 +305,22 @@ private func writeIctRow!{T}(target: [*] T, start: u64, width: u32, planes: [..]
     return fourthColumns
 }
 
-private func writeTile!{T}(image: *Image, planes: [..] const OutputPlane, transform: OutputTransform, left, top, width, height: u32) fail
+private struct TileWork
 {
+    image:     *Image
+    planes:    [..] const OutputPlane
+    transform: OutputTransform
+    left, top, width, height: u32
+}
+
+private func writeTile!{T}(work: *TileWork, lane, lanes: u32) fail
+{
+    let image     = work.image
+    let planes    = work.planes
+    let transform = work.transform
+    let left      = work.left
+    let top       = work.top
+    let width     = work.width
     var scales: [4] OutputScale
     const TargetMax = (1_u32 << (#sizeof(T) * 8)) - 1
     for plane, channel in planes
@@ -315,7 +329,8 @@ private func writeTile!{T}(image: *Image, planes: [..] const OutputPlane, transf
         scales[channel] = {midpoint, (1_u32 << plane.precision) - 1, TargetMax}
     }
 
-    for y in height
+    let height = cast(u64, work.height)
+    for y in cast(u32, height * lane / lanes) until cast(u32, height * (lane + 1) / lanes)
     {
         try Jpg.checkDecodeCancellation()
         let bottom = cast(u64, image.height) - 1 - top - y
@@ -346,7 +361,7 @@ private func writeTile!{T}(image: *Image, planes: [..] const OutputPlane, transf
     }
 }
 
-internal func writeReconstructedTile(image: *Image, planes: [..] const OutputPlane, transform: OutputTransform, left, top, width, height: u32) fail
+internal func writeReconstructedTile(image: *Image, planes: [..] const OutputPlane, transform: OutputTransform, left, top, width, height: u32, useWorkers = false) fail
 {
     let format = try outputFormat(planes)
     if not image.isValid() or
@@ -381,12 +396,14 @@ internal func writeReconstructedTile(image: *Image, planes: [..] const OutputPla
         }
     }
 
+    var work  = TileWork{image, planes, transform, left, top, width, height}
+    let lanes = useWorkers ? Math.min(laneCount(area), height) : 1_u32
     if format.bitsPerPixel() / planes.count == 8
     {
-        try writeTile!{u8}(image, planes, transform, left, top, width, height)
+        try runLanes(ref work, lanes, func(input, lane, lanes) fail => try writeTile!{u8}(input, lane, lanes))
     }
     else
     {
-        try writeTile!{u16}(image, planes, transform, left, top, width, height)
+        try runLanes(ref work, lanes, func(input, lane, lanes) fail => try writeTile!{u16}(input, lane, lanes))
     }
 }

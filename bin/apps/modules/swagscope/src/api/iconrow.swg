@@ -5,9 +5,9 @@ using Gui
 
 // Side of a reading cell on the line of readings at the foot of a document, and the glyph in it.
 //
-// The line is quieter than a command bar: its cells are the 32 of every button of the chart, and
-// they carry the 16 of every glyph.
-const ReadingCellSize = 32.0
+// The line is quieter than a command bar: its cells are 28 wide, as the ones of the
+// top strip are, and they carry the 16 of every glyph.
+const ReadingCellSize = 28.0
 
 // Reports whether `wnd` is an icon cell: a button that shows a glyph and no words.
 func isIconCell(wnd: *Wnd)->bool

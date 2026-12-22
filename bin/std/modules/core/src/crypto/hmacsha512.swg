@@ -7,25 +7,6 @@ alias HmacSha512Digest = [64] u8
 // Stores an HMAC-SHA-384 result as 48 bytes in network order.
 alias HmacSha384Digest = [48] u8
 
-#[Swag.Inline]
-internal func writeSha512HmacDigest!{Words: u64}(digest: [*] const u64, output: [*] u8)
-{
-    let destination = cast([*] u64, output)
-    for pair in Words / 2
-    {
-        let index = pair * 2
-        Math.Simd.store(destination + index, Math.nativeToBigEndian(Math.Simd.load(digest + index)))
-    }
-}
-
-#[Swag.Inline]
-internal func sha512DigestBytes!{Words: u64}(digest: [Words] u64)->[Words * #sizeof(u64)] u8
-{
-    var result: #returntype
-    writeSha512HmacDigest!{Words}(digest.buffer, result.buffer)
-    return result
-}
-
 // Computes HMAC-SHA-512 incrementally while keeping its keyed state opaque.
 #[Swag.NoCopy, Swag.Opaque]
 public struct HmacSha512
@@ -53,29 +34,7 @@ public impl HmacSha512
             .clear()
         }
 
-        var pad: [Hash.Sha512BlockSize] u8
-        if key.count > Hash.Sha512BlockSize
-        {
-            var hashed = sha512DigestBytes(Hash.Sha512.compute(key))
-            Swag.memcpy(ref pad[0], ref hashed[0], #sizeof(hashed))
-            secureClear(hashed)
-        }
-        else if key.count
-        {
-            Swag.memcpy(ref pad[0], key.buffer, key.count)
-        }
-
-        .inner.reset()
-        xorSha2HmacPad!{0x36, Hash.Sha512BlockSize}(pad.buffer)
-        .inner.update(pad)
-
-        .outer.reset()
-
-        // Convert the inner pad into the outer pad in the same buffer.
-        xorSha2HmacPad!{0x36 ^ 0x5C, Hash.Sha512BlockSize}(pad.buffer)
-        .outer.update(pad)
-        .initialized = true
-        secureClear(pad)
+        keySha2Hmac!{#typeof(deref me), Hash.Sha512BlockSize}(me, key)
     }
 
     // Includes `data` in the running authentication code.
@@ -92,7 +51,7 @@ public impl HmacSha512
         let innerDigest = .inner.finishHmacInner()
         let outerDigest = .outer.finishHmacOuter(innerDigest)
         var result: #returntype
-        writeSha512HmacDigest!{8}(outerDigest, result.buffer)
+        writeSha2Digest!{u64, 8}(outerDigest, result.buffer)
         .clear()
         return result
     }
@@ -148,29 +107,7 @@ public impl HmacSha384
             .clear()
         }
 
-        var pad: [Hash.Sha512BlockSize] u8
-        if key.count > Hash.Sha512BlockSize
-        {
-            var hashed = sha512DigestBytes(Hash.Sha384.compute(key))
-            Swag.memcpy(ref pad[0], ref hashed[0], #sizeof(hashed))
-            secureClear(hashed)
-        }
-        else if key.count
-        {
-            Swag.memcpy(ref pad[0], key.buffer, key.count)
-        }
-
-        .inner.reset()
-        xorSha2HmacPad!{0x36, Hash.Sha512BlockSize}(pad.buffer)
-        .inner.update(pad)
-
-        .outer.reset()
-
-        // Convert the inner pad into the outer pad in the same buffer.
-        xorSha2HmacPad!{0x36 ^ 0x5C, Hash.Sha512BlockSize}(pad.buffer)
-        .outer.update(pad)
-        .initialized = true
-        secureClear(pad)
+        keySha2Hmac!{#typeof(deref me), Hash.Sha512BlockSize}(me, key)
     }
 
     // Includes `data` in the running authentication code.
@@ -187,7 +124,7 @@ public impl HmacSha384
         let innerDigest = .inner.finishHmacInner()
         let outerDigest = .outer.finishHmacOuter(innerDigest)
         var result: #returntype
-        writeSha512HmacDigest!{6}(outerDigest, result.buffer)
+        writeSha2Digest!{u64, 6}(outerDigest, result.buffer)
         .clear()
         return result
     }

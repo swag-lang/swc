@@ -397,6 +397,21 @@ bool SemaHelpers::expressionBorrowsStorage(Sema& sema, AstNodeRef nodeRef)
     if (node.is(AstNodeId::NamedArgument))
         return expressionBorrowsStorage(sema, node.cast<AstNamedArgument>().nodeArgRef);
 
+    // An implicit dereference reads the pointed value, which stays with its owner.
+    if (const auto* cast = node.safeCast<AstCastExpr>())
+    {
+        const TypeInfo* sourceType = sema.viewStored(cast->nodeExprRef, SemaNodeViewPartE::Type).type();
+        const TypeInfo* valueType  = sema.viewType(nodeRef).type();
+        if (sourceType)
+            sourceType = &sourceType->unwrapAliasTypeOrSelf(sema.ctx());
+        if (sourceType && valueType && (sourceType->isAnyPointer() || sourceType->isReference()))
+        {
+            const TypeInfo& pointedType = sema.typeMgr().get(sourceType->payloadTypeRef()).unwrapAliasTypeOrSelf(sema.ctx());
+            if (pointedType.typeRef() == valueType->unwrapAliasTypeOrSelf(sema.ctx()).typeRef())
+                return true;
+        }
+    }
+
     return sema.isLValueStored(nodeRef) || node.is(AstNodeId::ConditionalExpr) || node.is(AstNodeId::NullCoalescingExpr);
 }
 

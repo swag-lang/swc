@@ -96,15 +96,18 @@ using Core, Gui, Swag, Viewers.DiskUsage
 #test
 {
     let scratch = Testing.tempFilePath("scope-index-pause-", "")
-    let first   = Path.combine(scratch, "first")
-    let second  = Path.combine(scratch, "second")
+    let first   = Path.combine(scratch, "scope-index-Perso")
+    let second  = Path.combine(scratch, "scope-index-Person")
     expect Directory.create(first, recurse: true)
     expect Directory.create(second)
     defer discard catch Directory.delete(scratch, recurse: true)
     const FirstName = "one-scope-index-fixture.txt"
     const SecondName = "two-scope-index-fixture.txt"
+    const MovieName = "scope-index-lens-tint.mp4"
     expect File.writeAllText(Path.combine(first, FirstName), "one")
     expect File.writeAllText(Path.combine(second, SecondName), "two")
+    expect File.writeAllText(Path.combine(second, "scope-index-Perso"), "a file with the same name")
+    expect File.writeAllText(Path.combine(first, MovieName), "")
 
     var host: Testing.HeadlessHost
     host.setup(480, 320)
@@ -171,16 +174,30 @@ using Core, Gui, Swag, Viewers.DiskUsage
     }
 
     let indexed = findPublishedFiles("scope-index-fixture.txt", 64)
-    Swag.require(indexed.count == 2 and indexed.paths.count == 2)
+    Swag.require(indexed.count == 2 and indexed.entries.count == 2)
     var foundFirst, foundSecond: bool
-    for path in indexed.paths
+    for ref hit in indexed.entries
     {
-        foundFirst = foundFirst or Path.equals(path.toString(), Path.combine(first, FirstName))
-        foundSecond = foundSecond or Path.equals(path.toString(), Path.combine(second, SecondName))
+        Swag.require(not hit.directory)
+        foundFirst = foundFirst or Path.equals(hit.path, Path.combine(first, FirstName))
+        foundSecond = foundSecond or Path.equals(hit.path, Path.combine(second, SecondName))
     }
     Swag.require(foundFirst and foundSecond)
     let bounded = findPublishedFiles("scope-index-fixture.txt", 1)
-    Swag.require(bounded.count == 2 and bounded.paths.count == 1)
+    Swag.require(bounded.count == 2 and bounded.entries.count == 1)
+
+    let folder = findPublishedFiles("scope-index-perso/", 1)
+    Swag.require(folder.count == 1 and folder.entries.count == 1)
+    Swag.require(folder.entries[0].directory and Path.equals(folder.entries[0].path, first))
+    let child = expect searchIndexedFiles("scope-index-Perso/.txt", 1, scratch)
+    Swag.require(child.count == 1 and Path.equals(child.paths[0], Path.combine(first, FirstName)))
+    let absolute = expect searchIndexedFiles(Format.toString("%/.txt", first), 1, scratch)
+    Swag.require(absolute.count == 1 and Path.equals(absolute.paths[0], child.paths[0]))
+    #static if WINDOWS
+    {
+        let native = findPublishedFiles("scope-index-Perso\\", 1)
+        Swag.require(native.count == 1 and Path.equals(native.entries[0].path, first))
+    }
 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.lens.open("/scope-index-fixture.txt")
@@ -199,6 +216,8 @@ using Core, Gui, Swag, Viewers.DiskUsage
         for ref entry in section.entries where entry.title == SecondName
         {
             Swag.require(entry.id == ViewerCommands.Open and entry.pathDetail and Path.equals(entry.detail, second))
+            let fileGlyph = window.theme().fileGlyph(SecondName, false)
+            Swag.require(entry.glyph.index == fileGlyph.index and entry.glyph.color == fileGlyph.color)
             displayed = true
         }
     }
@@ -281,5 +300,35 @@ using Core, Gui, Swag, Viewers.DiskUsage
     host.pump()
     completeQueuedViewerFile(ref host, window)
     Swag.require(Path.equals(window.currentFile, file) and window.currentView and not window.isExploring())
+
+    window.lens.open(Format.toString("/scope-index-Perso/%", MovieName))
+    while window.fileLensSearch.load.started
+    {
+        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
+        host.pump()
+        Threading.Thread.sleep(1_ms)
+    }
+    let movie = unwrap window.lens.chosenEntry()
+    let movieGlyph = window.theme().fileGlyph(MovieName, false)
+    Swag.require(movie.title == MovieName and movie.glyph.index == movieGlyph.index)
+    Swag.require(movie.glyph.color == movieGlyph.color and movie.glyph.color.a != 0)
+
+    window.lens.open("/scope-index-Perso/")
+    while window.fileLensSearch.load.started
+    {
+        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
+        host.pump()
+        Threading.Thread.sleep(1_ms)
+    }
+    let directory = unwrap window.lens.chosenEntry()
+    let folderGlyph = window.theme().fileGlyph(directory.title, true)
+    Swag.require(directory.title == "scope-index-Perso" and directory.id == ViewerCommands.Explore)
+    Swag.require(directory.glyph.index == folderGlyph.index and directory.glyph.color == folderGlyph.color and folderGlyph.color.a != 0)
+    host.keyPress(.Return)
+    host.pump()
+    Swag.require(window.isExploring())
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    Swag.require(Path.equals(explorer.listing.path, first))
     window.destroy()
 }

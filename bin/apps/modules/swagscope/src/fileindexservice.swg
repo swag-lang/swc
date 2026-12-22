@@ -78,6 +78,18 @@ struct SearchResults
     paths: Array!{String}
 }
 
+struct IndexedFile
+{
+    path: String
+    directory: bool
+}
+
+struct IndexedFiles
+{
+    count: u64
+    entries: Array!{IndexedFile}
+}
+
 private struct IndexRequest
 {
     path: String
@@ -203,7 +215,8 @@ func searchIndexedFiles(text: string, limit: u64, root: string)->SearchResults f
     }
 
     var ids: Array!{u32}
-    var result = SearchResults{count: storage.index.search(text, ref ids, limit)}
+    let query = FileSearchQuery.create(text)
+    var result = SearchResults{count: query.search(ref storage.index, ref ids, limit)}
     for id in ids
     {
         result.paths.add(storage.index.path(id))
@@ -256,9 +269,10 @@ func hasPublishedFileIndex()->bool
     return false
 }
 
-func findPublishedFiles(text: string, limit: u64)->SearchResults
+func findPublishedFiles(text: string, limit: u64)->IndexedFiles
 {
     let roots = g_FileIndexes.publishedRoots()
+    let query = FileSearchQuery.create(text)
     var result: #returntype
     var ids: Array!{u32}
     var seen: HashSet!{String}
@@ -291,7 +305,7 @@ func findPublishedFiles(text: string, limit: u64)->SearchResults
 
         // Disjoint indexes only need paths for rows the lens can display.
         let overlaps = hasParent or not childRoots.isEmpty()
-        let matches = storage.index.search(text, ref ids, overlaps ? Swag.U64.Max : limit - result.paths.count)
+        let matches = query.search(ref storage.index, ref ids, overlaps ? Swag.U64.Max : limit - result.entries.count)
         if not overlaps
         {
             result.count += matches
@@ -302,7 +316,7 @@ func findPublishedFiles(text: string, limit: u64)->SearchResults
             {
                 return result
             }
-            let path = storage.index.path(id)
+            var path = storage.index.path(id)
             if overlaps
             {
                 var shared = hasParent
@@ -326,9 +340,9 @@ func findPublishedFiles(text: string, limit: u64)->SearchResults
                 }
                 result.count += 1
             }
-            if result.paths.count < limit
+            if result.entries.count < limit
             {
-                result.paths.add(path)
+                result.entries.add({path: #move path, directory: storage.index.entry(id).attributes.has(.Directory)})
             }
         }
     }

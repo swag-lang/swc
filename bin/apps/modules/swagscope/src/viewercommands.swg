@@ -1041,7 +1041,7 @@ impl ViewerWindow
 
             with let entry = section.addEntry(name, #move found)
             {
-                .glyph      = me.theme().icon(.Folder, me.themeMetrics().menuPopup_IconSize)
+                .glyph      = me.theme().fileGlyph(name, true, me.themeMetrics().menuPopup_IconSize)
                 .detail     = folder
                 .monoDetail = true
                 let exploring = me.isExploring()
@@ -1059,9 +1059,24 @@ impl ViewerWindow
         search.request(me, results.query)
 
         // Filter the previous answer against the current input while the full search runs.
-        let count = search.resultsQuery == results.query ? cast(u32, Math.min(search.results.count, Swag.U32.Max)) : 0_u32
-        .addFileSection(results, texts.lens_IndexedFiles, search.results.paths.toSlice(), LensFilesAlone, remember: true, indexed: true, total: count)
-        if results.entryCount()
+        let query = FileSearchQuery.create(results.query)
+        let nameQuery = Lens.Query.create(query.name())
+        let current = search.resultsQuery == results.query
+        let count = current ? cast(u32, Math.min(search.results.count, Swag.U32.Max)) : 0_u32
+        var matches: maybe *Lens.Section
+        for ref item in search.results.entries where current or query.matches(item.path, item.directory)
+        {
+            if not matches
+            {
+                matches = results.addSection(texts.lens_IndexedFiles, count)
+            }
+            let name = Path.fileName(item.path) orelse item.path.toString()
+            let entry = matches.addEntry(name, Lens.match(nameQuery, name))
+            entry.id = item.directory ? ViewerCommands.Explore : ViewerCommands.Open
+            entry.pathDetail = true
+            .describeFileResult(entry, item.path, item.directory)
+        }
+        if matches
         {
             return
         }
@@ -1080,7 +1095,7 @@ impl ViewerWindow
     }
 
     // Adds the files of `files` whose name answers the query of `results` as one section of the lens.
-    private mtd addFileSection(results: *Lens.Results, label: string, files: [..] const String, limit: u64, remember: bool, indexed = false, total = 0_u32)
+    private mtd addFileSection(results: *Lens.Results, label: string, files: [..] const String, limit: u64, remember: bool)
     {
         var section: maybe *Lens.Section
         for one in files
@@ -1091,7 +1106,7 @@ impl ViewerWindow
             }
 
             let file = one.toString()
-            if not indexed and file == .currentFile.toString()
+            if file == .currentFile.toString()
             {
                 continue
             }
@@ -1105,31 +1120,29 @@ impl ViewerWindow
 
             if not section
             {
-                section = results.addSection(label, total)
+                section = results.addSection(label)
             }
 
-            var pluginIndex = Swag.U64.Max
-            with let entry  = section.addEntry(name, #move found)
+            let entry = section.addEntry(name, #move found)
+            entry.id = remember ? ViewerCommands.Open : ViewerCommands.OpenSibling
+            .describeFileResult(entry, file, false)
+        }
+    }
+
+    private mtd describeFileResult(entry: *Lens.Entry, path: string, directory: bool)
+    {
+        entry.detail     = Path.directoryName(path) orelse ""
+        entry.monoDetail = true
+        entry.glyph      = .theme().fileGlyph(entry.title, directory, .themeMetrics().menuPopup_IconSize)
+        entry.arguments.add(Format.toString("--path=%", path))
+        entry.openMenu = func|window = me|(row, point)
+        {
+            var options: PathOptions
+            let arguments = CommandLine.argumentViews(row.arguments.toSlice())
+            catch
             {
-                .detail     = Path.directoryName(file) orelse ""
-                .monoDetail = true
-                .pathDetail = indexed
-                .id         = remember ? ViewerCommands.Open : ViewerCommands.OpenSibling
-                .arguments.add(Format.toString("--path=%", file))
-                .openMenu = func|window = me|(row, point)
-                {
-                    var options: PathOptions
-                    let arguments = CommandLine.argumentViews(row.arguments.toSlice())
-                    catch
-                    {
-                        discard try CommandLine.parse(ref options, arguments.toSlice())
-                        window.showLensPathActions(options.path, point)
-                    }
-                }
-                if me.index.namePlugin(file, ref pluginIndex)
-                {
-                    .glyph = me.pluginIcon(ref me.index.plugins[pluginIndex], me.themeMetrics().menuPopup_IconSize)
-                }
+                discard try CommandLine.parse(ref options, arguments.toSlice())
+                window.showLensPathActions(options.path, point)
             }
         }
     }

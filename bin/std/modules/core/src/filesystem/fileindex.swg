@@ -1050,7 +1050,8 @@ impl Index
     // Finds names containing the query, ignoring Latin case. Results are entry identifiers.
     //
     // The limit bounds returned identifiers. Set `countAll` to false to stop at the limit.
-    mtd const search(query: string, results: *Array!{u32}, limit = Swag.U64.Max, countAll = true)->u64
+    // When supplied, `accept` can exclude a matching entry by its identifier before it is counted.
+    mtd const search(query: string, results: *Array!{u32}, limit = Swag.U64.Max, countAll = true, accept: maybe func||(u32)->bool = null)->u64
     {
         results.clear()
         let folded = String.toLower(query)
@@ -1063,7 +1064,8 @@ impl Index
             }
 
             let bytes = .folded.toSlice()[item.foldedOffset until item.foldedOffset + item.foldedLength]
-            if folded.isEmpty() or Utf8.contains(cast(string, bytes), folded.toString())
+            if (folded.isEmpty() or Utf8.contains(cast(string, bytes), folded.toString())) and
+               (not accept or accept(cast(u32, id)))
             {
                 if matches < limit
                 {

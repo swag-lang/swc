@@ -4,12 +4,12 @@ using Core, Gui
 
 struct FileLensSearch
 {
-    load: Viewer.BackgroundLoad!{SearchResults}
+    load: Viewer.BackgroundLoad!{IndexedFiles}
     timer: maybe *Timer
     query: String
     location: String
     revision: u64
-    results: SearchResults
+    results: IndexedFiles
     resultsQuery: String
     warming: bool
 }
@@ -46,7 +46,7 @@ impl FileLensSearch
         .revision = revision
         .location = path
         let search = me
-        .load.start(func|search|()->SearchResults fail
+        .load.start(func|search|()->IndexedFiles fail
         {
             if fileIndexPaused()
             {
@@ -81,7 +81,7 @@ impl FileLensSearch
         }
 
         let cancelled = .load.task.isCancelled()
-        var found: SearchResults
+        var found: IndexedFiles
         discard .load.finishDiagnostic(ref found)
         if cancelled
         {

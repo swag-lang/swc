@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: GBR video, luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns video, sequence, and picture parameter-set parsing and capability checks.
 //
 #global namespace Hevc
@@ -312,7 +312,7 @@ impl Sps
     mtd const visibleHeight()->u32 => .height - (.cropTop + .cropBottom) * .subHeightC
 
     // Reads one sequence parameter set, clause 7.3.2.2.1.
-    mtd read(reader: *BitReader, allowIdentityMatrix = false) fail
+    mtd read(reader: *BitReader) fail
     {
         .sampleAspectWidth  = 1
         .sampleAspectHeight = 1
@@ -514,7 +514,7 @@ impl Sps
         }
 
         .derive()
-        try .validate(allowIdentityMatrix)
+        try .validate()
         .valid = true
     }
 
@@ -535,13 +535,8 @@ impl Sps
     }
 
     // Rejects a sequence this decoder cannot reconstruct.
-    private mtd const validate(allowIdentityMatrix: bool) fail
+    private mtd const validate() fail
     {
-        if .chromaFormatIdc == 3 and .matrixCoefficients == 0 and not allowIdentityMatrix
-        {
-            fail UnsupportedFormatError{"HEVC 4:4:4 video requires YCbCr color"}
-        }
-
         if not .width or not .height
         {
             fail InvalidFormatError{"HEVC sequence declares an empty picture"}

@@ -3449,6 +3449,12 @@ impl IVideoSignatureProbe for Decoder
     }
 }
 
+impl IVideoContainerProbe for Decoder
+{
+    // The tracks lie past the prefix when long headers or attachments come first.
+    mtd impl matchesContainer(bytes: [..] const u8)->bool => bytes.count >= 4 and Slice.equals(bytes[until 4], [0x1A, 0x45, 0xDF, 0xA3])
+}
+
 impl IDecoder for Decoder
 {
     mtd impl format()->StreamFormat => {"Matroska multimedia container", ".mkv;.webm;.mka"}

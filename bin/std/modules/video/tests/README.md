@@ -3087,5 +3087,11 @@ three planes as `ffmpeg -flags bitexact -idct simple` decodes them.
 | `ffmpeg-mpeg2-mp2.mp4` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 11,263 | `303263ec51dfe9a56b3d859a005adbd4b7b8d87c258fcd24903a95499f46dcb0` |
 | `ffmpeg-mjpeg-mp2.avi` | Its sound with `testsrc2=s=64x48:r=25 -t 0.48 -c:v mjpeg -q:v 20` | 23,010 | `033c81106297a39f9255681c146c8e040a02603826e42f3280df9bf456122a77` |
 | `ffmpeg-mpeg2-mp2.pcm` | FFmpeg's decode of that sound, PCM16 | 46,080 | `1b63353e1df4d1b773bf8d4b51099ed0a3ac5f0f230f7addf386186670118985` |
+| `ffmpeg-mpeg2-pcm16-stereo.vob` | Six pictures of `ffmpeg-mpeg2.mkv` with 0.12 s of sines, `-c:a pcm_dvd -sample_fmt s16`, stereo | 26,624 | `a7256e25bce6d3d63baaa7bc061b71781e4bd8734a6e7486f99fdb573fff4d5d` |
+| `ffmpeg-mpeg2-pcm16-stereo.pcm` | FFmpeg's decode of that sound, PCM16 | 23,040 | `656e6454b7f0b94fa5d51e582b40de8a46d761c060d786fd4500bcee14521786` |
+| `ffmpeg-mpeg2-pcm24-stereo.vob` | Six pictures of `ffmpeg-mpeg2.mkv` with 0.12 s of sines, `-c:a pcm_dvd -sample_fmt s32`, stereo | 38,912 | `da3ec1c01e74846bbc5dbf1a7a83ce9efdae3083627e11ed1770a2cbbe7f65a0` |
+| `ffmpeg-mpeg2-pcm24-stereo.pcm` | FFmpeg's decode of that sound, PCM16 | 23,040 | `bc5162cc7e7ff5fb9745ca25b96ec8b02afb5bc13fd4d7128f15bac304366a13` |
+| `ffmpeg-mpeg2-pcm16-5.1.vob` | Six pictures of `ffmpeg-mpeg2.mkv` with 0.12 s of sines, `-c:a pcm_dvd -sample_fmt s16`, 5.1 | 73,728 | `532fd619e522d41e274a2d6ba31f61aa8f286b02e3bfeb3f0faa9f72a9240b64` |
+| `ffmpeg-mpeg2-pcm16-5.1.pcm` | FFmpeg's decode of that sound, PCM16 | 69,120 | `b2624abca831296e55f68e431c4491784e7f6cbb41d9baa67ea9d259039523c4` |
 
 All of them are synthetic and use the license of this repository.

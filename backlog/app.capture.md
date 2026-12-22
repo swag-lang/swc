@@ -173,18 +173,18 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 - Done when: the combined call survives repeated runs from the maximized mixed-DPI state with a
   regression test at the owning boundary, or the current `Surface` is shown not to reproduce it.
 
-### app.capture.021 — Move remaining capture export work off the interface thread
+### app.capture.021 — Move the exports of private recordings off the interface thread
 
-- Evidence: video exports with unannotated source pixels now use one owned, cancellable worker
-  job for streaming copies, source-preserving trims and conversion; bulk library exports advance
-  only after publication. Still-image encoding and in-place saves also write on workers, and
-  replacing an existing linked image commits its up-to-date state after success. Composition and
-  timed exports that need the editor renderer still run on the interface thread.
-- Next: move renderer-independent image composition and timed animation work into owned jobs;
-  then find a bounded handoff for renderer-bound video frames. Preserve save order and failure
-  reports, including when the editor closes immediately.
-- Done when: these paths leave the interface responsive and cancel, failure and window-close
-  release each result without disturbing save ordering.
+- Evidence: every other export of a recording (save, linked update, library export, copy) runs on
+  its own cancellable thread from a detached copy of the document, and borrows the interface only
+  to compose a frame that shows an annotation. Updating the source of a private recording and
+  copying a private recording still encode on the interface thread, as do the pictures of private
+  captures and the linked pictures of the in-place editor.
+- Next: replace a private source from a job that keeps its editor closed to edits until the
+  result is opened again, and check the mount before publication; then give the private clipboard
+  copy the same job, with the file removed when the clipboard or the mount changes.
+- Done when: these paths leave the interface responsive, and cancel, failure, a lost mount and
+  window-close leave neither a partial file nor a private copy outside its mount.
 - Related: app.capture.025, app.capture.037, language.parallelism.001
 
 ### app.capture.025 — Capture image chunks have no measured alternative to deflate

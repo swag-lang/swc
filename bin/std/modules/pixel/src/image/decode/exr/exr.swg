@@ -1,12 +1,11 @@
 //! Format: OpenEXR scanline and tiled decoder.
 //! Supported: Single-part and multipart RGB, RGBA, or Y scanline and level-zero tiled images,
 //!            with half/float channels and no compression, RLE, ZIPS, ZIP, or PIZ lossless compression.
-//!            PXR24 and B44/B44A decode half and float channels with the standard half-channel mapping.
+//!            PXR24, B44/B44A and DWAA/DWAB decode half and float channels.
 //!            Single-part multiview images can read the unqualified channels of their default view.
 //!            An auxiliary Z plane does not affect the default color projection.
 //!            Retains both header windows and can project onto the display window.
-//! Not supported: Lower mipmap/ripmap levels, deep, subsampled, UINT, DWA/HTJ2K data,
-//!                B44/B44A perceptually linear HALF channels,
+//! Not supported: Lower mipmap/ripmap levels, deep, subsampled, UINT, HTJ2K data,
 //!                or selecting named views and layers.
 //! Role: This file reconstructs high-dynamic-range channels into half/full-float Pixel images.
 //
@@ -26,7 +25,8 @@ func scanlinesPerChunk(compression: u8)->u64
     switch compression
     {
     case 3, Pxr24Compression: return 16
-    case PizCompression, B44Compression, B44ACompression: return 32
+    case PizCompression, B44Compression, B44ACompression, DwaaCompression: return 32
+    case DwabCompression:     return 256
     default: return 1
     }
 }
@@ -400,7 +400,7 @@ func undoZipPredictor(data: [..] u8, reordered: *Array!{u8})
     }
 }
 
-private func decodeRleScanline(packed: [..] const u8, expected: u64, decoded: *Array!{u8}) fail
+func decodeRleScanline(packed: [..] const u8, expected: u64, decoded: *Array!{u8}) fail
 {
     // Complete later packets overwrite any unconsumed bytes in the scratch row.
     const VectorBytes = #sizeof(Simd.U8x16)
@@ -934,6 +934,7 @@ func writeGrayscaleChunk(image: *Image, channels: [..] const Channel, source: [.
 struct ScanlineLayout
 {
     channelOffsets:        [4] u64
+    toLinear:              maybe [..] const u16     // Half lookup of DWA planes and perceptually linear B44 channels.
     grayBytes, alphaBytes: u8
     grayscale, grayHalf, halfColor, floatColor, alphaFirst: bool
 }
@@ -963,6 +964,7 @@ struct ScanlineScratch
 {
     zlib:      Compress.ZLib
     piz:       PizScratch
+    dwa:       DwaScratch
     unpacked:  Array!{u8}
     reordered: Array!{u8}
     smallCache, largeCache: ScanlineCache
@@ -1123,10 +1125,9 @@ impl Part
             fail InvalidFormatError{"OpenEXR scanline image has a tile description"}
         }
 
-        let b44 = isB44(result.compression)
-        if result.compression > Pxr24Compression and not b44
+        if result.compression > DwabCompression
         {
-            fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, PIZ, PXR24, B44, or B44A"}
+            fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, PIZ, PXR24, B44, B44A, DWAA, or DWAB"}
         }
 
         let width  = result.windows.data.width()
@@ -1149,11 +1150,6 @@ impl Part
         var filePixelBytes: u64
         for channel in result.channels
         {
-            if b44 and channel.pixelType == 1 and channel.pLinear
-            {
-                fail UnsupportedFormatError{"OpenEXR B44 perceptually linear half channels are not supported"}
-            }
-
             let component = channelComponent(channel.name)
             switch component
             {
@@ -1463,7 +1459,11 @@ impl Part
             }
             else if isB44(.compression)
             {
-                try decodeB44(pixels, chunk.expected, cast(u64, chunk.width), cast(u64, chunk.rows), .channels.toSlice(), ref scratch.reordered)
+                try decodeB44(pixels, chunk.expected, cast(u64, chunk.width), cast(u64, chunk.rows), .channels.toSlice(), layout.toLinear orelse [], ref scratch.reordered)
+            }
+            else if isDwa(.compression)
+            {
+                try decodeDwa(pixels, chunk.expected, cast(u64, chunk.width), cast(u64, chunk.rows), .channels.toSlice(), unwrap layout.toLinear, scratch)
             }
             else
             {
@@ -1580,6 +1580,12 @@ impl Part
         if .compression == 2 and .chunkCount >= 128
         {
             return 192 * 1024
+        }
+
+        // DWA spends its time on transforms, so few compressed bytes already hold many samples.
+        if isDwa(.compression)
+        {
+            return 128 * 1024
         }
 
         return ParallelZipBytes
@@ -1821,12 +1827,25 @@ impl Part
             result.fill(Argb.Black)
         }
 
+        var toLinear: Array!{u16}
+        if isDwa(.compression)
+        {
+            toLinear = buildDwaLinearTable()
+        }
+        else if isB44(.compression)
+        {
+            for ref channel in .channels where channel.pLinear and not toLinear.count
+            {
+                toLinear = buildB44LinearTable()
+            }
+        }
+
         // Each scanline repeats every encoded plane, including those unused by this view.
         let channelOffsets = .colorOffsets(result.width)
         let floatColor     = not grayscale and not halfColor and not .halfColorMask
         let linesPerChunk  = scanlinesPerChunk(.compression)
         var seenRows: Array!{bool}
-        var layout:   ScanlineLayout = {channelOffsets, grayBytes, alphaBytes, grayscale, grayHalf, halfColor, floatColor, alphaFirst}
+        var layout:   ScanlineLayout = {channelOffsets, toLinear.toSlice(), grayBytes, alphaBytes, grayscale, grayHalf, halfColor, floatColor, alphaFirst}
 
         if .tiled
         {
@@ -1862,7 +1881,8 @@ impl Part
 
         // Only index the smaller ZIPS files when workers can split their scanlines.
         let parallelCompression = compressed and (buffer.count >= ParallelZipBytes or Swag.workerCount() > 1)
-        if .chunkCount >= 8 and (largePacking or parallelCompression)
+        let minimumChunks       = .compression == DwabCompression ? 2_u64 : 8_u64
+        if .chunkCount >= minimumChunks and (largePacking or parallelCompression)
         {
             try .decodeScanlineBatches(buffer, index, multipart, linesPerChunk, largePacking, options, ref result, ref layout, ref seenRows)
             return result

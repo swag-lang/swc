@@ -77,6 +77,7 @@ func findPacketCodec(encoding: SoundFileEncoding)->PacketCodecDesc
     case .AdpcmMs, .AdpcmIma: return Adpcm.packetCodec()
     case .Vorbis: return Vorbis.packetCodec()
     case .Opus:   return Opus.packetCodec()
+    case .PcmDvd: return dvdPcmPacketCodec()
     default:      break
     }
 

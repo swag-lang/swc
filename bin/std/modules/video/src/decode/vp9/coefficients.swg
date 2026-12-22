@@ -11,16 +11,16 @@ using Core.Math
 // These are the rare tokens, so the reader's fields make one round trip here and the common
 // path in [[readTransformCoefficients]] stays small.
 #[Swag.NoInline]
-private func readLargeMagnitude(reader: *RangeReader, pareto: [*] const u8, energy: [*] u8)->s32 fail
+private func readLargeMagnitude(reader: *RangeReader, pareto: [*] const u8, energy: [*] u8, bitDepth: u32)->s32 fail
 {
     const Minimum = [5_s32, 7, 11, 19, 35, 67]
-    const Bits    = [1_u32, 2, 3, 4, 5, 14]
-    const Extra: [6, 14] u8 = [[159, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-                               [165, 145, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-                               [173, 148, 140, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-                               [176, 155, 140, 135, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-                               [180, 157, 141, 134, 130, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-                               [254, 254, 254, 252, 249, 243, 230, 196, 177, 153, 140, 133, 130, 129]]
+    const Bits    = [1_u32, 2, 3, 4, 5, 18]
+    const Extra: [6, 18] u8 = [[159, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                               [165, 145, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                               [173, 148, 140, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                               [176, 155, 140, 135, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                               [180, 157, 141, 134, 130, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+                               [255, 255, 255, 255, 254, 254, 254, 252, 249, 243, 230, 196, 177, 153, 140, 133, 130, 129]]
 
     var code      = reader.code
     var range     = reader.range
@@ -51,8 +51,10 @@ private func readLargeMagnitude(reader: *RangeReader, pareto: [*] const u8, ener
         }
     }
 
+    // The last category covers the range of 12-bit samples and drops the leading bits of shallower ones.
+    let first = category == 5 ? 12 - bitDepth : 0_u32
     var value: s32
-    for index in Bits[category]
+    for index in first until Bits[category]
     {
         try reader.decide(Extra[category, index])
         value = (value << 1) | cast(s32, bit)
@@ -263,7 +265,7 @@ private const LargeBandOffsets = #run
 //
 // `coefficients` holds zeros on entry. `probabilities` addresses the nodes of one transform size, plane
 // kind and reference kind, and `counts` their counters when `Counting` records them for adaptation.
-func readTransformCoefficients!{Size: u32, Counting: bool}(reader: *RangeReader, probabilities: [*] const u8, counts: maybe [*] u32, scan: u32, initialContext: u32, coefficients: [*] s32)->u32 fail
+func readTransformCoefficients!{Size: u32, Counting: bool}(reader: *RangeReader, probabilities: [*] const u8, counts: maybe [*] u32, scan: u32, initialContext, bitDepth: u32, coefficients: [*] s32)->u32 fail
 {
     const BandOffsets4 = [0_u8, 18, 18, 36, 36, 36, 54, 54, 54, 54, 72, 72, 72, 90, 90, 90]
 
@@ -415,7 +417,7 @@ func readTransformCoefficients!{Size: u32, Counting: bool}(reader: *RangeReader,
                 reader.code      = code
                 reader.range     = range
                 reader.extraBits = extraBits
-                magnitude        = try readLargeMagnitude(reader, pareto, ref energy[position])
+                magnitude        = try readLargeMagnitude(reader, pareto, ref energy[position], bitDepth)
                 code             = reader.code
                 range            = reader.range
                 extraBits        = reader.extraBits
@@ -467,16 +469,10 @@ private func inverseWalshPass4(rows: *[4] Simd.U32x4)
     (deref rows)[3] = cast #bit(Simd.U32x4, difference + high)
 }
 
-#[Swag.Inline]
-private func addPrediction4(residual: Simd.U32x4, pixels: [*] const u8)->Simd.S32x4
+func addLosslessResidual4!{T}(dst: [*] T, stride: u32, coefficients: [*] const s32, endOfBlock, bitDepth: u32)
 {
-    let bytes = cast #bit(Simd.U8x16, Simd.splat(cast([*] const u32, pixels)[0]))
-    let wide  = Simd.widenLow(Simd.widenLow(bytes))
-    return cast #bit(Simd.S32x4, residual) + cast #bit(Simd.S32x4, wide)
-}
+    let maximum = maximumSample!{T}(bitDepth)
 
-func addLosslessResidual4(dst: [*] u8, stride: u32, coefficients: [*] const s32, endOfBlock: u32)
-{
     // At quantizer zero the dequantization factor cancels the inverse transform's prescale.
     if endOfBlock == 1
     {
@@ -485,11 +481,11 @@ func addLosslessResidual4(dst: [*] u8, stride: u32, coefficients: [*] const s32,
         for column in 4_u32
         {
             let bottom = dc[column] >> 1
-            dst[column] = cast(u8, clamp(cast(s32, dst[column]) + dc[column] - bottom, 0, 255))
+            dst[column] = cast(T, clamp(cast(s32, dst[column]) + dc[column] - bottom, 0, maximum))
             for row in 1_u32 until 4
             {
                 let offset = row * stride + column
-                dst[offset] = cast(u8, clamp(cast(s32, dst[offset]) + bottom, 0, 255))
+                dst[offset] = cast(T, clamp(cast(s32, dst[offset]) + bottom, 0, maximum))
             }
         }
 
@@ -505,13 +501,7 @@ func addLosslessResidual4(dst: [*] u8, stride: u32, coefficients: [*] const s32,
     Simd.transpose4x4(ref rows)
     inverseWalshPass4(ref rows)
 
-    let line0  = addPrediction4(rows[0], dst)
-    let line1  = addPrediction4(rows[1], dst + stride)
-    let line2  = addPrediction4(rows[2], dst + stride * 2)
-    let line3  = addPrediction4(rows[3], dst + stride * 3)
-    let packed = cast #bit(Simd.U32x4, Simd.packUnsigned(Simd.packSigned(line0, line1), Simd.packSigned(line2, line3)))
-    cast([*] u32, dst)[0] = packed[0]
-    cast([*] u32, dst + stride)[0]     = packed[1]
-    cast([*] u32, dst + stride * 2)[0] = packed[2]
-    cast([*] u32, dst + stride * 3)[0] = packed[3]
+    let residual = [cast #bit(Simd.S32x4, rows[0]), cast #bit(Simd.S32x4, rows[1]),
+                    cast #bit(Simd.S32x4, rows[2]), cast #bit(Simd.S32x4, rows[3])]
+    addSquare4!{T}(dst, stride, ref residual, maximum)
 }

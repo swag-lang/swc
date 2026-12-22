@@ -249,15 +249,17 @@ impl Library
         // exactly that). Take a view, whose borrow does not cover the text, and keep an owned
         // path alive until every observer has returned.
         let stableName = String.from(name)
+
+        // A background save may still be writing this capture; if the move happened
+        // first, the save would land its temporary right back at the removed path. The first save
+        // of a capture has no file at all before it lands.
+        discard g_CaptureSaves.flush(stableName)
         if not Capture.isFile(stableName)
         {
             return false
         }
 
-        // A background save may still be writing this capture; if the move happened
-        // first, the save would land its temporary right back at the removed path. The editor
-        // may hold its frame file open, which Windows would not let go of either.
-        discard g_CaptureSaves.flush(stableName)
+        // The editor may hold its frame file open, which Windows would not let go of.
         g_Main?.releaseCaptureMedia(stableName)
 
         for fi, idx in .files

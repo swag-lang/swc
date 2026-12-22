@@ -72,16 +72,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.010 — Decode the remaining VP9 profiles and track layouts
 
-- Evidence: profile 0 matches libvpx on its conformance vectors and plays from Matroska, WebM and
-  classic MP4. Profiles 1 through 3 are refused: other chroma samplings, RGB and 10 or 12 bits per
-  sample. A displayed picture of another size than its track, a hidden picture after the displayed
-  one in a superframe, and VP9 in fragmented MP4 are refused too. Reading coefficients takes about
-  half of the instructions of a noisy 1080p clip.
+- Evidence: every profile matches libvpx on its conformance vectors and plays from Matroska, WebM
+  and MP4, classic or fragmented. RGB pictures are refused, because planar pictures only name YUV
+  matrices. A movie fragment that holds more than one track, as FFmpeg writes video with sound, is
+  refused for H.264 and VP9 alike. Reading coefficients takes about half of the instructions of a
+  noisy 1080p clip.
   [FFmpeg VP9 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/vp9.c)
-- Next: generalize reconstruction and the loop filter over chroma sampling and sample depth,
-  reusing the deep planes of H.264 and HEVC.
-- Done when: the profile 1 through 3 libvpx vectors match, tracks that change size present each
-  picture at its size, and fragmented VP9 MP4 seeks against reference planes.
+- Next: read every track of a movie fragment, then choose how planar output names RGB samples.
+- Done when: the RGB fixtures match reference planes, and a fragmented MP4 with sound seeks against
+  the classic one.
 - Related: std.video.011, std.video.046, app.scope.binary.011
 
 ### std.video.011 — Decode timed AV1 in Matroska, WebM and MP4
@@ -392,18 +391,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
 - Related: std.video.046, std.video.047
 
-### std.video.051 — Place Matroska side data on the picture timeline and play its editions
+### std.video.051 — Play Matroska editions and find late container lists
 
-- Evidence: readers publish track descriptions, chapters and attachments. A Matroska file whose
-  first picture is at 0.5 s shows that picture at zero, while its subtitles and chapters keep their
-  segment times and so appear 0.5 s late; sound is placed the same way. Ordered editions are listed
+- Evidence: readers publish track descriptions, chapters and attachments. Ordered editions are listed
   in file order and not played, and a chapter that names another segment is left out. A chapter or
   attachment list behind the first cluster is found only through a seek table.
   [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: subtract the time of the first displayed picture from sound, subtitle and chapter times
-  together, without reading a cluster at open just for that.
-- Done when: a file with a late first picture keeps sound, text, chapters and pictures aligned
-  from file and memory, and an ordered edition plays in its stated order or is flagged to callers.
+- Next: publish whether an edition is ordered, then map its chapters onto one presentation timeline.
+- Done when: an ordered edition plays in its stated order or is flagged to callers, and a list stored
+  after the media without a seek table is found once the background index has walked the file.
 - Related: std.video.047, app.scope.video.004
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation

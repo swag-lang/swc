@@ -776,7 +776,7 @@ private impl Builder
         }
 
         result.isPainted = result.textureLayer != NoProperty
-        for id in group.layers[1 to] where (try model.groupOf(id)).kind != .TexCoords
+        for id in group.layers.toSlice()[1 until group.layers.count] where (try model.groupOf(id)).kind != .TexCoords
         {
             result.isPainted = true
         }

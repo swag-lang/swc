@@ -131,7 +131,13 @@ func buildMeshes(builder: *Usd.SceneBuilder) fail
                 primitive.positions.add({points[point * 3], points[point * 3 + 1], points[point * 3 + 2]})
             }
 
-            try Usd.skinPrimitive(builder, cast(u32, index), ref primitive, pointOf.toSlice())
+            let influences = try Usd.readInfluences(builder, cast(u32, index), points.count / 3)
+            if influences.isPresent()
+            {
+                try influences.deal(builder, cast(u32, index), ref primitive, pointOf.toSlice())
+            }
+
+            try Usd.addBlendShapes(builder, cast(u32, index), ref primitive, pointOf.toSlice())
             node.mesh = cast(u32, builder.scene.meshes.count)
             var mesh: Mesh
             mesh.primitives.add(#move primitive)
@@ -179,6 +185,9 @@ func poseScene(scene: *Scene, time: f32)
             case .Weights:
                 node.weights = value
 
+            case .Visibility:
+                node.visible = value[0] >= 0.5
+
             case .Rotation:
                 let first = sampler.values.toSlice()
                 node.rotation = Quaternion.slerp({first[0], first[1], first[2], first[3]},
@@ -190,35 +199,6 @@ func poseScene(scene: *Scene, time: f32)
             }
         }
     }
-}
-
-// Returns vertex `vertex` of mesh node `node`, morphed then skinned, in the world.
-func deformed(scene: *const Scene, node: u32, vertex: u64)->Vector3
-{
-    let placed    = ref scene.nodes[node]
-    let primitive = ref scene.meshes[placed.mesh].primitives[0]
-    let skin      = ref scene.skins[placed.skin]
-    let world     = scene.worldTransforms()
-    var point     = primitive.positions[vertex]
-    for ref target, index in primitive.targets where not target.positions.isEmpty()
-    {
-        point += target.positions[vertex] * placed.weights[index]
-    }
-
-    var result: Vector3
-    for ref set in primitive.influences
-    {
-        let weights         = set.weights[vertex]
-        let weight: [4] f32 = [weights.x, weights.y, weights.z, weights.w]
-        for slot in 4 where weight[slot] > 0
-        {
-            let joint  = set.joints[vertex * 4 + slot]
-            let matrix = skin.inverseBindMatrices[joint].multiplied(world[skin.joints[joint]])
-            result += matrix.transformPoint(point) * weight[slot]
-        }
-    }
-
-    return result
 }
 
 func requireNear(a, b: Vector3) => Swag.require((a - b).length() < 1e-4)

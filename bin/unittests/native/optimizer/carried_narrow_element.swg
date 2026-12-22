@@ -14,11 +14,11 @@ func editDistance(a, b: [..] const u8, row: [*] u32)->u32
     for i in a.count
     {
         var diag = row[0]
-        row[0]   = cast(u32, i + 1)
+        row[0] = cast(u32, i + 1)
         for j in b.count
         {
-            let cost   = a[i] == b[j] ? 0_u32 : 1_u32
-            let up     = row[j + 1]
+            let cost = a[i] == b[j] ? 0_u32 : 1_u32
+            let up   = row[j + 1]
             row[j + 1] = Swag.min(Swag.min(up + 1, row[j] + 1), diag + cost)
             diag       = up
         }
@@ -61,7 +61,7 @@ func addShared(row, other: [*] u32, count: u64)->u32
     var sum = 0_u32
     for i in count
     {
-        let next   = row[i] + 1
+        let next = row[i] + 1
         row[i + 1] = next
         other[i]   = 100
         sum        += next

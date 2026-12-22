@@ -138,6 +138,22 @@ impl HashSet
     #[Inline]
     mtd const isEmpty()->bool => .count == 0
 
+    // Returns whether both sets hold the same keys, whatever their order.
+    mtd const opEquals(other: HashSet)->bool
+    {
+        if .count != other.count
+        {
+            return false
+        }
+
+        for ref key in me where not other.contains(deref key)
+        {
+            return false
+        }
+
+        return true
+    }
+
     // Drops every key and releases the slots.
     mtd opDrop()
     {

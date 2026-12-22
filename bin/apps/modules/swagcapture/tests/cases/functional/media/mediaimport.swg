@@ -40,6 +40,7 @@ func writeImportVideo(path: string)
     let document = String.from(capture.file)
     defer discard catch Capture.deleteFiles(document)
     Swag.require(capture.media == .Video and Path.equals(capture.linkedFile(), path))
+    Swag.require(g_CaptureSaves.flush().isEmpty())
     Swag.require(capture.timeline.frameCount == 3 and File.exists(document))
     capture.setTrim(100_000, 0)
     f.main.editorOptions.confirmLinkedOverwrite = false

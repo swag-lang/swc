@@ -262,6 +262,7 @@ impl Parser
         switch property.path.target()
         {
         case .Node:
+
             // A node outside the imported scene animates nothing that could be missed.
             return property.index < .document.nodes.count ? property : UnknownPointer
 
@@ -309,15 +310,23 @@ impl Parser
                 }
 
                 var path:     AnimationPath
-                var target  = channel.target.node
+                var target = channel.target.node
                 var slot:     TextureSlot
                 let pathName: string = channel.target.path
                 switch pathName
                 {
-                case "translation": path = .Translation
-                case "rotation":    path = .Rotation
-                case "scale":       path = .Scale
-                case "weights":     path = .Weights
+                case "translation":
+                    path = .Translation
+
+                case "rotation":
+                    path = .Rotation
+
+                case "scale":
+                    path = .Scale
+
+                case "weights":
+                    path = .Weights
+
                 case "pointer":
                     let property = .pointedProperty(scene, channel.target.extensions.KHR_animation_pointer.pointer)
                     if not property.known
@@ -330,7 +339,8 @@ impl Parser
                     target = property.index
                     slot   = property.slot
 
-                default:            fail invalidError("glTF % animates the unknown property \"%\"", user, channel.target.path)
+                default:
+                    fail invalidError("glTF % animates the unknown property \"%\"", user, channel.target.path)
                 }
 
                 if target == Missing

@@ -62,10 +62,12 @@ func decodeError(bytes: [..] const u8)->String
     checkPicture("avif-libaom-444-photo", .RGB8, tolerance: 1)
 }
 
-// The container turns and mirrors the second picture.
+// The first picture has odd sizes, whose last chroma samples cover one pixel. The container turns
+// and mirrors the second one.
 #test
 {
     checkPlanes("avif-libaom-420-odd", 131, 77, fullHeightChroma: false, studioRange: false, matrix: .Bt601)
+    checkPicture("avif-libaom-420-odd", .RGB8, tolerance: 4)
     checkPicture("avif-libaom-transposed", .RGB8, tolerance: 1)
 }
 

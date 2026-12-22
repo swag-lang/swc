@@ -505,15 +505,16 @@ its files with libavif 1.4.2 and libaom at `speed=3` with one thread.
 | `avif-libaom-422-10bit.avif` | 160×120 ten-bit YUV 4:2:2 in the Professional profile, limited range, BT.709. FFmpeg 6.1.1, `-vf format=yuv422p10le -c:v libaom-av1 -still-picture 1 -cpu-used 2 -crf 28` | 2,247 | `c8db0f3d2aa198e16d8f568e76abdb2cb5d47b1074668680e14cc8ab67c7834e` |
 | `avif-aomenc-grid.avif` | 116×100 grid of four 64×64 items from `aomenc --obu --passes=1 --end-usage=q --cq-level=20 --cpu-used=2 --limit=1`, laid out by a small deterministic box writer | 3,068 | `ebefb8626d0caf86f53e0dc369fd10c46ce4daa8bb2c49fd708f1890b0b351d2` |
 
-`stills.swg` compares five of them with the PNG of the same name in `fixtures/png`, the upright
-picture libavif 1.4.2 returns. Its chroma filter differs near odd edges and for ten-bit samples, so the
-two others are compared with the planes dav1d 1.4.1 decodes, in `fixtures/yuv`; ten-bit samples are
-rounded to eight.
+`stills.swg` compares six of them with the PNG of the same name in `fixtures/png`, the upright
+picture libavif 1.4.2 returns, or 1.0.4 for the one of odd sizes. That one and the ten-bit one are
+compared with the planes dav1d 1.4.1 decodes too, in `fixtures/yuv`; ten-bit samples are rounded to
+eight.
 
 | Reference | Bytes | SHA-256 |
 | --- | --- | --- |
 | `avif-libaom-lossless-rgb.png` | 3,737 | `6ae78e2e57f36008ee322c510e57f1e80dc810da3f1ef587f0a48166c8df4400` |
 | `avif-libaom-444-photo.png` | 41,583 | `4e3fe28b12dac1cd42510fbdba14f4cda4e7a7769a0ac6f6cd9ed5c0e81b1ac9` |
+| `avif-libaom-420-odd.png` | 15,515 | `8a586cd5aa6f7fe8a262957492a176a45b9cca12f4287e298a0b5a41ac4a7ef9` |
 | `avif-libaom-420-odd.yuv` | 15,235 | `15259cbfcc0d868bc98fae2dafd469941b155131d139242d05ff64e8be37d126` |
 | `avif-libaom-transposed.png` | 7,481 | `784527174e038a79e51df85240416b1e89ad7276d42b1a1df32ef122fe8cee49` |
 | `avif-libaom-alpha.png` | 11,921 | `70622e7f7b89a87ffe72532b15b5432415f83c0eeda0caa2fb9e631c4f2e2ef3` |

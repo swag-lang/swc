@@ -589,7 +589,9 @@ using Swag, Core
         discard catch Directory.delete(folder)
     }
 
-    expect lib.exportCapture(source, folder)
+    var files: Array!{String}
+    files.add(source)
+    f.exportLibraryFiles(lib, files, folder)
     Swag.require(File.exists(exported))
     let image = expect Image.load(exported)
     Swag.require(image.width == 24)
@@ -636,20 +638,7 @@ using Swag, Core
     var files: Array!{String}
     files.add(firstPath)
     files.add(secondPath)
-    library.beginExport(files, folder)
-    Swag.require(library.exporting and library.exportJob != null)
-    for 4
-    {
-        if not library.exporting
-        {
-            break
-        }
-
-        Swag.require(library.exportJob != null)
-        library.exportJob.task.wait()
-        f.gui.pump()
-    }
-
+    f.exportLibraryFiles(library, files, folder)
     Swag.require(not library.exporting and library.exportJob == null)
 
     let firstImage  = expect Image.load(Path.combine(folder, Format.toString("%.png", Path.fileNameWithoutExtension(firstPath) orelse "capture")))

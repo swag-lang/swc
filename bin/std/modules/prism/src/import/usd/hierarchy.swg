@@ -25,6 +25,7 @@ struct SceneReader
     private visits:           u64
     private depth:            u64     // Prims being visited, one inside the other.
     stageCorners:             u64     // Face corners of the subdivided meshes of the stage, once counted.
+    stageCurvePoints:         u64     // Points of the curves of the stage, once counted.
     instanceCount:            u64     // Mesh instances placed so far, held under `ImportOptions.maxInstances`.
 }
 
@@ -344,6 +345,7 @@ impl SceneReader
         {
         case "Mesh":   primitives = try .readMesh(source, ref clip)
         case "Points": primitives = try .readPoints(source)
+        case "BasisCurves", "NurbsCurves": primitives = try .readCurves(source)
         default:       primitives = try .readShape(source)
         }
 
@@ -548,6 +550,7 @@ func isDrawable(typeName: string)->bool
     switch typeName
     {
     case "Mesh", "Points", "Cube", "Sphere", "Cone", "Plane": return true
+    case "BasisCurves", "NurbsCurves": return true
     case "Cylinder", "Cylinder_1", "Capsule", "Capsule_1":    return true
     }
 
@@ -561,8 +564,6 @@ func ignoredSchema(typeName: string)->maybe string
     switch typeName
     {
     case "", "Xform", "Scope", "SkelRoot", "Skeleton": return null
-    case "BasisCurves":   return "UsdGeomBasisCurves"
-    case "NurbsCurves":   return "UsdGeomNurbsCurves"
     case "HermiteCurves": return "UsdGeomHermiteCurves"
     case "NurbsPatch":    return "UsdGeomNurbsPatch"
     case "TetMesh":       return "UsdGeomTetMesh"

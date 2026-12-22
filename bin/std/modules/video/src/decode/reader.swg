@@ -30,6 +30,7 @@ private const BuiltinDecoders = [
     builtinDecoder!{Avi.Decoder}(),
     builtinDecoder!{Mp4.Decoder}(),
     builtinDecoder!{Matroska.Decoder}(),
+    builtinDecoder!{Ivf.Decoder}(),
     builtinDecoder!{Mjpeg.Decoder}(),
     builtinDecoder!{H264.AnnexBReader}(),
     builtinDecoder!{Hevc.AnnexBReader}(),

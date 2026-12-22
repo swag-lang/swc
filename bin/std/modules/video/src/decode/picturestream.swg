@@ -336,12 +336,12 @@ impl PictureStream
 
         if .kind == PictureVp8
         {
-            return .vp8.packets.samples.count
+            return .vp8.packets.displayed.count
         }
 
         if .kind == PictureVp9
         {
-            return .vp9.packets.samples.count
+            return .vp9.packets.displayed.count
         }
 
         if .kind == PictureMpeg2

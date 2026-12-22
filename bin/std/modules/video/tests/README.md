@@ -2499,6 +2499,44 @@ the same terms as the repository.
 - `hm-hevc-main444-12-transform-skip8.mp4`, 3,263 bytes, SHA-256 `a20d8772ec77628e5d4b6f54f469bab2778f5e1caa7b5c2844d7862b0ae2a9ba`.
 - `hm-hevc-main444-12-transform-skip8.yuv`, 49,152 bytes, SHA-256 `665fff9e6574cd3ca3d177011268461b9486ce6c758c5e0173ca2807c8dcc1b2`.
 
+### IVF streams
+
+The `vp80-00-comprehensive-*.ivf` files are the VP8 test vectors of the WebM Project,
+[`vp8-test-vectors`](https://chromium.googlesource.com/webm/vp8-test-vectors), unmodified. They are
+published under the BSD license of that project for testing decoders. `ffmpeg-vp8-sign-bias.ivf` is
+`vp8/sintel-signbias.ivf` of the FFmpeg FATE collection, a clip of *Sintel*, (c) copyright Blender
+Foundation, durian.blender.org, under Creative Commons Attribution 3.0. FFmpeg 6.1 and libvpx 1.14
+wrote the last one, which is under the terms of the repository:
+
+```sh
+ffmpeg -f lavfi -i testsrc2=size=96x64:rate=24 -frames:v 14 -c:v libvpx-vp9 -auto-alt-ref 1 \
+    -lag-in-frames 12 -g 8 -f ivf ffmpeg-vp9-hidden.ivf
+```
+
+The digests in `cases/functional/ivf.swg` are those `vpxdec --i420 --md5` of libvpx 1.14 prints.
+
+| Local file | Codec | Picture | Shown | Size | SHA-256 |
+| --- | --- | --- | ---: | ---: | --- |
+| `ffmpeg-vp8-sign-bias.ivf` | VP8 | 854x480 | 9 | 126,063 | `4d008fe41fbd14b3adc57b1ee48d0da25aab370717df07524c57bf13fd2e2104` |
+| `ffmpeg-vp9-hidden.ivf` | VP9 | 96x64 | 14 | 7,003 | `a5cc745c8bf30297a1af2e35f0b99fd916d58191559aa4ab9f12c672650a3310` |
+| `vp80-00-comprehensive-001.ivf` | VP8 | 176x144 | 29 | 15,850 | `e01278ada71e61d4b6f7b7d6ec1ebf8317d12501400b0ceff639e02d3ce7ccb5` |
+| `vp80-00-comprehensive-002.ivf` | VP8 | 176x144 | 49 | 18,055 | `348b9d4dc50d888997c96001cc936ec15e15e31eddeec6c72d1659671ac24de4` |
+| `vp80-00-comprehensive-003.ivf` | VP8 | 176x144 | 49 | 17,569 | `d5123023dfa81c94b5c9cda86a183f0dd11e70c09344642ef0e8b7b06df5c80c` |
+| `vp80-00-comprehensive-004.ivf` | VP8 | 176x144 | 29 | 8,582 | `0550a581cf2c85e0bf82cdbed7c40ab1db9a7edd8e93ba79b7ec7685c3b94e73` |
+| `vp80-00-comprehensive-005.ivf` | VP8 | 176x144 | 49 | 17,980 | `698f865dfdd150cbd0c8010e0c483f84ddcf1bd4450c8233ac31c4c7518bbc83` |
+| `vp80-00-comprehensive-006.ivf` | VP8 | 175x143 | 48 | 76,262 | `46a74dbaa7ad895c11ed7699b1de1a050e55333a3a14d4eebed71f0e99fd6d76` |
+| `vp80-00-comprehensive-007.ivf` | VP8 | 176x144 | 29 | 13,103 | `7c8191908d724f446ddd3d415e4a487fa7c11eb94f69190bf2cab938c8b52ece` |
+| `vp80-00-comprehensive-008.ivf` | VP8 | 1432x888 | 2 | 47,323 | `553fb67d473c8b21c06d144fae05e647190dafa8fb54a790c9cf085bee74bac0` |
+| `vp80-00-comprehensive-009.ivf` | VP8 | 176x144 | 49 | 34,072 | `52d7e373bbecefdfb8e80522e628ea15c3ac3c1dfe18822baa8ed2ac1394589b` |
+| `vp80-00-comprehensive-010.ivf` | VP8 | 320x240 | 57 | 58,448 | `df220c09c1553c39b6e6c6eb42d220427065e57cc54ebcd33254f05725f8fc6f` |
+| `vp80-00-comprehensive-011.ivf` | VP8 | 176x144 | 29 | 16,130 | `8826d37f4fb2332f8c694382ebb1a53c209b903feebead08af5cdcfe1703db53` |
+| `vp80-00-comprehensive-012.ivf` | VP8 | 176x144 | 29 | 22,131 | `504d6d942bb665a48750c0bcda4e7b148723422807adb58411845833c1299f81` |
+| `vp80-00-comprehensive-013.ivf` | VP8 | 176x144 | 29 | 15,858 | `d721d4b2c91f48a200220f02fd356fcf9777099988fc8c703d8924d2039901f2` |
+| `vp80-00-comprehensive-014.ivf` | VP8 | 175x143 | 49 | 196,808 | `f2848f9f098c12f1179edb477b16a87fe1b4dbda1df253997300fdc0b0effd9a` |
+| `vp80-00-comprehensive-015.ivf` | VP8 | 320x240 | 260 | 152,288 | `bed192ee30432b30f43cf0f8cc9931f42f596413f801d8d91cac22d2e8d8bd0c` |
+| `vp80-00-comprehensive-016.ivf` | VP8 | 176x144 | 29 | 4,952 | `f1864da217b83dda5d31cf6bce15b0e1ec58138825f461c0d5aa2b66b2c53320` |
+| `vp80-00-comprehensive-017.ivf` | VP8 | 176x144 | 29 | 2,582 | `1377f7be0851664f227d362b4aa09a05aff7320eda09cac75b4f1e8f573c1b53` |
+
 ### HEVC lossless coding units
 
 FFmpeg 6.1 and libx265 encode eight 96x64 pictures of `testsrc2=size=96x64:rate=24` in 4:2:0. The

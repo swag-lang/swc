@@ -120,6 +120,9 @@ The built-in formats cover these streams.
   ([[Video.ChapterInfo]]). Matroska also lists attached files ([[Video.AttachmentInfo]]), read on
   demand through [[Video.Reader.readAttachment]]. A malformed chapter or attachment list is left
   out whole, and the media plays without it. Ordered Matroska editions are listed and not played.
+- IVF (`.ivf`) reads the VP8 and VP9 streams the reference encoders write, with their
+  timestamps. Pictures stored only as references are decoded and not counted. A last picture the
+  file cuts short is left out.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
   MPEG-4 Part 2, RealVideo 4, ProRes, VP9, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0

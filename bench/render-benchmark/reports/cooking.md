@@ -910,3 +910,39 @@ had 12 mips and hash `5269942665984986832`. The ramp favors uniform blocks.
 Pixel checks the error totals against decoded bytes across worker runs,
 odd dimensions, and converted inputs. Prism checks the full BC1 and BC7
 fallback chains byte for byte.
+
+## Classic mesh surface deviation
+
+Run large nearest-surface queries in parallel batches. Inside each query,
+visit triangles in source order and use a conservative squared-distance
+bound to skip the scaled norm for candidates that cannot win. The retained
+distances still use the original norm. Small cuts use the serial scan.
+
+The 320,000-triangle wave case in `renderer.meshcook.swg` uses eight
+classic levels. On an Intel Core Ultra 9 185H running Windows, the native
+Release median cook fell from 3,308.48 to 601.37 ms (81.8%). A second
+series under higher load measured 3,626.84 to 652.83 ms. Each series
+used 12 fresh processes per build in ABBA order after warm-up, and all
+six blocks in each series improved. Cooking times exclude input
+generation, loading, hashing, and I/O.
+
+Repeating only the surface check over the emitted levels took 3,000.48
+vs 299.64 ms in the first series. In a separate comparison, a prototype
+using Prism's existing BVH builder at every large cut measured 309.85 ms
+for that stage including construction, compared with 331.77 ms for the
+parallel scan (12 processes per variant). The scan was kept because it
+preserves the original triangle evaluation order and avoids relying on
+triangle boxes to bound the rounded point calculations.
+
+Run the lathe alone with `--test-tag stress.meshcook.small`. Its serial
+cook measured 23.32 vs 23.57 ms over 24 fresh processes per build in
+ABBA order. Isolated deviation measured 22.65 vs 22.15 ms. The two
+versions' ranges overlap in both measurements.
+
+Wave and lathe fingerprints matched the baseline in every comparison.
+The wave descriptor and eight payloads hashed to `1243981309663251492`.
+The four lathe levels hashed to `2461469156987347`. The hashes of the
+sampled deviations also matched on both cases. Functional tests compare
+the direct and parallel distances bit for bit around the parallel size
+threshold, including scales that underflow or overflow a squared norm.
+All 44 focused Prism tests passed under native Release.

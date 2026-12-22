@@ -49,18 +49,22 @@ const Mpeg4FourCcs: [19] u32 = [
     fourCharacterCode('S'_u32, 'M'_u32, 'P'_u32, '4'_u32),
     fourCharacterCode('P'_u32, 'M'_u32, '4'_u32, 'V'_u32)]
 
-// Whether four characters name a picture codec this module reads as MPEG-4 Part 2.
-func isMpeg4FourCc(code: u32)->bool
+// Returns four characters in upper case.
+//
+// The case an encoder chose says who wrote the file, not what its frames hold.
+func upperFourCc(code: u32)->u32
 {
-    // The case an encoder chose says who wrote the file, not what its frames hold.
     var upper = 0_u32
     for shift in 4_u32
     {
         upper |= cast(u32, Latin1.toUpper(cast(u8, ((code >> (shift * 8)) & 0xFF)))) << (shift * 8)
     }
 
-    return Slice.contains(Mpeg4FourCcs, upper)
+    return upper
 }
+
+// Whether four characters name a picture codec this module reads as MPEG-4 Part 2.
+func isMpeg4FourCc(code: u32)->bool => Slice.contains(Mpeg4FourCcs, upperFourCc(code))
 
 // The four characters a bitmap header names its codec with.
 func bitmapCompression(header: [..] const u8)->u32

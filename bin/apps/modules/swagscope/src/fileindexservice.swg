@@ -325,7 +325,7 @@ func findPublishedFiles(text: string)->IndexedFiles
 {
     var roots = g_FileIndexes.publishedRoots()
     let query = FileSearchQuery.create(text)
-    if query.leafStart
+    if not query.folders().isEmpty()
     {
         // A covering index can show the folder before a separate index of one of its subfolders.
         roots.sort(func(a, b) => a.count <=> b.count)

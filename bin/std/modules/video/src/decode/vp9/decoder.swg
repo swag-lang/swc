@@ -284,7 +284,8 @@ private func decodeTiles(state: *FrameState, bytes: [..] const u8) fail
         deref span = try cursor.next(bytes)
     }
 
-    let workers = min(layout.tileColumns, Swag.workerCount())
+    // The calling thread decodes too, even where the runtime has no worker.
+    let workers = min(layout.tileColumns, max(Swag.workerCount(), 1))
     let tiles   = cast([*] Tile, Memory.alloc(cast(u64, workers) * #sizeof(Tile), alignment: #alignof(Tile)))
     for worker in workers
     {

@@ -29,6 +29,17 @@ func previewFailureText(err: maybe any)->String
     return Viewer.failureText(err)
 }
 
+// Reports whether a preview failed only because others were using the shared decode work.
+func isSharedWorkFailure(err: maybe any)->bool
+{
+    if err is PreviewLimit as limit
+    {
+        return deref limit == .SharedWork
+    }
+
+    return false
+}
+
 // The materialized members on the route from the original archive to the current document.
 // Each child inherits a value, so returning to a parent also restores its remaining allowance.
 struct PreviewBudget

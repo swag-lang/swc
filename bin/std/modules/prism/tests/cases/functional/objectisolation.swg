@@ -142,3 +142,23 @@ func roomScene()->Scene
     scene.nodes[2].skin = 0
     Swag.require(scene.isolatedObject(2).skins.isEmpty())
 }
+
+// The lines of a mesh leave with it, and take the materials of their variants along.
+#test
+{
+    var scene = roomScene()
+    scene.variants.add("steel")
+    var line = linesOf([Vector3{0, 0, 0}, Vector3{1, 0, 0}], [0_u32, 1], NoMaterial)
+    line.variants.add({0, 1})
+    scene.meshes[0].marks.add(#move line)
+    let object = scene.isolatedObject(1)
+    let kept   = ref object.meshes[0].marks[0]
+    Swag.require(object.materials.count == 2 and object.variants.count == 1 and kept.count() == 1)
+    Swag.require(kept.material == NoMaterial and object.materials[kept.materialFor(0)].name == "Steel")
+
+    scene.meshes[0].primitives.clear()
+    scene.meshes[0].marks[0].material = 1
+    let drawing = scene.isolatedObject(1)
+    Swag.require(drawing.materials.count == 1 and drawing.meshes[0].marks[0].material == 0)
+    discard expect Usd.encode(drawing, .Package)
+}

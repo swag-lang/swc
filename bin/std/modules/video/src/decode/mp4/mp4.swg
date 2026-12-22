@@ -1,6 +1,6 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, or ProRes video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
-//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, or ProRes video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
+//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
 #global namespace Mp4
@@ -52,7 +52,9 @@ const CompositionId          = fourCc('c'_u32, 't'_u32, 't'_u32, 's'_u32)
 const AvcConfigId            = fourCc('a'_u32, 'v'_u32, 'c'_u32, 'C'_u32)
 const HevcConfigId           = fourCc('h'_u32, 'v'_u32, 'c'_u32, 'C'_u32)
 const Vp9CodecId             = fourCc('v'_u32, 'p'_u32, '0'_u32, '9'_u32)
+const Av1CodecId             = fourCc('a'_u32, 'v'_u32, '0'_u32, '1'_u32)
 const VpConfigId             = fourCc('v'_u32, 'p'_u32, 'c'_u32, 'C'_u32)
+const Av1ConfigId            = fourCc('a'_u32, 'v'_u32, '1'_u32, 'C'_u32)
 const FragmentId             = fourCc('m'_u32, 'o'_u32, 'o'_u32, 'f'_u32)
 const FragmentRandomAccessId = fourCc('m'_u32, 'f'_u32, 'r'_u32, 'a'_u32)
 const FragmentTrackId        = fourCc('t'_u32, 'r'_u32, 'a'_u32, 'f'_u32)
@@ -299,12 +301,14 @@ struct Track
     sampleRate:        u32
     sampleBits:        u32
     hasDescription:    bool
+    isCut:             bool     // The source ends before the samples the chunk table describes.
     isJpeg:            bool
     isAvc:             bool
     isHevc:            bool
     isMpeg2:           bool     // MPEG-2 video, or MPEG-1, which the same decoder reads.
     isMpeg4:           bool     // MPEG-4 Part 2 video.
     isVp9:             bool
+    isAv1:             bool
     isProRes:          bool
     isAac:             bool
     isMpegAudio:       bool     // MPEG audio, whose frames state the layer.
@@ -331,7 +335,7 @@ private impl Track
 {
     // Whether the track carries a coded picture stream this module decodes across access units,
     // as opposed to the still images a Motion JPEG track stores.
-    mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9 or .isMpeg2 or .isMpeg4 or .isProRes
+    mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9 or .isAv1 or .isMpeg2 or .isMpeg4 or .isProRes
 
     // Which coded picture format the track names, once it is known to carry one.
     internal mtd const pictureKind()->u32
@@ -339,6 +343,7 @@ private impl Track
         switch
         {
         case .isVp9:    return PictureVp9
+        case .isAv1:    return PictureAv1
         case .isHevc:   return PictureHevc
         case .isMpeg2:  return PictureMpeg2
         case .isMpeg4:  return PictureMpeg4
@@ -353,6 +358,24 @@ private struct CtsEntry
 {
     sampleCount: u32
     offset:      s64
+}
+
+// Shortens a table of runs to its first `count` samples.
+private func trimRuns!{T}(runs: *Array!{T}, count: u64)
+{
+    var left = count
+    for index in runs.count
+    {
+        let samples = cast(u64, runs[index].sampleCount)
+        if samples >= left
+        {
+            runs[index].sampleCount = cast(u32, left)
+            runs.resize(left ? index + 1 : index)
+            return
+        }
+
+        left -= samples
+    }
 }
 
 // What walking the movie metadata found.
@@ -491,6 +514,21 @@ func readBox(source: *ByteSource, parentEnd: u64)->Box fail
     }
 
     return Box{kind, source.position(), start + size}
+}
+
+// Whether the box at the current position is media data that runs past the end of the source.
+private func isCutMediaData(source: *ByteSource)->bool fail
+{
+    let start = source.position()
+    defer catch source.seek(start) {}
+    let compactSize = try source.readBigEndian!{u32}()
+    if (try source.readBigEndian!{u32}()) != MediaDataId
+    {
+        return false
+    }
+
+    let size = compactSize == 1 and source.remaining() >= 8 ? try source.readBigEndian!{u64}() : cast(u64, compactSize)
+    return size > source.size() - start
 }
 
 // Returns a four-character identifier as printable text.
@@ -668,6 +706,14 @@ impl Layout
                 }
             }
 
+            // A download that stopped, or a copy, can end inside the media data its tables describe.
+            if .hasMovie and not .hasFragments and (try isCutMediaData(source))
+            {
+                try .trimToSource(source.size())
+                interrupted = true
+                break
+            }
+
             let box = try readBox(source, source.size())
             if hasPending and
                box.kind != MediaDataId and
@@ -798,6 +844,31 @@ impl Layout
         }
 
         fail InvalidFormatError{"MP4 video track has no sample description"}
+    }
+
+    // Leaves out the samples that a source cut short does not hold any more.
+    private mtd trimToSource(sourceSize: u64) fail
+    {
+        try .track.trimToSource(sourceSize)
+        for ref track in .audioTracks
+        {
+            try track.trimToSource(sourceSize)
+        }
+
+        for ref track in .textTracks
+        {
+            try track.trimToSource(sourceSize)
+        }
+
+        for index in reversed(.audioTracks.count) where .audioTracks[index].sizes.isEmpty()
+        {
+            .audioTracks.removeAtOrdered(index)
+        }
+
+        for index in reversed(.textTracks.count) where .textTracks[index].sizes.isEmpty()
+        {
+            .textTracks.removeAtOrdered(index)
+        }
     }
 
     // Takes the samples of one movie fragment, all stored in `mediaData`.
@@ -1603,6 +1674,15 @@ impl Track
                 fail InvalidFormatError{"MP4 VP9 sample entry has no decoder configuration"}
             }
         }
+
+        if .codec == Av1CodecId
+        {
+            .isAv1 = try .parseCodecConfiguration(source, entry, Av1ConfigId)
+            if not .isAv1
+            {
+                fail InvalidFormatError{"MP4 AV1 sample entry has no decoder configuration"}
+            }
+        }
     }
 
     // An entry without a configuration record of its own only needs its visual properties read.
@@ -2355,6 +2435,54 @@ impl Track
         return result
     }
 
+    // Shortens the sample tables to what comes before the first sample `sourceSize` cuts.
+    mtd trimToSource(sourceSize: u64) fail
+    {
+        var kept       = 0_u64
+        var tableIndex = 0_u64
+        for start, chunkIndex in .offsets
+        {
+            while tableIndex + 1 < .chunks.count and cast(u64, .chunks[tableIndex + 1].firstChunk) <= chunkIndex + 1
+            {
+                tableIndex += 1
+            }
+
+            var offset = start
+            let count  = tableIndex < .chunks.count ? cast(u64, .chunks[tableIndex].samplesPerChunk) : 0
+            for Math.min(count, .sizes.count - kept)
+            {
+                let size = cast(u64, .sizes[kept])
+                if offset > sourceSize or size > sourceSize - offset
+                {
+                    .isCut = true
+                    break
+                }
+
+                offset += size
+                kept   += 1
+            }
+
+            if .isCut
+            {
+                break
+            }
+        }
+
+        if not .isCut
+        {
+            return
+        }
+
+        .sizes.resize(kept)
+        while .syncSamples.count and .syncSamples.back() >= kept
+        {
+            .syncSamples.removeBack()
+        }
+
+        trimRuns(ref .times, kept)
+        trimRuns(ref .ctsEntries, kept)
+    }
+
     // Expands the chunk tables into one direct frame table.
     mtd buildFrames(sourceSize: u64)->Array!{FrameEntry} fail
     {
@@ -2416,6 +2544,11 @@ impl Track
             {
                 if sampleIndex >= .sizes.count
                 {
+                    if .isCut
+                    {
+                        return result
+                    }
+
                     fail InvalidFormatError{"MP4 chunk table describes more samples than the sample-size table"}
                 }
 
@@ -2588,7 +2721,7 @@ impl Track
     }
 }
 
-// Reads ISO-BMFF files carrying Motion JPEG, H.264, H.265, or VP9 video samples.
+// Reads ISO-BMFF files carrying Motion JPEG, H.264, H.265, VP9, or AV1 video samples.
 //
 // Opening expands classic sample tables or movie fragments into one direct
 // offset-and-size entry per frame. A partial final fragment is ignored after earlier fragments
@@ -2804,6 +2937,7 @@ impl IDecoder for Decoder
             switch
             {
             case layout.track.isVp9:    .info.codecName = "VP9"
+            case layout.track.isAv1:    .info.codecName = "AV1"
             case layout.track.isHevc:   .info.codecName = "H.265 / HEVC"
             case layout.track.isAvc:    .info.codecName = "H.264 / AVC"
             case layout.track.isJpeg:   .info.codecName = "Motion JPEG"

@@ -605,6 +605,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   pointer, a string, a slice, an interface, or a structure). `=> build(owner.toString())` does the
   same when it returns a structure. `registerTemporaryDrop` skips these drops on purpose. Every other
   operand of a handled call is dropped once, on success and on failure.
+- Evidence: the same exception covers an arm of a conditional, both sides of `orelse` and a link of an
+  optional chain, when the statement stores or returns the view: `x ? null : table.tryFind(build())`.
+  Swag Scope relies on it, as `let folder = Path.directoryName(fixture(name)) orelse ""` reads the
+  view later. An argument that contains a `try`, as in `Value.ofString(.String, try readString())`,
+  was also seen to keep its owner in the USD importer; this one is not reduced.
 - Evidence: without `try`, the same statement drops the operand at its end. A result that views it
   then dangles with no diagnostic: `func view(s: String)->string => s.toString()` followed by
   `let v = view(build())` prints freed memory. `sanity_err_borrow_temporary` covers a direct
@@ -616,32 +621,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   view that outlives its temporary, correct the consumers it finds, then drop these operands.
 - Done when: a view of a temporary argument that a call returns is either consumed by the statement
   or reported, with and without `try`, and no operand outlives its statement.
-- Related: compiler.codegen.038.
-
-### compiler.codegen.038 — Give a struct returned in a register its copy hook and its drop
-
-- Evidence: a struct of at most eight bytes returns in a register, and `emitFunctionReturn` runs no
-  hook on that path. `return entry.receipt`, `=> .field`, `return deref pointer` and a by-value
-  parameter returned as is all hand over the bits without `opPostCopy`, in every configuration and
-  in the JIT, while the result is dropped later. A reference counted handle loses one reference per
-  call. A struct returned through caller storage copies as it should.
-- Evidence: this freed the `Cook.Publication` of a Prism mesh cook early. `worldstreaming.swg:145` and
-  `renderer.tracedproxy.swg:341` faulted in `Allocator.allocate` in about a quarter of the runs, and
-  `Swag.AllocatorSafety` reported it in most of them. `Loader.publication` now copies through a
-  local, as `Deque.front` does.
-- Evidence: the caller's side is missing too. With `rc()` returning such a struct, `discard rc()`,
-  `take(rc())` and `rc().field` never drop the result, and `value = rc()` runs `opPostCopy` where a
-  move is due. The same expressions balance for a wider struct.
-- Evidence: running `opPostCopy` on a stack slot when `expressionBorrowsStorage` holds fixed every
-  return, and passed a native case covering fields, elements, pointees, parameters, globals,
-  conditionals and deferred actions. It was not kept: `discard owner.field()` and
-  `value = owner.field()` balance today because both sides are missing, and would leak.
-- Next: give the call result a runtime storage with a registered drop when its type has one, as for
-  an indirect return, let its consumers cancel that drop, then run the hook on the return side in the
-  same change. Follow the ownership rules compiler.codegen.037 records.
-- Done when: a native case holds the count of a narrow handle through every return source and every
-  use of a call result, and the module suites pass.
-- Related: compiler.codegen.037.
 
 ### compiler.codegen.039 — Release the storage a caught result leaves when it is assigned
 
@@ -654,3 +633,29 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   `opIndexSet` has copied it, then count allocations in a native test of each form.
 - Done when: every form releases what it allocated, through the JIT and in native executables.
 - Related: compiler.codegen.037.
+
+### compiler.codegen.040 — Copy the owned fields of a record literal beside an untyped constant
+
+- Evidence: `let r = {owned: value, rank: 1}`, where `value` has `opPostCopy` and `opDrop`, leaves
+  the reference count one short, and `{owned: call(), rank: 1}` drops the call result while the
+  record still holds it. Both sizes of struct do it, in Release and DevMode, in the JIT and natively.
+- Evidence: `{owned: value}`, `{owned: value, rank: 1_u8}`, `{owned: value, rank: call()}`, the tuple
+  `(value, 1)` and a declaration with an explicit record type all balance. Only a field of an
+  unsized constant type makes `concretizeAggregateLiteralType` convert the literal, and that
+  conversion owns a temporary whose drop is still pending once the variable took its value.
+- Next: follow the pending drop registered by the record conversion in `emitNumericCast`
+  (`CodeGen.Cast.cpp`) into the initialization of the variable, which should cancel it.
+- Done when: a native case holds the count of an owned field through every shape above.
+- Related: compiler.codegen.037.
+
+### compiler.codegen.041 — Run the hooks of a narrow struct returned by the Windows C convention
+
+- Evidence: the Swag convention returns every struct with a lifecycle hook through caller storage,
+  and System V results already pass through storage. A function declared with the C convention on
+  Windows still returns a struct of at most eight bytes in a register, as the platform requires, and
+  `emitFunctionReturn` runs no `opPostCopy` there.
+- Evidence: this was read in the code and not reproduced. No function under `bin/` is known to
+  return such a struct with that convention.
+- Next: reproduce it on Windows, then either give the register path a stack slot for the hook, as
+  the System V path has, or refuse the signature with a diagnostic.
+- Done when: a Windows case holds the count of such a result, or the declaration is rejected.

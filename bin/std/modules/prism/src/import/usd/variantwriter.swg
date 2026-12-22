@@ -23,18 +23,18 @@ struct VaryingMesh
 impl SceneWriter
 {
     // Binds the mesh `prim` to the material of `primitive`, or leaves it to `writeVariants`.
-    mtd bindMaterial(prim: u32, primitive: Primitive)
+    mtd bindMaterial(prim, material: u32, variants: Array!{VariantMaterial})
     {
-        if primitive.variants.isEmpty()
+        if variants.isEmpty()
         {
-            .authorLook(prim, primitive.material)
+            .authorLook(prim, material)
         }
         else
         {
-            .varying.add(VaryingMesh{prim, primitive.material, primitive.variants})
+            .varying.add(VaryingMesh{prim, material, variants})
         }
 
-        if primitive.material != NoMaterial or not primitive.variants.isEmpty()
+        if material != NoMaterial or not variants.isEmpty()
         {
             .layer.prims[prim].applySchema("MaterialBindingAPI")
         }

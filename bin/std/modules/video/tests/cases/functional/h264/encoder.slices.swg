@@ -247,7 +247,7 @@ func sliceTestSameDecoded(left, right: *const PlanarFrame)
         let frame = unwrap (expect lane.decodePreparedAccessUnit())
         defer lane.releaseFrame(frame)
         var decoded: PlanarFrame
-        frame.copyPlanes(ref decoded, Width, Height, 0, 0)
+        frame.copyPlanes(ref decoded)
         sliceTestExact(ref source, ref decoded)
     }
 

@@ -525,20 +525,16 @@ impl Panel
 
     // Reports whether report row `rowIndex` matches the filter query in its label, value, detail or
     // hexadecimal offset.
-    private mtd rowMatchesFilter(rowIndex: u64, matcher: *Text.NameMatcher)->bool
+    private mtd rowMatchesFilter(rowIndex: u64, filter: *Text.NameFilter)->bool
     {
         let row = ref .doc.report.rows[rowIndex]
-        var matches: Array!{Viewer.SearchMatch}
-        Viewer.collectTextMatches(row.label, matcher, 0, 0, 0, ref matches)
-        Viewer.collectTextMatches(row.value, matcher, 0, 0, 0, ref matches)
-        Viewer.collectTextMatches(row.detail, matcher, 0, 0, 0, ref matches)
+        var offset: String
         if row.offset != Swag.U64.Max
         {
-            let offset = hexText(row.offset, 8)
-            Viewer.collectTextMatches(offset, matcher, 0, 0, 0, ref matches)
+            offset = hexText(row.offset, 8)
         }
 
-        return not matches.isEmpty()
+        return filter.isMatch([row.label.toString(), row.value.toString(), row.detail.toString(), offset.toString()])
     }
 
     // Marks the rows the filter keeps: every direct match, and each ancestor needed to reach one.
@@ -558,11 +554,11 @@ impl Panel
             return
         }
 
-        var matcher = assume Viewer.createNameMatcher(.filterQuery, .filterOptions)
+        var filter = assume Viewer.createNameFilter(.filterQuery, .filterOptions)
         .filterIncluded.resize(.doc.report.rows.count)
         for index in .doc.report.rows.count
         {
-            .filterIncluded[index] = .rowMatchesFilter(index, ref matcher)
+            .filterIncluded[index] = .rowMatchesFilter(index, ref filter)
         }
 
         // Rows are stored in preorder, so walking backward from a direct match finds each parent

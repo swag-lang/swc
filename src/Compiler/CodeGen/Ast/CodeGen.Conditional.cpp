@@ -161,6 +161,7 @@ Result AstConditionalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeR
             emitSelectedOperand(codeGen, resultPayload, truePayload, resultBits);
         }
 
+        SWC_RESULT(codeGen.flushTemporaryDrops(codeGen.curNodeRef()));
         builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, state->doneLabel);
         builder.placeLabel(state->falseLabel);
         state->stage = ConditionalExprStage::FalseBranch;
@@ -181,6 +182,7 @@ Result AstConditionalExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNodeR
             emitSelectedOperand(codeGen, resultPayload, falsePayload, resultBits);
         }
 
+        SWC_RESULT(codeGen.flushTemporaryDrops(codeGen.curNodeRef()));
         builder.placeLabel(state->doneLabel);
         resetConditionalLabels(*state);
     }
@@ -300,6 +302,7 @@ Result AstNullCoalescingExpr::codeGenPostNodeChild(CodeGen& codeGen, const AstNo
             emitSelectedOperand(codeGen, resultPayload, rightPayload, resultBits);
         }
 
+        SWC_RESULT(codeGen.flushTemporaryDrops(codeGen.curNodeRef()));
         builder.placeLabel(state->doneLabel);
         resetConditionalLabels(*state);
     }
@@ -316,6 +319,7 @@ Result AstOptionalChainExpr::codeGenPreNodeChild(CodeGen& codeGen, const AstNode
     OptionalChainCodeGenPayload& state = codeGen.ensureNodePayload<OptionalChainCodeGenPayload>(codeGen.curNodeRef());
     state.falseLabel                   = codeGen.builder().createLabel();
     state.doneLabel                    = codeGen.builder().createLabel();
+    state.hasExit                      = false;
     return Result::Continue;
 }
 

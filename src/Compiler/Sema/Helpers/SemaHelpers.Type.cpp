@@ -592,6 +592,15 @@ namespace
 
         return resultTypeRef;
     }
+
+    std::span<const ConstantRef> aggregateArrayValues(Sema& sema, ConstantRef cstRef)
+    {
+        if (!cstRef.isValid())
+            return {};
+
+        const ConstantValue& cst = sema.cstMgr().get(cstRef);
+        return cst.isAggregateArray() ? std::span<const ConstantRef>{cst.getAggregateArray()} : std::span<const ConstantRef>{};
+    }
 }
 
 TypeRef SemaHelpers::deduceConcretizedAggregateLiteralType(Sema& sema, TypeRef typeRef, ConstantRef cstRef)
@@ -609,15 +618,7 @@ TypeRef SemaHelpers::deduceConcretizedAggregateArrayType(Sema& sema, TypeRef typ
     if (elemTypes.empty())
         return typeRef;
 
-    std::span<const ConstantRef> values;
-    if (cstRef.isValid())
-    {
-        const ConstantValue& cst = sema.cstMgr().get(cstRef);
-        if (cst.isAggregateArray())
-            values = cst.getAggregateArray();
-    }
-
-    const TypeRef elemTypeRef = deduceConcretizedAggregateArrayElementType(sema, elemTypes, values);
+    const TypeRef elemTypeRef = deduceConcretizedAggregateArrayElementType(sema, elemTypes, aggregateArrayValues(sema, cstRef));
     if (elemTypeRef.isInvalid())
         return typeRef;
 
@@ -626,6 +627,53 @@ TypeRef SemaHelpers::deduceConcretizedAggregateArrayType(Sema& sema, TypeRef typ
 
     const std::array<uint64_t, 1> outerDim = {elemTypes.size()};
     return typeMgr.addArrayType(outerDim, elemTypeRef);
+}
+
+// Returns the type two array literals share when only one of them is selected at runtime.
+// Their elements are deduced together, as those of a single literal: once joined, no constant is
+// left to say how wide an untyped element is. An invalid ref means they share none.
+TypeRef SemaHelpers::deduceJoinedAggregateArrayType(Sema& sema, const SemaNodeView& leftView, const SemaNodeView& rightView)
+{
+    if (!leftView.type() || !rightView.type() || !leftView.type()->isAggregateArray() || !rightView.type()->isAggregateArray())
+        return TypeRef::invalid();
+
+    const auto&  leftTypes  = leftView.type()->payloadAggregate().types;
+    const auto&  rightTypes = rightView.type()->payloadAggregate().types;
+    const size_t count      = leftTypes.size();
+    if (!count || count != rightTypes.size())
+        return TypeRef::invalid();
+
+    const std::span<const ConstantRef> leftValues  = aggregateArrayValues(sema, leftView.cstRef());
+    const std::span<const ConstantRef> rightValues = aggregateArrayValues(sema, rightView.cstRef());
+
+    SmallVector<TypeRef>     elemTypes;
+    SmallVector<ConstantRef> values;
+    elemTypes.reserve(count * 2);
+    values.reserve(count * 2);
+    for (size_t i = 0; i < count; ++i)
+    {
+        elemTypes.push_back(leftTypes[i]);
+        values.push_back(i < leftValues.size() ? leftValues[i] : ConstantRef::invalid());
+    }
+    for (size_t i = 0; i < count; ++i)
+    {
+        elemTypes.push_back(rightTypes[i]);
+        values.push_back(i < rightValues.size() ? rightValues[i] : ConstantRef::invalid());
+    }
+
+    const TypeRef elemTypeRef = deduceConcretizedAggregateArrayElementType(sema, elemTypes.span(), values.span());
+    if (elemTypeRef.isInvalid() || sema.typeMgr().get(elemTypeRef).isAggregate())
+        return TypeRef::invalid();
+
+    const std::array<uint64_t, 1> outerDim      = {count};
+    const TypeRef                 joinedTypeRef = sema.typeMgr().addArrayType(outerDim, elemTypeRef);
+
+    // A shared literal type that leads there without its constants stays open to a later context,
+    // such as a slice parameter of narrower elements.
+    if (leftView.typeRef() == rightView.typeRef() && deduceConcretizedAggregateArrayType(sema, leftView.typeRef(), ConstantRef::invalid()) == joinedTypeRef)
+        return leftView.typeRef();
+
+    return joinedTypeRef;
 }
 
 bool SemaHelpers::isTypeLikeTypeRef(const TaskContext& ctx, TypeRef typeRef)

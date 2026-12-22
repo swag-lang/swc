@@ -1616,8 +1616,8 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
     that a fully metallic blended surface reflects (`transparentvisibility.comp`);
   - glass shows an emitter only in its traced reflections, which already return its emission: do
     not add that part twice.
-- Evidence: `probeSecondaryLight` returns before its atlas lookup when the scene has an emitter.
-  Its comment says the atlas holds emitter light, which is false in `directMesh` mode. One small
+- Evidence: the later legs of `traceProbeRay` skip the atlas lookup when the scene has an emitter.
+  Their comment says the atlas holds emitter light, which is false in `directMesh` mode. One small
   lamp therefore removes the sky light and all later bounces that reach the second hit, behind
   polished metal and diffuser sheets. The direct light of the sun and the lamps there is kept.
 - Evidence: gather hits and reflected hits now sample the emitters (`traceMeshIrradiance`). High,
@@ -1628,7 +1628,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   probes alone give the same excess (+7.1 and +5.0), and with the emissive pass off it grows (+11.5
   and +9.1). It lies along the ceiling edges, between the wall strips and on the contacts of the
   boxes, where thin recesses get light that should not reach them.
-- Next: keep the atlas lookup in `probeSecondaryLight` under `directMesh`. For fog and transparent
+- Next: keep the atlas lookup of the later legs of `traceProbeRay` under `directMesh`. For fog and transparent
   surfaces, store the emitter part of each probe batch apart and add it only for those readers.
   Give it back the power samples of `probeSampleEmitter`, which `directMesh` turns off: in
   std.prism.shadows.003, adding them to the uniform probe rays lowered the error from 19.14 to 6.21 with
@@ -1896,7 +1896,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   refresh together, at rest: Cove 2.03 to 1.51 ms, BounceLamp 2.30 to 1.66, UplinkSilver 2.79
   to 2.22, Porch 2.20 to 1.93. During a fast turn: Cove 2.55 to 2.11, Porch 3.17 to 2.68, but
   UplinkSilver 3.19 to 3.60: every ray that meets a new cell lights it in full
-  (`gatherUncached`) until the pass has refreshed it, and no longer reads what the first ray
+  (`gatherLight`) until the pass has refreshed it, and no longer reads what the first ray
   wrote in the same frame.
 - Evidence: the settled light does not change, but the rooms used to settle over hundreds of
   frames: Cove read 29.1 codes on average after 120 frames and 30.2 after 400, Periscope 40.6
@@ -1911,7 +1911,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   frame) by refreshing each cell less often: measure the noise and the response to a light
   before lowering it.
 - Next: make an empty cell cheap to read in motion: the cell of twice the size at the same
-  place, which the view had before it came closer, instead of `gatherUncached` with its shadow
+  place, which the view had before it came closer, instead of `gatherLight` with its shadow
   rays.
 - Evidence: a new cell was made to start from the light of the probes, counted for 4 or 8 frames.
   The error after a fast turn does not move (1.68 and 1.71 against 1.70 at the stop over 6 rooms),
@@ -2237,7 +2237,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   1,632 at most, when every light faces every hit. The ray budget counts only the primary rays.
 - Next: above two contributing lights, keep one by weighted reservoir on its unshadowed light, and
   trace only that one. Leave the sun out of the reservoir. In the probe version, keep the side of
-  the picked lobe for the sheet test of `probeDirectRadiance`. Keep the loop for smooth
+  the picked lobe for the sheet test of `probeReceivedLight`. Keep the loop for smooth
   reflections with few lights. Beyond about 32 lights, build a world-space list of lights per cell:
   the clusters of `LightGrid` cover only the view frustum, and these hits are often outside it.
 - Done when: the GI passes cost within 30 % of the two-light scene with 64 lights, with the same mean
@@ -3063,3 +3063,19 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: traced hits sample the correct producer frame
   and an unbound view keeps its original material.
 - Related: std.prism.gi.130
+
+### std.prism.gi.149 — Settle the probes within a few frames of a camera cut
+
+- Evidence: in Bistro by day, a cut from the street of the `Parcours streaming` camera to the
+  `Bistro - Scooter` view leaves the image too bright, then darkens it over more than 120 frames.
+  The mean excess is 18 codes of 255 after 20 frames, 8.6 after 60, 3.2 after 120 and 0.4 after
+  200. The excess lies on the windows, under the awnings and on contacts. It is not grain.
+- Evidence: without `globalIllumination` the excess is 0.3 code. Without the gather it is 9.5
+  codes and fades as slowly, so the probes carry it. A `hysteresis` of 0.97 gives 13.5, 6.7 and 2.7.
+  A `rayBudget` of 524288 is worse: 35 codes for 120 frames.
+- Next: after such a cut, count per frame the fresh, placed and warm probes of each cascade and the
+  changes of grid spacing, beside the coverage at the windows. Tell probes that arrive late from
+  probes that start too bright, then fix that one.
+- Done when: the same cut stays within 2 codes of the settled view after 20 frames, with no more noise
+  at rest and an equal probe trace time.
+- Related: std.prism.gi.008, std.prism.gi.001

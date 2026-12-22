@@ -228,16 +228,3 @@ Correctness and performance work centered on GLSL, including material sampling, 
 - Done when: work scales with the covered grid region and
   moving objects leave no stale visibility in uncovered cells.
 - Related: std.prism.shaders.078, std.prism.gi.132
-
-### std.prism.shaders.083 — Compile the general probe trace in a few seconds
-
-- Evidence: the general `probetrace.comp` with ray queries takes 25 to 29 s of driver time on
-  Windows Intel Arc, against 9 s for `finalgather.comp` and 0.5 s for the diffuse probe trace. It is
-  the last pipeline of a cold Bistro, whose probe lighting waits for it. It inlines ten rays. Without
-  the secondary hit of `probeSecondaryLight` it takes 13 s. That cost spreads over
-  the second `traceSurface`, its lobes, its punctual lights and its emitter sample.
-- Next: shade the probe hit and the secondary hit in one loop, so that each of these functions
-  has one call site. Keep the order of the random draws, and compare the probe scenes and the
-  time of the pass.
-- Done when: the pipeline builds in less than 10 s on that driver with equal scores and probe trace time.
-- Related: std.prism.gi.001

@@ -174,7 +174,10 @@ impl EncodedStreamCheck
         }
 
         var picture: PlanarFrame
-        encoder.lossy.reference().copyPlanes(ref picture, encoder.lossy.width, encoder.lossy.height, 0, 0)
+        let reference = encoder.lossy.reference()
+        reference.width  = encoder.lossy.width
+        reference.height = encoder.lossy.height
+        reference.copyPlanes(ref picture)
         .pictures.add(#move picture)
     }
 

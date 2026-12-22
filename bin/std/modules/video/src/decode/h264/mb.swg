@@ -2844,23 +2844,31 @@ impl Slice
     //
     // An 8x8 block has a neighbouring block only where the neighbouring macroblock also takes
     // the 8x8 transform; one that takes the 4x4 transform holds no 8x8 block to answer with, and
-    // contributes nothing rather than the flag of a 4x4 block. This rule is reachable only in
-    // 4:4:4, where an 8x8 block codes a flag of its own at all.
+    // contributes nothing rather than the flag of a 4x4 block. Raw samples count as coded. This
+    // rule is reachable only in 4:4:4, where an 8x8 block codes a flag of its own at all.
     mtd const blockNz8x8(mb: *Mb, plane: u32, rx, ry: s32)->s32
     {
         let value = .blockNz(mb, plane, rx, ry)
-        if value <= 0 or (rx >= 0 and ry >= 0)
+        if value < 0 or (rx >= 0 and ry >= 0)
         {
             return value
         }
 
         let info = rx < 0 ? unwrap .neighbors.a.info : unwrap .neighbors.b.info
-        if info.composed
+        let half = info.composed ? 1_u8 << cast(u32, ry >> 1) : 0_u8
+        if info.composed ? info.composedTransforms & half != 0 : info.transform8x8
         {
-            return info.composedTransforms & (1_u8 << cast(u32, ry >> 1)) ? value : 0
+            return value
         }
 
-        return info.transform8x8 ? value : 0
+        // The encoders [[Decoder.legacy444]] names took such a neighbor for a missing one.
+        if .dec!.legacy444
+        {
+            return -1
+        }
+
+        let isPcm = info.composed ? info.composedPcm & half != 0 : info.class == MbClassIPcm
+        return isPcm ? value : 0
     }
 
     // Predicted nonzero count for the block of one colour plane at macroblock-relative

@@ -554,16 +554,13 @@ impl Slice
         else
         {
             // List 0: past pictures by descending order count, then future ones ascending.
-            for reference in dec.shortRefs
+            for reference in dec.shortRefs where not .skipsMissing(reference)
             {
                 initial[0].add(reference)
+                initial[1].add(reference)
             }
 
             Slice.sortForB(ref initial[0], current.poc, false)
-            for reference in dec.shortRefs
-            {
-                initial[1].add(reference)
-            }
 
             Slice.sortForB(ref initial[1], current.poc, true)
         }
@@ -608,7 +605,20 @@ impl Slice
             for index in wanted
             {
                 let frame = initial[list][Math.min(cast(u64, index), initial[list].count - 1)]
+                if frame.serial < 0 and not frame.hasLayoutOf(current)
+                {
+                    fail InvalidFormatError{"H.264 picture predicts from a picture of another sequence"}
+                }
+
                 let entry = ref .refs[list, index]
+                if frame.frame().isMissing
+                {
+                    // No block of a valid stream predicts from a frame that was never sent.
+                    entry.frame = null
+                    entry.poc   = frame.poc
+                    continue
+                }
+
                 entry.frame  = frame
                 entry.poc    = frame.poc
                 entry.key    = frame.poc
@@ -623,11 +633,21 @@ impl Slice
             }
         }
 
+        if .header.type == SliceTypeB and not .refs[1, 0].frame
+        {
+            fail InvalidFormatError{"H.264 B slice has no co-located picture"}
+        }
+
         if .useImplicit
         {
             .buildImplicitWeights()
         }
     }
+
+    // Reports whether the initial list of a B slice leaves a skipped frame out: it is ordered by
+    // the order counts, and type 0 gives none to that frame.
+    #[Swag.Inline]
+    mtd skipsMissing(reference: *Frame)->bool => reference.isMissing and .header.type == SliceTypeB and .dec!.sps!.pocType == 0
 
     // Parses the explicit prediction weights of both lists.
     internal mtd parseWeights(hasChroma: bool) fail

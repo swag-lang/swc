@@ -193,11 +193,12 @@ The built-in formats cover these streams.
 
 - H.264 Annex B (`.h264` and `.264`) indexes frames, field pairs and lone fields in a file or memory
   stream. Opening scans start codes and slice headers. Seek and planar decode use the
-  AVC picture order and preceding IDR. The stream begins at an IDR and uses a stable SPS.
+  AVC picture order and preceding IDR. The stream begins at an IDR.
   Memory management control operation 5 (MMCO 5) can restart picture order in any of the three POC types.
   IDR pictures remain the seek points.
-  Each IDR may select an earlier PPS or use one PPS replacement that immediately precedes it.
-  A replacement may use a new PPS identifier. Later pictures inherit the selected PPS, including on a direct seek.
+  Parameter sets may change anywhere a valid stream lets them, and a direct seek finds the ones in
+  force there. A sequence may change the size and chroma format of its pictures: each picture has
+  its own dimensions, while the reader states the ones the stream starts with.
   The index holds up to 1,048,576 pictures with access units of at most 64 MiB. The nominal VUI rate, or
   25 frames per second when that timing is absent, gives the display timeline.
 
@@ -305,6 +306,10 @@ deinterlacing. Field pairs and macroblock-adaptive frames are both supported. MP
 store the two fields of a frame in one sample or in two consecutive ones: either way they are one
 frame, at the time of its first field. A frame with one field shows each row of it twice, except in
 MPEG transport streams, which leave it out as damaged by a lost packet.
+
+Frame numbers that a stream declares it may skip count as reference frames, as the standard asks.
+A High 4:4:4 Predictive stream of an encoder that is known to depart from the standard, such as x264
+before build 151, decodes the way that encoder meant it.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

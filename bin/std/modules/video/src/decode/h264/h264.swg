@@ -48,9 +48,11 @@ struct MbInfo
     isField: bool     // Coded as part of a field, for the pairs of an adaptive frame.
 
     // Set in the summary of a left edge made of two macroblocks. Its block grids then answer for
-    // what the class usually does, and one bit per half says which one takes the 8x8 transform.
-    composed: bool
+    // what the class usually does, and one bit per half says which one takes the 8x8 transform
+    // and which one holds raw samples.
+    composed:           bool
     composedTransforms: u8
+    composedPcm:        u8
 }
 
 // The values of `MbInfo.innerMotion`.
@@ -100,6 +102,8 @@ struct Decoder
 {
     spsSet:        Array!{Sps}
     ppsSet:        Array!{Pps}
+    setsRevision:  u64      // Counts the definitions read, so that a lane knows when another one has newer sets.
+    setsUncertain: bool     // A seek left the lanes with the sets of different places.
     nalLengthSize: u32
     rbsp:          Array!{u8}             // Unescape scratch, reused across NAL units.
     preparedRbsp:  Array!{Array!{u8}}     // Owns the bytes of deferred slices until their lane decodes them.
@@ -193,6 +197,7 @@ struct Decoder
     prevPocLsb:         s32
     prevFrameNum:       u32
     prevFrameNumOffset: s32
+    prevRefFrameNum:    u32 = Swag.U32.Max     // Frame number of the last reference picture, or this when there is none yet.
 
     // Reference marking of the current picture, parsed from its first slice header.
     markingParsed:   bool
@@ -201,9 +206,14 @@ struct Decoder
     mmcoOps:         Array!{MmcoOp}
     isIdrPicture:    bool
     isRefPicture:    bool
-    referencesHeld:  bool     // Slice reference pictures are pinned until reconstruction finishes.
-    preparedData:    bool     // The picture has published setup but has not parsed its macroblocks.
-    frameThreaded:   bool     // This picture may overlap complete neighboring pictures.
+
+    // The stream has two mistakes that x264 made before build 151, and other encoders with it: a
+    // lossless 8x8 intra block predicts from unfiltered neighbors, and the coded flag of a 4:4:4
+    // 8x8 block takes a neighbor with the 4x4 transform for a missing one.
+    legacy444:      bool
+    referencesHeld: bool     // Slice reference pictures are pinned until reconstruction finishes.
+    preparedData:   bool     // The picture has published setup but has not parsed its macroblocks.
+    frameThreaded:  bool     // This picture may overlap complete neighboring pictures.
 
     // A single-slice picture reconstructs, filters and publishes each macroblock row as the
     // entropy decoder finishes it, so the next picture predicts from the rows it already has
@@ -318,7 +328,9 @@ impl Decoder
         .prevPocLsb         = 0
         .prevFrameNum       = 0
         .prevFrameNumOffset = 0
+        .prevRefFrameNum    = Swag.U32.Max
         .loneField          = 0
+        .setsUncertain      = true
     }
 
     // Abandons a parsed picture when its container pipeline is flushed by a seek.
@@ -356,9 +368,54 @@ impl Decoder
         .prevPocLsb         = previous.prevPocLsb
         .prevFrameNum       = previous.prevFrameNum
         .prevFrameNumOffset = previous.prevFrameNumOffset
+        .prevRefFrameNum    = previous.prevRefFrameNum
         .pictureSerial      = previous.pictureSerial
         .loneField          = previous.loneField
         .loneFrameNum       = previous.loneFrameNum
+        .inheritParameterSets(previous)
+    }
+
+    // Copies the parameter sets the preceding picture found in band.
+    private mtd inheritParameterSets(previous: *Decoder)
+    {
+        if .setsRevision == previous.setsRevision and not .setsUncertain
+        {
+            return
+        }
+
+        .setsRevision  = previous.setsRevision
+        .setsUncertain = false
+        var renewed: [32] bool
+        if .spsSet.count < previous.spsSet.count
+        {
+            .spsSet.resize(previous.spsSet.count)
+        }
+
+        for ref sps, id in previous.spsSet where sps.valid
+        {
+            let own = ref .spsSet[id]
+            if not own.valid or not samePayload(own.payload.toSlice(), sps.payload.toSlice())
+            {
+                deref own   = deref sps
+                renewed[id] = true
+            }
+        }
+
+        if .ppsSet.count < previous.ppsSet.count
+        {
+            .ppsSet.resize(previous.ppsSet.count)
+        }
+
+        for ref pps, id in previous.ppsSet where pps.valid
+        {
+            let own = ref .ppsSet[id]
+            if not own.valid or
+               renewed[pps.spsId] or
+               not samePayload(own.payload.toSlice(), pps.payload.toSlice())
+            {
+                deref own = deref pps
+            }
+        }
     }
 
     // Decodes one access unit and returns its frame, or null when the unit carries no picture.
@@ -926,8 +983,12 @@ impl Decoder
     // conservative path because their frame-number state also advances on non-reference input.
     mtd const canSkipWhileSeeking(sample: [..] const u8)->bool
     {
-        let configured = .firstSps()
-        if not configured or configured.pocType != 0 or .nalLengthSize == 0
+        if .nalLengthSize == 0
+        {
+            return false
+        }
+
+        for ref sps in .spsSet where sps.valid and sps.pocType != 0
         {
             return false
         }
@@ -963,11 +1024,56 @@ impl Decoder
                     return false
                 }
             }
+            // The pictures after it may use the parameter sets it carries.
+            else if nalType == 7 or nalType == 8
+            {
+                return false
+            }
 
             offset += size
         }
 
         return hasPicture
+    }
+
+    // Reports whether the first slice of an access unit stands without other pictures.
+    mtd const startsWithIntra(sample: [..] const u8)->bool
+    {
+        var offset = 0_u64
+        while offset + .nalLengthSize < sample.count
+        {
+            var size = 0_u64
+            for .nalLengthSize
+            {
+                size   = (size << 8) | cast(u64, sample[offset])
+                offset += 1
+            }
+
+            if size < 1 or size > sample.count - offset
+            {
+                return false
+            }
+
+            let nalType = sample[offset] & 0x1F
+            if nalType == 1
+            {
+                // Two short codes start the slice, and an escaped byte cannot fall inside them.
+                var bits: BitReader
+                bits.init(sample[offset + 1 until offset + size])
+                discard bits.ue()
+                let sliceType = bits.ue() % 5
+                return sliceType != SliceTypeP and sliceType != SliceTypeB
+            }
+
+            if nalType == 5
+            {
+                return true
+            }
+
+            offset += size
+        }
+
+        return false
     }
 
     // Dispatches one NAL unit.
@@ -1012,7 +1118,7 @@ impl Decoder
             }
             else
             {
-                try .readParameterSet(nal)
+                discard try .readParameterSet(nal)
             }
 
         case 2, 3, 4:
@@ -1056,6 +1162,11 @@ impl Decoder
 
             .isRefPicture = refIdc != 0
             .isIdrPicture = isIdr
+            if not isIdr and .sps.gapsAllowed
+            {
+                try .fillFrameNumGap(ref slice.header)
+            }
+
             let poc = .computePoc(ref slice.header)
             try .startPicture(slice.header.frameNum, poc, deferMotionContexts: not decodeData and not wholePicture)
             if .interlaced
@@ -1100,20 +1211,22 @@ impl Decoder
     }
 
     // Reads a parameter set from either a container packet or an Annex B index scan.
-    mtd readParameterSet(nal: [..] const u8, readVuiTiming = false) fail
+    //
+    // Returns its identifier, and whether its definition differs from the one in force.
+    mtd readParameterSet(nal: [..] const u8, readVuiTiming = false)->{ id: u32, isNew: bool } fail
     {
-        unescapeRbsp(ref .rbsp, nal[1 until nal.count])
-        if (nal[0] & 31) == 7
+        let isNew = not .repeatsParameterSet(nal)
+        let id    = (nal[0] & 31) == 7 ? (try .parseSpsNal(readVuiTiming, isNew)) : (try .parsePpsNal(isNew))
+        if isNew
         {
-            try .parseSpsNal(readVuiTiming)
+            .setsRevision += #wrap 1
         }
-        else
-        {
-            try .parsePpsNal()
-        }
+
+        return {id, isNew}
     }
 
-    // Reports whether a parameter set repeats the one already stored under its identifier.
+    // Reports whether a parameter set repeats the one already stored under its identifier. The
+    // payload stays in `rbsp`.
     private mtd repeatsParameterSet(nal: [..] const u8)->bool
     {
         unescapeRbsp(ref .rbsp, nal[1 until nal.count])
@@ -1136,7 +1249,7 @@ impl Decoder
     }
 
     // Parses one sequence parameter set and stores it under its identifier.
-    private mtd parseSpsNal(readVuiTiming: bool) fail
+    private mtd parseSpsNal(readVuiTiming, isNew: bool)->u32 fail
     {
         // The identifier sits after the fixed 24-bit profile and level header.
         var probe: BitReader
@@ -1148,17 +1261,17 @@ impl Decoder
             fail InvalidFormatError{"H.264 sequence parameter set is truncated"}
         }
 
+        if not isNew
+        {
+            return id
+        }
+
         var parsed: Sps
         try parsed.parse(.rbsp.toSlice(), readVuiTiming)
         let first = .firstSps()
         if first and first.separateColourPlanes != parsed.separateColourPlanes
         {
             fail UnsupportedFormatError{"H.264 stream changes whether its colour planes are coded separately"}
-        }
-
-        if first and first.isMonochrome() != parsed.isMonochrome()
-        {
-            fail UnsupportedFormatError{"H.264 stream changes between monochrome and colour"}
         }
 
         if .spsSet.count <= id
@@ -1168,10 +1281,33 @@ impl Decoder
 
         parsed.payload.add(.rbsp.toSlice())
         .spsSet[id] = #move parsed
+
+        // A picture set takes its scaling lists from the sequence set in force when it is used.
+        for ref pps in .ppsSet where pps.valid and pps.spsId == id
+        {
+            var renewed: Pps
+            var isUsable = true
+            discard catch renewed.parse(pps.payload.toSlice(), ref .spsSet[id])
+            {
+                isUsable = false
+            }
+
+            // One written for the replaced sequence set can make no sense with the new one.
+            if not isUsable
+            {
+                pps.valid = false
+                continue
+            }
+
+            renewed.payload = #move pps.payload
+            deref pps       = #move renewed
+        }
+
+        return id
     }
 
     // Parses one picture parameter set and stores it under its identifier.
-    private mtd parsePpsNal() fail
+    private mtd parsePpsNal(isNew: bool)->u32 fail
     {
         var probe: BitReader
         probe.init(.rbsp.toSlice())
@@ -1179,6 +1315,11 @@ impl Decoder
         if probe.overran or id > 255
         {
             fail InvalidFormatError{"H.264 picture parameter set is truncated"}
+        }
+
+        if not isNew
+        {
+            return id
         }
 
         let spsId = probe.ue()
@@ -1196,10 +1337,62 @@ impl Decoder
 
         parsed.payload.add(.rbsp.toSlice())
         .ppsSet[id] = #move parsed
+        return id
     }
 
-    // Allocates or reuses a frame for the picture that starts decoding.
-    mtd startPicture(frameNum: u32, poc: s32, deferMotionContexts: bool = false) fail
+    // Infers the reference frames of the frame numbers a sequence declares it can skip, section
+    // 8.2.5.2. They push older references out as the frames they stand for would have.
+    private mtd fillFrameNumGap(header: *SliceHeader) fail
+    {
+        let sps         = unwrap .sps
+        let maxFrameNum = 1_u32 << sps.log2MaxFrameNum
+        if .prevRefFrameNum == Swag.U32.Max or header.frameNum == .prevRefFrameNum
+        {
+            return
+        }
+
+        // Only as many as the reference buffer holds can matter.
+        let skipped = (header.frameNum - #wrap .prevRefFrameNum - #wrap 1) & (maxFrameNum - 1)
+        let count   = Math.min(skipped, cast(u32, Math.max(sps.maxRefFrames, 1)))
+        let isRef   = .isRefPicture
+        .isRefPicture = true
+        defer .isRefPicture = isRef
+        for index in count
+        {
+            var missing: SliceHeader
+            missing.structure = StructureFrame
+            missing.frameNum  = (header.frameNum - #wrap (count - index)) & (maxFrameNum - 1)
+
+            // Order counts of type 0 come from the pictures themselves, which these do not have.
+            var poc = 0_s32
+            if sps.pocType != 0
+            {
+                poc = .computePoc(ref missing)
+            }
+            else
+            {
+                .fieldPoc = [0, 0]
+            }
+
+            let frame = try .takeFrame()
+            frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome())
+            frame.frameNum   = missing.frameNum
+            frame.poc        = poc
+            frame.isMissing  = true
+            .prevRefFrameNum = missing.frameNum
+            if sps.frameMbsOnly
+            {
+                .slideReferenceWindow(frame)
+            }
+            else
+            {
+                .slideInterlacedWindow(frame)
+            }
+        }
+    }
+
+    // Returns a frame of the pool that nothing uses.
+    private mtd takeFrame()->*Frame fail
     {
         var found: maybe *Frame
         for candidate in .pool where Atomic.get(ref candidate.heldByCaller) == 0 and
@@ -1222,10 +1415,17 @@ impl Decoder
             found = created
         }
 
+        return found
+    }
+
+    // Allocates or reuses a frame for the picture that starts decoding.
+    mtd startPicture(frameNum: u32, poc: s32, deferMotionContexts: bool = false) fail
+    {
         let sps   = unwrap .sps
-        let frame = found
+        let frame = try .takeFrame()
         frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome())
         frame.setColorSignal(sps)
+        frame.setWindow(sps)
         frame.frameNum    = frameNum
         frame.poc         = poc
         .current          = frame
@@ -1362,6 +1562,16 @@ impl Decoder
     // Applies the reference-picture marking of the finished picture, section 8.2.5.
     private mtd applyMarking(frame: *Frame) fail
     {
+        try .markReferences(frame)
+        if .isRefPicture
+        {
+            .prevRefFrameNum = frame.frameNum
+        }
+    }
+
+    // Marks the finished picture and the references it keeps or drops.
+    private mtd markReferences(frame: *Frame) fail
+    {
         if .isIdrPicture
         {
             for reference in .shortRefs
@@ -1409,18 +1619,23 @@ impl Decoder
 
         if not frame.isLongTerm
         {
-            // Sliding window: the oldest short-term reference leaves when the buffer is full.
-            let maxRefs = Math.max(.sps!.maxRefFrames, 1)
-            while .shortRefs.count + .longRefs.count >= cast(u64, maxRefs) and .shortRefs.count
-            {
-                let oldest = .shortRefs.back()
-                oldest.isShortTerm = false
-                discard .shortRefs.popBack()
-            }
-
-            frame.isShortTerm = true
-            .shortRefs.insertAt(0, frame)
+            .slideReferenceWindow(frame)
         }
+    }
+
+    // Adds a short-term reference: the oldest one leaves when the buffer is full.
+    private mtd slideReferenceWindow(frame: *Frame)
+    {
+        let maxRefs = cast(u64, Math.max(.sps!.maxRefFrames, 1))
+        while .shortRefs.count + .longRefs.count >= maxRefs and .shortRefs.count
+        {
+            let oldest = .shortRefs.back()
+            oldest.isShortTerm = false
+            discard .shortRefs.popBack()
+        }
+
+        frame.isShortTerm = true
+        .shortRefs.insertAt(0, frame)
     }
 
     // Executes the memory-management control operations of the current picture.

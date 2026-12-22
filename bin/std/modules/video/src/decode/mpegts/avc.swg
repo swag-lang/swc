@@ -62,7 +62,7 @@ impl AvcParser
 
         if try .sets.define(isPicture ? .Picture : .Sequence, id, sequence, unit, sample)
         {
-            try .probe.readParameterSet(unit.head, readVuiTiming: true)
+            discard try .probe.readParameterSet(unit.head, readVuiTiming: true)
         }
     }
 

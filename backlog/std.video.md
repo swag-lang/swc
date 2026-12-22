@@ -199,11 +199,11 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.038 — Index additional Annex B parameter changes across seeks
 
-- Evidence: replacement PPS and existing reset/access-point fixtures provide a reference for
-  extending indexing to other parameter changes beyond the stable SPS/VPS configurations.
-- Next: add a parameter-change fixture that requires different setup on opposite sides of the
-  boundary. Extend the index and verify fresh and nonmonotone seeks on both sides, preserving
-  the tested IDR/CRA/BLA, EOS, output-suppression and AVC POC reset behavior.
+- Evidence: H.264 streams whose sets change decode and seek, resolution changes included. H.265
+  streams still have to keep their SPS and VPS, and only replace their PPS at an access point.
+- Next: extend the H.265 index the way `h264/annexb.swg` lists every definition of a set with the
+  first picture it applies to, and verify fresh and nonmonotone seeks on both sides, preserving
+  the tested IDR/CRA/BLA, EOS and output-suppression behavior.
 - Done when: new configuration changes preserve stable display numbering and bounded reference
   fixtures decode and seek exactly.
 

@@ -58,6 +58,12 @@ struct Frame
     studioRange:  bool
     monochrome:   bool
 
+    // The visible part of the picture, in luma samples.
+    width:    s32
+    height:   s32
+    cropLeft: s32
+    cropTop:  s32
+
     // Shifts from horizontal and vertical luma coordinates to chroma coordinates.
     chromaShift:  s32
     chromaShiftY: s32
@@ -85,6 +91,7 @@ struct Frame
     frameNum:            u32
     isShortTerm:         bool
     isLongTerm:          bool
+    isMissing:           bool     // Stands for a frame number the stream skipped: a reference without samples.
     longTermIdx:         s32
     frameNumWrap:        s32     // Recomputed for every slice against the current frame number.
     picNum:              s32
@@ -170,6 +177,7 @@ impl Frame
 
         .isShortTerm = false
         .isLongTerm  = false
+        .isMissing   = false
         Atomic.exchange(ref .heldByCaller, 0)
         Atomic.exchange(ref .parseProgress, 0)
         Atomic.exchange(ref .progressRows, 0)
@@ -247,6 +255,25 @@ impl Frame
         case 9, 10: .matrix = .Bt2020
         default:    .matrix = .Bt601
         }
+    }
+
+    // Applies the cropping of the sequence set.
+    mtd setWindow(sps: *const Sps)
+    {
+        .width    = sps.width()
+        .height   = sps.height()
+        .cropLeft = sps.cropLeft
+        .cropTop  = sps.cropTop
+    }
+
+    // Reports whether a picture can predict from this one: both have the same planes.
+    mtd const hasLayoutOf(other: *const Frame)->bool
+    {
+        return .mbWidth == other.mbWidth and
+               .mbHeight == other.mbHeight and
+               .chromaShift == other.chromaShift and
+               .chromaShiftY == other.chromaShiftY and
+               .monochrome == other.monochrome
     }
 
     // Returns the progress value that covers the whole picture, padding included.
@@ -383,9 +410,9 @@ impl Frame
 
     // Converts the visible window of the frame into a bottom-up RGB8 image, with the
     // limited-range BT.601 arithmetic every decoder of this module uses.
-    mtd toRgb(target: *Pixel.Image, width, height, cropLeft, cropTop: s32)
+    mtd toRgb(target: *Pixel.Image)
     {
-        .view(width, height, cropLeft, cropTop).convertToRgb(target)
+        .view(.width, .height, .cropLeft, .cropTop).convertToRgb(target)
     }
 
     // Describes the visible window of the picture without copying it.
@@ -414,16 +441,16 @@ impl Frame
     //
     // The samples leave exactly as the codec reconstructed them: this is the whole point of the
     // planar output, which exists so nothing converts a picture to RGB on the processor.
-    mtd copyPlanes(target: *PlanarFrame, width, height, cropLeft, cropTop: s32)
+    mtd copyPlanes(target: *PlanarFrame)
     {
-        target.resize(width, height, .chromaShift, fullHeightChroma: .chromaShift != .chromaShiftY)
+        target.resize(.width, .height, .chromaShift, fullHeightChroma: .chromaShift != .chromaShiftY)
         target.matrix      = .matrix
         target.studioRange = .studioRange
 
         var destination = target.luma.storage()
-        for y in height
+        for y in .height
         {
-            Memory.copy(destination, .pixLuma(cropLeft, cropTop + y), cast(u64, width))
+            Memory.copy(destination, .pixLuma(.cropLeft, .cropTop + y), cast(u64, .width))
             destination += cast(u64, target.strideLuma)
         }
 
@@ -436,8 +463,8 @@ impl Frame
 
         let chromaWidth  = cast(u64, target.strideChroma)
         let chromaRows   = target.chromaHeight()
-        let chromaLeft   = cropLeft >> .chromaShift
-        let chromaTop    = cropTop >> .chromaShiftY
+        let chromaLeft   = .cropLeft >> .chromaShift
+        let chromaTop    = .cropTop >> .chromaShiftY
         var destinationB = target.chromaB.storage()
         var destinationR = target.chromaR.storage()
         for y in chromaRows

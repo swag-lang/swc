@@ -310,3 +310,120 @@ func isSamePicture(a, b: PlanarFrame)->bool
 
     Swag.require(rejected.value() is UnsupportedFormatError)
 }
+
+// Decodes a stream in order, then pictures on both sides of each other, and requires the same ones.
+func checkSeeks(name: string)
+{
+    var ordered = expect Reader.open(videoFixturePath(name))
+    var seeking = expect Reader.open(videoFixturePath(name))
+    let count   = ordered.frameCount()
+    var pictures: Array!{PlanarFrame}
+    pictures.resize(count)
+    for index in count
+    {
+        expect ordered.decodeFramePlanesInto(ref pictures[index], index)
+    }
+
+    // A step prime to the count visits every picture, forward and backward.
+    var picture: PlanarFrame
+    for step in [7_u64, count - 5]
+    {
+        for turn in count
+        {
+            let index = (turn * step + 3) % count
+            expect seeking.decodeFramePlanesInto(ref picture, index)
+            Swag.require(picture.width == pictures[index].width and picture.height == pictures[index].height)
+            Swag.require(isSamePicture(picture, pictures[index]))
+        }
+    }
+
+    for index in [count - 1, count / 2]
+    {
+        var fresh = expect Reader.open(videoFixturePath(name))
+        expect fresh.decodeFramePlanesInto(ref picture, index)
+        Swag.require(isSamePicture(picture, pictures[index]))
+    }
+}
+
+// Parameter sets that change between sequences. The second stream changes the size, the chroma
+// format and the entropy coding of its pictures too, and returns to the first ones.
+#test
+{
+    checkStreamDigest("fate-sps-reorder-transition.h264", 60, "1037fe81d218883c0ee39ffeb9d186fbfbbc0a41b187657e5863275089a85018")
+    checkSeeks("fate-sps-reorder-transition.h264")
+    checkStreamDigest("ffmpeg-h264-annexb-resized.h264", 30, "45a59c3edb89d4d86ef5c702b6b9ce3804b811da27c7aa3e8cc2d9092b4d2b6b")
+    checkSeeks("ffmpeg-h264-annexb-resized.h264")
+
+    var reader  = expect Reader.open(videoFixturePath("ffmpeg-h264-annexb-resized.h264"))
+    var picture: PlanarFrame
+    let indexes = [8_u64, 9, 17, 21]
+    let widths  = [96_u32, 64, 66, 96]
+    let heights = [64_u32, 80, 50, 64]
+    for index, at in indexes
+    {
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        Swag.require(picture.width == widths[at] and picture.height == heights[at])
+        let image = expect reader.decodeFrame(index)
+        Swag.require(image.width == widths[at] and image.height == heights[at])
+    }
+}
+
+// Damaged and truncated copies of a stream that changes its sets fail, or decode something.
+#test
+{
+    let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-resized.h264"))
+    var picture: PlanarFrame
+    for turn in 48_u64
+    {
+        var damaged: Array!{u8}
+        damaged.add(bytes.toSlice()[until bytes.count - (turn & 1 ? turn * 331 : 0)])
+        for hit in 6_u64
+        {
+            let at = (turn * 7919 + hit * 2657) % damaged.count
+            damaged[at] ^= cast(u8, 1 << ((turn + hit) & 7))
+        }
+
+        var reader: Reader
+        reader = catch Reader.openMemory("damaged.h264", damaged.toSlice()) orelse {}
+        for index in reader.isOpen() ? reader.frameCount() : 0_u64
+        {
+            catch reader.decodeFramePlanesInto(ref picture, index)
+        }
+    }
+}
+
+// Frame numbers the stream skips stand for references of their own, which push older ones out.
+#test
+{
+    checkStreamDigest("jvt-mr4-tandberg-c-start.h264", 32, "61e30607e2d25130dd9cbdebcab95a612dbb6a172f3dc47a5901e87f1afc77f3")
+    checkSeeks("jvt-mr4-tandberg-c-start.h264")
+}
+
+// Field pictures in two slices, whose loop filter stops at the edges of the slices.
+#test
+{
+    checkStreamDigest("fate-slice2-field-aurora4.h264", 50, "2bc3dda459cf300e312b1db8a78d0bc0615f98093671890eb77d6f9113cfd42b")
+}
+
+// 4:4:4 blocks of the 8x8 transform beside raw macroblocks, whose samples count as coded.
+#test
+{
+    checkStreamDigest("ffmpeg-h264-bypass-444-pcm-8x8.h264", 2, "3b123096cae2e0f4556f2cd838efea23123a2f3eeb1dab92b6f864b53c4cece8")
+}
+
+// The mistakes of older encoders: lossless 8x8 blocks predicted from unfiltered neighbors, which
+// the x264 build in the stream announces, and coded flags that ignore neighbors with the 4x4
+// transform, which only the first picture shows.
+#test
+{
+    checkStreamDigest("ffmpeg-h264-bypass-old-x264.h264", 2, "b7d35a8558d3610931320a67aeb659d46e3f88c687d45b32a155eaa153dabcd9")
+    checkStreamDigest("fate-444-legacy-flags-start.h264", 12, "8cb192f26c7dedad487ebd55ff55004b18b8f5a3266ae3085fc1e513e5bf1db5")
+    checkSeeks("fate-444-legacy-flags-start.h264")
+}
+
+// A first sample its container wrongly marks as a clean start. The pictures before the next mark
+// lost their references with the file they were cut from, and show the picture of that mark.
+#test
+{
+    checkStreamDigest("ffmpeg-h264-marked-nonkey-start.mp4", 12, "5d2b3c64f815b8a239bd5316aa06c65e3c127d3697dfe26ed38037f95d732d4a")
+}

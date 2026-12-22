@@ -377,7 +377,21 @@ impl Slice
                     }
                 }
 
-                intraPredict8x8(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+                #static if Bypass
+                {
+                    if .dec!.legacy444 and ((mode == IntraVertical and hasTop) or (mode == IntraHorizontal and hasLeft))
+                    {
+                        copyNeighbors8x8(mode, dst, stride)
+                    }
+                    else
+                    {
+                        intraPredict8x8(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+                    }
+                }
+                else
+                {
+                    intraPredict8x8(mode, dst, stride, hasLeft, hasTop, hasTopLeft, hasTopRight)
+                }
 
                 // CAVLC codes an 8x8 block as four interleaved 4x4 ones, so the quadrant
                 // holds coefficients when any of its four cells counted one.
@@ -808,7 +822,7 @@ impl Slice
             let job  = .jobAt(mb, jobIndex)
             let ref0 = job.refIdx[0] >= 0 ? .refs[0, cast(u64, job.refIdx[0])].frame : null
             let ref1 = job.refIdx[1] >= 0 ? .refs[1, cast(u64, job.refIdx[1])].frame : null
-            if not ref0 and not ref1
+            if (not ref0 and (not ref1 or job.refIdx[0] >= 0)) or (not ref1 and job.refIdx[1] >= 0)
             {
                 fail InvalidFormatError{"H.264 inter block has no reference picture"}
             }
@@ -1150,6 +1164,20 @@ private func intraPredictChromaSplit(mode: u32, frame: *Frame, plane: u32, x, y:
     for row in halfRows
     {
         cast([*] u64, (destination + row * stride))[0] = upper[row]
+    }
+}
+
+// Predicts a lossless 8x8 block from its neighbors as they are, which the
+// encoders [[Decoder.legacy444]] names did where section 8.3.2.2.1 filters them.
+private func copyNeighbors8x8(mode: u32, destination: [*] u8, stride: u64)
+{
+    for y in 8_u64
+    {
+        let row = destination + y * stride
+        for x in 8_u64
+        {
+            row[x] = mode == IntraVertical ? (row - stride)[x] : (row - 1)[0]
+        }
     }
 }
 

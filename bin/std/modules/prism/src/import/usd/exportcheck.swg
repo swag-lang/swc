@@ -241,11 +241,6 @@ private func checkNode(scene: Scene, node: Node, index: u32) fail
 
 private func checkSkinnedNode(scene: Scene, node: Node, index: u32) fail
 {
-    if not node.instances.isEmpty()
-    {
-        fail unsupportedError("USD cannot store node %: it instances a skinned mesh", index)
-    }
-
     let jointCount = scene.skins[node.skin].joints.count
     for ref primitive in scene.meshes[node.mesh].primitives
     {

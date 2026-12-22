@@ -26,7 +26,9 @@ public struct ExportOptions
 // USD holds one timeline, so one clip is written, the one [[Prism.Usd.ExportOptions.animation]]
 // selects. The default prim `/Scene` holds one `Xform` per node, except for the joints of a skin
 // that carry nothing else: they are in its `Skeleton`. Names become USD identifiers, and the
-// original stays in `displayName`. Geometry that several nodes place is stored once.
+// original stays in `displayName`. Geometry that several nodes place is stored once. The instances
+// of a node become a `PointInstancer`, or for a skinned mesh prims that share one `SkelRoot`,
+// which are read back as separate nodes.
 //
 // Materials become `UsdPreviewSurface` networks. That surface has no sheen, iridescence,
 // anisotropy, volume, dispersion, diffuse transmission, specular tint, clearcoat normal or
@@ -49,8 +51,8 @@ public struct ExportOptions
 // [[Core.Errors.UnsupportedFormatError]] for a scene whose materials read some. Use
 // [[Prism.Usd.save]], which writes them beside the layer. Encoding also fails when an index or an
 // array length of the scene is inconsistent, when a primitive is still in its files
-// ([[Prism.ImportOptions.deferMeshBuffers]]), when a skinned mesh is instanced, and with
-// [[Prism.ImportCancelledError]] when the work running it is asked to stop.
+// ([[Prism.ImportOptions.deferMeshBuffers]]), and with [[Prism.ImportCancelledError]] when the work
+// running it is asked to stop.
 //
 // ```swag
 // let scene = try Prism.Scene.load("chair.glb")

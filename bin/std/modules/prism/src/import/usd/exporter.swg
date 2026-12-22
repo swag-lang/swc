@@ -37,11 +37,14 @@ public struct ExportOptions
 // stored, but a surface shows them only when its base color is plain white. Unlit materials become
 // emissive ones.
 //
+// The environment of the scene becomes a dome light, whose panorama is an OpenEXR image.
+//
 // Images are encoded as PNG, or as OpenEXR when they are floating-point; one the importer left in
 // its file is copied when it is a PNG, JPEG or OpenEXR image.
 //
 // Only a package can hold textures: `Text` and `Crate` fail with
-// [[Core.Errors.UnsupportedFormatError]] for a scene whose materials read some. Use
+// [[Core.Errors.UnsupportedFormatError]] for a scene whose materials read some, or that has an
+// environment. Use
 // [[Prism.Usd.save]], which writes them beside the layer. Encoding also fails when an index or an
 // array length of the scene is inconsistent, when a primitive is still in its files
 // ([[Prism.ImportOptions.deferMeshBuffers]]), when a skinned mesh is instanced, and with

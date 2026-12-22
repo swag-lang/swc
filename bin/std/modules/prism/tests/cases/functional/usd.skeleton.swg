@@ -179,6 +179,9 @@ func poseScene(scene: *Scene, time: f32)
             case .Weights:
                 node.weights = value
 
+            case .Visibility:
+                node.visible = value[0] >= 0.5
+
             case .Rotation:
                 let first = sampler.values.toSlice()
                 node.rotation = Quaternion.slerp({first[0], first[1], first[2], first[3]},

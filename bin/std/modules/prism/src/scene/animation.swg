@@ -23,6 +23,7 @@ enum AnimationPath
     Rotation        // [[Prism.Node.rotation]], four values as X, Y, Z and W.
     Scale           // [[Prism.Node.scale]], three values.
     Weights         // The morph target weights of the node's mesh, one value per target.
+    Visibility      // [[Prism.Node.visible]], one value: the node and its subtree show from 0.5 up. Meant for `Step`.
 }
 
 // Keyframes of one animated property: times, and the values reached at those times.
@@ -37,7 +38,7 @@ struct AnimationSampler
     {
         times:         Array!{f32}     // Keyframe times in seconds, strictly increasing.
         values:        Array!{f32}     // Keyframe values, laid out by `interpolation`.
-        components:    u32             // Numbers per value: 3, 4, or the morph target count.
+        components:    u32             // Numbers per value: 1, 3, 4, or the morph target count.
         interpolation: Interpolation = .Linear     // How values between keyframes are computed.
     }
 }

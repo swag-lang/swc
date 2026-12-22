@@ -19,6 +19,8 @@ struct SceneReader
     isPlacingInstances:       bool     // Whether the meshes being read are prototypes of a point instancer.
     private animation:        Animation
     private channels:         HashTable!{u32, Array!{AnimationChannel}}     // Transform channels of each animated prim, for its next instances.
+    private visibilities:     HashTable!{u32, u32}        // Sampler of each prim that shows and hides, for its next instances.
+    domes:                    Array!{Dome}                // Dome lights found so far.
     private meshes:           HashTable!{String, u32}     // Meshes built so far, by `meshKey`.
     private displayMaterials: HashTable!{u32, u32}        // Materials of the gprims without one, by their traits.
     private unitNode:         u32 = NoNode                // Node that converts the units and the axes of the stage, or `NoNode`.
@@ -31,9 +33,10 @@ struct SceneReader
 private struct Surroundings
 {
     parent:    u32    = NoNode     // Node of the closest ancestor, `NoNode` for a root of the scene.
-    world:     Affine     // Transform of that node to world space.
-    unit:      Affine     // Transform of the root of the stage to world space.
-    isVisible: bool   = true
+    world:     Affine              // Transform of that node to world space.
+    unit:      Affine              // Transform of the root of the stage to world space.
+    isVisible: bool   = true       // Whether the prim and its ancestors are shown at the first second.
+    blinks:    bool                // Whether an ancestor shows and hides over time.
     purpose:   string = "default"
 }
 
@@ -75,6 +78,7 @@ impl SceneReader
         }
 
         builder.primStack.clear()
+        try .lightEnvironment()
         if not .animation.channels.isEmpty()
         {
             builder.scene.animations.add(#move .animation)
@@ -113,15 +117,20 @@ impl SceneReader
             inside.world = (try .placeNode(index, prim, transform)).multiplied(inside.world)
         }
 
-        let visibility = element.property("visibility")
-        if visibility != null and visibility.sampleCount() > 1
+        // A node hides its subtree, except for a prim that it does not hold: one that resets the
+        // stack takes the state of its ancestors.
+        let isApart   = parent != around.parent
+        let isVisible = element.tokenAt("visibility", builder.timeStart, "inherited") != "invisible"
+        inside.isVisible = around.isVisible and isVisible
+        inside.purpose   = element.tokenAt("purpose", builder.timeStart, around.purpose)
+        builder.scene.nodes[index].visible = isVisible and (around.isVisible or not isApart)
+        if isApart and around.blinks
         {
-            builder.ignore("UsdGeomImageable.visibility.timeSamples")
+            builder.ignore("UsdGeomImageable.visibility.timeSamples above a prim that resets its transform")
         }
 
-        inside.isVisible = around.isVisible and element.tokenAt("visibility", builder.timeStart, "inherited") != "invisible"
-        inside.purpose   = element.tokenAt("purpose", builder.timeStart, around.purpose)
-        builder.scene.nodes[index].visible = inside.isVisible
+        let blinks = isBlinking(element)
+        inside.blinks = around.blinks or blinks
 
         // Guides and proxies stand for the geometry that is drawn.
         let isDrawn = inside.purpose != "guide" and inside.purpose != "proxy"
@@ -151,6 +160,11 @@ impl SceneReader
             }
 
             return
+        }
+
+        if blinks
+        {
+            .animateVisibility(index, prim)
         }
 
         if parent == NoNode
@@ -194,11 +208,20 @@ impl SceneReader
         case "PointInstancer":
             try .placeInstances(index, prim)
 
+        case "DomeLight", "DomeLight_1":
+            .reportAnimation(prim, "UsdLuxDomeLight.timeSamples")
+            if inside.isVisible
+            {
+                .addDome(prim, inside.world)
+            }
+
         case "Camera":
+            .reportAnimation(prim, "UsdGeomCamera.timeSamples")
             builder.scene.nodes[index].camera = cast(u32, builder.scene.cameras.count)
             builder.scene.cameras.add(readCamera(builder, prim, inside.world))
 
         case "DistantLight", "SphereLight", "RectLight", "DiskLight", "CylinderLight":
+            .reportAnimation(prim, "UsdLuxLightAPI.timeSamples")
             builder.scene.nodes[index].light = cast(u32, builder.scene.lights.count)
             builder.scene.lights.add(readLight(builder, prim, inside.world))
 
@@ -276,6 +299,49 @@ impl SceneReader
         }
 
         return matrix
+    }
+
+    // Names `feature` as ignored when a property of `prim` changes over time, besides those that
+    // place and show it.
+    private mtd reportAnimation(prim: u32, feature: string)
+    {
+        for ref property in .builder.stage.prims[prim].properties where property.sampleCount() > 1 and not isPlacing(property.name)
+        {
+            .builder.ignore(feature)
+        }
+    }
+
+    // Adds the channel that shows and hides node `index` as `prim` does.
+    private mtd animateVisibility(index, prim: u32)
+    {
+        if let known = .visibilities.tryFind(prim)
+        {
+            .animation.channels.add({index, AnimationPath.Visibility, known.value})
+            return
+        }
+
+        let builder  = .builder
+        let property = unwrap builder.stage.prims[prim].property("visibility")
+        var sampler  = AnimationSampler{components: 1, interpolation: .Step}
+        for sample in property.sampleCount()
+        {
+            let time = builder.seconds(property.samples.times[sample])
+            if Math.isFinite(time) and (sampler.times.isEmpty() or time > sampler.times.back())
+            {
+                sampler.times.add(time)
+                sampler.values.add(isShowing(ref property.samples.values[sample]) ? 1 : 0)
+            }
+        }
+
+        if sampler.times.isEmpty()
+        {
+            return
+        }
+
+        let result = cast(u32, .animation.samplers.count)
+        .animation.samplers.add(#move sampler)
+        .animation.channels.add({index, AnimationPath.Visibility, result})
+        .visibilities.add(prim, result)
     }
 
     // Adds the channels of the transform of `prim` for node `index`. The nodes of its instances
@@ -546,7 +612,6 @@ private func ignoredSchema(typeName: string)->maybe string
     case "HermiteCurves": return "UsdGeomHermiteCurves"
     case "NurbsPatch":    return "UsdGeomNurbsPatch"
     case "TetMesh":       return "UsdGeomTetMesh"
-    case "DomeLight", "DomeLight_1": return "UsdLuxDomeLight"
     case "PortalLight":   return "UsdLuxPortalLight"
     case "GeometryLight": return "UsdLuxGeometryLight"
     case "PluginLight":   return "UsdLuxPluginLight"
@@ -554,6 +619,29 @@ private func ignoredSchema(typeName: string)->maybe string
     }
 
     return typeName
+}
+
+// Reports whether a sample of `visibility` shows its prim; one that is blocked does.
+private func isShowing(value: *const Value)->bool => value.text() != "invisible"
+
+// Reports whether `prim` shows and hides over time.
+private func isBlinking(prim: *const Prim)->bool
+{
+    let property = prim.property("visibility")
+    if property == null
+    {
+        return false
+    }
+
+    for sample in 1 until Math.max(property.sampleCount(), 1_u64)
+    {
+        if isShowing(ref property.samples.values[sample]) != isShowing(ref property.samples.values[0])
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Reports whether a property places or shows a gprim without changing its geometry.

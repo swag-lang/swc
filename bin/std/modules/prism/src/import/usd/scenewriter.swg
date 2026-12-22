@@ -70,6 +70,7 @@ impl SceneWriter
         try .writeMaterials(MaterialsPrimName)
         try .writeNodes()
         try .writeSkins()
+        try .writeEnvironment()
     }
 
     private mtd validate() fail
@@ -230,10 +231,7 @@ impl SceneWriter
             let prim   = .addPrim(parent == NoNode ? .root : prims[parent], node.name, "Node", "Xform")
             prims[index] = prim
             .writeTransform(prim, index)
-            if not node.visible
-            {
-                .layer.prims[prim].authorToken("visibility", "invisible")
-            }
+            .writeVisibility(prim, index)
 
             if node.mesh != NoMesh and
                .scene.meshes[node.mesh].primitives.count and
@@ -369,6 +367,30 @@ impl SceneWriter
         if not operations.isEmpty()
         {
             .layer.prims[prim].author("xformOpOrder", "token[]", tokensValue(operations.toSlice())).uniform = true
+        }
+    }
+
+    // Writes whether node `index` is shown, animated by the clip.
+    private mtd writeVisibility(prim, index: u32)
+    {
+        func visibilityAt(sampler: *const AnimationSampler, time: f32)->Value
+        {
+            var value: [1] f32
+            sampleValues(sampler, time, value)
+            return Value.ofToken(value[0] >= 0.5 ? "inherited" : "invisible")
+        }
+
+        let track = .clip.sampler(index, .Visibility)
+        if track == null and .scene.nodes[index].visible
+        {
+            return
+        }
+
+        let token    = Value.ofToken(.scene.nodes[index].visible ? "inherited" : "invisible")
+        let property = .layer.prims[prim].author("visibility", "token", token)
+        if track
+        {
+            .writeSamples(property, track, ref visibilityAt)
         }
     }
 

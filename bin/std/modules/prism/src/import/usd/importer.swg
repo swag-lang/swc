@@ -66,11 +66,12 @@ The scene then holds the stage at its `startTimeCode`:
 - The parametric shapes, tessellated, and point clouds, as one small tetrahedron per point.
 - Point instancers, as nodes with instances.
 - Distant, sphere, rect, disk and cylinder lights, in photometric units, and cameras.
-- Materials, skeletons and blend shapes.
-- The animation of transforms, skeletons and blend shapes, as one clip. A transform stack that is not
+- Dome lights, added up in [[Prism.Scene.environment]].
+- Materials, with their UDIM tiles, skeletons and blend shapes, with their inbetweens.
+- The animation of transforms, visibility, skeletons and blend shapes, as one clip. A transform stack that is not
   a translation, a rotation and a scale is sampled, and loses its shear if it has one.
 
-Curves, patches, volumes, dome lights and the other prim types without a counterpart are listed once
+Curves, patches, volumes and the other prim types without a counterpart are listed once
 in [[Prism.Scene.ignoredExtensions]], by their schema, as in `UsdGeomBasisCurves`.
 
 A malformed file reports `InvalidFormatError`, a feature that cannot be read `UnsupportedFormatError`,

@@ -13,6 +13,10 @@ using Core, Core.Math
 // [[Prism.AnimationInstance.attach]] added or [[Prism.AnimationInstance.bind]] found.
 // [[Prism.Animator]] evaluates many instances in parallel.
 //
+// A clip can show and hide nodes, with their subtree ([[Prism.AnimationPath.Visibility]]). What such
+// a node places keeps its handle while hidden: an instance is collapsed to a point, which draws,
+// shadows and reflects nothing, and a light has no intensity.
+//
 // Players blend by weight: each property takes the weighted mean of the players that animate
 // it, completed by the rest pose when their weights add up to less than one. Rotations are
 // averaged on the same hemisphere and normalized.
@@ -31,10 +35,21 @@ struct AnimationInstance
     scales:       Array!{Vector3}               // Pose: local scale of each node.
     weights:      Array!{f32}                   // Pose: morph weights of every mesh node.
     coverage:     Array!{Vector4}               // Weight of the players that set translation, rotation, scale and morph weights of each node.
+    visibility:   Array!{Vector2}               // Pose: visibility of each node and the weight of the players that set it, empty when no node blinks.
+    shown:        Array!{bool}                  // Whether each node and its ancestors show in the pose, for the nodes that blink.
     worlds:       Array!{Matrix4x4}             // World transform of each node.
     poses:        Array!{Matrix4x4}             // Joint poses of the skin being written.
     samples:      Array!{f32}                   // Morph weights of one sample.
     items:        Array!{NodeItem}              // Render world item of each item of the rig.
+    lights:       Array!{LightState}            // What was last written of each item that is a blinking light.
+}
+
+// Whether the light of a blinking node was last written lit or dark.
+private enum LightState: u8
+{
+    Unknown
+    Lit
+    Dark
 }
 
 impl AnimationInstance
@@ -54,31 +69,29 @@ impl AnimationInstance
         result.samples.resize(rig.restWeights.count)
         result.poses.resize(rig.maxJoints)
         result.items.resize(rig.items.count)
+        if rig.hasBlinks
+        {
+            result.visibility.resize(nodeCount)
+            result.shown.resize(nodeCount)
+            result.lights.resize(rig.items.count)
+        }
+
         result.players.reserve(2)
         result.pose()
         return result
     }
 
-    // Adds to `world` one instance per placement of each shown mesh node of the rig, and one light
-    // per light its shown nodes place, posed by the players and `root`. `world` must draw the scene
-    // the rig was built from.
+    // Adds to `world` one instance per placement of each mesh node of the rig that is shown or that
+    // a clip can show, and one light per light such nodes place, posed by the players and `root`.
+    // `world` must draw the scene the rig was built from.
     mtd attach(world: *RenderWorld)
     {
         let rig = unwrap .rig
         .pose()
+        .lights.fill(.Unknown)
         for item, index in rig.items
         {
-            let placed = item.offset.multiplied(.worlds[item.node])
-            switch item.kind
-            {
-            case .Instance:
-                let mesh       = ref rig.meshes[item.source]
-                let jointCount = mesh.skin != NoSkin ? cast(u32, rig.skins[mesh.skin].joints.count) : 0
-                .items[index] = rig.shown[item.node] ? NodeItem.of(world.addDeformed(mesh.mesh, placed, jointCount, mesh.weightCount)) : NodeItem{}
-
-            case .Light:
-                .items[index] = NodeItem.of(world.addLight(rig.lights[item.source], placed))
-            }
+            .items[index] = rig.showable[item.node] ? .addItem(world, item) : NodeItem{}
         }
 
         discard .write(world)
@@ -89,11 +102,24 @@ impl AnimationInstance
     //
     // Bind again after a [[Prism.RenderWorld.refresh]] that showed a hidden node: the instances
     // and the light it gets are new ones.
+    //
+    // The world holds nothing for the nodes hidden at rest, so what a clip can show of them is
+    // added to it, once: an instance bound again to the same world keeps what it added.
     mtd bind(world: *RenderWorld)
     {
-        for item, index in (unwrap .rig).items
+        let rig = unwrap .rig
+        .lights.fill(.Unknown)
+        for item, index in rig.items
         {
-            .items[index] = world.nodeItem(item.node, item.kind, item.placement)
+            let found = world.nodeItem(item.node, item.kind, item.placement)
+            if rig.shown[item.node] or not rig.showable[item.node] or world.containsItem(found)
+            {
+                .items[index] = found
+            }
+            else if not world.containsItem(.items[index])
+            {
+                .items[index] = .addItem(world, item)
+            }
         }
     }
 
@@ -143,6 +169,13 @@ impl AnimationInstance
     // Returns the world transform of node `node` in the current pose.
     mtd const nodeWorld(node: u32)->Matrix4x4 => .worlds[node]
 
+    // Reports whether node `node` and its ancestors are shown in the current pose.
+    mtd const nodeShown(node: u32)->bool
+    {
+        let rig = unwrap .rig
+        return rig.blinks[node] ? .shown[node] : rig.shown[node]
+    }
+
     // Returns the local translation, rotation and scale of node `node` in the current pose.
     mtd const nodePose(node: u32)->Transform3 => {.translations[node], .rotations[node], .scales[node]}
 
@@ -168,6 +201,55 @@ impl AnimationInstance
 
 private impl AnimationInstance
 {
+    // Adds `item` to `world`, where the current pose places it.
+    mtd const addItem(world: *RenderWorld, item: RigItem)->NodeItem
+    {
+        let rig    = unwrap .rig
+        let placed = item.offset.multiplied(.placementOf(item.node))
+        switch item.kind
+        {
+        case .Instance:
+            let mesh       = ref rig.meshes[item.source]
+            let jointCount = mesh.skin != NoSkin ? cast(u32, rig.skins[mesh.skin].joints.count) : 0
+            return NodeItem.of(world.addDeformed(mesh.mesh, placed, jointCount, mesh.weightCount))
+
+        case .Light:
+            return NodeItem.of(world.addLight(rig.lights[item.source], placed))
+        }
+    }
+
+    // Returns the world transform that places what node `node` holds: its own, or one that
+    // collapses everything to a point while a clip hides the node.
+    mtd const placementOf(node: u32)->Matrix4x4
+    {
+        if .nodeShown(node) or not (unwrap .rig).blinks[node]
+        {
+            return .worlds[node]
+        }
+
+        let world = ref .worlds[node]
+        return Matrix4x4.createTRS({world.m[3, 0], world.m[3, 1], world.m[3, 2]}, Quaternion.Identity, {})
+    }
+
+    // Lights or darkens the light of item `index` when its node was shown or hidden.
+    mtd writeLight(world: *RenderWorld, item: RigItem, index: u64)
+    {
+        let state = .shown[item.node] ? LightState.Lit : LightState.Dark
+        if .lights[index] == state or not world.containsItem(.items[index])
+        {
+            return
+        }
+
+        var light = (unwrap .rig).lights[item.source]
+        if state == .Dark
+        {
+            light.intensity = 0
+        }
+
+        .lights[index] = state
+        world.setLight(.items[index].light(), light)
+    }
+
     // Samples the players over the rest pose, then computes the world transform of every node.
     mtd pose()
     {
@@ -193,6 +275,11 @@ private impl AnimationInstance
         }
 
         for ref value in .scales
+        {
+            deref value = {}
+        }
+
+        for ref value in .visibility
         {
             deref value = {}
         }
@@ -242,6 +329,13 @@ private impl AnimationInstance
             let local  = rig.usesMatrix[index] ? rig.restMatrices[index] : composeTransform(.translations[index], .rotations[index], .scales[index])
             let parent = rig.parents[index]
             .worlds[index] = local.multiplied(parent == Swag.U32.Max ? .root : .worlds[parent])
+            if rig.hasBlinks
+            {
+                let covered = .visibility[index].y
+                let rest    = rig.visible[index] ? Math.max(1 - covered, 0) : 0_f32
+                let visible = (.visibility[index].x + rest) / Math.max(covered, 1) >= 0.5
+                .shown[index] = visible and (parent == Swag.U32.Max or .shown[parent])
+            }
         }
     }
 
@@ -299,6 +393,11 @@ private impl AnimationInstance
                 }
 
                 covered.w += weight
+
+            case .Visibility:
+                var value: [1] f32
+                sampleValues(sampler, time, value)
+                .visibility[node] += Vector2{value[0], 1} * weight
             }
         }
     }
@@ -311,9 +410,14 @@ private impl AnimationInstance
         var moved = false
         for item, index in rig.items
         {
-            if world.placeItem(.items[index], item.offset, .worlds[item.node])
+            if world.placeItem(.items[index], item.offset, .placementOf(item.node))
             {
                 moved = true
+            }
+
+            if item.kind == .Light and rig.blinks[item.node]
+            {
+                .writeLight(world, item, index)
             }
         }
 

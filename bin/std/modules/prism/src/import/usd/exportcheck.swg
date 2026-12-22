@@ -65,8 +65,9 @@ func checkAnimation(scene: Scene, index: u32) fail
         switch channel.path
         {
         case .Translation, .Scale: break
-        case .Rotation: components = 4
-        case .Weights:  components = node.mesh == NoMesh ? 0 : scene.meshes[node.mesh].targetCount()
+        case .Rotation:   components = 4
+        case .Visibility: components = 1
+        case .Weights:    components = node.mesh == NoMesh ? 0 : scene.meshes[node.mesh].targetCount()
         }
 
         let sampler = ref clip.samplers[channel.sampler]

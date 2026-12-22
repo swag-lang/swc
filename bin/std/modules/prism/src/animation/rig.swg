@@ -61,7 +61,11 @@ struct AnimationRig
     scales:       Array!{Vector3}        // Rest scale of each node.
     restMatrices: Array!{Matrix4x4}      // Local transform of nodes given as a matrix.
     usesMatrix:   Array!{bool}           // Whether a node keeps its matrix: given as one and never animated.
-    shown:        Array!{bool}           // Whether the roots reach a node through visible nodes only.
+    visible:      Array!{bool}           // Whether each node shows itself at rest.
+    shown:        Array!{bool}           // Whether the roots reach a node through visible nodes only, at rest.
+    blinks:       Array!{bool}           // Whether a clip shows or hides a node, itself or an ancestor.
+    showable:     Array!{bool}           // Whether a node is shown, or can be by a clip.
+    hasBlinks:    bool                   // Whether any node blinks.
     nodeWeights:  Array!{u32}            // First morph weight of each node in an instance's weights, or `Swag.U32.Max`.
     restWeights:  Array!{f32}            // Morph weights of the rest pose, per mesh node.
     clips:        Array!{Animation}
@@ -102,18 +106,25 @@ impl AnimationRig
             result.rotations.add(node.rotation)
             result.scales.add(node.scale)
             result.restMatrices.add(node.matrix)
+            result.visible.add(node.visible)
             result.usesMatrix[index] = node.hasMatrix
         }
 
         // A node given as a matrix but animated by a clip takes its translation, rotation and
         // scale, as glTF forbids animating it otherwise.
+        result.blinks.resize(nodeCount)
         for clip in scene.animations
         {
             result.clips.add(clip)
             result.durations.add(clip.duration())
-            for channel in clip.channels where channel.path != .Weights
+            for channel in clip.channels
             {
-                result.usesMatrix[channel.node] = false
+                switch channel.path
+                {
+                case .Translation, .Rotation, .Scale: result.usesMatrix[channel.node] = false
+                case .Visibility: result.blinks[channel.node] = true
+                case .Weights:    break
+                }
             }
         }
 
@@ -125,11 +136,18 @@ impl AnimationRig
         }
 
         result.shown.resize(nodeCount)
+        result.showable.resize(nodeCount)
         while not pending.isEmpty()
         {
-            let index  = pending.popBack()
-            let parent = result.parents[index]
-            result.shown[index] = scene.nodes[index].visible and (parent == Swag.U32.Max or result.shown[parent])
+            let index    = pending.popBack()
+            let parent   = result.parents[index]
+            let isRoot   = parent == Swag.U32.Max
+            let visible  = result.visible[index]
+            let animated = result.blinks[index]
+            result.shown[index]    = visible and (isRoot or result.shown[parent])
+            result.showable[index] = (visible or animated) and (isRoot or result.showable[parent])
+            result.blinks[index]   = animated or (not isRoot and result.blinks[parent])
+            result.hasBlinks       = result.hasBlinks or animated
             result.order.add(index)
             for child in scene.nodes[index].children.reversed()
             {
@@ -257,13 +275,14 @@ private impl AnimationRig
     }
 
     // Records the light of every node that places one and is shown, as a render world extracts
-    // them: a hidden node places no light, and neither do the nodes under it.
+    // them: a hidden node places no light, and neither do the nodes under it, unless a clip can
+    // show them.
     mtd addLights(scene: *const Scene)
     {
         for index in .order
         {
             let node = ref scene.nodes[index]
-            if not .shown[index] or node.light >= scene.lights.count
+            if not .showable[index] or node.light >= scene.lights.count
             {
                 continue
             }

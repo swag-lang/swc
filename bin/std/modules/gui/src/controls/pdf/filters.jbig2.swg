@@ -169,7 +169,7 @@ private func decodeMmrPatternDictionary(body: *ByteStream, pixelBudget: *u64)->J
     result.height     = height
     result.count      = cast(u32, count)
     result.stride     = (columns + 7) / 8
-    result.bitmap     = #move try decodeMmrRows(body.remainingBytes(), cast(u32, columns), height)
+    result.bitmap     = #move try Ccitt.decodeMmrRows(body.remainingBytes(), cast(u32, columns), height)
     deref pixelBudget -= pixels
     return #move result
 }
@@ -242,7 +242,7 @@ private func decodeMmrHalftoneRegion(body: *ByteStream, width, height: u32, dict
     for planes
     {
         var planeBytes: u64
-        let plane = #move try decodeMmrRows(data[consumed until], gridWidth, gridHeight, ref planeBytes)
+        let plane = #move try Ccitt.decodeMmrRows(data[consumed until], gridWidth, gridHeight, ref planeBytes)
         consumed += planeBytes
         for row in gridHeight
         {
@@ -290,7 +290,7 @@ internal const Jbig2GlobalsByteLimit = 64_u64 * 1024 * 1024
 
 private func decodeJbig2CollectiveMmr(bytes: [..] const u8, width, height: u32)->Array!{u8} fail
 {
-    return try decodeMmrRows(bytes, width, height)
+    return try Ccitt.decodeMmrRows(bytes, width, height)
 }
 
 private func decodeGlobalDictionaries(data: [..] const u8, pixelBudget: *u64)->HashTable!{u32, Array!{Jbig2.SymbolBitmap}} fail
@@ -524,7 +524,7 @@ internal func decodeJbig2Bitmap(data: [..] const u8, width, height: s64, globals
                 let coding = body.readU8()
                 if coding & 1
                 {
-                    region = #move try decodeMmrRows(body.remainingBytes(), regionWidth, regionHeight)
+                    region = #move try Ccitt.decodeMmrRows(body.remainingBytes(), regionWidth, regionHeight)
                 }
                 else
                 {

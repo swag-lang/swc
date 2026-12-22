@@ -37,7 +37,6 @@ namespace Utf8Helper
     std::tuple<const char8_t*, char32_t, uint32_t> decodeOneChar(const char8_t* cur, const char8_t* end);
     const char8_t*                                 decodeOneChar(const char8_t* cur, const char8_t* end, char32_t& c, uint32_t& offset);
     uint32_t                                       countChars(std::string_view str);
-    Utf8                                           substrChars(std::string_view s, uint32_t charStart, uint32_t charEnd);
     Utf8                                           truncate(std::string_view s, const TruncateOptions& options);
 
     Utf8 toNiceSize(size_t size);
@@ -48,7 +47,6 @@ namespace Utf8Helper
     Utf8 toLowerHex(std::span<const uint8_t> bytes);
     bool isHexToken(std::string_view token);
     bool isAsciiWordCharacter(char c);
-    bool parseUInt(const LangSpec& langSpec, std::string_view s, size_t& p, int& out) noexcept;
     bool parseSignedOrAbs(const LangSpec& langSpec, std::string_view s, size_t& p, int& value, bool& hasSign) noexcept;
 
     size_t              levenshtein(std::string_view a, std::string_view b);
@@ -58,7 +56,6 @@ namespace Utf8Helper
     std::optional<Utf8> uniqueBestMatch(std::string_view query, const std::vector<Utf8>& candidates);
 
     std::string_view  trimLeft(std::string_view s);
-    std::string_view  trimRight(std::string_view s);
     std::string_view  trim(std::string_view s);
     std::vector<Utf8> splitLines(std::string_view text);
     uint32_t          countLineBreaks(std::string_view text);

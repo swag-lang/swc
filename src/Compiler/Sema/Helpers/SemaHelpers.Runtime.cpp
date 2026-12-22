@@ -111,26 +111,29 @@ TypeRef SemaHelpers::smallByValueArrayRuntimeStorageTypeRef(Sema& sema, AstNodeR
     return storageType.typeRef();
 }
 
-TypeRef SemaHelpers::borrowedAggregateArgumentRuntimeStorageTypeRef(Sema& sema, const SymbolFunction& calledFn, TypeRef paramTypeRef)
+namespace
 {
-    if (sema.isGlobalScope() || !paramTypeRef.isValid())
-        return TypeRef::invalid();
+    TypeRef borrowedAggregateArgumentRuntimeStorageTypeRef(Sema& sema, const SymbolFunction& calledFn, TypeRef paramTypeRef)
+    {
+        if (sema.isGlobalScope() || !paramTypeRef.isValid())
+            return TypeRef::invalid();
 
-    const TypeInfo& storageType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), paramTypeRef);
-    const bool      isAggregate = isByValueAggregateType(storageType) || (storageType.isFunction() && storageType.isLambdaClosure());
-    if (!isAggregate)
-        return TypeRef::invalid();
+        const TypeInfo& storageType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), paramTypeRef);
+        const bool      isAggregate = SemaHelpers::isByValueAggregateType(storageType) || (storageType.isFunction() && storageType.isLambdaClosure());
+        if (!isAggregate)
+            return TypeRef::invalid();
 
-    const CallConv&                        callConv       = CallConv::get(calledFn.callConvKind());
-    const ABITypeNormalize::NormalizedType normalizedType = ABITypeNormalize::normalize(sema.ctx(), callConv, storageType, ABITypeNormalize::Usage::Argument);
+        const CallConv&                        callConv       = CallConv::get(calledFn.callConvKind());
+        const ABITypeNormalize::NormalizedType normalizedType = ABITypeNormalize::normalize(sema.ctx(), callConv, storageType, ABITypeNormalize::Usage::Argument);
 
-    // Borrowed indirect aggregates need a home whose address the call passes. Aggregates the
-    // ABI passes by value in a register still need one for the rvalue case: the literal
-    // materializes into it and the call site loads the register image out of it.
-    if (normalizedType.isIndirect && normalizedType.needsIndirectCopy)
-        return TypeRef::invalid();
+        // Borrowed indirect aggregates need a home whose address the call passes. Aggregates the
+        // ABI passes by value in a register still need one for the rvalue case: the literal
+        // materializes into it and the call site loads the register image out of it.
+        if (normalizedType.isIndirect && normalizedType.needsIndirectCopy)
+            return TypeRef::invalid();
 
-    return storageType.typeRef();
+        return storageType.typeRef();
+    }
 }
 
 Result SemaHelpers::attachBorrowedAggregateArgumentRuntimeStorageIfNeeded(Sema& sema, const SymbolFunction& calledFn, TypeRef paramTypeRef, AstNodeRef argRef)
@@ -248,19 +251,28 @@ Result SemaHelpers::requireRuntimeErrorContextDependency(Sema& sema, const Sourc
     return requireRuntimeFunctionDependency(sema, IdentifierManager::RuntimeFunctionKind::IsErrContext, codeRef);
 }
 
-Result SemaHelpers::requireRuntimePushErrDependency(Sema& sema, const SourceCodeRef& codeRef)
+namespace
 {
-    return requireRuntimeFunctionDependency(sema, IdentifierManager::RuntimeFunctionKind::PushErr, codeRef);
+    Result requireRuntimePushErrDependency(Sema& sema, const SourceCodeRef& codeRef)
+    {
+        return SemaHelpers::requireRuntimeFunctionDependency(sema, IdentifierManager::RuntimeFunctionKind::PushErr, codeRef);
+    }
 }
 
-Result SemaHelpers::requireRuntimePopErrDependency(Sema& sema, const SourceCodeRef& codeRef)
+namespace
 {
-    return requireRuntimeFunctionDependency(sema, IdentifierManager::RuntimeFunctionKind::PopErr, codeRef);
+    Result requireRuntimePopErrDependency(Sema& sema, const SourceCodeRef& codeRef)
+    {
+        return SemaHelpers::requireRuntimeFunctionDependency(sema, IdentifierManager::RuntimeFunctionKind::PopErr, codeRef);
+    }
 }
 
-Result SemaHelpers::requireRuntimeCatchErrDependency(Sema& sema, const SourceCodeRef& codeRef)
+namespace
 {
-    return requireRuntimeFunctionDependency(sema, IdentifierManager::RuntimeFunctionKind::CatchErr, codeRef);
+    Result requireRuntimeCatchErrDependency(Sema& sema, const SourceCodeRef& codeRef)
+    {
+        return SemaHelpers::requireRuntimeFunctionDependency(sema, IdentifierManager::RuntimeFunctionKind::CatchErr, codeRef);
+    }
 }
 
 Result SemaHelpers::requireRuntimeCatchScopeDependencies(Sema& sema, const SourceCodeRef& codeRef)

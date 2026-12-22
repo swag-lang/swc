@@ -322,92 +322,98 @@ namespace SemaGeneric
             appendResolvedGenericBinding(params[i], resolvedArgs[i], outBindings);
     }
 
-    Result resolveGenericTypeArg(Sema& sema, AstNodeRef nodeRef, GenericResolvedArg& outArg)
+    namespace
     {
-        outArg = {};
-
-        const SemaNodeView typedView = sema.viewNodeTypeConstantSymbol(nodeRef);
-        if (typedView.typeRef().isValid() && SemaHelpers::isTypeLikeTypeRef(sema.ctx(), typedView.typeRef()))
+        Result resolveGenericTypeArg(Sema& sema, AstNodeRef nodeRef, GenericResolvedArg& outArg)
         {
-            TypeRef representedTypeRef = SemaHelpers::resolveRepresentedTypeRef(sema, typedView);
-            SWC_RESULT(specializeExplicitGenericTypeArgFromContext(sema, nodeRef, representedTypeRef));
+            outArg = {};
 
-            if (representedTypeRef.isValid())
+            const SemaNodeView typedView = sema.viewNodeTypeConstantSymbol(nodeRef);
+            if (typedView.typeRef().isValid() && SemaHelpers::isTypeLikeTypeRef(sema.ctx(), typedView.typeRef()))
             {
-                outArg.typeRef = representedTypeRef;
-                outArg.present = true;
-                return Result::Continue;
+                TypeRef representedTypeRef = SemaHelpers::resolveRepresentedTypeRef(sema, typedView);
+                SWC_RESULT(specializeExplicitGenericTypeArgFromContext(sema, nodeRef, representedTypeRef));
+
+                if (representedTypeRef.isValid())
+                {
+                    outArg.typeRef = representedTypeRef;
+                    outArg.present = true;
+                    return Result::Continue;
+                }
             }
-        }
 
-        const SemaNodeView typeView = sema.viewNodeType(nodeRef);
-        if (typeView.typeRef().isValid())
-        {
-            TypeRef typeRef = typeView.typeRef();
-            SWC_RESULT(specializeExplicitGenericTypeArgFromContext(sema, nodeRef, typeRef));
-
-            if (!sema.isValue(nodeRef) || sema.typeMgr().get(typeRef).isAggregate())
+            const SemaNodeView typeView = sema.viewNodeType(nodeRef);
+            if (typeView.typeRef().isValid())
             {
-                // Explicit type arguments only need the resolved type. Avoid forcing symbol payload
-                // queries on complex type syntax such as quoted generic specializations or
-                // anonymous aggregate type expressions.
+                TypeRef typeRef = typeView.typeRef();
+                SWC_RESULT(specializeExplicitGenericTypeArgFromContext(sema, nodeRef, typeRef));
+
+                if (!sema.isValue(nodeRef) || sema.typeMgr().get(typeRef).isAggregate())
+                {
+                    // Explicit type arguments only need the resolved type. Avoid forcing symbol payload
+                    // queries on complex type syntax such as quoted generic specializations or
+                    // anonymous aggregate type expressions.
+                    outArg.typeRef = typeRef;
+                    outArg.present = true;
+                    return Result::Continue;
+                }
+            }
+
+            const SemaNodeView view = sema.viewNodeTypeSymbol(nodeRef);
+            if (view.sym() && view.sym()->isType())
+            {
+                TypeRef typeRef = view.typeRef();
+                if (!typeRef.isValid())
+                    typeRef = view.sym()->typeRef();
+
+                if (!typeRef.isValid())
+                    return SemaError::raise(sema, DiagnosticId::sema_err_not_type, nodeRef);
+
+                SWC_RESULT(specializeExplicitGenericTypeArgFromContext(sema, nodeRef, typeRef));
+
                 outArg.typeRef = typeRef;
                 outArg.present = true;
                 return Result::Continue;
             }
+
+            return SemaError::raise(sema, DiagnosticId::sema_err_not_type, nodeRef);
         }
-
-        const SemaNodeView view = sema.viewNodeTypeSymbol(nodeRef);
-        if (view.sym() && view.sym()->isType())
-        {
-            TypeRef typeRef = view.typeRef();
-            if (!typeRef.isValid())
-                typeRef = view.sym()->typeRef();
-
-            if (!typeRef.isValid())
-                return SemaError::raise(sema, DiagnosticId::sema_err_not_type, nodeRef);
-
-            SWC_RESULT(specializeExplicitGenericTypeArgFromContext(sema, nodeRef, typeRef));
-
-            outArg.typeRef = typeRef;
-            outArg.present = true;
-            return Result::Continue;
-        }
-
-        return SemaError::raise(sema, DiagnosticId::sema_err_not_type, nodeRef);
     }
 
-    Result normalizeGenericConstantArg(Sema& sema, AstNodeRef nodeRef, GenericResolvedArg& outArg)
+    namespace
     {
-        const SemaNodeView view = sema.viewNodeTypeConstant(nodeRef);
-        if (!view.cstRef().isValid())
-            return SemaError::raiseExprNotConst(sema, nodeRef);
-
-        outArg = {};
-
-        outArg.exprRef = nodeRef;
-        outArg.typeRef = view.typeRef();
-        outArg.cstRef  = view.cstRef();
-        outArg.present = true;
-
-        if (outArg.typeRef.isValid())
+        Result normalizeGenericConstantArg(Sema& sema, AstNodeRef nodeRef, GenericResolvedArg& outArg)
         {
-            const TypeInfo& typeInfo = *view.type();
-            if (typeInfo.isScalarUnsized())
-            {
-                ConstantRef newCstRef = ConstantRef::invalid();
-                SWC_RESULT(Cast::concretizeConstant(sema, newCstRef, nodeRef, outArg.cstRef, TypeInfo::Sign::Unknown));
+            const SemaNodeView view = sema.viewNodeTypeConstant(nodeRef);
+            if (!view.cstRef().isValid())
+                return SemaError::raiseExprNotConst(sema, nodeRef);
 
-                if (newCstRef.isValid())
+            outArg = {};
+
+            outArg.exprRef = nodeRef;
+            outArg.typeRef = view.typeRef();
+            outArg.cstRef  = view.cstRef();
+            outArg.present = true;
+
+            if (outArg.typeRef.isValid())
+            {
+                const TypeInfo& typeInfo = *view.type();
+                if (typeInfo.isScalarUnsized())
                 {
-                    sema.setConstant(nodeRef, newCstRef);
-                    outArg.cstRef  = newCstRef;
-                    outArg.typeRef = sema.cstMgr().get(newCstRef).typeRef();
+                    ConstantRef newCstRef = ConstantRef::invalid();
+                    SWC_RESULT(Cast::concretizeConstant(sema, newCstRef, nodeRef, outArg.cstRef, TypeInfo::Sign::Unknown));
+
+                    if (newCstRef.isValid())
+                    {
+                        sema.setConstant(nodeRef, newCstRef);
+                        outArg.cstRef  = newCstRef;
+                        outArg.typeRef = sema.cstMgr().get(newCstRef).typeRef();
+                    }
                 }
             }
-        }
 
-        return Result::Continue;
+            return Result::Continue;
+        }
     }
 
     Result resolveExplicitGenericArg(Sema& sema, const GenericParamDesc& param, AstNodeRef nodeRef, GenericResolvedArg& outArg)

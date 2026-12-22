@@ -304,22 +304,25 @@ bool Utf8Helper::isHexToken(std::string_view token)
     return true;
 }
 
-bool Utf8Helper::parseUInt(const LangSpec& langSpec, std::string_view s, size_t& p, int& out) noexcept
+namespace
 {
-    int  v   = 0;
-    bool any = false;
-    while (p < s.size() && langSpec.isDigit(static_cast<char8_t>(s[p])))
+    bool parseUInt(const LangSpec& langSpec, std::string_view s, size_t& p, int& out) noexcept
     {
-        any = true;
-        v   = v * 10 + (s[p] - '0');
-        ++p;
+        int  v   = 0;
+        bool any = false;
+        while (p < s.size() && langSpec.isDigit(static_cast<char8_t>(s[p])))
+        {
+            any = true;
+            v   = v * 10 + (s[p] - '0');
+            ++p;
+        }
+
+        if (!any)
+            return false;
+
+        out = v;
+        return true;
     }
-
-    if (!any)
-        return false;
-
-    out = v;
-    return true;
 }
 
 bool Utf8Helper::parseSignedOrAbs(const LangSpec& langSpec, std::string_view s, size_t& p, int& value, bool& hasSign) noexcept
@@ -403,11 +406,14 @@ std::string_view Utf8Helper::trimLeft(std::string_view s)
     return s;
 }
 
-std::string_view Utf8Helper::trimRight(std::string_view s)
+namespace
 {
-    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))
-        s.remove_suffix(1);
-    return s;
+    std::string_view trimRight(std::string_view s)
+    {
+        while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())))
+            s.remove_suffix(1);
+        return s;
+    }
 }
 
 std::string_view Utf8Helper::trim(std::string_view s)
@@ -545,60 +551,63 @@ bool Utf8Helper::startsWith(std::string_view s, std::string_view pfx, bool match
     return true;
 }
 
-// Return a substring of 's' spanning [charStart, charEnd] in *character* (code point) indices, 1-based inclusive.
-// Falls back to byte slicing when ASCII; otherwise walks UTF-8 safely.
-Utf8 Utf8Helper::substrChars(std::string_view s, uint32_t charStart, uint32_t charEnd)
+namespace
 {
-    if (charStart > charEnd || s.empty())
-        return {};
-
-    // Fast path for likely-ASCII: if sizes match, assume 1 byte per char.
-    const bool asciiLikely = countChars(s) == s.size();
-    if (asciiLikely)
+    // Return a substring of 's' spanning [charStart, charEnd] in *character* (code point) indices, 1-based inclusive.
+    // Falls back to byte slicing when ASCII; otherwise walks UTF-8 safely.
+    Utf8 substrChars(std::string_view s, uint32_t charStart, uint32_t charEnd)
     {
-        const uint32_t start0 = (charStart ? charStart : 1) - 1;
-        const uint32_t len    = charEnd - (charStart ? charStart : 1) + 1;
-        const auto     ssz    = static_cast<uint32_t>(s.size());
-        if (start0 >= ssz)
+        if (charStart > charEnd || s.empty())
             return {};
-        const uint32_t safeLen = std::min<uint32_t>(len, ssz - start0);
-        return Utf8{s.substr(start0, safeLen)};
-    }
 
-    // UTF-8 safe path
-    uint32_t cpIndex   = 1;
-    size_t   startByte = Utf8::npos;
-    size_t   endByte   = Utf8::npos;
-
-    for (size_t i = 0; i < s.size();)
-    {
-        const auto c   = static_cast<char8_t>(s[i]);
-        size_t     adv = 1;
-        if ((c & 0x80) == 0x00)
-            adv = 1;
-        else if ((c & 0xE0) == 0xC0)
-            adv = 2;
-        else if ((c & 0xF0) == 0xE0)
-            adv = 3;
-        else if ((c & 0xF8) == 0xF0)
-            adv = 4;
-
-        if (cpIndex == charStart)
-            startByte = i;
-        if (cpIndex == charEnd + 1)
+        // Fast path for likely-ASCII: if sizes match, assume 1 byte per char.
+        const bool asciiLikely = Utf8Helper::countChars(s) == s.size();
+        if (asciiLikely)
         {
-            endByte = i;
-            break;
+            const uint32_t start0 = (charStart ? charStart : 1) - 1;
+            const uint32_t len    = charEnd - (charStart ? charStart : 1) + 1;
+            const auto     ssz    = static_cast<uint32_t>(s.size());
+            if (start0 >= ssz)
+                return {};
+            const uint32_t safeLen = std::min<uint32_t>(len, ssz - start0);
+            return Utf8{s.substr(start0, safeLen)};
         }
 
-        i += adv;
-        ++cpIndex;
+        // UTF-8 safe path
+        uint32_t cpIndex   = 1;
+        size_t   startByte = Utf8::npos;
+        size_t   endByte   = Utf8::npos;
+
+        for (size_t i = 0; i < s.size();)
+        {
+            const auto c   = static_cast<char8_t>(s[i]);
+            size_t     adv = 1;
+            if ((c & 0x80) == 0x00)
+                adv = 1;
+            else if ((c & 0xE0) == 0xC0)
+                adv = 2;
+            else if ((c & 0xF0) == 0xE0)
+                adv = 3;
+            else if ((c & 0xF8) == 0xF0)
+                adv = 4;
+
+            if (cpIndex == charStart)
+                startByte = i;
+            if (cpIndex == charEnd + 1)
+            {
+                endByte = i;
+                break;
+            }
+
+            i += adv;
+            ++cpIndex;
+        }
+        if (startByte == Utf8::npos)
+            return {};
+        if (endByte == Utf8::npos)
+            endByte = s.size();
+        return Utf8{s.substr(startByte, endByte - startByte)};
     }
-    if (startByte == Utf8::npos)
-        return {};
-    if (endByte == Utf8::npos)
-        endByte = s.size();
-    return Utf8{s.substr(startByte, endByte - startByte)};
 }
 
 Utf8 Utf8Helper::truncate(std::string_view s, const TruncateOptions& options)

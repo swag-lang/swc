@@ -40,10 +40,6 @@ namespace FormatSiblings
     BodyShape branchShape(const FormatModel& model, const FormatBranch& branch);
     BodyShape functionShape(const FormatModel& model, const FormatFunctionBody& body);
 
-    // The piece a statement-level construct starts on when it is the value of
-    // an assignment or declaration, or INVALID when it is not.
-    uint32_t assignedStatementStart(const FormatModel& model, uint32_t valuePiece, uint32_t valueLast);
-
     // Branch groups: chains of two branches or more (when `chains` is set),
     // and runs of consecutive single-branch `if` statements grouped by
     // `guards`. Each entry lists (chain index, branch index) pairs.

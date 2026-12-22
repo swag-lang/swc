@@ -152,18 +152,21 @@ Utf8 SemaTagged::caseShortName(Sema& sema, const SymbolStruct& tagged, ConstantR
     return result;
 }
 
-ConstantRef SemaTagged::caseFromBits(Sema& sema, const SymbolStruct& tagged, uint64_t bits)
+namespace
 {
-    const uint32_t tagSize = tagged.taggedTagSize(sema.ctx());
-    const uint64_t mask    = tagSize >= 8 ? ~0ULL : (1ULL << (tagSize * 8)) - 1;
+    ConstantRef caseFromBits(Sema& sema, const SymbolStruct& tagged, uint64_t bits)
+    {
+        const uint32_t tagSize = tagged.taggedTagSize(sema.ctx());
+        const uint64_t mask    = tagSize >= 8 ? ~0ULL : (1ULL << (tagSize * 8)) - 1;
 
-    ConstantRef result = ConstantRef::invalid();
-    forEachCase(sema, tagged, [&](const SymbolEnumValue& enumValue) {
-        if (result.isInvalid() && (valueBits(sema.ctx(), enumValue.cstRef()) & mask) == (bits & mask))
-            result = enumValue.cstRef();
-    });
+        ConstantRef result = ConstantRef::invalid();
+        forEachCase(sema, tagged, [&](const SymbolEnumValue& enumValue) {
+            if (result.isInvalid() && (SemaTagged::valueBits(sema.ctx(), enumValue.cstRef()) & mask) == (bits & mask))
+                result = enumValue.cstRef();
+        });
 
-    return result;
+        return result;
+    }
 }
 
 Result SemaTagged::waitUnion(Sema& sema, const SymbolStruct& tagged)

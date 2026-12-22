@@ -83,7 +83,10 @@ private var linuxTestFilter: LinuxTestFilter
 #[Swag.CallingConvention(.C), Swag.NoReturn]
 private func __linuxTestFaultTrampoline()
 {
-    Swag.__testHardwareException(linuxTestFilter.code, linuxTestFilter.instruction, linuxTestFilter.accessKind, linuxTestFilter.address)
+    Swag.__testHardwareException(linuxTestFilter.code,
+                                 linuxTestFilter.instruction,
+                                 linuxTestFilter.accessKind,
+                                 linuxTestFilter.address)
     __hostTestAbort()
 }
 

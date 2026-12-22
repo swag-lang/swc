@@ -36,3 +36,62 @@ ui_Empty           % vides
 ui_Inconsistent    % atypiques
 ui_MoreColumns     % colonnes de plus
 ui_Name Tableau
+ui_RowsOf           % sur %
+ui_ArrangingRows    % · Filtrage et tri…
+ui_SourceRowAt      ligne source %
+ui_NoRowMatches     Aucune ligne ne répond aux filtres
+ui_GoToSourceRow    Aller à la ligne source %
+ui_SourceRowHidden  Ligne source % · exclue par un filtre
+ui_GoToColumn       Aller à la colonne %
+cmd_GoToSourceRow   Aller à la ligne source…
+cmd_GoToColumn      Aller à la colonne…
+ui_FilterContains   % contient %
+ui_FilterExcludes   % sans %
+ui_FilterEmpty      % est vide
+ui_FilterNotEmpty   % n'est pas vide
+ui_FilterColumn     Filtrer…
+ui_FilterNamed      Filtrer %…
+ui_FilterTitle      Filtrer %
+ui_FilterHelp       Texte à trouver, ou commencer par !, =, !=, <, >, <=, >=. /…/ pour une expression.
+ui_FilterHelpTyped  Une comparaison comme >=10 ou <=20, =valeur, !=valeur, ou un texte à trouver.
+err_FilterText      Écrivez une valeur après le signe, ou une expression valide entre barres obliques.
+err_FilterQuantity  Cette colonne se compare à un nombre.
+err_FilterDate      Cette colonne se compare à un jour, comme 2026-01-31.
+err_FilterTooComplex l'expression demande trop de travail sur une cellule de ce tableau
+ui_FilterTo         Garder %
+ui_FilterOut        Exclure %
+cmd_RemoveFilter    Retirer un filtre…
+ui_ClearFilters     Retirer les filtres
+cmd_ThenBy          Puis trier par colonne…
+ui_ThenBy           puis % %
+ui_ThenAscending    Puis ordre croissant
+ui_ThenDescending   Puis ordre décroissant
+ui_RemoveSort       Retirer cette colonne du tri
+ui_ClearSort        Revenir à l'ordre du fichier
+ui_ColumnsCommand   Colonnes…
+ui_ColumnsTitle     Colonnes
+cmd_ColumnOptions   Options de la colonne…
+ui_NamedOptions     Options de la colonne %
+ui_ColumnPlace      Position
+ui_MoveLeft         Déplacer à gauche
+ui_MoveRight        Déplacer à droite
+cmd_MoveColumn      Déplacer une colonne…
+ui_FreezeColumns    Figer jusqu'à cette colonne
+ui_FitColumn        Ajuster la largeur au contenu
+cmd_ColumnWidth     Largeur de la colonne…
+ui_HideColumn       Masquer la colonne
+cmd_ShowColumn      Afficher ou masquer une colonne…
+ui_ShowNamed        Afficher %
+ui_HideNamed        Masquer %
+ui_HiddenColumn     1 colonne masquée
+ui_HiddenColumns    % colonnes masquées
+ui_ShowAllColumns   Afficher toutes les colonnes
+ui_ResetColumns     Réinitialiser les colonnes
+ui_RowNumbers       Numéros des lignes source
+ui_ExportRows       Exporter les lignes visibles…
+ui_StopExport       Arrêter l'export
+ui_Exporting        export en cours…
+ui_ExportedRow      1 ligne exportée
+ui_ExportedRows     % lignes exportées
+ui_ExportFailed     Les lignes n'ont pas pu être exportées
+err_ExportOverSource un export ne peut pas remplacer le fichier en cours de lecture

@@ -8,7 +8,6 @@
 #include "Backend/Native/NativeRDataCollector.h"
 #include "Backend/RuntimeBackendConfig.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
-#include "Compiler/Sema/Constant/ConstantStorageLayout.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Compiler/SourceFile.h"

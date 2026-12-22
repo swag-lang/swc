@@ -15,9 +15,11 @@ using Net
     while offset < request.count
     {
         let sent = try connection.write(request[offset to])
-        if sent == 0 {
+        if sent == 0
+        {
             fail NetworkError{"TCP stream stopped accepting bytes", code: 0}
         }
+
         offset += sent
     }
 }
@@ -47,7 +49,8 @@ using Core, Net
 {
     let target = try Url.parseHttp("https://example.com/?q=swag")
     let response = try Http.get(target.host, target.port, target.path, target.secure)
-    if response.status == 200 {
+    if response.status == 200
+    {
         Console.println(cast(string, response.body.toSlice()))
     }
 }
@@ -73,9 +76,10 @@ using Core, Net
 #main
 {
     var peer = try WebSocket.connect("example.com", 80, "/events")
-    try peer.sendFrame(.Text, cast([..] const u8, "hello"))
+    try peer.sendFrame(.Text, "hello")
     let frame = try peer.receiveFrame()
-    if frame.opcode == .Text {
+    if frame.opcode == .Text
+    {
         Console.println(cast(string, frame.payload.toSlice()))
     }
 }

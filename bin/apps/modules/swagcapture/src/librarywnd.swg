@@ -158,6 +158,8 @@ struct LibraryWnd
     filledRevision:           u64
     filledOnce:               bool
     deleteObserverRegistered: bool
+    removing:                 bool     // Whether a batch of removals is open.
+    removedFiles:             Array!{String}     // Captures that left the library, and not yet the page.
     showUpToDateLinkedImage:  bool = true
     showLinkedImage:          bool = true
     showUnSavedLinkedImage:   bool = true
@@ -383,15 +385,7 @@ impl LibraryWnd
 
         if not .deleteObserverRegistered
         {
-            g_Library.onDeleteFile += func|libWnd = me|(file)
-            {
-                libWnd.view.removeFile(file)
-                libWnd.filledRevision = g_Library.revision
-                libWnd.view.filter()
-                libWnd.refreshAutomaticFilters(force: true)
-                catch libWnd.view.startLoading()
-            }
-
+            g_Library.onDeleteFile    += func|libWnd = me|(file) { libWnd.onLibraryFileDeleted(file) }
             .deleteObserverRegistered = true
         }
 
@@ -401,6 +395,47 @@ impl LibraryWnd
         .sidebarTags.clear()
         .rebuildSidebar()
         .filledRevision = g_Library.revision
+    }
+
+    // Drops the capture `file` from the page once it left the library, or with the others when a
+    // batch is open.
+    mtd onLibraryFileDeleted(file: String)
+    {
+        .removedFiles.add(file)
+        if not .removing
+        {
+            .dropRemovedFiles()
+        }
+    }
+
+    // Opens a batch of removals: the page is rebuilt once, by [[LibraryWnd.endRemovals]], rather
+    // than after each capture that leaves the library. The loader stops meanwhile, so it reads
+    // none of the files on their way out.
+    mtd beginRemovals()
+    {
+        .view.stopLoading()
+        .removing = true
+    }
+
+    // Closes the batch, drops the captures that left from the page, and resumes the loader.
+    mtd endRemovals()
+    {
+        .removing = false
+        .dropRemovedFiles()
+    }
+
+    private mtd dropRemovedFiles()
+    {
+        if not .removedFiles.isEmpty()
+        {
+            .view.removeFiles(.removedFiles.toSlice())
+            .removedFiles.clear()
+            .filledRevision = g_Library.revision
+            .view.filter()
+            .refreshAutomaticFilters(force: true)
+        }
+
+        catch .view.startLoading()
     }
 
     // Registers the command families of the library and its keyboard navigation.
@@ -952,15 +987,20 @@ impl LibraryWnd
     // desync the selection.
     mtd removeSelected()
     {
-        var failed: bool
-        for name in .selectedCaptureFiles()
+        let files = .selectedCaptureFiles()
+        if files.isEmpty()
         {
-            if not g_Library.removeFile(name.toString())
-            {
-                failed = true
-            }
+            return
         }
 
+        var failed: bool
+        .beginRemovals()
+        for name in files where not g_Library.removeFile(name.toString())
+        {
+            failed = true
+        }
+
+        .endRemovals()
         if failed
         {
             MessageDlg.error(unwrap .main.surface, appStrings().msg_FailedMoveCaptures)
@@ -1353,11 +1393,13 @@ impl LibraryWnd
 
         Cursor.activateWait()
         var failed = false
+        .beginRemovals()
         for name in files where g_Library.moveTo(name, folder).isEmpty()
         {
             failed = true
         }
 
+        .endRemovals()
         catch .view.fill()
         .invalidate()
         if failed

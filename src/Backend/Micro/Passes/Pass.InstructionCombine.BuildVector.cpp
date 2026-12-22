@@ -83,11 +83,6 @@ namespace InstructionCombine
             }
         }
 
-        bool rangesOverlap(const uint64_t aBegin, const uint64_t aBytes, const uint64_t bBegin, const uint64_t bBytes)
-        {
-            return aBegin < bBegin + bBytes && bBegin < aBegin + aBytes;
-        }
-
         // A store that reads nothing from memory: what it writes to the slot
         // outside the walk has no bearing on the value the load sees.
         bool isPureStore(const MicroInstrOpcode op)
@@ -228,7 +223,7 @@ namespace InstructionCombine
                     // ops: [0] dst, [1] base, [2] opBits, [3] offset
                     if (ops[1].reg == base && addressFeedsOnlyStores(ctx, ref, ops[0].reg, storeRefs))
                         continue;
-                    if (ops[1].reg != base || (ops[3].valueU64 < slotOffset + slotBytes && reachesSlot(ops[3].valueU64)))
+                    if (ops[1].reg != base || (startsBeforeEndOf(ops[3].valueU64, slotOffset, slotBytes) && reachesSlot(ops[3].valueU64)))
                         return true;
                     continue;
                 }

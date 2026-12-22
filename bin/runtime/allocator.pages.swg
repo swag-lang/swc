@@ -512,7 +512,11 @@ impl AllocatorPage
     // be gone. The block belongs to the pusher until the exchange publishes it, so writing its link needs no
     // lock. One compare-exchange per block is the chosen policy, as in mimalloc's thread-free list: a
     // per-thread batch published once would hold blocks hostage in an idle thread and make the
-    // statistics inexact, for a cost that is already within the parity gate. With two producer/consumer pairs the consumer's remote frees run at 110 ns per block end to end against mimalloc's 110, the 99th percentile of a batch of sixty-four at 13 us against 15; four pairs run at 200 ns against 303.
+    // statistics inexact, for a cost that is already within the parity gate.
+    //
+    // With two producer/consumer pairs the consumer's remote frees run at 110 ns per block end to end against
+    // mimalloc's 110, the 99th percentile of a batch of sixty-four at 13 us against 15; four pairs run at
+    // 200 ns against 303.
     mtd pushRemote(address: u64)
     {
         .markFree(address)
@@ -597,18 +601,7 @@ impl AllocatorPage
     // Walks the owner's list, so only the owning thread, or a caller that holds the page while no heap owns it, may ask.
     mtd holdsOwnFreeBlock(address: u64)->bool
     {
-        var scan = .freeList
-        while scan != 0
-        {
-            if scan == address
-            {
-                return true
-            }
-
-            scan = .nextFree(scan)
-        }
-
-        return false
+        return .listHolds(.freeList, address)
     }
 
     // Any thread may ask: producers only prepend, and the lock keeps the owner from detaching the list during the walk.
@@ -617,7 +610,13 @@ impl AllocatorPage
         .lockRemote()
         defer .unlockRemote()
 
-        var scan = atomicGet(ref .remoteFree)
+        return .listHolds(atomicGet(ref .remoteFree), address)
+    }
+
+    // Walks the free list starting at 'head'. The caller keeps the list from being detached meanwhile.
+    mtd listHolds(head, address: u64)->bool
+    {
+        var scan = head
         while scan != 0
         {
             if scan == address

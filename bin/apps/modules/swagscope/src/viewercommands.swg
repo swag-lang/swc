@@ -1002,21 +1002,7 @@ impl ViewerWindow
         let limit = alone ? LensFilesAlone : LensFilesBeside
         if alone and not results.query.isEmpty() and not results.collectingCommands and not results.collectingShortcuts
         {
-            .fileLensSearch.request(me, results.query)
-            let indexed = ref .fileLensSearch.results
-            if not indexed.paths.isEmpty()
-            {
-                .addFileSection(results, texts.lens_IndexedFiles, indexed.paths.toSlice(), limit, remember: true,
-                                total: cast(u32, Math.min(indexed.count, Swag.U32.Max)))
-            }
-            if not results.entryCount()
-            {
-                let message = .fileLensSearch.load.started ? texts.lens_SearchingIndex :
-                              hasPublishedFileIndex() ? texts.lens_NoIndexedMatches :
-                              .fileLensSearch.warming ? texts.lens_LoadingIndex : texts.lens_NoFileIndex
-                let section = results.addSection(texts.lens_IndexedFiles)
-                section.addEntry(message, Lens.Match{matched: true}).disabled = true
-            }
+            .describeIndexedFiles(results)
             return
         }
         .addFileSection(results, texts.ui_Recent, .historyWindow().recent.toSlice(), limit, remember: true)
@@ -1066,8 +1052,35 @@ impl ViewerWindow
         }
     }
 
+    private mtd describeIndexedFiles(results: *Lens.Results)
+    {
+        let texts  = appStrings()
+        let search = ref .fileLensSearch
+        search.request(me, results.query)
+
+        // Filter the previous answer against the current input while the full search runs.
+        let count = search.resultsQuery == results.query ? cast(u32, Math.min(search.results.count, Swag.U32.Max)) : 0_u32
+        .addFileSection(results, texts.lens_IndexedFiles, search.results.paths.toSlice(), LensFilesAlone, remember: true, indexed: true, total: count)
+        if results.entryCount()
+        {
+            return
+        }
+
+        let available = hasPublishedFileIndex()
+        if available and search.load.started
+        {
+            results.markPending()
+            return
+        }
+
+        let message = available ? texts.lens_NoIndexedMatches :
+                      (search.warming or search.load.started) ? texts.lens_LoadingIndex : texts.lens_NoFileIndex
+        let section = results.addSection(texts.lens_IndexedFiles)
+        section.addEntry(message, Lens.Match{matched: true}).disabled = true
+    }
+
     // Adds the files of `files` whose name answers the query of `results` as one section of the lens.
-    private mtd addFileSection(results: *Lens.Results, label: string, files: [..] const String, limit: u64, remember: bool, total = 0_u32)
+    private mtd addFileSection(results: *Lens.Results, label: string, files: [..] const String, limit: u64, remember: bool, indexed = false, total = 0_u32)
     {
         var section: maybe *Lens.Section
         for one in files
@@ -1078,7 +1091,7 @@ impl ViewerWindow
             }
 
             let file = one.toString()
-            if not total and file == .currentFile.toString()
+            if not indexed and file == .currentFile.toString()
             {
                 continue
             }
@@ -1100,7 +1113,7 @@ impl ViewerWindow
             {
                 .detail     = Path.directoryName(file) orelse ""
                 .monoDetail = true
-                .pathDetail = total != 0
+                .pathDetail = indexed
                 .id         = remember ? ViewerCommands.Open : ViewerCommands.OpenSibling
                 .arguments.add(Format.toString("--path=%", file))
                 .openMenu = func|window = me|(row, point)

@@ -220,10 +220,21 @@ struct Results
             collectingCommands:  bool       // An automation client is discovering commands with arguments.
         }
     }
+
+    internal pending: bool
 }
 
 impl Results
 {
+    // Marks the current answer as incomplete, so an empty list does not report that nothing matches.
+    //
+    // A provider with work still running calls this while collecting results. When the work
+    // finishes, call [[Gui.Lens.View.refresh]] to collect the new answer.
+    mtd markPending()
+    {
+        .pending = true
+    }
+
     // Appends a section labelled `label` and returns it, to be filled with rows.
     //
     // The pointer stays valid as long as these results. `count` is written after the label; zero
@@ -256,6 +267,7 @@ impl Results
         .prefix              = prefix
         .collectingShortcuts = collectingShortcuts
         .collectingCommands  = collectingCommands
+        .pending             = false
         .sections.clear()
     }
 }

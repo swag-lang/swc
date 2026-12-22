@@ -107,7 +107,6 @@ struct Strings
         lens_Values:             string = "Values"                                         // Section of the lens holding the values the option being typed takes.
         lens_CommandUnavailable: string = "This command is no longer available"            // Why a command line run from the lens found no command to run.
         lens_Line:               string = "line"                                           // What the `:` prefix looks for, at the foot of the lens.
-        lens_All:                string = "all sources"                                    // Returns to every source without clearing the query.
         lens_PreviousResults:    string = "Previous Results"                               // Scrolls toward earlier results.
         lens_MoreResults:        string = "More Results"                                   // Scrolls toward later results.
         lens_Files:              string = "files"                                          // What the `/` prefix looks for, at the foot of the lens.

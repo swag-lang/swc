@@ -239,7 +239,6 @@ lens_Playback Lecture
 lens_Folder Dossier
 lens_InFolder Dans ce dossier
 lens_IndexedFiles Fichiers indexés
-lens_SearchingIndex Recherche dans les fichiers indexés…
 lens_LoadingIndex Chargement de l’index des fichiers…
 lens_NoIndexedMatches Aucun fichier indexé ne correspond
 lens_NoFileIndex Aucun index de fichiers disponible

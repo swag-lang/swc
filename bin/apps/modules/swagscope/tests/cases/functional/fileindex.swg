@@ -203,6 +203,28 @@ using Core, Gui, Swag, Viewers.DiskUsage
         }
     }
     Swag.require(displayed)
+
+    // Typing narrows the visible matches before the worker can publish a fresh answer.
+    window.lens.setQuery("/one-scope-index-fixture")
+    let firstMatch = unwrap window.lens.chosenEntry()
+    Swag.require(window.fileLensSearch.load.started and window.lens.results.entryCount() == 1)
+    Swag.require(firstMatch.title == FirstName and firstMatch.pathDetail and not firstMatch.disabled)
+    Swag.require(window.lens.results.sections[0]!.count == 0)
+
+    window.lens.setQuery("/no-such-indexed-file")
+    Swag.require(window.lens.results.entryCount() == 0)
+    window.lens.setQuery("/two-scope-index-fixture")
+    let secondMatch = unwrap window.lens.chosenEntry()
+    Swag.require(window.lens.results.entryCount() == 1 and secondMatch.title == SecondName and not secondMatch.disabled)
+
+    while window.fileLensSearch.load.started
+    {
+        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
+        host.pump()
+        Threading.Thread.sleep(1_ms)
+    }
+    Swag.require(window.lens.results.sections[0]!.count == 1 and window.lens.chosenEntry()!.title == SecondName)
+
     window.lens.open("/no-such-indexed-file")
     while window.fileLensSearch.load.started
     {

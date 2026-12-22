@@ -10,6 +10,7 @@ struct FileLensSearch
     location: String
     revision: u64
     results: SearchResults
+    resultsQuery: String
     warming: bool
 }
 
@@ -35,10 +36,6 @@ impl FileLensSearch
             return
         }
 
-        if .query != query
-        {
-            .results = {}
-        }
         if .load.started
         {
             .load.task.cancel()
@@ -92,7 +89,8 @@ impl FileLensSearch
         }
         else
         {
-            .results = #move found
+            .results      = #move found
+            .resultsQuery = .query
         }
         if .isSearching(window)
         {

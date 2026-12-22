@@ -253,7 +253,7 @@ impl IWnd for View
 
         let list = .listRect()
         painter.pushClippingRect(list)
-        if .rows.isEmpty() and .results.query.count > 0
+        if .rows.isEmpty() and not .results.pending and .results.query.count > 0
         {
             discard paintTextLine(painter, body.x + metrics.lens_TextInset, list.y + metrics.lens_RowHeight * 0.5, strings().lens_Empty, small, colors.faintText)
         }
@@ -300,7 +300,7 @@ impl IWnd for View
         {
         case .Move:
 
-            .cursor = Cursor.from((.prefixAt(pos) != .None or (.results.prefix != .None and .prefixRect(.None).contains(pos))) ? CursorShape.Hand : CursorShape.Arrow)
+            .cursor = Cursor.from(.prefixAt(pos) != .None ? CursorShape.Hand : CursorShape.Arrow)
 
             // A real child ComboBox owns pointer movement and selection for inline rows.
             let row = .rowAt(pos)
@@ -343,7 +343,7 @@ impl IWnd for View
 
             // The source names are also navigation: browsing needs no prefix vocabulary.
             let prefix = .prefixAt(pos)
-            if prefix != .None or (.results.prefix != .None and .prefixRect(.None).contains(pos))
+            if prefix != .None
             {
                 var query: String = prefixText(prefix)
                 query.append(.results.query)
@@ -2473,7 +2473,7 @@ private impl View
         // Source links remain usable in a narrow window or a longer translation. Secondary key
         // advice uses only the room they leave; it never paints over a link.
         var hintsRight = body.right() - metrics.lens_TextInset
-        for prefix in [Prefix.Action, Prefix.File, Prefix.Line, Prefix.None] where .answers(prefix)
+        for prefix in FooterPrefixes where .showsSourceLink(prefix)
         {
             hintsRight = Math.min(hintsRight, .prefixRect(prefix).x - metrics.hintLine_GroupGap)
         }
@@ -2511,16 +2511,13 @@ private impl View
         }
 
         // A source is a link as well as a keyboard hint.
-        for prefix in [Prefix.Action, Prefix.File, Prefix.Line, Prefix.None] where .answers(prefix)
+        for prefix in FooterPrefixes where .showsSourceLink(prefix)
         {
             let rect  = .prefixRect(prefix)
             let words = prefixWords(prefix)
-            let left  = rect.x + (prefix == .None ? 0 : keycapWidth(me, prefixText(prefix)) + metrics.hintLine_KeyGap)
+            let left  = rect.x + keycapWidth(me, prefixText(prefix)) + metrics.hintLine_KeyGap
             discard paintTextLine(painter, left, centerY, words, font, colors.link)
-            if prefix != .None
-            {
-                discard paintKeycap(me, painter, rect.x, centerY, prefixText(prefix))
-            }
+            discard paintKeycap(me, painter, rect.x, centerY, prefixText(prefix))
         }
     }
 
@@ -2531,10 +2528,10 @@ private impl View
         let body    = .body()
         let font    = .theme().createDefaultFont(metrics.hintLine_FontSize)
         var right   = body.right() - metrics.lens_TextInset
-        for prefix in [Prefix.Action, Prefix.File, Prefix.Line, Prefix.None] where .answers(prefix)
+        for prefix in FooterPrefixes where .showsSourceLink(prefix)
         {
             let width = Painter.measureString(prefixWords(prefix), font).width +
-                        (prefix == .None ? 0 : metrics.hintLine_KeyGap + keycapWidth(me, prefixText(prefix)))
+                        metrics.hintLine_KeyGap + keycapWidth(me, prefixText(prefix))
             if prefix == wanted
             {
                 return {right - width, body.bottom() - metrics.lens_FooterHeight, width, metrics.lens_FooterHeight}
@@ -2548,7 +2545,7 @@ private impl View
 
     mtd prefixAt(pos: Math.Point)->Prefix
     {
-        for prefix in [Prefix.Action, Prefix.File, Prefix.Line, Prefix.None] where .answers(prefix)
+        for prefix in FooterPrefixes where .showsSourceLink(prefix)
         {
             if .prefixRect(prefix).contains(pos)
             {
@@ -2572,14 +2569,9 @@ private impl View
         return entry.checkable or .rows[.chosen].entry == InlineRow
     }
 
-    // Reports whether a source, or the commands for `>`, answers the queries of `prefix`.
-    mtd answers(prefix: Prefix)->bool
+    // Reports whether a source or command catalog has a link in the footer.
+    mtd showsSourceLink(prefix: Prefix)->bool
     {
-        if prefix == .None
-        {
-            return .results.prefix != .None
-        }
-
         if prefix == .Action
         {
             if not .catalogSources.isEmpty()
@@ -2602,15 +2594,17 @@ private impl View
     }
 }
 
+private const FooterPrefixes = [Prefix.Action, Prefix.File, Prefix.Line]
+
 // Returns what the queries of `prefix` look for, as the foot of the lens words it.
 private func prefixWords(prefix: Prefix)->string
 {
-    switch prefix
+    switch #complete prefix
     {
-    case .None: return strings().lens_All
-    case .Line: return strings().lens_Line
-    case .File: return strings().lens_Files
-    default:    return strings().lens_Actions
+    case .None:   return ""
+    case .Line:   return strings().lens_Line
+    case .File:   return strings().lens_Files
+    case .Action: return strings().lens_Actions
     }
 }
 

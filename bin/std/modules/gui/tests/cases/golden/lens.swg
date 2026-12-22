@@ -218,17 +218,9 @@ using Swag, Core, Pixel
     lens.setQuery(">save")
     Swag.require(lens.scroll == 0 and not lens.nextPage.isVisible())
 
-    // The reset sits immediately before the available source links and keeps the typed words.
-    let metrics     = lens.themeMetrics()
-    let font        = lens.theme().createDefaultFont(metrics.hintLine_FontSize)
-    let action      = lensFooterActionPosition(lens)
-    let right       = lens.clientRect().horzCenter() + Math.min(metrics.lens_Width, lens.clientRect().width - 2 * metrics.floating_Inset) * 0.5 - metrics.lens_TextInset
-    let actionWidth = keycapWidth(lens, ">") + metrics.hintLine_KeyGap + Painter.measureString(strings().lens_Actions, font).width
-    let lineWidth   = keycapWidth(lens, ":") + metrics.hintLine_KeyGap + Painter.measureString(strings().lens_Line, font).width
-    let allWidth    = Painter.measureString(strings().lens_All, font).width
-    var reset       = Math.Point{right - actionWidth - lineWidth - 2 * metrics.hintLine_GroupGap - allWidth * 0.5, action.y}
-    lens.surface!.surfaceToScreen(ref reset)
-    host.click(reset)
+    // Removing the prefix returns to the general search with the same words.
+    host.keyPress(.Home)
+    host.keyPress(.Delete)
     Swag.require(lens.query() == "save" and lens.results.prefix == .None)
 }
 

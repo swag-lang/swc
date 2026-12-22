@@ -28,6 +28,14 @@ struct FolderProbe
     elapsed: u64     // Milliseconds the look took.
 }
 
+// What a drive says of itself. Everything stays empty until it answers.
+struct ExplorerFolderVolume
+{
+    known: bool     // Whether the drive was asked.
+    label: String
+    space: Directory.VolumeSpace
+}
+
 // Reads the folders of one drive and follows their changes on a thread of its own, so a drive
 // that no longer answers holds back only its own branches.
 //
@@ -50,6 +58,9 @@ struct ExplorerFolderDisk
     probes:     Array!{FolderProbe}     // Closed folders to look into when there is nothing to list.
     showHidden: bool                    // Whether a hidden subfolder counts.
     shown:      Array!{String}          // Closed folders on screen, whose changes are worth a report.
+    describing: bool                    // Whether to read the name and the free space of the drive.
+    answered:   bool                    // Whether the drive was read, so a share can be asked for them.
+    driveList:  String                  // File standing in for the drives, which also names them, for tests.
 
     // The answer.
     folders:  Array!{File.FileInfo}     // Subfolders of `read`, in natural order.
@@ -57,6 +68,12 @@ struct ExplorerFolderDisk
     policy:   File.MountPrivacy         // What may be remembered of `read`, once it was listed.
     changed:  Array!{String}            // Folders of `open` and `shown` whose subfolders may have changed.
     renamed:  Array!{Directory.Change}
+    found:    ExplorerFolderVolume     // What `describing` asked for.
+
+    // What the GUI thread knows of the drive.
+    volume:      ExplorerFolderVolume
+    described:   bool     // Whether it was asked; clearing it asks again.
+    describedAt: u64
 
     private watches: ArrayPtr!{FolderWatch}
 }
@@ -104,6 +121,11 @@ private impl ExplorerFolderDisk
         .updateWatches()
         if .read.isEmpty()
         {
+            if .describing
+            {
+                .describe()
+            }
+
             .probe()
             return
         }
@@ -127,6 +149,40 @@ private impl ExplorerFolderDisk
 
         .folders.sort(func(a, b)->s32 { return Text.compareNames(a.fullName, b.fullName) })
         .policy = File.MountPrivacy.query(.read)
+    }
+
+    // A share that nobody opened is left alone: when it is away, asking would wait for it.
+    mtd describe()
+    {
+        .found = {}
+        if not .answered and Directory.isRemote(.root)
+        {
+            return
+        }
+
+        .found.known = true
+        .found.label = catch .readLabel() { return; }
+        .found.space = catch Directory.volumeSpace(.root) orelse {}
+    }
+
+    mtd readLabel()->String fail
+    {
+        if .driveList.isEmpty()
+        {
+            return try Directory.volumeLabel(.root)
+        }
+
+        let text = try File.readAllText(.driveList)
+        for line in Tokenize.splitLines(text)
+        {
+            let fields = Tokenize.split(line, '\t'_u8)
+            if fields.count == 2 and Path.equals(fields[0], .root)
+            {
+                return String.from(fields[1])
+            }
+        }
+
+        return {}
     }
 
     mtd probe()

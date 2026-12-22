@@ -127,7 +127,7 @@ struct ViewerHomeFolders
     useSystemPlaces:  bool
     useDrives:        bool
     allPlaces:        bool
-    driveList:        String     // File naming one drive per line in place of the machine's, for tests.
+    driveList:        String     // File naming one drive per line in place of the machine's, for tests, maybe with a tab and a label.
 }
 
 impl ViewerHomeFolders
@@ -224,9 +224,9 @@ impl ViewerHomeFolders
         if driveList.count
         {
             let text = try File.readAllText(driveList)
-            for path in Tokenize.splitLines(text) where path.count
+            for line in Tokenize.splitLines(text) where line.count
             {
-                result.add(path)
+                result.add(Tokenize.split(line, '\t'_u8)[0])
             }
 
             return result

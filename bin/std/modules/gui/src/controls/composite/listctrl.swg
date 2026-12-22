@@ -68,6 +68,16 @@ enum ListDropMark
     On         // The row itself, for a payload the row takes.
 }
 
+// Says whether a section of a [[Gui.ListCtrl]] shows its rows.
+//
+// The section of a heading is the root rows after it, up to the next heading.
+enum ListSectionFold
+{
+    Fixed      // The section always shows its rows, and its heading does nothing.
+    Open       // The section shows its rows, and its heading offers to fold them.
+    Folded     // The section hides its rows, and its heading offers to show them.
+}
+
 // Weight of the rule and of the outline a drop mark is drawn with, in logical units.
 private const DropMarkThickness = 2.0_f32
 
@@ -115,6 +125,10 @@ struct ListLine
         index:    u32                     // Stable row identity assigned by the owning list.
         level:    u32                     // Zero-based hierarchy depth.
         expanded: bool                    // Whether direct child rows are visible.
+
+        // Whether the section below this heading shows its rows. The rows follow a change at the
+        // next [[Gui.ListCtrl.updateRootLines]]; a row that is not a heading ignores it.
+        sectionFold = ListSectionFold.Fixed
     }
 
     private sectionHeading: bool
@@ -154,8 +168,12 @@ struct ListCtrl
         sigLeftDoubleClicked: SigArray!{func||(*Wnd, Math.Point)}     // Emitted for a left double click, with the local position.
         // Emitted after a row expands or collapses. A virtual list owns no child row: it passes the
         // transient row, whose `index` is the row clicked, and its source answers with other rows.
-        sigExpanded:       SigArray!{func||(*Wnd, *ListLine)}
-        sigCollapsed:      SigArray!{func||(*Wnd, *ListLine)}
+        sigExpanded:  SigArray!{func||(*Wnd, *ListLine)}
+        sigCollapsed: SigArray!{func||(*Wnd, *ListLine)}
+
+        // Emitted when the reader presses a section heading whose [[Gui.ListLine.sectionFold]] is not
+        // `Fixed`. The list folds nothing itself: the receiver changes the state and lays out the roots.
+        sigSectionPressed: SigArray!{func||(*Wnd, *ListLine)}
         sigKeyPressed:     SigArray!{func||(*Wnd, *KeyEvent)}     // Emitted for a key press before the list reads it; accept the event to claim the key.
         onFillVirtualLine: maybe func(*ListCtrl, maybe *ListLine, u32)     // Fills a transient row before a virtual row is painted.
         compareLines:      maybe func(maybe *ListLine, maybe *ListLine, u32, bool)->s32     // Compares two rows for custom sorting.
@@ -548,6 +566,15 @@ impl IWnd for ListView
         if idx != .list.hotIndex and .list.listFlags.has(.HotTrack)
         {
             .list.moveHot(idx)
+        }
+
+        if heading and
+           evt.button == .Left and
+           (evt.kind == .Pressed or evt.kind == .DoubleClick) and
+           .list.lines[row]!.sectionFold != .Fixed
+        {
+            .list.sigSectionPressed.call(.list, unwrap .list.lines[row])
+            return
         }
 
         if heading or (evt.kind != .Pressed and evt.kind != .Released and evt.kind != .DoubleClick)
@@ -1193,7 +1220,13 @@ private impl ListView
         {
             var label = rect
             label.moveLeft(metrics.list_Padding)
-            SectionLabel.paint(me, painter, label, line.itemAt(0).name.text)
+            let width = SectionLabel.paint(me, painter, label, line.itemAt(0).name.text)
+            if line.sectionFold != .Fixed
+            {
+                let mark = theme.icon(line.sectionFold == .Folded ? .ChevronRight : .ChevronDown, metrics.chevron_Size)
+                mark.paint(painter, label.x + width + metrics.iconText_Margin, label.vertCenter() - mark.sizeY * 0.5, colors.faintText)
+            }
+
             return
         }
 
@@ -2152,6 +2185,10 @@ impl ListCtrl
     // rows keep their identities, expansion, selection, checks and focus. The viewport stays
     // anchored to its top row or, if that row disappears, the next surviving row or the last
     // surviving row above it. The final scroll position is clamped to the available content.
+    //
+    // The roots of a section whose heading is [[Gui.ListSectionFold.Folded]] are retained with
+    // their branches but not shown. A hidden row keeps its selection and loses the keyboard focus.
+    // Supply it again at each call, as any other root.
     mtd updateRootLines(roots: [..] const maybe *ListLine)
     {
         Swag.assert(not .isVirtual, "virtual lists do not retain root rows")
@@ -2159,8 +2196,7 @@ impl ListCtrl
         for item in roots
         {
             let line = unwrap item
-            let row  = .visibleRowForIdentity(line.index)
-            Swag.assert(not line.parent and row < .lines.count and .lines[row] == line, "root row must belong to this list")
+            Swag.assert(not line.parent and .toFreeLines.contains(line), "root row must belong to this list")
             Swag.assert(not retained.contains(line.index), "root rows must be unique")
             discard retained.add(line.index)
         }
@@ -2607,10 +2643,20 @@ impl ListCtrl
 
     private mtd collectVisibleLines(result: *Array!{maybe *ListLine}, lines: [..] const maybe *ListLine)
     {
+        var folded = false
         for lIt in lines
         {
-            result.add(lIt)
             let l = unwrap lIt
+            if l.sectionHeading
+            {
+                folded = l.sectionFold == .Folded
+            }
+            else if folded
+            {
+                continue
+            }
+
+            result.add(l)
             if l.expanded
             {
                 .collectVisibleLines(result, l.lines.toSlice())
@@ -2855,7 +2901,7 @@ impl ListCtrl
         .computeLayout()
     }
 
-    // Collapses every row of the hierarchy.
+    // Collapses every row of the hierarchy, those of a folded section included.
     mtd collapseAll()
     {
         func collapseRec(sl: [..] maybe *ListLine)
@@ -2880,7 +2926,7 @@ impl ListCtrl
             index += 1
         }
 
-        collapseRec(.lines.toSlice())
+        collapseRec(.toFreeLines.toSlice())
         .computeLayout()
     }
 

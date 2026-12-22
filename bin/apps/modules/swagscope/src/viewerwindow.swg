@@ -264,9 +264,10 @@ struct ViewerWindow
         codeTabWidth:      s32 = 4
     }
 
-    resumePoints:              Array!{ViewerResumePoint}     // Where the files of the history were left, most recent first.
-    exploredFolders:           Array!{String}     // Directories explored lately, most recent first.
-    pinnedFolders:             Array!{String}     // Directories the user explicitly pinned in Scope.
+    resumePoints:              Array!{ViewerResumePoint}        // Where the files of the history were left, most recent first.
+    exploredFolders:           Array!{String}                   // Directories explored lately, most recent first.
+    pinnedFolders:             Array!{String}                   // Directories the user explicitly pinned in Scope.
+    foldedPlaces:              Array!{ViewerHomePlaceGroup}     // Sections of the Places tree the reader folded.
     folderViews:               Array!{ExplorerFolderState}
     systemPlaces:              Array!{String}     // Known paths in ViewerHomeFolders.SystemPlaceKinds order.
     fileViewerChoices:         Array!{ViewerFileChoice}
@@ -941,6 +942,7 @@ impl IWnd for ViewerWindow
         catch evt.serializer.serialize("ViewerWindow.onlineMovies", ref me.onlineMovies)
         catch evt.serializer.serialize("ViewerWindow.onlineMusic", ref me.onlineMusic)
         catch evt.serializer.serialize("ViewerWindow.showHiddenItems", ref me.showHiddenItems)
+        catch evt.serializer.serialize("ViewerWindow.foldedPlaces", ref me.foldedPlaces)
         catch evt.serializer.serialize("ViewerWindow.leftPanelWidth", ref me.leftPanelWidth)
         catch evt.serializer.serialize("ViewerWindow.rightPanelWidth", ref me.rightPanelWidth)
         catch evt.serializer.serialize("ViewerWindow.informationWidth", ref me.informationWidth)

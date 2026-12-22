@@ -6,6 +6,7 @@ using Core, Gui, Pixel
 struct ExplorerFolderTreeEntry
 {
     path:             String
+    name:             String     // Name of a shortcut, without the folder that tells it apart from another.
     specialDirectory: Env.SpecialDirectory
     shortcut:         bool     // Opens its folder, which has its own row under a drive.
     retry:            bool     // Says that its branch can't be read, and reads it again when chosen.
@@ -78,6 +79,10 @@ struct ExplorerFolderTree
     private substitute = Swag.U32.Max     // Row selected for want of the current folder, further down.
     private pressed    = Swag.U32.Max
     private clicked    = Swag.U32.Max     // Row the last click opened, which a double click folds.
+    private dragOrigin:   Math.Point
+    private dragging:     bool            // Whether the pointer moves the pressed pin.
+    private hovered    = Swag.U32.Max     // Drive under the pointer.
+    private hoverPoint:   Math.Point
     private restores:     Array!{FolderRestore}
     private openings:     u64
     private nextDrives:   u64
@@ -94,6 +99,9 @@ impl ExplorerFolderTree
 
     // The most closed folders one drive looks into before it takes other work.
     const ProbeBatch = 16_u64
+
+    // How long the free space of a drive stays fresh enough for its tooltip, in milliseconds.
+    private const SpaceLifetime = 5_000_u64
 
     private const MaxOutsideRoots = 8_u64
 
@@ -131,6 +139,13 @@ impl ExplorerFolderTree
             .sigKeyPressed += func|tree|(_, evt)
             {
                 tree.guiding = false
+                if tree.dragging and evt.key == .Escape
+                {
+                    tree.endPinDrag()
+                    evt.accepted = true
+                    return
+                }
+
                 if evt.key == .Return and evt.modifiers == .None
                 {
                     tree.openLine(tree.list.focusedLine())
@@ -138,6 +153,17 @@ impl ExplorerFolderTree
                 }
             }
 
+            .sigSectionPressed += func|tree|(_, heading)
+            {
+                for kind, index in FolderTreePlaceGroups where tree.sections[index].heading == heading
+                {
+                    let argument = Format.toString("--section=%", Reflection.enumName(ViewerHomePlaceGroup, ref kind, fullyQualified: false))
+                    tree.explorer.window.sendCommandEvent(ViewerCommands.ToggleSection, [argument.toString()])
+                }
+            }
+
+            // The faint ink of the folder that tells two shortcuts apart.
+            .listView.style.addStyleSheetColors("richColor1 $faintText")
             .scrollWnd.sigScrollPositionChanged += func|tree|(_, _, _)
             {
                 tree.requestProbes()
@@ -155,7 +181,14 @@ impl ExplorerFolderTree
             }
         }
 
+        tree.applyRowHeight()
         return tree
+    }
+
+    // The rows are closer here than in a list of files: a tree of places is read at a glance.
+    private mtd applyRowHeight()
+    {
+        .list.setLineHeight(Math.max(.themeMetrics().property_CondensedRowHeight, .list.font().regular!.height + 4))
     }
 
     mtd refreshRoots()
@@ -265,6 +298,11 @@ impl ExplorerFolderTree
             .reread(line)
         }
 
+        for disk in .disks
+        {
+            disk!.described = false
+        }
+
         .readBranches()
     }
 
@@ -279,6 +317,11 @@ impl ExplorerFolderTree
         if Slice.equals(history.pinnedFolders.toSlice(), .roots.pinned.toSlice()) and
            Slice.equals(history.exploredFolders.toSlice(), .roots.recent.toSlice())
         {
+            if .foldSections()
+            {
+                .showSections()
+            }
+
             return
         }
 
@@ -286,6 +329,42 @@ impl ExplorerFolderTree
         .roots.recent = history.exploredFolders
         .roots.collectPlaces()
         .buildRoots()
+    }
+
+    // Gives the headings the folded state the reader left, and reports whether one changed.
+    private mtd foldSections()->bool
+    {
+        let folded = ref .explorer.window.historyWindow().foldedPlaces
+        var changed: bool
+        for kind, index in FolderTreePlaceGroups where .sections[index].heading
+        {
+            let heading = unwrap .sections[index].heading
+            let fold    = folded.contains(kind) ? ListSectionFold.Folded : ListSectionFold.Open
+            changed = changed or heading.sectionFold != fold
+            heading.sectionFold = fold
+        }
+
+        return changed
+    }
+
+    // Lays the rows out after a section was folded or unfolded. The selection of a folded section is
+    // hidden with it, and the current folder may have changed meanwhile.
+    private mtd showSections()
+    {
+        let focus = .list.focusIndex
+        .list.updateRootLines(.rootLines().toSlice())
+        .keepFocusNear(focus)
+        .guiding = false
+        if .manualFold
+        {
+            .reselect()
+        }
+        else
+        {
+            .revealing = true
+        }
+
+        .revealWhenVisible()
     }
 
     mtd retranslate()
@@ -300,9 +379,11 @@ impl ExplorerFolderTree
             let label = ViewerHomePlace.systemLabel(.entries[line.index].specialDirectory)
             if label.count
             {
-                line.setItem(0, label, line.itemAt(0).icon)
+                .entries[line.index].name = label
             }
         }
+
+        .nameShortcuts()
 
         let sentence = appStrings().explore_FolderUnreadable
         for line in .openBranches()
@@ -437,9 +518,10 @@ impl ExplorerFolderTree
 
     private mtd addRoot(place: *const ViewerHomePlace, section: *FolderTreeSection, roots: *Array!{maybe *ListLine})
     {
-        let path     = folderTreePath(place.folder)
-        let label    = ViewerHomePlace.systemLabel(place.specialDirectory)
-        let name     = place.group == .Drives ? path.toString() : label.count ? label : (Path.fileName(path) orelse path.toString())
+        let path  = folderTreePath(place.folder)
+        let label = ViewerHomePlace.systemLabel(place.specialDirectory)
+        let name  = place.group == .Drives ? driveName(path, .diskOf(path)?.volume.label.toString() orelse "") :
+                    String.from(label.count ? label : (Path.fileName(path) orelse path.toString()))
         let icon     = place.placeIcon(.explorer.window, .list.iconSize)
         let previous = ref .sections[cast(u32, place.group)]
         if not section.heading
@@ -459,6 +541,7 @@ impl ExplorerFolderTree
                                          Path.equals(.entries[row.index].path, path)
         {
             row.setItem(0, name, icon)
+            .entries[row.index].name = name
             section.places.add(row)
             roots.add(row)
             return
@@ -466,8 +549,83 @@ impl ExplorerFolderTree
 
         let line = .addFolder(name, path, null, icon, shortcut: place.group != .Drives)
         .entries[line.index].specialDirectory = place.specialDirectory
+        .entries[line.index].name = name
         section.places.add(line)
         roots.add(line)
+    }
+
+    // "Windows (C:)", or the letter alone for a drive without a name. A mount takes the name of its folder.
+    private func driveName(root, label: string)->String
+    {
+        var place = String.from(Path.fileName(root) orelse root)
+        if place.count == 3 and place[1] == ':'
+        {
+            place.removeBack()
+        }
+
+        return label.count ? Format.toString("% (%)", label, place) : place
+    }
+
+    // Tells apart the shortcuts that share a name by the nearest folder above that differs.
+    private mtd nameShortcuts()
+    {
+        var shortcuts: Array!{*ListLine}
+        for ref section in .sections
+        {
+            for line in section.places where .entries[line!.index].shortcut
+            {
+                shortcuts.add(line)
+            }
+        }
+
+        for line in shortcuts
+        {
+            let entry         = ref .entries[line.index]
+            var above: string = ""
+            for other in shortcuts
+            {
+                let namesake = ref .entries[other.index]
+                if Path.equals(namesake.path, entry.path) or rowKey(namesake.name) != rowKey(entry.name)
+                {
+                    continue
+                }
+
+                // The shorter path is higher: it differs from every folder of that name.
+                let folder = distinctFolder(entry.path, namesake.path)
+                above = above.count and above.count < folder.count ? above : folder
+            }
+
+            let item = line.itemAt(0)
+            item.name = entry.name
+            if above.count
+            {
+                item.name.append("  ")
+                item.name.append(Path.fileName(above) orelse above, {paletteIndex: 1})
+            }
+        }
+
+        .list.invalidate()
+    }
+
+    private func distinctFolder(path, other: string)->string
+    {
+        var folder = Path.directoryName(path) orelse ""
+        var facing = Path.directoryName(other) orelse ""
+        while folder.count and
+              facing.count and
+              rowKey(Path.fileName(folder) orelse folder) == rowKey(Path.fileName(facing) orelse facing)
+        {
+            let above = Path.directoryName(folder)
+            if not above
+            {
+                break
+            }
+
+            folder = above
+            facing = Path.directoryName(facing) orelse ""
+        }
+
+        return folder
     }
 
     private func rootOf(line: *ListLine)->*ListLine
@@ -509,6 +667,8 @@ impl ExplorerFolderTree
     {
         var sections: [FolderTreePlaceGroups.count] FolderTreeSection
         var roots:    Array!{maybe *ListLine}
+        let rows     = .list.lineCount()
+        let position = .list.scrollWnd.scrollPosition()
         for group in FolderTreePlaceGroups
         {
             let section = ref sections[cast(u32, group)]
@@ -555,8 +715,17 @@ impl ExplorerFolderTree
 
         let focus = .list.focusIndex
         .sections = #move sections
+        .nameShortcuts()
+        discard .foldSections()
         .list.updateRootLines(roots.toSlice())
         .keepFocusNear(focus)
+
+        // Rows that only changed places leave the view where it is.
+        if .list.lineCount() == rows
+        {
+            .list.scrollWnd.setScrollPos(position.x, position.y)
+        }
+
         .retireMissingDisks()
 
         var moved: bool
@@ -691,6 +860,11 @@ impl ExplorerFolderTree
             return
         }
 
+        if .awaitsDrives()
+        {
+            return
+        }
+
         let found = .nearestRow(.chain.toSlice(), unfold: true)
         let line  = found.line
         if not line
@@ -721,6 +895,16 @@ impl ExplorerFolderTree
         }
 
         .readBranches()
+    }
+
+    // Until the drives are known, the way to the current folder could open one that merely holds the
+    // folder where its own drive is mounted. A list slow to come does not hold the tree back.
+    private mtd awaitsDrives()->bool
+    {
+        return .roots.drives.isEmpty() and
+               .roots.useDrives and
+               .roots.isPending() and
+               Time.monotonicMilliseconds() < .nextDrives
     }
 
     private mtd revealOutsideRoot()
@@ -767,7 +951,11 @@ impl ExplorerFolderTree
         }
 
         .substitute = found.missing or shown != line ? shown.index : Swag.U32.Max
-        .list.selectLine(.visibleRow(shown))
+        let row = .visibleRow(shown)
+        if row != Swag.U32.Max
+        {
+            .list.selectLine(row)
+        }
     }
 
     // The current folder can come back after another one took its selection.
@@ -826,6 +1014,11 @@ impl ExplorerFolderTree
         }
 
         .readBranches(poll: true)
+        if .revealing and .roots.drives.isEmpty()
+        {
+            .reveal()
+        }
+
         if .roots.useDrives and not .roots.started and Time.monotonicMilliseconds() >= .nextDrives
         {
             .discoverDrives()
@@ -852,6 +1045,10 @@ impl ExplorerFolderTree
         if learned or known != .roots.drives
         {
             .buildRoots()
+        }
+        else
+        {
+            .revealWhenVisible()
         }
     }
 
@@ -923,17 +1120,9 @@ impl ExplorerFolderTree
         }
 
         var branches = .openBranches()
-        for line in .drives() where line!.expanded
+        for line in .drives()
         {
-            .addDisk(.entries[line.index].path)
-        }
-
-        for ref restore in .restores
-        {
-            if let line = .rowToRestore(restore)
-            {
-                .addDisk(.entries[rootOf(line).index].path)
-            }
+            .addDisk(.entries[line!.index].path)
         }
 
         for disk in .disks where not disk!.started and not disk.retired
@@ -953,7 +1142,10 @@ impl ExplorerFolderTree
             }
 
             .planProbes(disk)
-            let hasWork = not disk.read.isEmpty() or not disk.probes.isEmpty()
+            let root = .rowAtPath(.drives().toSlice(), disk.root)
+            disk.answered   = root != null and .entries[root.index].loaded and not .entries[root.index].doubtful
+            disk.describing = not disk.described and disk.read.isEmpty()
+            let hasWork = not disk.read.isEmpty() or not disk.probes.isEmpty() or disk.describing
             if hasWork or (poll and (disk.isWatching() or not disk.open.isEmpty()))
             {
                 disk.start(me)
@@ -961,15 +1153,26 @@ impl ExplorerFolderTree
         }
     }
 
-    private mtd addDisk(root: string)
+    private mtd diskOf(root: string)->maybe *ExplorerFolderDisk
     {
         for disk in .disks where not disk!.retired and Path.equals(disk.root, root)
+        {
+            return disk
+        }
+
+        return null
+    }
+
+    private mtd addDisk(root: string)
+    {
+        if .diskOf(root)
         {
             return
         }
 
         let disk = .disks.addNew()
         disk.root          = root
+        disk.driveList     = .roots.driveList
         disk.wholeDrive    = .watchWholeDrives
         disk.retryInterval = .pace.retry
     }
@@ -1239,6 +1442,41 @@ impl ExplorerFolderTree
         .list.invalidate()
     }
 
+    // Shows the name a drive gave. One that was not asked keeps what it said before.
+    private mtd finishDescription(disk: *ExplorerFolderDisk)
+    {
+        disk.described   = true
+        disk.describedAt = Time.monotonicMilliseconds()
+        let root = .rowAtPath(.drives().toSlice(), disk.root)
+        if not disk.found.known or not root
+        {
+            return
+        }
+
+        let former = .hoverText()
+        disk.volume         = disk.found
+        root.itemAt(0).name = driveName(disk.root, disk.volume.label)
+        .list.invalidate()
+        let text = .hoverText()
+        if text != former
+        {
+            ToolTip.show(.list.listView, .hoverPoint, text)
+        }
+    }
+
+    // Returns the free space of the drive under the pointer, or nothing until it is known.
+    mtd hoverText()->String
+    {
+        let disk = .hovered != Swag.U32.Max ? .diskOf(.entries[.hovered].path) : null
+        if not disk or not disk.volume.space.capacity
+        {
+            return {}
+        }
+
+        let space = ref disk.volume.space
+        return Format.toString(appStrings().explore_DriveSpace, displaySize(space.available), displaySize(space.capacity))
+    }
+
     private mtd finishDisk(index: u64)
     {
         let disk = unwrap .disks[index]
@@ -1281,6 +1519,11 @@ impl ExplorerFolderTree
         }
 
         .finishProbes(disk)
+        if disk.describing
+        {
+            .finishDescription(disk)
+        }
+
         if disk.restoring
         {
             .finishRestore(disk)
@@ -1337,6 +1580,11 @@ impl ExplorerFolderTree
         {
             // Saving the session asks what may be remembered of a branch; the answer is known by then.
             .explorer.window.privacy.track(entry.path, disk.policy)
+            if not line.parent and (not entry.loaded or entry.doubtful)
+            {
+                disk.described = false
+            }
+
             entry.loaded         = true
             entry.doubtful       = false
             line.forceExpandMark = false
@@ -1648,12 +1896,171 @@ impl ExplorerFolderTree
         }
     }
 
+    // Follows the pointer over the drives. The free space is asked again when it has aged.
+    private mtd hoverDrive(point: Math.Point)
+    {
+        let row   = .list.rowAt(point)
+        let line  = row < .list.lineCount() ? .list.lineAt(row) : null
+        let drive = line and .drives().contains(line) ? line.index : Swag.U32.Max
+        .hoverPoint = point
+        if drive == .hovered
+        {
+            return
+        }
+
+        .hovered = drive
+        ToolTip.hide(.list.listView)
+        let disk = drive != Swag.U32.Max ? .diskOf(.entries[drive].path) : null
+        if not disk
+        {
+            return
+        }
+
+        ToolTip.show(.list.listView, point, .hoverText())
+        if Time.monotonicMilliseconds() - disk.describedAt >= SpaceLifetime
+        {
+            disk.described = false
+            .readBranches()
+        }
+    }
+
+    // Returns the gap of the pinned section nearest to `point`, from the one above its first row to
+    // the one below its last, or `Swag.U64.Max` outside the section.
+    private mtd pinGapAt(point: Math.Point)->u64
+    {
+        let view = .list.listView
+        let pins = ref .sections[cast(u32, ViewerHomePlaceGroup.Pinned)].places
+        if pins.isEmpty() or not view.surfaceRect().contains(point)
+        {
+            return Swag.U64.Max
+        }
+
+        let first  = .visibleRow(unwrap pins[0])
+        let height = .list.lineHeight()
+        let offset = view.surfaceToLocal(point).y + .list.scrollWnd.scrollPosition().y - cast(f32, first) * height
+        return first == Swag.U32.Max or offset < 0 or offset > pins.count * height ? Swag.U64.Max : cast(u64, Math.round(offset / height))
+    }
+
+    // Returns the place of the pressed pin in its section, or `Swag.U64.Max` when none is pressed.
+    private mtd pressedPin()->u64
+    {
+        for line, index in .sections[cast(u32, ViewerHomePlaceGroup.Pinned)].places where line!.index == .pressed
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
+    // Moves the drop mark with the pointer once it left the place where it pressed a pin.
+    private mtd dragPin(evt: *MouseEvent)->bool
+    {
+        let view = .list.listView
+        if view.mouseCapture() != view
+        {
+            if .dragging
+            {
+                .endPinDrag()
+            }
+
+            return false
+        }
+
+        if not .dragging
+        {
+            if not .app().mouse.isButtonPressed(.Left) or not view.exceedsDragThreshold(.dragOrigin, evt.surfacePos)
+            {
+                return false
+            }
+
+            // Escape has to reach the tree, whichever cell had the keyboard.
+            .dragging = true
+            .list.setFocus()
+            ToolTip.hide(view)
+        }
+
+        // The gaps on both sides of the pin would leave it where it is.
+        let pins = ref .sections[cast(u32, ViewerHomePlaceGroup.Pinned)].places
+        let from = .pressedPin()
+        let gap  = .pinGapAt(evt.surfacePos)
+        if from == Swag.U64.Max or gap == Swag.U64.Max or gap == from or gap == from + 1
+        {
+            .list.clearDropMark()
+            return true
+        }
+
+        let last = gap == pins.count
+        .list.setDropMark(.visibleRow(unwrap pins[last ? gap - 1 : gap]), last ? .After : .Before)
+        return true
+    }
+
+    private mtd dropPin(point: Math.Point)
+    {
+        let pins = ref .sections[cast(u32, ViewerHomePlaceGroup.Pinned)].places
+        let from = .pressedPin()
+        let gap  = .pinGapAt(point)
+        .endPinDrag()
+        if from == Swag.U64.Max or gap == Swag.U64.Max
+        {
+            return
+        }
+
+        let window = .explorer.window
+        let target = .entries[pins[gap > from ? gap - 1 : gap]!.index].path
+        let path   = .entries[pins[from]!.index].path
+        let index  = window.pinnedFolderIndex(target)
+        if index != Swag.U64.Max
+        {
+            let first  = Format.toString("--path=%", path)
+            let second = Format.toString("--position=%", index + 1)
+            window.sendCommandEvent(ViewerCommands.MovePinTo, [first.toString(), second.toString()])
+        }
+    }
+
+    private mtd endPinDrag()
+    {
+        .dragging = false
+        .pressed  = Swag.U32.Max
+        .list.clearDropMark()
+        if .list.listView.mouseCapture() == .list.listView
+        {
+            .list.listView.releaseMouse()
+        }
+    }
+
     // Reads the mouse before the list, which would select what is pressed. Returns whether the
     // event stops here.
     private mtd handleMouse(evt: *MouseEvent)->bool
     {
+        if evt.kind == .Move
+        {
+            if .dragPin(evt)
+            {
+                return true
+            }
+
+            .hoverDrive(evt.surfacePos)
+            return false
+        }
+
+        if evt.kind == .Leave
+        {
+            .hovered = Swag.U32.Max
+            return false
+        }
+
         let press   = evt.kind == .Pressed
         let release = evt.kind == .Released
+        if release and evt.button == .Left and .list.listView.mouseCapture() == .list.listView
+        {
+            .list.listView.releaseMouse()
+            if .dragging
+            {
+                .dropPin(evt.surfacePos)
+                return true
+            }
+        }
+
         if not press and not release and evt.kind != .DoubleClick
         {
             return false
@@ -1677,7 +2084,8 @@ impl ExplorerFolderTree
         case .Right:
             if release
             {
-                .showContextMenu(evt.surfacePos, line ? .entries[line.index].path.toString() : "")
+                let pinned = .sections[cast(u32, ViewerHomePlaceGroup.Pinned)].places.contains(line)
+                .showContextMenu(evt.surfacePos, line ? .entries[line.index].path.toString() : "", line and pinned)
             }
 
             return true
@@ -1706,6 +2114,12 @@ impl ExplorerFolderTree
             }
 
             .list.setFocusedIndex(row, ensureVisible: false)
+            if .pressedPin() != Swag.U64.Max
+            {
+                .dragOrigin = evt.surfacePos
+                .list.listView.captureMouse()
+            }
+
             return true
 
         case .DoubleClick:
@@ -1731,10 +2145,15 @@ impl ExplorerFolderTree
         }
     }
 
-    private mtd showContextMenu(position: Math.Point, path: string)
+    private mtd showContextMenu(position: Math.Point, path: string, pinned: bool)
     {
         let window = .explorer.window
         let menu   = path.count ? window.createLocationMenu(path, directory: true) : MenuCtrl.createPopup(window, owner: window)
+        if pinned
+        {
+            window.addPinOrderActions(menu, path)
+        }
+
         if path.count
         {
             menu.addSeparator()
@@ -1763,6 +2182,15 @@ impl IWnd for ExplorerFolderTree
         }
 
         evt.accepted = false
+    }
+
+    mtd impl onNotifyEvent(evt: *NotifyEvent)
+    {
+        evt.accepted = false
+        if evt.kind == .ThemeChanged
+        {
+            .applyRowHeight()
+        }
     }
 
     mtd impl onTimerEvent(evt: *TimerEvent)

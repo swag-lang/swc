@@ -315,7 +315,7 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
     completeTreeSelection(ref host, tree, name)
     let driveHeading = treeRow(tree, appStrings().home_Drives)
-    let driveRow     = treeRow(tree, root)
+    let driveRow     = rowOf(tree, unwrap treeFolder(tree, root))
     let drive        = unwrap tree.list.lineAt(driveRow)
     Swag.require(driveHeading < driveRow and not drive.parent and drive.canExpand())
     Swag.require(drive.itemAt(0).icon.index == cast(s32, ViewerIcons.Drive))
@@ -420,6 +420,8 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     let visible   = tree.list.lineCount()
     let selected  = tree.list.selectedLine()
     Swag.require(not tree.list.lineAt(heading)!.canExpand())
+    host.click(treeRowPoint(ref host, tree, folders))
+    Swag.require(tree.list.lineCount() == visible - 1 and tree.list.selectedLine() == selected)
     host.click(treeRowPoint(ref host, tree, folders))
     Swag.require(tree.list.lineCount() == visible and tree.list.selectedLine() == selected)
     Swag.require(Path.equals(explorer.listing.path, drive))
@@ -1760,4 +1762,192 @@ struct OlderScene
     let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
     waitFolder(ref host, tree, root)
     Swag.require(tree.openFolders().isEmpty() and not treeFolder(tree, root)!.expanded)
+}
+
+// A heading folds its section, whose rows wait with their branches and the selection. Opening a
+// folder leaves the section folded, and the next session finds it as it was.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-sections-", "")
+    createFolders(root, ["Library/Projects", "Music"])
+    defer catch Directory.delete(root, recurse: true)
+    let library  = Path.combine(root, "Library")
+    let projects = Path.combine(library, "Projects")
+    let music    = Path.combine(root, "Music")
+    let settings = Testing.tempFilePath("scope-tree-sections-", ".scc")
+    defer catch File.delete(settings)
+
+    scope
+    {
+        var host: Testing.HeadlessHost
+        let workspace = testWorkspace(ref host)
+        defer host.shutdown()
+        host.app.setStatePath(settings)
+        let window = workspace.primary
+        setTreeDrives(window, root, [root])
+        window.togglePinnedFolder(library)
+        let tree = openTree(ref host, window, projects)
+        let list = tree.list
+        waitFolder(ref host, tree, music)
+        Swag.require(list.lineHeight() >= 24 and list.lineHeight() <= 26)
+        Swag.require(window.explorer!.list.lineHeight() >= tree.themeMetrics().list_LineHeight)
+
+        let branch  = treeFolder(tree, library)
+        let heading = unwrap list.lineAt(treeRow(tree, appStrings().home_Drives))
+        host.click(rowPoint(ref host, tree, heading))
+        Swag.require(heading.sectionFold == .Folded and not treeFolder(tree, root) and not list.selectedLine())
+        Swag.require(treeShortcut(tree, library) != null)
+        window.explorer.navigate(music)
+        completeExplorer(ref host, window.explorer)
+        completeTreeWork(ref host, tree)
+        Swag.require(heading.sectionFold == .Folded and not treeFolder(tree, root))
+
+        // The branches come back as they were, on the folder opened meanwhile.
+        discard expect window.lens.runMcpCommand(#raw """{"name":"scope.explore.folderTree.toggleSection","arguments":["--section=Drives"]}""")
+        host.pumpPostedEvents()
+        completeFolderSelection(ref host, tree, music)
+        Swag.require(treeFolder(tree, library) == branch and branch!.expanded)
+        host.click(treeRowPoint(ref host, tree, appStrings().home_Pinned))
+        Swag.require(list.lineAt(1)!.itemAt(0).name.text == appStrings().home_Drives)
+        workspace.destroy()
+        host.pump()
+    }
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    host.app.setStatePath(settings)
+    expect host.app.loadState()
+    Swag.require(workspace.primary.foldedPlaces.count == 1 and workspace.primary.foldedPlaces[0] == .Pinned)
+}
+
+// Pins move with the mouse and by command. The view, the selection and the branches stay, and two
+// folders of one name show where they are.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-pins-", "")
+    createFolders(root, ["Work/Shared/Photos", "Home/Shared/Photos", "Music"])
+    defer catch Directory.delete(root, recurse: true)
+    let work  = Path.combine(root, "Work", "Shared", "Photos")
+    let home  = Path.combine(root, "Home", "Shared", "Photos")
+    let music = Path.combine(root, "Music")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let window = workspace.primary
+    setTreeDrives(window, root, [root])
+    for path in [home, work, music]
+    {
+        window.togglePinnedFolder(deref path)
+    }
+
+    let tree     = openTree(ref host, window, root)
+    let explorer = unwrap window.explorer
+    let visits   = explorer.history.entries.count
+    let selected = tree.list.selectedLine()
+    completeTreeWork(ref host, tree)
+    Swag.require(treeShortcut(tree, work).itemAt(0).name.text == "Photos  Work" and treeShortcut(tree, home).itemAt(0).name.text == "Photos  Home")
+    Swag.require(treeShortcut(tree, music).itemAt(0).name.text == "Music")
+
+    func requireOrder(window: *ViewerWindow, tree: *ExplorerFolderTree, paths: [..] const String)
+    {
+        for path, index in paths
+        {
+            Swag.require(Path.equals(window.pinnedFolders[index], deref path), treeText(tree))
+            Swag.require(tree.list.lineAt(cast(u32, index + 1)) == treeShortcut(tree, deref path), treeText(tree))
+        }
+    }
+
+    // Escape and a drop outside the section leave the order alone; the last gap ends the section.
+    requireOrder(window, tree, [music, work, home])
+    let top   = rowPoint(ref host, tree, treeShortcut(tree, music))
+    var under = rowPoint(ref host, tree, treeShortcut(tree, home))
+    under.y += tree.list.lineHeight() * 0.4
+    host.mouseDown(top)
+    host.moveMouse(under)
+    Swag.require(tree.list.dropMark == .After and tree.list.dropMarkIndex == 3)
+    host.keyPress(.Escape)
+    Swag.require(tree.list.dropMark == .None)
+    host.mouseUp(under)
+    host.drag(top, rowPoint(ref host, tree, unwrap treeFolder(tree, root)))
+    requireOrder(window, tree, [music, work, home])
+    host.drag(top, under)
+    requireOrder(window, tree, [work, home, music])
+    Swag.require(tree.list.dropMark == .None)
+
+    // The menu of a pin and the commands.
+    host.clickPopupMenuItemWhenShown(ViewerCommands.MovePinUp)
+    host.click(rowPoint(ref host, tree, treeShortcut(tree, music)), .Right)
+    Swag.require(host.autoHandled)
+    requireOrder(window, tree, [work, music, home])
+    var path = String.from(work)
+    path.replace("\\", "/")
+    discard expect window.lens.runMcpCommand(Format.toString(#raw """{"name":"scope.explore.pinFolder.moveDown","arguments":["--path=%"]}""", path))
+    host.pumpPostedEvents()
+    requireOrder(window, tree, [music, work, home])
+    discard expect window.lens.runMcpCommand(Format.toString(#raw """{"name":"scope.explore.pinFolder.moveTo","arguments":["--path=%","--position=3"]}""", path))
+    host.pumpPostedEvents()
+    requireOrder(window, tree, [music, home, work])
+    Swag.require(tree.list.selectedLine() == selected and
+                 explorer.history.entries.count == visits and
+                 tree.list.scrollWnd.scrollPosition().y == 0)
+
+    // A press that does not move still opens.
+    host.click(rowPoint(ref host, tree, treeShortcut(tree, music)))
+    completeExplorer(ref host, explorer)
+    Swag.require(Path.equals(explorer.requested, music))
+}
+
+// A drive shows the name it was given once it answers, and its free space under the pointer. One that
+// does not answer keeps its plain name and holds back no other.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-names-", "")
+    createFolders(root, ["Disk/Work", "Key"])
+    defer catch Directory.delete(root, recurse: true)
+    let disk   = Path.combine(root, "Disk")
+    let key    = Path.combine(root, "Key")
+    let absent = Path.combine(root, "Absent")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let window = workspace.primary
+    setTreeDrives(window, root, [Format.toString("%\tSystem", disk), key, absent])
+    let tree = openTree(ref host, window, Path.combine(disk, "Work"))
+    completeTreeWork(ref host, tree)
+    Swag.require(treeFolder(tree, disk)!.itemAt(0).name.text == "System (Disk)", treeText(tree))
+    Swag.require(treeFolder(tree, key)!.itemAt(0).name.text == "Key" and treeFolder(tree, absent)!.itemAt(0).name.text == "Absent")
+
+    host.moveMouse(rowPoint(ref host, tree, unwrap treeFolder(tree, key)))
+    let space = expect Directory.volumeSpace(key)
+    let tip   = tree.hoverText()
+    Swag.require(Utf8.contains(tip.toSlice(), displaySize(space.capacity).toSlice()), tip)
+    host.moveMouse(rowPoint(ref host, tree, unwrap treeFolder(tree, absent)))
+    completeTreeWork(ref host, tree)
+    Swag.require(tree.hoverText().isEmpty())
+
+    // A new name shows the next time the drive is asked.
+    setTreeDrives(window, root, [disk, Format.toString("%\tTravel", key), absent])
+    tree.refresh()
+    completeTreeWork(ref host, tree)
+    Swag.require(treeFolder(tree, key)!.itemAt(0).name.text == "Travel (Key)" and treeFolder(tree, disk)!.itemAt(0).name.text == "Disk")
+}
+
+// Starting inside a drive mounted below another one opens nothing in the outer drive.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-start-", "")
+    createFolders(root, ["Work"])
+    defer catch Directory.delete(root, recurse: true)
+    let outer = String.from(unwrap Path.rootName(expect Path.absolute(root)))
+    let work  = Path.combine(root, "Work")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    setTreeDrives(workspace.primary, root, [outer, root])
+    let tree = openTree(ref host, workspace.primary, work)
+    Swag.require(not treeFolder(tree, outer)!.expanded and treeFolder(tree, root)!.expanded)
 }

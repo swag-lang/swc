@@ -1,0 +1,64 @@
+//! Format: MPEG-1 and MPEG-2 video (ISO/IEC 11172-2 and 13818-2) decoder component.
+//! Supported: 8-bit 4:2:0 and 4:2:2 frames that hold both fields interleaved.
+//! Not supported: Samples outside the coded picture, which no valid vector reads.
+//! Role: This file owns picture storage and planar export.
+//
+#global namespace Mpeg2
+#global internal
+
+using Core, Pixel
+
+// One decoded frame. A field picture writes every second row of it.
+#[Swag.NoCopy]
+struct Frame
+{
+    planes:  [3] Array!{u8}     // Luma, blue-difference chroma, red-difference chroma.
+    strides: [3] u64
+    sample:  u64 = Swag.U64.Max     // Decoding-order sample the frame came from.
+    isReady: bool     // Every macroblock of both fields is reconstructed.
+}
+
+impl Frame
+{
+    // Sizes the planes for one sequence, keeping what is already the right size.
+    mtd prepare(sequence: *const Sequence)
+    {
+        let width  = cast(u64, sequence.mbWidth) * 16
+        let height = cast(u64, sequence.mbHeight) * 16
+        for index in 3_u64
+        {
+            let stride = spreadStride(index ? width / 2 : width)
+            let rows   = index and sequence.chromaFormat == Chroma420 ? height / 2 : height
+            .strides[index] = stride
+            if .planes[index].count != stride * rows
+            {
+                .planes[index].resize(stride * rows)
+            }
+        }
+
+        .isReady = false
+    }
+
+    // Hands the visible picture over as three tightly packed planes.
+    mtd const writePlanar(sequence: *const Sequence, target: *PlanarFrame)
+    {
+        let is422 = sequence.chromaFormat == Chroma422
+        target.resize(cast(s32, sequence.width), cast(s32, sequence.height), fullHeightChroma: is422)
+        target.studioRange = true
+        target.matrix      = sequence.yuvMatrix()
+
+        let chromaRows = cast(u64, target.chromaHeight())
+        .writePlane(0, target.luma.storage(), target.strideLuma, sequence.height)
+        .writePlane(1, target.chromaB.storage(), target.strideChroma, chromaRows)
+        .writePlane(2, target.chromaR.storage(), target.strideChroma, chromaRows)
+    }
+
+    private mtd const writePlane(index: u64, target: [*] u8, width, rows: u64)
+    {
+        let source = .planes[index].storage()
+        for row in rows
+        {
+            Memory.copy(target + row * width, source + row * .strides[index], width)
+        }
+    }
+}

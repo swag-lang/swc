@@ -125,7 +125,7 @@ impl PictureIndex
             }
             else
             {
-                try .finishPicture(unit.payload + unit.size)
+                try .finishPicture(.splitter.position)
             }
         }
 
@@ -142,7 +142,8 @@ impl PictureIndex
         let role = try .parser!.readUnit(unit, cast(u32, .frames.count), ref .header, ref next)
         if role != .Part and .hasPicture
         {
-            try .finishPicture(unit.start)
+            // The zeros before the start code can end the last slice.
+            try .finishPicture(unit.code())
         }
 
         if not .hasUnits

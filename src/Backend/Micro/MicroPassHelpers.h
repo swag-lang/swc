@@ -624,6 +624,10 @@ namespace MicroPassHelpers
 
     bool amcLayoutFor(AmcLayout& out, MicroInstrOpcode op);
 
+    // Whether the instruction uses 'reg' for anything but a plain [reg + displacement] access:
+    // it forms an address, indexes from it, or copies it.
+    bool formsAddressFrom(const MicroInstr& inst, const MicroInstrOperand* ops, MicroReg reg);
+
     // The operand holding the base register an instruction reads or writes THROUGH, in
     // either addressing shape. False when the instruction touches no memory, and false for
     // the address computations ('lea'), which form an address without dereferencing it.

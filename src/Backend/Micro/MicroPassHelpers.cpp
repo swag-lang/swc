@@ -1835,6 +1835,21 @@ bool MicroPassHelpers::amcLayoutFor(AmcLayout& out, MicroInstrOpcode op)
     }
 }
 
+bool MicroPassHelpers::formsAddressFrom(const MicroInstr& inst, const MicroInstrOperand* ops, const MicroReg reg)
+{
+    if (!ops)
+        return false;
+    const MicroInstrDef& info        = MicroInstr::info(inst.op);
+    const auto           modes       = info.resolvedRegModes(ops);
+    const bool           plainAccess = info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) && inst.op != MicroInstrOpcode::LoadAddrRegMem;
+    for (size_t i = 0; i < modes.size(); ++i)
+    {
+        if (modes[i] != MicroInstrRegMode::None && ops[i].reg == reg && !(plainAccess && i == info.memBaseOperandIndex))
+            return true;
+    }
+    return false;
+}
+
 bool MicroPassHelpers::dereferenceBaseOperandIndex(uint8_t& outIndex, MicroInstrOpcode op, const MicroInstrDef& def)
 {
     // Forming an address is not reading through it: one past the end is legal to compute.

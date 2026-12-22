@@ -33,6 +33,7 @@ private const BuiltinDecoders = [
     builtinDecoder!{Mjpeg.Decoder}(),
     builtinDecoder!{H264.AnnexBReader}(),
     builtinDecoder!{Hevc.AnnexBReader}(),
+    builtinDecoder!{MpegPs.Decoder}(),
     builtinDecoder!{MpegTs.Decoder}()]
 
 // Decodes one video format, one frame at a time, from a byte source.

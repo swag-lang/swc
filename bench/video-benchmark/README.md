@@ -1,8 +1,8 @@
 # Video benchmark
 
 This Swag CLI decodes every picture of a stream through `Video.Reader` and prints the elapsed
-nanoseconds of the timed rounds. `run.py` generates synthetic 1080p H.264, HEVC, MPEG-4 Part 2, VP8 and
-VP9 streams with FFmpeg (`libx264`, `libx265` and `libvpx` required; `--stream` selects some), runs
+nanoseconds of the timed rounds. `run.py` generates synthetic 1080p H.264, HEVC, MPEG-2,
+MPEG-4 Part 2, VP8 and VP9 streams with FFmpeg (`libx264`, `libx265` and `libvpx` required; `--stream` selects some), runs
 the CLI with one runtime worker and single-thread FFmpeg in alternating passes, and prints the best
 milliseconds per picture of each side.
 

@@ -386,16 +386,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   clear reason for the picture limitation.
 - Related: std.audio.025, app.scope.video.020
 
-### std.video.048 — Index local MPEG transport streams
+### std.video.048 — Complete MPEG transport stream sound and long-capture opening
 
-- Evidence: the reader registry has no MPEG-TS backend. FFmpeg demuxes program tables, PES
-  data, discontinuous clocks and indexed transport streams.
-  [FFmpeg MPEG-TS demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mpegts.c)
-- Next: demux a local single-program H.264/AAC stream through existing access-unit decoders,
-  then expose program selection, 33-bit PTS rollover and discontinuities for long captures.
-- Done when: `.ts` and 192-byte `.m2ts` variants open through `Reader`, seek from a preceding
-  access point and match reference packet times and A/V alignment across discontinuities while
-  retaining bounded input buffers.
+- Evidence: the reader indexes one program in a single pass at open, which costs the reading time
+  of the whole file before the first picture. MPEG Layer II and LATM sound have no decoder in the
+  audio module, so broadcast programs often open silent. TrueHD tracks that interleave AC-3, AAC
+  that FFmpeg stores as private data in `.m2ts`, and DVB or PGS subtitles are not offered. A
+  program that changes its sequence parameters or picture track fails to open.
+- Next: decode the first pictures from a bounded prefix and finish the index in the background, as
+  the Matroska reader does. Add Layer II and LATM to the audio module, then their stream types here.
+- Done when: a capture of several gigabytes shows its first picture without a full read, and a DVB
+  broadcast with Layer II or LATM sound plays in sync.
+- Related: std.video.038, std.video.049, std.video.053
 
 ### std.video.049 — Decode MPEG-2 video for program and transport streams
 

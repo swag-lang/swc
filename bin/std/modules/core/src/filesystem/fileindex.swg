@@ -455,7 +455,7 @@ impl Index
     //
     // Returns false if the host cannot read the volume or its records. The
     // current index is unchanged on failure. NTFS enumeration can omit additional
-    // hard-link names, so use a directory scan when complete coverage is required.
+    // hard-link names. Unreachable branches are counted by [[Core.FileIndex.Index.failures]].
     mtd tryVolumeNames(root: string)->bool
     {
         return .tryVolumeNames(root, null)
@@ -485,7 +485,7 @@ impl Index
         {
             return false
         }
-        return .buildVolumeNames(absolute, ref records, stamp, checkpoint, progressPath)
+        return .buildVolumeNames(absolute, ref records, stamp, checkpoint)
     }
 
     // Reconciles an NTFS names-only index with the changes since its saved journal cursor.
@@ -555,16 +555,17 @@ impl Index
             records.add({id: entry.identity, parent: parent, attributes: entry.attributes, name: .name(cast(u32, id + 1))})
         }
 
-        if not changes.apply(ref records, checkpoint) or not replacement.buildVolumeNames(root, ref records, next, checkpoint, "")
+        if not changes.apply(ref records, checkpoint) or not replacement.buildVolumeNames(root, ref records, next, checkpoint)
         {
             return .Rebuild
         }
+        replacement.errors = Math.max(replacement.errors, .errors)
         deref stamp = next
         return .Updated
     }
 
-    private mtd buildVolumeNames(absolute: string, records: *Array!{VolumeName}, stamp: JournalStamp,
-                                checkpoint: maybe Checkpoint, progressPath: string)->bool
+    internal mtd buildVolumeNames(absolute: string, records: *Array!{VolumeName}, stamp: JournalStamp,
+                                 checkpoint: maybe Checkpoint = null)->bool
     {
         let info = catch File.info(absolute) { return false }
         if not info.isDirectory()
@@ -580,6 +581,7 @@ impl Index
         const RecordMask = 0x0000FFFFFFFFFFFF_u64
         const RootRecord = 5_u64
         var ignored: HashSet!{u64}
+        var attemptedParents: HashSet!{u64}
         var remaining = records.count
         for ref record, index in records
         {
@@ -666,15 +668,55 @@ impl Index
             }
             if not progress
             {
-                if progressPath.count
+                // A missing directory record can strand an entire branch. Recover the
+                // parent by reference when it still has a path on this volume.
+                var pendingDirectories: HashSet!{u64}
+                for ref record in records where record.id and record.attributes.has(.Directory)
                 {
-                    discard catch File.delete(progressPath)
+                    pendingDirectories.add(record.id)
                 }
-                return false
+                var missing: HashSet!{u64}
+                for ref record in records where record.id and not pendingDirectories.contains(record.parent)
+                {
+                    missing.add(record.parent)
+                }
+                for id in missing where not attemptedParents.contains(id)
+                {
+                    if not checkIndexWork(checkpoint)
+                    {
+                        return false
+                    }
+                    attemptedParents.add(id)
+                    let path = journalPathNative(absolute, id)
+                    if path.isEmpty()
+                    {
+                        continue
+                    }
+                    let directory = catch File.info(path) orelse File.FileInfo{}
+                    if not directory.isDirectory() or directoryReferenceNative(path) != id
+                    {
+                        continue
+                    }
+                    let parent = Path.directoryName(path) orelse ""
+                    let parentId = directoryReferenceNative(parent)
+                    let name = Path.fileName(path) orelse ""
+                    if not parentId or not name.count
+                    {
+                        continue
+                    }
+                    records.add({id: id, parent: parentId, attributes: directory.attributes, name: name})
+                    remaining += 1
+                    progress += 1
+                }
+                if not progress
+                {
+                    staged.errors = Math.max(1_u64, missing.count)
+                    break
+                }
             }
         }
 
-        if remaining or not checkIndexWork(checkpoint)
+        if not checkIndexWork(checkpoint) or (remaining and staged.entries.count == 1)
         {
             return false
         }
@@ -892,7 +934,7 @@ impl Index
             }
         }
 
-        compact.errors = failed.count
+        compact.errors = staged.errors + failed.count
         deref me = #move compact
         return true
     }

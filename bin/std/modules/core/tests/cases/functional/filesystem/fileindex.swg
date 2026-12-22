@@ -118,6 +118,25 @@ using Swag
 
 #test
 {
+    let root = CoreTests.makeFilesystemTestPath("core_fileindex_orphan")
+    defer discard catch Directory.delete(root, recurse: true)
+    expect Directory.create(root, recurse: true)
+
+    var records: Array!{FileIndex.VolumeName}
+    records.add({id: 20, parent: 5, name: "indexed.txt"})
+    records.add({id: 21, parent: 42, name: "orphan-a.txt"})
+    records.add({id: 22, parent: 42, name: "orphan-b.txt"})
+
+    var index: FileIndex.Index
+    Swag.require(index.buildVolumeNames(root, ref records, {}))
+    Swag.require(index.usesVolumeMetadata() and index.count() == 2 and index.failures() == 1)
+    var hits: Array!{u32}
+    Swag.require(index.search(".txt", ref hits) == 1)
+    Swag.require(Path.equals(index.path(hits[0]), Path.combine(root, "indexed.txt")))
+}
+
+#test
+{
     let root = CoreTests.makeFilesystemTestPath("core_fileindex")
     let sub = Path.combine(root, "sub")
     defer discard catch Directory.delete(root, recurse: true)

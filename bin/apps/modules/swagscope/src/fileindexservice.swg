@@ -670,7 +670,7 @@ private impl FileIndexService
 
         if checkpoint()
         {
-            if not index.failures()
+            if not index.failures() or index.usesVolumeMetadata()
             {
                 catch
                 {

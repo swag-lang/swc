@@ -104,6 +104,12 @@ private impl RequestFraming
     {
         if isSameName(name, "content-length")
         {
+            // StrConv also reads prefixed bases, which another HTTP peer would refuse or read as zero.
+            for byte in value where not Latin1.isDigit(byte)
+            {
+                fail Errors.InvalidFormatError{"invalid HTTP Content-Length"}
+            }
+
             let length = catch StrConv.toU64(value) { fail Errors.InvalidFormatError{"invalid HTTP Content-Length"} }
             if .hasContentLength and length != .contentLength
             {

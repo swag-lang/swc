@@ -23,8 +23,8 @@ public struct ExportOptions
 
 // Encodes `scene` as a USD file in memory.
 //
-// USD holds one timeline, so one clip is written, the one [[Prism.Usd.ExportOptions.animation]]
-// selects. The default prim `/Scene` holds one `Xform` per node, except for the joints of a skin
+// USD holds one timeline, so a file holds one clip, the one [[Prism.Usd.ExportOptions.animation]]
+// selects. Encode once per clip to keep all the clips of a scene. The default prim `/Scene` holds one `Xform` per node, except for the joints of a skin
 // that carry nothing else: they are in its `Skeleton`. Names become USD identifiers, and the
 // original stays in `displayName`. Geometry that several nodes place is stored once. The instances
 // of a node become a `PointInstancer`, or for a skinned mesh prims that share one `SkelRoot`,

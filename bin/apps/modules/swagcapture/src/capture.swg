@@ -423,6 +423,7 @@ struct CaptureSaveJob
     origChunk:  Guid128
     reuseBack:  bool     // Copy those chunks from the current file instead of encoding the images.
     preview:    Image
+    newFile:    bool     // The first save of a capture, which registers the file in the library.
     failed:     bool     // Set by the worker when producing or replacing the file failed.
 }
 
@@ -564,6 +565,10 @@ impl CaptureSaveQueue
         if job.failed
         {
             result = job.file
+        }
+        else if job.newFile
+        {
+            g_Library.addFile(job.file)
         }
 
         .pending = null

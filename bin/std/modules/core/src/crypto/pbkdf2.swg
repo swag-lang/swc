@@ -86,7 +86,7 @@ private func repeatPbkdf2ShaInstructions!{DigestSize: u64}(inner, outer: *const 
         digestLow, digestHigh: Simd.U32x4
         resultLow, resultHigh: Simd.U32x4
     }
-    defer secureClear(Swag.makeSlice(ref scratch, 1))
+    defer secureClear(ref scratch)
 
     let innerLow  = Simd.load((deref inner).buffer)
     let innerHigh = Simd.load((deref inner).buffer + 4)

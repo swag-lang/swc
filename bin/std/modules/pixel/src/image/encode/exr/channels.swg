@@ -38,6 +38,7 @@ private struct PartJob
     rowBytes:  u64
     height:    u64
     blockRows: u64
+    dwa:       DwaPlan
 }
 
 private impl PartJob
@@ -62,7 +63,7 @@ private impl PartJob
 
             catch
             {
-                let packed = try compressBlock(ref scratch, .planes.toSlice(), rows, .source.options)
+                let packed = try compressBlock(ref scratch, .planes.toSlice(), rows, .source.options, ref .dwa)
                 .blocks[block].bytes.add(packed)
             } into .blocks[block].error
         }
@@ -129,9 +130,15 @@ private func preparePart(part: *const PartSource)->PartJob fail
             fail BadParameterError{"OpenEXR channel does not match its data window"}
         }
 
+        job.dwa.channels.add({name: channel.name, pixelType: pixelType})
         job.sources.add(channel.bytes.buffer)
         job.planes.add({pixelType: pixelType, ySampling: 1, sampleBytes: sampleBytes, width: width, rows: 0, firstRow: 0, offset: job.rowBytes, stride: 0})
         job.rowBytes += width * sampleBytes
+    }
+
+    if isDwa(cast(u8, part.options.compression))
+    {
+        try planDwa(ref job.dwa, part.options.dwaLevel)
     }
 
     job.height    = height

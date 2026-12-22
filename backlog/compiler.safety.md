@@ -231,3 +231,18 @@ is the current scorecard.
 - Done when: a program without unbounded constructs gets a stated stack bound, and the constructs
   that prevent one are listed by the compiler.
 - Related: compiler.safety.036, language.design.071.
+
+### compiler.safety.041 — The value-borrow guard checks a drop before `opDrop` can join its workers
+
+- Evidence: `Memory.delete` of a Prism `MeshStreaming` panicked in half of the `devmode` runs of
+  `meshheaders.swg`. A decode worker was inside `Array.add` under the loader's lock, borrowing the
+  array's allocator for `Core.Memory.realloc`. `Swag.drop` checks the whole value first, while the
+  `opDrop` of the loader is what waits for that worker. Prism now stops its loaders explicitly.
+- Impact: any type whose `opDrop` joins threads that borrow its fields can panic at random with
+  the guard on, including at the end of a scope and when it is assigned.
+- Open decision: keep the documented check before destruction, so such types need an explicit stop,
+  or check borrows of other threads only after the user `opDrop` returns, before the fields drop.
+- Next: write a deterministic reproducer beside `value_borrow_concurrent.swg` with a worker held
+  inside a borrow until `opDrop` signals it, then decide and state the rule in the reference.
+- Done when: the reference says when a drop may meet a borrow of another thread, and the
+  reproducer checks it.

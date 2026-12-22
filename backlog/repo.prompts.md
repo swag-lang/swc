@@ -148,14 +148,24 @@ Shared build and test pass
       the configuration selected by the golden launcher.
       Clear any golden-continue override. Finish independent groups after a failure, then narrow
       the failing or unvisited scope.
+      Run the headless std and apps tests through `tool.py batches`, which replaces their part of
+      the functional pass. A module's own test process stops at the first panic and hides every
+      failure after it. Batches run in parallel, continue after a failure and report every failing
+      file in one pass. Collect that list, fix it as a batch, then rerun the affected modules with
+      --module. A panic still hides the later tests of its own file, so rerun that file after the
+      fix. Lower --workers when another heavy pass shares the machine.
 
    On Windows, resolve MSBuild from PATH or the Visual Studio installation.
 
      A. MSBuild.exe swc.sln /t:Build /m /p:Configuration=Release /p:Platform=x64
         python tools/tool.py build -bc release
         python tools/tool.py std build core -bc release --debug --rebuild
-     B. python tools/tool.py tests functional -bc release --keep-going
-        python tools/tool.py tests functional -bc devmode --keep-going
+     B. For release, then devmode:
+        python tools/tool.py batches -bc <configuration>
+        python tools/tool.py unittests -bc <configuration> --keep-going
+        python tools/tool.py examples test -bc <configuration>
+        python tools/tool.py reference test -bc <configuration>
+        Then, once:
         python tools/tool.py tests goldens
 
    In WSL 2
@@ -164,7 +174,10 @@ Shared build and test pass
         python tools/tool.py wsl exec python3 tools/tool.py <workspace> build -bc release
         Run the workspace command in order for std, examples, apps and reference.
         python tools/tool.py wsl exec python3 tools/tool.py std build core -bc release --debug --rebuild
-     B. python tools/tool.py wsl exec python3 tools/tool.py tests functional -bc release --keep-going
+     B. python tools/tool.py wsl exec python3 tools/tool.py batches -bc release
+        python tools/tool.py wsl exec python3 tools/tool.py unittests -bc release --keep-going
+        python tools/tool.py wsl exec python3 tools/tool.py examples test -bc release
+        python tools/tool.py wsl exec python3 tools/tool.py reference test -bc release
         python tools/tool.py wsl exec python3 tools/tool.py tests goldens
 
    The WSL wrapper sets the compiler and runtime paths. The shared tool uses the Linux

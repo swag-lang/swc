@@ -8,10 +8,17 @@ using Core, Core.Errors, Core.Math
 const DwaaCompression = 8_u8
 const DwabCompression = 9_u8
 
-private const DwaHeaderBytes  = 88_u64
-private const DwaBlockSamples = 64_u64
-private const DwaHuffman      = 0_u64
-private const DwaDeflate      = 1_u64
+private const DwaHeaderBytes = 88_u64
+const DwaBlockSamples        = 64_u64
+private const DwaHuffman     = 0_u64
+private const DwaDeflate     = 1_u64
+
+// Order of the coded coefficients. Positions are transposed: rows of the coded block run along the vectors.
+private const DwaZigZag: [64] u8 = [
+    0, 8, 1, 2, 9, 16, 24, 17, 10, 3, 4, 11, 18, 25, 32, 40,
+    33, 26, 19, 12, 5, 6, 13, 20, 27, 34, 41, 48, 56, 49, 42, 35,
+    28, 21, 14, 7, 15, 22, 29, 36, 43, 50, 57, 58, 51, 44, 37, 30,
+    23, 31, 38, 45, 52, 59, 60, 53, 46, 39, 47, 54, 61, 62, 55, 63]
 
 struct DwaScratch
 {
@@ -22,14 +29,14 @@ struct DwaScratch
     plainPlanes:  Array!{u8}
 }
 
-private enum DwaScheme: u8
+enum DwaScheme: u8
 {
     Plain
     Dct
     RunLength
 }
 
-private struct DwaRule
+struct DwaRule
 {
     suffix:     string
     scheme:     DwaScheme
@@ -51,7 +58,7 @@ private const DwaLegacyRules: [12] DwaLegacyRule = [
     {"b", 2}, {"blu", 2}, {"blue", 2},
     {"y", -1}, {"by", -1}, {"ry", -1}, {"a", -1}]
 
-private struct DwaPlane
+struct DwaPlane
 {
     location:    ChunkPlane     // Place of the samples in the decoded chunk.
     scheme:      DwaScheme
@@ -60,7 +67,7 @@ private struct DwaPlane
 }
 
 // The channels of one layer that rules place in an RGB triplet, or -1.
-private struct DwaTriplet
+struct DwaTriplet
 {
     members: [3] s64
 }
@@ -154,23 +161,17 @@ private func addLegacyDwaRules(rules: *Array!{DwaRule})
     rules.add({"a", DwaScheme.RunLength, 0, -1, true})
 }
 
-private func classifyDwaPlanes(channels: [..] const Channel, locations: [..] const ChunkPlane, rules: [..] const DwaRule, triplets: *Array!{DwaTriplet})->Array!{DwaPlane}
+func classifyDwaPlanes(channels: [..] const Channel, locations: [..] const ChunkPlane, rules: [..] const DwaRule, triplets: *Array!{DwaTriplet})->Array!{DwaPlane}
 {
     var result:      #returntype
     var layers:      HashTable!{string, u64}
     var schemeBytes: [3] u64
     for index in channels.count
     {
-        let name  = channels[index].name
-        var start = name.count
-        while start and name[start - 1] != '.'
-        {
-            start -= 1
-        }
-
+        let name   = channels[index].name
+        let suffix = dwaSuffix(name)
         var plane: DwaPlane = {location: locations[index]}
         var color  = -1
-        let suffix = cast(string, Swag.makeSlice(name.buffer + start, name.count - start))
         for ref rule in rules where rule.pixelType == channels[index].pixelType
         {
             // A later matching rule replaces the scheme but keeps an earlier color position.
@@ -186,7 +187,7 @@ private func classifyDwaPlanes(channels: [..] const Channel, locations: [..] con
 
         if color >= 0
         {
-            let prefix = cast(string, Swag.makeSlice(name.buffer, start))
+            let prefix = cast(string, Swag.makeSlice(name.buffer, name.count - suffix.count))
             var layer  = triplets.count
             if let found = layers.tryFind(prefix)
             {
@@ -210,6 +211,26 @@ private func classifyDwaPlanes(channels: [..] const Channel, locations: [..] con
     return result
 }
 
+// Place of a coded coefficient among the lanes that `inverseDwaBlock` reads.
+#[Swag.Inline]
+func dwaSlot(position: u64)->u64
+{
+    let index = cast(u64, DwaZigZag[position])
+    return (index & 4) * 8 + (index >> 3) * 4 + (index & 3)
+}
+
+// The part of a channel name after its last dot, which channel rules match.
+func dwaSuffix(name: string)->string
+{
+    var start = name.count
+    while start and name[start - 1] != '.'
+    {
+        start -= 1
+    }
+
+    return cast(string, Swag.makeSlice(name.buffer + start, name.count - start))
+}
+
 // Expands one coefficient, whose magnitude is almost always a normal half value.
 #[Swag.Inline]
 private func dwaCoefficient(value: u16)->f32
@@ -224,7 +245,7 @@ private func dwaCoefficient(value: u16)->f32
 
 // Rounds to the nearest half value, ties to even, and saturates finite overflow to infinity.
 #[Swag.Inline]
-private func dwaHalves(value: Simd.F32x4)->Simd.U32x4
+func dwaHalves(value: Simd.F32x4)->Simd.U32x4
 {
     const Denormal = Simd.splat(0.5_f32)
     let bits      = cast #bit(Simd.U32x4, value)
@@ -323,14 +344,7 @@ private impl DwaDctStream
     #[Swag.Inline]
     mtd readBlock(block: [*] f32)->u64 fail
     {
-        // Positions are transposed: rows of the coded block run along the vectors.
-        const ZigZag: [64] u8 = [
-            0, 8, 1, 2, 9, 16, 24, 17, 10, 3, 4, 11, 18, 25, 32, 40,
-            33, 26, 19, 12, 5, 6, 13, 20, 27, 34, 41, 48, 56, 49, 42, 35,
-            28, 21, 14, 7, 15, 22, 29, 36, 43, 50, 57, 58, 51, 44, 37, 30,
-            23, 31, 38, 45, 52, 59, 60, 53, 46, 39, 47, 54, 61, 62, 55, 63]
-
-        block[0] = dwaCoefficient(readU16(.averages.buffer + .average * 2))
+        block[0] = dwaCoefficient(Math.readLittleEndian!{u16}(.averages.buffer + .average * 2))
         .average += 1
         var position = 1_u64
         var last: u64
@@ -351,8 +365,7 @@ private impl DwaDctStream
                 continue
             }
 
-            let slot = cast(u64, ZigZag[position])
-            block[(slot & 4) * 8 + (slot >> 3) * 4 + (slot & 3)] = dwaCoefficient(value)
+            block[dwaSlot(position)] = dwaCoefficient(value)
             last     = position
             position += 1
         }
@@ -505,7 +518,7 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
     var fields: [11] u64
     for index in fields.count
     {
-        fields[index] = readU64(packed.buffer + index * 8)
+        fields[index] = Math.readLittleEndian!{u64}(packed.buffer + index * 8)
     }
 
     let header: DwaHeader = {fields[0], fields[1], fields[2], fields[3], fields[4], fields[5], fields[6], fields[7], fields[8], fields[9], fields[10]}
@@ -518,7 +531,7 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
     var rules: Array!{DwaRule}
     if header.version == 2
     {
-        let bytes = packed.count - offset >= 2 ? cast(u64, readU16(packed.buffer + offset)) : 0
+        let bytes = packed.count - offset >= 2 ? cast(u64, Math.readLittleEndian!{u16}(packed.buffer + offset)) : 0
         if bytes < 2 or bytes > packed.count - offset
         {
             fail InvalidFormatError{"OpenEXR DWA channel rules have an invalid size"}
@@ -580,7 +593,7 @@ func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const Chunk
         try inflateDwa(ref scratch.zlib, acGroup, header.acCount * 2, ref scratch.unpacked)
         for index in header.acCount
         {
-            work.coefficients[index] = readU16(scratch.unpacked.storage() + index * 2)
+            work.coefficients[index] = Math.readLittleEndian!{u16}(scratch.unpacked.storage() + index * 2)
         }
     }
     else if header.acCount or acGroup.count

@@ -271,7 +271,7 @@ private impl AnimationWriter
 
         let encoded  = output.moveToArray()
         let bytes    = cast([*] const u8, encoded.storage())
-        let kind     = readU32(bytes + 12)
+        let kind     = Math.readLittleEndian!{u32}(bytes + 12)
         let extended = kind == WEBP_FOURCC_VP8X
 
         // A still file produced by our encoders has only its image chunks after the RIFF
@@ -286,8 +286,8 @@ private impl AnimationWriter
 
         var header: [8 + FrameHeaderBytes] u8
         let out = cast([*] u8, ref header[0])
-        Encoder.writeU32(out, WEBP_FOURCC_ANMF)
-        Encoder.writeU32(out + 4, cast(u32, payload))
+        Math.writeLittleEndian!{u32}(out, WEBP_FOURCC_ANMF)
+        Math.writeLittleEndian!{u32}(out + 4, cast(u32, payload))
         let frame = out + 8
         writeAnimationU24(frame, cast(u32, area.x / 2))
         writeAnimationU24(frame + 3, cast(u32, area.y / 2))
@@ -308,16 +308,16 @@ private impl AnimationWriter
     {
         var header: #returntype
         let out = cast([*] u8, ref header[0])
-        Encoder.writeU32(out, WEBP_FOURCC_RIFF)
-        Encoder.writeU32(out + 4, riffSize)
-        Encoder.writeU32(out + 8, WEBP_FOURCC_WEBP)
-        Encoder.writeU32(out + 12, WEBP_FOURCC_VP8X)
-        Encoder.writeU32(out + 16, 10)
+        Math.writeLittleEndian!{u32}(out, WEBP_FOURCC_RIFF)
+        Math.writeLittleEndian!{u32}(out + 4, riffSize)
+        Math.writeLittleEndian!{u32}(out + 8, WEBP_FOURCC_WEBP)
+        Math.writeLittleEndian!{u32}(out + 12, WEBP_FOURCC_VP8X)
+        Math.writeLittleEndian!{u32}(out + 16, 10)
         header[20] = WEBP_FEATURE_ANIMATION | (.hasAlpha ? WEBP_FEATURE_ALPHA : 0_u8)
         writeAnimationU24(out + 24, cast(u32, .width - 1))
         writeAnimationU24(out + 27, cast(u32, .height - 1))
-        Encoder.writeU32(out + 30, WEBP_FOURCC_ANIM)
-        Encoder.writeU32(out + 34, 6)
+        Math.writeLittleEndian!{u32}(out + 30, WEBP_FOURCC_ANIM)
+        Math.writeLittleEndian!{u32}(out + 34, 6)
         header[42] = cast(u8, .options.loopCount & 255)
         header[43] = cast(u8, .options.loopCount >> 8)
         return header

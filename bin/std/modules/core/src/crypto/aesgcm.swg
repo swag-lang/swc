@@ -223,8 +223,8 @@ internal func aesGcmGhashBlockScalar(state: *[16] u8, hashKey: [16] u8, block: [
     var value = aesGcmPolynomialWords(load(ref (deref state)[0]) ^ load(block))
     var key   = aesGcmPolynomialWords(load(ref hashKey[0]))
     store(ref (deref state)[0], aesGcmPolynomialBytes(aesGcmGhashMultiplyScalar(value, key)))
-    Crypto.secureClear(Swag.makeSlice(ref key, 1))
-    Crypto.secureClear(Swag.makeSlice(ref value, 1))
+    Crypto.secureClear(ref key)
+    Crypto.secureClear(ref value)
 }
 
 private func aesGcmGhashBlock(state: *[16] u8, hashKey: [16] u8, block: [*] const u8)
@@ -456,16 +456,8 @@ private func aesGcmGhashData(state: *[16] u8, hashKey: [16] u8, data: [..] const
     }
 
     store(ref (deref state)[0], aesGcmPolynomialBytes(scalarAccumulator))
-    Crypto.secureClear(Swag.makeSlice(ref polynomialKey, 1))
-    Crypto.secureClear(Swag.makeSlice(ref scalarAccumulator, 1))
-}
-
-private func aesGcmWriteU64(destination: [*] u8, value: u64)
-{
-    for index in 8
-    {
-        destination[index] = cast(u8, (value >> cast(u32, (7 - index) * 8)) & 0xFF)
-    }
+    Crypto.secureClear(ref polynomialKey)
+    Crypto.secureClear(ref scalarAccumulator)
 }
 
 #[Swag.Inline]
@@ -552,8 +544,8 @@ private func aesGcmTag!{ParallelHash: bool}(tagMask: *const ([16] u8), associate
 private func aesGcmFinishTag(tagMask: *const ([16] u8), associatedSize, ciphertextSize: u64, hashKey: [16] u8, state: *[16] u8)
 {
     var lengths: [16] u8
-    aesGcmWriteU64(ref lengths[0], associatedSize * 8)
-    aesGcmWriteU64(ref lengths[8], ciphertextSize * 8)
+    Math.writeBigEndian!{u64}(ref lengths[0], associatedSize * 8)
+    Math.writeBigEndian!{u64}(ref lengths[8], ciphertextSize * 8)
     aesGcmGhashBlock(state, hashKey, ref lengths[0])
 
     Crypto.secureClear(lengths)
@@ -913,7 +905,7 @@ func aesGcmEncrypt(key, nonce, associatedData, plaintext: [..] const u8, ciphert
     var aes    = try Aes.create(key)
     let prefix = aesGcmLoadNoncePrefix(nonce.buffer)
     var auth: AesGcmAuthenticator
-    defer Crypto.secureClear(Swag.makeSlice(ref auth, 1))
+    defer Crypto.secureClear(ref auth)
     try aesGcmDeriveMasks(ref aes, prefix, ref auth.hashKey, ref auth.tagMask)
     try aesGcmInitialHash(ref auth.hash, auth.hashKey, associatedData)
     if plaintext.count >= AesGcmSealTileThreshold and
@@ -967,7 +959,7 @@ func aesGcmDecrypt(key, nonce, associatedData, ciphertext: [..] const u8, tag: [
     var aes    = try Aes.create(key)
     let prefix = aesGcmLoadNoncePrefix(nonce.buffer)
     var auth: AesGcmAuthenticator
-    defer Crypto.secureClear(Swag.makeSlice(ref auth, 1))
+    defer Crypto.secureClear(ref auth)
     try aesGcmDeriveMasks(ref aes, prefix, ref auth.hashKey, ref auth.tagMask)
     try aesGcmInitialHash(ref auth.hash, auth.hashKey, associatedData)
     try aesGcmTag!{true}(ref auth.tagMask, associatedData, auth.hashKey, ref auth.hash, ciphertext)

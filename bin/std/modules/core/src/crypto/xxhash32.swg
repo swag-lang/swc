@@ -15,14 +15,6 @@ private
     {
         return Swag.rol(accumulator + input * XxHash32Prime2, 13) * XxHash32Prime1
     }
-
-    #[Inline, Safety(.Overflow, false)]
-    func readXxHash32Word(bytes: [*] const u8)->u32
-    {
-        var value: u32
-        Memory.copy(cast([*] void, ref value), cast([*] const void, bytes), #sizeof(value))
-        return Math.littleEndianToNative(value)
-    }
 }
 
 // Computes the standard XXH32 hash of `buffer` with the optional seed.
@@ -47,10 +39,10 @@ public func xxHash32(buffer: [..] const u8, seed: u32 = 0)->u32
 
         while end - cursor >= 16
         {
-            v1     = xxHash32Round(v1, readXxHash32Word(cursor))
-            v2     = xxHash32Round(v2, readXxHash32Word(cursor + 4))
-            v3     = xxHash32Round(v3, readXxHash32Word(cursor + 8))
-            v4     = xxHash32Round(v4, readXxHash32Word(cursor + 12))
+            v1     = xxHash32Round(v1, Math.readLittleEndian!{u32}(cursor))
+            v2     = xxHash32Round(v2, Math.readLittleEndian!{u32}(cursor + 4))
+            v3     = xxHash32Round(v3, Math.readLittleEndian!{u32}(cursor + 8))
+            v4     = xxHash32Round(v4, Math.readLittleEndian!{u32}(cursor + 12))
             cursor += 16
         }
 
@@ -64,7 +56,7 @@ public func xxHash32(buffer: [..] const u8, seed: u32 = 0)->u32
     result += cast(u32, length)
     while end - cursor >= 4
     {
-        result = Swag.rol(result + readXxHash32Word(cursor) * XxHash32Prime3, 17) * XxHash32Prime4
+        result = Swag.rol(result + Math.readLittleEndian!{u32}(cursor) * XxHash32Prime3, 17) * XxHash32Prime4
         cursor += 4
     }
 

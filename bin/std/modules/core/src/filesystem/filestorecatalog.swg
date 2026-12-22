@@ -44,10 +44,9 @@ impl CatalogCursor
             fail InvalidFormatError{"File Store catalogue record is truncated"}
         }
 
-        var value: T
-        Memory.copy(ref value, .bytes.buffer + .position, Size)
+        let value = Math.readLittleEndian!{T}(.bytes.buffer + .position)
         .position += Size
-        return Math.littleEndianToNative(value)
+        return value
     }
 
     private mtd readGuid()->Guid128 fail
@@ -97,12 +96,6 @@ impl CatalogCursor
     }
 }
 
-private func catalogWriteLittleEndian!{T}(bytes: *Array!{u8}, value: T)
-{
-    let encoded = Math.nativeToLittleEndian(value)
-    bytes.add(Swag.makeSlice(cast([*] const u8, ref encoded), #sizeof(T)))
-}
-
 private func catalogWriteString(bytes: *Array!{u8}, value: string) fail
 {
     if value.count > Swag.U32.Max
@@ -110,7 +103,7 @@ private func catalogWriteString(bytes: *Array!{u8}, value: string) fail
         fail OverflowError{"File Store catalogue string exceeds its size limit"}
     }
 
-    catalogWriteLittleEndian!{u32}(bytes, cast(u32, value.count))
+    appendLittleEndian!{u32}(bytes, cast(u32, value.count))
     bytes.add(cast([..] const u8, value))
 }
 
@@ -130,7 +123,7 @@ private func catalogEncodeEntry(entry: *const CatalogEntry)->Array!{u8} fail
         fail OverflowError{"File Store catalogue collection exceeds its size limit"}
     }
 
-    catalogWriteLittleEndian!{u32}(ref bytes, cast(u32, entry.info.tags.count))
+    appendLittleEndian!{u32}(ref bytes, cast(u32, entry.info.tags.count))
     for tag in entry.info.tags
     {
         try catalogWriteString(ref bytes, tag.toString())
@@ -141,7 +134,7 @@ private func catalogEncodeEntry(entry: *const CatalogEntry)->Array!{u8} fail
         fail OverflowError{"File Store catalogue property count exceeds its size limit"}
     }
 
-    catalogWriteLittleEndian!{u32}(ref bytes, cast(u32, entry.info.properties.count))
+    appendLittleEndian!{u32}(ref bytes, cast(u32, entry.info.properties.count))
     for ref property in entry.info.properties
     {
         try catalogWriteString(ref bytes, property.name.toString())
@@ -149,23 +142,23 @@ private func catalogEncodeEntry(entry: *const CatalogEntry)->Array!{u8} fail
         switch property.kind
         {
         case PropertyText:     try catalogWriteString(ref bytes, property.textValue.toString())
-        case PropertySigned:   catalogWriteLittleEndian!{u64}(ref bytes, cast #bit (u64, property.signedValue))
-        case PropertyUnsigned: catalogWriteLittleEndian!{u64}(ref bytes, property.unsignedValue)
-        case PropertyFloat:    catalogWriteLittleEndian!{u64}(ref bytes, cast #bit (u64, property.floatValue))
+        case PropertySigned:   appendLittleEndian!{u64}(ref bytes, cast #bit (u64, property.signedValue))
+        case PropertyUnsigned: appendLittleEndian!{u64}(ref bytes, property.unsignedValue)
+        case PropertyFloat:    appendLittleEndian!{u64}(ref bytes, cast #bit (u64, property.floatValue))
         case PropertyBoolean:  bytes.add(property.booleanValue ? 1_u8 : 0_u8)
         default: fail BadParameterError{"File Store property kind is invalid"}
         }
     }
 
-    catalogWriteLittleEndian!{u32}(ref bytes, cast(u32, entry.info.indexData.count))
+    appendLittleEndian!{u32}(ref bytes, cast(u32, entry.info.indexData.count))
     bytes.add(entry.info.indexData.toSlice())
 
-    catalogWriteLittleEndian!{u32}(ref bytes, cast(u32, entry.references.count))
+    appendLittleEndian!{u32}(ref bytes, cast(u32, entry.references.count))
     for reference in entry.references
     {
         bytes.add(cast([..] const u8, reference.targetId.bytes))
         bytes.add(cast([..] const u8, reference.chunkId.bytes))
-        catalogWriteLittleEndian!{u64}(ref bytes, reference.byteOffset)
+        appendLittleEndian!{u64}(ref bytes, reference.byteOffset)
     }
 
     try catalogWriteString(ref bytes, entry.versionToken.toString())
@@ -288,9 +281,9 @@ private func catalogHeader(checkpointOffset: u64 = CatalogHeaderSize)->Array!{u8
 {
     var bytes: Array!{u8}
     bytes.add(cast([..] const u8, CatalogMagic))
-    catalogWriteLittleEndian!{u32}(ref bytes, CatalogVersion)
-    catalogWriteLittleEndian!{u64}(ref bytes, checkpointOffset)
-    catalogWriteLittleEndian!{u32}(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
+    appendLittleEndian!{u32}(ref bytes, CatalogVersion)
+    appendLittleEndian!{u64}(ref bytes, checkpointOffset)
+    appendLittleEndian!{u32}(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
     return bytes
 }
 
@@ -322,11 +315,8 @@ private func catalogWriteRecord(stream: *File.FileStream,
     var header:   [4] u8
     var checksum: [4] u8
     let crc = Hash.Crc32.compute(payload.toSlice())
-    for index in 4
-    {
-        header[index]   = Math.byteAt(cast(u32, payload.count), index)
-        checksum[index] = Math.byteAt(crc, index)
-    }
+    Math.writeLittleEndian!{u32}(header.buffer, cast(u32, payload.count))
+    Math.writeLittleEndian!{u32}(checksum.buffer, crc)
 
     try stream.writeAll(header)
     try stream.writeAll(payload.toSlice())

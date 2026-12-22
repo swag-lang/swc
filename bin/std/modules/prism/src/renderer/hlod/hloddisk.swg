@@ -297,8 +297,10 @@ private func indexHlodBlock(payload: [..] const u8, mesh: u32, count: u64, parts
 // after lookup, so collect all affected indices for one repair pass.
 internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, parents: [..] const HlodCell, generated: *Array!{HlodOutput}, maxIndexBytes: u64, repair: maybe *Array!{bool} = null, descriptors: maybe *Array!{Mesh} = null, spool: maybe *HlodSpool = null)->bool fail
 {
-    var blocks = #move deref generated
-    var header = HlodHeader{nodes: parents.count, cellSize: cellSize, meshes: cast(u32, blocks.count)}
+    // The descriptors name the file, which is read long after the current directory may have changed.
+    let location = try Path.absolute(path)
+    var blocks   = #move deref generated
+    var header   = HlodHeader{nodes: parents.count, cellSize: cellSize, meshes: cast(u32, blocks.count)}
     for ref output in blocks
     {
         header.parts += output.partCount ? output.partCount : output.mesh.primitives.count
@@ -319,7 +321,7 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
         nodes.add(node)
     }
 
-    let temporary = Format.toString("%.%{X016}.tmp", path, Guid64.random().value)
+    let temporary = Format.toString("%.%{X016}.tmp", location, Guid64.random().value)
     var published = false
     defer
     {
@@ -440,11 +442,11 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
     var meshes: Array!{Mesh}
     if descriptors
     {
-        meshes = try hlodDescriptors(path, header.meshes, parts.toSlice(), start, offset, scene.materials.count)
+        meshes = try hlodDescriptors(location, header.meshes, parts.toSlice(), start, offset, scene.materials.count)
     }
 
     stream.close()
-    try File.move(path, temporary, false)
+    try File.move(location, temporary, false)
     published = true
     if descriptors
     {
@@ -473,9 +475,11 @@ impl Scene
 
     internal mtd readHlodLevel(path: string, cellSize: u32, maxIndexBytes, materialCount: u64)->Array!{HlodCell} fail
     {
-        var stream = try File.openRead(path)
-        let size   = try stream.size()
-        let limit  = Math.min(size, maxIndexBytes)
+        // The descriptors name the file, which is read long after the current directory may have changed.
+        let location = try Path.absolute(path)
+        var stream   = try File.openRead(location)
+        let size     = try stream.size()
+        let limit    = Math.min(size, maxIndexBytes)
         var header: HlodHeader
         if limit < #sizeof(HlodHeader) or
            not try stream.readValue(ref header) or
@@ -560,7 +564,7 @@ impl Scene
 
         nodes    = {}
         children = {}
-        var meshes = try hlodDescriptors(path, header.meshes, parts.toSlice(), offset, size, materialCount)
+        var meshes = try hlodDescriptors(location, header.meshes, parts.toSlice(), offset, size, materialCount)
         if .meshes.isEmpty()
         {
             .meshes = #move meshes

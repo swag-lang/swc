@@ -1,4 +1,4 @@
-"""Compare Swag and FFmpeg single-thread decoding of generated 1080p H.264, HEVC, MPEG-4, VP8 and VP9 streams.
+"""Compare Swag and FFmpeg single-thread decoding of generated 1080p H.264, HEVC, MPEG-2, MPEG-4, VP8 and VP9 streams.
 
 Requires ffmpeg with libx264, libx265 and libvpx on PATH. Streams are generated once into the work
 directory, then each decoder runs in alternating rounds so machine drift hits both equally.
@@ -17,6 +17,7 @@ SOURCE = 'testsrc2=size=1920x1080:rate=30,noise=alls=8:allf=t'
 STREAMS = {
     'h264': ('h264', ['-c:v', 'libx264', '-preset', 'medium', '-crf', '23', '-bf', '2']),
     'h265': ('hevc', ['-c:v', 'libx265', '-preset', 'medium', '-crf', '25', '-x265-params', 'log-level=error']),
+    'm2v': ('mpeg2video', ['-c:v', 'mpeg2video', '-q:v', '5', '-bf', '2']),
     'mpeg4.avi': ('avi', ['-c:v', 'mpeg4', '-q:v', '4', '-bf', '2']),
     'vp8.webm': ('webm', ['-c:v', 'libvpx', '-b:v', '6M', '-deadline', 'good', '-cpu-used', '4', '-auto-alt-ref', '0']),
     'vp9.webm': ('webm', ['-c:v', 'libvpx-vp9', '-b:v', '4M', '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1']),

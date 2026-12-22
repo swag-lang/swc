@@ -67,12 +67,13 @@ struct CullFilter
 // slots that changed, never every slot. Its order is that of insertion, not of the slots.
 struct CpuCullSlots
 {
-    slots:    Array!{u32}      // The slots of the set.
-    position: Array!{u32}      // Position of each slot in `slots`, or `None`.
-    cursor:   ChangeCursor     // Change log of the world, read up to here.
-    changes:  Array!{u32}
-    revision: u64      // Revision of the filter the set was built with, zero for none.
-    moving:   bool     // Whether the set holds the moving instances too, as the shadow views cull them.
+    slots:      Array!{u32}      // The slots of the set.
+    position:   Array!{u32}      // Position of each slot in `slots`, or `None`.
+    cursor:     ChangeCursor     // Change log of the world, read up to here.
+    changes:    Array!{u32}
+    revision:   u64      // Revision of the filter the set was built with, zero for none.
+    membership: u64      // Changes when a slot joins or leaves the set, or when it is built again.
+    moving:     bool     // Whether the set holds the moving instances too, as the shadow views cull them.
 }
 
 impl CpuCullSlots
@@ -94,6 +95,7 @@ impl CpuCullSlots
         .changes.clear()
         if .revision != filter.revision or not world.changedSlots(.cursor, ref .changes)
         {
+            .membership += 1
             .slots.clear()
             .position.clear()
             .position.resize(count)
@@ -154,6 +156,7 @@ impl CpuCullSlots
         {
             .position[slot] = cast(u32, .slots.count)
             .slots.add(slot)
+            .membership += 1
         }
         else if not wants and position != None
         {
@@ -163,6 +166,7 @@ impl CpuCullSlots
             .position[last]  = position
             .position[slot]  = None
             .slots.removeBack()
+            .membership += 1
         }
     }
 }
@@ -528,6 +532,10 @@ impl GpuCulling
         .visibilityDescriptor = try device.createBufferDescriptor(.visibility, 0, 0)
         .visibilityCapacity   = capacity
     }
+
+    // Returns the word of the first node of the tree among the visibility words of `slots` slots:
+    // their count rounded up, as `shaders/instancecull.comp` computes it.
+    func nodeVisibility(slots: u64)->u64 => (slots + 1023) / 1024 * 1024
 
     mtd releaseVisibility(device: IDevice)
     {
@@ -1466,8 +1474,8 @@ impl Renderer
         }
 
         // Words created anew by the reservation hold no visibility. The words of the nodes of the
-        // tree follow those of the slots.
-        let visibilityWords = slots + table.tree.nodeCount
+        // tree follow the room of the slots, which stays in place while a few slots come and go.
+        let visibilityWords = GpuCulling.nodeVisibility(slots) + table.tree.nodeCount
         let remembered      = occludes and history and culling.visibilityCapacity >= visibilityWords
         if occludes
         {

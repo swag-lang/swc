@@ -138,7 +138,9 @@ grid.addStruct(options, "Renderer")
 
 ## Animate a scene
 
-glTF and FBX animations, skins and morph targets import with the scene. [[Prism.View.setAnimation]] poses
+glTF and FBX animations, skins and morph targets import with the scene. A clip also animates the
+visibility of nodes and the properties of materials, lights and cameras that
+[[Prism.AnimationPath]] lists. [[Prism.View.setAnimation]] poses
 the scene of a view with [[Prism.AnimationPlayer]]s, advanced by their owner:
 
 ```swag

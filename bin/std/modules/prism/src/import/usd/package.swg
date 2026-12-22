@@ -323,9 +323,17 @@ func writePackage(files: [..] const PackageFile)->Array!{u8} fail
         fail limitError("USD package cannot hold % files", files.count)
     }
 
-    var result:    #returntype
-    var directory: Array!{u8}
-    var names:     HashSet!{String}
+    // Where a file goes: its local header at `start`, then its name, its padding and its content.
+    struct Place
+    {
+        start:     u64
+        extraSize: u64
+    }
+
+    var places: Array!{Place}
+    var names:  HashSet!{String}
+    var directorySize = 0_u64
+    var filesEnd      = 0_u64
     for ref file in files
     {
         if not isMemberPath(file.path) or not Utf8.isValid(file.path) or file.path.count > Swag.U16.Max
@@ -341,7 +349,7 @@ func writePackage(files: [..] const PackageFile)->Array!{u8} fail
         names.add(file.path)
 
         // The padding is an extra field, whose own header takes four bytes.
-        let start     = result.count
+        let start     = filesEnd
         let unpadded  = start + LocalHeaderSize + file.path.count
         var extraSize = (PackageAlignment - unpadded % PackageAlignment) % PackageAlignment
         if extraSize != 0 and extraSize < 4
@@ -349,70 +357,87 @@ func writePackage(files: [..] const PackageFile)->Array!{u8} fail
             extraSize += PackageAlignment
         }
 
-        let end = unpadded + extraSize + file.bytes.count
-        if end + directory.count >= Swag.U32.Max
+        filesEnd = unpadded + extraSize + file.bytes.count
+        if filesEnd + directorySize >= Swag.U32.Max
         {
             fail limitError("USD package would exceed 4 GB with the file \"%\"", file.path)
         }
 
-        let crc = Hash.Crc32.compute(file.bytes.toSlice())
-
-        // Both headers describe the file with the same fields.
-        func writeDescription(output: *Array!{u8}, file: PackageFile, crc: u32, extraSize: u64)
-        {
-            writeU16(output, 10)     // Version needed to extract: 1.0.
-            writeU16(output, Utf8NameFlag)
-            writeU16(output, 0)     // Stored.
-            writeU16(output, 0)     // Time.
-            writeU16(output, PackageDate)
-            writeU32(output, crc)
-            writeU32(output, cast(u32, file.bytes.count))
-            writeU32(output, cast(u32, file.bytes.count))
-            writeU16(output, cast(u16, file.path.count))
-            writeU16(output, cast(u16, extraSize))
-        }
-
-        result.reserve(end)
-        writeU32(ref result, LocalSignature)
-        writeDescription(ref result, file, crc, extraSize)
-        result.add(file.path.toSlice())
-        if extraSize != 0
-        {
-            writeU16(ref result, PaddingFieldId)
-            writeU16(ref result, cast(u16, extraSize - 4))
-            for extraSize - 4
-            {
-                result.add(0_u8)
-            }
-        }
-
-        result.add(file.bytes.toSlice())
-
-        writeU32(ref directory, DirectorySignature)
-        writeU16(ref directory, 10)     // Version made by: 1.0, MS-DOS attributes.
-        writeDescription(ref directory, file, crc, 0)
-        writeU16(ref directory, 0)     // Comment.
-        writeU16(ref directory, 0)     // Disk.
-        writeU16(ref directory, 0)     // Internal attributes.
-        writeU32(ref directory, 0)     // External attributes.
-        writeU32(ref directory, cast(u32, start))
-        directory.add(file.path.toSlice())
+        places.add({start, extraSize})
+        directorySize += DirectoryHeaderSize + file.path.count
     }
 
-    let directoryStart = result.count
-    if directoryStart + directory.count >= Swag.U32.Max
+    if filesEnd + directorySize >= Swag.U32.Max
     {
         fail limitError("USD package would exceed 4 GB")
     }
 
-    result.add(directory.toSlice())
+    // Both headers describe a file with the same fields.
+    func writeDescription(output: *Array!{u8}, file: PackageFile, crc: u32, extraSize: u64)
+    {
+        writeU16(output, 10)     // Version needed to extract: 1.0.
+        writeU16(output, Utf8NameFlag)
+        writeU16(output, 0)     // Stored.
+        writeU16(output, 0)     // Time.
+        writeU16(output, PackageDate)
+        writeU32(output, crc)
+        writeU32(output, cast(u32, file.bytes.count))
+        writeU32(output, cast(u32, file.bytes.count))
+        writeU16(output, cast(u16, file.path.count))
+        writeU16(output, cast(u16, extraSize))
+    }
+
+    var result: #returntype
+    result.reserve(filesEnd + directorySize + EndRecordSize)
+    result.count = filesEnd
+
+    // Every file has its own bytes of the package, so they are checked and copied in parallel.
+    var checksums: Array!{u32}
+    checksums.resize(files.count)
+    parallel for |ref result, ref checksums, ref places, files| index in files.count
+    {
+        let file  = ref files[index]
+        let place = places[index]
+        let crc   = Hash.Crc32.compute(file.bytes.toSlice())
+        checksums[index] = crc
+
+        var header: Array!{u8}
+        header.reserve(LocalHeaderSize + file.path.count + place.extraSize)
+        writeU32(ref header, LocalSignature)
+        writeDescription(ref header, deref file, crc, place.extraSize)
+        header.add(file.path.toSlice())
+        if place.extraSize != 0
+        {
+            writeU16(ref header, PaddingFieldId)
+            writeU16(ref header, cast(u16, place.extraSize - 4))
+            header.resize(LocalHeaderSize + file.path.count + place.extraSize)
+        }
+
+        let target = result.storage() + place.start
+        Memory.copy(target, header.storage(), header.count)
+        Memory.copy(target + header.count, file.bytes.storage(), file.bytes.count)
+    }
+
+    for ref file, index in files
+    {
+        writeU32(ref result, DirectorySignature)
+        writeU16(ref result, 10)     // Version made by: 1.0, MS-DOS attributes.
+        writeDescription(ref result, file, checksums[index], 0)
+        writeU16(ref result, 0)     // Comment.
+        writeU16(ref result, 0)     // Disk.
+        writeU16(ref result, 0)     // Internal attributes.
+        writeU32(ref result, 0)     // External attributes.
+        writeU32(ref result, cast(u32, places[index].start))
+        result.add(file.path.toSlice())
+    }
+
     writeU32(ref result, EndSignature)
     writeU16(ref result, 0)     // Disk.
     writeU16(ref result, 0)     // Disk of the directory.
     writeU16(ref result, cast(u16, files.count))
     writeU16(ref result, cast(u16, files.count))
-    writeU32(ref result, cast(u32, directory.count))
-    writeU32(ref result, cast(u32, directoryStart))
+    writeU32(ref result, cast(u32, directorySize))
+    writeU32(ref result, cast(u32, filesEnd))
     writeU16(ref result, 0)     // Comment.
     return result
 }

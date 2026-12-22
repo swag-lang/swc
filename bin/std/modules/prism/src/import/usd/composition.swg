@@ -35,7 +35,8 @@ func readLayer(bytes: [..] const u8, identifier: string, limits: ReadLimits = {}
         fail unsupportedError("USD package \"%\" has another package as its first file", identifier)
     }
 
-    return try readLayer(content, String.join(identifier, "[", name, "]"), limits)
+    let inner = String.join(identifier, "[", name, "]")
+    return try readLayer(content, inner, limits)
 }
 
 // Resolves every composition arc of the layer `root` and returns the stage it describes.

@@ -11,10 +11,9 @@ private const MaxBlockBytes = 0x7E00_0000_u64
 private const IntegerPadding = 32_u64
 
 #[Swag.Inline]
-private func load!{T}(source: [*] const u8)->T => cast([*] const T, source)[0]
+private func load!{T}(source: [..] const u8, at: u64)->T => cast([*] const T, source[at until at + #sizeof(T)].buffer)[0]
 
 // Adds up the lengths of the sequences of an LZ4 block, which does not store its decoded size.
-#[Swag.Safety(.BoundCheck, false)]
 private func decodedBlockBytes(block: [..] const u8)->u64 fail
 {
     #[Swag.Inline]
@@ -100,7 +99,7 @@ func crateDecompress(source: [..] const u8, maxBytes: u64, padding: u64 = 0)->Ar
                 fail invalidError("USD crate compressed block ends inside its chunks")
             }
 
-            let size = cast(u64, load!{u32}(source.buffer + at))
+            let size = cast(u64, load!{u32}(source, at))
             at += 4
             if not size or size > source.count - at
             {
@@ -197,9 +196,9 @@ func maxCompressedIntegerBytes(count, size: u64)->u64
 // The decompressed bytes are the most common delta, a two-bit code for each integer, then the
 // deltas the codes call for: none for the common one, or one of three widths. `T` is unsigned:
 // the sums wrap, which makes signed values come out right.
-#[Swag.Safety(.BoundCheck | .Overflow, false)]
-func decodeIntegers!{T}(output: [*] T, count: u64, source: [..] const u8) fail
+func decodeIntegers!{T}(output: [..] T, source: [..] const u8) fail
 {
+    let count = output.count
     const Size = #sizeof(T)
     if not count
     {
@@ -214,9 +213,9 @@ func decodeIntegers!{T}(output: [*] T, count: u64, source: [..] const u8) fail
         fail invalidError("USD crate integers end inside their header")
     }
 
-    let data   = bytes.storage()
-    let codes  = data + Size
-    let common = load!{T}(data)
+    let data   = bytes.toSlice()
+    let codes  = data[Size until headerBytes]
+    let common = load!{T}(data, 0)
     var at     = headerBytes
     var value: T
     for index in count
@@ -235,11 +234,11 @@ func decodeIntegers!{T}(output: [*] T, count: u64, source: [..] const u8) fail
         case 1:
             #static if Size == 4
             {
-                value = value + #wrap cast #wrap(T, load!{s8}(data + at))
+                value = value + #wrap cast #wrap(T, load!{s8}(data, at))
             }
             else
             {
-                value = value + #wrap cast #wrap(T, load!{s16}(data + at))
+                value = value + #wrap cast #wrap(T, load!{s16}(data, at))
             }
 
             at += Size / 4
@@ -247,17 +246,17 @@ func decodeIntegers!{T}(output: [*] T, count: u64, source: [..] const u8) fail
         case 2:
             #static if Size == 4
             {
-                value = value + #wrap cast #wrap(T, load!{s16}(data + at))
+                value = value + #wrap cast #wrap(T, load!{s16}(data, at))
             }
             else
             {
-                value = value + #wrap cast #wrap(T, load!{s32}(data + at))
+                value = value + #wrap cast #wrap(T, load!{s32}(data, at))
             }
 
             at += Size / 2
 
         default:
-            value = value + #wrap load!{T}(data + at)
+            value = value + #wrap load!{T}(data, at)
             at    += Size
         }
 
@@ -271,20 +270,20 @@ func decodeIntegers!{T}(output: [*] T, count: u64, source: [..] const u8) fail
 }
 
 // Encodes and compresses integers the way [[decodeIntegers]] reads them.
-#[Swag.Safety(.BoundCheck | .Overflow, false)]
-func encodeIntegers!{T}(values: [*] const T, count: u64)->Array!{u8} fail
+func encodeIntegers!{T}(values: [..] const T)->Array!{u8} fail
 {
+    let count = values.count
     const Size = #sizeof(T)
 
     // Finds a delta that occurs often. An exact count of every delta would cost more than the
     // little it saves: each slot keeps one candidate, which the others that share it wear down.
-    func commonDelta(values: [*] const T, count: u64)->T
+    func commonDelta(values: [..] const T)->T
     {
         const Slots = 1024
         var candidates: [Slots] T
         var scores:     [Slots] u32
         var previous:   T
-        for index in count
+        for index in values.count
         {
             let delta = values[index] - #wrap previous
             previous = values[index]
@@ -317,13 +316,13 @@ func encodeIntegers!{T}(values: [*] const T, count: u64)->Array!{u8} fail
     #[Swag.Inline]
     func fits!{Narrow}(delta: T)->bool => cast #wrap(T, cast #wrap(Narrow, delta)) == delta
 
-    let common      = commonDelta(values, count)
+    let common      = commonDelta(values)
     let headerBytes = Size + (count + 3) / 4
     var bytes: Array!{u8}
     bytes.reserve(maxIntegerBytes(count, Size))
-    let data = bytes.storage()
-    Memory.clear(data, headerBytes)
-    cast([*] T, data)[0] = common
+    let data = Swag.makeSlice(bytes.storage(), bytes.capacity)
+    Memory.clear(data[0 until headerBytes].buffer, headerBytes)
+    cast([*] T, data[0 until Size].buffer)[0] = common
 
     var at = headerBytes
     var previous: T
@@ -347,7 +346,7 @@ func encodeIntegers!{T}(values: [*] const T, count: u64)->Array!{u8} fail
 
         // The low bytes of a little-endian integer are its narrow form.
         let width = code == 3 ? Size : code == 2 ? Size / 2 : Size / 4
-        Memory.copy(data + at, cast([*] const u8, ref delta), width)
+        Memory.copy(data[at until at + width].buffer, cast([*] const u8, ref delta), width)
         data[Size + (index >> 2)] |= code << cast(u32, (index & 3) * 2)
         at += width
     }

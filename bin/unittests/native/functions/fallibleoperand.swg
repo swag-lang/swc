@@ -245,3 +245,38 @@ func assignView(holder: *Holder, succeed: bool) fail
     check("assignment operator fails", cast(u32, holder.count), 5)
     requireNoOwner()
 }
+
+struct Slot
+{
+    owner: Owner
+}
+
+impl Slot
+{
+    mtd opIndexSet(index: u64, value: Owner)
+    {
+        discard index
+        .owner = value
+    }
+}
+
+// An index assignment copies the handled owner, which then ends with the statement
+#test
+{
+    for succeed in [false, true]
+    {
+        var value: u32
+        scope
+        {
+            var slot = Slot{build(1)}
+            slot[0] = catch buildFallible(3, succeed) orelse build(7)
+            value = slot.owner.value
+            slot[0] = catch buildFallible(4, succeed)
+            {
+                continue
+            }
+        }
+        check("index assignment", value, 3)
+        requireNoOwner()
+    }
+}

@@ -36,6 +36,7 @@ struct SceneWriter
     materialChannels: Array!{*const AnimationChannel}     // Those of the material being written.
     layer:            Layer
     textures:         Array!{PackageFile}         // Encoded texture files, named relative to the layer.
+    encodings:        Array!{TextureEncoding}     // Images still to encode in `textures`.
     texturePaths:     Array!{String}              // File of each scene image, empty until a material reads it.
     names:            HashTable!{String, u32}     // Names taken under each prim, and the last suffix given to each.
     root:             u32                         // `/Scene`.
@@ -78,6 +79,7 @@ impl SceneWriter
         try .writeSkins()
         try .writeEnvironment()
         try .writeVariants()
+        try .encodeTextures()
     }
 
     private mtd validate() fail

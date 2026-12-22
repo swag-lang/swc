@@ -333,7 +333,7 @@ func videoInspectFrameLensDisabled(view: *Film.Panel, theme: *Theme)->bool
     for 2
     {
         Swag.require(view.bottomVeil.playButton.flags.has(.IconOnly))
-        Swag.require(view.bottomVeil.muteButton.flags.has(.IconOnly))
+        Swag.require(view.bottomVeil.volumeControl.muteButton.flags.has(.IconOnly))
         Swag.require(view.bottomVeil.optionsButton.flags.has(.IconOnly))
         Swag.require(view.bottomVeil.tracksButton.flags.has(.IconOnly))
         view.togglePlayback()

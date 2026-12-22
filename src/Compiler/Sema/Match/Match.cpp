@@ -234,7 +234,9 @@ namespace
         return Result::Continue;
     }
 
-    void addBindingTypeSymMaps(Sema& sema, SymMapLookup& lookup, uint16_t& scopeDepth)
+    // A bare name reaches a member of the enum its position expects only when no scope declares
+    // it: '.Name' is how a member is written, and a bare name keeps its ordinary meaning.
+    void addBindingTypeSymMaps(Sema& sema, SymMapLookup& lookup, uint16_t scopeDepth)
     {
         for (const TypeRef typeRef : std::ranges::reverse_view(sema.frame().bindingTypes()))
         {
@@ -254,90 +256,11 @@ namespace
         }
     }
 
-    // Copy only matching local symbols into the context, so unrelated identifiers
-    // need no visibility checks.
-    Result collect(Sema& sema, MatchContext& lookUpCxt, IdentifierRef idRef)
+    // Adds the namespaces the looked up name is written under, from its file to the imported modules.
+    // Returns the first depth behind all of them.
+    uint16_t addNamespaceSymMaps(Sema& sema, SymMapLookup& lookup, uint16_t scopeDepth)
     {
-        lookUpCxt.symMaps.clear();
-
-        // Expanded code keeps the source view it was written in, which owns its private names.
-        lookUpCxt.compiler        = &sema.compiler();
-        lookUpCxt.privateSiteFile = nullptr;
-        if (lookUpCxt.codeRef.isValid() && lookUpCxt.codeRef.srcViewRef.isValid())
-            lookUpCxt.privateSiteFile = sema.compiler().owningSourceFile(sema.compiler().srcView(lookUpCxt.codeRef.srcViewRef));
-        if (!lookUpCxt.privateSiteFile && sema.ast().hasSourceView())
-            lookUpCxt.privateSiteFile = sema.compiler().owningSourceFile(sema.ast().srcView());
-        SymMapLookup lookup{.context = &lookUpCxt};
-
-        // A hinted map defines a precise lookup at the highest priority.
-        if (lookUpCxt.symMapHint)
-        {
-            constexpr MatchPriority priority{.scopeDepth = 0, .visibility = VisibilityTier::LocalScope};
-
-            // Inside impl Interface for Struct, a struct hint must also search that impl's
-            // scope. Keep this rule shared by all member lookup paths.
-            if (lookUpCxt.symMapHint->isStruct())
-            {
-                const auto& structSym = lookUpCxt.symMapHint->cast<SymbolStruct>();
-                if (const SymbolImpl* symImpl = sema.frame().currentImpl())
-                {
-                    if (symImpl->isForStruct() && symImpl->symStruct() == &structSym && symImpl->idRef() != structSym.idRef())
-                        addSymMap(lookup, symImpl->asSymMap(), priority);
-                }
-            }
-
-            addSymMap(lookup, lookUpCxt.symMapHint, priority);
-            addPersistedUsingSymMaps(lookup, lookUpCxt.symMapHint, priority);
-
-            // Struct member lookup must also see members of `using` fields.
-            if (lookUpCxt.symMapHint->isStruct() && !lookUpCxt.skipUsingFieldMembers)
-            {
-                const auto& structSym = lookUpCxt.symMapHint->cast<SymbolStruct>();
-
-                PointerSet<const SymbolStruct> visited;
-                SWC_RESULT(addUsingMemberSymMaps(sema, lookup, structSym, visited));
-            }
-
-            return Result::Continue;
-        }
-
-        uint16_t scopeDepth = 0;
-
-        // Walk lexical scopes from innermost to outermost.
-        const SemaScope* scope = sema.lookupScope();
-        while (scope)
-        {
-            if (const SymbolMap* symMap = scope->symMap())
-            {
-                const MatchPriority priority{.scopeDepth = scopeDepth, .visibility = VisibilityTier::LocalScope};
-                addSymMap(lookup, symMap, priority);
-                addPersistedUsingSymMaps(lookup, symMap, priority);
-            }
-
-            if (scope->mayHaveSymbolNamed(idRef))
-            {
-                for (const Symbol* symbol : scope->symbols())
-                {
-                    if (symbol->idRef() != idRef || sema.frame().isLookupSymbolHidden(symbol))
-                        continue;
-
-                    const MatchPriority priority{.scopeDepth = scopeDepth, .visibility = VisibilityTier::LocalScope};
-                    lookUpCxt.localSymbols.push_back({.symbol = symbol, .priority = priority});
-                }
-            }
-
-            // Namespaces imported via "using" in this scope:
-            for (const SymbolMap* usingSymMap : scope->usingSymMaps())
-            {
-                const MatchPriority priority{.scopeDepth = scopeDepth, .visibility = VisibilityTier::UsingDirective};
-                addSymMap(lookup, usingSymMap, priority);
-            }
-
-            scope = scope->lookupParent();
-            ++scopeDepth;
-        }
-
-        addBindingTypeSymMaps(sema, lookup, scopeDepth);
+        MatchContext& lookUpCxt = *lookup.context;
 
         // Injected caller code can retain its original source view while being resolved
         // in the macro's AST. Its file-private symbols belong to that source file.
@@ -398,6 +321,119 @@ namespace
         }
 
         addCurrentModuleNamespaceSymbol(sema, lookUpCxt, static_cast<uint16_t>(moduleRootDepth + 1));
+
+        return static_cast<uint16_t>(moduleRootDepth + 2);
+    }
+
+    // Copy only matching local symbols into the context, so unrelated identifiers
+    // need no visibility checks.
+    Result collect(Sema& sema, MatchContext& lookUpCxt, IdentifierRef idRef)
+    {
+        lookUpCxt.symMaps.clear();
+
+        // Expanded code keeps the source view it was written in, which owns its private names.
+        lookUpCxt.compiler        = &sema.compiler();
+        lookUpCxt.privateSiteFile = nullptr;
+        if (lookUpCxt.codeRef.isValid() && lookUpCxt.codeRef.srcViewRef.isValid())
+            lookUpCxt.privateSiteFile = sema.compiler().owningSourceFile(sema.compiler().srcView(lookUpCxt.codeRef.srcViewRef));
+        if (!lookUpCxt.privateSiteFile && sema.ast().hasSourceView())
+            lookUpCxt.privateSiteFile = sema.compiler().owningSourceFile(sema.ast().srcView());
+        SymMapLookup lookup{.context = &lookUpCxt};
+
+        // A hinted map defines a precise lookup at the highest priority.
+        if (lookUpCxt.symMapHint)
+        {
+            constexpr MatchPriority priority{.scopeDepth = 0, .visibility = VisibilityTier::LocalScope};
+
+            // Inside impl Interface for Struct, a struct hint must also search that impl's
+            // scope. Keep this rule shared by all member lookup paths.
+            if (lookUpCxt.symMapHint->isStruct())
+            {
+                const auto& structSym = lookUpCxt.symMapHint->cast<SymbolStruct>();
+                if (const SymbolImpl* symImpl = sema.frame().currentImpl())
+                {
+                    if (symImpl->isForStruct() && symImpl->symStruct() == &structSym && symImpl->idRef() != structSym.idRef())
+                        addSymMap(lookup, symImpl->asSymMap(), priority);
+                }
+            }
+
+            addSymMap(lookup, lookUpCxt.symMapHint, priority);
+            addPersistedUsingSymMaps(lookup, lookUpCxt.symMapHint, priority);
+
+            // Struct member lookup must also see members of `using` fields.
+            if (lookUpCxt.symMapHint->isStruct() && !lookUpCxt.skipUsingFieldMembers)
+            {
+                const auto& structSym = lookUpCxt.symMapHint->cast<SymbolStruct>();
+
+                PointerSet<const SymbolStruct> visited;
+                SWC_RESULT(addUsingMemberSymMaps(sema, lookup, structSym, visited));
+            }
+
+            return Result::Continue;
+        }
+
+        uint16_t scopeDepth = 0;
+
+        // An injected expression is looked up from the body it lands in, but the owners of that
+        // body are no scope of the code that was passed to it.
+        bool skipExpansionOwners = sema.isInjectedExpressionLookup();
+        bool namespacesAdded     = false;
+
+        // Walk lexical scopes from innermost to outermost.
+        const SemaScope* scope = sema.lookupScope();
+        while (scope)
+        {
+            const bool skipOwner = skipExpansionOwners && scope->isExpansionOwner();
+            if (!skipOwner)
+            {
+                if (const SymbolMap* symMap = scope->symMap())
+                {
+                    const MatchPriority priority{.scopeDepth = scopeDepth, .visibility = VisibilityTier::LocalScope};
+                    addSymMap(lookup, symMap, priority);
+                    addPersistedUsingSymMaps(lookup, symMap, priority);
+                }
+            }
+
+            if (scope->mayHaveSymbolNamed(idRef))
+            {
+                for (const Symbol* symbol : scope->symbols())
+                {
+                    if (symbol->idRef() != idRef || sema.frame().isLookupSymbolHidden(symbol))
+                        continue;
+
+                    const MatchPriority priority{.scopeDepth = scopeDepth, .visibility = VisibilityTier::LocalScope};
+                    lookUpCxt.localSymbols.push_back({.symbol = symbol, .priority = priority});
+                }
+            }
+
+            // Namespaces imported via "using" in this scope:
+            for (const SymbolMap* usingSymMap : scope->usingSymMaps())
+            {
+                const MatchPriority priority{.scopeDepth = scopeDepth, .visibility = VisibilityTier::UsingDirective};
+                addSymMap(lookup, usingSymMap, priority);
+            }
+
+            ++scopeDepth;
+
+            // The body of a macro or an inlined function is not written in the scopes of its call
+            // site: what its own file and module declare comes before anything found there.
+            if (scope->entersCallSite())
+            {
+                if (skipExpansionOwners)
+                    skipExpansionOwners = false;
+                else if (!namespacesAdded)
+                {
+                    scopeDepth      = addNamespaceSymMaps(sema, lookup, scopeDepth);
+                    namespacesAdded = true;
+                }
+            }
+
+            scope = scope->lookupParent();
+        }
+
+        if (!namespacesAdded)
+            scopeDepth = addNamespaceSymMaps(sema, lookup, scopeDepth);
+        addBindingTypeSymMaps(sema, lookup, scopeDepth);
 
         return Result::Continue;
     }

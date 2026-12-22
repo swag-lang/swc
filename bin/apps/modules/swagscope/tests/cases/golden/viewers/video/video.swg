@@ -116,9 +116,9 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
     var hover = host.render(ref host.surfaceWnd)
     Pixel.Testing.assertImageGolden(ref hover, "viewer.video.hover.ink")
 
-    // Muting leaves the chosen level in place while the volume control turns inactive.
+    // Muting leaves the chosen level in place, and the slider ready to bring the sound back.
     view.setMuted(true)
-    Swag.require(not view.volumeSlider.isEnabled())
+    Swag.require(view.volumeControl.slider.isEnabled())
     var muted = host.renderSettled(ref host.surfaceWnd)
     Pixel.Testing.assertImageGolden(ref muted, "viewer.video.muted.ink")
     view.setMuted(false)

@@ -1572,18 +1572,17 @@ Result Cast::castToReference(Sema& sema, CastRequest& castRequest, TypeRef srcTy
         if (!castRequest.flags.has(CastFlagsE::AllowCopyToMoveRef))
             return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
 
-        const TypeInfo& srcCheckType        = srcType.unwrapAliasEnumTypeOrSelf(sema.ctx());
-        const TypeInfo* resolvedPointeeType = dstPointeeType.unwrapAliasEnumType(sema.ctx());
-        const TypeRef   srcToCheck          = srcCheckType.typeRef();
-        const TypeRef   pointeeToCheck      = resolvedPointeeType ? resolvedPointeeType->typeRef() : dstPointeeTypeRef;
-        if (srcToCheck != pointeeToCheck)
+        // The copy keeps the type of the value. An enum is a type of its own, so neither another
+        // enum nor the integer that stores it can take its place, as for a by-value parameter.
+        if (typeMgr.unwrapAlias(sema.ctx(), srcTypeRef) != typeMgr.unwrapAlias(sema.ctx(), dstPointeeTypeRef))
             return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
 
+        const TypeInfo& srcCheckType = srcType.unwrapAliasEnumTypeOrSelf(sema.ctx());
         if (!srcCheckType.isStruct() && !srcCheckType.isScalarNumeric() && !srcCheckType.isBool() && !srcCheckType.isRune())
             return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
 
         // A temporary nobody else owns is handed over as it is, so it needs no copy.
-        if (!castRequest.flags.has(CastFlagsE::FreshTemporary) && !TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), srcToCheck).canCopy)
+        if (!castRequest.flags.has(CastFlagsE::FreshTemporary) && !TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), srcCheckType.typeRef()).canCopy)
             return castRequest.fail(DiagnosticId::sema_err_move_arg_not_copyable, srcTypeRef, dstTypeRef);
 
         castRequest.usedCopyToMoveRef = true;

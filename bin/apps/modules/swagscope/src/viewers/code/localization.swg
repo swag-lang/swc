@@ -16,6 +16,7 @@ struct Texts
     ui_Numbers:              string = "Line Numbers"               // Lens command showing logical line numbers in a gutter.
     ui_Blanks:               string = "Show Whitespace"            // Marks spaces, tabs, and logical line breaks.
     ui_MatchingDelimiter:    string = "Go to Matching Bracket"     // Lens command moving the caret to the bracket, parenthesis or brace pairing with the one at it.
+    ui_DelimiterMarks:       string = "Show Matching Brackets"     // Frames the bracket at the caret and its partner.
     ui_DelimiterUnavailable: string = "% · no matching delimiter in loaded source"
     ui_EncodingUnavailable:  string = "Cannot read this file as %."
     ui_TabWidth:             string = "Tab Width"     // Lens commands placing a tab stop every 2, 4 or 8 spaces; the number follows.
@@ -27,6 +28,10 @@ struct Texts
     ui_ShebangEvidence:       string = "interpreter line"
     ui_DefaultEvidence:       string = "default C"
     ui_PatchOutlineChanged:   string = "The patch changed after the outline was opened."
+    ui_NextSymbol:            string = "Next Symbol"         // Lens command selecting the name of the next declaration.
+    ui_PreviousSymbol:        string = "Previous Symbol"     // Lens command selecting the name of the declaration before.
+    ui_SymbolsChanged:        string = "The file changed after its outline was read."
+    ui_SymbolsPartial:        string = "The outline stops before the end of this file."
     err_PatchOutlineLimit:    string = "The patch exceeds the outline limits."
     err_PatchOutlineEncoding: string = "The patch outline requires UTF-8 text."
     err_Read:                 string = "source stream could not be read"     // Diagnostics of a source the viewer cannot show.

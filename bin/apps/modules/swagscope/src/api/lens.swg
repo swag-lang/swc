@@ -250,7 +250,7 @@ impl LensEntries
 
             .resolved.title      = title
             .resolved.disabled   = disabled
-            .resolved.detail     = Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key)
+            .resolved.detail     = defaultKey.key != .None ? Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key) : String{}
             .resolved.monoDetail = true
             .resolvedIcon        = icon
             return true

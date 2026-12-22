@@ -66,6 +66,8 @@ func readS16(buffer: [..] const u8, offset: u64)->s16 fail => try readInteger!{s
 func readU32(buffer: [..] const u8, offset: u64)->u32 fail => try readInteger!{u32}(buffer, offset)
 func readS32(buffer: [..] const u8, offset: u64)->s32 fail => try readInteger!{s32}(buffer, offset)
 
+func readF2Dot14(buffer: [..] const u8, offset: u64)->f64 fail => try readS16(buffer, offset) / 16384.0
+
 // Reads the 24-bit big-endian form the 'cmap' format-14 subtable stores code points in.
 func readU24(buffer: [..] const u8, offset: u64)->u32 fail
 {

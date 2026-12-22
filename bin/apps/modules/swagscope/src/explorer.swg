@@ -223,6 +223,10 @@ struct Explorer
     }
 
     detailNameWidth:       f32
+    density:               ExplorerDensity       = .Full     // What the width of the cell last had room for.
+    columnsRoom:           f32     // The width of the page the Details columns were fitted to.
+    narrowedNameWidth:     f32     // The width the name was narrowed to for want of room, or zero.
+    jump:                  ExplorerNameJump
     placesPage:            maybe *ViewerHome
     layingHeader:          bool
     filterOpen:            bool     // Whether the filename field stands open in the header.
@@ -242,6 +246,7 @@ struct Explorer
     entries:               Array!{ExplorerEntry}
     sortOrder:             Array!{u64}
     shown:                 Array!{u64}
+    groups:                Array!{ListSection}     // How the order cuts `shown`, empty when it does not.
     folder:                String
     requested:             String
     requestedFolder:       String
@@ -508,6 +513,10 @@ impl Explorer
             if evt is ResizeEvent and result.mode == .Names
             {
                 result.fitNameColumn()
+            }
+            else if evt is ResizeEvent
+            {
+                result.fitDetailColumns()
             }
 
             if evt is MouseEvent as mouse
@@ -1155,6 +1164,7 @@ impl Explorer
         }
 
         .sortPublishedEntries()
+        .refitDetailColumns()
         .updateSortIndicators()
         .fill()
     }
@@ -3176,6 +3186,8 @@ impl Explorer
             .shown.clear()
         }
 
+        .groups = explorerGroups(.entries.toSlice(), .shown.toSlice(), .sortColumn, .descending, explorerNow())
+
         var selectionVisible = false
         for index in .shown where index == .selected
         {
@@ -3262,6 +3274,7 @@ impl Explorer
         // A metadata refresh with the same rows keeps the keyboard range anchor.
         if preserveRows and Slice.equals(previousRows.toSlice(), .shown.toSlice())
         {
+            .list.setVirtualSections(.groups.toSlice())
             .list.invalidate()
         }
         else
@@ -3276,6 +3289,7 @@ impl Explorer
             }
 
             .list.setVirtualCount(cast(u32, .shown.count))
+            .list.setVirtualSections(.groups.toSlice())
             for index, row in .shown where index == .selected and (not preserveListSelection or chosen.tryFind(index))
             {
                 .list.setFocusedIndex(cast(u32, row), ensureVisible: false)
@@ -3309,7 +3323,8 @@ impl Explorer
 
     // Fills the header with the shown columns, each at the width it last had. A column that was
     // hidden comes back as wide as it was; without `keepWidths` the widths are those of `columnWidths`.
-    mtd buildColumns(keepWidths = true)
+    // The columns the page has no room for are left out, unless `everyColumn` asks for them.
+    mtd buildColumns(keepWidths = true, everyColumn = false)
     {
         let header = .list.header
 
@@ -3318,19 +3333,17 @@ impl Explorer
         let fitted = .list.scrollWnd.flags.has(.DisableHorizontal)
         if keepWidths
         {
+            let nameWidth = header.items.isEmpty() ? .columnWidths[0] : .ownNameWidth()
             for column, position in .shownColumns where position < header.items.count
             {
                 .columnWidths[column] = header.itemWidthAt(cast(u32, position))
             }
 
-            if fitted
-            {
-                .columnWidths[0] = .detailNameWidth
-            }
+            .columnWidths[0] = fitted ? .detailNameWidth : nameWidth
         }
 
         header.clearColumns()
-        .shownColumns = .columns.shown(located: .search.active)
+        .shownColumns = everyColumn ? .columns.shown(located: .search.active) : .columnsInRoom()
         for column in .shownColumns
         {
             let id   = ExplorerColumnValues[column]
@@ -3341,6 +3354,10 @@ impl Explorer
         if fitted
         {
             .fitNameColumn()
+        }
+        else
+        {
+            .fitDetailName()
         }
 
         .list.listView.invalidate()
@@ -3397,8 +3414,9 @@ impl Explorer
         .rememberView()
     }
 
-    // Narrows or widens the shown columns so they exactly fill the page: the name takes what the
-    // others leave, and the others shrink together when they would leave it too little.
+    // Narrows or widens the chosen columns so they exactly fill the page, those that had left it for
+    // want of room included: the name takes what the others leave, and the others shrink together
+    // when they would leave it too little.
     mtd fitColumns()
     {
         if .grid.rows
@@ -3414,6 +3432,8 @@ impl Explorer
             return
         }
 
+        .buildColumns(everyColumn: true)
+        .updateSortIndicators()
         var others = 0.0_f32
         for position in 1 until header.items.count
         {
@@ -3431,6 +3451,7 @@ impl Explorer
         }
 
         header.setItemWidth(0, Math.max(room - (header.contentWidth() - header.itemWidthAt(0)), MinimumNameWidth))
+        .narrowedNameWidth = 0
         .rememberView()
     }
 
@@ -3479,7 +3500,8 @@ impl Explorer
         }
     }
 
-    // Chooses a view before any previews arrive, from the complete unfiltered listing.
+    // Chooses a view before any previews arrive, from the complete unfiltered listing and the width
+    // of the cell.
     mtd resolvedMode()->ExplorerMode
     {
         if .search.active
@@ -3498,9 +3520,14 @@ impl Explorer
             return .Names
         }
 
-        if .listing.isArchive or .entries.isEmpty() or not Path.directoryName(.listing.path)
+        if .listing.isArchive
         {
             return .Details
+        }
+
+        if .entries.isEmpty() or not Path.directoryName(.listing.path)
+        {
+            return .autoLayout(tiles: false)
         }
 
         var media, listed: u64
@@ -3523,7 +3550,7 @@ impl Explorer
             }
         }
 
-        return media and 5 * media >= 3 * listed ? .Medium : .Details
+        return .autoLayout(tiles: media and 5 * media >= 3 * listed)
     }
 
     // Follows the choice of listing hidden items. A search in force asks its question again.
@@ -3556,7 +3583,7 @@ impl Explorer
         }
     }
 
-    mtd applyMode(mode: ExplorerMode)
+    mtd applyMode(mode: ExplorerMode, keepSelection = false)
     {
         let changed = mode != .mode
         if changed
@@ -3571,7 +3598,8 @@ impl Explorer
         let namesOnly = .list.scrollWnd.flags.has(.DisableHorizontal)
         if mode == .Names and not namesOnly
         {
-            .detailNameWidth = .list.header.itemWidthForColumn(0)
+            .detailNameWidth   = .ownNameWidth()
+            .narrowedNameWidth = 0
             .list.scrollWnd.updateFlags(.DisableHorizontal)
             .fitNameColumn()
         }
@@ -3590,7 +3618,8 @@ impl Explorer
         .list.header.show(mode == .Details)
         .refreshListingVisibility()
         .applyLayout()
-        .fill()
+        .refitDetailColumns()
+        .fill(preserveListSelection: keepSelection)
     }
 
     // Keep a listing across refreshes of its own location. A navigation waits for its own rows.
@@ -4426,7 +4455,11 @@ impl Explorer
 
 impl IWnd for Explorer
 {
-    mtd impl onResizeEvent(_: *ResizeEvent) => .layoutTools()
+    mtd impl onResizeEvent(_: *ResizeEvent)
+    {
+        .layoutTools()
+        .fitDensity()
+    }
 
     mtd impl onDragDropEvent(evt: *DragDropEvent)
     {
@@ -4892,15 +4925,13 @@ impl IWnd for Explorer
 
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
-        // Typing in the cell opens the filename field and starts the query with what was typed.
+        // Typing in the cell goes to the first name that starts with what was typed.
+        let now = Time.monotonicMicroseconds()
         if evt.kind == .Character
         {
-            if .typesQuery(evt)
+            if .typesName(evt, now)
             {
-                .openFilter()
-                var typed: String
-                typed += evt.character
-                .window.searchBox.setText(typed)
+                .typeName(evt.character, now)
                 return
             }
 
@@ -4912,6 +4943,16 @@ impl IWnd for Explorer
         {
             evt.accepted = false
             return
+        }
+
+        // Inside a word being typed, a letter is no longer the shortcut it is on its own.
+        if .jump.isLive(now) and not evt.modifiers.has(.Control) and not evt.modifiers.has(.Alt)
+        {
+            switch evt.key
+            {
+            case .I, .P, .Space, .Oem2: return
+            default: break
+            }
         }
 
         switch evt.key
@@ -4940,9 +4981,8 @@ private struct ExplorerNameScroll
 struct ExplorerGrid
 {
     using wnd:       Wnd
+    using flow:      ExplorerGridFlow     // Where the cells stand, under the labels of their groups.
     late explorer:   *Explorer
-    columns:         u64        = 1
-    cell:            Math.Point = {160, 152}
     hovered:         u64        = Swag.U64.Max
     selectionAnchor: u64        = Swag.U64.Max
     spinners:        Array!{*Spinner}
@@ -5042,24 +5082,49 @@ impl ExplorerGrid
             return Swag.U64.Max
         }
 
-        let local = point + .scrollPos - Math.Point{CellInset, CellInset}
-        if local.x < 0 or local.y < 0
+        if point.y < .flow.pinned(.scrollPos.y).bottom
         {
             return Swag.U64.Max
         }
 
-        let column = cast(u64, local.x / .cell.x)
-        let line   = cast(u64, local.y / .cell.y)
-        let row    = line * .columns + column
-        if column >= .columns or
-           row >= .explorer.shown.count or
-           local.x - cast(f32, column) * .cell.x >= .cell.x - (.rows ? 0 : Gap) or
-           local.y - cast(f32, line) * .cell.y >= .cell.y - (.rows ? 0 : Gap)
+        return .flow.rowAt(point + .scrollPos - Math.Point{CellInset, 0}, .rows ? 0 : Gap)
+    }
+
+    // Stands the cells under the labels of the groups. An album is one page of its own.
+    private mtd arrangeCells()
+    {
+        var groups: [..] const ListSection = []
+        if .board != .Album
         {
-            return Swag.U64.Max
+            groups = .explorer.groups.toSlice()
         }
 
-        return row
+        .flow.arrange(groups,
+                      .explorer.shown.count,
+                      .themeMetrics().inspector_SectionHeight,
+                      CellInset,
+                      insetLines: not .rows)
+    }
+
+    // Paints the labels of the visible groups: the pinned one, then those standing further down.
+    private mtd paintGroupLabels(painter: *Painter)
+    {
+        let pinned = .flow.pinned(.scrollPos.y)
+        let height = .flow.headingHeight
+        let left   = CellInset + (.rows ? ArchiveCellInset : 0)
+        var rect   = Math.Rectangle{.scrollPos.x + left, .scrollPos.y + pinned.bottom - height,
+                                    Math.max(.clientRect().width - 2 * left, 0), height}
+        SectionLabel.paint(me, painter, rect, .explorer.groups[pinned.band].title)
+        for index in pinned.band + 1 until .flow.bands.count
+        {
+            rect.y = .flow.bands[index].top
+            if rect.y >= .scrollPos.y + .clientRect().height
+            {
+                break
+            }
+
+            SectionLabel.paint(me, painter, rect, .explorer.groups[index].title)
+        }
     }
 
     mtd refreshLayout()
@@ -5084,8 +5149,8 @@ impl ExplorerGrid
                 .cell.x = content
             }
 
-            .explorer.scroll.setScrollSize(overflow ? content + 2 * CellInset : 0,
-                                           cast(f32, .explorer.shown.count) * RowPitch + 2 * CellInset)
+            .arrangeCells()
+            .explorer.scroll.setScrollSize(overflow ? content + 2 * CellInset : 0, .flow.contentHeight)
             .invalidate()
             return
         }
@@ -5100,6 +5165,7 @@ impl ExplorerGrid
         {
             .stopTimer(ref .nameTimer)
             .layoutAlbum()
+            .arrangeCells()
             return
         }
 
@@ -5120,8 +5186,8 @@ impl ExplorerGrid
         let width = Math.floor((room - Gap * cast(f32, .columns - 1)) / cast(f32, .columns))
         .tile = Math.Point{width, Math.round(width * cast(f32, aspect))}
         .cell = Math.Point{width + Gap, .tile.y + (.explorer.showTileCaption ? FileTile.captionHeight(me) : 0) + Gap}
-        let rows = (.explorer.shown.count + .columns - 1) / .columns
-        .explorer.scroll.setScrollSize(0, cast(f32, rows) * .cell.y + 2 * CellInset)
+        .arrangeCells()
+        .explorer.scroll.setScrollSize(0, .flow.contentHeight)
         .invalidate()
         .startNameScroll()
     }
@@ -5297,8 +5363,8 @@ impl ExplorerGrid
             return .places[row]
         }
 
-        return Math.Rectangle{CellInset + cast(f32, row % .columns) * .cell.x,
-                              CellInset + cast(f32, row / .columns) * .cell.y, .tile.x, .tile.y}
+        let place = .flow.place(row)
+        return Math.Rectangle{CellInset + place.x, place.y, .tile.x, .tile.y}
     }
 
     // A tile's caption and selection ring reach outside its image rectangle.
@@ -5517,6 +5583,12 @@ impl ExplorerGrid
 
     private mtd positionTileSpinner(index: u64, tile: Math.Rectangle)
     {
+        // A mark is a window of its own and would stand over the pinned label.
+        if .flow.headingHeight > 0 and tile.y < .scrollPos.y + .flow.pinned(.scrollPos.y).bottom
+        {
+            return
+        }
+
         let entry = ref .explorer.entries[index]
         let slot  = .explorer.previewSlot(index)
 
@@ -5762,7 +5834,7 @@ impl ExplorerGrid
         {
             let index   = explorer.shown[row]
             let entry   = ref explorer.entries[index]
-            let rect    = Math.Rectangle{CellInset, CellInset + cast(f32, row) * .cell.y, .cell.x, .cell.y}
+            let rect    = Math.Rectangle{CellInset, .flow.place(row).y, .cell.x, .cell.y}
             let centerY = rect.vertCenter()
             if explorer.isSelected(index)
             {
@@ -5985,9 +6057,7 @@ impl ExplorerGrid
             return {first: first, end: end}
         }
 
-        let first = cast(u64, Math.max(0.0, .scrollPos.y - CellInset) / .cell.y) * .columns
-        let rows  = cast(u64, Math.max(0.0, .clientRect().height) / .cell.y) + 2
-        return {first: Math.min(first, .explorer.shown.count), end: Math.min(first + rows * .columns, .explorer.shown.count)}
+        return .flow.visibleRange(.scrollPos.y, .clientRect().height)
     }
 
     // Draws the mark of the file shown in the linked cell: an Arc dot ringed with the ground, in
@@ -6119,12 +6189,14 @@ impl ExplorerGrid
             .explorer.requestPreview()
         }
 
-        let place = .tileRect(row)
-        let top   = .rows ? CellInset + cast(f32, row) * .cell.y : place.y - CellInset
-        let reach = .rows ? .cell.y : place.height + (.board == .Album ? 0 : FileTile.captionHeight(me) + Gap)
-        if top < .scrollPos.y
+        // The pinned label covers the top of the page.
+        let place   = .tileRect(row)
+        let top     = .rows ? place.y : place.y - CellInset
+        let reach   = .rows ? .cell.y : place.height + (.board == .Album ? 0 : FileTile.captionHeight(me) + Gap)
+        let covered = .flow.headingHeight
+        if top < .scrollPos.y + covered
         {
-            .explorer.scroll.setScrollPos(.scrollPos.x, top)
+            .explorer.scroll.setScrollPos(.scrollPos.x, top - covered)
         }
         else if top + reach > .scrollPos.y + .clientRect().height
         {
@@ -6217,6 +6289,24 @@ impl IWnd for ExplorerGrid
             }
 
             return
+        }
+
+        let grouped = .flow.headingHeight > 0
+        if grouped
+        {
+            .paintGroupLabels(painter)
+
+            // The cells pass under the pinned label, which has no ground of its own.
+            let covered = .flow.pinned(.scrollPos.y).bottom
+            painter.pushClippingRect({.scrollPos.x,
+                                      .scrollPos.y + covered,
+                                      .clientRect().width,
+                                      Math.max(.clientRect().height - covered, 0)})
+        }
+
+        defer if grouped
+        {
+            painter.popClippingRect()
         }
 
         if .rows
@@ -6404,10 +6494,10 @@ impl IWnd for ExplorerGrid
             .select(row + 1, rangeModifiers)
 
         case .Up:
-            .select(row >= .columns ? row - .columns : 0, rangeModifiers)
+            .select(.flow.above(row), rangeModifiers)
 
         case .Down:
-            .select(row + .columns, rangeModifiers)
+            .select(.flow.below(row), rangeModifiers)
 
         case .Home:
             .select(0)

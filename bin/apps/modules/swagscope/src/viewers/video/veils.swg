@@ -16,10 +16,9 @@ const RowGap         = 12.0     // Air between two parts of the row.
 const TrackSize      = 3.0      // Thickness of the timeline.
 const KnobSize       = 14.0     // Diameter of the timeline's knob.
 const ChapterNameMin = 72.0     // Least room worth naming the chapter in.
-const VolumeWidth    = 88.0
 const KnobInset      = KnobSize * 0.5 + 1     // Room for the knob and its outline at either endpoint.
-const TickHeight     = 9.0     // Height of a chapter mark.
-const ChapterMarkGap = 4.0     // Least distance between two chapter marks.
+const TickHeight     = 9.0      // Height of a chapter mark.
+const ChapterMarkGap = 4.0      // Least distance between two chapter marks.
 
 /*
 The timeline of a film, as the bottom veil draws it.
@@ -226,8 +225,7 @@ struct BottomVeil
         playButton:    *IconButton
         optionsButton: *IconButton
         tracksButton:  *IconButton
-        muteButton:    *IconButton
-        volumeSlider:  *Slider
+        volumeControl: *Viewer.VolumeControl
         timeButton:    *IconButton
     }
 
@@ -247,7 +245,7 @@ impl BottomVeil
         return button
     }
 
-    func create(parent: *Wnd)->*BottomVeil
+    func create(parent: *Wnd, toggleMute: func||(), setVolume: func||(f32), stepVolume: func||(s32))->*BottomVeil
     {
         with let result = Wnd.create!{BottomVeil}(parent, "scope.video.controls", Math.Rectangle{0, 0, 0, BottomHeight})
         {
@@ -261,15 +259,7 @@ impl BottomVeil
         result.timeButton.style.setFont(parent.theme().createDefaultFontFs(parent.themeMetrics().defaultFixedFontSize), .Regular)
         result.optionsButton = createGlyph(result, .Options, "scope.video.options")
         result.tracksButton  = createGlyph(result, .AudioTracks, "scope.video.tracks")
-        result.muteButton    = createGlyph(result, .Volume, "scope.video.mute", .Toggle)
-        with result.volumeSlider = Slider.create(result, Math.Rectangle{0, 0, VolumeWidth, parent.themeMetrics().slider_Height}, "scope.video.volume")
-        {
-            .setBounds(0, 1, 0.05)
-            .setValueWithoutGesture(1)
-            .enable(false)
-        }
-
-        result.muteButton.setCheckIndicator(.Ink)
+        result.volumeControl = Viewer.VolumeControl.create(result, toggleMute, setVolume, stepVolume)
         return result
     }
 
@@ -303,8 +293,7 @@ impl BottomVeil
         let edge  = room.right() - VeilInset + glyph * 0.25
         if .compact
         {
-            .volumeSlider.hide()
-            .muteButton.hide()
+            .volumeControl.hide()
             .tracksButton.hide()
             .timeButton.hide()
             .playButton.setPosition({left, room.y, glyph, glyph})
@@ -316,10 +305,11 @@ impl BottomVeil
         }
 
         let roomForExtras = edge - left - 2 * glyph - time - 2 * gap
-        .volumeSlider.show(width >= 580)
-        .muteButton.show(roomForExtras >= glyph + gap)
-        .tracksButton.show(roomForExtras >= 2 * (glyph + gap))
+        let iconGap       = .themeMetrics().action_Gap     // The gap of the chart between icon cells.
+        let tracks        = roomForExtras >= 2 * (glyph + gap)
+        .tracksButton.show(tracks)
         .timeButton.show(roomForExtras >= 0)
+        .volumeControl.fit(roomForExtras - iconGap - (tracks ? glyph + iconGap : 0))
         let lineY = room.bottom() - RowBottom
         .timeline.setPosition(Math.Rectangle{room.x + VeilInset - KnobInset,
                                              room.bottom() - TimelineBottom - TimelineHeight * 0.5,
@@ -330,25 +320,12 @@ impl BottomVeil
                                                lineY - .timeButton.position.height * 0.5,
                                                time, .timeButton.position.height})
 
-        // The right end of the row reads from the edge inwards: volume, mute, tracks and options.
+        // The right end of the row reads from the edge inwards: volume, tracks and options.
         var right = edge
-        if .volumeSlider.isLocallyVisible()
+        if .volumeControl.isLocallyVisible()
         {
-            right -= RowGap + VolumeWidth
-            .volumeSlider.setPosition(Math.Rectangle{right, lineY - .volumeSlider.position.height * 0.5, VolumeWidth, .volumeSlider.position.height})
-        }
-
-        // The icon cells keep the gap of the chart between them, like every row of icons.
-        let iconGap = .themeMetrics().action_Gap
-        if .volumeSlider.isLocallyVisible()
-        {
-            right -= gap * 0.5
-        }
-
-        if .muteButton.isLocallyVisible()
-        {
-            right -= glyph
-            .muteButton.setPosition(Math.Rectangle{right, lineY - glyph * 0.5, glyph, glyph})
+            right -= .volumeControl.position.width
+            .volumeControl.setPosition({right, lineY - glyph * 0.5, .volumeControl.position.width, glyph})
             right -= iconGap
         }
 
@@ -368,7 +345,7 @@ impl IWnd for BottomVeil
 {
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
-        if .volumeSlider != null
+        if .volumeControl != null
         {
             .arrange()
         }

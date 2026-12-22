@@ -242,8 +242,16 @@ public:
     bool                     hasExpressionBindingTypes() const { return bindingTypes_.size() > scopeBindingCount_; }
     void                     pushBindingType(TypeRef type);
     void                     pushScopeBindingType(TypeRef type);
-    void                     popBindingType();
     void                     clearBindingTypes();
+    uint32_t                 scopeBindingCount() const { return scopeBindingCount_; }
+
+    // Forgets every contextual type, including the enclosing statement's. The body of a
+    // function expanded in place is not written under the statements of its call site.
+    void resetBindingTypes();
+
+    // Replaces the enclosing statements' types with the ones 'types' starts with, then stacks its
+    // expression types on those of the current expression.
+    void rebaseBindingTypes(std::span<const TypeRef> types, uint32_t scopeCount);
 
     std::span<SymbolVariable* const> bindingVars() const { return bindingVars_.span(); }
     void                             pushBindingVar(SymbolVariable* sym);

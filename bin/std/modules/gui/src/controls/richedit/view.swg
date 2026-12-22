@@ -391,6 +391,8 @@ impl IWnd for RichEditView
             }
         }
 
+        .paintTextMarks(painter)
+
         // Caret
         if .visibleCaret
         {
@@ -470,6 +472,34 @@ impl IWnd for RichEditView
 
 impl RichEditView
 {
+    // Frames the visible runes the owner asked to mark.
+    private mtd paintTextMarks(painter: *Painter)
+    {
+        let edn = unwrap .ed
+        if not edn.queryTextMarks
+        {
+            return
+        }
+
+        var marks: Array!{RichEditTextMark}
+        edn.queryTextMarks(ref marks)
+        for mark in marks
+        {
+            let index = mark.cursor.lineIndex
+            if index < edn.firstVisibleLineView or
+               index > edn.lastVisibleLineView or
+               index >= edn.lines.count or
+               mark.cursor.charPosInLine >= edn.lines[index]!.length()
+            {
+                continue
+            }
+
+            let corner = edn.cursorDisplayPosition(mark.cursor)
+            let size   = edn.runeSize(edn.lines[index], mark.cursor.charPosInLine, corner.x)
+            painter.drawRect({corner.x - .scrollPos.x, corner.y - size.y - .scrollPos.y, size.x, size.y}, mark.color, 1)
+        }
+    }
+
     // Display rows have a fixed pitch. Check only the viewport before requesting a fresh layout.
     private mtd visibleWrapIsProvisional(editor: *RichEditCtrl, originY, lineHeight, viewportBottom: f32)->bool
     {

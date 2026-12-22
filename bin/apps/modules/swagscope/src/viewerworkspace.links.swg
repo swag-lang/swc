@@ -1032,7 +1032,8 @@ impl ViewerWorkspace
 
 private func firstDocumentScroll(wnd: maybe *Wnd)->maybe *ScrollWnd
 {
-    if not wnd
+    // The channel list of a histogram scrolls beside the picture and is no part of the document.
+    if not wnd or wnd is Viewers.Picture.HistogramPanel
     {
         return null
     }
@@ -1079,9 +1080,9 @@ private func linkImages(source, target: *ImageView)
     let into = target.clientRect()
     if source.isFitted
     {
-        if not target.isFitted
+        if not target.isFitted or target.fit != source.fit
         {
-            target.zoomToFit()
+            target.zoomToFit(source.fit)
         }
     }
     else

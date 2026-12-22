@@ -15,8 +15,6 @@ struct Texts
     ui_TipBackward:        string = "Back 10 Seconds (Left)"         // Tooltip of the backward seek button.
     ui_TipForward:         string = "Forward 10 Seconds (Right)"     // Tooltip of the forward seek button.
     ui_TipSeek:            string = "Seek"                           // Tooltip of the playback timeline.
-    ui_TipMute:            string = "Mute or Unmute (M)"             // Tooltip of the mute switch.
-    ui_TipVolume:          string = "Volume"                         // Tooltip of the volume slider.
     cmd_VolumeUp:          string = "Increase Volume"                // Raises volume by one step.
     cmd_VolumeDown:        string = "Decrease Volume"                // Lowers volume by one step.
     cmd_GoToBeginning:     string = "Go to Beginning"                // Seeks to the start of the recording.

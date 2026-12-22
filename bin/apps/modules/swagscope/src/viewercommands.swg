@@ -122,6 +122,9 @@ namespace ViewerCommands
     const ModeRead = "scope.explore.mode.get"
     const TreeMode = "scope.explore.mode.toggleTree"
 
+    const GroupsRead = "scope.explore.groups.get"
+    const JumpToName = "scope.explore.jumpToName"
+
     // Each family is ordered like its matching Explorer enum.
     const Modes = ["scope.explore.mode.0", "scope.explore.mode.1", "scope.explore.mode.2",
                    "scope.explore.mode.3", "scope.explore.mode.4", ModeAuto]
@@ -278,7 +281,7 @@ impl ViewerWindow
                                                fail BadParameterError{"Pinning needs a folder"}
                                            }
                                        }}
-            try catalog.add("scope.explorer", strings.explore_View, [read, tree, search, pin])
+            try catalog.add("scope.explorer", strings.explore_View, [read, tree, search, explorerGroupsCommand(explorer), explorerJumpCommand(explorer), pin])
         }
 
         let workspace = .workspace

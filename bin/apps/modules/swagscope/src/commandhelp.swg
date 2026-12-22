@@ -47,6 +47,19 @@ func commandHelp(id: string)->string
     case "scope.text.bookmark.next":                return appStrings().help_TextBookmarkNext
     case "scope.text.bookmark.clear":               return appStrings().help_TextBookmarkClear
     case "scope.text.bookmark.rename":              return appStrings().help_TextBookmarkRename
+    case "scope.text.log.follow":                   return appStrings().help_TextLogFollow
+    case "scope.text.log.openAtEnd":                return appStrings().help_TextLogOpenAtEnd
+    case "scope.text.log.nextEvent":                return appStrings().help_TextLogNextEvent
+    case "scope.text.log.previousEvent":            return appStrings().help_TextLogPreviousEvent
+    case "scope.text.log.nextError":                return appStrings().help_TextLogNextError
+    case "scope.text.log.previousError":            return appStrings().help_TextLogPreviousError
+    case "scope.text.log.nextWarning":              return appStrings().help_TextLogNextWarning
+    case "scope.text.log.previousWarning":          return appStrings().help_TextLogPreviousWarning
+    case "scope.text.log.show":                     return appStrings().help_TextLogShow
+    case "scope.text.log.goToEvent":                return appStrings().help_TextLogGoToEvent
+    case "scope.text.log.goToTime":                 return appStrings().help_TextLogGoToTime
+    case "scope.text.log.zoomTime":                 return appStrings().help_TextLogZoomTime
+    case "scope.text.log.allTimes":                 return appStrings().help_TextLogAllTimes
     case "scope.text.wrap":                         return appStrings().help_TextWrap
     case "scope.text.numbers":                      return appStrings().help_TextNumbers
     case "scope.text.blanks":                       return appStrings().help_TextBlanks
@@ -105,6 +118,9 @@ func commandHelp(id: string)->string
     case "scope.code.zoomMenu":                     return appStrings().help_CodeZoomMenu
     case "scope.code.language.swag":                return appStrings().help_CodeLanguageSwag
     case "scope.code.matchingDelimiter":            return appStrings().help_CodeMatchingDelimiter
+    case "scope.code.delimiterMarks":               return appStrings().help_CodeDelimiterMarks
+    case "scope.code.nextSymbol":                   return appStrings().help_CodeNextSymbol
+    case "scope.code.previousSymbol":               return appStrings().help_CodePreviousSymbol
     case "scope.code.wrap":                         return appStrings().help_CodeWrap
     case "scope.code.numbers":                      return appStrings().help_CodeNumbers
     case "scope.code.blanks":                       return appStrings().help_CodeBlanks
@@ -171,6 +187,15 @@ func commandHelp(id: string)->string
     case "scope.image.zoomMenu":                    return appStrings().help_ImageZoomMenu
     case "scope.image.playPause":                   return appStrings().help_ImagePlayPause
     case "scope.image.playMode":                    return appStrings().help_ImagePlayMode
+    case "scope.image.histogram":                   return appStrings().help_ImageHistogram
+    case "scope.image.showClipping":                return appStrings().help_ImageShowClipping
+    case "scope.image.setChannel":                  return appStrings().help_ImageSetChannel
+    case "scope.image.configureInspection":         return appStrings().help_ImageConfigureInspection
+    case "scope.image.fitWidth":                    return appStrings().help_ImageFitWidth
+    case "scope.image.fitHeight":                   return appStrings().help_ImageFitHeight
+    case "scope.image.setZoom":                     return appStrings().help_ImageSetZoom
+    case "scope.image.smoothScaling":               return appStrings().help_ImageSmoothScaling
+    case "scope.image.pixelGrid":                   return appStrings().help_ImagePixelGrid
     case "scope.midi.configure":                    return appStrings().help_MidiConfigure
     case "scope.midi.zoom25":                       return appStrings().help_MidiZoom25
     case "scope.midi.zoom50":                       return appStrings().help_MidiZoom50
@@ -299,6 +324,12 @@ func commandHelp(id: string)->string
     case "scope.font.nextPage":                     return appStrings().help_FontNextPage
     case "scope.font.back":                         return appStrings().help_FontBack
     case "scope.font.forward":                      return appStrings().help_FontForward
+    case "scope.font.glyph.inspect":                return appStrings().help_FontGlyphInspect
+    case "scope.font.coverage":                     return appStrings().help_FontCoverage
+    case "scope.font.missing":                      return appStrings().help_FontMissing
+    case "scope.font.showRange":                    return appStrings().help_FontShowRange
+    case "scope.font.details.copy":                 return appStrings().help_FontDetailsCopy
+    case "scope.font.details.close":                return appStrings().help_FontDetailsClose
     case "scope.pptx.goToPage":                     return appStrings().help_PptxGoToPage
     case "scope.pptx.previous":                     return appStrings().help_PptxPrevious
     case "scope.pptx.next":                         return appStrings().help_PptxNext

@@ -1636,7 +1636,7 @@ namespace
             sourceArgs = args;
 
         for (auto& arg : args)
-            arg = Match::resolveCallArgumentRef(sema, arg);
+            arg = Match::resolveCandidateArgumentRef(sema, arg);
 
         SmallVector<Symbol*> symbols;
         collectCalleeSymbolsWithFallback(sema, nodeCallee, symbols);

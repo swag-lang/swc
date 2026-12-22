@@ -599,7 +599,9 @@ impl ViewerWindow
             {
                 film.bottomVeil.compact = compact
                 let height = compact ? themeActionButtonSize(metrics) : Viewers.Film.BottomHeight
-                film.commands.resize(film.commands.position.width, height)
+
+                // Only the height changes: the width asked for outlives the narrow cell.
+                film.commands.resize(film.commands.preferredSize.x, height)
             }
 
             if .currentView is Viewers.Sound.Panel as sound

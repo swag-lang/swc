@@ -762,7 +762,7 @@ using Core, Gui, Pixel, Audio
     workspace.openScene([scopeTestFixturePath("png/sample.png"), scopeTestFixturePath("png/title.png")], .SideBySide)
     openViews(ref host, workspace)
     let document = workspace.activeDocument()
-    Swag.require(workspace.hasViewLinks() and workspace.canLinkFraming())
+    Swag.require(workspace.hasViewLinks() and workspace.canLinkFraming() and not workspace.canLinkScroll())
     Swag.require(workspace.hasSceneTransport() and not workspace.canPlayScene())
     Swag.require(not workspace.mediaTimer and not workspace.mediaPlayPause.isVisible())
     Swag.require(document.runCommand(MediaCommands.PlayModes[2]))

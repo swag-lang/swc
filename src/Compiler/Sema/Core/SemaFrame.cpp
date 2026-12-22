@@ -43,20 +43,32 @@ void SemaFrame::pushScopeBindingType(TypeRef type)
     ++scopeBindingCount_;
 }
 
-void SemaFrame::popBindingType()
-{
-    if (bindingTypes_.empty())
-        return;
-
-    bindingTypes_.pop_back();
-    if (scopeBindingCount_ > bindingTypes_.size())
-        scopeBindingCount_ = static_cast<uint32_t>(bindingTypes_.size());
-}
-
 void SemaFrame::clearBindingTypes()
 {
     if (bindingTypes_.size() > scopeBindingCount_)
         bindingTypes_.resize(scopeBindingCount_);
+}
+
+void SemaFrame::resetBindingTypes()
+{
+    bindingTypes_.clear();
+    scopeBindingCount_ = 0;
+}
+
+void SemaFrame::rebaseBindingTypes(std::span<const TypeRef> types, uint32_t scopeCount)
+{
+    SWC_ASSERT(scopeCount <= types.size());
+
+    SmallVector2<TypeRef> rebased;
+    for (const TypeRef typeRef : types.first(scopeCount))
+        rebased.push_back(typeRef);
+    for (const TypeRef typeRef : bindingTypes_.span().subspan(scopeBindingCount_))
+        rebased.push_back(typeRef);
+    for (const TypeRef typeRef : types.subspan(scopeCount))
+        rebased.push_back(typeRef);
+
+    bindingTypes_      = std::move(rebased);
+    scopeBindingCount_ = scopeCount;
 }
 
 void SemaFrame::pushBindingVar(SymbolVariable* sym)

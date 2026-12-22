@@ -7,9 +7,11 @@ using Swag, Core
 
 private const PartPixels      = 128 * 1024
 private const PredictionLanes = 4
-private const BandRows        = 16
-private const MinSlabWidth    = 64
-private const MaxSlabs        = 16
+
+// The blocks have to repay the lock and the wake that announce each one.
+private const BandRows     = 32
+private const MinSlabWidth = 256
+private const MaxSlabs     = 16
 
 // Returns how many parts share rows that need no result from each other.
 func losslessPartCount(width, rows: s32)->s32

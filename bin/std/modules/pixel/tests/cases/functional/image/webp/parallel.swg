@@ -1,7 +1,7 @@
 using Swag, Core
 
-private const LosslessCrc = 2107399056_u32
-private const LossyCrc    = 2868345527_u32
+private const LosslessCrc = 1758714424_u32
+private const LossyCrc    = 1213111530_u32
 
 // Several workers share pictures of this size, whose dimensions leave a partial tile, a partial
 // macroblock, and a partial vector at the edges. Pillow 13.0.0 wrote the files. The checksums come
@@ -11,7 +11,7 @@ private const LossyCrc    = 2868345527_u32
     for name, index in ["rows.lossless.webp", "rows.lossy-with-alpha.webp"]
     {
         let image = expect Image.load(getTestFixturePath(name))
-        Swag.require(image.width == 643 and image.height == 419 and image.pixelFormat == .RGBA8)
+        Swag.require(image.width == 1031 and image.height == 263 and image.pixelFormat == .RGBA8)
         Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == (index ? LossyCrc : LosslessCrc))
     }
 }

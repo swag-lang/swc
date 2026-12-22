@@ -43,10 +43,10 @@ func copyTested(target: [*] u16, source: maybe [*] u16)
     var tested: [2] u16
     copyBound(ref bound[0], ref source[0])
     copyTested(ref tested[0], ref source[0])
-    Swag.assert(bound[0] == 3 and bound[1] == 3)
-    Swag.assert(tested[0] == 3 and tested[1] == 3)
+    Swag.require(bound[0] == 3 and bound[1] == 3)
+    Swag.require(tested[0] == 3 and tested[1] == 3)
 
     copyBound(ref bound[0], null)
     copyTested(ref tested[0], null)
-    Swag.assert(bound[0] == 3 and tested[0] == 3)
+    Swag.require(bound[0] == 3 and tested[0] == 3)
 }

@@ -90,6 +90,13 @@ public impl Outline
         return BBox{raw.minX, raw.minY, raw.maxX, raw.maxY}
     }
 
+    // Returns the bounds of the drawn curves, control points excluded.
+    //
+    // Coordinates use 26.6 fixed-point pixels and are rounded outward, so the box holds every point
+    // of the contours. It is never larger than [[TrueType.Outline.bounds]]. An empty outline returns
+    // a box whose coordinates are all zero.
+    mtd const inkBounds()->BBox => measureInkBounds(me)
+
     // Translates every point by a 26.6 fixed-point offset.
     mtd translate(xOffset, yOffset: s32)
     {
@@ -277,6 +284,102 @@ func buildOutlineCommands(outline: *const Outline)->Array!{OutlineCommand}
     var commands: Array!{OutlineCommand}
     buildOutlineCommandsInto(outline, ref commands)
     return commands
+}
+
+private struct InkRange
+{
+    low:  f64 = Swag.F64.Max
+    high: f64 = -Swag.F64.Max
+}
+
+private impl InkRange
+{
+    mtd include(value: f64)
+    {
+        .low  = Math.min(.low, value)
+        .high = Math.max(.high, value)
+    }
+
+    // A curve leaves the box of its two ends only where its derivative is zero.
+    mtd includeConic(start, control, end: f64)
+    {
+        .include(end)
+        let bend = start - 2 * control + end
+        if bend == 0
+        {
+            return
+        }
+
+        let t = (start - control) / bend
+        if t > 0 and t < 1
+        {
+            .include(start + t * (2 * (control - start) + t * bend))
+        }
+    }
+
+    mtd includeCubic(start, control0, control1, end: f64)
+    {
+        .include(end)
+
+        // The derivative is 3 * (a * t^2 + 2 * b * t + c).
+        let a = end - 3 * control1 + 3 * control0 - start
+        let b = control1 - 2 * control0 + start
+        let c = control0 - start
+        var roots: [2] f64 = [-1, -1]
+        if Math.abs(a) < 1e-9
+        {
+            roots[0] = b == 0 ? -1.0 : -c / (2 * b)
+        }
+        else if b * b >= a * c
+        {
+            let spread = Math.sqrt(b * b - a * c)
+            roots[0] = (-b - spread) / a
+            roots[1] = (-b + spread) / a
+        }
+
+        for t in roots where t > 0 and t < 1
+        {
+            let u = 1 - t
+            .include(u * u * u * start + 3 * u * u * t * control0 + 3 * u * t * t * control1 + t * t * t * end)
+        }
+    }
+}
+
+private func measureInkBounds(outline: *const Outline)->BBox
+{
+    let commands = buildOutlineCommands(outline)
+    if commands.isEmpty()
+    {
+        return {}
+    }
+
+    var x, y: InkRange
+    var pen:  Vector
+    for command in commands
+    {
+        switch #complete command.op
+        {
+        case .MoveTo, .LineTo:
+            pen = command.point
+            x.include(pen.x)
+            y.include(pen.y)
+
+        case .ConicTo:
+            let curve = command.conic
+            x.includeConic(pen.x, curve.control.x, curve.endPoint.x)
+            y.includeConic(pen.y, curve.control.y, curve.endPoint.y)
+            pen = curve.endPoint
+
+        case .CubicTo:
+            let curve = command.cubic
+            x.includeCubic(pen.x, curve.control0.x, curve.control1.x, curve.endPoint.x)
+            y.includeCubic(pen.y, curve.control0.y, curve.control1.y, curve.endPoint.y)
+            pen = curve.endPoint
+        }
+    }
+
+    return BBox{cast(s32, Math.floor(x.low)), cast(s32, Math.floor(y.low)),
+                cast(s32, Math.ceil(x.high)), cast(s32, Math.ceil(y.high))}
 }
 
 func contourSignedArea(points: [..] const Vector)->f64

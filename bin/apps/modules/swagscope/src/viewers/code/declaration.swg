@@ -11,7 +11,7 @@ const QualifierOperator = '∷'_rune     // `::`
 // Syntax families whose declarations are recognized the same way.
 enum SymbolFamily
 {
-    SwagSource
+    Swag
     CLike          // C and C++.
     Managed        // C# and Java.
     JavaScript     // JavaScript and TypeScript.
@@ -124,7 +124,7 @@ impl DeclarationHead
     {
         switch #complete .family
         {
-        case .SwagSource: return .declareSwag()
+        case .Swag:       return .declareSwag()
         case .CLike:      return .declareC()
         case .Managed:    return .declareManaged()
         case .JavaScript: return .declareJavaScript()

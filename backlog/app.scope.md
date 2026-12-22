@@ -177,17 +177,6 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 - Done when: each of those specimens shows its measure, and a listing of a large
   folder reads no more than a few kilobytes per probed file.
 
-### app.scope.030 — Group Explorer tiles under sticky headers
-
-- Evidence: the Explorer now names its order in a quiet sort anchor (`Explorer.sortButton`) in
-  thumbnail and Names modes, but a long folder sorted by date, kind or size still reads as one
-  undivided run of tiles.
-- Next: when the order is by date, kind or size, cut the listing into groups (Today, Yesterday,
-  This week, earlier months; one group per kind; size bands) whose header stays pinned at the top
-  of the scroll while its group is in view. The groups follow the sort anchor; they add no option.
-- Done when: every sorted mode except Name shows its groups in tiles, Names and Details, the
-  pinned header always names the group under it, and keyboard navigation crosses groups.
-
 ### app.scope.031 — Measure folder sizes on demand
 
 - Evidence: the Explorer weighs only the files of the folder it shows; folders have no size, so
@@ -210,18 +199,6 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   header shows a quiet "follows <folder>" link, as the content cell's foot does.
 - Done when: choosing two to four files in an Explorer of a grid scene shows them side by side,
   and every linked cell names the Explorer that feeds it.
-
-### app.scope.034 — Fit the Explorer's density to its cell
-
-- Evidence: the header now gives up its parts in order so the folder name survives the narrowest
-  cell, but the mode stays what the reader chose: a 300 pixel cell still shows Large tiles and a
-  Details listing with every column.
-- Next: an Auto mode, the default, that picks tiles, Names or Details from the cell's width, and
-  Details columns that leave by rank (Type, then Created, then Size) before the name is cut.
-  Typing in the listing jumps to the first matching name instead of opening the filter; the filter
-  keeps Ctrl F and the search glyph.
-- Done when: resizing a cell of a grid changes the density without changing the reader's explicit
-  choice, and type-to-jump works in every mode.
 
 ### app.scope.035 — Show photo folders as photos
 

@@ -764,14 +764,14 @@ the screen to its work.
   Counts and sizes belong to the foot. The folder name appears only in the breadcrumb, as its last
   and strongest level. A chosen item is selected as a cell (see Pointing, focus and selection),
   its details belonging to the sheet.
-  - **Search.** There is no permanent filter field. The search glyph, `Ctrl F` or `/` (or a
-    printable key typed on the listing) opens the filename field in place on the header line,
-    with its match options; Escape puts it away and gives the keys back to the listing. A query
+  - **Search.** There is no permanent filter field. The search glyph, `Ctrl F` or `/`
+    opens the filename field in place on the header line, with its match options; Escape puts it away and gives the keys back to the listing. A query
     in force stays as chips. The match options also hold the scope: this folder, or **Search
     Below** for its subfolders. Results take the place of the listing with their location, a
     search under way offers **Stop** in the foot, and the places it left out are listed there.
     Lifting the query puts the folder back where it was. An empty result offers **Search Below**
-    and **Clear Filter** as quiet links under its sentence.
+    and **Clear Filter** as quiet links under its sentence. Letters typed on the listing jump to
+    the first name they start, and open nothing.
   - **Chips.** Each filter in force, the name looked for, each file fact of the query, the
     search below and a file kind, stands as a small chip
     on the Arc selection ground between the breadcrumb and the View button. Pressing a chip or
@@ -779,11 +779,17 @@ the screen to its work.
     squeezes the path further.
   - **Sort.** In views without column headers, the sort button names the current criterion and
     shows its direction with a chevron. If both cannot fit, they move together into the View sheet.
-    In Details the column headers carry the sort.
+    In Details the column headers carry the sort. An order by date, type or size cuts the listing
+    into groups, folders first: today, yesterday, the last seven days, then months; one group per
+    extension; bands of sizes. A section label opens each group in every view and stays at the top
+    of the page while its group is in view. The groups follow the order and have no option.
   - **View.** The sliders button opens a sheet for the listing mode and **Filter by type**.
     **Auto** is the default listing mode. It uses medium thumbnails when at least 60% of the
     immediate entries are supported images, videos or 3D scenes. Volume roots, empty folders and
-    archives open in Details with Auto. The calculation uses the complete listing and stays
+    archives open in Details with Auto. It follows the width of the cell: below 520, small
+    thumbnails; below 360, Names in place of Details. In Details, a listing too narrow for its
+    columns first narrows the name to 180, then sends columns away, Type first, then Created and
+    Size; the column of the order stays, and all come back with the room. The calculation uses the complete listing and stays
     independent of filters or thumbnail loading. A manual mode is saved for that location until
     the reader selects Auto. In private folders it applies only to the current visit.
     Settings apply as they are chosen and the sheet stays open for further changes. A press

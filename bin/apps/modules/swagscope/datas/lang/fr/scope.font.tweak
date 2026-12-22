@@ -62,3 +62,82 @@ ui_EmbedNoSubset      sans sous-ensemble
 ui_EmbedBitmap        bitmaps seulement
 ui_CopyCharacter      Copier le caractère %
 ui_Name Police
+ui_InspectGlyph            Détails du glyphe
+ui_InspectGlyphNamed       Détails du glyphe %
+ui_GlyphNumber             Glyphe %
+ui_NoCharacter             aucun caractère
+ui_NoOutline               Aucun contour
+ui_UnreadableGlyph         Le contour de ce glyphe est illisible
+ui_Characters              Caractères
+ui_Block                   Bloc
+ui_Script                  Écriture
+ui_GlyphMetrics            Métriques
+ui_Advance                 Avance
+ui_LeftBearing             Approche gauche
+ui_RightBearing            Approche droite
+ui_InkBounds               Limites de l'encre
+ui_ControlBounds           Limites des points
+ui_VerticalAdvance         Avance verticale
+ui_TopBearing              Approche haute
+ui_Outline                 Contour
+ui_OutlineKind             Nature
+ui_PostScriptOutline       programme PostScript
+ui_SimpleOutline           simple
+ui_CompositeOutline        composé
+ui_Contours                Tracés
+ui_Points                  Points
+ui_PointsReading           "% · % sur la courbe"
+ui_Instructions            Instructions
+ui_NoInstructions          aucune
+ui_NotDecoded              Non décodé
+ui_Bytes                   "% octets"
+ui_Components              Composants
+ui_PointAlignment          point % sur %
+ui_UsedBy                  Utilisé par
+ui_MoreGlyphs              "% autres glyphes"
+ui_ColorLayers             Couches de couleur
+ui_TextColor               couleur du texte
+ui_SourceRecord            Source
+ui_Table                   Table
+ui_RecordOffset            Position dans la table
+ui_RecordLength            Longueur
+ui_GlyphClass              Classe GDEF
+ui_ClassNone               aucune
+ui_ClassBase               base
+ui_ClassLigature           ligature
+ui_ClassMark               signe combinant
+ui_ClassComponent          composant
+ui_Substitutions           Substitutions
+ui_Anchors                 Ancres et crénage
+ui_SvgOutlines             Dessins SVG
+ui_ColorBitmaps            Images en couleur
+ui_UnicodeCoverage         Couverture Unicode
+ui_CoverageCaption         "% caractères · % glyphes"
+ui_CharacterMaps           Tables de caractères
+ui_MapFormat               format %
+ui_MapInUse                format % · utilisée
+ui_NoCharacterMap          La police n'a pas de table de caractères
+ui_GlyphsWithoutCharacter  Glyphes sans caractère
+ui_SharedGlyphs            Caractères partageant un glyphe
+ui_OutsideScripts          Usage privé, contrôle ou non attribué
+ui_VariationSelectors      Sélecteurs de variante
+ui_NoVariationSelectors    Aucune séquence de variante
+ui_SelectorReading         "% ordinaires · % glyphes propres"
+ui_Blocks                  Blocs
+ui_Scripts                 Écritures
+ui_CountOf                 "% sur %"
+ui_Covered                 Couvert
+ui_ShowInMap               Afficher dans la table
+ui_MissingCharacters       Caractères manquants
+ui_NoneMissing             Rien ne manque
+ui_MissingCaption          "% sur % caractères différents"
+ui_TextTruncated           Seuls les % premiers caractères ont été vérifiés
+ui_MissingInSample         Caractères manquants du texte d'essai
+ui_MissingInClipboard      Caractères manquants du presse-papiers
+ui_InvalidRange            Un intervalle s'écrit U+0600-U+06FF
+ui_UnknownName             Unicode n'a ni bloc ni écriture nommé %
+ui_NameNotInFont           Cette police n'a aucun caractère de %
+ui_ShowBlock               Afficher le bloc % dans la table des caractères
+ui_ShowScript              Afficher l'écriture % dans la table des caractères
+ui_CopyReadings            Copier les détails
+ui_CloseDetails            Fermer les détails

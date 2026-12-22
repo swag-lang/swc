@@ -324,6 +324,12 @@ func commandHelp(id: string)->string
     case "scope.font.nextPage":                     return appStrings().help_FontNextPage
     case "scope.font.back":                         return appStrings().help_FontBack
     case "scope.font.forward":                      return appStrings().help_FontForward
+    case "scope.font.glyph.inspect":                return appStrings().help_FontGlyphInspect
+    case "scope.font.coverage":                     return appStrings().help_FontCoverage
+    case "scope.font.missing":                      return appStrings().help_FontMissing
+    case "scope.font.showRange":                    return appStrings().help_FontShowRange
+    case "scope.font.details.copy":                 return appStrings().help_FontDetailsCopy
+    case "scope.font.details.close":                return appStrings().help_FontDetailsClose
     case "scope.pptx.goToPage":                     return appStrings().help_PptxGoToPage
     case "scope.pptx.previous":                     return appStrings().help_PptxPrevious
     case "scope.pptx.next":                         return appStrings().help_PptxNext

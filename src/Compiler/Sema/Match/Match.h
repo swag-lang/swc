@@ -65,6 +65,7 @@ namespace Match
     Result ghosting(Sema& sema, const Symbol& sym);
 
     AstNodeRef resolveCallArgumentRef(Sema& sema, AstNodeRef argRef);
+    AstNodeRef resolveCandidateArgumentRef(Sema& sema, AstNodeRef argRef);
     AstNodeRef resolveCallArgumentValueRef(Sema& sema, AstNodeRef argRef);
     void       resolveCallArgumentValues(Sema& sema, SmallVector<AstNodeRef>& outArgs, std::span<const AstNodeRef> args);
 

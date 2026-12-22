@@ -171,7 +171,7 @@ The built-in formats cover these streams.
   constant dimensions. Each picture is a seek point. The reader indexes the picture boundaries
   at open and assumes 25 frames per second because the stream carries no timestamps.
 
-- H.264 Annex B (`.h264` and `.264`) indexes frames and field pairs in a file or memory
+- H.264 Annex B (`.h264` and `.264`) indexes frames, field pairs and lone fields in a file or memory
   stream. Opening scans start codes and slice headers. Seek and planar decode use the
   AVC picture order and preceding IDR. The stream begins at an IDR and uses a stable SPS.
   Memory management control operation 5 (MMCO 5) can restart picture order in any of the three POC types.
@@ -281,8 +281,10 @@ Planar output preserves the decoded chroma layout. Monochrome output provides ne
 chroma planes and retains the source luma range.
 
 Interlaced H.264 streams give whole frames that interleave the lines of their two fields, without
-deinterlacing. Field pairs and macroblock-adaptive frames are both supported. A frame with one field
-is refused, and so is a container sample that holds one field of a pair.
+deinterlacing. Field pairs and macroblock-adaptive frames are both supported. MP4 and Matroska may
+store the two fields of a frame in one sample or in two consecutive ones: either way they are one
+frame, at the time of its first field. A frame with one field shows each row of it twice, except in
+MPEG transport streams, which leave it out as damaged by a lost packet.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

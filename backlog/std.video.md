@@ -56,18 +56,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   fixtures, with exact conformance and reference planes.
 - Related: std.video.001, std.video.009, compiler.codegen.005
 
-### std.video.006 — H.264 field pairs split over container samples are refused
-
-- Evidence: `decode/h264/interlaced.swg` decodes a frame from the access units of one sample, and
-  `annexb.swg` joins both fields before decoding. FFmpeg writes each field of a raw field-coded
-  stream as an MP4 or Matroska sample of its own, which fails with "does not support H.264 access
-  units with a single field". A frame that really has one field fails the same way.
-- Next: pair the samples of two complementary fields when a container track is indexed, keeping
-  timestamps and seek points per frame, then define what a lone field displays.
-- Done when: a field-coded stream remuxed by FFmpeg into MP4 and Matroska gives the frames and
-  timestamps of the Annex B stream, and a lone field matches FFmpeg's output.
-- Related: std.video.049
-
 ### std.video.009 — Extend H.265 range extensions beyond jointly coded planes
 
 - Evidence: existing progressive fixtures cover jointly coded 8-, 10- and 12-bit YCbCr and
@@ -383,7 +371,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   here. Publish the field order with the frame, and finish the index in the background.
 - Done when: the conformance streams match their references, and a DVD title with
   linear PCM sound plays in sync and shows its first picture without a full read.
-- Related: std.video.048, std.video.006
+- Related: std.video.048
 
 ### std.video.050 — Decode ProRes picture tracks in QuickTime files
 

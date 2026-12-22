@@ -6,6 +6,27 @@ using Core, Core.Errors
 private const FileLimit = 32 * 1024 * 1024_u64
 private const NoteLimit = 1_000_000_u64
 
+// Channel messages kept for playback. A capture that holds more is shown without being played.
+private const PerformanceLimit = 4_000_000_u64
+
+// One channel message at its place in the file.
+private struct ChannelMessage
+{
+    tick:   u64
+    order:  u32     // Rank in the file, which orders the messages of one tick.
+    track:  u32
+    status: u8
+    data1:  u8
+    data2:  u8
+}
+
+// The channel messages gathered while the tracks are parsed.
+private struct Recording
+{
+    messages: Array!{ChannelMessage}
+    isKept:   bool     // Cleared for a score that is not to be played.
+}
+
 // One sounding note, from its note-on tick to its note-off tick.
 struct Note
 {
@@ -59,7 +80,16 @@ struct KeySignature
     minor:  bool
 }
 
-// A Standard MIDI File reduced to what the piano roll shows: its notes, tracks, and timing.
+// A stretch of the score read at one speed, from `tick` on.
+struct TimeSegment
+{
+    tick:           u64
+    seconds:        f64     // Time of `tick`.
+    secondsPerTick: f64
+}
+
+// A Standard MIDI File reduced to what the piano roll shows and plays: its notes, tracks, timing
+// and channel messages.
 struct Document
 {
     title:           String     // The sequence name the first track carries, or the file name.
@@ -71,6 +101,9 @@ struct Document
     tempos:          Array!{Tempo}
     timeSignatures:  Array!{TimeSignature}
     keySignatures:   Array!{KeySignature}
+    timeline:        Array!{TimeSegment}     // The speeds of the score in order; the first starts at tick 0.
+    performance:     Array!{Audio.Midi.Event}     // Channel messages of a playable score, grouped by track.
+    isPlayable:      bool                    // Whether `performance` holds the whole score.
     durationTicks:   u64
     durationSeconds: f64
     longestNote:     u64     // Length in ticks of the longest note.
@@ -103,8 +136,79 @@ private func keySignatureName(sharps: s32)->string
     return "?"
 }
 
+impl TimeSegment
+{
+    mtd const secondsAt(tick: f64)->f64 => .seconds + (tick - cast(f64, .tick)) * .secondsPerTick
+}
+
 impl Document
 {
+    // Returns the place in the score reached after `seconds`, in ticks and fractions of a tick.
+    mtd const tickAtSeconds(seconds: f64)->f64
+    {
+        if .timeline.isEmpty()
+        {
+            return 0
+        }
+
+        let segment = ref .timeline[.segmentAt(seconds)]
+        return cast(f64, segment.tick) + Math.max(seconds - segment.seconds, 0) / segment.secondsPerTick
+    }
+
+    // Returns the time `tick` is reached at, in seconds.
+    mtd const secondsAtTick(tick: f64)->f64
+    {
+        var first = 0_u64
+        var last  = .timeline.count
+        while first < last
+        {
+            let middle = first + (last - first) / 2
+            if cast(f64, .timeline[middle].tick) <= tick
+            {
+                first = middle + 1
+            }
+            else
+            {
+                last = middle
+            }
+        }
+
+        return first ? .timeline[first - 1].secondsAt(tick) : 0
+    }
+
+    // Returns the tempo in force after `seconds`, in quarter notes per minute, or zero for a score
+    // timed by film frames, which has none.
+    mtd const beatsPerMinuteAt(seconds: f64)->f64
+    {
+        if .division & 0x8000 or .timeline.isEmpty()
+        {
+            return 0
+        }
+
+        return 60 / (.timeline[.segmentAt(seconds)].secondsPerTick * cast(f64, .division))
+    }
+
+    // Returns the last segment that starts at or before `seconds`.
+    private mtd const segmentAt(seconds: f64)->u64
+    {
+        var first = 0_u64
+        var last  = .timeline.count
+        while first < last
+        {
+            let middle = first + (last - first) / 2
+            if .timeline[middle].seconds <= seconds
+            {
+                first = middle + 1
+            }
+            else
+            {
+                last = middle
+            }
+        }
+
+        return first ? first - 1 : 0
+    }
+
     // Returns the first time signature as numerator/denominator, or 4/4 when the file declares none.
     mtd const meterText()->String
     {
@@ -327,7 +431,7 @@ private func closeNote(document: *Document, active: *u64, tick: u64)
 // Parses the events of one track chunk, adding its notes, tempos, and time and key signatures to
 // `document`. Fails on any malformed event; notes still sounding at the end of the track are closed
 // there.
-private func parseTrack(document: *Document, bytes: [..] const u8, trackIndex: u32, at, end: u64) fail
+private func parseTrack(document: *Document, recording: *Recording, bytes: [..] const u8, trackIndex: u32, at, end: u64) fail
 {
     var track:   Track
     var active:  [16 * 128] u64
@@ -387,6 +491,19 @@ private func parseTrack(document: *Document, bytes: [..] const u8, trackIndex: u
             }
 
             scan += count
+
+            if recording.isKept
+            {
+                if recording.messages.count < PerformanceLimit
+                {
+                    recording.messages.add({tick, cast(u32, recording.messages.count), trackIndex, status, data1, data2})
+                }
+                else
+                {
+                    recording.isKept = false
+                    recording.messages.free()
+                }
+            }
 
             // The first program a track selects names the instrument it plays.
             if kind == 0xC and track.program < 0
@@ -500,6 +617,11 @@ private func parseTrack(document: *Document, bytes: [..] const u8, trackIndex: u
     document.tracks.add(#move track)
 }
 
+private func secondsPerTick(microsPerQuarter, division: u64)->f64
+{
+    return cast(f64, microsPerQuarter) / (cast(f64, division) * 1_000_000)
+}
+
 // Times the score and its tempo marks from the SMPTE clock or by walking the tempo map from
 // the default of 120 beats per minute. Format 2 has no shared elapsed-time axis for its marks.
 private func computeDuration(document: *Document)
@@ -513,6 +635,7 @@ private func computeDuration(document: *Document)
         if frames > 0 and ticks > 0
         {
             let ticksPerSecond = frames * ticks
+            document.timeline.add({0, 0, 1 / ticksPerSecond})
             document.durationSeconds = cast(f64, document.durationTicks) / ticksPerSecond
             if shared
             {
@@ -535,6 +658,7 @@ private func computeDuration(document: *Document)
     document.tempos.sort(func(a, b) => a.tick <=> b.tick)
     var previous: u64
     var micros = 500_000_u64
+    document.timeline.add({0, 0, secondsPerTick(micros, quarter)})
     for ref tempo in document.tempos where tempo.tick <= document.durationTicks
     {
         document.durationSeconds += cast(f64, tempo.tick - previous) * cast(f64, micros)
@@ -546,17 +670,51 @@ private func computeDuration(document: *Document)
 
         previous = tempo.tick
         micros   = tempo.microsPerQuarter
+        document.timeline.add({tempo.tick, document.durationSeconds, secondsPerTick(micros, quarter)})
     }
 
     document.durationSeconds += cast(f64, document.durationTicks - previous) * cast(f64, micros)
                                 / (cast(f64, quarter) * 1_000_000)
 }
 
-// Loads and parses a Standard MIDI File.
+// Gives the document the messages of `recording`, in playing order and at their time.
+//
+// The tracks of a format 2 file are pieces of their own, which nothing plays together: only a file
+// with one track is playable.
+private func publishPerformance(document: *Document, recording: *Recording)
+{
+    if not recording.isKept or document.timeline.isEmpty() or
+       (document.format == 2 and document.tracks.count != 1)
+    {
+        return
+    }
+
+    recording.messages.sort(func(a, b) => a.tick == b.tick ? a.order <=> b.order : a.tick <=> b.tick)
+    document.performance.reserve(recording.messages.count)
+    var at = 0_u64
+    for message in recording.messages
+    {
+        while at + 1 < document.timeline.count and document.timeline[at + 1].tick <= message.tick
+        {
+            at += 1
+        }
+
+        document.performance.add({document.timeline[at].secondsAt(cast(f64, message.tick)), message.track, message.status, message.data1, message.data2})
+    }
+
+    document.isPlayable = true
+}
+
+// Loads and parses a Standard MIDI File, with the messages that play it.
+//
+// Fails as [[readDocument]] does.
+func loadDocument(fileName: string)->Document fail => try readDocument(fileName, keepsPerformance: true)
+
+// Loads and parses a Standard MIDI File, and keeps its channel messages when `keepsPerformance`.
 //
 // Fails when the file cannot be read, is over 32 MiB, has a malformed header, track chain, or
 // event, or holds more notes than the viewer can display safely.
-func loadDocument(fileName: string)->Document fail
+func readDocument(fileName: string, keepsPerformance: bool)->Document fail
 {
     let info = try File.info(fileName)
     if info.size > FileLimit
@@ -592,7 +750,8 @@ func loadDocument(fileName: string)->Document fail
         fail InvalidFormatError{Errors.mkString(texts().err_Header)}
     }
 
-    var scan = 8 + headerLength
+    var recording = Recording{isKept: keepsPerformance}
+    var scan      = 8 + headerLength
     for trackIndex in result.declaredTracks
     {
         if not hasBytes(bytes, scan, 8) or not matchesAt(bytes, scan, "MTrk")
@@ -607,7 +766,7 @@ func loadDocument(fileName: string)->Document fail
             fail InvalidFormatError{Errors.mkString(texts().err_Track)}
         }
 
-        try parseTrack(ref result, bytes, trackIndex, body, body + length)
+        try parseTrack(ref result, ref recording, bytes, trackIndex, body, body + length)
         scan = body + length
     }
 
@@ -634,5 +793,6 @@ func loadDocument(fileName: string)->Document fail
     result.timeSignatures.sort(func(a, b) => a.tick <=> b.tick)
     result.keySignatures.sort(func(a, b) => a.tick <=> b.tick)
     computeDuration(ref result)
+    publishPerformance(ref result, ref recording)
     return result
 }

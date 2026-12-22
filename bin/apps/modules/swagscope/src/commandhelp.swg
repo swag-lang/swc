@@ -182,6 +182,20 @@ func commandHelp(id: string)->string
     case "scope.midi.fit":                          return appStrings().help_MidiFit
     case "scope.midi.zoomMenu":                     return appStrings().help_MidiZoomMenu
     case "scope.midi.tempoMarks":                   return appStrings().help_MidiTempoMarks
+    case "scope.midi.playPause":                    return appStrings().help_MidiPlayPause
+    case "scope.midi.stop":                         return appStrings().help_MidiStop
+    case "scope.midi.seekBackward":                 return appStrings().help_MidiSeekBackward
+    case "scope.midi.seekForward":                  return appStrings().help_MidiSeekForward
+    case "scope.midi.goToBeginning":                return appStrings().help_MidiGoToBeginning
+    case "scope.midi.goToTime":                     return appStrings().help_MidiGoToTime
+    case "scope.midi.mute":                         return appStrings().help_MidiMute
+    case "scope.midi.volumeUp":                     return appStrings().help_MidiVolumeUp
+    case "scope.midi.volumeDown":                   return appStrings().help_MidiVolumeDown
+    case "scope.midi.follow":                       return appStrings().help_MidiFollow
+    case "scope.midi.playMode":                     return appStrings().help_MidiPlayMode
+    case "scope.midi.muteTrack":                    return appStrings().help_MidiMuteTrack
+    case "scope.midi.soloTrack":                    return appStrings().help_MidiSoloTrack
+    case "scope.midi.hearAllTracks":                return appStrings().help_MidiHearAllTracks
     case "scope.sound.goToLandmark":                return appStrings().help_SoundGoToLandmark
     case "scope.sound.goToTime":                    return appStrings().help_SoundGoToTime
     case "scope.sound.playPause":                   return appStrings().help_SoundPlayPause

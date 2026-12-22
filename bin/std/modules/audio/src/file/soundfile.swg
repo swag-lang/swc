@@ -194,6 +194,7 @@ struct SoundFile
         packetStarts:        Array!{u64}             // Decoded sample-frame start of every packet.
         decoderConfig:       Array!{u8}              // Codec initialization bytes copied from the container.
         packetCodecResolver: maybe PacketCodecResolver
+        sampleSource:        maybe ISampleSource     // Computes the samples of a sound that stores none.
         mediaName:           Array!{u8}     // Human-readable track name copied from the container.
         mediaLanguage:       Array!{u8}     // Media language code copied from the container.
         leadingTrim:         u64            // Decoded priming frames before audible frame zero.
@@ -320,10 +321,17 @@ impl SoundFile
     // `offset` is relative to the first payload byte. The range is clamped at the payload end,
     // and an offset at or beyond that end returns an empty array. A prefetched sound copies from
     // memory; a streamed sound opens its own [[Core.ByteSource]] on the file and can therefore
-    // be sampled independently of any voice reading the same file.
+    // be sampled independently of any voice reading the same file. A sound made by
+    // [[Audio.SoundFile.fromSource]] has no payload apart from the voice that plays it and fails with
+    // [[Core.Errors.UnsupportedFormatError]].
     mtd const readPayload(offset, count: u64)->Array!{u8} fail
     {
         var result: #returntype
+        if .sampleSource
+        {
+            fail UnsupportedFormatError{"a computed sound has no stored payload"}
+        }
+
         if not count or offset >= .dataSize
         {
             return result
@@ -450,6 +458,44 @@ impl SoundFile
         case .Wav:  return Wav.openFile(path, preloadData)
         case .Aiff: return Aiff.openFile(path, preloadData)
         }
+    }
+
+    // Creates a sound whose samples `source` computes as a voice plays it.
+    //
+    // The sound is `frameCount` frames of interleaved PCM16 long, over one through eight channels.
+    // It borrows `source`, which must outlive it and every voice made from it, and which one voice
+    // reads at a time. Fails with [[Core.Errors.BadParameterError]] on a zero sample rate or a channel
+    // count out of range, and with [[Core.Errors.OverflowError]] on a sound too long to address.
+    func fromSource(source: ISampleSource, sampleRateHz, channels: u32, frameCount: u64)->SoundFile fail
+    {
+        if not sampleRateHz or not channels or channels > 8
+        {
+            fail BadParameterError{"a computed sound needs a sample rate and one to eight channels"}
+        }
+
+        let bytesPerFrame = cast(u64, channels) * 2
+        if frameCount > Swag.U64.Max / bytesPerFrame
+        {
+            fail OverflowError{"computed sound exceeds the supported size"}
+        }
+
+        with var result: #returntype
+        {
+            .sampleSource       = source
+            .encoding           = .Pcm16
+            .sampleRate         = sampleRateHz
+            .channelCount       = channels
+            .bitsPerSample      = 16
+            .validBitsPerSample = 16
+            .waveSpeakerMask    = channels == 1 ? 0x0004 : channels == 2 ? 0x0003 : 0
+            .frameCount         = frameCount
+            .dataSize           = frameCount * bytesPerFrame
+            .durationSeconds    = frameSeconds(frameCount, sampleRateHz)
+            .availableFields    = .Format | .SampleRate | .ChannelCount | .BitsPerSample |
+                                  .ValidBitsPerSample | .Duration | .FrameCount | .Data
+        }
+
+        return result
     }
 
     // Creates a streamed compressed sound from a container's packet index.

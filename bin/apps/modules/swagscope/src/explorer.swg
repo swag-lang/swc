@@ -263,6 +263,8 @@ struct Explorer
     dragOrigin:            Math.Point
     dragPath:              String
     draggingFile:          bool
+    dragEntry:              u64 = Swag.U64.Max
+    dragListing:            u64
     previews:              Array!{*ExplorerPreview}     // Stable task storage while the runtime owns each preview.
     generation:            u64
     selectedFiles:         Array!{u64}
@@ -3455,6 +3457,7 @@ impl Explorer
         let source = .dragSource
         .dragSource = null
         .dragPath.clear()
+        .dragEntry = Swag.U64.Max
         if source and source.mouseCapture() == source
         {
             source.releaseMouse()
@@ -3468,7 +3471,7 @@ impl Explorer
         // The middle button opens what it points at in a tab of its own, as a browser does.
         if evt.button == .Middle
         {
-            if evt.kind == .Released and not .listing.isArchive
+            if evt.kind == .Released
             {
                 let row = source == .grid ? .grid.rowAt(source.surfaceToLocal(evt.surfacePos)) : cast(u64, .list.rowAt(evt.surfacePos))
                 if row < .shown.count
@@ -3483,18 +3486,15 @@ impl Explorer
         if evt.kind == .Pressed and evt.button == .Left
         {
             .clearFileDrag()
-            if .listing.isArchive
-            {
-                return false
-            }
-
             let row = source == .grid ? .grid.rowAt(source.surfaceToLocal(evt.surfacePos)) : cast(u64, .list.rowAt(evt.surfacePos))
             if row < .shown.count
             {
                 let entry = ref .entries[.shown[row]]
-                if not entry.directory and not entry.path.isEmpty()
+                if .isReaderEntry(.shown[row]) and not entry.path.isEmpty()
                 {
                     .dragPath   = entry.path
+                    .dragEntry  = .shown[row]
+                    .dragListing = .listingRevision
                     .dragOrigin = evt.surfacePos
                     .dragSource = source
                     source.captureMouse()
@@ -3534,11 +3534,51 @@ impl Explorer
             return false
         }
 
+        var archive: String
+        var member: Viewers.Archive.ZipEntry
+        var version: File.Version
         var data: DragData
-        data.addFile(.dragPath)
+        let index = .dragEntry
+        let revision = .dragListing
+        if .listing.isContainer()
+        {
+            if not .hasArchiveEntry(index) or revision != .listingRevision
+            {
+                .clearFileDrag()
+                return true
+            }
+
+            let entry = ref .entries[index]
+            archive = .listing.path
+            version = .listing.sourceRevision()
+            if .listing.isArchive
+            {
+                member = .listing.archive.entries[entry.archiveIndex]
+            }
+            let chunk = entry.chunkId
+            data.addContent(entry.name, func|ref archive, ref version, ref member, chunk|()->Array!{u8}
+            {
+                if not chunk.isNull()
+                {
+                    return catch readSccEntry(archive, chunk, version) orelse {}
+                }
+                return catch Viewers.Archive.Zip.loadEntry(archive, ref member, expectedVersion: version) orelse {}
+            })
+        }
+        else
+        {
+            data.addFile(.dragPath)
+        }
+
         .clearFileDrag()
         .draggingFile = true
-        defer .draggingFile = false
+        .dragEntry    = index
+        .dragListing  = revision
+        defer
+        {
+            .draggingFile = false
+            .dragEntry    = Swag.U64.Max
+        }
         discard source.startDrag(ref data, .Copy)
         return true
     }

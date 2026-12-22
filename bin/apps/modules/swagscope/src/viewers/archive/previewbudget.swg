@@ -57,6 +57,20 @@ impl PreviewBudget
         return {members: .members + 1, unpackedBytes: .unpackedBytes + entry.uncompressedSize}
     }
 
+    mtd openEntry(archiveFileName: string, entry: *const ZipEntry, pool: *PreviewPool, sourceRange: maybe *MemberRange = null, expectedVersion: File.Version = {})->String fail
+    {
+        let next = try .child(entry)
+        var name = String.from(Path.fileName(entry.path) orelse "entry.bin")
+        if not Path.isValidFileName(name)
+        {
+            name = "entry.bin"
+        }
+
+        let result = try Zip.openEntry(archiveFileName, entry, name, pool, sourceRange, expectedVersion)
+        deref me = next
+        return result
+    }
+
     // Checks the complete route before writing another preview file. The result belongs to that
     // file alone, and is published only after the archive validates and writes the entry.
     mtd const extractEntry(archiveFileName: string,

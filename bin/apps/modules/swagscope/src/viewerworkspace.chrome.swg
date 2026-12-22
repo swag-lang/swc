@@ -1053,6 +1053,11 @@ impl ViewerWorkspace
             return true
         }
 
+        if not onTabs and evt.data.hasContents() and .dropContainerContent(evt)
+        {
+            return true
+        }
+
         let effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
         if not evt.data.hasFiles() or evt.data.files.count > MaxViews or effect == .None
         {

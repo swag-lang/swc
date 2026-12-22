@@ -493,7 +493,8 @@ impl ViewerWorkspace
             case KeyEvent as key:
                 return key.target != null and workspace.routeSceneKey(key, key.target)
 
-            case DragDropEvent as drag where drag.data.hasFiles() and (workspace.isTiled() or workspace.documentCount() > 1):
+            case DragDropEvent as drag where (drag.data.hasFiles() or drag.data.hasContents()) and
+                                             (workspace.isTiled() or workspace.documentCount() > 1):
 
                 // A cell owns its file drops. An explorer still ignores its own drag.
                 let explorer = workspace.activeDocument().explorer

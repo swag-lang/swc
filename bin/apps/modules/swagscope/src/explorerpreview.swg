@@ -620,35 +620,29 @@ impl ExplorerPreview
         var file = String.from(media)
         if not .archivePath.isEmpty()
         {
-            var plugin: u64
-            const ContentLimit = 32 * 1024 * 1024_u64
-            if .opening and .openAction == null and .previewIndex and
-               .entry.uncompressedSize <= ContentLimit and .entry.compressedSize <= ContentLimit and
-               .previewIndex.namePlugin(.path, ref plugin) and .previewIndex.plugins[plugin].readsContent
+            if .openAction == ViewerCommands.OpenDefault or .openAction == ViewerCommands.OpenWith
             {
-                discard try .archiveBudget.child(ref .entry)
-                .content = try Viewers.Archive.Zip.loadEntry(.archivePath, ref .entry, ref .archiveRange, .archiveVersion)
-                .openedContent = true
-                return
-            }
+                let extension = Path.extension(.path) orelse ".bin"
+                var name = Format.toString("scope-preview-%", Guid64.random())
+                name += extension
+                if extension.count > 24 or not Path.isValidFileName(name)
+                {
+                    name = Format.toString("scope-preview-%.bin", Guid64.random())
+                }
 
-            var extension = String.from(Path.extension(.path) orelse ".bin")
-            if extension.length > 24
+                let temporary = Path.combine(Env.getSpecialDirectory(.Temp), name)
+                .archiveBudget = try .archiveBudget.extractEntry(.archivePath, ref .entry, temporary, ref .archiveRange, .archivePool, .archiveVersion)
+                .temporary = temporary
+            }
+            else if let pool = .archivePool
             {
-                extension = ".bin"
+                .temporary = try .archiveBudget.openEntry(.archivePath, ref .entry, pool, ref .archiveRange, .archiveVersion)
             }
-
-            var name = Format.toString("scope-preview-%", Guid64.random())
-            name += extension
-            if not Path.isValidFileName(name)
+            else
             {
-                fail Errors.InvalidFormatError{}
+                fail Errors.BadParameterError{}
             }
-
-            let temporary = Path.combine(Env.getSpecialDirectory(.Temp), name)
-            .archiveBudget = try .archiveBudget.extractEntry(.archivePath, ref .entry, temporary, ref .archiveRange, .archivePool, .archiveVersion)
-            .temporary     = temporary
-            file           = .temporary
+            file = .temporary
             if not .opening and .previewIndex
             {
                 .readerKey = .previewIndex.previewReader(file, .path, "")

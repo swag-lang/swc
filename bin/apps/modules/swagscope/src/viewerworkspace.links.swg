@@ -823,6 +823,53 @@ impl ViewerWorkspace
         return false
     }
 
+    mtd dropContainerContent(evt: *DragDropEvent)->bool
+    {
+        let scene = .scene()
+        if not scene or not scene.linked or not scene.links.explorer or scene.compared
+        {
+            return false
+        }
+
+        for ref view, index in scene.views
+        {
+            let explorer = view.document?.explorer
+            if not explorer or not explorer.draggingFile or not explorer.listing.isContainer()
+            {
+                continue
+            }
+
+            let entry = explorer.dragEntry
+            let cell  = .explorerContentCell(scene, index)
+            if cell == Swag.U64.Max or not explorer.hasArchiveEntry(entry) or explorer.dragListing != explorer.listingRevision
+            {
+                return false
+            }
+
+            let target = scene.viewInCell(cell)
+            let rect = target == Swag.U64.Max ? .gridCellRect(scene, cell) : .dropRect(scene, target)
+            if not rect.contains(.surfaceToLocal(evt.surfacePos)) or not evt.allowed.has(.Copy)
+            {
+                .clearDropHighlight()
+                return false
+            }
+
+            if evt.kind == .Drop
+            {
+                .clearDropHighlight()
+                discard .openLinkedContainerEntry(explorer, entry)
+            }
+            else
+            {
+                .dropView = cell
+                .dropHighlight?.showTargetIn(rect)
+            }
+            evt.effect = .Copy
+            return true
+        }
+        return false
+    }
+
     // Opens a folder viewer in the linked content cell while the source Explorer stays available.
     mtd openLinkedExplorerLocation(source: *ViewerWindow, request: *LocationViewRequest)->bool
     {

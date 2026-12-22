@@ -382,6 +382,19 @@ func selectedPath(explorer: *Explorer)->string
     completeArchiveMemberOpen(ref host, replay)
     completeQueuedViewerFile(ref host, destination)
     Swag.require(Utf8.endsWith(destination.logicalFile(), "/B.txt"))
+
+    var data: DragData
+    data.addContent(String.from("A.txt"), "A.txt")
+    listing.draggingFile = true
+    listing.dragEntry    = listing.shown[0]
+    listing.dragListing  = listing.listingRevision
+    var drop = DragDropEvent{kind: .Drop, data: ref data, surfacePos: destination.surfaceRect().center(), allowed: .Copy}
+    Swag.require(workspace.dropFiles(ref drop) and drop.effect == .Copy)
+    listing.draggingFile = false
+    listing.dragEntry = Swag.U64.Max
+    completeArchiveMemberOpen(ref host, replay)
+    completeQueuedViewerFile(ref host, destination)
+    Swag.require(destination.linkedFileSource == left and Utf8.endsWith(destination.logicalFile(), "/A.txt"))
 }
 
 struct DelayedFileView

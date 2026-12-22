@@ -803,13 +803,7 @@ impl Zip
         return result
     }
 
-    // Writes one validated archive entry to `destination`, where an embedded file viewer opens it.
-    func extractEntry(archiveFileName: string,
-                      entry: *const ZipEntry,
-                      destination: string,
-                      sourceRange: maybe *MemberRange = null,
-                      pool: maybe *PreviewPool = null,
-                      expectedVersion: File.Version = {}) fail
+    private func reserveEntry(archiveFileName: string, entry: *const ZipEntry, key: string, pool: maybe *PreviewPool, expectedVersion: File.Version, cachedBytes: *Array!{u8})->bool fail
     {
         if entry.isDebian
         {
@@ -827,7 +821,6 @@ impl Zip
         }
 
         try checkArchiveCancellation()
-        var plain: Array!{u8}
         var cached = false
         if pool
         {
@@ -847,7 +840,7 @@ impl Zip
                     }
 
                     try checkArchiveVersion(expectedVersion, version)
-                    cached = try pool.reserveTarMember(destination, version, entry, ref plain)
+                    cached = try pool.reserveTarMember(key, version, entry, cachedBytes)
                 }
             }
 
@@ -855,10 +848,39 @@ impl Zip
             {
                 let memberWork = Math.min(entry.compressedSize, PreviewLimit) + Math.min(entry.uncompressedSize, PreviewLimit)
                 let work       = entry.isZstdTar ? ZstdTarWorkLimit : (entry.isGzip ? GzipWorkLimit : memberWork)
-                try pool.reserve(destination, entry.uncompressedSize, work)
+                try pool.reserve(key, entry.uncompressedSize, work)
             }
         }
 
+        return cached
+    }
+
+    // Publishes a validated member as a read-only file in memory. The pool owns its name.
+    func openEntry(archiveFileName: string, entry: *const ZipEntry, fileName: string, pool: *PreviewPool, sourceRange: maybe *MemberRange = null, expectedVersion: File.Version = {})->String fail
+    {
+        let key = Guid128.random().toString()
+        var plain: Array!{u8}
+        let cached = try reserveEntry(archiveFileName, entry, key, pool, expectedVersion, ref plain)
+        defer pool.finish(key, written: false, needsCleanup: false)
+        if not cached
+        {
+            plain = try loadEntryBytes(archiveFileName, entry, sourceRange, expectedVersion)
+        }
+        try checkArchiveCancellation()
+        var file = try File.MemoryFile.create(fileName, #move plain)
+        return try pool.publishMemory(key, #move file)
+    }
+
+    // Writes one validated archive entry to an explicit destination.
+    func extractEntry(archiveFileName: string,
+                      entry: *const ZipEntry,
+                      destination: string,
+                      sourceRange: maybe *MemberRange = null,
+                      pool: maybe *PreviewPool = null,
+                      expectedVersion: File.Version = {}) fail
+    {
+        var plain: Array!{u8}
+        let cached = try reserveEntry(archiveFileName, entry, destination, pool, expectedVersion, ref plain)
         var ownsDestination = false
         var written         = false
         defer

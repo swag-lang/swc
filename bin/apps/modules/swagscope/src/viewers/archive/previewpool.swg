@@ -9,6 +9,7 @@ private struct PreviewReservation
     bytes:   u64
     work:    u64
     retired: bool
+    inMemory: bool
 }
 
 private struct CachedTar
@@ -28,6 +29,7 @@ struct PreviewPool
     {
         mutex:         Swag.Mutex
         reservations:  Array!{PreviewReservation}
+        memoryFiles:   Array!{File.MemoryFile}
         tar:           CachedTar
         tarGeneration: u64
         listingWork:   u64
@@ -236,9 +238,38 @@ impl PreviewPool
         }
     }
 
+    // Replaces the worker's reservation key with the process-local filename it published.
+    mtd publishMemory(key: string, file: #move File.MemoryFile)->String fail
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        for ref reservation in .reservations where reservation.file == key
+        {
+            let path = String.from(file.path())
+            reservation.file     = path
+            reservation.inMemory = true
+            reservation.work     = 0
+            .memoryFiles.add(#move file)
+            return path
+        }
+
+        fail Errors.BadParameterError{}
+    }
+
     private mtd deleteReservation(index: u64)
     {
         let reservation = ref .reservations[index]
+        if reservation.inMemory
+        {
+            for ref file, i in .memoryFiles where file.path() == reservation.file
+            {
+                .memoryFiles.removeAtOrdered(i)
+                break
+            }
+            .reservations.removeAtOrdered(index)
+            return
+        }
+
         catch File.delete(reservation.file) as err
         {
             if not (err is Errors.FileNotFoundError)
@@ -254,7 +285,7 @@ impl PreviewPool
     mtd opDrop()
     {
         // All child workers have exited when the owning window releases its storage.
-        for ref reservation in .reservations
+        for ref reservation in .reservations where not reservation.inMemory
         {
             discard catch File.delete(reservation.file)
         }

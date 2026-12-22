@@ -120,6 +120,7 @@ struct ZipEntryExtract
     pool:            maybe *PreviewPool
     error:           String
     linkTarget:      String
+    prepared:        String
 }
 
 impl ZipEntryExtract
@@ -141,6 +142,7 @@ impl ZipEntryExtract
         .pool            = pool
         .error.clear()
         .linkTarget.clear()
+        .prepared.clear()
 
         let operation = me
         .submit(func|operation|()
@@ -151,12 +153,20 @@ impl ZipEntryExtract
                 {
                     operation.linkTarget = try Zip.loadLinkTarget(operation.archiveFileName, ref operation.entry)
                 }
-                else
+                else if not operation.destination.isEmpty()
                 {
                     operation.budget = try operation.budget.extractEntry(operation.archiveFileName,
                                                                          ref operation.entry,
                                                                          operation.destination,
                                                                          pool: operation.pool)
+                }
+                else if let pool = operation.pool
+                {
+                    operation.prepared = try operation.budget.openEntry(operation.archiveFileName, ref operation.entry, pool)
+                }
+                else
+                {
+                    fail Errors.BadParameterError{}
                 }
             } as e
             {
@@ -186,12 +196,15 @@ impl ZipEntryExtract
         }
 
         .wait()
+        .pool?.remove(.prepared)
+        .prepared.clear()
         return true
     }
 
     mtd opDrop()
     {
         .wait()
+        .pool?.remove(.prepared)
     }
 }
 
@@ -542,6 +555,7 @@ private impl Panel
             }
 
             let error = .extract.finish()
+            .previewFile = #move .extract.prepared
             if not error.isEmpty()
             {
                 // Failed extraction never transfers ownership of the destination file.
@@ -598,17 +612,7 @@ private impl Panel
             return
         }
 
-        var extension = String.from(Path.extension(entry.path) orelse ".bin")
-        let safeName  = Format.toString("entry%", extension)
-        if extension.length > 24 or not Path.isValidFileName(safeName)
-        {
-            extension = ".bin"
-        }
-
-        var tempName = Format.toString("swagscope-archive-%", Guid64.random())
-        tempName     += extension
-        .previewFile = Path.combine(Env.getSpecialDirectory(.Temp), tempName)
-        .extract.start(.sourceFile, entry, .previewFile, me, budget: .budget, pool: .previewPool)
+        .extract.start(.sourceFile, entry, "", me, budget: .budget, pool: .previewPool)
     }
 
     mtd showLinkTarget()

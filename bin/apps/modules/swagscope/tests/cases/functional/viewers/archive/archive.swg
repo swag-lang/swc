@@ -135,9 +135,10 @@ func buildZipLinkFixture()->Array!{u8}
     {
         openArchiveMember(ref host, explorer, index)
         completeQueuedViewerFile(ref host, window)
-        Swag.require(window.hasCurrentContent and Slice.equals(window.currentContent.toSlice(), entry.plain.toSlice()))
+        let opened = expect File.readAllBytes(window.currentFile)
+        Swag.require(Slice.equals(opened.toSlice(), entry.plain.toSlice()))
         Swag.require(window.logicalFile() == Format.toString("%/%", path, entry.name))
-        Swag.require(not File.exists(window.currentFile) and explorer.temporaryFiles.isEmpty())
+        Swag.require(not Directory.exists(unwrap Path.directoryName(window.currentFile)))
         if index == 0
         {
             Swag.require(window.currentView is Picture.Panel)
@@ -879,6 +880,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
         completeQueuedViewerFile(ref host, window)
         completeExplorer(ref host, explorer)
         let child = unwrap explorer.tryFindArchiveChild(explorer.listing.path)
+        Swag.require(not Directory.exists(unwrap Path.directoryName(explorer.listing.path)))
         Swag.require(child.parentPath == parentPath and child.parentVersion.sameVersion(parentVersion))
         Swag.require(child.path == Format.toString("%/inside.zip", parentPath) and child.member.path == "inside.zip")
         Swag.require(child.packedRange.known and child.packedRange.length == child.member.compressedSize)

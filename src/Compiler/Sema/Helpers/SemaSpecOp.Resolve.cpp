@@ -1249,31 +1249,50 @@ Result SemaSpecOp::tryResolveDataOf(Sema& sema, AstNodeRef exprRef, SymbolFuncti
     return tryResolveReceiverOnlySpecOp(sema, outCalledFn, outHandled, exprRef, opDataId, false);
 }
 
+namespace
+{
+    struct VisitCall
+    {
+        SmallVector<Symbol*>      candidates;
+        std::array<AstNodeRef, 1> args;
+        AstNodeRef                receiverRef;
+    };
+
+    // Collect the 'opVisit' overloads a foreach can call, with the arguments they are matched
+    // against. No candidate means the expression has no such operator.
+    Result prepareVisitCall(Sema& sema, VisitCall& outCall, const AstForeachStmt& node)
+    {
+        const SemaNodeView  exprView(sema, node.nodeExprRef, SemaNodeViewPartE::Type);
+        const SymbolStruct* ownerStruct = structSpecOpOwner(sema, exprView);
+        if (!ownerStruct)
+            return Result::Continue;
+
+        SWC_RESULT(sema.waitSemaCompleted(ownerStruct, node.codeRef()));
+
+        const std::array genericArgs = {makeSyntheticBoolConstantArg(sema, node.codeRef(), foreachRequestsByAddress(sema, node))};
+        SWC_RESULT(collectVisitSpecOpCandidates(sema, *ownerStruct, genericArgs, outCall.candidates));
+        if (outCall.candidates.empty())
+            return waitPendingVisitSpecOp(sema, *ownerStruct, node);
+
+        outCall.args        = {makeSyntheticCodeBlockArg(sema, node)};
+        outCall.receiverRef = sema.resolvedNodeRef(node.nodeExprRef);
+        if (outCall.receiverRef.isInvalid())
+            outCall.receiverRef = node.nodeExprRef;
+        return Result::Continue;
+    }
+}
+
 Result SemaSpecOp::canResolveVisit(Sema& sema, const AstForeachStmt& node, bool& outMatched)
 {
     outMatched = false;
 
-    const SemaNodeView  exprView(sema, node.nodeExprRef, SemaNodeViewPartE::Type);
-    const SymbolStruct* ownerStruct = structSpecOpOwner(sema, exprView);
-    if (!ownerStruct)
+    VisitCall call;
+    SWC_RESULT(prepareVisitCall(sema, call, node));
+    if (call.candidates.empty())
         return Result::Continue;
 
-    SWC_RESULT(sema.waitSemaCompleted(ownerStruct, node.codeRef()));
-
-    const std::array genericArgs = {makeSyntheticBoolConstantArg(sema, node.codeRef(), foreachRequestsByAddress(sema, node))};
-
-    SmallVector<Symbol*> candidates;
-    SWC_RESULT(collectVisitSpecOpCandidates(sema, *ownerStruct, genericArgs, candidates));
-    if (candidates.empty())
-        return waitPendingVisitSpecOp(sema, *ownerStruct, node);
-
-    std::array args        = {makeSyntheticCodeBlockArg(sema, node)};
-    AstNodeRef receiverRef = sema.resolvedNodeRef(node.nodeExprRef);
-    if (receiverRef.isInvalid())
-        receiverRef = node.nodeExprRef;
-
     SmallVector<ResolvedCallArgument> resolvedArgs;
-    SWC_RESULT(matchSyntheticCall(sema, candidates.span(), args, receiverRef, true, resolvedArgs, outMatched));
+    SWC_RESULT(matchSyntheticCall(sema, call.candidates.span(), call.args, call.receiverRef, true, resolvedArgs, outMatched));
     return Result::Continue;
 }
 
@@ -1282,27 +1301,13 @@ Result SemaSpecOp::tryResolveVisit(Sema& sema, const AstForeachStmt& node, Symbo
     outCalledFn = nullptr;
     outHandled  = false;
 
-    const SemaNodeView  exprView(sema, node.nodeExprRef, SemaNodeViewPartE::Type);
-    const SymbolStruct* ownerStruct = structSpecOpOwner(sema, exprView);
-    if (!ownerStruct)
+    VisitCall call;
+    SWC_RESULT(prepareVisitCall(sema, call, node));
+    if (call.candidates.empty())
         return Result::Continue;
 
-    SWC_RESULT(sema.waitSemaCompleted(ownerStruct, node.codeRef()));
-
-    const std::array genericArgs = {makeSyntheticBoolConstantArg(sema, node.codeRef(), foreachRequestsByAddress(sema, node))};
-
-    SmallVector<Symbol*> candidates;
-    SWC_RESULT(collectVisitSpecOpCandidates(sema, *ownerStruct, genericArgs, candidates));
-    if (candidates.empty())
-        return waitPendingVisitSpecOp(sema, *ownerStruct, node);
-
-    std::array args        = {makeSyntheticCodeBlockArg(sema, node)};
-    AstNodeRef receiverRef = sema.resolvedNodeRef(node.nodeExprRef);
-    if (receiverRef.isInvalid())
-        receiverRef = node.nodeExprRef;
-
     bool matched = false;
-    SWC_RESULT(resolveSyntheticCall(sema, node, candidates.span(), args, receiverRef, true, &matched, false, true, &outCalledFn));
+    SWC_RESULT(resolveSyntheticCall(sema, node, call.candidates.span(), call.args, call.receiverRef, true, &matched, false, true, &outCalledFn));
     outHandled = matched;
     return Result::Continue;
 }

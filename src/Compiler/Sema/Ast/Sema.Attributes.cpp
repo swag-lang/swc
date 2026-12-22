@@ -316,6 +316,34 @@ namespace
         return Result::Error;
     }
 
+    int hexDigitValue(const char ch)
+    {
+        if (ch >= '0' && ch <= '9')
+            return ch - '0';
+        if (ch >= 'a' && ch <= 'f')
+            return ch - 'a' + 10;
+        if (ch >= 'A' && ch <= 'F')
+            return ch - 'A' + 10;
+        return -1;
+    }
+
+    // Borrow summaries spell names as pairs of hexadecimal digits.
+    bool decodeHexText(std::string& out, const std::string_view text)
+    {
+        SWC_ASSERT(text.size() % 2 == 0);
+        out.reserve(text.size() / 2);
+        for (size_t i = 0; i < text.size(); i += 2)
+        {
+            const int high = hexDigitValue(text[i]);
+            const int low  = hexDigitValue(text[i + 1]);
+            if (high < 0 || low < 0)
+                return false;
+            out.push_back(static_cast<char>(high * 16 + low));
+        }
+
+        return true;
+    }
+
     Result collectBorrowSummaryFieldOrigins(Sema& sema, const ResolvedCallArgument& arg, std::vector<BorrowFieldOrigin>& fields)
     {
         const ConstantValue* encoded = nullptr;
@@ -325,15 +353,6 @@ namespace
         const auto invalid = [&]() {
             return SemaError::raise(sema, DiagnosticId::sema_err_borrow_summary_invalid_fields,
                                     arg.argRef.isValid() ? arg.argRef : sema.curNodeRef());
-        };
-        const auto hexDigit = [](char ch) -> int {
-            if (ch >= '0' && ch <= '9')
-                return ch - '0';
-            if (ch >= 'a' && ch <= 'f')
-                return ch - 'a' + 10;
-            if (ch >= 'A' && ch <= 'F')
-                return ch - 'A' + 10;
-            return -1;
         };
 
         std::string_view remaining = encoded->getString();
@@ -357,15 +376,8 @@ namespace
             }
 
             std::string fieldName;
-            fieldName.reserve((entry.size() - colon - 1) / 2);
-            for (size_t i = colon + 1; i < entry.size(); i += 2)
-            {
-                const int high = hexDigit(entry[i]);
-                const int low  = hexDigit(entry[i + 1]);
-                if (high < 0 || low < 0)
-                    return invalid();
-                fieldName.push_back(static_cast<char>(high * 16 + low));
-            }
+            if (!decodeHexText(fieldName, entry.substr(colon + 1)))
+                return invalid();
             BorrowFieldOrigin origin{static_cast<uint8_t>(paramIndex), std::move(fieldName)};
             if (std::ranges::find(fields, origin) == fields.end())
                 fields.push_back(std::move(origin));
@@ -389,15 +401,6 @@ namespace
             return SemaError::raise(sema, DiagnosticId::sema_err_borrow_summary_invalid_fields,
                                     arg.argRef.isValid() ? arg.argRef : sema.curNodeRef());
         };
-        const auto hexDigit = [](char ch) -> int {
-            if (ch >= '0' && ch <= '9')
-                return ch - '0';
-            if (ch >= 'a' && ch <= 'f')
-                return ch - 'a' + 10;
-            if (ch >= 'A' && ch <= 'F')
-                return ch - 'A' + 10;
-            return -1;
-        };
 
         std::string_view remaining = encoded->getString();
         while (!remaining.empty())
@@ -408,15 +411,8 @@ namespace
                 return invalid();
 
             std::string key;
-            key.reserve(entry.size() / 2);
-            for (size_t i = 0; i < entry.size(); i += 2)
-            {
-                const int high = hexDigit(entry[i]);
-                const int low  = hexDigit(entry[i + 1]);
-                if (high < 0 || low < 0)
-                    return invalid();
-                key.push_back(static_cast<char>(high * 16 + low));
-            }
+            if (!decodeHexText(key, entry))
+                return invalid();
             if (key.empty() || std::ranges::find(keys, key) != keys.end())
                 return invalid();
             keys.push_back(std::move(key));

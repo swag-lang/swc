@@ -237,6 +237,9 @@ namespace SemaHelpers
 
     AstNodeRef unwrapCallCalleeRef(Sema& sema, AstNodeRef nodeRef);
 
+    // The expression a node stands for once substitutions and parentheses are looked through.
+    AstNodeRef stripParens(const Sema& sema, AstNodeRef ref);
+
     void pushConstExprRequirement(Sema& sema, AstNodeRef childRef);
 
     // Concatenate constant parts using their printed forms for compiler directives.

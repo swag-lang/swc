@@ -313,7 +313,7 @@ for index in reader.info.frames.count
 | TIFF | Pages in the linked directory chain of classic TIFF and BigTIFF files |
 | ICO/CUR | Every PNG or supported DIB entry; the largest entry is the representative |
 | DDS/KTX2 | Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats |
-| OpenEXR | Each part's layers, views, remaining channels, and mipmap or ripmap levels, in every compression except HTJ2K |
+| OpenEXR | Each part's layers, views, remaining channels, and mipmap or ripmap levels |
 | PSD | The composite followed by nonempty raster layers; layer effects and masks are not rendered |
 | Other registered codecs | One representative image, without an additional interface requirement |
 

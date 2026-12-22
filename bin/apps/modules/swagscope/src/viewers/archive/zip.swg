@@ -32,7 +32,7 @@ struct ZipEntry
 {
     path:             String
     compressedSize:   u64     // Packed bytes when memberHasPackedSize reports true.
-    uncompressedSize: u64     // Decoded member bytes.
+    uncompressedSize: u64     // Decoded member bytes, or a bound for a converted member.
     localOffset:      u64     // ZIP local header position in the immediate archive.
     framing:          ZipFraming
     dataOffset:       u64     // Payload position in the decoded TAR stream for TAR entries.
@@ -52,6 +52,7 @@ struct ZipEntry
     codec:            u8                // Whole-stream codec of a non-GZIP compressed file: 0 Zstandard, 1 bzip2, 2 xz.
     container:        u8                // Foreign container: 0 none, 1 7z, 2 RAR, 3 CAB, 4 ISO 9660, 5 contents of a document.
     rarWindowBits:    u8                // Dictionary exponent for independently compressed RAR5 members.
+    converted:        bool              // Written on demand from a scene, so its size is known only then.
     sourceVersion:    File.Version      // Source revision for compressed TAR, GZIP and Debian member offsets.
     modified:         Time.DateTime     // Recorded modification as local wall time; zero if unavailable.
 }
@@ -97,6 +98,12 @@ private func sameAsciiName(left, right: string)->bool
 impl Zip
 {
     mtd const isDebian()->bool => not .debianVersion.isEmpty()
+
+    // Restores the order that [[Zip.tryFindEntry]] searches.
+    mtd sortEntries()
+    {
+        .entries.sort(func(a, b) => Text.compareNames(a.path.toSlice(), b.path.toSlice(), {natural: false}))
+    }
 
     // Returns the first entry stored at `path`, or null when the archive has none.
     //
@@ -448,7 +455,7 @@ impl Zip
             result.entries.add(#move read.entry)
         }
 
-        result.entries.sort(func(a, b) => Text.compareNames(a.path.toSlice(), b.path.toSlice(), {natural: false}))
+        result.sortEntries()
         try checkArchiveVersion(version, catch file.version() orelse {})
         result.hasZipDirectory = true
         return result
@@ -874,8 +881,9 @@ impl Zip
         }
 
         try checkArchiveCancellation()
+        let size = plain.count
         var file = try File.MemoryFile.create(fileName, #move plain)
-        return try pool.publishMemory(key, #move file)
+        return try pool.publishMemory(key, #move file, size)
     }
 
     // Writes one validated archive entry to an explicit destination.

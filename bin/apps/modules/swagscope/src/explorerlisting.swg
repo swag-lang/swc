@@ -38,6 +38,7 @@ struct ExplorerEntry
     attributes:     u64     // The `File.FileAttributes` the file system reports, as bits.
     directory:      bool
     archiveLink:    bool
+    converted:      bool       // Written when it is opened: `size` is zero, because nothing knows it yet.
     albumTrack:     String     // First direct audio file when this folder is an album.
     archiveIndex:   u64 = Swag.U64.Max
     texture:        Texture
@@ -110,6 +111,11 @@ impl ExplorerEntry
 
     mtd const sizeText()->String
     {
+        if .converted
+        {
+            return {}
+        }
+
         if not .directory
         {
             return displaySize(.size)
@@ -545,12 +551,12 @@ func explorerFileEntry(file: *const File.FileInfo)->ExplorerEntry
 // A listing is acquired off the GUI thread; archive folders are projected without extraction.
 struct ExplorerListing
 {
-    path:           String
-    entries:        Array!{ExplorerEntry}
-    archive:        Viewers.Archive.Zip
-    isArchive:      bool
-    isFileStore:    bool
-    fileStorePath:  Array!{ExplorerFileStoreBreadcrumb}
+    path:          String
+    entries:       Array!{ExplorerEntry}
+    archive:       Viewers.Archive.Zip
+    isArchive:     bool
+    isFileStore:   bool
+    fileStorePath: Array!{ExplorerFileStoreBreadcrumb}
 }
 
 impl ExplorerListing
@@ -686,8 +692,8 @@ impl ExplorerListing
             }
             else
             {
-                result.add({name: relative, path: entry.path, size: entry.uncompressedSize,
-                            archiveLink: entry.isLink(), archiveIndex: index})
+                result.add({name: relative, path: entry.path, size: entry.converted ? 0 : entry.uncompressedSize,
+                            converted: entry.converted, archiveLink: entry.isLink(), archiveIndex: index})
                 latest.add(entry.modified)
             }
         }

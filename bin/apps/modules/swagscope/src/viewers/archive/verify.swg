@@ -66,7 +66,7 @@ impl Zip
         for ref entry in .entries
         {
             result.entries.add({entry.localOffset, entry.framing, entry.compressedSize, entry.uncompressedSize,
-                                entry.crc32, entry.flags, entry.method, entry.isDirectory})
+                                entry.crc32, entry.flags, entry.method, entry.isDirectory or entry.converted})
         }
 
         return result

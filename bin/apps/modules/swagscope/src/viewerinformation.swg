@@ -947,7 +947,7 @@ impl ViewerInformation
         {
             addFigure(sheet, entry.children == 1 ? appStrings().explore_OneItem : Format.toString(appStrings().explore_Count, entry.children))
         }
-        else if not entry.directory
+        else if not entry.directory and not entry.converted
         {
             addFigure(sheet, displaySize(entry.size), .displayedFileFacts().sizeText())
         }

@@ -338,3 +338,34 @@ impl Swag.IAllocator for ExclusiveAllocator
 
     Swag.require(Swag.getContext().allocator == previous)
 }
+
+func failWith(allocator: maybe Swag.IAllocator) fail
+{
+    Memory.withAllocator(allocator)
+    {
+        fail Errors.InvalidFormatError{"inside"}
+    }
+}
+
+func failWithTemporary() fail
+{
+    Memory.withTemporaryAllocator()
+    {
+        fail Errors.InvalidFormatError{"inside"}
+    }
+}
+
+// An error that leaves the statement reaches the caller, and the previous allocator comes back.
+#test
+{
+    let previous = Swag.getContext().allocator
+    var error: Swag.Error
+    catch failWith(previous) into error
+    Swag.require(error.value() is Errors.InvalidFormatError)
+    Swag.require(Swag.getContext().allocator == previous)
+
+    var temporary: Swag.Error
+    catch failWithTemporary() into temporary
+    Swag.require(temporary.value() is Errors.InvalidFormatError)
+    Swag.require(Swag.getContext().allocator == previous)
+}

@@ -112,30 +112,27 @@ func workerAllocator()->maybe Swag.IAllocator
     return allocator and Swag.kindOf(allocator) == sharedType ? allocator : null
 }
 
-// Runs `stmt` with `allocator` installed as the context allocator, then restores the previous context.
+// Runs `stmt` with `allocator` installed as the context allocator, then restores the previous one.
+//
+// The previous allocator also comes back when an error leaves `stmt`.
 #[Swag.Macro]
 func withAllocator(allocator: maybe Swag.IAllocator, stmt: #code)
 {
-    let prev = Swag.getContext()
-    defer Swag.setContext(prev)
-
-    var cxt = deref prev
-    cxt.allocator = allocator
-    Swag.setContext(cxt)
+    // The context also carries the raised error, so it stays the same one through the statement.
+    let context  = Swag.getContext()
+    let previous = context.allocator
+    defer context.allocator = previous
+    context.allocator = allocator
 
     #inject(stmt)
 }
 
-// Runs `stmt` with the temporary allocator installed as the context allocator, then restores the previous context.
+// Runs `stmt` with the temporary allocator installed as the context allocator, then restores the previous one.
 #[Swag.Macro]
 func withTemporaryAllocator(stmt: #code)
 {
-    let prev = Swag.getContext()
-    defer Swag.setContext(prev)
-
-    var cxt = deref prev
-    cxt.allocator = Swag.getContext().tempAllocator
-    Swag.setContext(cxt)
-
-    #inject(stmt)
+    withAllocator(Swag.getContext().tempAllocator)
+    {
+        #inject(stmt)
+    }
 }

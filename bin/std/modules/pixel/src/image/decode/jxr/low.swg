@@ -461,7 +461,7 @@ private impl TileCoding
     }
 
     #[Swag.Inline]
-    mtd lowSamples(plane: *const PlaneHeader, block: *const LowMacroblock, component: u64, columns, rows: u32)->[16]s64 fail
+    mtd const lowSamples(plane: *const PlaneHeader, block: *const LowMacroblock, component: u64, columns, rows: u32)->[16]s64 fail
     {
         let quantDc = .steps[0][0][component]
         let quantLp = .steps[1][block.quant][component]
@@ -486,7 +486,7 @@ private impl TileCoding
         return lows
     }
 
-    mtd store(plane: *const PlaneHeader, block: *const LowMacroblock, hp: *const HighMacroblock, samples: *[4]ReconstructedPlane, x, y: u64) fail
+    mtd const store(plane: *const PlaneHeader, block: *const LowMacroblock, hp: *const HighMacroblock, samples: *[4]ReconstructedPlane, x, y: u64) fail
     {
         for component in retainedChannels(plane)
         {
@@ -496,7 +496,7 @@ private impl TileCoding
         }
     }
 
-    mtd storeSpatial!{Channels: u32}(stream: *const StreamHeader, block: *const LowMacroblock, hp: *const HighMacroblock, target: *const SpatialProjection, x, y: u64) fail
+    mtd const storeSpatial!{Channels: u32}(stream: *const StreamHeader, block: *const LowMacroblock, hp: *const HighMacroblock, target: *const SpatialProjection, x, y: u64) fail
     {
         let left    = x * 16
         let top     = y * 16
@@ -536,7 +536,7 @@ private impl TileCoding
     }
 }
 
-private func storeSpatialGrayAlpha(stream: *const StreamHeader, color, alpha: *TileCoding, block, opacity: *const LowMacroblock, high, opacityHigh: *const HighMacroblock, target: *const SpatialProjection, x, y: u64) fail
+private func storeSpatialGrayAlpha(stream: *const StreamHeader, color, alpha: *const TileCoding, block, opacity: *const LowMacroblock, high, opacityHigh: *const HighMacroblock, target: *const SpatialProjection, x, y: u64) fail
 {
     let grayLows  = try color.lowSamples(ref stream.primary, block, 0, 4, 4)
     let alphaLows = try alpha.lowSamples(ref stream.alpha, opacity, 0, 4, 4)
@@ -560,7 +560,165 @@ private func storeSpatialGrayAlpha(stream: *const StreamHeader, color, alpha: *T
     }
 }
 
-private func decodeLowTile(stream: *const StreamHeader, index, left, top, width, height: u64, color, alpha: *[4]ReconstructedPlane, projection: maybe *const SpatialProjection) fail
+// What the reconstruction of a macroblock needs once its entropy coding is read.
+private struct DecodedMacroblock
+{
+    low:  LowMacroblock
+    high: HighMacroblock
+}
+
+private struct TileTarget
+{
+    stream:                 *const StreamHeader
+    colorState, alphaState: *const TileCoding
+    color, alpha:           *[4]ReconstructedPlane
+    projection:             maybe *const SpatialProjection
+    left, top, width:       u64
+}
+
+private impl TileTarget
+{
+    // `opacity` is read only when the stream has an alpha plane.
+    mtd const store(block, opacity: *const DecodedMacroblock, x, y: u64) fail
+    {
+        let stream = .stream
+        let column = .left + x
+        let row    = .top + y
+        if stream.alphaPlane
+        {
+            if .projection
+            {
+                try storeSpatialGrayAlpha(stream,
+                                          .colorState,
+                                          .alphaState,
+                                          ref block.low,
+                                          ref opacity.low,
+                                          ref block.high,
+                                          ref opacity.high,
+                                          .projection,
+                                          column,
+                                          row)
+                return
+            }
+
+            try .alphaState.store(ref stream.alpha, ref opacity.low, ref opacity.high, .alpha, column, row)
+        }
+
+        if .projection
+        {
+            let projection = .projection
+            if projection.channels == 1
+            {
+                try .colorState.storeSpatial!{1}(stream, ref block.low, ref block.high, projection, column, row)
+            }
+            else
+            {
+                try .colorState.storeSpatial!{3}(stream, ref block.low, ref block.high, projection, column, row)
+            }
+
+            return
+        }
+
+        try .colorState.store(ref stream.primary, ref block.low, ref block.high, .color, column, row)
+    }
+}
+
+private const MacroblockBatch = 512_u64
+
+// A run of macroblocks in reading order. Workers reconstruct one batch while the next one is read.
+private struct TileBatch
+{
+    blocks, opacity: Array!{DecodedMacroblock}
+    first, count:    u64
+}
+
+private func storeBatchRange(target: *const TileTarget, batch: *const TileBatch, start, end: u64) fail
+{
+    let blocks  = batch.blocks.storage()
+    let opacity = target.stream.alphaPlane ? batch.opacity.storage() : blocks
+    for i in start until end
+    {
+        let position = batch.first + i
+        try target.store(blocks + i, opacity + i, position % target.width, position / target.width)
+    }
+}
+
+private func readBatch(inputs: *const TileInputs, stream: *const StreamHeader, color, alpha: *TileCoding, batch: *TileBatch, count, width: u64) fail
+{
+    let blocks  = batch.blocks.storage()
+    let opacity = batch.opacity.storage()
+    batch.count = 0
+    for i in count
+    {
+        let x     = (batch.first + i) % width
+        let y     = (batch.first + i) / width
+        let block = blocks + i
+        Memory.clear(block, #sizeof(DecodedMacroblock))
+        try color.decode(inputs, ref stream.primary, ref block.low, ref block.high, x, y)
+        if stream.alphaPlane
+        {
+            let other = opacity + i
+            Memory.clear(other, #sizeof(DecodedMacroblock))
+            try alpha.decode(inputs, ref stream.alpha, ref other.low, ref other.high, x, y)
+        }
+
+        batch.count += 1
+    }
+}
+
+// The entropy coding of a tile is sequential, but each macroblock is reconstructed on its own.
+private func decodeTileBatches(inputs: *const TileInputs, target: *const TileTarget, color, alpha: *TileCoding, height: u64) fail
+{
+    let stream = target.stream
+    let total  = target.width * height
+    let lanes  = Math.min(cast(u64, Swag.workerCount()) + 1, 16_u64)
+    var batches: [2] TileBatch
+    var jobs:    [2] Swag.TaskGroup
+    for ref batch in batches
+    {
+        batch.blocks.reserve(MacroblockBatch)
+        if stream.alphaPlane
+        {
+            batch.opacity.reserve(MacroblockBatch)
+        }
+    }
+
+    var first, turn: u64
+    while first < total
+    {
+        let batch = ref batches[turn]
+        try jobs[turn].join()
+        batch.first = first
+        let count = Math.min(total - first, MacroblockBatch)
+        var error: Swag.Error
+        catch { try readBatch(inputs, stream, color, alpha, batch, count, target.width) } into error
+        if error.value() != null
+        {
+            // An earlier macroblock that cannot be reconstructed is reported first.
+            try jobs[1 - turn].join()
+            try storeBatchRange(target, batch, 0, batch.count)
+            try error.raise()
+        }
+
+        for lane in lanes
+        {
+            let start = count * lane / lanes
+            let end   = count * (lane + 1) / lanes
+            jobs[turn].spawn(func|target, batch, start, end|() fail
+            {
+                try storeBatchRange(target, batch, start, end)
+            })
+        }
+
+        first += count
+        turn  = 1 - turn
+    }
+
+    try jobs[turn].join()
+    try jobs[1 - turn].join()
+}
+
+private func decodeLowTile(stream: *const StreamHeader, index, left, top, width, height: u64, color, alpha: *[4]ReconstructedPlane, projection: maybe *const SpatialProjection, useWorkers = false) fail
 {
     let packet   = index * (stream.frequency ? stream.primary.bands : 1)
     let withFlex = stream.primary.bands == 4 and (not stream.frequency or stream.offsets[packet + 3] != MissingPacket)
@@ -606,41 +764,29 @@ private func decodeLowTile(stream: *const StreamHeader, index, left, top, width,
         try alphaState.start(ref inputs, ref stream.alpha, width)
     }
 
-    for y in height
+    let target = TileTarget{stream, ref colorState, ref alphaState, color, alpha, projection, left, top, width}
+    if useWorkers and width * height >= MacroblockBatch
     {
-        for x in width
+        try decodeTileBatches(ref inputs, ref target, ref colorState, ref alphaState, height)
+    }
+    else
+    {
+        for y in height
         {
-            var block: LowMacroblock
-            var hp:    HighMacroblock
-            try colorState.decode(ref inputs, ref stream.primary, ref block, ref hp, x, y)
-            if stream.alphaPlane
+            for x in width
             {
-                var opacity:     LowMacroblock
-                var opacityHigh: HighMacroblock
-                try alphaState.decode(ref inputs, ref stream.alpha, ref opacity, ref opacityHigh, x, y)
-                if projection
+                var block: DecodedMacroblock
+                try colorState.decode(ref inputs, ref stream.primary, ref block.low, ref block.high, x, y)
+                if stream.alphaPlane
                 {
-                    try storeSpatialGrayAlpha(stream, ref colorState, ref alphaState, ref block, ref opacity, ref hp, ref opacityHigh, projection, left + x, top + y)
-                    continue
-                }
-
-                try alphaState.store(ref stream.alpha, ref opacity, ref opacityHigh, alpha, left + x, top + y)
-            }
-
-            if projection
-            {
-                if projection.channels == 1
-                {
-                    try colorState.storeSpatial!{1}(stream, ref block, ref hp, projection, left + x, top + y)
+                    var opacity: DecodedMacroblock
+                    try alphaState.decode(ref inputs, ref stream.alpha, ref opacity.low, ref opacity.high, x, y)
+                    try target.store(ref block, ref opacity, x, y)
                 }
                 else
                 {
-                    try colorState.storeSpatial!{3}(stream, ref block, ref hp, projection, left + x, top + y)
+                    try target.store(ref block, ref block, x, y)
                 }
-            }
-            else
-            {
-                try colorState.store(ref stream.primary, ref block, ref hp, color, left + x, top + y)
             }
         }
     }
@@ -661,7 +807,6 @@ private struct ParallelTiles
     stream:       *const StreamHeader
     tiles:        [..] const TileRect
     color, alpha: *[4]ReconstructedPlane
-    allocator:    maybe IAllocator
     projection:   maybe *const SpatialProjection
 }
 
@@ -679,7 +824,7 @@ private func decodeTileLane(work: *const ParallelTiles, lane, lanes: u64) fail
 private func decodeTiles(stream: *const StreamHeader, color, alpha: *[4]ReconstructedPlane, projection: maybe *const SpatialProjection = null) fail
 {
     const MinimumParallelPixels = 262144_u64
-    const MaximumWorkers        = 4_u64
+    const MaximumWorkers        = 16_u64
     let count     = stream.tileWidths.count * stream.tileHeights.count
     let workers   = Math.min(Math.min(cast(u64, Swag.workerCount()) + 1, MaximumWorkers), count)
     let pixels    = cast(u64, stream.width) * stream.height
@@ -696,7 +841,7 @@ private func decodeTiles(stream: *const StreamHeader, color, alpha: *[4]Reconstr
             var x: u64
             for width in stream.tileWidths
             {
-                try decodeLowTile(stream, index, x, y, width, height, color, alpha, projection)
+                try decodeLowTile(stream, index, x, y, width, height, color, alpha, projection, useWorkers: true)
                 x     += width
                 index += 1
             }
@@ -722,7 +867,7 @@ private func decodeTiles(stream: *const StreamHeader, color, alpha: *[4]Reconstr
         y += height
     }
 
-    let batch = ParallelTiles{stream, tileBounds.toSlice(), color, alpha, allocator, projection}
+    let batch = ParallelTiles{stream, tileBounds.toSlice(), color, alpha, projection}
     let work  = ref batch
 
     // Packet contexts and predictor rows belong to one tile. After all tiles have written
@@ -732,21 +877,22 @@ private func decodeTiles(stream: *const StreamHeader, color, alpha: *[4]Reconstr
     {
         tasks.spawn(func|work, lane, workers|() fail
         {
-            Memory.withAllocator(work.allocator)
-            {
-                try decodeTileLane(work, lane, workers)
-            }
+            try decodeTileLane(work, lane, workers)
         })
     }
 
     var error: Swag.Error
-    catch { try decodeTileLane(work, 0, workers) } into error
+    catch
     {
-        tasks.cancel()
+        try decodeTileLane(work, 0, workers)
+        try tasks.join()
+    } into error
+    {
+        // Several lanes can fail. A single lane stops at the first failing tile of the file.
+        tasks.wait()
+        try decodeTileLane(work, 0, 1)
         try error.raise()
     }
-
-    try tasks.join()
 }
 
 internal struct FrameSamples

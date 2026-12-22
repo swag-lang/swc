@@ -56,18 +56,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   fixtures, with exact conformance and reference planes.
 - Related: std.video.001, std.video.009, compiler.codegen.005
 
-### std.video.006 — H.264 field pairs split over container samples are refused
-
-- Evidence: `decode/h264/interlaced.swg` decodes a frame from the access units of one sample, and
-  `annexb.swg` joins both fields before decoding. FFmpeg writes each field of a raw field-coded
-  stream as an MP4 or Matroska sample of its own, which fails with "does not support H.264 access
-  units with a single field". A frame that really has one field fails the same way.
-- Next: pair the samples of two complementary fields when a container track is indexed, keeping
-  timestamps and seek points per frame, then define what a lone field displays.
-- Done when: a field-coded stream remuxed by FFmpeg into MP4 and Matroska gives the frames and
-  timestamps of the Annex B stream, and a lone field matches FFmpeg's output.
-- Related: std.video.049
-
 ### std.video.009 — Extend H.265 range extensions beyond jointly coded planes
 
 - Evidence: existing progressive fixtures cover jointly coded 8-, 10- and 12-bit YCbCr and
@@ -390,7 +378,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: run the conformance streams, then publish the field order with the frame, and finish the index in the background.
 - Done when: the conformance streams match their references, and a DVD title
   shows its first picture without a full read.
-- Related: std.video.048, std.video.006
+- Related: std.video.048
 
 ### std.video.050 — Check ProRes decoding against Apple-encoded material
 
@@ -404,17 +392,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
 - Related: std.video.046, std.video.047
 
-### std.video.051 — Expose chapters, track dispositions and container attachments
+### std.video.051 — Place Matroska side data on the picture timeline and play its editions
 
-- Evidence: the decoder interface exposes playable audio and text tracks, with no chapter,
-  edition, attachment or unified stream-descriptor API. FFmpeg's Matroska and MOV readers
-  publish chapters and stream metadata through their demuxing interface.
+- Evidence: readers publish track descriptions, chapters and attachments. A Matroska file whose
+  first picture is at 0.5 s shows that picture at zero, while its subtitles and chapters keep their
+  segment times and so appear 0.5 s late; sound is placed the same way. Ordered editions are listed
+  in file order and not played, and a chapter that names another segment is left out. A chapter or
+  attachment list behind the first cluster is found only through a seek table.
   [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: publish bounded read-only descriptors for stable track identity, language and dispositions,
-  chapter edits, and attachments as byte ranges. Begin with Matroska chapters and attachments,
-  then map equivalent MP4 and MOV metadata.
-- Done when: nested chapters and default or forced track flags retain original identity and times,
-  and a caller can inspect an attachment's name, type and declared size before reading its bytes.
+- Next: subtract the time of the first displayed picture from sound, subtitle and chapter times
+  together, without reading a cluster at open just for that.
+- Done when: a file with a late first picture keeps sound, text, chapters and pictures aligned
+  from file and memory, and an ordered edition plays in its stated order or is flagged to callers.
 - Related: std.video.047, app.scope.video.004
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
@@ -432,15 +421,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   placement fixture matches reference layout, and unavailable syntax has a source-linked diagnostic.
 - Related: app.scope.subtitle.002, app.scope.subtitle.005, app.scope.video.008
 
-### std.video.053 — Read embedded MP4 subtitles and bitmap subtitle tracks
+### std.video.053 — Read bitmap subtitle tracks and the remaining embedded text
 
-- Evidence: Matroska exposes SRT and ASS/SSA-family text. The MP4 reader exposes no subtitle
-  track, and bitmap subtitles cannot use `Subtitle.Track`'s string payload.
+- Evidence: Matroska exposes SRT and ASS/SSA-family text, and classic MP4 sample tables expose
+  `tx3g` and `wvtt`. Bitmap subtitles cannot use `Subtitle.Track`'s string payload. A movie
+  fragment that holds text fails the whole file, and Matroska `S_TEXT/WEBVTT` and MP4 `stpp`
+  tracks are left out. MP4 text is read sample by sample at open, which costs one round trip per
+  cue across a network share.
   [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: connect MP4 timed text (`tx3g` and `wvtt`) to the subtitle timeline. Specify an optional
-  bounded bitmap presentation and validate one Matroska PGS track before adding DVB subtitles.
-- Done when: independent text and bitmap fixtures expose the correct track, overlay content and
-  time range after linear playback and a random seek, without decoding unrelated attachments.
+- Next: specify an optional bounded bitmap presentation and validate one Matroska PGS track before
+  adding DVB subtitles. Then read `S_TEXT/WEBVTT` through the WebVTT cue path MP4 uses.
+- Done when: bitmap fixtures expose the correct track, overlay content and time range after linear
+  playback and a random seek, and a fragmented MP4 with text plays with its cues.
 - Related: std.video.051, std.video.052, app.scope.video.008
 
 ### std.video.054 — Open video from caller-owned byte streams

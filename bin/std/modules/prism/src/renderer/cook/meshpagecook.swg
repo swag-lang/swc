@@ -341,11 +341,11 @@ namespace MeshPageCook
         parallel for |built, output, sorted, header, source, lattice| index in order.count
         {
             let cluster = ref built[(deref sorted)[index]]
-            let part    = ref (deref output).parts[index]
+            let part    = ref output.parts[index]
             let indices = cluster.indices.toSlice()
             let bounds  = encodeCluster(part, deref header, deref source, indices, deref lattice)
             let cone    = normalCone(deref source, indices)
-            (deref output).clusters[index] = {bounds: bounds, cone: cone, source: cluster.source, indexCount: cast(u32, cluster.indices.count), bytes: cast(u32, part.count)}
+            output.clusters[index] = {bounds: bounds, cone: cone, source: cluster.source, indexCount: cast(u32, cluster.indices.count), bytes: cast(u32, part.count)}
         }
 
         // A group reaches as far as its children and the groups that produced them: those come

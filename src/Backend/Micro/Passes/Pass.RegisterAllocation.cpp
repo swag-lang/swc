@@ -483,6 +483,193 @@ bool MicroRegisterAllocationPass::commuteCopiesTowardDyingOperand() const
     return changed;
 }
 
+// A value built in a temporary only to be copied out is built in the copy's
+// destination instead:
+//
+//     t = [p + 8]; p = t                      ->  p = [p + 8]
+//     t = c; t += x; c = t; store t           ->  c += x; store c
+//
+// The allocator can give both one register only while the destination's own
+// interval is over. A carried value has one interval around the whole loop, so
+// the copy ran on every trip, twice when the update read the carried value.
+//
+// Everything happens on the copy's straight line: the temporary is defined
+// before the copy and read last on it, and it holds the destination's value
+// for as long as it outlives the copy. Before the copy the destination's old
+// value may only be an input of the definition, which reads before it writes:
+// the same sharing the walk gives any operand dying at a definition. The
+// destination then covers exactly the points one of the two covered, so the
+// register demand never rises.
+//
+// Returns whether a copy went away, in which case every analysis of the pass
+// is stale.
+bool MicroRegisterAllocationPass::computeIntoCopyDestination() const
+{
+    if (!context_->isFirstAllocationSweep || !context_->builder || !context_->builder->backendBuildCfg().optimizes())
+        return false;
+
+    constexpr uint32_t   maxDistance = MicroOptimizationLimits::RegisterAllocation::K_COPY_DESTINATION_DISTANCE;
+    const auto           instrRefs   = controlFlowGraph_->instructionRefs();
+    const MicroReg       debugBase   = context_->debugStackBaseVirtualReg;
+    bool                 changed     = false;
+    std::vector<uint8_t> renamed;
+
+    const auto contains = [](const auto& indices, const uint32_t dense) {
+        return std::ranges::find(indices, dense) != indices.end();
+    };
+    // Whether the instruction continues the straight line, naming both values
+    // only by operands that can be rewritten.
+    const auto staysOnLine = [&](const MicroInstr& inst, const uint32_t idx, const uint32_t src, const uint32_t dst) {
+        const MicroInstrFlags flags = MicroInstr::info(inst.op).flags;
+        if (inst.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
+            flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+            return false;
+        // A multiply-add updates its first operand with the product before it reads
+        // the addend, so the two may not become one register.
+        if (inst.op == MicroInstrOpcode::OpTernaryRegRegReg && contains(defVirtualIndices_[idx], dst) && contains(useVirtualIndices_[idx], src))
+            return false;
+        if (!flags.has(MicroInstrFlagsE::EncoderRegUseDef))
+            return true;
+
+        const MicroInstrOperand* ops   = inst.ops(*operands_);
+        const auto               modes = ops ? MicroInstr::info(inst.op).resolvedRegModes(ops) : MicroInstr::info(inst.op).regModes;
+        for (const uint32_t dense : {src, dst})
+        {
+            if (!contains(useVirtualIndices_[idx], dense) && !contains(defVirtualIndices_[idx], dense))
+                continue;
+            bool named = false;
+            for (size_t opIndex = 0; ops && opIndex < modes.size(); ++opIndex)
+                named |= modes[opIndex] != MicroInstrRegMode::None && ops[opIndex].reg == denseVirtualRegs_.regs()[dense];
+            if (!named)
+                return false;
+        }
+
+        return true;
+    };
+
+    for (uint32_t copyIdx = 1; copyIdx + 1 < instructionCount_; ++copyIdx)
+    {
+        if (defVirtualIndices_[copyIdx].size() != 1 || useVirtualIndices_[copyIdx].size() != 1)
+            continue;
+        const MicroInstr* copy = instructions_->ptr(instrRefs[copyIdx]);
+        if (!copy || copy->op != MicroInstrOpcode::LoadRegReg)
+            continue;
+        const MicroInstrOperand* copyOps = copy->ops(*operands_);
+        if (!copyOps)
+            continue;
+        const MicroReg    dstReg   = copyOps[0].reg;
+        const MicroReg    srcReg   = copyOps[1].reg;
+        const MicroOpBits copyBits = copyOps[2].opBits;
+        if (!dstReg.isVirtual() || !srcReg.isVirtual() || dstReg == srcReg || !dstReg.isSameClass(srcReg))
+            continue;
+        if (dstReg == debugBase || srcReg == debugBase)
+            continue;
+        if (dstReg.isVirtualInt() ? copyBits != MicroOpBits::B64 && copyBits != MicroOpBits::B32 : copyBits < MicroOpBits::B128)
+            continue;
+        if (context_->builder->shouldPreserveVirtualCopy(dstReg) || context_->builder->shouldPreserveVirtualCopy(srcReg))
+            continue;
+
+        // The rows still describe the listing as it was analyzed, which holds
+        // for every value this sweep has not renamed.
+        const uint32_t dst = defVirtualIndices_[copyIdx].front();
+        const uint32_t src = useVirtualIndices_[copyIdx].front();
+        if (!renamed.empty() && (renamed[dst] || renamed[src]))
+            continue;
+
+        // Back to the definition of the temporary.
+        uint32_t firstIdx = copyIdx;
+        bool     found    = false;
+        bool     lastDef  = true;
+        while (!found && firstIdx > 0 && copyIdx - firstIdx < maxDistance)
+        {
+            --firstIdx;
+            const MicroInstr* inst = instructions_->ptr(instrRefs[firstIdx]);
+            if (!inst)
+                continue;
+            if (!staysOnLine(*inst, firstIdx, src, dst))
+                break;
+            const auto& uses = useVirtualIndices_[firstIdx];
+            const auto& defs = defVirtualIndices_[firstIdx];
+            if (contains(defs, dst))
+                break;
+            if (contains(defs, src))
+            {
+                const MicroInstrOperand* ops = inst->ops(*operands_);
+                if (!ops || defs.size() != 1 || ops[0].reg != srcReg)
+                    break;
+
+                // A 32-bit copy clears the top half, which only a value that
+                // has already done so makes redundant.
+                if (lastDef && dstReg.isVirtualInt() && copyBits == MicroOpBits::B32 && !MicroPassHelpers::definesZeroHighBits(*inst, ops))
+                    break;
+                lastDef = false;
+                found   = !contains(uses, src);
+            }
+
+            if (!found && contains(uses, dst))
+                break;
+        }
+
+        if (!found)
+            continue;
+
+        // On to the last read of the temporary.
+        uint32_t lastIdx = copyIdx;
+        while (liveInVirtualBits_.contains(lastIdx + 1, src))
+        {
+            ++lastIdx;
+            const MicroInstr* inst = instructions_->ptr(instrRefs[lastIdx]);
+            if (lastIdx + 1 >= instructionCount_ || lastIdx - copyIdx > maxDistance || (inst && !staysOnLine(*inst, lastIdx, src, dst)))
+            {
+                found = false;
+                break;
+            }
+            if (contains(defVirtualIndices_[lastIdx], src) || (contains(defVirtualIndices_[lastIdx], dst) && liveInVirtualBits_.contains(lastIdx + 1, src)))
+            {
+                found = false;
+                break;
+            }
+        }
+
+        if (!found)
+            continue;
+
+        context_->builder->mergeVirtualRegForbiddenPhysRegs(srcReg, dstReg);
+        for (uint32_t idx = firstIdx; idx <= lastIdx; ++idx)
+        {
+            MicroInstr* inst = instructions_->ptr(instrRefs[idx]);
+            if (!inst || idx == copyIdx)
+                continue;
+            MicroInstrOperand* ops = inst->ops(*operands_);
+            if (!ops)
+                continue;
+            const auto modes = MicroInstr::info(inst->op).resolvedRegModes(ops);
+            for (size_t opIndex = 0; opIndex < modes.size(); ++opIndex)
+            {
+                if (modes[opIndex] != MicroInstrRegMode::None && ops[opIndex].reg == srcReg)
+                    ops[opIndex].reg = dstReg;
+            }
+
+            // The temporary started as a copy of the old destination. A 32-bit
+            // move onto itself still truncates.
+            if (inst->op == MicroInstrOpcode::LoadRegReg && ops[0].reg == ops[1].reg &&
+                ops[2].opBits >= (dstReg.isVirtualInt() ? MicroOpBits::B64 : MicroOpBits::B128))
+                instructions_->erase(instrRefs[idx]);
+        }
+
+        instructions_->erase(instrRefs[copyIdx]);
+        if (renamed.empty())
+            renamed.resize(denseVirtualRegs_.regs().size(), 0);
+        renamed[dst] = 1;
+        renamed[src] = 1;
+        changed      = true;
+    }
+
+    if (changed)
+        context_->passChanged = true;
+    return changed;
+}
+
 uint32_t MicroRegisterAllocationPass::denseVirtualIndex(MicroReg key) const
 {
     const uint32_t denseIndex = denseVirtualRegs_.find(key);
@@ -5108,6 +5295,13 @@ Result MicroRegisterAllocationPass::run(MicroPassContext& context)
 
     if (!analyze())
         return Result::Continue;
+    // Each round leaves the values it renamed to the next one, which a copy of
+    // a copied value needs.
+    for (uint32_t round = 0; round < MicroOptimizationLimits::RegisterAllocation::K_MAX_COPY_DESTINATION_ROUNDS && computeIntoCopyDestination(); ++round)
+    {
+        if (!analyze())
+            return Result::Continue;
+    }
     if (commuteCopiesTowardDyingOperand() && !analyze())
         return Result::Continue;
     // Joining the two values of a copy renames registers and erases the copy,

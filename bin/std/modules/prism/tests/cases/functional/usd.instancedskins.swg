@@ -66,7 +66,7 @@ func posedVertices(scene: Scene, time: f32)->Array!{Vector3}
     var posed = scene
     for ref channel in scene.animations[0].channels
     {
-        let node    = ref posed.nodes[channel.node]
+        let node    = ref posed.nodes[channel.target]
         let sampler = ref scene.animations[0].samplers[channel.sampler]
         node.hasMatrix = false
         switch channel.path
@@ -74,7 +74,7 @@ func posedVertices(scene: Scene, time: f32)->Array!{Vector3}
         case .Translation: node.translation = Usd.sampleVector(sampler, time)
         case .Rotation:    node.rotation = sampleRotation(sampler, time)
         case .Scale:       node.scale = Usd.sampleVector(sampler, time)
-        case .Weights, .Visibility: break
+        default:           break
         }
     }
 

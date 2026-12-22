@@ -5,6 +5,9 @@
 
 Arithmetic operators perform basic mathematical operations such as addition,
 subtraction, multiplication, division, and modulus (remainder).
+
+They apply to integers and floating-point numbers, except modulus, which needs integers on both
+sides.
 */
 #test
 {

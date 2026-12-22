@@ -173,7 +173,7 @@ func poseScene(scene: *Scene, time: f32)
                 value.add(Math.lerp(sampler.values[i], sampler.values[last * size + i], blend))
             }
 
-            let node = ref scene.nodes[channel.node]
+            let node = ref scene.nodes[channel.target]
             switch channel.path
             {
             case .Translation:
@@ -193,6 +193,9 @@ func poseScene(scene: *Scene, time: f32)
                 node.rotation = Quaternion.slerp({first[0], first[1], first[2], first[3]},
                                                  {first[last * 4], first[last * 4 + 1], first[last * 4 + 2], first[last * 4 + 3]},
                                                  blend)
+
+            default:
+                Swag.require(false)
             }
         }
     }
@@ -409,7 +412,7 @@ func requireNear(a, b: Vector3) => Swag.require((a - b).length() < 1e-4)
             for channel in clip.channels
             {
                 let sampler = ref clip.samplers[channel.sampler]
-                Swag.require(channel.node < scene.nodes.count and sampler.values.count == sampler.times.count * sampler.components)
+                Swag.require(channel.target < scene.nodes.count and sampler.values.count == sampler.times.count * sampler.components)
             }
         }
     }

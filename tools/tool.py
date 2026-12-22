@@ -113,6 +113,9 @@ def source_stages(compiler, bin_root, suite, options, output_root=None):
         # The expected-error semantic corpus depends on deterministic cross-file analysis.
         workers = '1' if directory == 'errors/sema' else '0'
         stage_options = without_options(options, ('-j', '--num-cores')) if directory == 'errors/sema' else options
+        # An expected-error fixture holds no test: natively it would link a program without '#main'.
+        if directory.startswith('errors/native'):
+            stage_options = [option for option in stage_options if option != '--no-test-jit']
         command = [str(compiler), 'test', '--directory', str(bin_root / 'unittests' / directory),
                    '--module-namespace', suite.capitalize(), '--artifact-kind', 'executable',
                    '--num-cores', workers, *flags,

@@ -642,33 +642,6 @@ impl MainWnd
         }
     }
 
-    // Writes `img` to `nameFile` in the format its extension names, tuning the PNG and JPEG
-    // encoders, then offers to show the file, or reports why it could not be written.
-    mtd doSaveImage(capture: *Capture, img: *Image, nameFile: String)
-    {
-        catch saveCaptureImageFile(img, capture.file, nameFile) as e
-        {
-            MessageDlg.error(unwrap .surface, appStrings().msg_FailedSaveFile, e)
-            return
-        }
-
-        // Writing the linked image brings the capture in step with it. An export to another file
-        // leaves a stale linked image stale.
-        if Path.equals(nameFile, capture.linkedImage)
-        {
-            capture.changed        = true
-            capture.linkedUpToDate = true
-        }
-
-        .saveCapture(capture)
-        if .recentWnd != null
-        {
-            .recentWnd.updateRecent()
-        }
-
-        .confirmSaved(nameFile)
-    }
-
     // Removes the link of `capture` to its image. The editor's copy of the same file takes the
     // change when it holds one. A capture the library shows is only its preview, so otherwise the
     // link leaves the model of its file and the stored pictures stay as they are.
@@ -703,7 +676,6 @@ impl MainWnd
     // Says that `nameFile` was saved, with a way to show it in the file explorer.
     mtd confirmSaved(nameFile: String)
     {
-        // The window that saved may be the in-place editor, which closes: the main window says it.
         let main = g_Main orelse me
         main.savedPaths.add(nameFile)
         let index = main.savedPaths.count - 1
@@ -861,22 +833,9 @@ impl MainWnd
         }
 
         // The picture is encoded and written on a worker, and becomes the linked image once it is
-        // there. The in-place editor closes after its save, which therefore finishes here.
-        if not .inPlaceEdit
-        {
-            .saveCapture(capture)
-            .startImageWrite(capture, fileName, linked: linked or Path.equals(fileName, capture.linkedImage))
-            return
-        }
-
-        Cursor.activateWait()
-        var image = capture.toImage()
-        if linked
-        {
-            capture.linkedImage = fileName
-        }
-
-        .doSaveImage(capture, ref image, fileName)
+        // there.
+        .saveCapture(capture)
+        .startImageWrite(capture, fileName, linked: linked or Path.equals(fileName, capture.linkedImage))
     }
 
     // Replaces the linked media with the kept part of the recording and its annotations. A private

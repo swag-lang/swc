@@ -217,12 +217,11 @@ impl IWnd for CaptureRectWnd
         let painter = evt.paintContext.painter
         painter.setInterpolationMode(.Linear)
 
-        // Dim the whole desktop in a single opaque, tinted texture draw. The shader
+        // Dim the desktop around the zone in opaque, tinted texture draws. The shader
         // multiplies the texture by the brush color, so a gray tint darkens the image
         // exactly like the former {0,0,0,100} black overlay (100/255 ~= 0.61 -> 155),
         // but without alpha-blending the entire virtual desktop every frame.
         let dimTint: Color = {155, 155, 155, 255}
-        painter.drawTexture(.position, g_DesktopTexture, dimTint)
 
         // The grab rectangle lives in desktop-physical pixels; drawing works in
         // logical surface units.
@@ -232,8 +231,9 @@ impl IWnd for CaptureRectWnd
         dstGrab.y      /= k
         dstGrab.width  /= k
         dstGrab.height /= k
+        .paintDimmedDesktop(painter, dstGrab, dimTint)
 
-        // Redraw the selected region at full brightness from the same texture. The
+        // Draw the selected region at full brightness from the same texture. The
         // desktop texture texels are physical desktop pixels, so the grab rect is
         // the source rect directly.
         if not grabRect.isEmpty()
@@ -260,7 +260,7 @@ impl IWnd for CaptureRectWnd
         painter.setParams(.Antialiased)
         if not grabRect.isEmpty()
         {
-            painter.drawRect(dstGrab, colors.signature, 1)
+            paintZoneEdge(painter, dstGrab, colors.signature)
         }
 
         // Crosshair guides - only in manual grab mode. The cursor sits on the dragged
@@ -292,6 +292,52 @@ impl IWnd for CaptureRectWnd
 
 impl CaptureRectWnd
 {
+    // Draws the frozen desktop tinted by `dim` everywhere but under `zone`, which covers its own
+    // pixels: a large zone costs what a small one does.
+    //
+    // Clipping rounds to logical units, so the bands reach under the zone up to the next one: at a
+    // fractional scale they would otherwise stop short of it and leave a black line.
+    private mtd paintDimmedDesktop(painter: *Painter, zone: Math.Rectangle, dim: Color)
+    {
+        let left   = Math.ceil(zone.x)
+        let top    = Math.ceil(zone.y)
+        let right  = Math.floor(zone.right())
+        let bottom = Math.floor(zone.bottom())
+        if right <= left or bottom <= top
+        {
+            painter.drawTexture(.position, g_DesktopTexture, dim)
+            return
+        }
+
+        let room = .position
+        let bands: [4] Math.Rectangle = [
+            Math.Rectangle{room.x, room.y, room.width, top - room.y},
+            Math.Rectangle{room.x, bottom, room.width, room.bottom() - bottom},
+            Math.Rectangle{room.x, top, left - room.x, bottom - top},
+            Math.Rectangle{right, top, room.right() - right, bottom - top}]
+        for band in bands where band.width > 0 and band.height > 0
+        {
+            painter.pushClippingRect(band)
+            painter.drawTexture(room, g_DesktopTexture, dim)
+            painter.popClippingRect()
+        }
+    }
+
+    // Draws the hairline just inside the edge of `zone` as four strips. A stroked rectangle would
+    // make the renderer clear and blend an alpha scratch over the whole zone at every move.
+    private func paintZoneEdge(painter: *Painter, zone: Math.Rectangle, color: Color)
+    {
+        let pen    = painter.hairline(1)
+        let left   = painter.snapToDeviceX(zone.x)
+        let top    = painter.snapToDeviceY(zone.y)
+        let right  = painter.snapToDeviceX(zone.right())
+        let bottom = painter.snapToDeviceY(zone.bottom())
+        painter.fillRect(left, top, right - left, pen, color)
+        painter.fillRect(left, bottom - pen, right - left, pen, color)
+        painter.fillRect(left, top + pen, pen, bottom - top - 2 * pen, color)
+        painter.fillRect(right - pen, top + pen, pen, bottom - top - 2 * pen, color)
+    }
+
     // The keys stand on floating ground because the frozen desktop can be any picture.
     mtd createHints()
     {

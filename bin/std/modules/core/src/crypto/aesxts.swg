@@ -37,11 +37,11 @@ private func aesXtsCryptBlockHardware!{Decrypt: bool}(aes: *Aes, tweak, input: U
 {
     #static if Decrypt
     {
-        return (deref aes).decryptBlockHardware!{true}(input ^ tweak) ^ tweak
+        return aes.decryptBlockHardware!{true}(input ^ tweak) ^ tweak
     }
     else
     {
-        return (deref aes).encryptBlockHardware(input ^ tweak) ^ tweak
+        return aes.encryptBlockHardware(input ^ tweak) ^ tweak
     }
 }
 
@@ -206,7 +206,7 @@ private func aesXtsCryptBlocksHardware!{Decrypt: bool}(aes: *Aes, initialTweak: 
         let third  = aesXtsMultiplyTweak(second)
         let fourth = aesXtsMultiplyTweak(third)
         let bytes  = offset * AesBlockSize
-        (deref aes).xorFourHardware!{true, Decrypt}(tweak, second, third, fourth, input + bytes, output + bytes)
+        aes.xorFourHardware!{true, Decrypt}(tweak, second, third, fourth, input + bytes, output + bytes)
         tweak  = aesXtsMultiplyTweak(fourth)
         offset += 4
     }
@@ -226,7 +226,7 @@ private func aesXtsCryptBlocksHardware!{Decrypt: bool}(aes: *Aes, initialTweak: 
 private func aesXtsCryptBlocksWideHardware!{Decrypt: bool, Carryless: bool}(aes: *Aes, tweak: *[AesXtsTweakSize] u8, input: [*] const u8, output: [*] u8, blockCount: u64)
 {
     let wideBlocks = blockCount & ~7_u64
-    let schedule   = (deref aes).hardwareRoundKeyWords()
+    let schedule   = aes.hardwareRoundKeyWords()
     let rounds     = cast(u32, schedule.count / 4) - 1
     var tweaks     = aesXtsPrepareTweakPair(tweak)
     if wideBlocks >= 432
@@ -289,11 +289,11 @@ private func aesXtsCryptBlockSoftware(aes: *Aes, tweak: U8x16, input: [*] const 
     let result = Swag.makeSlice(output, AesXtsTweakSize)
     if decrypt
     {
-        try (deref aes).decryptBlock(block, result)
+        try aes.decryptBlock(block, result)
     }
     else
     {
-        try (deref aes).encryptBlock(block, result)
+        try aes.encryptBlock(block, result)
     }
 
     store(output, load(output) ^ tweak)
@@ -301,7 +301,7 @@ private func aesXtsCryptBlockSoftware(aes: *Aes, tweak: U8x16, input: [*] const 
 
 private func aesXtsCryptBlock(aes: *Aes, tweak: [AesXtsTweakSize] u8, input: *[AesXtsTweakSize] u8, output: *[AesXtsTweakSize] u8, decrypt: bool) fail
 {
-    if (deref aes).usesHardwareRounds()
+    if aes.usesHardwareRounds()
     {
         let data      = load(ref (deref input)[0])
         let whitening = load(ref tweak[0])

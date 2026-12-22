@@ -91,7 +91,7 @@ impl TestContext
 
         if .instance != cast(VkInstance, 0)
         {
-            .vki.vkDestroyInstance(.instance, null)
+            closeInstance(ref .vki, .instance)
         }
 
         Swag.require(Swag.atomicLoad(ref g_ValidationErrors) == .errors, "the Vulkan validation layer reported errors")

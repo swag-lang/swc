@@ -705,9 +705,8 @@ public func compressParallel(buffer: [..] const u8, level = CompressionLevel.Fas
         return compress(buffer, level)
     }
 
-    let allocator = Swag.getContext().allocator
-    let allocatorType: typeinfo = Swag.Allocator
-    if not allocator or Swag.kindOf(allocator) != allocatorType
+    let allocator = Memory.workerAllocator()
+    if not allocator
     {
         return compress(buffer, level)
     }

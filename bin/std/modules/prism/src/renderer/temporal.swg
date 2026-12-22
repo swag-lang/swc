@@ -142,19 +142,14 @@ impl TemporalState
     }
 
     // Returns the transform instance slot `slot` of `world` had in the previous frame: its
-    // current one when the slot held another instance then, nothing, or an instance collapsed to a
-    // point, as [[Prism.AnimationInstance]] hides them.
+    // current one when the slot held another instance then, or nothing.
     mtd const previousTransform(world: *const RenderWorld, slot: u32)->Matrix4x4
     {
         if (.valid or .outputValid) and
            slot < .previousGenerations.count and
            .previousGenerations[slot] == world.generations[slot]
         {
-            let previous = ref .previousTransforms[slot]
-            for axis in 3 where previous.m[axis, 0] != 0 or previous.m[axis, 1] != 0 or previous.m[axis, 2] != 0
-            {
-                return deref previous
-            }
+            return .previousTransforms[slot]
         }
 
         return world.transforms[slot]

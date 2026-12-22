@@ -1,7 +1,7 @@
 //! Format: H.264/AVC Annex B elementary byte stream.
-//! Supported: Frames and field pairs, stable SPS, PPS changes at IDR, multiple slices, picture reordering, and IDR seeks.
+//! Supported: Frames, field pairs and lone fields, stable SPS, PPS changes at IDR, multiple slices, picture reordering, and IDR seeks.
 //! Supported: MMCO 5 picture order resets.
-//! Not supported: SPS changes, frames with a single field, and container timestamps.
+//! Not supported: SPS changes and container timestamps.
 //! Role: This file indexes byte ranges and feeds the decoded-picture stream.
 //
 #global namespace H264
@@ -26,6 +26,15 @@ func samePicture(a, b: SliceHeader, aIsReference, bIsReference: bool)->bool
            a.deltaPoc1 == b.deltaPoc1 and
            a.isIdr == b.isIdr and
            a.idrPicId == b.idrPicId
+}
+
+// Tells whether `second` is the other field of the frame that `first` starts.
+//
+// It has the other parity and the same frame number, which counts from zero again after a first
+// field that resets the order.
+func completesFrame(first, second: SliceHeader, firstResets: bool)->bool
+{
+    return second.structure == StructureFrame - first.structure and second.frameNum == (firstResets ? 0 : first.frameNum)
 }
 
 // One byte offset per frame, whose two fields are access units of their own, and just enough codec state to compute display order.
@@ -210,12 +219,7 @@ impl AnnexIndex
             return
         }
 
-        // The second field of a frame has the other parity and the same frame number, which
-        // counts from zero again after a first field that resets the order.
-        let isSecondField = .hasPicture and
-                            .awaitsField and
-                            slice.header.structure == StructureFrame - .firstHeader.structure and
-                            slice.header.frameNum == (.fieldResets ? 0 : .firstHeader.frameNum)
+        let isSecondField = .hasPicture and .awaitsField and completesFrame(.firstHeader, slice.header, .fieldResets)
         if .hasPicture and not isSecondField
         {
             try .finishPicture(.leadStart ? .leadStart : unit.start)
@@ -231,12 +235,7 @@ impl AnnexIndex
             fail UnsupportedFormatError{"H.264 Annex B stream suppresses earlier pictures at an IDR"}
         }
 
-        var resetsOrder = false
-        for operation in .probe.mmcoOps where operation.op == 5
-        {
-            resetsOrder = true
-            break
-        }
+        let resetsOrder = .probe.resetsOrder()
 
         if slice.header.ppsId != .pictureSetId
         {

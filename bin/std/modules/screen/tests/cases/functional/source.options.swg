@@ -129,22 +129,22 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
 {
     var source: Source
     let native = Memory.new!{NativeSource}()
-    (deref native).metrics = SourceMetrics{acquiredFrames: 1,
-                                           unchangedFrames: 1,
-                                           coalescedUpdates: 1,
-                                           acquireMicroseconds: 1,
-                                           maxAcquireMicroseconds: 1,
-                                           changeDetectionMicroseconds: 1,
-                                           readbackMicroseconds: 1,
-                                           maxReadbackMicroseconds: 1,
-                                           deferredReadbacks: 1,
-                                           copyMicroseconds: 1,
-                                           outputMicroseconds: 1,
-                                           composeMicroseconds: 1,
-                                           partialFrames: 1,
-                                           multiRectFrames: 1,
-                                           copiedPixels: 1,
-                                           mirroredPixels: 1}
+    native.metrics = SourceMetrics{acquiredFrames: 1,
+                                   unchangedFrames: 1,
+                                   coalescedUpdates: 1,
+                                   acquireMicroseconds: 1,
+                                   maxAcquireMicroseconds: 1,
+                                   changeDetectionMicroseconds: 1,
+                                   readbackMicroseconds: 1,
+                                   maxReadbackMicroseconds: 1,
+                                   deferredReadbacks: 1,
+                                   copyMicroseconds: 1,
+                                   outputMicroseconds: 1,
+                                   composeMicroseconds: 1,
+                                   partialFrames: 1,
+                                   multiRectFrames: 1,
+                                   copiedPixels: 1,
+                                   mirroredPixels: 1}
     source.sources.add(native)
     source.composeMicroseconds = 1
     source.mirroredPixels      = 1
@@ -167,5 +167,5 @@ private func assertInvalidMonitor(monitor: Env.Monitor)
                  metrics.multiRectFrames == 0 and
                  metrics.copiedPixels == 0 and
                  metrics.mirroredPixels == 0)
-    Swag.require((deref native).metrics.mirroredPixels == 0)
+    Swag.require(native.metrics.mirroredPixels == 0)
 }

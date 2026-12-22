@@ -12,6 +12,7 @@ enum Format
     Lyric               // LRC timestamped lyric lines.
     MicroDvd            // MicroDVD `.sub` frame ranges.
     MatroskaText        // Text carried by a Matroska subtitle track.
+    TimedText           // 3GPP timed text (`tx3g`) carried by an MP4 subtitle track.
 }
 
 // One subtitle cue on the media timeline.
@@ -817,7 +818,7 @@ impl Track
     mtd const discardedCueCount()->u64 => .discardedCues
 
     // Records one recognized cue block that cannot be represented in the decoded track.
-    private mtd noteDiscardedCue()
+    internal mtd noteDiscardedCue()
     {
         .discardedCues += 1
     }
@@ -1049,7 +1050,7 @@ impl Track
         case .MicroDvd:
             try decodeMicroDvd(result, source)
 
-        case .MatroskaText:
+        case .MatroskaText, .TimedText:
             scope {}
         }
 
@@ -1191,6 +1192,15 @@ impl Track
         {
             .noteDiscardedCue()
         }
+    }
+
+    // Appends one WebVTT cue whose identifier and settings a container stores apart from its payload.
+    internal mtd addWebVttCue(startSeconds, endSeconds: f64, payload, identifier, timingSettings: string)
+    {
+        var text:   String
+        var voices: Array!{String}
+        stripSubtitleMarkup(ref text, payload, ref voices)
+        .appendCue(startSeconds, endSeconds, text.toString(), voices.toSlice(), identifier, Latin1.trim(timingSettings))
     }
 
     // Orders cues by start time and then by end time.

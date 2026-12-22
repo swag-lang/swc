@@ -442,7 +442,7 @@ private impl Renderer
         {
             let gpu      = ref .primitives[item.primitive]
             let material = ref .materials[gpu.material]
-            if material.transparent and not material.filtersLight
+            if material.castsNoShadow
             {
                 continue
             }

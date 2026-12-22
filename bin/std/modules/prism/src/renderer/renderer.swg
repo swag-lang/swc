@@ -107,22 +107,24 @@ struct Renderer
     baker:                               EnvironmentBaker
     environment:                         maybe *Environment     // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:                        Array!{CachedEnvironment}
-    frameEnvironment:                    maybe *Environment         // Panorama or solar sky selected for the current frame.
-    primitives:                          Array!{GpuPrimitive}       // Every primitive, mesh by mesh.
-    cellMeshRefs:                        Array!{u64}                // Per-mesh references held by registered streaming cells.
-    cellImageRefs:                       Array!{u64}                // Per-image references held by registered streaming cells.
-    explicitMeshStreams:                 HashSet!{u32}              // Meshes active through the renderer independently of cells.
-    explicitImageStreams:                HashSet!{u32}              // Images active through the renderer independently of cells.
-    meshFirst:                           Array!{u32}                // First primitive of each mesh in `primitives`, then their count.
-    materials:                           Array!{GpuMaterial}        // Each scene material, then the default material.
-    materialTable:                       Array!{MaterialRecord}     // Shader parameters of each material, indexed like `materials`.
-    samplers:                            Array!{SamplerHandle}      // Device sampler of each scene sampler.
-    colorTextures:                       Array!{TextureHandle}      // sRGB copy of each scene image a material reads as a color.
-    dataTextures:                        Array!{TextureHandle}      // Linear copy of each scene image a material reads as data.
-    samplerEntries:                      Array!{Descriptor}         // Sampler table entry of each of `samplers`.
-    colorEntries:                        Array!{Descriptor}         // Texture table entry of each of `colorTextures`.
-    dataEntries:                         Array!{Descriptor}         // Texture table entry of each of `dataTextures`.
-    imagePlaceholders:                   [4] ImageReplacement       // Shared neutral textures of file-backed images.
+    frameEnvironment:                    maybe *Environment           // Panorama or solar sky selected for the current frame.
+    primitives:                          Array!{GpuPrimitive}         // Every primitive, mesh by mesh.
+    cellMeshRefs:                        Array!{u64}                  // Per-mesh references held by registered streaming cells.
+    cellImageRefs:                       Array!{u64}                  // Per-image references held by registered streaming cells.
+    explicitMeshStreams:                 HashSet!{u32}                // Meshes active through the renderer independently of cells.
+    explicitImageStreams:                HashSet!{u32}                // Images active through the renderer independently of cells.
+    meshFirst:                           Array!{u32}                  // First primitive of each mesh in `primitives`, then their count.
+    materials:                           Array!{GpuMaterial}          // Each scene material, then the default material.
+    materialTable:                       Array!{MaterialRecord}       // Shader parameters of each material, indexed like `materials`.
+    animatedMaterials:                   Array!{AnimatedMaterial}     // Materials the clips of the uploaded scene change.
+    materialRevision:                    u64                          // Values of the world `animatedMaterials` hold, zero for the authored ones.
+    samplers:                            Array!{SamplerHandle}        // Device sampler of each scene sampler.
+    colorTextures:                       Array!{TextureHandle}        // sRGB copy of each scene image a material reads as a color.
+    dataTextures:                        Array!{TextureHandle}        // Linear copy of each scene image a material reads as data.
+    samplerEntries:                      Array!{Descriptor}           // Sampler table entry of each of `samplers`.
+    colorEntries:                        Array!{Descriptor}           // Texture table entry of each of `colorTextures`.
+    dataEntries:                         Array!{Descriptor}           // Texture table entry of each of `dataTextures`.
+    imagePlaceholders:                   [4] ImageReplacement         // Shared neutral textures of file-backed images.
     packSources:                         Array!{*Streaming.Pack.Source}
     packFiles:                           maybe *Streaming.FileSource
     defaultMaterial:                     u32

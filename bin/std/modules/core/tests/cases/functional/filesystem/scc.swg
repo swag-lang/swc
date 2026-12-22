@@ -93,7 +93,7 @@ func sccTestPrepareEmptyValue(value: *Serialization.Value)
         for index in fields.count
         {
             let field = fields.opIndexPtr(index)
-            sccTestPrepareEmptyValue(ref (deref field).value)
+            sccTestPrepareEmptyValue(ref field.value)
         }
     }
 }

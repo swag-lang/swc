@@ -7,7 +7,7 @@ func poseAt(scene: *const Scene, node: u32, time: f32)->Primitive
 {
     var result:  Primitive   = scene.meshes[scene.nodes[node].mesh].primitives[0]
     var weights: Array!{f32} = scene.nodes[node].weights
-    for channel in scene.animations[0].channels where channel.node == node and channel.path == .Weights
+    for channel in scene.animations[0].channels where channel.target == node and channel.path == .Weights
     {
         sampleValues(ref scene.animations[0].samplers[channel.sampler], time, weights.toSlice())
     }
@@ -66,7 +66,7 @@ const Flap = """int[] faceVertexCounts = [4]
                                                           def Mesh "Flap" { % }
                                                       }""", Flap))
     let node  = nodeNamed(ref scene, "Set")
-    Swag.require(scene.nodes[node].instances.count == 2 and scene.animations[0].channels[0].node == node)
+    Swag.require(scene.nodes[node].instances.count == 2 and scene.animations[0].channels[0].target == node)
     Swag.require(isNear(poseAt(ref scene, node, 0.5).bounds().max, {1, 1, 1}))
 }
 

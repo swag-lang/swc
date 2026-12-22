@@ -155,16 +155,17 @@ private struct Model
 
 private impl Model
 {
-    mtd setProperties(lc, lp, pb: u32) fail
+    // Unpacks the properties byte: `lc` up to 8, then `lp` and `pb` up to 4.
+    mtd setProperties(packed: u8) fail
     {
-        if lc > 8 or lp > 4 or pb > 4
+        if packed >= 9 * 5 * 5
         {
-            fail InvalidFormatError{"LZMA properties are out of range"}
+            fail InvalidFormatError{"LZMA properties are invalid"}
         }
 
-        .lc = lc
-        .lp = lp
-        .pb = pb
+        .lc = packed % 9
+        .lp = (packed / 9) % 5
+        .pb = packed / 45
     }
 
     mtd reset()
@@ -198,113 +199,126 @@ private impl Model
         return (try coder.tree(ref .probabilities, base + 258, 8)) + 18
     }
 
+    // Returns the byte that lies `distance` bytes before the last one of `output`.
+    #[Swag.Inline]
+    func byteBefore(output: *const Array!{u8}, dictionaryStart: u64, distance: u32)->u8 fail
+    {
+        if distance >= output.count - dictionaryStart
+        {
+            fail InvalidFormatError{"LZMA match refers before the dictionary"}
+        }
+
+        return output[output.count - distance - 1]
+    }
+
+    // Decodes one literal, whose context is its position and the byte before it.
+    #[Swag.Inline]
+    mtd literal(coder: *RangeDecoder, output: *Array!{u8}, dictionaryStart: u64) fail
+    {
+        let position = cast(u32, output.count - dictionaryStart)
+        let previous = position ? cast(u32, output[output.count - 1]) : 0
+        let context  = ((position & ((1_u32 << .lp) - 1)) << .lc) + (previous >> (8 - .lc))
+        let base     = LiteralAt + 0x300 * context
+        var symbol   = 1_u32
+
+        // A literal after a match differs from the byte that would have continued it. That byte
+        // selects the probabilities until the first bit that differs.
+        if .state >= 7
+        {
+            var matched = cast(u32, try byteBefore(output, dictionaryStart, .rep0))
+            var offset  = 0x100_u32
+            while symbol < 0x100
+            {
+                matched <<= 1
+                let matchBit = matched & offset
+                let value    = try coder.bit(ref .probabilities, base + offset + matchBit + symbol)
+                symbol = (symbol << 1) | value
+                offset &= value ? matchBit : ~matchBit
+            }
+        }
+        else
+        {
+            while symbol < 0x100
+            {
+                symbol = (symbol << 1) | (try coder.bit(ref .probabilities, base + symbol))
+            }
+        }
+
+        output.add(cast(u8, symbol & 0xFF))
+        .state = .state < 4 ? 0 : .state < 10 ? .state - 3 : .state - 6
+    }
+
+    // Selects one of the four last distances and moves it to the front. Returns whether the match
+    // is a single byte at the last distance, which stores no length.
+    #[Swag.Inline]
+    mtd repeatDistance(coder: *RangeDecoder, positionState: u32)->bool fail
+    {
+        if not try coder.bit(ref .probabilities, IsRepG0At + .state)
+        {
+            return not try coder.bit(ref .probabilities, IsRep0LongAt + (.state << 4) + positionState)
+        }
+
+        var distance = .rep1
+        if try coder.bit(ref .probabilities, IsRepG1At + .state)
+        {
+            distance = .rep2
+            if try coder.bit(ref .probabilities, IsRepG2At + .state)
+            {
+                distance = .rep3
+                .rep3    = .rep2
+            }
+
+            .rep2 = .rep1
+        }
+
+        .rep1 = .rep0
+        .rep0 = distance
+        return false
+    }
+
+    // Reads the distance of a match of `length` bytes. All bits set is the end marker.
+    #[Swag.Inline]
+    mtd distance(coder: *RangeDecoder, length: u32)->u32 fail
+    {
+        let lengthState = Math.min(length - 2, 3)
+        let slot        = try coder.tree(ref .probabilities, PosSlotAt + (lengthState << 6), 6)
+        if slot < 4
+        {
+            return slot
+        }
+
+        let direct = (slot >> 1) - 1
+        let base   = (2 | (slot & 1)) << direct
+        if slot < 14
+        {
+            return base + try coder.reverseTree(ref .probabilities, SpecPosAt + base - slot - 1, direct)
+        }
+
+        let middle = (try coder.direct(direct - 4)) << 4
+        return base + middle + try coder.reverseTree(ref .probabilities, AlignAt, 4)
+    }
+
     // Decodes symbols into `output` until it holds `target` bytes, or until the end marker.
     // Returns whether the end marker was met.
     mtd decode(coder: *RangeDecoder, output: *Array!{u8}, dictionaryStart, target: u64)->bool fail
     {
-        let positionMask = (1_u32 << .pb) - 1
-        let literalMask  = (1_u32 << .lp) - 1
         while output.count < target
         {
-            let position      = cast(u32, output.count - dictionaryStart)
-            let positionState = position & positionMask
-            if try coder.bit(ref .probabilities, IsMatchAt + (.state << 4) + positionState) == 0
+            let positionState = cast(u32, output.count - dictionaryStart) & ((1_u32 << .pb) - 1)
+            if not try coder.bit(ref .probabilities, IsMatchAt + (.state << 4) + positionState)
             {
-                let previous = output.count > dictionaryStart ? cast(u32, output[output.count - 1]) : 0
-                let literal  = ((position & literalMask) << .lc) + (previous >> (8 - .lc))
-                let base     = cast(u64, LiteralAt) + 0x300_u64 * cast(u64, literal)
-                var symbol   = 1_u32
-                if .state >= 7
-                {
-                    if cast(u64, .rep0) >= output.count - dictionaryStart
-                    {
-                        fail InvalidFormatError{"LZMA match refers before the dictionary"}
-                    }
-
-                    var matched = cast(u32, output[output.count - cast(u64, .rep0) - 1])
-                    var offset  = 0x100_u32
-                    while symbol < 0x100
-                    {
-                        matched <<= 1
-                        let matchBit = matched & offset
-                        let value    = try coder.bit(ref .probabilities, base + cast(u64, offset + matchBit + symbol))
-                        symbol = (symbol << 1) | value
-                        if value == 0
-                        {
-                            offset &= ~matchBit
-                        }
-                        else
-                        {
-                            offset &= matchBit
-                        }
-                    }
-                }
-                else
-                {
-                    while symbol < 0x100
-                    {
-                        symbol = (symbol << 1) | (try coder.bit(ref .probabilities, base + cast(u64, symbol)))
-                    }
-                }
-
-                output.add(cast(u8, symbol & 0xFF))
-                if .state < 4
-                {
-                    .state = 0
-                }
-                else if .state < 10
-                {
-                    .state -= 3
-                }
-                else
-                {
-                    .state -= 6
-                }
-
+                try .literal(coder, output, dictionaryStart)
                 continue
             }
 
             var length = 0_u32
-            if try coder.bit(ref .probabilities, IsRepAt + .state) != 0
+            if try coder.bit(ref .probabilities, IsRepAt + .state)
             {
-                if try coder.bit(ref .probabilities, IsRepG0At + .state) == 0
+                if try .repeatDistance(coder, positionState)
                 {
-                    if try coder.bit(ref .probabilities, IsRep0LongAt + (.state << 4) + positionState) == 0
-                    {
-                        if cast(u64, .rep0) >= output.count - dictionaryStart
-                        {
-                            fail InvalidFormatError{"LZMA match refers before the dictionary"}
-                        }
-
-                        .state = .state < 7 ? 9 : 11
-                        output.add(output[output.count - cast(u64, .rep0) - 1])
-                        continue
-                    }
-                }
-                else
-                {
-                    var distance = 0_u32
-                    if try coder.bit(ref .probabilities, IsRepG1At + .state) == 0
-                    {
-                        distance = .rep1
-                    }
-                    else
-                    {
-                        if try coder.bit(ref .probabilities, IsRepG2At + .state) == 0
-                        {
-                            distance = .rep2
-                        }
-                        else
-                        {
-                            distance = .rep3
-                            .rep3    = .rep2
-                        }
-
-                        .rep2 = .rep1
-                    }
-
-                    .rep1 = .rep0
-                    .rep0 = distance
+                    output.add(try byteBefore(output, dictionaryStart, .rep0))
+                    .state = .state < 7 ? 9 : 11
+                    continue
                 }
 
                 length = try .length(coder, RepLenAt, positionState)
@@ -312,54 +326,31 @@ private impl Model
             }
             else
             {
+                length = try .length(coder, LenCoderAt, positionState)
                 .rep3  = .rep2
                 .rep2  = .rep1
                 .rep1  = .rep0
-                length = try .length(coder, LenCoderAt, positionState)
+                .rep0  = try .distance(coder, length)
                 .state = .state < 7 ? 7 : 10
-                let lengthState = Math.min(length - 2, 3)
-                let slot        = try coder.tree(ref .probabilities, PosSlotAt + (lengthState << 6), 6)
-                if slot < 4
-                {
-                    .rep0 = slot
-                }
-                else
-                {
-                    let direct = (slot >> 1) - 1
-                    .rep0 = (2 | (slot & 1)) << direct
-                    if slot < 14
-                    {
-                        .rep0 += try coder.reverseTree(ref .probabilities, cast(u64, SpecPosAt + .rep0) - cast(u64, slot) - 1, direct)
-                    }
-                    else
-                    {
-                        .rep0 += (try coder.direct(direct - 4)) << 4
-                        .rep0 += try coder.reverseTree(ref .probabilities, AlignAt, 4)
-                    }
-                }
-
                 if .rep0 == 0xFFFF_FFFF
                 {
                     return true
                 }
             }
 
-            if cast(u64, .rep0) >= output.count - dictionaryStart
+            if .rep0 >= output.count - dictionaryStart
             {
                 fail InvalidFormatError{"LZMA match refers before the dictionary"}
             }
 
-            if cast(u64, length) > target - output.count
+            if length > target - output.count
             {
                 fail InvalidFormatError{"LZMA match runs past the declared size"}
             }
 
-            var source = output.count - cast(u64, .rep0) - 1
-            for length
-            {
-                output.add(output[source])
-                source += 1
-            }
+            output.grow(output.count + length)
+            copyLzMatch(output.storage() + output.count, cast(u64, .rep0) + 1, length)
+            output.count += length
         }
 
         return false
@@ -373,7 +364,7 @@ private impl Model
 // an end marker, in which case the shorter output is returned. `maxOutputSize` limits the output.
 public func decompress(properties: [..] const u8, buffer: [..] const u8, outputSize, maxOutputSize: u64)->Array!{u8} fail
 {
-    if properties.count < 5 or properties[0] >= 225
+    if properties.count < 5
     {
         fail InvalidFormatError{"LZMA properties are invalid"}
     }
@@ -384,17 +375,11 @@ public func decompress(properties: [..] const u8, buffer: [..] const u8, outputS
     }
 
     var model: Model
-    let packed = cast(u32, properties[0])
-    try model.setProperties(packed % 9, (packed / 9) % 5, packed / 45)
-    if model.lc + model.lp > 12
-    {
-        fail InvalidFormatError{"LZMA properties are out of range"}
-    }
-
+    try model.setProperties(properties[0])
     model.reset()
     var result: #returntype
     result.reserve(Math.min(outputSize, 1 << 26))
-    var coder = RangeDecoder{}
+    var coder: RangeDecoder
     try coder.start(buffer)
     discard try model.decode(ref coder, ref result, 0, outputSize)
     return result
@@ -417,114 +402,94 @@ public func decompressLzma2(property: u8, buffer: [..] const u8, maxOutputSize: 
     return result
 }
 
-// Decodes the chunks of one LZMA2 stream from `buffer` and returns the bytes it spans.
-public func decodeLzma2(buffer: [..] const u8, maxOutputSize: u64, result: *Array!{u8})->u64 fail
+// What an LZMA2 stream keeps between its chunks.
+private struct ChunkDecoder
 {
-    var model: Model
-    var at = 0_u64
-    var dictionaryStart = result.count
-    var needDictionary  = true
-    var needProperties  = true
-    while true
+    model:           Model
+    dictionaryStart: u64
+    hasDictionary:   bool
+    hasProperties:   bool
+}
+
+private impl ChunkDecoder
+{
+    // Starts a new dictionary, or checks that an earlier chunk has started one.
+    mtd selectDictionary(resets: bool, start: u64) fail
     {
-        if at >= buffer.count
+        if resets
         {
-            fail InvalidFormatError{"LZMA2 stream ends before its end marker"}
+            .dictionaryStart = start
+            .hasDictionary   = true
         }
-
-        let control = cast(u32, buffer[at])
-        at += 1
-        if control == 0
+        else if not .hasDictionary
         {
-            return at
+            fail InvalidFormatError{"LZMA2 stream does not start with a dictionary reset"}
         }
+    }
 
-        if control < 0x80
-        {
-            if control > 2 or at + 2 > buffer.count
-            {
-                fail InvalidFormatError{"LZMA2 chunk header is invalid"}
-            }
-
-            let size = ((cast(u64, buffer[at]) << 8) | cast(u64, buffer[at + 1])) + 1
-            at += 2
-            if control == 1
-            {
-                dictionaryStart = result.count
-                needDictionary  = false
-            }
-            else if needDictionary
-            {
-                fail InvalidFormatError{"LZMA2 stream does not start with a dictionary reset"}
-            }
-
-            if at + size > buffer.count
-            {
-                fail InvalidFormatError{"LZMA2 stream ends inside a chunk"}
-            }
-
-            if size > maxOutputSize - result.count
-            {
-                fail OverflowError{}
-            }
-
-            result.add(buffer[at until at + size])
-            at += size
-            continue
-        }
-
-        if at + 4 > buffer.count
+    // Appends the stored chunk at the start of `buffer` to `result`, and returns the bytes it spans.
+    mtd copyStored(buffer: [..] const u8, maxOutputSize: u64, result: *Array!{u8})->u64 fail
+    {
+        const HeaderSize = 3_u64
+        if buffer[0] > 2 or buffer.count < HeaderSize
         {
             fail InvalidFormatError{"LZMA2 chunk header is invalid"}
         }
 
-        let unpacked = (((cast(u64, control) & 0x1F) << 16) | (cast(u64, buffer[at]) << 8) | cast(u64, buffer[at + 1])) + 1
-        let packed   = ((cast(u64, buffer[at + 2]) << 8) | cast(u64, buffer[at + 3])) + 1
-        at += 4
-        let mode = (control >> 5) & 3
-        if mode == 3
+        try .selectDictionary(buffer[0] == 1, result.count)
+        let size = cast(u64, Math.make16(buffer[1], buffer[2])) + 1
+        if size > buffer.count - HeaderSize
         {
-            dictionaryStart = result.count
-            needDictionary  = false
-        }
-        else if needDictionary
-        {
-            fail InvalidFormatError{"LZMA2 stream does not start with a dictionary reset"}
+            fail InvalidFormatError{"LZMA2 stream ends inside a chunk"}
         }
 
-        if mode >= 2
+        if size > maxOutputSize - result.count
         {
-            if at >= buffer.count
-            {
-                fail InvalidFormatError{"LZMA2 chunk header is invalid"}
-            }
+            fail OverflowError{}
+        }
 
-            let value = cast(u32, buffer[at])
-            at += 1
-            if value >= 225
-            {
-                fail InvalidFormatError{"LZMA2 properties are invalid"}
-            }
+        result.add(buffer[HeaderSize until HeaderSize + size])
+        return HeaderSize + size
+    }
 
-            try model.setProperties(value % 9, (value / 9) % 5, value / 45)
-            if model.lc + model.lp > 4
+    // Decodes the LZMA chunk at the start of `buffer` into `result`, and returns the bytes it spans.
+    mtd decodePacked(buffer: [..] const u8, maxOutputSize: u64, result: *Array!{u8})->u64 fail
+    {
+        // The control byte says how much of the state starts over.
+        const ResetState      = 1_u8
+        const ResetProperties = 2_u8
+        const ResetDictionary = 3_u8
+        let mode       = (buffer[0] >> 5) & 3
+        let headerSize = mode >= ResetProperties ? 6_u64 : 5
+        if buffer.count < headerSize
+        {
+            fail InvalidFormatError{"LZMA2 chunk header is invalid"}
+        }
+
+        let unpacked = ((cast(u64, buffer[0] & 0x1F) << 16) | Math.make16(buffer[1], buffer[2])) + 1
+        let packed   = cast(u64, Math.make16(buffer[3], buffer[4])) + 1
+        try .selectDictionary(mode == ResetDictionary, result.count)
+        if mode >= ResetProperties
+        {
+            try .model.setProperties(buffer[5])
+            if .model.lc + .model.lp > 4
             {
                 fail InvalidFormatError{"LZMA2 properties are out of range"}
             }
 
-            needProperties = false
+            .hasProperties = true
         }
-        else if needProperties
+        else if not .hasProperties
         {
             fail InvalidFormatError{"LZMA2 stream has no properties"}
         }
 
-        if mode >= 1
+        if mode >= ResetState
         {
-            model.reset()
+            .model.reset()
         }
 
-        if at + packed > buffer.count
+        if packed > buffer.count - headerSize
         {
             fail InvalidFormatError{"LZMA2 stream ends inside a chunk"}
         }
@@ -534,16 +499,41 @@ public func decodeLzma2(buffer: [..] const u8, maxOutputSize: u64, result: *Arra
             fail OverflowError{}
         }
 
-        var coder = RangeDecoder{}
-        try coder.start(buffer[at until at + packed])
+        var coder: RangeDecoder
+        try coder.start(buffer[headerSize until headerSize + packed])
         let target = result.count + unpacked
-        if try model.decode(ref coder, result, dictionaryStart, target) or result.count != target
+        if try .model.decode(ref coder, result, .dictionaryStart, target) or result.count != target
         {
             fail InvalidFormatError{"LZMA2 chunk ends before its declared size"}
         }
 
-        at += packed
+        return headerSize + packed
+    }
+}
+
+// Decodes the chunks of one LZMA2 stream from `buffer` and returns the bytes it spans.
+public func decodeLzma2(buffer: [..] const u8, maxOutputSize: u64, result: *Array!{u8})->u64 fail
+{
+    var chunks: ChunkDecoder
+    var at = 0_u64
+    while at < buffer.count
+    {
+        let control = buffer[at]
+        if not control
+        {
+            return at + 1
+        }
+
+        let chunk = buffer[at to]
+        if control < 0x80
+        {
+            at += try chunks.copyStored(chunk, maxOutputSize, result)
+        }
+        else
+        {
+            at += try chunks.decodePacked(chunk, maxOutputSize, result)
+        }
     }
 
-    return at
+    fail InvalidFormatError{"LZMA2 stream ends before its end marker"}
 }

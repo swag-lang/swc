@@ -228,20 +228,10 @@ func scrypt(password, salt: [..] const u8, costN, blockR, parallelP: u32, maxMem
     try pbkdf2HmacSha256(password, salt, 1, blocks.toSlice())
 
     // ROMix lanes are independent; each worker owns its block and its N-block vector.
-    if parallelP > 1
+    parallel for |ref blocks, costN, blockR, blockSize| lane in laneCount
     {
-        catch parallel for |ref blocks, costN, blockR, blockSize| lane in parallelP
-        {
-            let offset = cast(u64, lane) * blockSize
-            scryptRomixDispatch(blocks.toSlice()[offset until offset + blockSize], costN, blockR, blockSize)
-        } as e
-        {
-            fail e
-        }
-    }
-    else
-    {
-        scryptRomixDispatch(blocks.toSlice(), costN, blockR, blockSize)
+        let offset = lane * blockSize
+        scryptRomixDispatch(blocks.toSlice()[offset until offset + blockSize], costN, blockR, blockSize)
     }
 
     try pbkdf2HmacSha256(password, blocks.toSlice(), 1, destination)

@@ -553,11 +553,13 @@ continue with the other modules. Use `--test-file <substring>` to focus these pa
 
 `python tools/tool.py batches` runs the headless functional tests of `std` and `apps` in parallel
 batches of files. It continues after a test panics, so one pass reports every failing file. It
-builds each test executable first, and leaves goldens and integrations to their own passes.
+builds each test executable first. `--goldens` runs the goldens the same way, in Release.
+Integrations keep their own pass.
 
 ```text
 python tools/tool.py batches -bc devmode
 python tools/tool.py batches -bc release --module std/prism --module apps/swagscope --workers 4
+python tools/tool.py batches --goldens
 ```
 
 Its logs go to a temporary directory, or to `--log-dir`. The compiler suites, `examples` and

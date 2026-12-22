@@ -5,6 +5,7 @@
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroPassContext.h"
+#include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroPassManager.h"
 #include "Backend/Micro/Passes/Pass.ValueNumbering.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
@@ -411,32 +412,56 @@ SWC_TEST_BEGIN(ValueNumbering_KeepsLoadAcrossStore)
 }
 SWC_TEST_END()
 
-// A label in between means another path may reach the second load: it stays,
-// even though the first load dominates it here.
-SWC_TEST_BEGIN(ValueNumbering_KeepsLoadAcrossLabel)
+// Every path to the label left memory alone: the load after it repeats the one before, whose
+// register still holds the value. It stays when one path overwrote that register or wrote to
+// memory, and when a later jump comes back to the label.
+SWC_TEST_BEGIN(ValueNumbering_LoadAfterJoinRepeatsUnwrittenMemory)
 {
-    const MicroReg vBase = MicroReg::virtualIntReg(10);
-    const MicroReg vIdx  = MicroReg::virtualIntReg(11);
-    const MicroReg v1    = MicroReg::virtualIntReg(12);
-    const MicroReg v2    = MicroReg::virtualIntReg(13);
-    MicroBuilder   builder(ctx);
+    enum class Path : uint8_t
+    {
+        Untouched,
+        OverwritesValue,
+        Stores,
+        ComesBack,
+    };
+    for (const Path path : {Path::Untouched, Path::OverwritesValue, Path::Stores, Path::ComesBack})
+    {
+        const MicroReg vBase = MicroReg::virtualIntReg(10);
+        const MicroReg vIdx  = MicroReg::virtualIntReg(11);
+        const MicroReg v1    = MicroReg::virtualIntReg(12);
+        const MicroReg v2    = MicroReg::virtualIntReg(13);
+        const MicroReg sum   = MicroReg::virtualIntReg(14);
+        MicroBuilder   builder(ctx);
 
-    builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
-    builder.emitLoadRegImm(vIdx, ApInt(3, 64), MicroOpBits::B64);
-    const MicroLabelRef label = builder.createLabel();
-    builder.emitLoadAmcRegMem(v1, MicroOpBits::B32, vBase, vIdx, 4, 0, MicroOpBits::B64);
-    builder.emitCmpRegImm(v1, ApInt(0, 32), MicroOpBits::B32);
-    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, label);
-    builder.emitOpBinaryRegImm(v1, ApInt(1, 32), MicroOp::Add, MicroOpBits::B32);
-    builder.placeLabel(label);
-    builder.emitLoadAmcRegMem(v2, MicroOpBits::B32, vBase, vIdx, 4, 0, MicroOpBits::B64);
-    builder.emitOpBinaryRegReg(v1, v2, MicroOp::Add, MicroOpBits::B32);
-    builder.emitRet();
+        builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
+        builder.emitLoadRegImm(vIdx, ApInt(3, 64), MicroOpBits::B64);
+        builder.emitLoadRegImm(sum, ApInt(5, 64), MicroOpBits::B64);
+        const MicroLabelRef label = builder.createLabel();
+        builder.emitLoadAmcRegMem(v1, MicroOpBits::B32, vBase, vIdx, 4, 0, MicroOpBits::B64);
+        builder.emitCmpRegImm(v1, ApInt(0, 32), MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, label);
+        if (path == Path::OverwritesValue)
+            builder.emitOpBinaryRegImm(v1, ApInt(1, 32), MicroOp::Add, MicroOpBits::B32);
+        else if (path == Path::Stores)
+            builder.emitLoadMemReg(sum, 0, v1, MicroOpBits::B32);
+        else
+            builder.emitOpBinaryRegImm(sum, ApInt(1, 32), MicroOp::Add, MicroOpBits::B32);
+        builder.placeLabel(label);
+        builder.emitLoadAmcRegMem(v2, MicroOpBits::B32, vBase, vIdx, 4, 0, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(sum, v2, MicroOp::Add, MicroOpBits::B32);
+        if (path == Path::ComesBack)
+        {
+            builder.emitLoadMemReg(vBase, 12, sum, MicroOpBits::B32);
+            builder.emitCmpRegImm(sum, ApInt(100, 32), MicroOpBits::B32);
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, label);
+        }
+        builder.emitRet();
 
-    SWC_RESULT(runValueNumberingPass(builder));
+        SWC_RESULT(runValueNumberingPass(builder));
 
-    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcRegMem) != 2)
-        return Result::Error;
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcRegMem) != (path == Path::Untouched ? 1u : 2u))
+            return Result::Error;
+    }
 
     return Result::Continue;
 }
@@ -538,6 +563,104 @@ SWC_TEST_BEGIN(ValueNumbering_KeepsLoadInArmReachedTwice)
 
     if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadAmcRegMem) != 2)
         return Result::Error;
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A compare against memory reads its cell like a load: a later compare or load of the cell takes
+// the register the first one leaves it in. A store in between, another width, or a first read
+// that only one path runs keeps both.
+SWC_TEST_BEGIN(ValueNumbering_MemoryCompareSharesItsCell)
+{
+    enum class Second : uint8_t
+    {
+        Compare,
+        Load,
+        LoadFirst,
+        AfterStore,
+        OtherWidth,
+        OnePathOnly,
+    };
+    for (const bool indexed : {true, false})
+    {
+        for (const Second second : {Second::Compare, Second::Load, Second::LoadFirst, Second::AfterStore, Second::OtherWidth, Second::OnePathOnly})
+        {
+            const MicroReg vBase = MicroReg::virtualIntReg(10);
+            const MicroReg vIdx  = MicroReg::virtualIntReg(11);
+            const MicroReg v1    = MicroReg::virtualIntReg(12);
+            const MicroReg v2    = MicroReg::virtualIntReg(13);
+            MicroBuilder   builder(ctx);
+
+            const auto compare = [&](const uint64_t value, const MicroOpBits bits) {
+                if (indexed)
+                {
+                    std::array<MicroInstrOperand, 7> ops;
+                    ops[0].reg      = vBase;
+                    ops[1].reg      = vIdx;
+                    ops[2].opBits   = bits;
+                    ops[3].opBits   = MicroOpBits::B64;
+                    ops[4].valueU64 = 1;
+                    ops[5].valueU64 = 0;
+                    ops[6].setImmediateValue(ApInt(value, getNumBits(bits)));
+                    // The builder has no emitter for the form passes fold into.
+                    builder.emitCmpRegImm(v2, ApInt(value, getNumBits(bits)), bits);
+                    const MicroInstrRef ref = builder.instructions().lastInstructionRef();
+                    builder.instructions().insertDerivedBefore(builder.operands(), ref, MicroInstrOpcode::CmpAmcImm, ops);
+                    builder.instructions().erase(ref);
+                }
+                else
+                    builder.emitCmpMemImm(vBase, 8, ApInt(value, getNumBits(bits)), bits);
+            };
+            const auto load = [&](const MicroReg dst) {
+                if (indexed)
+                    builder.emitLoadAmcRegMem(dst, MicroOpBits::B8, vBase, vIdx, 1, 0, MicroOpBits::B64);
+                else
+                    builder.emitLoadZeroExtendRegMem(dst, vBase, 8, MicroOpBits::B32, MicroOpBits::B8);
+            };
+
+            builder.emitLoadRegImm(vBase, ApInt(0x1000, 64), MicroOpBits::B64);
+            builder.emitLoadRegImm(vIdx, ApInt(3, 64), MicroOpBits::B64);
+            builder.emitLoadRegImm(v1, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitLoadRegImm(v2, ApInt(1, 64), MicroOpBits::B64);
+            const MicroLabelRef out  = builder.createLabel();
+            const MicroLabelRef join = builder.createLabel();
+            if (second == Second::OnePathOnly)
+            {
+                builder.emitCmpRegImm(vIdx, ApInt(9, 64), MicroOpBits::B64);
+                builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, join);
+            }
+            if (second == Second::LoadFirst)
+                load(v1);
+            else
+                compare('0', MicroOpBits::B8);
+            builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, out);
+            if (second == Second::AfterStore)
+                builder.emitLoadMemReg(vBase, 0, v2, MicroOpBits::B32);
+            builder.placeLabel(join);
+            if (second == Second::Load)
+                load(v1);
+            else
+                compare('9', second == Second::OtherWidth ? MicroOpBits::B16 : MicroOpBits::B8);
+            builder.emitJumpToLabel(MicroCond::Above, MicroOpBits::B32, out);
+            builder.emitOpBinaryRegReg(v2, v1, MicroOp::Add, MicroOpBits::B32);
+            builder.placeLabel(out);
+            builder.emitLoadRegReg(CallConv::get(CallConvKind::Swag).intReturn, v2, MicroOpBits::B32);
+            builder.emitRet();
+
+            SWC_RESULT(runValueNumberingPass(builder));
+
+            uint32_t reads = 0;
+            for (const MicroInstr& inst : builder.instructions().view())
+            {
+                if (MicroPassHelpers::instructionReadsMemory(inst))
+                    ++reads;
+            }
+            const bool shared = second == Second::Compare || second == Second::Load || second == Second::LoadFirst;
+            if (reads != (shared ? 1u : 2u))
+                return Result::Error;
+        }
+    }
 
     return Result::Continue;
 }

@@ -50,10 +50,8 @@ namespace CodeGenSafety
     Result emitValueBorrowSite(CodeGen& codeGen, AstNodeRef homeRef);
 
     bool isBorrowedValueType(CodeGen& codeGen, TypeRef typeRef);
-    // The kind of value a borrow registers, for the guard report.
-    MicroGuardReport::BorrowValueKind borrowValueKind(CodeGen& codeGen, TypeRef typeRef);
-    bool                              hasValueBorrowSafety(const CodeGen& codeGen);
-    bool                              isUnborrowableLocalWrite(CodeGen& codeGen, AstNodeRef targetRef);
+    bool hasValueBorrowSafety(const CodeGen& codeGen);
+    bool isUnborrowableLocalWrite(CodeGen& codeGen, AstNodeRef targetRef);
     // The caller owns the check of the return slot it hands to a native Swag callee: the slot
     // must not overlap a borrow that is open at the call. A slot no open local borrow can cover
     // needs none. 'slotSym' names the variable the result is built in, when there is one.
@@ -90,7 +88,6 @@ namespace CodeGenSafety
     Result normalizeAndCheckSliceBounds(CodeGen& codeGen, AstNodeRef nodeRef, const SliceBounds& bounds);
     Result emitSwitchCheck(CodeGen& codeGen, const AstNode& node, SymbolFunction* panicFunction);
 
-    Result emitOverflowCheck(CodeGen& codeGen, const AstNode& node);
     Result emitOverflowTrapOnFailure(CodeGen& codeGen, const AstNode& node, MicroCond successCond);
     Result emitIntArithmeticOverflowCheck(CodeGen& codeGen, const AstNode& node, TokenId binaryTokId, bool isSigned);
     Result emitShiftIntLike(CodeGen& codeGen, const AstNode& node, const ShiftIntLikeContext& shiftCtx);
@@ -107,7 +104,6 @@ namespace CodeGenSafety
     Result emitTaggedCaseCheck(CodeGen& codeGen, const AstNode& node, MicroReg unionAddressReg, const SymbolVariable& member);
 
     Result emitUnaryMathDomainCheck(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& floatType, Math::FoldIntrinsicUnaryFloatOp op, MicroLabelRef failLabel);
-    Result emitFloatNanCheck(CodeGen& codeGen, const AstNode& node, MicroReg valueReg, const TypeInfo& floatType);
     Result emitUnaryMathIntrinsicCall(CodeGen& codeGen, const AstIntrinsicCallExpr& node, Math::FoldIntrinsicUnaryFloatOp op, MaterializeNumericOperandFn materializeOperandFn);
     Result emitPowIntrinsicCall(CodeGen& codeGen, const AstIntrinsicCallExpr& node, LoadNumericOperandFn loadOperandFn);
 

@@ -148,18 +148,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   and a stale file is refused.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.
 
-### compiler.frontend.019 — A local lambda with an expression body returns a wrong struct
-
-- Evidence: with `struct P { a, b: u32, c: [3] u64 }`, the local
-  `let make = func(enc: u32)->P => {a: 7, b: enc}` compiles without a diagnostic, and the fields of
-  `make(9)` hold other values than 7 and 9. The same lambda written with a block and `return`, and a
-  named function with the same expression body, return the right struct. Seen through the JIT in
-  the devmode configuration.
-- Next: find where the expression body of a local lambda loses the hidden return pointer, or the
-  type of its struct literal, that the other two forms keep. Add a runtime test for each form.
-- Done when: the three forms return the same struct through the JIT and in native executables of
-  both configurations.
-
 ### compiler.frontend.021 — A macro local captures a name of the caller through a nested macro
 
 - Evidence: an `outer` macro that takes `stmt: #code(value: s32)`, declares `let hidden = "macro local"`
@@ -180,3 +168,54 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: treat a failed constraint as a rejected candidate when the generic arguments are written,
   as inference does, and report it only when no candidate is left.
 - Done when: explicit and inferred arguments select the same overload.
+
+### compiler.frontend.023 — A value given as a generic type argument stops without a diagnostic
+
+- Evidence: with `func apply!{T}(value: T)->T => value`, the call `apply!(4_s32, 5)` ends on
+  `cmd_err_job_failed_silently` ("job 'Sema' returned an error without a diagnostic"), placed on the
+  callee, on every run. The same call without `!` is accepted or diagnosed normally. A function
+  literal among the arguments gives the same report.
+- Next: find where resolving explicit generic arguments returns `Result::Error` for a value in the
+  place of a type, and report the argument, the generic parameter it stands for, and the form that
+  passes values. Add a fixture under `bin/unittests/errors/sema`.
+- Done when: the call has one located diagnostic and no internal compiler error.
+- Related: compiler.frontend.015.
+
+### compiler.frontend.024 — An inlined receiver is resolved again in the caller in devmode
+
+- Evidence: in the devmode configuration, `if not .state.grid.at(column, 1).usesReferences()`, where
+  both methods are inline and `at` returns `.blocks.storage() + index`, reports
+  `sema_err_auto_scope_missing_struct_member: struct 'Tile' has no field 'blocks'` when the enclosing
+  loop variable is an argument of `at`. The release configuration accepts it, and `-j 1` changes
+  nothing. Small copies of the shape pass. A trace shows the receiver bound as an implicit cast around
+  the already inlined `at` in both failing calls of the AV1 decoder. The decoder stores the result of
+  `at` in a local first.
+- Next: in the receiver branch of the argument binding of `SemaInline.cpp`, rebuild the cast around the
+  original call as `bindingInlineArgumentRef` does for the other arguments, and check that the
+  receiver is still evaluated once. Reduce the AV1 shape to a test under `bin/unittests/native/inline`.
+- Done when: a chained inline call compiles alike in both configurations.
+
+### compiler.frontend.026 — Keep a bit cast passed to an inlined function
+
+- Evidence: `toInt(cast #bit(f32, Math.byteSwap(bits)))`, where `toInt(sample: f32)` is a small private
+  function and `bits` a `u32`, converts the integer value to `f32` instead of reinterpreting it: bytes
+  3F 00 00 00 give 32767 instead of 16384. Storing the swapped value in a variable first is correct.
+- Next: reduce the case without Core and check the substitution of an argument that is a bit cast of an
+  inlined call.
+- Done when: the direct and the stored form agree in JIT and native tests, in both configurations.
+
+### compiler.frontend.027 — An inlined argument is sometimes not a value
+
+- Evidence: on 2026-12-22 one Release build of Prism on Windows, with four other builds running, stopped on
+  `softgpu/spirv/decoder.swg:238`, in the inline method `typeOf(index)` that returns `ref .mod.types[index]`:
+  `'__inline_arg_66284' is not a value expression`, with the note that it is an integer. The same
+  sources and compiler had built twenty minutes earlier, and 43 forced analyses since then passed,
+  16 of them with the processor busy.
+- Lead: the home of an inlined argument, wider since 7bbb6542c3, is read through a pre-resolved identifier
+  whose value flag comes from `setSymbol`. Something clears or replaces that payload while the
+  index expression waits for another type.
+- Impact: a correct program is rejected, rarely, depending on the order of the semantic jobs.
+- Next: make the diagnostic of this case print the payload kind and flags of the node, then repeat
+  `sema --rebuild-module` on Prism with several `--num-cores` values until it occurs again.
+- Done when: the cause is found and a test forces the job order that exposes it.
+- Related: compiler.frontend.024, compiler.frontend.026.

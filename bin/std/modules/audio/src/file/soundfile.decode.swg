@@ -12,15 +12,13 @@ private const SoundDecodePcm24DirectReadSize = 2 * 1024 * 1024_u64
 
 private func pcm16SampleBytes(encoding: SoundFileEncoding)->u64 fail
 {
-    switch encoding
+    let bits = pcmSampleBits(encoding)
+    if not bits
     {
-    case .Pcm8, .ALaw, .MuLaw: return 1
-    case .Pcm16, .Pcm16Be:     return 2
-    case .Pcm24, .Pcm24Be:     return 3
-    case .Pcm32, .Float32:     return 4
-    case .Float64:             return 8
-    default:                   fail UnsupportedFormatError{"unsupported sound encoding"}
+        fail UnsupportedFormatError{"unsupported sound encoding"}
     }
+
+    return bits / 8
 }
 
 // Receives one borrowed chunk of interleaved PCM16 samples.

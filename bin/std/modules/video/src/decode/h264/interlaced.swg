@@ -22,15 +22,14 @@ impl Decoder
     // Names the frame [[startPicture]] allocated and selects what its first slice codes.
     mtd startInterlacedPicture(header: SliceHeader) fail
     {
-        // Everything below reads the fields of the references at the geometry of this picture.
+        // Everything below reads the fields of the references at the geometry of this picture. An
+        // IDR picture reads none and drops them all.
         let frame   = unwrap .current
-        let maxRefs = .shortRefs.count + .longRefs.count
+        let maxRefs = .isIdrPicture ? 0_u64 : .shortRefs.count + .longRefs.count
         for index in maxRefs
         {
             let reference = index < .shortRefs.count ? .shortRefs[index] : .longRefs[index - .shortRefs.count]
-            if reference.serial < 0 or
-               reference.mbWidth != frame.mbWidth or
-               reference.mbHeight != frame.mbHeight
+            if reference.serial < 0 or not reference.hasLayoutOf(frame)
             {
                 fail InvalidFormatError{"H.264 interlaced picture keeps references of another sequence"}
             }
@@ -125,7 +124,7 @@ impl Decoder
             }
         }
 
-        try .readParameterSet(nal)
+        discard try .readParameterSet(nal)
         .pps = .pictureSlices.backPtr().pps
     }
 
@@ -282,13 +281,8 @@ impl Decoder
         }
         else if not .secondField or not frame.shortFields
         {
-            // Sliding window: the oldest short-term frame leaves when the buffer is full. The
-            // second field of a reference frame takes no room of its own.
-            let maxRefs = cast(u64, Math.max(.sps!.maxRefFrames, 1))
-            while .countReferenceFrames() >= maxRefs and .shortRefs.count
-            {
-                .unmarkShort(.shortRefs.back(), StructureFrame)
-            }
+            // The second field of a reference frame takes no room of its own.
+            .makeReferenceRoom()
         }
 
         if (frame.longFields & picture.structure) == 0
@@ -302,10 +296,39 @@ impl Decoder
             frame.isShortTerm = true
         }
 
+        .prevRefFrameNum = frame.frameNum
         if .countReferenceFrames() > MaxReferenceFrames
         {
             fail InvalidFormatError{"H.264 stream marks more reference frames than a valid stream can"}
         }
+    }
+
+    // Slides the window of short-term references: the oldest frame leaves when the buffer is full.
+    private mtd makeReferenceRoom()
+    {
+        let maxRefs = cast(u64, Math.max(.sps!.maxRefFrames, 1))
+        while .countReferenceFrames() >= maxRefs and .shortRefs.count
+        {
+            .unmarkShort(.shortRefs.back(), StructureFrame)
+        }
+    }
+
+    // Adds both fields of a frame the stream skipped to the short-term references.
+    mtd slideInterlacedWindow(frame: *Frame)
+    {
+        frame.prepareFields()
+        frame.fieldPoc = .fieldPoc
+        frame.serial   = .pictureSerial
+        .pictureSerial += 1
+        for parity in 2_u64
+        {
+            frame.fields[parity]!.poc = .fieldPoc[parity]
+        }
+
+        .makeReferenceRoom()
+        .shortRefs.insertAt(0, frame)
+        frame.shortFields = StructureFrame
+        frame.isShortTerm = true
     }
 
     // Counts the frames with a field marked for reference. A frame can hold one mark of each kind.
@@ -643,7 +666,7 @@ impl Slice
         {
             // A frame can only be referenced whole; a field list takes any frame with a mark.
             var frames: Array!{*Frame}
-            for frame in isLong ? dec.longRefs : dec.shortRefs
+            for frame in isLong ? dec.longRefs : dec.shortRefs where not .skipsMissing(frame)
             {
                 let marks = isLong ? frame.longFields : frame.shortFields
                 if structure != StructureFrame or marks == StructureFrame

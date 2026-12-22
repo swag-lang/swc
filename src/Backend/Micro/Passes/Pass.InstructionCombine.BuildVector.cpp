@@ -251,6 +251,24 @@ namespace InstructionCombine
             return false;
         }
 
+        // Where a store at 'ref' writes relative to 'base', and how many bytes. False when its own
+        // base is another address.
+        // LoadMemReg, StoreVecMemReg: [0] base, [1] src, [2] opBits, [3] offset
+        // LoadMemImm:                [0] base, [1] opBits, [2] offset, [3] imm
+        bool locateStore(const Context& ctx, uint64_t& outOffset, uint32_t& outBytes, const MicroInstrOperand* ops, const bool storeReg, const MicroReg base, const MicroInstrRef ref, const MicroInstrRef loadRef)
+        {
+            outOffset = storeReg ? ops[3].valueU64 : ops[2].valueU64;
+            outBytes  = getNumBytes(storeReg ? ops[2].opBits : ops[1].opBits);
+            if (ops[0].reg == base)
+                return true;
+
+            uint64_t aliasAt = 0;
+            if (!resolveBaseAlias(ctx, ops[0].reg, base, ref, loadRef, aliasAt))
+                return false;
+            outOffset += aliasAt;
+            return true;
+        }
+
         // The stores covering the slot, walked backwards from the load in a
         // straight line. The latest store to a lane wins; every lane must be
         // written once the walk is over, with one width for all of them.
@@ -286,20 +304,13 @@ namespace InstructionCombine
                     continue;
                 }
 
-                // LoadMemReg, StoreVecMemReg: [0] base, [1] src, [2] opBits, [3] offset
-                // LoadMemImm:                [0] base, [1] opBits, [2] offset, [3] imm
-                const MicroReg    storeBase = ops[0].reg;
-                const MicroOpBits bits      = storeReg ? ops[2].opBits : ops[1].opBits;
-                uint64_t          offset    = storeReg ? ops[3].valueU64 : ops[2].valueU64;
-                const uint32_t    bytes     = getNumBytes(bits);
-                uint64_t          aliasAt   = 0;
-                if (storeBase != base && resolveBaseAlias(ctx, storeBase, base, ref, loadRef, aliasAt))
-                    offset += aliasAt;
-                else if (storeBase != base)
+                uint64_t offset = 0;
+                uint32_t bytes  = 0;
+                if (!locateStore(ctx, offset, bytes, ops, storeReg, base, ref, loadRef))
                 {
                     // Another frame object, or memory this store may alias:
                     // only a store into the frame elsewhere is harmless.
-                    if (!isFrameDerivedAddress(ctx, storeBase, ref))
+                    if (!isFrameDerivedAddress(ctx, ops[0].reg, ref))
                         return false;
                     continue;
                 }
@@ -1093,18 +1104,11 @@ namespace InstructionCombine
                     continue;
                 }
 
-                // LoadMemReg: [0] base, [1] src, [2] opBits, [3] offset
-                // LoadMemImm: [0] base, [1] opBits, [2] offset, [3] imm
-                const MicroReg    storeBase = ops[0].reg;
-                const MicroOpBits bits      = storeReg ? ops[2].opBits : ops[1].opBits;
-                uint64_t          offset    = storeReg ? ops[3].valueU64 : ops[2].valueU64;
-                const uint32_t    bytes     = getNumBytes(bits);
-                uint64_t          aliasAt   = 0;
-                if (storeBase != base && resolveBaseAlias(ctx, storeBase, base, ref, loadRef, aliasAt))
-                    offset += aliasAt;
-                else if (storeBase != base)
+                uint64_t offset = 0;
+                uint32_t bytes  = 0;
+                if (!locateStore(ctx, offset, bytes, ops, storeReg, base, ref, loadRef))
                 {
-                    if (!isFrameDerivedAddress(ctx, storeBase, ref))
+                    if (!isFrameDerivedAddress(ctx, ops[0].reg, ref))
                         return trailing;
                     continue;
                 }

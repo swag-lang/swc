@@ -8,9 +8,6 @@
 
 using Core, Core.Errors, Pixel
 
-// H.273 matrix coefficients code of a track that declares none.
-const UnspecifiedMatrix = 2_u16
-
 // What a container declares about a VP9 track before its first packet is read.
 struct Configuration
 {
@@ -243,14 +240,7 @@ impl Stream
             return surface.format.matrix
         }
 
-        switch .matrixCoefficients
-        {
-        case 1:     return .Bt709
-        case 5, 6:  return .Bt601
-        case 9, 10: return .Bt2020
-        case 0:     return surface.format.shiftX ? .Bt601 : .Identity
-        default:    return .width >= 1280 or .height > 576 ? .Bt709 : .Bt601
-        }
+        return declaredMatrix(.matrixCoefficients, .width, .height, not surface.format.shiftX)
     }
 
     mtd decodeNext(source: *ByteSource, target: *Image) fail

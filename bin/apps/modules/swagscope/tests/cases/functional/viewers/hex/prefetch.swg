@@ -28,10 +28,11 @@ const PrefetchFileSize = Hex.WindowSize * 6 + 1234_u64
     release.init(manual: true)
     defer release.signal()
     grid.windowLoad.start(func|document = ref grid.doc, gate = ref release|()->Hex.WindowContent fail
-        {
-            gate.wait()
-            return try document.readWindow(0)
-        }, grid)
+    {
+        gate.wait()
+        return try document.readWindow(0)
+    },
+                          grid)
 
     let target = Hex.WindowSize * 3 + 0x2A_u64
     grid.moveCaret(target, false, center: true)

@@ -37,7 +37,7 @@ private func assertInvalidChromaOffset(payload: [..] const u8)
     let decoder = Memory.new!{H264.Decoder}()
     defer Memory.delete(decoder)
     var slice: H264.Slice
-    decoder.spsSet.add(H264.Sps{chromaArrayType: 1, pocType: 2, log2MaxFrameNum: 4})
+    decoder.spsSet.add(H264.Sps{chromaArrayType: 1, pocType: 2, log2MaxFrameNum: 4, frameMbsOnly: true})
     decoder.ppsSet.add(H264.Pps{valid: true, defaultRefCount: [2_u32, 1], weightedPred: true, initQp: 26})
 
     decoder.rbsp.add(Swag.makeSlice(ref Weighted[0], Weighted.count))

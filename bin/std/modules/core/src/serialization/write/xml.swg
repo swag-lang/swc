@@ -12,12 +12,7 @@ internal func xmlIsStringValue(type: maybe typeinfo)->bool
         return false
     }
 
-    var resolved = Reflection.resolveAliases(type)
-    if Reflection.isEnum(resolved)
-    {
-        resolved = Reflection.enumUnderlyingType(resolved)
-    }
-
+    let resolved = Reflection.enumUnderlyingType(Reflection.resolveAliases(type))
     return Reflection.isString(resolved) or resolved == Core.String
 }
 
@@ -44,12 +39,7 @@ internal func xmlCanWrite(type: maybe typeinfo)->bool
                Reflection.isRune(resolved)
     }
 
-    if resolved == Core.String
-    {
-        return true
-    }
-
-    if Reflection.isType(resolved)
+    if resolved == Core.String or Reflection.isType(resolved)
     {
         return true
     }
@@ -62,19 +52,14 @@ internal func xmlCanWrite(type: maybe typeinfo)->bool
     let elementType = Reflection.dynamicArrayElementType(resolved)
     if elementType
     {
-        // The reader has no end marker for dynamic arrays of structs and reads string text as one value.
-        return not Reflection.isStruct(elementType) and
-               not xmlIsStringValue(elementType) and
-               not Reflection.dynamicArrayElementType(elementType) and
-               xmlCanWrite(elementType)
+        // The reader has no end marker for dynamic arrays of structs.
+        return not Reflection.isStruct(elementType) and xmlCanWriteItems(elementType)
     }
 
     if Reflection.isStaticArray(resolved)
     {
         let arrayType = assume cast(*const TypeInfoArray, resolved)
-        return not xmlIsStringValue(arrayType.pointedType) and
-               not Reflection.dynamicArrayElementType(arrayType.pointedType) and
-               xmlCanWrite(arrayType.pointedType)
+        return xmlCanWriteItems(arrayType.pointedType)
     }
 
     if not Reflection.isStruct(resolved) or Reflection.isTuple(resolved)
@@ -88,14 +73,8 @@ internal func xmlCanWrite(type: maybe typeinfo)->bool
     }
 
     let typeStruct = assume cast(*const TypeInfoStruct, resolved)
-    for ref field in typeStruct.fields
+    for ref field in typeStruct.fields where not isExcludedField(field)
     {
-        if Reflection.hasAttribute(field, NoSerialize) or
-           Reflection.hasAttribute(field.pointedType(), NoSerialize)
-        {
-            continue
-        }
-
         if not xmlCanWrite(field.pointedType())
         {
             return false
@@ -103,6 +82,15 @@ internal func xmlCanWrite(type: maybe typeinfo)->bool
     }
 
     return true
+}
+
+// Returns whether the values of an array can follow one another as text. A string would run into the
+// next one, and a dynamic array has no end marker.
+private func xmlCanWriteItems(elementType: typeinfo)->bool
+{
+    return not xmlIsStringValue(elementType) and
+           not Reflection.dynamicArrayElementType(elementType) and
+           xmlCanWrite(elementType)
 }
 
 // Writes XML whose element order matches the serialized Swag type.
@@ -137,15 +125,7 @@ impl Xml
     mtd isTextual()->bool => true
 
     // Returns the runtime CRC written when a value contains type information.
-    mtd typeCrcOf(type: maybe typeinfo)->u32
-    {
-        if not type
-        {
-            return 0
-        }
-
-        return type.crc
-    }
+    mtd typeCrcOf(type: maybe typeinfo)->u32 => type ? type.crc : 0
 
     #[Swag.NoDoc]
     mtd setRootType(type: typeinfo) fail

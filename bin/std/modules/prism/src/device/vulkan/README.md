@@ -115,7 +115,8 @@ backlog entry std.prism.030. OpenGL was removed: there is no fallback.
   `MEMORY_WRITE` to its source scope.
 - Initial data, `writeTexture` and `writeBuffer` go through transient staging memory into an
   upload command buffer, flushed before the next submission or read, with the barriers that order
-  it after earlier work and before later work.
+  it after earlier work and before later work. It goes to the graphics queue: a submission to
+  another queue waits for it on the timeline.
 - Targets: a color image, a multisampled color image when `samples > 1` (kept in
   `COLOR_ATTACHMENT_OPTIMAL`, resolved with the resolve attachment of `vkCmdBeginRendering`), and a
   `D32_SFLOAT` depth image. Sample counts need not be contiguous (lavapipe offers 1 and 4). A

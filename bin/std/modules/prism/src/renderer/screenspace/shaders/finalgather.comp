@@ -1,5 +1,7 @@
 // Trace the prepared receivers. Each lane publishes one angular sector. With `GATHER_REFRESH`, the
 // pass that follows: it refreshes the cells the rays claimed, one claim a lane.
+#extension GL_EXT_control_flow_attributes : enable
+
 #ifdef GATHER_REFRESH
 layout(local_size_x = 64) in;
 #else
@@ -189,14 +191,12 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
             TraceHit hit = gatherClosest(traceOffset(s.position, s.geometric, direction), direction, pane);
             tint *= pane;
             ended = hit.instance == TraceNone;
-            if (ended)
-            {
+            // Not after a `break`: see `gatherRay`.
+            [[dont_flatten]] if (!ended)
+                s = traceSurface(hit, direction, false, 0.02 * hit.t);
+            else
                 incident[link] += tint * traceEnvironmentRadiance(direction) * (Pi * intensity);
-                break;
-            }
-
-            s = traceSurface(hit, direction, false, 0.02 * hit.t);
-            if (leg != 0u)
+            if (ended || leg != 0u)
                 break;
             polish   = s.unlit ? 0.0 : gatherPolish(s);
             mirrored = polish > 0.0 && traceNext(random) < polish;
@@ -307,7 +307,9 @@ vec3 gatherDiffuse(TraceSurface s, uint frame, uint index, uint stream)
 //
 // A polished metal also mirrors light toward the receiver, through one more ray, as
 // `probetrace.comp` does for the probes. No other pass brings an emitter to the receiver this way.
-// Both rays run the same code, in a loop, for the reason `gatherLight` gives.
+// Both rays run the same code, in a loop, for the reason `gatherLight` gives. A surface is read and
+// lit behind a branch rather than after a `break`: once every lane has left a loop, llvmpipe still
+// runs the rest of its body, and reads null descriptors.
 GatherRay gatherRay(ScreenView view, GatherPoint point, uint frame, uint index, uint targetSector)
 {
     uint slot = gatherSlot();
@@ -348,6 +350,7 @@ GatherRay gatherRay(ScreenView view, GatherPoint point, uint frame, uint index, 
     for (uint bounce = 0u; bounce < 2u; ++bounce)
     {
         TraceSurface s;
+        bool met = true;
         if (bounce != 0u || !screen || !gatherScreenTrace(view, origin, l, s, distance))
         {
             vec3 pane;
@@ -357,19 +360,20 @@ GatherRay gatherRay(ScreenView view, GatherPoint point, uint frame, uint index, 
             weight *= pane;
             if (bounce == 0u)
                 distance = hit.instance == TraceNone ? 0.0 : hit.t;
-            if (hit.instance == TraceNone)
-            {
+            met = hit.instance != TraceNone;
+            if (!met)
                 light += weight * traceEnvironmentRadiance(segment) * probeParams().z;
-                break;
-            }
-            s = traceSurface(hit, segment, false, max(bounce == 0u ? point.footprint : 0.0, 0.02 * hit.t));
+            [[dont_flatten]] if (met)
+                s = traceSurface(hit, segment, false, max(bounce == 0u ? point.footprint : 0.0, 0.02 * hit.t));
         }
-        if (s.unlit)
-        {
+
+        bool lit = met && !s.unlit;
+        if (met && !lit)
             light += weight * s.baseColor;
+        [[dont_flatten]] if (lit)
+            light += weight * gatherDiffuse(s, frame, index, bounce);
+        if (!lit)
             break;
-        }
-        light += weight * gatherDiffuse(s, frame, index, bounce);
         if (bounce != 0u)
         {
             if (gatherEmittersLit)

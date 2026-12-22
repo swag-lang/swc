@@ -1026,7 +1026,7 @@ impl VulkanDevice
 
         let commands = .uploads
         .uploads = cast(VkCommandBuffer, 0)
-        discard try .submitCommands(0, [commands], [])
+        .uploadsSubmitted = try .submitCommands(0, [commands], [])
 
         // What was released while the uploads were recorded retires with them.
         let retirement = .retirement()
@@ -1074,6 +1074,12 @@ impl VulkanDevice
             {
                 required[index] = Math.max(required[index], wait.value)
             }
+        }
+
+        // The barriers of the uploads order them on the graphics queue alone.
+        if queueIndex
+        {
+            required[0] = Math.max(required[0], .uploadsSubmitted)
         }
 
         var waitInfos: Array!{VkSemaphoreSubmitInfo}

@@ -201,6 +201,7 @@ struct VulkanDevice
 
     // Work recorded outside lists, such as initial uploads, submitted before the next submission.
     uploads:                VkCommandBuffer
+    uploadsSubmitted:       u64     // Value of the graphics timeline once the last ones complete.
     captureTransfers:       bool
     streamSequence:         u64
     streamCompleted:        u64
@@ -381,11 +382,17 @@ private func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEX
     // as resuming no suspended pass: in their vkQueueSubmit2 path, a command buffer that resumes
     // and suspends ends their tracking unsuspended. [[VulkanDevice.submit]] checks that rule
     // itself, so that report alone is dropped.
+    //
+    // The loader reports through the messenger too, as "Loader Message". It warns about the layers
+    // of other programs, such as one an uninstalled program left registered, and not about the
+    // calls of the device.
     let id = data ? data.pMessageIdName : null
     if id
     {
         let name = cast(string, cast(const cstring, id))
-        if name == "VUID-VkSubmitInfo2-commandBuffer-06192" or name == "VUID-VkSubmitInfo2KHR-commandBuffer-06192"
+        if name == "VUID-VkSubmitInfo2-commandBuffer-06192" or
+           name == "VUID-VkSubmitInfo2KHR-commandBuffer-06192" or
+           name == "Loader Message"
         {
             return VK_FALSE
         }

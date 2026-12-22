@@ -128,8 +128,9 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
             continue
         }
 
-        // Decoders round the interpolated values of BC3 alpha, BC4 and BC5 differently: Pixel
-        // truncates as bcdec does, a driver may round either way, up to two levels apart.
+        // Decoders interpolate the values of BC1 to BC5 blocks differently: Pixel truncates as
+        // bcdec does, and Direct3D allows a device 3 percent of the distance between the two ends.
+        const DecoderTolerance = 8
         let colors = actual.convertedTo(.RGBA8)
         for y in 16
         {
@@ -137,16 +138,16 @@ func blocksDds(fourCc: u32, blockSize: u64, dxgi: u32)->Array!{u8}
             {
                 let a = colors.pixelColor(x, y)
                 let e = expected.pixelColor(x, y)
-                Swag.require(Math.abs(cast(s32, a.r) - e.r) <= 2, "BC texel differs from its decoded image")
+                Swag.require(Math.abs(cast(s32, a.r) - e.r) <= DecoderTolerance, "BC texel differs from its decoded image")
                 if format == .Bc4
                 {
                     Swag.require(a.g == 0 and a.b == 0 and a.a == 255)
                     continue
                 }
 
-                Swag.require(Math.abs(cast(s32, a.g) - e.g) <= 2 and
-                             Math.abs(cast(s32, a.b) - e.b) <= 2 and
-                             Math.abs(cast(s32, a.a) - e.a) <= 2,
+                Swag.require(Math.abs(cast(s32, a.g) - e.g) <= DecoderTolerance and
+                             Math.abs(cast(s32, a.b) - e.b) <= DecoderTolerance and
+                             Math.abs(cast(s32, a.a) - e.a) <= DecoderTolerance,
                              "BC texel differs from its decoded image")
             }
         }

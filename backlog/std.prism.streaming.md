@@ -79,7 +79,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   A recording test checks the contract, the import of the FlightHelmet lenses KTX2 to each target
   and the fallback; an integration test (`integration/compressedtextures.swg`) draws each format
   the device samples and compares it with the CPU decode: the transcoded lenses texture within 1,
-  BC1 to BC5 within 2 (BC3 alpha, BC4 and BC5 interpolation rounds differently across decoders),
+  BC1 to BC5 within 8, the 3 percent Direct3D allows a decoder (an RTX 4050 is up to 5 apart),
   BC6H exactly. It passes on lavapipe (Mesa 25.2, Linux) for BC7 and BC1 to BC6H under the
   validation layer; lavapipe has no ASTC or ETC2, which still wait for a GPU.
   Pixel's OpenGL renderer uploads BC1 to BC7 blocks directly, BC6H included as RGB half floats:

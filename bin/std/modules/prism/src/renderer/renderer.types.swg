@@ -215,6 +215,7 @@ internal struct ViewPassStorage
     shadowRows:    Array!{ShadowRowPass}
     filterPasses:  Array!{ShadowFilterPass}
     filterTargets: Array!{GraphResource}
+    markDraws:     Array!{MarkDraw}
 }
 
 internal impl ViewPassStorage
@@ -228,6 +229,7 @@ internal impl ViewPassStorage
         .shadowRows.clear()
         .filterPasses.clear()
         .filterTargets.clear()
+        .markDraws.clear()
     }
 }
 

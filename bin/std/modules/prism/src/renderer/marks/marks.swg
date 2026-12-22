@@ -440,7 +440,7 @@ struct MarksPass
 {
     renderer: *const Renderer
     world:    *const RenderWorld
-    draws:    Array!{MarkDraw}
+    draws:    [..] const MarkDraw = []     // Marks of the view, borrowed until the pass is recorded.
     view:     MarkView
     samples:  u32
     color:    GraphResource
@@ -451,10 +451,9 @@ impl IRenderPass for MarksPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         let marks = ref .renderer.marks
-        let draws = .draws.toSlice()
         commands.resumePass(graph.target(.color))
-        marks.record(.renderer, .world, draws, .view, .Opaque, .samples, commands)
-        marks.record(.renderer, .world, draws, .view, .Blended, .samples, commands)
+        marks.record(.renderer, .world, .draws, .view, .Opaque, .samples, commands)
+        marks.record(.renderer, .world, .draws, .view, .Blended, .samples, commands)
         commands.endPass()
     }
 }

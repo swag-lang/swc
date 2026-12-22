@@ -261,7 +261,6 @@ internal impl Renderer
         let passes = .resetViewPasses()
         d.passes = passes
         let palettePass      = ref passes.palettePass
-        let marksPass        = ref passes.marksPass
         let clusterPass      = ref passes.clusterPass
         let depthPass        = ref passes.depthPass
         let gbufferPass      = ref passes.gbufferPass
@@ -278,7 +277,7 @@ internal impl Renderer
         let outputPass       = ref passes.outputPass
         deref palettePass = JointPalettePass{.deformation.palettePipeline, .deformation.captured()}
         deref clusterPass = LightClusterPass.of(ref .lightGrid)
-        .marks.cull(d.world, CullPlanes.from(d.frame.viewProjection), ref marksPass.draws)
+        .marks.cull(d.world, CullPlanes.from(d.frame.viewProjection), ref passes.markDraws)
         deref depthPass                 = DepthPrepass{renderer: me, world: d.world, frame: d.frame}
         deref gbufferPass               = GBufferPass{renderer: me, world: d.world, frame: d.frame, temporal: {.temporal.viewProjection, .temporal.previousViewProjection}}
         deref forwardPass               = ForwardPass{renderer: me, world: d.world, frame: d.frame}
@@ -469,10 +468,10 @@ internal impl Renderer
                 deref pickingPass = {renderer: me, world: d.world, frame: d.frame, target: .importTarget("picking", d.picking)}
                 pickingPass.frame.viewProjection = d.outputViewProjection
                 pickingPass.frame.viewport       = {d.outputWidth, d.outputHeight, 0, 0}
-                if not passes.marksPass.draws.isEmpty()
+                if not passes.markDraws.isEmpty()
                 {
                     try me.marks.preparePickingPipeline(me.device)
-                    pickingPass.marks    = passes.marksPass.draws.toSlice()
+                    pickingPass.marks    = passes.markDraws.toSlice()
                     pickingPass.markView = MarkView.from(d.outputViewProjection, d.eye, d.outputWidth, d.outputHeight)
                 }
 
@@ -1630,14 +1629,15 @@ internal impl Renderer
             }
 
             // The points and lines of the scene, which overlays and transparent surfaces lie over.
-            let marksPass = ref passes.marksPass
-            if not marksPass.draws.isEmpty()
+            if not passes.markDraws.isEmpty()
             {
+                let marksPass = ref passes.marksPass
                 try me.marks.prepareScenePipelines(me.device, {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples})
                 with marksPass
                 {
                     .renderer        = me
                     .world           = d.world
+                    .draws           = passes.markDraws.toSlice()
                     .samples         = d.sceneColorDesc.samples
                     .color           = d.sceneColor
                     .view            = MarkView.from(d.frame.viewProjection, d.eye, d.width, d.height)

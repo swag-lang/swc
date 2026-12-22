@@ -353,19 +353,19 @@ func isInvalid(bytes: [..] const u8)->bool
 
             body += Format.toString("end_header\n0 0 0 % % % %\n", part[1], part[2], part[3], part[4])
             let scene = expect decodeText(body)
-            let color = scene.meshes[0].primitives[0].colors[0]
+            let color = scene.meshes[0].marks[0].colors[0]
             requireNear(color.x, 1)
             requireNear(color.y, 0)
             requireNear(color.z, 0.0331048)
             requireNear(color.w, 0.4)
-            let material = ref scene.materials[scene.meshes[0].primitives[0].material]
+            let material = ref scene.materials[scene.meshes[0].marks[0].material]
             Swag.require(material.alphaMode == .Blend and material.metallic == 0)
         }
     }
 
     // A file whose alpha is zero everywhere has no transparency.
     let opaque = expect decodeText(Format.toString("element vertex 1\n%property uchar red\nproperty uchar green\nproperty uchar blue\nproperty uchar alpha\nend_header\n0 0 0 1 2 3 0\n", Xyz))
-    Swag.require(opaque.meshes[0].primitives[0].colors[0].w == 1 and opaque.meshes[0].primitives[0].material == 0)
+    Swag.require(opaque.meshes[0].marks[0].colors[0].w == 1 and opaque.meshes[0].marks[0].material == 0)
     Swag.require(opaque.materials[0].alphaMode == .Opaque and opaque.materials[0].metallic == 0)
 }
 

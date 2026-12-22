@@ -1309,20 +1309,30 @@ namespace InstructionCombine
         return true;
     }
 
+    namespace
+    {
+        // The operands of an unclaimed dword to qword extension of a virtual register, with the
+        // definition its source reads. Null for any other one.
+        const MicroInstrOperand* dwordExtendOperands(MicroSsaState::ReachingDef& outReaching, const Context& ctx, const MicroInstrRef ref, const MicroInstr& inst)
+        {
+            if (ctx.isClaimed(ref) || !ctx.ssa)
+                return nullptr;
+            const MicroInstrOperand* ops = inst.ops(*ctx.operands);
+            if (!ops || !ops[0].reg.isAnyInt() || !ops[1].reg.isVirtualInt() || ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32)
+                return nullptr;
+            outReaching = ctx.ssa->reachingDef(ops[1].reg, ref);
+            return outReaching.valid() ? ops : nullptr;
+        }
+    }
+
     // A dword whose sign bit is known clear, in a register whose upper half is
     // clear, is already its own sign extension: a count of booleans returned
     // as s32 needs no movsxd, as LLVM drops a sext of a known non-negative value.
     bool tryDropNonNegativeSignExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
-        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isAnyInt() || !ops[1].reg.isVirtualInt() || ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32)
-            return false;
-
-        const MicroSsaState::ReachingDef reaching = ctx.ssa->reachingDef(ops[1].reg, ref);
-        if (!reaching.valid())
+        MicroSsaState::ReachingDef reaching;
+        const MicroInstrOperand*   ops = dwordExtendOperands(reaching, ctx, ref, inst);
+        if (!ops)
             return false;
 
         // The bound covers the whole register, so a value below 2^31 is
@@ -1345,15 +1355,9 @@ namespace InstructionCombine
     // `0 - 1` sign-extends to the same -1 the qword form computes.
     bool tryWidenBoundedSignedOffset(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.ssa)
-            return false;
-
-        const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isAnyInt() || !ops[1].reg.isVirtualInt() || ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32)
-            return false;
-
-        const MicroSsaState::ReachingDef reaching = ctx.ssa->reachingDef(ops[1].reg, ref);
-        if (!reaching.valid())
+        MicroSsaState::ReachingDef reaching;
+        const MicroInstrOperand*   ops = dwordExtendOperands(reaching, ctx, ref, inst);
+        if (!ops)
             return false;
         const MicroSsaState::ValueInfo* value = ctx.ssa->valueInfo(reaching.valueId);
         if (!value || value->isPhi())

@@ -95,6 +95,18 @@ impl MappedFile
     func openSnapshot(name: string, maxBytes = Swag.U64.Max, progress: maybe SnapshotCopyProgress = null)->MappedFile fail
     {
         var source    = try File.open(name, .Open, .Read, .ReadWrite | .Delete)
+        if source.isMemory()
+        {
+            let total = Math.min(maxBytes, source.memoryVersion.size())
+            try reportSnapshotCopy(progress, 0, total)
+            source.memoryVersion.sizeBytes = total
+            if total
+            {
+                try reportSnapshotCopy(progress, total, total)
+            }
+            return MappedFile{name: String.from(name), stream: #move source}
+        }
+
         let temporary = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-mapped-%.tmp", Guid128.random()))
         var result: #returntype
         result.name = name
@@ -225,7 +237,23 @@ internal func mapStream(stream: *FileStream, offset, length: u64, access: MapAcc
         .access = access
         if length
         {
-            try .mapNative(stream.handle, offset, length, access)
+            if stream.isMemory()
+            {
+                let bytes = stream.memoryBytes.toSlice()[offset until offset + length]
+                if access == .CopyOnWrite
+                {
+                    .privateBytes.add(bytes)
+                    .view = .privateBytes.storage()
+                }
+                else
+                {
+                    .memoryBytes = stream.memoryBytes
+                }
+            }
+            else
+            {
+                try .mapNative(stream.handle, offset, length, access)
+            }
         }
 
         .valid = true
@@ -256,6 +284,8 @@ struct MappedRegion
         mapHandle:  FileHandle
         fileHandle: FileHandle
         valid:      bool
+        memoryBytes: SharedBytes
+        privateBytes: Array!{u8}
     }
 }
 
@@ -265,6 +295,9 @@ impl MappedRegion
     mtd close()
     {
         .closeNative()
+        .view = null
+        .memoryBytes = {}
+        .privateBytes = {}
     }
 
     // Releases this region's view and native handles.
@@ -282,6 +315,10 @@ impl MappedRegion
     mtd const bytes()->[..] const u8
     {
         Swag.assert(.isOpen())
+        if .length and not .view
+        {
+            return .memoryBytes.toSlice()[.offset until .offset + .length]
+        }
         return Swag.makeSlice(.view, .length)
     }
 

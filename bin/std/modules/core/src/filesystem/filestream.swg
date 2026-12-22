@@ -29,6 +29,9 @@ struct FileStream
     internal handle:       FileHandle
     internal liveRead:     bool
     internal livePosition: u64
+    internal memoryBytes: SharedBytes
+    internal memoryVersion: Version
+    internal memoryOpen: bool
 }
 
 impl FileStream
@@ -53,7 +56,9 @@ impl FileStream
     }
 
     // Returns whether the stream is open; a live stream's path is checked by its next operation.
-    mtd const isOpen()->bool => .handle != null or .liveRead
+    mtd const isOpen()->bool => .handle != null or .liveRead or .isMemory()
+
+    internal mtd const isMemory()->bool => .memoryOpen
 
     // Reads at most `length` bytes into `buffer` and returns the number of bytes read.
     //
@@ -74,6 +79,18 @@ impl FileStream
         if not length
         {
             return 0
+        }
+
+        if .isMemory()
+        {
+            let size  = .memoryVersion.size()
+            let count = Math.min(length, size - Math.min(size, .livePosition))
+            if count
+            {
+                Memory.copy(buffer, .memoryBytes.toSlice().buffer + .livePosition, count)
+                .livePosition += count
+            }
+            return count
         }
 
         if .liveRead
@@ -156,6 +173,9 @@ impl FileStream
         .handle       = null
         .liveRead     = false
         .livePosition = 0
+        .memoryBytes   = {}
+        .memoryVersion = {}
+        .memoryOpen    = false
         return owned
     }
 
@@ -164,6 +184,11 @@ impl FileStream
     {
         Swag.assert(.isOpen())
         Swag.assert(.canSeek)
+        if .isMemory()
+        {
+            return .memoryVersion.size()
+        }
+
         if .liveRead
         {
             var stream = try .reopenLiveReader()
@@ -199,7 +224,7 @@ impl FileStream
     {
         Swag.assert(.isOpen())
         Swag.assert(.canSeek)
-        if .liveRead
+        if .liveRead or .isMemory()
         {
             return .livePosition
         }
@@ -219,6 +244,30 @@ impl FileStream
         if origin != .Begin and origin != .Current and origin != .End
         {
             fail Errors.BadParameterError{"invalid file seek origin"}
+        }
+
+        if .isMemory()
+        {
+            let base = origin == .Begin ? 0_u64 : (origin == .Current ? .livePosition : .memoryVersion.size())
+            const Limit = Swag.U64.Max >> 1
+            if offset > Limit
+            {
+                let count = 0_u64 - offset
+                if count > base
+                {
+                    fail Errors.BadParameterError{"seek before the start of the memory file"}
+                }
+                .livePosition = base - count
+            }
+            else
+            {
+                if offset > Limit - base
+                {
+                    fail Errors.BadParameterError{"memory file seek exceeds the supported range"}
+                }
+                .livePosition = base + offset
+            }
+            return
         }
 
         if .liveRead
@@ -283,7 +332,7 @@ impl FileStream
     #[Swag.Inline]
     private mtd readUtf8ChunkAt(maxBytes, start: u64, reposition = false)->String fail
     {
-        let fileSize = try .sizeNative()
+        let fileSize = try .size()
         if start >= fileSize
         {
             return {}
@@ -361,7 +410,7 @@ impl FileStream
     #[Swag.Inline]
     private mtd readTextChunkAt(maxBytes: u64, encoding: Text.Encoding, start: u64, consumed: *u64, reposition = false)->String fail
     {
-        let fileSize = try .sizeNative()
+        let fileSize = try .size()
         if start >= fileSize
         {
             return {}

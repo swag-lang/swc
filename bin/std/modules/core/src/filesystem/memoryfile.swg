@@ -1,0 +1,106 @@
+#global public
+#global namespace File
+
+// Owns a process-local name for immutable bytes. Readers using the Core file APIs can open,
+// seek, and map that name. It has no filesystem entry, and cannot be passed to another process.
+//
+// Closing the owner removes the name. An open stream or mapping retains the bytes until it closes.
+#[Swag.Opaque, Swag.NoCopy]
+struct MemoryFile
+{
+    private name: String
+}
+
+internal struct MemoryFileData
+{
+    bytes:   SharedBytes
+    version: Version
+}
+
+private const MemoryComponent = ".swag-memory"
+private var g_MemoryMutex: Swag.Mutex
+private var g_MemoryFiles: HashTable!{String, MemoryFileData}
+
+impl MemoryFile
+{
+    // Publishes `bytes` under a unique name ending in `fileName`. Takes ownership without
+    // copying the buffer. The basename must be a valid filename. The allocator that owns the
+    // supplied bytes must support every thread using them and outlive their readers.
+    func create(fileName: string, bytes: #move Array!{u8})->MemoryFile fail
+    {
+        if not Path.isValidFileName(fileName) or fileName == "." or fileName == ".."
+        {
+            fail Errors.BadParameterError{"memory file requires a valid basename"}
+        }
+
+        let id        = Guid128.random()
+        let component = Format.toString("%/%/%", MemoryComponent, id, fileName)
+        var result: #returntype
+        result.name = try Path.absolute(Path.combine(Env.getSpecialDirectory(.Temp), component))
+        Path.normalize(ref result.name)
+        let version = Version{host: .Memory, id: id.words, sizeBytes: bytes.count, linkCount: 1}
+        let data = MemoryFileData{bytes: SharedBytes.create(#move bytes), version: version}
+        g_MemoryMutex.lock()
+        defer g_MemoryMutex.unlock()
+        g_MemoryFiles.add(result.name, data)
+        return result
+    }
+
+    // Returns the process-local name, valid while this value is open.
+    mtd const path()->string => .name
+
+    // Removes this name. Existing streams and mappings continue reading. Repeated calls are harmless.
+    mtd close()
+    {
+        if .name.isEmpty()
+        {
+            return
+        }
+
+        g_MemoryMutex.lock()
+        g_MemoryFiles.remove(.name)
+        g_MemoryMutex.unlock()
+        .name.clear()
+    }
+
+    mtd opDrop() { .close() }
+}
+
+internal func memoryFileData(name: string)->MemoryFileData
+{
+    if not Utf8.contains(name, MemoryComponent)
+    {
+        return {}
+    }
+
+    var key = String.from(name)
+    Path.normalize(ref key)
+    g_MemoryMutex.lock()
+    defer g_MemoryMutex.unlock()
+    if let current = g_MemoryFiles.tryFind(key)
+    {
+        return current.value
+    }
+    return {}
+}
+
+internal func memoryFileInfo(name: string, result: *FileInfo)->bool
+{
+    let memory = memoryFileData(name)
+    if memory.version.host == .Memory
+    {
+        deref result = FileInfo{fullName: String.from(name), attributes: .ReadOnly, size: memory.version.size()}
+        return true
+    }
+    return false
+}
+
+internal func openMemoryStream(name: string, data: *const MemoryFileData)->FileStream
+{
+    var result: #returntype
+    result.open(name, null, true, false, true)
+    result.memoryBytes   = data.bytes
+    result.memoryVersion = data.version
+    result.memoryOpen    = true
+    return result
+}

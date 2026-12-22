@@ -7,6 +7,12 @@ using Win32
 // Returns metadata for a file or directory.
 func info(fullName: string)->FileInfo fail
 {
+    var memory: FileInfo
+    if memoryFileInfo(fullName, ref memory)
+    {
+        return memory
+    }
+
     var attributes: WIN32_FILE_ATTRIBUTE_DATA
 
     let winPath = Utf16.toZeroTerminated(fullName)

@@ -62,4 +62,12 @@ internal func nativeInfoAt(directory: s32, name, fullName: string)->FileInfo fai
 // A symbolic link reports its own metadata, with Directory set when its target is a resolvable
 // directory. Directory size is zero. Times are UTC with millisecond precision; an unavailable
 // creation time or a time outside the supported calendar range is a zero DateTime.
-func info(fullName: string)->FileInfo fail => try nativeInfoAt(Linux.AT_FDCWD, fullName, fullName)
+func info(fullName: string)->FileInfo fail
+{
+    var memory: FileInfo
+    if memoryFileInfo(fullName, ref memory)
+    {
+        return memory
+    }
+    return try nativeInfoAt(Linux.AT_FDCWD, fullName, fullName)
+}

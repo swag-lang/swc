@@ -88,6 +88,11 @@ internal func touchNative(fullName: string) fail
 // A directory, an empty name, or a path the process cannot query reports false.
 func exists(fullName: string)->bool
 {
+    if memoryFileData(fullName).version.host == .Memory
+    {
+        return true
+    }
+
     if fullName.count == 0
     {
         return false

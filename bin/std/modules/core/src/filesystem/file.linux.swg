@@ -45,6 +45,11 @@ internal func nativeDescriptorInfo(descriptor: s32, path: string)->Linux.stat fa
 // process cannot query returns false.
 func exists(fullName: string)->bool
 {
+    if memoryFileData(fullName).version.host == .Memory
+    {
+        return true
+    }
+
     let info = catch nativePathInfo(fullName) { return false }
     return (info.st_mode & Linux.S_IFMT) != Linux.S_IFDIR
 }

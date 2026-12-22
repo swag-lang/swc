@@ -16,6 +16,7 @@ struct Version
             None
             Linux
             Windows
+            Memory
         }
 
         host:            Host
@@ -103,7 +104,15 @@ impl Version
 // The query reads metadata only and may succeed even if the file content cannot be read.
 // Missing targets report [[Core.Errors.FileNotFoundError]]. Non-regular files report
 // [[Core.Errors.BadParameterError]]. Other host or filesystem errors are propagated.
-func version(fileName: string)->Version fail => try versionNative(fileName)
+func version(fileName: string)->Version fail
+{
+    let memory = memoryFileData(fileName)
+    if memory.version.host == .Memory
+    {
+        return memory.version
+    }
+    return try versionNative(fileName)
+}
 
 impl FileStream
 {
@@ -113,6 +122,11 @@ impl FileStream
     // streams and live readers do not hold a native handle and report [[Core.Errors.BadParameterError]].
     mtd const version()->Version fail
     {
+        if .isMemory()
+        {
+            return .memoryVersion
+        }
+
         if not .handle
         {
             fail Errors.BadParameterError{}

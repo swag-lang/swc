@@ -116,6 +116,16 @@ func open(fullName: string, mode: FileMode, access: FileAccess, share: FileShare
         fail BadParameterError{"file mode is invalid"}
     }
 
+    let memory = memoryFileData(fullName)
+    if memory.version.host == .Memory
+    {
+        if mode != .Open or access != .Read
+        {
+            fail BadParameterError{"memory files are read-only"}
+        }
+        return openMemoryStream(fullName, ref memory)
+    }
+
     if mode != .Open or access.has(.Write)
     {
         try Env.guardWrite(fullName)
@@ -157,6 +167,12 @@ struct RegularFileAccessUnavailableError
 // Other file types are rejected. The stream retains the opened object until it closes.
 func openReadRegular(fullName: string)->FileStream fail
 {
+    let memory = memoryFileData(fullName)
+    if memory.version.host == .Memory
+    {
+        return openMemoryStream(fullName, ref memory)
+    }
+
     let handle = try openReadRegularNative(fullName)
     var result: #returntype
     result.open(fullName, handle, true, false, true)
@@ -172,6 +188,11 @@ func openReadRegular(fullName: string)->FileStream fail
 func openReadLive(fullName: string)->FileStream fail
 {
     var result = try open(fullName, .Open, .Read, .ReadWrite | .Delete)
+    if result.isMemory()
+    {
+        return result
+    }
+
     result.close()
     result.liveRead = true
     return result

@@ -570,12 +570,6 @@ void MicroBuilder::placeLabel(MicroLabelRef labelRef)
     labels_[labelRef.get()] = instRef;
 }
 
-void MicroBuilder::emitLabel(MicroLabelRef& outLabelRef)
-{
-    outLabelRef = createLabel();
-    return placeLabel(outLabelRef);
-}
-
 void MicroBuilder::emitRet()
 {
     addInstruction(MicroInstrOpcode::Ret, 0);
@@ -592,7 +586,7 @@ void MicroBuilder::emitCallLocal(const Symbol* targetSymbol, const CallConvKind 
     ops[0].callConv        = callConv;
     ops[1].valueU32        = intArgMask;
     ops[2].valueU32        = floatArgMask.widths | (fixedSystemVPrototype ? MicroInstr::K_CALL_FIXED_SYSTEM_V_PROTOTYPE : 0);
-    ops[3].valueU64        = MicroInstr::K_CALL_CLOBBERS_ALL;
+    ops[3].valueU64        = K_CALL_CLOBBERS_ALL;
 
     addRelocation({
         .kind           = MicroRelocation::Kind::LocalFunctionAddress,
@@ -622,7 +616,7 @@ void MicroBuilder::emitCallExtern(const Symbol* targetSymbol, const CallConvKind
     ops[0].callConv        = callConv;
     ops[1].valueU32        = intArgMask;
     ops[2].valueU32        = floatArgMask.widths | argumentFlags;
-    ops[3].valueU64        = MicroInstr::K_CALL_CLOBBERS_ALL;
+    ops[3].valueU64        = K_CALL_CLOBBERS_ALL;
 
     addRelocation({
         .kind           = MicroRelocation::Kind::ForeignFunctionAddress,
@@ -1384,11 +1378,6 @@ Result MicroBuilder::runPasses(Encoder* encoder, MicroPassContext& context)
         pipeline.configured = true;
     }
     return runPasses(pipeline.passes, encoder, context);
-}
-
-Utf8 MicroBuilder::formatInstructions(MicroRegPrintMode regPrintMode, const Encoder* encoder) const
-{
-    return MicroPrinter::format(ctx(), instructions_, operands_, regPrintMode, encoder, this);
 }
 
 void MicroBuilder::printInstructions(MicroRegPrintMode regPrintMode, const Encoder* encoder) const

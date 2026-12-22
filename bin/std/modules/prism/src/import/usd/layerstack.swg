@@ -11,6 +11,9 @@ private const ScannedChildren = 16_u64
 // Layers one composition reads, and layers of one stack.
 private const MaxLayers = 65536_u64
 
+// Files that templates of value clips can name without them being there.
+private const MaxAbsentFiles = 1_u64 << 20
+
 private const DefaultTimeCodesPerSecond = 24.0_f64
 
 // A layer of a stack, with the time offset that its sublayer arcs add up to.
@@ -56,6 +59,7 @@ struct LayerSet
     stacksByRoot:   HashTable!{u64, u32}     // Stack of a root layer and its variables.
     variableSets:   Array!{Array!{DictionaryEntry}}     // Expression variables, sorted by name. The first set is empty.
     variableKeys:   HashTable!{String, u32}
+    absentFiles:    u64     // Files that templates name and that cannot be read.
     expressionWork: u64     // Steps of the expressions evaluated so far.
     variableBytes:  u64     // Length of `variableKeys`.
     stackedLayers:  u64     // Layers over all the stacks.
@@ -119,7 +123,8 @@ impl LayerSet
     }
 
     // Returns the layer at `path`, reading it the first time, or `NoLayer` when it cannot be read.
-    mtd load(path: string)->u32 fail
+    // That is not reported for one that is optional.
+    mtd load(path: string, isOptional = false)->u32 fail
     {
         if let known = .layersByPath.tryFind(path)
         {
@@ -141,7 +146,17 @@ impl LayerSet
                 fail limitError("%", Errors.message(e))
             }
 
-            .report("layer \"%\": %", path, Errors.message(e))
+            if not isOptional
+            {
+                .report("layer \"%\": %", path, Errors.message(e))
+            }
+
+            .absentFiles += isOptional ? 1 : 0
+            if .absentFiles > MaxAbsentFiles
+            {
+                fail limitError("USD layer \"%\" is one of too many files that do not exist", path)
+            }
+
             .layersByPath.add(path, NoLayer)
             return NoLayer
         }
@@ -396,6 +411,30 @@ impl LayerSet
         }
 
         return NoPrim
+    }
+
+    // Returns the prim of `layer` at `path` below `prim`, or `NoPrim`. Variants are not searched.
+    mtd const primAt(layer, prim: u32, path: string)->u32
+    {
+        var result = prim
+        var start  = 0_u64
+        while start < path.count and result != NoPrim
+        {
+            var end = start
+            while end < path.count and path[end] != '/'
+            {
+                end += 1
+            }
+
+            if end > start
+            {
+                result = .childOf(layer, result, path[start until end])
+            }
+
+            start = end + 1
+        }
+
+        return result
     }
 
     // Returns the specifications of the root prim in every layer of `stack`.

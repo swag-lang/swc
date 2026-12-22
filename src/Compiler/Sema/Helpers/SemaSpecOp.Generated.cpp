@@ -618,14 +618,11 @@ namespace
         if (!declAst->hasSpan(paramsRef))
             return false;
 
-        const auto params = declAst->nodeSpan(paramsRef).chunksBegin();
-        if (!params.total)
+        const auto params = declAst->nodeRefs(paramsRef);
+        if (params.empty())
             return false;
 
-        const AstNode* paramNode = &declAst->node(static_cast<const AstNodeRef*>(params->ptr)[0]);
-        while (const auto* attrList = paramNode->safeCast<AstAttributeList>())
-            paramNode = &declAst->node(attrList->nodeBodyRef);
-        const auto* param = paramNode->safeCast<AstSingleVarDecl>();
+        const auto* param = declAst->node(SemaHelpers::skipAttributeLists(*declAst, params[0])).safeCast<AstSingleVarDecl>();
         if (!param || param->nodeTypeRef.isInvalid())
             return false;
 

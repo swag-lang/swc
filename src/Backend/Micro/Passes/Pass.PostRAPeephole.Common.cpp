@@ -2,6 +2,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroStorage.h"
@@ -372,21 +373,27 @@ namespace PostRaPeephole
         return false;
     }
 
+    namespace
+    {
+        // The operands of an unclaimed store to the private frame, null for any other one.
+        const MicroInstrOperand* privateFrameStoreOperands(const Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
+        {
+            if (ctx.isClaimed(storeRef))
+                return nullptr;
+            const MicroInstrOperand* storeOps = storeInst.ops(*ctx.operands);
+            return storeOps && ctx.isPrivateFrameBase(storeOps[0].reg) ? storeOps : nullptr;
+        }
+    }
+
     bool tryEraseRedundantStoreReload(Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
     {
         // The stored physical register still contains the same value when it
         // has not been redefined. Conditional jumps are safe here: the reload
         // only belongs to their fallthrough path, while labels stop the scan.
-        if (ctx.isClaimed(storeRef))
-            return false;
-        const MicroInstrOperand* storeOps = storeInst.ops(*ctx.operands);
+        const MicroInstrOperand* storeOps = privateFrameStoreOperands(ctx, storeRef, storeInst);
         if (!storeOps)
             return false;
-
-        const MicroReg baseReg   = storeOps[0].reg;
         const MicroReg sourceReg = storeOps[1].reg;
-        if (!ctx.isPrivateFrameBase(baseReg))
-            return false;
 
         auto scanIt = MicroStorage::Iterator{ctx.storage, storeRef};
         ++scanIt;
@@ -430,10 +437,8 @@ namespace PostRaPeephole
     // around the clobber; keep the store for any later reader of that slot.
     bool tryMoveSpillReloadBeforeSourceOverwrite(Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
     {
-        if (ctx.isClaimed(storeRef))
-            return false;
-        const MicroInstrOperand* store = storeInst.ops(*ctx.operands);
-        if (!store || !ctx.isPrivateFrameBase(store[0].reg) || store[2].opBits != MicroOpBits::B64)
+        const MicroInstrOperand* store = privateFrameStoreOperands(ctx, storeRef, storeInst);
+        if (!store || store[2].opBits != MicroOpBits::B64)
             return false;
         const MicroReg source = store[1].reg;
         if (source == store[0].reg || (!source.isFloat() && !source.isInt()))
@@ -464,14 +469,8 @@ namespace PostRaPeephole
         if (!ctx.claimAll({storeRef, overwriteRef, reloadRef}))
             return false;
 
-        MicroInstrOperand save[3]    = {};
-        save[0].reg                  = destination;
-        save[1].reg                  = source;
-        save[2].opBits               = MicroOpBits::B64;
-        MicroInstrOperand replace[3] = {};
-        replace[0].reg               = source;
-        replace[1].reg               = replacement;
-        replace[2].opBits            = MicroOpBits::B64;
+        const auto save    = MicroOperands::regReg(destination, source, MicroOpBits::B64);
+        const auto replace = MicroOperands::regReg(source, replacement, MicroOpBits::B64);
         ctx.emitRewrite(overwriteRef, MicroInstrOpcode::LoadRegReg, save);
         ctx.emitRewrite(reloadRef, MicroInstrOpcode::LoadRegReg, replace);
         return true;
@@ -483,16 +482,10 @@ namespace PostRaPeephole
         // equal-width reload. Unlike the dead-reload rule above, intervening
         // memory reads are harmless; writes can alias the frame slot and stop
         // the scan conservatively.
-        if (ctx.isClaimed(storeRef))
-            return false;
-        const MicroInstrOperand* storeOps = storeInst.ops(*ctx.operands);
+        const MicroInstrOperand* storeOps = privateFrameStoreOperands(ctx, storeRef, storeInst);
         if (!storeOps)
             return false;
-
-        const MicroReg baseReg   = storeOps[0].reg;
         const MicroReg sourceReg = storeOps[1].reg;
-        if (!ctx.isPrivateFrameBase(baseReg))
-            return false;
 
         auto scanIt = MicroStorage::Iterator{ctx.storage, storeRef};
         ++scanIt;
@@ -515,11 +508,8 @@ namespace PostRaPeephole
                 if (!ctx.claimAll({storeRef, scanRef}))
                     return false;
 
-                MicroInstrOperand newOps[3] = {};
-                newOps[0].reg               = scanOps[0].reg;
-                newOps[1].reg               = sourceReg;
-                newOps[2].opBits            = storeOps[2].opBits;
-                ctx.emitRewrite(scanRef, MicroInstrOpcode::LoadRegReg, std::span{newOps, 3});
+                const auto newOps = MicroOperands::regReg(scanOps[0].reg, sourceReg, storeOps[2].opBits);
+                ctx.emitRewrite(scanRef, MicroInstrOpcode::LoadRegReg, newOps);
                 return true;
             }
 

@@ -357,16 +357,6 @@ namespace
         convertArithmeticOperand(codeGen, outReg, srcType, srcBits, dstTypeRef);
     }
 
-    MicroReg materializePointerValue(CodeGen& codeGen, const CodeGenNodePayload& operandPayload)
-    {
-        if (operandPayload.isValue())
-            return operandPayload.reg;
-
-        const MicroReg resultReg = codeGen.nextVirtualIntRegister();
-        codeGen.builder().emitLoadRegMem(resultReg, operandPayload.reg, 0, MicroOpBits::B64);
-        return resultReg;
-    }
-
     MicroReg materializePointerIndexReg(CodeGen& codeGen, const CodeGenNodePayload& operandPayload, TypeRef operandTypeRef)
     {
         const TypeInfo&   operandType = codeGen.typeMgr().get(operandTypeRef);
@@ -641,7 +631,7 @@ namespace
         const CodeGenNodePayload& indexPayload   = leftPtr ? *encodeCtx.rightPayload : *encodeCtx.leftPayload;
         const TypeRef             indexTypeRef   = leftPtr ? encodeCtx.rightOperandTypeRef : encodeCtx.leftOperandTypeRef;
 
-        const MicroReg baseReg  = materializePointerValue(codeGen, pointerPayload);
+        const MicroReg baseReg  = codeGen.valueReg(pointerPayload);
         const MicroReg indexReg = materializePointerIndexReg(codeGen, indexPayload, indexTypeRef);
 
         const CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), encodeCtx.resultTypeRef);
@@ -675,8 +665,8 @@ namespace
         SWC_ASSERT(encodeCtx.resultTypeRef.isValid());
         SWC_ASSERT(encodeCtx.pointerStride > 0);
 
-        const MicroReg leftReg  = materializePointerValue(codeGen, *encodeCtx.leftPayload);
-        const MicroReg rightReg = materializePointerValue(codeGen, *encodeCtx.rightPayload);
+        const MicroReg leftReg  = codeGen.valueReg(*encodeCtx.leftPayload);
+        const MicroReg rightReg = codeGen.valueReg(*encodeCtx.rightPayload);
 
         const CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), encodeCtx.resultTypeRef);
         MicroBuilder&             builder       = codeGen.builder();

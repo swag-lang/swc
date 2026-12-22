@@ -23,11 +23,6 @@ namespace
         return static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
     }
 
-    char toUpperAsciiByte(const char8_t ch)
-    {
-        return static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-    }
-
     Utf8 replaceOutsideQuotes(std::string_view input, std::string_view from, std::string_view to)
     {
         Utf8 result;
@@ -106,11 +101,6 @@ void Utf8::clean()
 void Utf8::make_lower()
 {
     std::ranges::transform(*this, begin(), toLowerAsciiByte);
-}
-
-void Utf8::make_upper()
-{
-    std::ranges::transform(*this, begin(), toUpperAsciiByte);
 }
 
 void Utf8::replace_loop(std::string_view from, std::string_view to, bool loopReplace)

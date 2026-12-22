@@ -149,7 +149,7 @@ Shared build and test pass
       Clear any golden-continue override. Finish independent groups after a failure, then narrow
       the failing or unvisited scope.
       Run the headless std and apps tests through `tool.py batches`, which replaces their part of
-      the functional pass. A module's own test process stops at the first panic and hides every
+      the functional pass, and the goldens through `tool.py batches --goldens`. A module's own test process stops at the first panic and hides every
       failure after it. Batches run in parallel, continue after a failure and report every failing
       file in one pass. Collect that list, fix it as a batch, then rerun the affected modules with
       --module. A panic still hides the later tests of its own file, so rerun that file after the
@@ -166,7 +166,7 @@ Shared build and test pass
         python tools/tool.py examples test -bc <configuration>
         python tools/tool.py reference test -bc <configuration>
         Then, once:
-        python tools/tool.py tests goldens
+        python tools/tool.py batches --goldens
 
    In WSL 2
 
@@ -178,7 +178,7 @@ Shared build and test pass
         python tools/tool.py wsl exec python3 tools/tool.py unittests -bc release --keep-going
         python tools/tool.py wsl exec python3 tools/tool.py examples test -bc release
         python tools/tool.py wsl exec python3 tools/tool.py reference test -bc release
-        python tools/tool.py wsl exec python3 tools/tool.py tests goldens
+        python tools/tool.py wsl exec python3 tools/tool.py batches --goldens
 
    The WSL wrapper sets the compiler and runtime paths. The shared tool uses the Linux
    checkout's normal incremental outputs for both builds and tests. On a native Linux

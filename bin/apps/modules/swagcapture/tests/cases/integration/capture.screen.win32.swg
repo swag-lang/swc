@@ -141,6 +141,9 @@ using Swag, Core
     Swag.require(capture.sourceKind == .Screen)
     Swag.require(capture.width == 16 and capture.height == 12)
     Swag.require(capture.backImg.isValid())
+
+    // The first save runs on a worker.
+    Swag.require(g_CaptureSaves.flush().isEmpty())
     Swag.require(File.exists(path))
 
     let loaded = expect Capture.load(path)

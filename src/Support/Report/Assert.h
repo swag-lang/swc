@@ -12,16 +12,6 @@ void swcAssert(const char* expr, const char* file, int line);
 void swcAssertDetail(const char* expr, const char* file, int line, std::string_view detail);
 void swcInternalError(const char* file, int line, const char* expr = nullptr);
 
-template<typename T>
-constexpr T swcCheck(T value, const char* expr, const char* file, int line) noexcept
-{
-#if SWC_HAS_ASSERT
-    if (!value)
-        swcAssert(expr, file, line);
-#endif
-    return value;
-}
-
 template<typename T, typename U>
 constexpr T swcCheckNot(T value, [[maybe_unused]] const U& passValue, [[maybe_unused]] const char* expr, [[maybe_unused]] const char* file, [[maybe_unused]] int line) noexcept
 {
@@ -83,7 +73,6 @@ constexpr T swcCheckNot(T value, [[maybe_unused]] const U& passValue, [[maybe_un
         std::unreachable(); \
     } while (0)
 
-#define SWC_CHECK(__expr)                   swcCheck((__expr), #__expr, __FILE__, __LINE__)
 #define SWC_CHECK_NOT(__expr, __pass_value) swcCheckNot((__expr), (__pass_value), #__expr " != " #__pass_value, __FILE__, __LINE__)
 
 #if SWC_DEV_MODE

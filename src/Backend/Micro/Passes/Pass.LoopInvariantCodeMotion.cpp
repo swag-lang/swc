@@ -5,6 +5,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -642,26 +643,12 @@ namespace
                 // into one register for the loop instead of one per read.
                 rewritten[outerLayout.addIdx].valueU64 = static_cast<uint64_t>(add);
 
-                MicroInstrOperand rootedOps[8] = {};
-                rootedOps[0].reg               = rooted;
-                rootedOps[1].reg               = outerBase;
-                rootedOps[2].reg               = fixed;
-                rootedOps[3].opBits            = MicroOpBits::B64;
-                rootedOps[4].opBits            = MicroOpBits::B64;
-                rootedOps[5].valueU64          = scale;
-                rootedOps[6].valueU64          = 0;
+                const auto rootedOps = MicroOperands::regAmc<8>(rooted, outerBase, fixed, MicroOpBits::B64, MicroOpBits::B64, scale, 0);
                 if (subtractFixed)
                 {
-                    MicroInstrOperand copy[3];
-                    copy[0].reg    = rooted;
-                    copy[1].reg    = outerBase;
-                    copy[2].opBits = MicroOpBits::B64;
+                    const auto copy = MicroOperands::regReg(rooted, outerBase, MicroOpBits::B64);
                     storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::LoadRegReg, copy);
-                    MicroInstrOperand subtract[4];
-                    subtract[0].reg     = rooted;
-                    subtract[1].reg     = fixed;
-                    subtract[2].opBits  = MicroOpBits::B64;
-                    subtract[3].microOp = MicroOp::Subtract;
+                    const auto subtract = MicroOperands::regRegOp(rooted, fixed, MicroOpBits::B64, MicroOp::Subtract);
                     storage.insertDerivedBefore(operands, headerRef, MicroInstrOpcode::OpBinaryRegReg, subtract);
                 }
                 else

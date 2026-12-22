@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "Backend/Micro/MicroOperands.h"
 
 #if SWC_HAS_UNITTEST
 
@@ -402,14 +403,7 @@ SWC_TEST_BEGIN(PostRALoopRotate_ThreadsRepeatedIndexedZeroTestOnlyOnProvenPaths)
         const auto   emitUsedTest = [&](const MicroReg cellBase) {
             builder.emitCmpRegImm(value, ApInt(0, 8), MicroOpBits::B8);
             const MicroInstrRef old    = builder.instructions().lastInstructionRef();
-            MicroInstrOperand   ops[7] = {};
-            ops[0].reg                 = cellBase;
-            ops[1].reg                 = index;
-            ops[2].opBits              = MicroOpBits::B8;
-            ops[3].opBits              = MicroOpBits::B64;
-            ops[4].valueU64            = 1;
-            ops[5].valueU64            = 0;
-            ops[6].setImmediateValue(ApInt(0, 8));
+            const auto          ops    = MicroOperands::amcImm(cellBase, index, MicroOpBits::B8, MicroOpBits::B64, 1, 0, ApInt(0, 8));
             const MicroInstrRef result = builder.instructions().insertDerivedBefore(builder.operands(), old, MicroInstrOpcode::CmpAmcImm, ops);
             builder.instructions().erase(old);
             return result;
@@ -799,15 +793,8 @@ namespace
         builder.emitCmpRegReg(index, limit, variant == 3 ? MicroOpBits::B32 : MicroOpBits::B64);
         builder.emitJumpToLabel(variant == 2 ? MicroCond::GreaterOrEqual : MicroCond::AboveOrEqual, MicroOpBits::B32, exit);
         builder.emitCmpRegImm(index, ApInt(128, 8), MicroOpBits::B8);
-        const auto        old        = builder.instructions().lastInstructionRef();
-        MicroInstrOperand compare[7] = {};
-        compare[0].reg               = base;
-        compare[1].reg               = index;
-        compare[2].opBits            = variant == 4 ? MicroOpBits::B16 : MicroOpBits::B8;
-        compare[3].opBits            = MicroOpBits::B64;
-        compare[4].valueU64          = variant == 5 ? 2 : 1;
-        compare[5].valueU64          = variant == 11 ? std::numeric_limits<int32_t>::max() : 0;
-        compare[6].setImmediateValue(ApInt(128, 8));
+        const auto old     = builder.instructions().lastInstructionRef();
+        const auto compare = MicroOperands::amcImm(base, index, variant == 4 ? MicroOpBits::B16 : MicroOpBits::B8, MicroOpBits::B64, variant == 5 ? 2 : 1, variant == 11 ? std::numeric_limits<int32_t>::max() : 0, ApInt(128, 8));
         builder.instructions().insertDerivedBefore(builder.operands(), old, MicroInstrOpcode::CmpAmcImm, compare);
         builder.instructions().erase(old);
         builder.emitJumpToLabel(condition, MicroOpBits::B32, variant == 8 ? other : exit);
@@ -929,15 +916,8 @@ namespace
         builder.emitCmpRegReg(index, limit, variant == 2 ? MicroOpBits::B32 : MicroOpBits::B64);
         builder.emitJumpToLabel(signedBound ? MicroCond::GreaterOrEqual : MicroCond::AboveOrEqual, MicroOpBits::B32, exit);
         builder.emitLoadAmcRegMem(variant == 3 ? right : value, variant == 4 ? MicroOpBits::B16 : MicroOpBits::B8, variant == 15 ? index : left, index, variant == 5 ? 2 : 1, variant == 6 ? std::numeric_limits<int32_t>::max() : 0, MicroOpBits::B64);
-        const auto        loadRef    = builder.instructions().lastInstructionRef();
-        MicroInstrOperand compare[7] = {};
-        compare[0].reg               = right;
-        compare[1].reg               = index;
-        compare[2].reg               = value;
-        compare[3].opBits            = MicroOpBits::B64;
-        compare[4].opBits            = variant == 7 ? MicroOpBits::B16 : MicroOpBits::B8;
-        compare[5].valueU64          = variant == 8 ? 2 : 1;
-        compare[6].valueU64          = variant == 9 ? std::numeric_limits<int32_t>::max() : 0;
+        const auto loadRef = builder.instructions().lastInstructionRef();
+        const auto compare = MicroOperands::regAmc(right, index, value, MicroOpBits::B64, variant == 7 ? MicroOpBits::B16 : MicroOpBits::B8, variant == 8 ? 2 : 1, variant == 9 ? std::numeric_limits<int32_t>::max() : 0);
         builder.emitCmpRegReg(value, index, MicroOpBits::B8);
         const auto insert = builder.instructions().lastInstructionRef();
         builder.instructions().insertDerivedBefore(builder.operands(), insert, MicroInstrOpcode::CmpAmcReg, compare);

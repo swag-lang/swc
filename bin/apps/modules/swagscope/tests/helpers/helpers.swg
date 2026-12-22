@@ -115,7 +115,6 @@ func openTestViewer(plugin: Viewer.Plugin, contentParent: *Wnd, fileName: string
 
     with var pluginHost: ViewerPluginHost
     {
-        .sourceContent   = null
         .thumbnail       = false
         .embedded        = false
         .session         = ref result
@@ -301,8 +300,19 @@ func viewerLoadTimeout(window: *ViewerWindow)->String
 }
 
 // Completes file classification, then the selected viewer's own loading, and lets the activity mark go.
+// Waits for the check behind the caption's contents button, so an image never depends on its timing.
+func completeContentsProbe(host: *Testing.HeadlessHost, window: *ViewerWindow)
+{
+    for 4 where window.contentsProbe.load.started
+    {
+        window.contentsProbe.load.task.wait()
+        host.pump()
+    }
+}
+
 func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
+    defer completeContentsProbe(host, window)
     completeViewerWindowClassification(host, window)
 
     var steps = 0_u32

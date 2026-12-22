@@ -5,6 +5,7 @@
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstrInfo.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroSsaState.h"
@@ -185,36 +186,25 @@ namespace
 
     void insertLabel(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef beforeRef, uint64_t labelId)
     {
-        MicroInstrOperand ops[1] = {};
-        ops[0].valueU64          = labelId;
+        const auto ops = MicroOperands::value(labelId);
         storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::Label, ops);
     }
 
     void insertJump(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef beforeRef, MicroCond cond, uint64_t labelId)
     {
-        MicroInstrOperand ops[3] = {};
-        ops[0].cpuCond           = cond;
-        ops[1].opBits            = MicroOpBits::B32;
-        ops[2].valueU64          = labelId;
+        const auto ops = MicroOperands::jump(cond, MicroOpBits::B32, labelId);
         storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::JumpCond, ops);
     }
 
     MicroInstrRef insertLoad(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef beforeRef, MicroReg reg, MicroReg base, uint64_t offset)
     {
-        MicroInstrOperand ops[4] = {};
-        ops[0].reg               = reg;
-        ops[1].reg               = base;
-        ops[2].opBits            = MicroOpBits::B64;
-        ops[3].valueU64          = offset;
+        const auto ops = MicroOperands::regMem(reg, base, MicroOpBits::B64, offset);
         return storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::LoadRegMem, ops);
     }
 
     void insertCompare(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef beforeRef, MicroReg left, MicroReg right)
     {
-        MicroInstrOperand ops[3] = {};
-        ops[0].reg               = left;
-        ops[1].reg               = right;
-        ops[2].opBits            = MicroOpBits::B64;
+        const auto ops = MicroOperands::regReg(left, right, MicroOpBits::B64);
         storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::CmpRegReg, ops);
     }
 
@@ -358,16 +348,10 @@ namespace
         const uint64_t       readyId  = context.builder->createLabel().get();
 
         // An unresolved cache sends every write on to the full test, which resolves it.
-        MicroInstrOperand allOps[3] = {};
-        allOps[0].reg               = hoisted.high;
-        allOps[1].opBits            = MicroOpBits::B64;
-        allOps[2].setImmediateValue(ApInt(~0ull, 64));
+        const auto allOps = MicroOperands::regImm(hoisted.high, MicroOpBits::B64, ApInt(~0ull, 64));
         storage.insertDerivedBefore(operands, at, MicroInstrOpcode::LoadRegImm, allOps);
         insertCacheLoad(context, at, pointer, hoisted.cacheSource);
-        MicroInstrOperand nullOps[3] = {};
-        nullOps[0].reg               = pointer;
-        nullOps[1].opBits            = MicroOpBits::B64;
-        nullOps[2].setImmediateValue(ApInt(0, 64));
+        const auto nullOps = MicroOperands::regImm(pointer, MicroOpBits::B64, ApInt(0, 64));
         storage.insertDerivedBefore(operands, at, MicroInstrOpcode::CmpRegImm, nullOps);
         insertJump(storage, operands, at, MicroCond::Equal, readyId);
         insertLoad(storage, operands, at, hoisted.high, pointer, offsetof(Runtime::ValueBorrowExtent, high));
@@ -571,20 +555,13 @@ namespace
 
     void insertShiftImm(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef beforeRef, MicroReg reg, MicroOp op, uint64_t amount)
     {
-        MicroInstrOperand ops[4] = {};
-        ops[0].reg               = reg;
-        ops[1].opBits            = MicroOpBits::B64;
-        ops[2].microOp           = op;
-        ops[3].setImmediateValue(ApInt(amount, 64));
+        const auto ops = MicroOperands::regOpImm(reg, MicroOpBits::B64, op, ApInt(amount, 64));
         storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::OpBinaryRegImm, ops);
     }
 
     void insertMove(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef beforeRef, MicroReg dst, MicroReg src)
     {
-        MicroInstrOperand ops[3] = {};
-        ops[0].reg               = dst;
-        ops[1].reg               = src;
-        ops[2].opBits            = MicroOpBits::B64;
+        const auto ops = MicroOperands::regReg(dst, src, MicroOpBits::B64);
         storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::LoadRegReg, ops);
     }
 
@@ -593,10 +570,7 @@ namespace
     void insertBlockProbe(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef at, MicroReg extent, MicroReg cell, MicroReg scratch, MicroReg address, uint64_t checkId, uint64_t doneId)
     {
         insertLoad(storage, operands, at, cell, extent, offsetof(Runtime::ValueBorrowExtent, wide));
-        MicroInstrOperand zeroOps[3] = {};
-        zeroOps[0].reg               = cell;
-        zeroOps[1].opBits            = MicroOpBits::B64;
-        zeroOps[2].setImmediateValue(ApInt(0, 64));
+        const auto zeroOps = MicroOperands::regImm(cell, MicroOpBits::B64, ApInt(0, 64));
         storage.insertDerivedBefore(operands, at, MicroInstrOpcode::CmpRegImm, zeroOps);
         insertJump(storage, operands, at, MicroCond::NotEqual, checkId);
 
@@ -604,24 +578,12 @@ namespace
         insertShiftImm(storage, operands, at, cell, MicroOp::ShiftRight, Runtime::K_VALUE_BORROW_BLOCK_SHIFT);
         insertMove(storage, operands, at, scratch, cell);
         insertShiftImm(storage, operands, at, scratch, MicroOp::ShiftRight, 16);
-        MicroInstrOperand xorOps[4] = {};
-        xorOps[0].reg               = cell;
-        xorOps[1].reg               = scratch;
-        xorOps[2].opBits            = MicroOpBits::B64;
-        xorOps[3].microOp           = MicroOp::Xor;
+        const auto xorOps = MicroOperands::regRegOp(cell, scratch, MicroOpBits::B64, MicroOp::Xor);
         storage.insertDerivedBefore(operands, at, MicroInstrOpcode::OpBinaryRegReg, xorOps);
-        MicroInstrOperand andOps[4] = {};
-        andOps[0].reg               = cell;
-        andOps[1].opBits            = MicroOpBits::B64;
-        andOps[2].microOp           = MicroOp::And;
-        andOps[3].setImmediateValue(ApInt(Runtime::K_VALUE_BORROW_BLOCK_CELLS - 1, 64));
+        const auto andOps = MicroOperands::regOpImm(cell, MicroOpBits::B64, MicroOp::And, ApInt(Runtime::K_VALUE_BORROW_BLOCK_CELLS - 1, 64));
         storage.insertDerivedBefore(operands, at, MicroInstrOpcode::OpBinaryRegImm, andOps);
         insertShiftImm(storage, operands, at, cell, MicroOp::ShiftLeft, 3);
-        MicroInstrOperand addOps[4] = {};
-        addOps[0].reg               = cell;
-        addOps[1].reg               = extent;
-        addOps[2].opBits            = MicroOpBits::B64;
-        addOps[3].microOp           = MicroOp::Add;
+        const auto addOps = MicroOperands::regRegOp(cell, extent, MicroOpBits::B64, MicroOp::Add);
         storage.insertDerivedBefore(operands, at, MicroInstrOpcode::OpBinaryRegReg, addOps);
         insertLoad(storage, operands, at, cell, cell, offsetof(Runtime::ValueBorrowExtent, blocks));
         storage.insertDerivedBefore(operands, at, MicroInstrOpcode::CmpRegImm, zeroOps);
@@ -652,18 +614,11 @@ namespace
             insertCacheLoad(context, at, extent, *cacheSource);
         else
             insertLoad(storage, operands, at, extent, cache, 0);
-        MicroInstrOperand nullOps[3] = {};
-        nullOps[0].reg               = extent;
-        nullOps[1].opBits            = MicroOpBits::B64;
-        nullOps[2].setImmediateValue(ApInt(0, 64));
+        const auto nullOps = MicroOperands::regImm(extent, MicroOpBits::B64, ApInt(0, 64));
         storage.insertDerivedBefore(operands, at, MicroInstrOpcode::CmpRegImm, nullOps);
         insertJump(storage, operands, at, MicroCond::Equal, checkId);
 
-        MicroInstrOperand highOps[4] = {};
-        highOps[0].reg               = extent;
-        highOps[1].reg               = address;
-        highOps[2].opBits            = MicroOpBits::B64;
-        highOps[3].valueU64          = offsetof(Runtime::ValueBorrowExtent, high);
+        const auto highOps = MicroOperands::regMem(extent, address, MicroOpBits::B64, offsetof(Runtime::ValueBorrowExtent, high));
         storage.insertDerivedBefore(operands, at, MicroInstrOpcode::CmpMemReg, highOps);
         insertJump(storage, operands, at, MicroCond::BelowOrEqual, doneId);
 
@@ -671,18 +626,11 @@ namespace
         insertCompare(storage, operands, at, gap, address);
         insertJump(storage, operands, at, MicroCond::BelowOrEqual, probeId);
 
-        MicroInstrOperand subOps[4] = {};
-        subOps[0].reg               = gap;
-        subOps[1].reg               = address;
-        subOps[2].opBits            = MicroOpBits::B64;
-        subOps[3].microOp           = MicroOp::Subtract;
+        const auto subOps = MicroOperands::regRegOp(gap, address, MicroOpBits::B64, MicroOp::Subtract);
         storage.insertDerivedBefore(operands, at, MicroInstrOpcode::OpBinaryRegReg, subOps);
         if (sizeConstant)
         {
-            MicroInstrOperand sizeOps[3] = {};
-            sizeOps[0].reg               = gap;
-            sizeOps[1].opBits            = MicroOpBits::B64;
-            sizeOps[2].setImmediateValue(ApInt(*sizeConstant, 64));
+            const auto sizeOps = MicroOperands::regImm(gap, MicroOpBits::B64, ApInt(*sizeConstant, 64));
             storage.insertDerivedBefore(operands, at, MicroInstrOpcode::CmpRegImm, sizeOps);
             insertJump(storage, operands, at, MicroCond::AboveOrEqual, doneId);
         }

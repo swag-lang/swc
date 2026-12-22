@@ -106,7 +106,6 @@ public:
     SymbolImplList    interfaces() const;
     const SymbolImpl* findInterfaceImpl(IdentifierRef interfaceIdRef) const;
     const SymbolImpl* findInterfaceImplOrUsingFields(const TaskContext& ctx, const SymbolInterface& itf) const;
-    bool              implementsInterface(const SymbolInterface& itf) const;
     bool              implementsInterfaceOrUsingFields(Sema& sema, const SymbolInterface& itf) const;
 
     bool        resolveUsingFieldPath(const TaskContext& ctx, const SymbolStruct& targetStruct, SmallVector<SymbolStructUsingPathStep>& outSteps) const;
@@ -143,7 +142,6 @@ public:
     static bool   typeHasRuntimeImplicitDefault(Sema& sema, TypeRef typeRef);
     static Result waitTypeImplicitDefaultReady(Sema& sema, TypeRef typeRef, AstNodeRef waitNodeRef);
     static bool   typeRequiresExplicitInitialization(Sema& sema, TypeRef typeRef);
-    static bool   typeHasCompleteImplicitDefault(Sema& sema, TypeRef typeRef);
     static bool   typeHasAllZeroImplicitDefault(Sema& sema, TypeRef typeRef);
     static bool   fieldRequiresExplicitInitialization(Sema& sema, const SymbolVariable& field);
 

@@ -340,44 +340,19 @@ namespace
 
     void emitBuildRepeatedFillReg64(MicroBuilder& builder, MicroReg outReg, MicroReg scratchReg, MicroReg fillValueReg, uint32_t elementSizeInBytes)
     {
-        switch (elementSizeInBytes)
+        SWC_ASSERT(elementSizeInBytes == 1 || elementSizeInBytes == 2 || elementSizeInBytes == 4 || elementSizeInBytes == 8);
+        const uint32_t elementBits = elementSizeInBytes * 8;
+        if (elementBits == 64)
+            builder.emitLoadRegReg(outReg, fillValueReg, MicroOpBits::B64);
+        else
+            builder.emitLoadZeroExtendRegReg(outReg, fillValueReg, MicroOpBits::B64, microOpBitsFromBitWidth(elementBits));
+
+        // Each step doubles the filled part of the register.
+        for (uint32_t filledBits = elementBits; filledBits < 64; filledBits *= 2)
         {
-            case 8:
-                builder.emitLoadRegReg(outReg, fillValueReg, MicroOpBits::B64);
-                return;
-
-            case 4:
-                builder.emitLoadZeroExtendRegReg(outReg, fillValueReg, MicroOpBits::B64, MicroOpBits::B32);
-                builder.emitLoadRegReg(scratchReg, outReg, MicroOpBits::B64);
-                builder.emitOpBinaryRegImm(scratchReg, ApInt(32, 64), MicroOp::ShiftLeft, MicroOpBits::B64);
-                builder.emitOpBinaryRegReg(outReg, scratchReg, MicroOp::Or, MicroOpBits::B64);
-                return;
-
-            case 2:
-                builder.emitLoadZeroExtendRegReg(outReg, fillValueReg, MicroOpBits::B64, MicroOpBits::B16);
-                builder.emitLoadRegReg(scratchReg, outReg, MicroOpBits::B64);
-                builder.emitOpBinaryRegImm(scratchReg, ApInt(16, 64), MicroOp::ShiftLeft, MicroOpBits::B64);
-                builder.emitOpBinaryRegReg(outReg, scratchReg, MicroOp::Or, MicroOpBits::B64);
-                builder.emitLoadRegReg(scratchReg, outReg, MicroOpBits::B64);
-                builder.emitOpBinaryRegImm(scratchReg, ApInt(32, 64), MicroOp::ShiftLeft, MicroOpBits::B64);
-                builder.emitOpBinaryRegReg(outReg, scratchReg, MicroOp::Or, MicroOpBits::B64);
-                return;
-
-            case 1:
-                builder.emitLoadZeroExtendRegReg(outReg, fillValueReg, MicroOpBits::B64, MicroOpBits::B8);
-                builder.emitLoadRegReg(scratchReg, outReg, MicroOpBits::B64);
-                builder.emitOpBinaryRegImm(scratchReg, ApInt(8, 64), MicroOp::ShiftLeft, MicroOpBits::B64);
-                builder.emitOpBinaryRegReg(outReg, scratchReg, MicroOp::Or, MicroOpBits::B64);
-                builder.emitLoadRegReg(scratchReg, outReg, MicroOpBits::B64);
-                builder.emitOpBinaryRegImm(scratchReg, ApInt(16, 64), MicroOp::ShiftLeft, MicroOpBits::B64);
-                builder.emitOpBinaryRegReg(outReg, scratchReg, MicroOp::Or, MicroOpBits::B64);
-                builder.emitLoadRegReg(scratchReg, outReg, MicroOpBits::B64);
-                builder.emitOpBinaryRegImm(scratchReg, ApInt(32, 64), MicroOp::ShiftLeft, MicroOpBits::B64);
-                builder.emitOpBinaryRegReg(outReg, scratchReg, MicroOp::Or, MicroOpBits::B64);
-                return;
-
-            default:
-                SWC_UNREACHABLE();
+            builder.emitLoadRegReg(scratchReg, outReg, MicroOpBits::B64);
+            builder.emitOpBinaryRegImm(scratchReg, ApInt(filledBits, 64), MicroOp::ShiftLeft, MicroOpBits::B64);
+            builder.emitOpBinaryRegReg(outReg, scratchReg, MicroOp::Or, MicroOpBits::B64);
         }
     }
 

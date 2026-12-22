@@ -6,6 +6,7 @@
 #include "Compiler/Sema/Helpers/SemaCheck.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
+#include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Impl.h"
 #include "Compiler/Sema/Symbol/Symbol.Interface.h"
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
@@ -157,6 +158,23 @@ namespace
         const TypeInfo& objectType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), objectTypeRef);
         return objectType.isStruct();
     }
+
+    // The bytes a cast to an interface needs: the interface alone when the source already points to
+    // the object, and room for the object too when the cast copies a struct. Invalid for another cast.
+    TypeRef interfaceCastStorageTypeRef(Sema& sema, const TypeInfo& srcType, const TypeInfo& dstType)
+    {
+        if (!dstType.isInterface())
+            return TypeRef::invalid();
+
+        uint64_t storageSize = sizeof(Runtime::Interface);
+        if (srcType.isStruct())
+            storageSize += srcType.sizeOf(sema.ctx());
+        else if (!isPointerLikeInterfaceObjectSource(sema, srcType))
+            return TypeRef::invalid();
+
+        const std::array<uint64_t, 1> dims = {storageSize};
+        return sema.typeMgr().addArrayType(dims, sema.typeMgr().typeU8());
+    }
 }
 
 TypeRef Cast::indirectValueCastTypeRef(const Sema& sema, TypeRef srcTypeRef, TypeRef dstTypeRef)
@@ -212,19 +230,8 @@ TypeRef Cast::runtimeStorageTypeRef(Sema& sema, TypeRef srcTypeRef, TypeRef dstT
         if (dstType.isArray() && !srcType.isAggregate() && !srcType.isArray())
             return dstTypeRef;
 
-        if (srcType.isStruct() && dstType.isInterface())
-        {
-            constexpr uint64_t            interfaceStorageSize = sizeof(Runtime::Interface);
-            const uint64_t                valueStorage         = srcType.sizeOf(sema.ctx());
-            const std::array<uint64_t, 1> dims                 = {interfaceStorageSize + valueStorage};
-            return sema.typeMgr().addArrayType(dims, sema.typeMgr().typeU8());
-        }
-
-        if (isPointerLikeInterfaceObjectSource(sema, srcType) && dstType.isInterface())
-        {
-            const std::array<uint64_t, 1> dims = {sizeof(Runtime::Interface)};
-            return sema.typeMgr().addArrayType(dims, sema.typeMgr().typeU8());
-        }
+        if (const TypeRef storageTypeRef = interfaceCastStorageTypeRef(sema, srcType, dstType); storageTypeRef.isValid())
+            return storageTypeRef;
     }
 
     if (srcType.isStructOrAggregateStruct() && dstType.isAggregateStruct() && srcTypeRef != dstTypeRef && !srcConstRef.isValid())
@@ -273,19 +280,8 @@ TypeRef Cast::runtimeStorageTypeRef(Sema& sema, TypeRef srcTypeRef, TypeRef dstT
         return sema.typeMgr().addArrayType(dims, sema.typeMgr().typeU8());
     }
 
-    if (srcType.isStruct() && dstType.isInterface())
-    {
-        constexpr uint64_t            interfaceStorageSize = sizeof(Runtime::Interface);
-        const uint64_t                valueStorage         = srcType.sizeOf(sema.ctx());
-        const std::array<uint64_t, 1> dims                 = {interfaceStorageSize + valueStorage};
-        return sema.typeMgr().addArrayType(dims, sema.typeMgr().typeU8());
-    }
-
-    if (isPointerLikeInterfaceObjectSource(sema, srcType) && dstType.isInterface())
-    {
-        const std::array<uint64_t, 1> dims = {sizeof(Runtime::Interface)};
-        return sema.typeMgr().addArrayType(dims, sema.typeMgr().typeU8());
-    }
+    if (const TypeRef storageTypeRef = interfaceCastStorageTypeRef(sema, srcType, dstType); storageTypeRef.isValid())
+        return storageTypeRef;
 
     if (srcType.isFunction() && dstType.isFunction() && !srcType.isLambdaClosure() && dstType.isLambdaClosure())
         return dstTypeRef;

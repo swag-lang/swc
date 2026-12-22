@@ -1,7 +1,6 @@
 #include "pch.h"
 #include "Compiler/CodeGen/Core/CodeGen.h"
 #include "Backend/Micro/MicroBuilder.h"
-#include "Compiler/CodeGen/Core/CodeGenCString.h"
 #include "Compiler/CodeGen/Core/CodeGenCallHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenCompareHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenConstantHelpers.h"
@@ -85,16 +84,6 @@ namespace
     using CodeGenInterfaceHelpers::prepareInterfaceMethodTable;
     using CodeGenInterfaceHelpers::resolveInterfaceCastInfo;
 
-    MicroReg materializePointerLikeInterfaceObjectReg(CodeGen& codeGen, const CodeGenNodePayload& srcPayload)
-    {
-        if (!srcPayload.isAddress())
-            return srcPayload.reg;
-
-        const MicroReg objectReg = codeGen.nextVirtualIntRegister();
-        codeGen.builder().emitLoadRegMem(objectReg, srcPayload.reg, 0, MicroOpBits::B64);
-        return objectReg;
-    }
-
     CodeGenNodePayload sourcePayloadForCast(CodeGen& codeGen, AstNodeRef srcNodeRef)
     {
         if (codeGen.resolvedNodeRef(srcNodeRef) == codeGen.curNodeRef())
@@ -163,6 +152,17 @@ namespace
         return resolveUsingStructCastPath(codeGen, sourceType.payloadTypeRef(), dstType.payloadTypeRef(), outSteps);
     }
 
+    // The type a cast from an object to a pointer points to. Invalid when the source is already an
+    // address or the destination is none.
+    TypeRef pointeeOfPointerLikeCast(CodeGen& codeGen, const TypeInfo& sourceType, const TypeInfo& dstType)
+    {
+        if (sourceType.isPointerOrReference() || sourceType.isTypeInfo() || sourceType.isNull() || !dstType.isPointerOrReference())
+            return TypeRef::invalid();
+
+        const TypeRef pointeeTypeRef = codeGen.typeMgr().unwrapAliasEnumOrSelf(codeGen.ctx(), dstType.payloadTypeRef());
+        return pointeeTypeRef.isValid() ? pointeeTypeRef : dstType.payloadTypeRef();
+    }
+
     bool tryEmitAddressBackedPointerLikeCast(CodeGen& codeGen, const CodeGenNodePayload& srcPayload, TypeRef sourceTypeRef, TypeRef dstTypeRef)
     {
         if (!sourceTypeRef.isValid())
@@ -177,13 +177,7 @@ namespace
         // values (slice expressions and constant descriptors, for example).
         if (!srcPayload.isAddress() && (sourceType.sizeOf(codeGen.ctx()) <= 8 || srcPayload.reg.isAnyFloat()))
             return false;
-        if (sourceType.isPointerOrReference() || sourceType.isTypeInfo() || sourceType.isNull())
-            return false;
-        if (!dstType.isPointerOrReference())
-            return false;
-
-        const TypeRef resolvedDstPointeeRef = typeMgr.unwrapAliasEnumOrSelf(codeGen.ctx(), dstType.payloadTypeRef());
-        const TypeRef dstPointeeTypeRef     = resolvedDstPointeeRef.isValid() ? resolvedDstPointeeRef : dstType.payloadTypeRef();
+        const TypeRef dstPointeeTypeRef = pointeeOfPointerLikeCast(codeGen, sourceType, dstType);
         if (!dstPointeeTypeRef.isValid())
             return false;
 
@@ -232,13 +226,7 @@ namespace
         const TypeInfo&    sourceType        = typeMgr.unwrapAliasEnumTypeOrSelf(codeGen.ctx(), sourceTypeRef);
         const TypeRef      sourceTypeToCheck = sourceType.typeRef();
         const TypeInfo&    dstType           = typeMgr.get(dstTypeRef);
-        if (sourceType.isPointerOrReference() || sourceType.isTypeInfo() || sourceType.isNull())
-            return false;
-        if (!dstType.isPointerOrReference())
-            return false;
-
-        const TypeRef resolvedDstPointeeRef = typeMgr.unwrapAliasEnumOrSelf(codeGen.ctx(), dstType.payloadTypeRef());
-        const TypeRef dstPointeeTypeRef     = resolvedDstPointeeRef.isValid() ? resolvedDstPointeeRef : dstType.payloadTypeRef();
+        const TypeRef      dstPointeeTypeRef = pointeeOfPointerLikeCast(codeGen, sourceType, dstType);
         if (!dstPointeeTypeRef.isValid())
             return false;
 
@@ -288,12 +276,7 @@ namespace
         if (sourcePointeeTypeRef != dstPointeeTypeRef && dstPointeeTypeRef != typeMgr.typeVoid())
             return false;
 
-        MicroReg pointerReg = srcPayload.reg;
-        if (srcPayload.isAddress())
-        {
-            pointerReg = codeGen.nextVirtualIntRegister();
-            codeGen.builder().emitLoadRegMem(pointerReg, srcPayload.reg, 0, MicroOpBits::B64);
-        }
+        const MicroReg pointerReg = codeGen.valueReg(srcPayload);
 
         CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
         dstPayload.reg                 = pointerReg;
@@ -471,14 +454,8 @@ namespace
         SWC_ASSERT(resolvedSourceTypeRef.isValid());
 
         const CodeGenNodePayload srcPayload = sourcePayloadForCast(codeGen, srcNodeRef);
-        MicroBuilder&            builder    = codeGen.builder();
 
-        MicroReg objectReg = srcPayload.reg;
-        if (srcPayload.isAddress())
-        {
-            objectReg = codeGen.nextVirtualIntRegister();
-            builder.emitLoadRegMem(objectReg, srcPayload.reg, 0, MicroOpBits::B64);
-        }
+        MicroReg objectReg = codeGen.valueReg(srcPayload);
 
         const TypeInfo& resolvedSourceType = codeGen.typeMgr().get(resolvedSourceTypeRef);
         SWC_ASSERT(resolvedSourceType.isPointerOrReference());
@@ -835,7 +812,7 @@ namespace
 
         MicroBuilder&            builder    = codeGen.builder();
         const CodeGenNodePayload srcPayload = sourcePayloadForCast(codeGen, srcNodeRef);
-        const MicroReg           cstrReg    = CodeGenCString::emitLoadCStringReg(codeGen, srcPayload);
+        const MicroReg           cstrReg    = codeGen.copyValueReg(srcPayload);
 
         const MicroReg countReg = codeGen.nextVirtualIntRegister();
         CodeGenMemoryHelpers::emitCStringCountReg(codeGen, countReg, cstrReg);
@@ -865,7 +842,7 @@ namespace
     Result emitRuntimeTargetCast(CodeGen& codeGen, const AstCastExpr& node, const CodeGenLoweringPayload& lowering)
     {
         MicroBuilder&            builder    = codeGen.builder();
-        const MicroReg           targetReg  = materializePointerLikeInterfaceObjectReg(codeGen, codeGen.payload(node.nodeTypeRef));
+        const MicroReg           targetReg  = codeGen.valueReg(codeGen.payload(node.nodeTypeRef));
         const CodeGenNodePayload source     = sourcePayloadForCast(codeGen, node.nodeExprRef);
         const MicroReg           resultReg  = codeGen.nextVirtualIntRegister();
         MicroReg                 storageReg = MicroReg::invalid();
@@ -874,7 +851,7 @@ namespace
 
         if (lowering.runtimeTypeCast)
         {
-            const MicroReg sourceReg = materializePointerLikeInterfaceObjectReg(codeGen, source);
+            const MicroReg sourceReg = codeGen.valueReg(source);
             const MicroReg args[]    = {targetReg, sourceReg};
             SWC_RESULT(CodeGenCallHelpers::emitRuntimeCallWithDirectArgsToReg(codeGen, *lowering.runtimeFunctionSymbol, args, resultReg));
         }
@@ -1179,6 +1156,18 @@ namespace
         return resultReg;
     }
 
+    // Panics when a dynamic cast that must succeed found no value.
+    Result emitDynCastNullCheck(CodeGen& codeGen, MicroReg resultReg)
+    {
+        MicroBuilder&       builder = codeGen.builder();
+        const MicroLabelRef okLabel = builder.createLabel();
+        builder.emitCmpRegImm(resultReg, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, okLabel);
+        SWC_RESULT(emitDynCastPanic(codeGen, codeGen.node(codeGen.curNodeRef())));
+        builder.placeLabel(okLabel);
+        return Result::Continue;
+    }
+
     Result emitAnyReferenceCast(CodeGen& codeGen, const CodeGenNodePayload& srcPayload, const TypeInfo& dstType, TypeRef dstTypeRef, const CodeGenLoweringPayload* castPayload, bool hasDynCastSafety, MicroReg valueAddrReg)
     {
         MicroBuilder& builder           = codeGen.builder();
@@ -1194,12 +1183,7 @@ namespace
 
             if (hasDynCastSafety)
             {
-                const MicroLabelRef okLabel = builder.createLabel();
-                builder.emitCmpRegImm(asResultReg, ApInt(0, 64), MicroOpBits::B64);
-                builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, okLabel);
-                SWC_RESULT(emitDynCastPanic(codeGen, codeGen.node(codeGen.curNodeRef())));
-                builder.placeLabel(okLabel);
-
+                SWC_RESULT(emitDynCastNullCheck(codeGen, asResultReg));
                 finalValueAddrReg = asResultReg;
             }
             else
@@ -1396,12 +1380,7 @@ namespace
 
             if (hasDynCastSafety)
             {
-                const MicroLabelRef okLabel = builder.createLabel();
-                builder.emitCmpRegImm(asResultReg, ApInt(0, 64), MicroOpBits::B64);
-                builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, okLabel);
-                SWC_RESULT(emitDynCastPanic(codeGen, codeGen.node(codeGen.curNodeRef())));
-                builder.placeLabel(okLabel);
-
+                SWC_RESULT(emitDynCastNullCheck(codeGen, asResultReg));
                 finalValueAddrReg = asResultReg;
             }
             else if (isImplicitNullableAnyStringCast)
@@ -1468,12 +1447,7 @@ namespace
         builder.emitLoadRegPtrReloc(invokeReg, 0, ConstantRef::invalid(), adapter);
         builder.emitLoadMemReg(runtimeValueReg, offsetof(Runtime::ClosureValue, invoke), invokeReg, MicroOpBits::B64);
 
-        MicroReg targetReg = srcPayload.reg;
-        if (srcPayload.isAddress())
-        {
-            targetReg = codeGen.nextVirtualIntRegister();
-            builder.emitLoadRegMem(targetReg, srcPayload.reg, 0, MicroOpBits::B64);
-        }
+        const MicroReg targetReg = codeGen.valueReg(srcPayload);
 
         const MicroReg captureDstReg = codeGen.offsetAddressReg(runtimeValueReg, offsetof(Runtime::ClosureValue, capture));
         builder.emitLoadMemReg(captureDstReg, 0, targetReg, MicroOpBits::B64);
@@ -1715,12 +1689,7 @@ namespace
             dstType.isFunction() &&
             !dstType.isLambdaClosure())
         {
-            MicroReg srcReg = srcPayload.reg;
-            if (srcPayload.isAddress())
-            {
-                srcReg = codeGen.nextVirtualIntRegister();
-                builder.emitLoadRegMem(srcReg, srcPayload.reg, 0, MicroOpBits::B64);
-            }
+            const MicroReg srcReg = codeGen.valueReg(srcPayload);
 
             CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
             dstPayload.reg                 = codeGen.nextVirtualIntRegister();
@@ -1776,12 +1745,7 @@ namespace
             const MicroOpBits srcOpBits = CodeGenTypeHelpers::numericOrBoolBits(resolvedSrcType);
             SWC_ASSERT(srcOpBits != MicroOpBits::Zero);
 
-            MicroReg srcReg = srcPayload.reg;
-            if (srcPayload.isAddress())
-            {
-                srcReg = codeGen.nextVirtualIntRegister();
-                builder.emitLoadRegMem(srcReg, srcPayload.reg, 0, srcOpBits);
-            }
+            const MicroReg srcReg = codeGen.valueReg(srcPayload, srcOpBits);
 
             CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
             dstPayload.reg                 = codeGen.nextVirtualIntRegister();
@@ -1919,7 +1883,7 @@ namespace
             MicroReg       objectReg     = MicroReg::invalid();
             if (sourceIsPointerLike)
             {
-                objectReg = materializePointerLikeInterfaceObjectReg(codeGen, srcPayload);
+                objectReg = codeGen.valueReg(srcPayload);
             }
             else
             {
@@ -2009,12 +1973,7 @@ namespace
             const MicroOpBits srcOpBits         = CodeGenTypeHelpers::numericOrBoolBits(enumSourceType);
             SWC_ASSERT(srcOpBits != MicroOpBits::Zero);
 
-            MicroReg srcReg = srcPayload.reg;
-            if (srcPayload.isAddress())
-            {
-                srcReg = codeGen.nextVirtualRegisterForType(enumSourceTypeRef, enumSourceType);
-                builder.emitLoadRegMem(srcReg, srcPayload.reg, 0, srcOpBits);
-            }
+            const MicroReg srcReg = codeGen.valueReg(srcPayload, enumSourceTypeRef, enumSourceType, srcOpBits);
 
             CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
             dstPayload.reg                 = codeGen.nextVirtualIntRegister();
@@ -2036,12 +1995,7 @@ namespace
 
         if (resolvedSrcType.isAnyPointer() && dstTypeRef == typeMgr.typeU64())
         {
-            MicroReg srcReg = srcPayload.reg;
-            if (srcPayload.isAddress())
-            {
-                srcReg = codeGen.nextVirtualIntRegister();
-                builder.emitLoadRegMem(srcReg, srcPayload.reg, 0, MicroOpBits::B64);
-            }
+            const MicroReg srcReg = codeGen.valueReg(srcPayload);
 
             CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
             dstPayload.reg                 = codeGen.nextVirtualIntRegister();
@@ -2056,12 +2010,7 @@ namespace
             SWC_ASSERT(srcOpBits != MicroOpBits::Zero);
             SWC_ASSERT(dstOpBits != MicroOpBits::Zero);
 
-            MicroReg srcReg = srcPayload.reg;
-            if (srcPayload.isAddress())
-            {
-                srcReg = codeGen.nextVirtualRegisterForType(resolvedSrcTypeRef, resolvedSrcType);
-                builder.emitLoadRegMem(srcReg, srcPayload.reg, 0, srcOpBits);
-            }
+            const MicroReg srcReg = codeGen.valueReg(srcPayload, resolvedSrcTypeRef, resolvedSrcType, srcOpBits);
 
             CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
             dstPayload.reg                 = codeGen.nextVirtualRegisterForType(resolvedDstTypeRef, resolvedDstType);
@@ -2089,12 +2038,7 @@ namespace
             SWC_ASSERT(srcOpBits != MicroOpBits::Zero);
             SWC_ASSERT(dstOpBits != MicroOpBits::Zero);
 
-            MicroReg srcReg = srcPayload.reg;
-            if (srcPayload.isAddress())
-            {
-                srcReg = codeGen.nextVirtualIntRegister();
-                builder.emitLoadRegMem(srcReg, srcPayload.reg, 0, srcOpBits);
-            }
+            const MicroReg srcReg = codeGen.valueReg(srcPayload, srcOpBits);
 
             SWC_RESULT(CodeGenSafety::emitIntLikeCastOverflowCheck(codeGen, codeGen.node(codeGen.curNodeRef()), srcReg, resolvedSrcType, resolvedDstType));
 
@@ -2124,12 +2068,7 @@ namespace
         {
             const TypeInfo&   laneType  = typeMgr.get(resolvedDstType.payloadSimdLaneTypeRef());
             const MicroOpBits laneBits  = CodeGenTypeHelpers::numericBits(laneType);
-            MicroReg          scalarReg = srcPayload.reg;
-            if (srcPayload.isAddress())
-            {
-                scalarReg = codeGen.nextVirtualRegisterForType(resolvedDstType.payloadSimdLaneTypeRef(), laneType);
-                builder.emitLoadRegMem(scalarReg, srcPayload.reg, 0, laneBits);
-            }
+            const MicroReg    scalarReg = codeGen.valueReg(srcPayload, resolvedDstType.payloadSimdLaneTypeRef(), laneType, laneBits);
 
             CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
             dstPayload.reg                 = CodeGenVectorHelpers::splatScalarLane(codeGen, scalarReg, laneType, CodeGenTypeHelpers::scalarStoreBits(resolvedDstType, codeGen.ctx()));
@@ -2159,12 +2098,7 @@ namespace
             return Result::Continue;
         }
 
-        MicroReg srcReg = srcPayload.reg;
-        if (srcPayload.isAddress())
-        {
-            srcReg = codeGen.nextVirtualRegisterForType(resolvedSrcTypeRef, resolvedSrcType);
-            builder.emitLoadRegMem(srcReg, srcPayload.reg, 0, srcOpBits);
-        }
+        const MicroReg srcReg = codeGen.valueReg(srcPayload, resolvedSrcTypeRef, resolvedSrcType, srcOpBits);
 
         if (srcIntLikeType && dstFloatType)
         {
@@ -2248,12 +2182,7 @@ Result AstCastExpr::codeGenPostNode(CodeGen& codeGen) const
     {
         const TypeRef             typeRef   = codeGen.transparentPayloadTypeRef();
         const CodeGenNodePayload& source    = codeGen.payload(nodeExprRef);
-        MicroReg                  sourceReg = source.reg;
-        if (source.isAddress())
-        {
-            sourceReg = codeGen.nextVirtualIntRegister();
-            codeGen.builder().emitLoadRegMem(sourceReg, source.reg, 0, MicroOpBits::B64);
-        }
+        const MicroReg            sourceReg = codeGen.valueReg(source);
 
         const MicroReg dstReg = codeGen.runtimeStorageAddressReg(codeGen.curNodeRef());
         SWC_RESULT(CodeGenFunctionHelpers::emitMoveValue(codeGen, typeRef, dstReg, sourceReg, nodeExprRef));

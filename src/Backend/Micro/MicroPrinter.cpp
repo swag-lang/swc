@@ -812,46 +812,6 @@ namespace
         return out;
     }
 
-    std::string_view binaryAssignOperator(MicroOp op)
-    {
-        switch (op)
-        {
-            case MicroOp::Add:
-            case MicroOp::FloatAdd:
-                return "+=";
-            case MicroOp::Subtract:
-            case MicroOp::FloatSubtract:
-                return "-=";
-            case MicroOp::MultiplySigned:
-            case MicroOp::MultiplyUnsigned:
-            case MicroOp::FloatMultiply:
-                return "*=";
-            case MicroOp::DivideSigned:
-            case MicroOp::DivideUnsigned:
-            case MicroOp::FloatDivide:
-                return "/=";
-            case MicroOp::ModuloSigned:
-            case MicroOp::ModuloUnsigned:
-                return "%=";
-            case MicroOp::And:
-            case MicroOp::FloatAnd:
-                return "&=";
-            case MicroOp::Or:
-                return "|=";
-            case MicroOp::Xor:
-            case MicroOp::FloatXor:
-                return "^=";
-            case MicroOp::ShiftLeft:
-            case MicroOp::ShiftArithmeticLeft:
-                return "<<=";
-            case MicroOp::ShiftRight:
-            case MicroOp::ShiftArithmeticRight:
-                return ">>=";
-            default:
-                return {};
-        }
-    }
-
     std::string_view binaryInfixOperator(MicroOp op)
     {
         switch (op)
@@ -894,9 +854,9 @@ namespace
 
     Utf8 naturalBinaryExpression(std::string_view lhs, MicroOp op, std::string_view rhs)
     {
-        const auto assignOp = binaryAssignOperator(op);
-        if (!assignOp.empty())
-            return std::format("{} {} {}", lhs, assignOp, rhs);
+        const auto infixOp = binaryInfixOperator(op);
+        if (!infixOp.empty())
+            return std::format("{} {}= {}", lhs, infixOp, rhs);
 
         const Utf8 opName = tagInstructionToken(microOpName(op));
         switch (op)

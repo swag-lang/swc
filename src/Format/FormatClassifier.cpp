@@ -744,6 +744,19 @@ namespace
             return result;
         }
 
+        // The brace opening the cases of a switch: right before the first case, or else after the
+        // switched expression.
+        uint32_t findSwitchOpenBrace(const SpanRef casesRef, const AstNodeRef exprRef, const uint32_t headerPiece)
+        {
+            const uint32_t firstCase = firstCompoundChildPiece(casesRef);
+            const uint32_t open      = firstCase != INVALID_PIECE ? prevCodeIf(firstCase, TokenId::SymLeftCurly) : INVALID_PIECE;
+            if (open != INVALID_PIECE)
+                return open;
+
+            const NodeSpan exprSpan = spanOf(exprRef);
+            return findHeaderOpenBrace(exprSpan.valid() ? exprSpan.maxPiece : headerPiece);
+        }
+
         void classifyVarDecl(const AstNode& node, const NodeSpan& span, const AstNodeRef typeRef, const AstNodeRef initRef, const AstNodeId parentCompound)
         {
             const auto flags       = node.parserFlags();
@@ -887,17 +900,7 @@ namespace
                     markStatementStarts(node);
                     nextParent = node.id();
 
-                    const uint32_t firstCase = firstCompoundChildPiece(sw.spanChildrenRef);
-                    uint32_t       open      = INVALID_PIECE;
-                    if (firstCase != INVALID_PIECE)
-                        open = prevCodeIf(firstCase, TokenId::SymLeftCurly);
-                    if (open == INVALID_PIECE)
-                    {
-                        const NodeSpan exprSpan = spanOf(sw.nodeExprRef);
-                        open                    = findHeaderOpenBrace(exprSpan.valid() ? exprSpan.maxPiece : span.minPiece);
-                    }
-
-                    registerBlock(open, FormatBlockKind::Switch, span.minPiece);
+                    registerBlock(findSwitchOpenBrace(sw.spanChildrenRef, sw.nodeExprRef, span.minPiece), FormatBlockKind::Switch, span.minPiece);
                     break;
                 }
 
@@ -1185,17 +1188,7 @@ namespace
                     addRole(span.minPiece, FormatRoleE::ControlKeyword);
                     nextParent = node.id();
 
-                    const uint32_t firstCase = firstCompoundChildPiece(sw.spanCasesRef);
-                    uint32_t       open      = INVALID_PIECE;
-                    if (firstCase != INVALID_PIECE)
-                        open = prevCodeIf(firstCase, TokenId::SymLeftCurly);
-                    if (open == INVALID_PIECE)
-                    {
-                        const NodeSpan exprSpan = spanOf(sw.nodeExprRef);
-                        open                    = findHeaderOpenBrace(exprSpan.valid() ? exprSpan.maxPiece : span.minPiece);
-                    }
-
-                    registerBlock(open, FormatBlockKind::Switch, span.minPiece);
+                    registerBlock(findSwitchOpenBrace(sw.spanCasesRef, sw.nodeExprRef, span.minPiece), FormatBlockKind::Switch, span.minPiece);
                     break;
                 }
 

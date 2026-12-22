@@ -30,7 +30,7 @@ SWC_BEGIN_NAMESPACE();
 
 const Runtime::BuildCfg& Sema::buildCfg() const
 {
-    return buildConfigOverride_ ? *buildConfigOverride_ : compiler().buildCfg();
+    return compiler().buildCfg();
 }
 
 Runtime::SafetyWhat Sema::runtimeSafetyGuards() const
@@ -223,7 +223,6 @@ Sema::Sema(TaskContext& ctx, Sema& parent, NodePayload& payloadContext, AstNodeR
     ctx_(&ctx),
     nodePayloadContext_(&payloadContext),
     startSymMap_(childStartSymMap(parent, payloadContext)),
-    buildConfigOverride_(parent.buildConfigOverride_),
     declPass_(declPass)
 {
     visit_.start(nodePayloadContext_->ast(), root);
@@ -696,17 +695,6 @@ Sema* Sema::tryCreateDeclSema(std::unique_ptr<Sema>& outOwnedSema, SourceViewRef
     return outOwnedSema.get();
 }
 
-bool Sema::usesOwningNodePayloadContext(SourceViewRef srcViewRef) const
-{
-    const NodePayload* payloadContext = owningNodePayloadContext(srcViewRef);
-    return payloadContext != nullptr && payloadContext == nodePayloadContext_;
-}
-
-Utf8 Sema::fileName() const
-{
-    return ast().srcView().file()->pathString();
-}
-
 const SourceFile* Sema::file() const
 {
     return ast().srcView().file();
@@ -719,24 +707,6 @@ SemaScope* Sema::resolvedUpLookupScope()
 
     const auto* scope = lookupScope();
     return scope ? scope->lookupParent() : nullptr;
-}
-
-const SemaScope* Sema::resolvedUpLookupScope() const
-{
-    if (const auto* scope = upLookupScope())
-        return scope;
-
-    const auto* scope = lookupScope();
-    return scope ? scope->lookupParent() : nullptr;
-}
-
-void Sema::configureLookupFrame(SemaFrame& frame, SemaScope* lookupScope, bool ignoreRuntimeAccess)
-{
-    frame.setLookupScope(lookupScope);
-    frame.setLookupScopeOverrideNodes(nullptr);
-    frame.setUpLookupScope(lookupScope ? lookupScope->lookupParent() : nullptr);
-    frame.setIgnoreRuntimeAccess(ignoreRuntimeAccess);
-    frame.setIgnoreRedirectedLookupSymMaps(false);
 }
 
 bool Sema::hasActiveLookupScopeOverride() const
@@ -755,11 +725,6 @@ bool Sema::hasActiveLookupScopeOverride() const
 }
 
 SemaScope* Sema::lookupScope()
-{
-    return hasActiveLookupScopeOverride() ? frame().lookupScope() : curScope_;
-}
-
-const SemaScope* Sema::lookupScope() const
 {
     return hasActiveLookupScopeOverride() ? frame().lookupScope() : curScope_;
 }
@@ -1554,6 +1519,18 @@ Result Sema::makeRuntimeTypeInfo(ConstantRef& outRef, TypeRef typeRef, AstNodeRe
     // If another job owns the metadata storage, yield this worker to independent
     // work. TypeGen records that owner generation and wakes us when it releases.
     return cstMgr().makeTypeInfo(*this, outRef, typeRef, ownerNodeRef, ConstantManager::TypeInfoLockMode::TryLock);
+}
+
+Result Sema::makeRuntimeTypeInfo(ConstantRef& outRef, DataSegmentRef& outStorage, const TypeRef typeRef, const AstNodeRef ownerNodeRef)
+{
+    SWC_RESULT(makeRuntimeTypeInfo(outRef, typeRef, ownerNodeRef));
+
+    const ConstantValue& typeInfoCst = cstMgr().get(outRef);
+    SWC_ASSERT(typeInfoCst.isValuePointer());
+
+    const bool hasStorage = cstMgr().resolveConstantDataSegmentRef(outStorage, outRef, reinterpret_cast<const void*>(typeInfoCst.getValuePointer()));
+    SWC_ASSERT(hasStorage);
+    return hasStorage ? Result::Continue : Result::Error;
 }
 
 void Sema::setVisitors()

@@ -1,7 +1,9 @@
 //! Format: Tagged Image File Format (TIFF) encoder component.
-//! Supported: Little-endian baseline 8-bit grayscale, RGB, and RGBA in one strip using no compression, PackBits, or LZW.
-//! Not supported: Big-endian, planar, tiled, multi-page, JPEG/Deflate, and non-8-bit output.
-//! Role: This file owns TIFF LZW dictionary encoding.
+//! Supported: Little-endian grayscale and RGB with optional alpha, as 8- or 16-bit integers and 16- or 32-bit floating point.
+//! Supported compression: None, PackBits, LZW and Deflate, in one strip.
+//! Supported metadata: ICC profiles.
+//! Not supported: Big-endian, planar, tiled, multi-page, BigTIFF, and JPEG output.
+//! Role: This file owns TIFF LZW dictionary encoding and the sample predictors.
 //
 #global namespace Tiff
 
@@ -251,4 +253,45 @@ func applyHorizontalPredictor(data: [*] u8, rowBytes, rows, samples: u64)
             row[offset] -= #wrap row[offset - samples]
         }
     }
+}
+
+// Differences 16-bit samples from the end of each row so that every operand is still original.
+func applyWordPredictor(data: [*] u8, rowBytes, rows, samples: u64)
+{
+    let count = rowBytes / 2
+    for y in rows
+    {
+        let row   = cast([*] u16, (data + y * rowBytes))
+        var index = count
+        while index > samples
+        {
+            index      -= 1
+            row[index] -= #wrap row[index - samples]
+        }
+    }
+}
+
+// Groups the bytes of each row by significance, most significant first, then differences them.
+func applyFloatPredictor(data: [*] u8, rowBytes, rows, samples, sampleBytes: u64)
+{
+    let count = rowBytes / sampleBytes
+    var source: Array!{u8}
+    source.reserve(rowBytes)
+    let original = source.storage()
+    for y in rows
+    {
+        let row = data + y * rowBytes
+        Memory.copy(original, row, rowBytes)
+        for plane in sampleBytes
+        {
+            let planeRow = row + plane * count
+            let byteAt   = sampleBytes - 1 - plane
+            for i in count
+            {
+                planeRow[i] = original[i * sampleBytes + byteAt]
+            }
+        }
+    }
+
+    applyHorizontalPredictor(data, rowBytes, rows, samples)
 }

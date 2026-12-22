@@ -11,7 +11,7 @@ enum PublicationState: u32
     Unqueued
 }
 
-private struct PublicationStorage
+struct PublicationStorage
 {
     allocator:  maybe IAllocator
     references: s64 = 1
@@ -21,7 +21,7 @@ private struct PublicationStorage
 // Shares the outcome of the local write without keeping the pack bytes or the loader ticket.
 struct Publication
 {
-    private storage: maybe *PublicationStorage
+    storage: maybe *PublicationStorage
 }
 
 impl Publication

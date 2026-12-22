@@ -42,8 +42,23 @@ using Swag, Core
     }
 
     let predicted = buildTiff(true, 3, 5, 3, 2, 1, 2, 8, rgb, null, false, predictor: 2)
-    let fallback  = expect ImageReader.decode("predicted.tiff", predicted.toSlice())
-    Swag.require(not fallback.canReadRegion(0))
+    var fallback  = expect ImageReader.decode("predicted.tiff", predicted.toSlice())
+    Swag.require(fallback.canReadRegion(0))
+    let whole  = expect fallback.read(0)
+    let window = expect fallback.readRegion(0, 1, 1, 2, 4)
+    for y in window.height
+    {
+        for x in window.width
+        {
+            Swag.require(window.pixelColor(x, y) == whole.pixelColor(x + 1, y + 1))
+        }
+    }
+
+    // One compressed strip has nothing to skip, so a region would cost a complete decode.
+    let packed = packLiteralTiffLzw(rgb)
+    let single = buildTiff(true, 3, 5, 3, 2, 5, 5, 8, packed.toSlice(), null, false)
+    let strip  = expect ImageReader.decode("single.tiff", single.toSlice())
+    Swag.require(not strip.canReadRegion(0))
 }
 
 // TIFF ICC profiles use Pixel's shared ICC metadata record and survive native reduced previews.
@@ -152,8 +167,9 @@ func buildTiledTiff(le, legacy: bool)->Array!{u8}
         {
             let bytes  = buildTiledTiff(littleEndian, useLegacyTags)
             var reader = expect ImageReader.decode("tiles.tif", bytes.toSlice())
-            Swag.require(not reader.canReadRegion(0))
+            Swag.require(reader.canReadRegion(0))
             let image = expect reader.read(0)
+            let crop  = expect reader.readRegion(0, 14, 13, 4, 4)
             assertImage(image, 18, 17, .BGR8)
             for y in image.height
             {
@@ -162,6 +178,10 @@ func buildTiledTiff(le, legacy: bool)->Array!{u8}
                     let gray  = ExpectedGray[(y / 16) * 2 + x / 16]
                     let pixel = image.pixelColor(x, y)
                     Swag.require(pixel.r == gray and pixel.g == gray and pixel.b == gray)
+                    if x >= 14 and y >= 13
+                    {
+                        Swag.require(crop.pixelColor(x - 14, y - 13) == pixel)
+                    }
                 }
             }
 
@@ -810,12 +830,13 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     Swag.require(Memory.compare(image.pixels.storage(), Expected.buffer, Expected.count) == 0)
 }
 
-// TIFF omits BitsPerSample by defaulting to one bit; this decoder accepts only explicit 8-bit samples.
+// An absent BitsPerSample field means one bit per sample.
 #test
 {
     const PixelData: [1] u8 = [0x80]
     let omitted = buildTiff(true, 1, 1, 1, 0, 1, 1, 8, PixelData, null, false, includeBitsPerSample: false)
-    Swag.require(tiffDecodeFails(nnBytes(omitted.toSlice())))
+    let bilevel = expect decodeTiff(nnBytes(omitted.toSlice()))
+    Swag.require(bilevel.pixelFormat == .BGR8 and bilevel.pixels.storage()[0] == 0_u8)
 
     let explicit = buildTiff(true, 1, 1, 1, 0, 1, 1, 8, PixelData, null, false)
     let image    = expect decodeTiff(nnBytes(explicit.toSlice()))
@@ -1406,7 +1427,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     }
 }
 
-// Error: unsupported samples-per-pixel.
+// Error: samples beyond the colors and one alpha channel need an ExtraSamples field.
 #test
 {
     var pix: ConcatBuffer
@@ -1424,19 +1445,12 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     Swag.require(err13 != null)
 }
 
-// Error: unsupported bit depth (16-bit).
+// Error: unsupported bit depth (24-bit).
 #test
 {
-    var pix: ConcatBuffer
-    pix.addNative(0_u8)
-    pix.addNative(0_u8)
-
-    let buf = buildTiff(true, 1, 1, 1, 1, 1, 1, 16, nnBytes(pix.toSlice()), null, false)
-    var err14Outcome: Swag.Error
-    var img: #decltype(expect decodeTiff(nnBytes(buf.toSlice())))
-    catch { img = try decodeTiff(nnBytes(buf.toSlice())) } into err14Outcome
-    let err14 = err14Outcome.value()
-    Swag.require(err14 != null)
+    const PixelData: [3] u8 = [0, 0, 0]
+    let bytes = buildTiff(true, 1, 1, 1, 1, 1, 1, 24, PixelData, null, false)
+    Swag.require(tiffDecodeFails(bytes.toSlice()))
 }
 
 // Encoder writes a little-endian header.
@@ -1493,11 +1507,6 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     Swag.require(decoded[0] == 17_u8 and decoded[1] == 17_u8 and decoded[2] == 17_u8)
     Swag.require(decoded[3] == 91_u8 and decoded[4] == 91_u8 and decoded[5] == 91_u8)
     Swag.require(decoded[6] == 233_u8 and decoded[7] == 233_u8 and decoded[8] == 233_u8)
-
-    var unsupported = Image.create(1, 1, .GrayAlpha8)
-    var errorOutcome: Swag.Error
-    catch { discard try unsupported.encodeToBytes("unsupported.tiff") } into errorOutcome
-    Swag.require(errorOutcome.value() != null)
 }
 
 // A truncated public pixel array is rejected before TIFF row conversion.

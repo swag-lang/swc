@@ -63,6 +63,11 @@ namespace PostRaPeephole
         bool isPrivateFrameBase(MicroReg reg) const;
     };
 
+    // Whether the encoder would still have to legalize this form. Legalization has already run,
+    // so a rewrite is only allowed to a form that needs none.
+    bool hasConformanceIssue(const Context& ctx, const MicroInstr& inst, const MicroInstrOperand* ops);
+    bool hasConformanceIssue(const Context& ctx, MicroInstrOpcode op, std::span<const MicroInstrOperand> ops);
+
     struct WidenableAmcLoadPair
     {
         MicroInstrRef     resultRef;

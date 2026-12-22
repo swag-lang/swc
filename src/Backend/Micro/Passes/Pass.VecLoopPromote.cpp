@@ -316,31 +316,7 @@ namespace
     {
         const uint32_t n = cfg.instructionCount();
 
-        // ---- A clean preheader, exactly like LICM requires one: a single
-        //      external predecessor that is the linear predecessor and falls
-        //      through into the header. ----
-        uint32_t externalPredCount = 0;
-        for (const uint32_t p : cfg.predecessors(loop.header))
-        {
-            if (p < n && !loop.inBody[p])
-                ++externalPredCount;
-        }
-        if (externalPredCount != 1)
-            return false;
-
-        const MicroInstrRef headerRef = instrRefs[loop.header];
-        const MicroInstrRef prevRef   = storage.findPreviousInstructionRef(headerRef);
-        if (!prevRef.isValid())
-            return false;
-        if (loop.header == 0 || instrRefs[loop.header - 1] != prevRef || loop.inBody[loop.header - 1])
-            return false;
-        const MicroInstr* prevInst = storage.ptr(prevRef);
-        if (!prevInst)
-            return false;
-        const MicroInstrFlags prevFlags        = MicroInstr::info(prevInst->op).flags;
-        const bool            prevIsUncondJump = prevFlags.has(MicroInstrFlagsE::JumpInstruction) && !prevFlags.has(MicroInstrFlagsE::ConditionalJump);
-        const bool            prevIsUncondTerm = prevFlags.has(MicroInstrFlagsE::TerminatorInstruction) && !prevFlags.has(MicroInstrFlagsE::ConditionalJump);
-        if (prevIsUncondJump || prevIsUncondTerm)
+        if (!MicroPassHelpers::findLoopPreheader(storage, cfg, loop, instrRefs).isValid())
             return false;
 
         // ---- A unique fall-through exit edge: the sunk store lands between
@@ -369,7 +345,7 @@ namespace
         if (storage.findNextInstructionRef(instrRefs[exitFrom]) != instrRefs[exitTo])
             return false;
 
-        out = {.loop = &loop, .headerRef = headerRef, .exitTo = exitTo};
+        out = {.loop = &loop, .headerRef = instrRefs[loop.header], .exitTo = exitTo};
         return true;
     }
 

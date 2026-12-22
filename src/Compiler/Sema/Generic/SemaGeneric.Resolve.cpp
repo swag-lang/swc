@@ -144,18 +144,7 @@ namespace SemaGeneric
 
         // Generic roots may live in the current worker AST or in their original
         // source-file AST. Resolve the span against whichever AST owns the decl.
-        const Ast* ast = nullptr;
-        if (sema.ast().tryFindNodeRef(&declNode).isValid())
-        {
-            ast = &sema.ast();
-        }
-        else
-        {
-            const SourceView& srcView = sema.compiler().srcView(declNode.srcViewRef());
-            if (const SourceFile* sourceFile = srcView.file())
-                ast = &sourceFile->ast();
-        }
-
+        const Ast* ast = SemaHelpers::owningAst(sema, declNode);
         if (!ast)
             return;
 

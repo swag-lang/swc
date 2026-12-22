@@ -757,6 +757,19 @@ namespace
         return Result::Continue;
     }
 
+    // The constant array a cast source evaluates to, in storage that outlives the function.
+    // Invalid when the source is not a constant array.
+    ConstantRef staticArrayConstant(CodeGen& codeGen, AstNodeRef srcNodeRef)
+    {
+        const SemaNodeView srcConstView = codeGen.viewConstant(srcNodeRef);
+        if (!srcConstView.hasConstant() || !srcConstView.cst()->isArray())
+            return ConstantRef::invalid();
+
+        const ConstantRef safeArrayCstRef = CodeGenConstantHelpers::ensureStaticPayloadConstant(codeGen, srcConstView.cstRef(), srcConstView.cst()->typeRef());
+        SWC_ASSERT(safeArrayCstRef.isValid());
+        return safeArrayCstRef;
+    }
+
     Result emitArrayToSliceCast(CodeGen& codeGen, AstNodeRef srcNodeRef, TypeRef dstTypeRef, const TypeInfo& srcType, const TypeInfo& dstType)
     {
         SWC_ASSERT(dstType.isSlice());
@@ -767,24 +780,17 @@ namespace
         MicroBuilder&            builder    = codeGen.builder();
         const CodeGenNodePayload srcPayload = sourcePayloadForCast(codeGen, srcNodeRef);
 
-        const SemaNodeView srcConstView = codeGen.viewConstant(srcNodeRef);
-        if (srcConstView.hasConstant())
+        const ConstantRef safeArrayCstRef = staticArrayConstant(codeGen, srcNodeRef);
+        if (safeArrayCstRef.isValid())
         {
-            const ConstantValue& srcConst = *srcConstView.cst();
-            if (srcConst.isArray())
-            {
-                const ConstantRef safeArrayCstRef = CodeGenConstantHelpers::ensureStaticPayloadConstant(codeGen, srcConstView.cstRef(), srcConst.typeRef());
-                SWC_ASSERT(safeArrayCstRef.isValid());
+            const ConstantValue& safeArrayCst    = codeGen.cstMgr().get(safeArrayCstRef);
+            const ConstantRef    runtimeSliceRef = CodeGenConstantHelpers::materializeRuntimeBufferConstant(codeGen, dstTypeRef, safeArrayCst.getArray().data(), elementCount);
+            SWC_ASSERT(runtimeSliceRef.isValid());
 
-                const ConstantValue& safeArrayCst    = codeGen.cstMgr().get(safeArrayCstRef);
-                const ConstantRef    runtimeSliceRef = CodeGenConstantHelpers::materializeRuntimeBufferConstant(codeGen, dstTypeRef, safeArrayCst.getArray().data(), elementCount);
-                SWC_ASSERT(runtimeSliceRef.isValid());
-
-                const ConstantValue&      runtimeSliceCst = codeGen.cstMgr().get(runtimeSliceRef);
-                const CodeGenNodePayload& dstPayload      = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
-                builder.emitLoadRegPtrReloc(dstPayload.reg, reinterpret_cast<uint64_t>(runtimeSliceCst.getStruct().data()), runtimeSliceRef);
-                return Result::Continue;
-            }
+            const ConstantValue&      runtimeSliceCst = codeGen.cstMgr().get(runtimeSliceRef);
+            const CodeGenNodePayload& dstPayload      = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
+            builder.emitLoadRegPtrReloc(dstPayload.reg, reinterpret_cast<uint64_t>(runtimeSliceCst.getStruct().data()), runtimeSliceRef);
+            return Result::Continue;
         }
 
         const MicroReg runtimeValueReg = codeGen.runtimeStorageAddressReg(codeGen.curNodeRef());
@@ -806,22 +812,15 @@ namespace
         MicroBuilder&            builder    = codeGen.builder();
         const CodeGenNodePayload srcPayload = sourcePayloadForCast(codeGen, srcNodeRef);
 
-        const SemaNodeView srcConstView = codeGen.viewConstant(srcNodeRef);
-        if (srcConstView.hasConstant())
+        const ConstantRef safeArrayCstRef = staticArrayConstant(codeGen, srcNodeRef);
+        if (safeArrayCstRef.isValid())
         {
-            const ConstantValue& srcConst = *srcConstView.cst();
-            if (srcConst.isArray())
-            {
-                const ConstantRef safeArrayCstRef = CodeGenConstantHelpers::ensureStaticPayloadConstant(codeGen, srcConstView.cstRef(), srcConst.typeRef());
-                SWC_ASSERT(safeArrayCstRef.isValid());
+            const ConstantValue& safeArrayCst = codeGen.cstMgr().get(safeArrayCstRef);
 
-                const ConstantValue& safeArrayCst = codeGen.cstMgr().get(safeArrayCstRef);
-
-                CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
-                builder.emitLoadRegPtrReloc(dstPayload.reg, reinterpret_cast<uint64_t>(safeArrayCst.getArray().data()), safeArrayCstRef);
-                dstPayload.markMaterializedPointerLikeValue();
-                return Result::Continue;
-            }
+            CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
+            builder.emitLoadRegPtrReloc(dstPayload.reg, reinterpret_cast<uint64_t>(safeArrayCst.getArray().data()), safeArrayCstRef);
+            dstPayload.markMaterializedPointerLikeValue();
+            return Result::Continue;
         }
 
         CodeGenNodePayload& dstPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), dstTypeRef);
@@ -1165,6 +1164,21 @@ namespace
         return CodeGenCallHelpers::emitRuntimeCallWithDirectArgsToReg(codeGen, asFn, args, outResultReg);
     }
 
+    // `preferredReg` unless it is null, else `fallbackReg`.
+    MicroReg emitSelectNonNullAddress(CodeGen& codeGen, MicroReg preferredReg, MicroReg fallbackReg)
+    {
+        MicroBuilder&  builder   = codeGen.builder();
+        const MicroReg resultReg = codeGen.nextVirtualIntRegister();
+        builder.emitLoadRegReg(resultReg, fallbackReg, MicroOpBits::B64);
+
+        const MicroLabelRef keepFallbackLabel = builder.createLabel();
+        builder.emitCmpRegImm(preferredReg, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, keepFallbackLabel);
+        builder.emitLoadRegReg(resultReg, preferredReg, MicroOpBits::B64);
+        builder.placeLabel(keepFallbackLabel);
+        return resultReg;
+    }
+
     Result emitAnyReferenceCast(CodeGen& codeGen, const CodeGenNodePayload& srcPayload, const TypeInfo& dstType, TypeRef dstTypeRef, const CodeGenLoweringPayload* castPayload, bool hasDynCastSafety, MicroReg valueAddrReg)
     {
         MicroBuilder& builder           = codeGen.builder();
@@ -1190,14 +1204,7 @@ namespace
             }
             else
             {
-                finalValueAddrReg = codeGen.nextVirtualIntRegister();
-                builder.emitLoadRegReg(finalValueAddrReg, valueAddrReg, MicroOpBits::B64);
-
-                const MicroLabelRef keepOriginalLabel = builder.createLabel();
-                builder.emitCmpRegImm(asResultReg, ApInt(0, 64), MicroOpBits::B64);
-                builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, keepOriginalLabel);
-                builder.emitLoadRegReg(finalValueAddrReg, asResultReg, MicroOpBits::B64);
-                builder.placeLabel(keepOriginalLabel);
+                finalValueAddrReg = emitSelectNonNullAddress(codeGen, asResultReg, valueAddrReg);
             }
         }
 
@@ -1403,14 +1410,7 @@ namespace
             }
             else
             {
-                finalValueAddrReg = codeGen.nextVirtualIntRegister();
-                builder.emitLoadRegReg(finalValueAddrReg, valueAddrReg, MicroOpBits::B64);
-
-                const MicroLabelRef keepOriginalLabel = builder.createLabel();
-                builder.emitCmpRegImm(asResultReg, ApInt(0, 64), MicroOpBits::B64);
-                builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, keepOriginalLabel);
-                builder.emitLoadRegReg(finalValueAddrReg, asResultReg, MicroOpBits::B64);
-                builder.placeLabel(keepOriginalLabel);
+                finalValueAddrReg = emitSelectNonNullAddress(codeGen, asResultReg, valueAddrReg);
             }
         }
 
@@ -1851,7 +1851,7 @@ namespace
                 if (srcValueBits == MicroOpBits::Zero)
                 {
                     const uint64_t sourceSize = srcType.sizeOf(codeGen.ctx());
-                    if (sourceSize == 1 || sourceSize == 2 || sourceSize == 4 || sourceSize == 8)
+                    if (isScalarAccessSize(sourceSize))
                     {
                         valuePtrReg = codeGen.nextVirtualIntRegister();
                         builder.emitLoadRegReg(valuePtrReg, runtimeAnyReg, MicroOpBits::B64);

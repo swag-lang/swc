@@ -167,7 +167,7 @@ namespace InstructionCombine
             for (uint32_t depth = 0; depth < K_MAX_COPY_CHAIN; ++depth)
             {
                 const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-                if (!def.valid() || def.isPhi || !def.inst)
+                if (!def.isInstruction())
                     return false;
 
                 const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
@@ -182,7 +182,7 @@ namespace InstructionCombine
                     !ops[1].reg.isVirtualInt())
                     return false;
                 const MicroSsaState::ReachingDef set = ctx.ssa->reachingDef(ops[1].reg, def.instRef);
-                return set.valid() && !set.isPhi && set.inst && set.inst->op == MicroInstrOpcode::SetCondReg;
+                return set.isInstruction(MicroInstrOpcode::SetCondReg);
             }
 
             return false;
@@ -207,7 +207,7 @@ namespace InstructionCombine
             return false;
 
         const MicroSsaState::ReachingDef sub = ctx.ssa->reachingDef(ops[1].reg, ref);
-        if (!sub.valid() || sub.isPhi || !sub.inst || sub.inst->op != MicroInstrOpcode::OpBinaryRegReg || ctx.isClaimed(sub.instRef))
+        if (!sub.isInstruction(MicroInstrOpcode::OpBinaryRegReg) || ctx.isClaimed(sub.instRef))
             return false;
 
         const MicroInstrOperand* subOps = sub.inst->ops(*ctx.operands);
@@ -254,7 +254,7 @@ namespace InstructionCombine
 
         bool matchRangeByte(RangeByte& out, const Context& ctx, const MicroSsaState::ReachingDef& set)
         {
-            if (!set.valid() || set.isPhi || !set.inst || set.inst->op != MicroInstrOpcode::SetCondReg ||
+            if (!set.isInstruction(MicroInstrOpcode::SetCondReg) ||
                 set.inst->ops(*ctx.operands)[1].cpuCond != MicroCond::BelowOrEqual)
                 return false;
 
@@ -319,7 +319,7 @@ namespace InstructionCombine
 
         // D holds the first byte, copied or OR-ed in, and only this OR reads it.
         const MicroSsaState::ReachingDef merged = ctx.ssa->reachingDef(ops[0].reg, ref);
-        if (!merged.valid() || merged.isPhi || !merged.inst || singleDirectInstructionUse(*ctx.ssa, merged.valueId) != ref)
+        if (!merged.isInstruction() || singleDirectInstructionUse(*ctx.ssa, merged.valueId) != ref)
             return false;
         const MicroInstrOperand* mergedOps = merged.inst->ops(*ctx.operands);
         MicroReg                 firstByte;
@@ -451,7 +451,7 @@ namespace InstructionCombine
 
         // J = I - LO, read by this compare alone.
         const MicroSsaState::ReachingDef offset = ctx.ssa->reachingDef(ops[0].reg, ref);
-        if (!offset.valid() || offset.isPhi || !offset.inst || offset.inst->op != MicroInstrOpcode::LoadAddrRegMem || ctx.isClaimed(offset.instRef) ||
+        if (!offset.isInstruction(MicroInstrOpcode::LoadAddrRegMem) || ctx.isClaimed(offset.instRef) ||
             singleDirectInstructionUse(*ctx.ssa, offset.valueId) != ref)
             return false;
         const MicroInstrOperand* leaOps = offset.inst->ops(*ctx.operands);
@@ -463,7 +463,7 @@ namespace InstructionCombine
 
         // I = zext(C) from a byte.
         const MicroSsaState::ReachingDef widened = ctx.ssa->reachingDef(leaOps[1].reg, offset.instRef);
-        if (!widened.valid() || widened.isPhi || !widened.inst || widened.inst->op != MicroInstrOpcode::LoadZeroExtRegReg)
+        if (!widened.isInstruction(MicroInstrOpcode::LoadZeroExtRegReg))
             return false;
         if (mergedIntoChain && singleDirectInstructionUse(*ctx.ssa, widened.valueId) != offset.instRef)
             return false;
@@ -563,14 +563,14 @@ namespace InstructionCombine
         MicroInstrRef matchFlagSelect(const Context& ctx, MicroReg reg, MicroInstrRef atRef, MicroCond cond, uint64_t value, MicroOpBits bits)
         {
             MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-            if (def.valid() && !def.isPhi && def.inst && def.inst->op == MicroInstrOpcode::LoadRegReg)
+            if (def.isInstruction(MicroInstrOpcode::LoadRegReg))
             {
                 const MicroInstrOperand* copyOps = def.inst->ops(*ctx.operands);
                 if (getNumBits(copyOps[2].opBits) < getNumBits(bits) || !copyOps[1].reg.isVirtualInt())
                     return MicroInstrRef::invalid();
                 def = ctx.ssa->reachingDef(copyOps[1].reg, def.instRef);
             }
-            if (!def.valid() || def.isPhi || !def.inst)
+            if (!def.isInstruction())
                 return MicroInstrRef::invalid();
 
             const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
@@ -590,7 +590,7 @@ namespace InstructionCombine
                 getNumBits(ops[2].opBits) >= getNumBits(bits) && ops[1].reg.isVirtualInt())
             {
                 const MicroSsaState::ReachingDef set = ctx.ssa->reachingDef(ops[1].reg, def.instRef);
-                if (!set.valid() || set.isPhi || !set.inst || set.inst->op != MicroInstrOpcode::SetCondReg ||
+                if (!set.isInstruction(MicroInstrOpcode::SetCondReg) ||
                     set.inst->ops(*ctx.operands)[1].cpuCond != cond)
                     return MicroInstrRef::invalid();
                 return findFlagSource(ctx, set.instRef);
@@ -837,13 +837,13 @@ namespace InstructionCombine
                 if (!ops || ops[2].opBits != MicroOpBits::B8 || !ops[0].reg.isVirtualInt())
                     continue;
                 MicroSsaState::ReachingDef source = ssa->reachingDef(ops[1].reg, it.current);
-                if (source.valid() && !source.isPhi && source.inst && source.inst->op == MicroInstrOpcode::LoadZeroExtRegReg)
+                if (source.isInstruction(MicroInstrOpcode::LoadZeroExtRegReg))
                 {
                     const MicroInstrOperand* extOps = source.inst->ops(*operands);
                     if (extOps && extOps[0].reg == extOps[1].reg)
                         source = ssa->reachingDef(extOps[1].reg, source.instRef);
                 }
-                if (source.valid() && !source.isPhi && source.inst && source.inst->op == MicroInstrOpcode::SetCondReg)
+                if (source.isInstruction(MicroInstrOpcode::SetCondReg))
                     booleanMerges.insert(ops[0].reg.index());
             }
             booleanMergesReady = true;
@@ -1014,14 +1014,14 @@ namespace InstructionCombine
         MicroReg extendedSource(const Context& ctx, MicroReg reg, MicroInstrRef atRef, bool zeroOnly, MicroOpBits& outSourceBits, std::array<MicroInstrRef, 2>& outClaims)
         {
             MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-            if (def.valid() && !def.isPhi && def.inst && def.inst->op == MicroInstrOpcode::LoadRegReg)
+            if (def.isInstruction(MicroInstrOpcode::LoadRegReg))
             {
                 const MicroInstrOperand* copy = def.inst->ops(*ctx.operands);
                 if (!copy || !copy[1].reg.isVirtualInt() || getNumBits(copy[2].opBits) < 32)
                     return MicroReg::invalid();
                 def = ctx.ssa->reachingDef(copy[1].reg, def.instRef);
             }
-            if (!def.valid() || def.isPhi || !def.inst)
+            if (!def.isInstruction())
                 return MicroReg::invalid();
             const bool zero = def.inst->op == MicroInstrOpcode::LoadZeroExtRegReg;
             if (!zero && (zeroOnly || def.inst->op != MicroInstrOpcode::LoadSignedExtRegReg))
@@ -1120,7 +1120,7 @@ namespace InstructionCombine
             return false;
 
         const MicroSsaState::ReachingDef extension = ctx.ssa->reachingDef(ops[0].reg, ref);
-        if (!extension.valid() || extension.isPhi || !extension.inst || extension.inst->op != MicroInstrOpcode::LoadZeroExtRegReg ||
+        if (!extension.isInstruction(MicroInstrOpcode::LoadZeroExtRegReg) ||
             singleDirectInstructionUse(*ctx.ssa, extension.valueId) != ref)
             return false;
         MicroOpBits                  sourceBits = MicroOpBits::Zero;

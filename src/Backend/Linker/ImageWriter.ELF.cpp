@@ -322,14 +322,6 @@ namespace
         return (value + alignment - 1) & ~(alignment - 1);
     }
 
-    uint32_t appendString(ByteArray& bytes, const std::string_view name)
-    {
-        const auto offset = static_cast<uint32_t>(bytes.size());
-        bytes.append(name);
-        bytes.pushBack(std::byte{0});
-        return offset;
-    }
-
     size_t ElfImageLink::section(const std::string_view name, const uint32_t type, const uint64_t flags, const uint64_t align)
     {
         for (size_t index = 1; index < sections_.size(); ++index)
@@ -1515,7 +1507,7 @@ namespace
 
     uint32_t ElfImageLink::dynamicString(const std::string_view name)
     {
-        return appendString(sections_[dynstr_].bytes, name);
+        return sections_[dynstr_].bytes.appendStringEntry(name);
     }
 
     uint64_t ElfImageLink::address(const Target& target) const
@@ -1691,7 +1683,7 @@ namespace
             {
                 if (target.name.empty() && !target.section && !target.absolute)
                     continue;
-                target.staticNameOffset = appendString(sections_[strtab_].bytes, target.name);
+                target.staticNameOffset = sections_[strtab_].bytes.appendStringEntry(target.name);
                 ++staticCount;
                 if (!(target.info >> 4))
                     ++localCount;
@@ -1704,7 +1696,7 @@ namespace
         shstrtab_ = section(".shstrtab", ELF::SHT_STRTAB, 0);
         sections_[shstrtab_].bytes.pushBack(std::byte{0});
         for (size_t index = 1; index < sections_.size(); ++index)
-            sections_[index].nameOffset = appendString(sections_[shstrtab_].bytes, sections_[index].name);
+            sections_[index].nameOffset = sections_[shstrtab_].bytes.appendStringEntry(sections_[index].name);
         for (OutputSection& output : sections_)
         {
             if (output.type != ELF::SHT_NOBITS)
@@ -2180,7 +2172,7 @@ namespace
         {
             interp_ = section(".interp", ELF::SHT_PROGBITS, ELF::SHF_ALLOC);
             // The Linux x86-64 ABI uses this runtime interpreter independently of GCC.
-            appendString(sections_[interp_].bytes, "/lib64/ld-linux-x86-64.so.2");
+            sections_[interp_].bytes.appendStringEntry("/lib64/ld-linux-x86-64.so.2");
             if (!addBootstrap())
                 return false;
         }

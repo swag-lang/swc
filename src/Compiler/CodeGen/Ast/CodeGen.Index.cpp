@@ -393,7 +393,7 @@ namespace
         {
             const uint64_t sizeOfValue = indexedType.sizeOf(codeGen.ctx());
             SWC_ASSERT(sizeOfValue > 0);
-            if (sizeOfValue == 1 || sizeOfValue == 2 || sizeOfValue == 4 || sizeOfValue == 8)
+            if (isScalarAccessSize(sizeOfValue))
                 baseReg = materializeAddressFromValue(codeGen, indexedNodeRef, indexedPayload, indexedType);
             else
                 SWC_UNREACHABLE();

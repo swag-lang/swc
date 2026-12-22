@@ -205,7 +205,7 @@ namespace
             return Result::Continue;
         }
 
-        if (encodeCtx.copySize == 1 || encodeCtx.copySize == 2 || encodeCtx.copySize == 4 || encodeCtx.copySize == 8)
+        if (isScalarAccessSize(encodeCtx.copySize))
         {
             const MicroOpBits storeBits = microOpBitsFromChunkSize(encodeCtx.copySize);
             codeGen.builder().emitLoadMemReg(targetPayload.reg, 0, encodeCtx.rightPayload->reg, storeBits);

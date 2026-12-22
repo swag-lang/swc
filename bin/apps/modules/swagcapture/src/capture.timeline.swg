@@ -114,6 +114,43 @@ impl Capture
         return Path.combine(Path.directoryName(file), name)
     }
 
+    // Lists the kinds of timed media standing beside `file`. Only a capture has companions: a
+    // movie named like a picture is a file of its own, which neither follows nor dies with it.
+    func companionKinds(file: string)->Array!{CaptureMedia}
+    {
+        var result: #returntype
+        if not isFileName(file)
+        {
+            return result
+        }
+
+        for kind in [CaptureMedia.Animation, CaptureMedia.Video] where File.exists(mediaPathOf(file, kind))
+        {
+            result.add(kind)
+        }
+
+        return result
+    }
+
+    // Copies the frame and video files that stand beside the capture `source` to the names they
+    // take beside `target`.
+    func duplicateCompanions(target, source: string) fail
+    {
+        for kind in companionKinds(source)
+        {
+            try File.duplicate(mediaPathOf(target, kind), mediaPathOf(source, kind))
+        }
+    }
+
+    // Deletes the frame and video files that stand beside the capture `file`.
+    func deleteCompanions(file: string) fail
+    {
+        for kind in companionKinds(file)
+        {
+            try File.delete(mediaPathOf(file, kind))
+        }
+    }
+
     // Copies the capture file `source` to `target`, with its frame file when it has one. Nothing
     // is left at `target` when a copy fails.
     func duplicateFiles(target, source: string) fail
@@ -122,41 +159,70 @@ impl Capture
         try File.duplicate(target, source)
         defer #fail
         {
-            for kind in [CaptureMedia.Animation, CaptureMedia.Video]
-            {
-                let path = mediaPathOf(target, kind)
-                if File.exists(path)
-                {
-                    discard catch File.delete(path)
-                }
-            }
-
+            discard catch deleteCompanions(target)
             discard catch File.delete(target)
         }
 
-        for kind in [CaptureMedia.Animation, CaptureMedia.Video]
+        try duplicateCompanions(target, source)
+    }
+
+    // Renames the capture or image `source` to `target`, with its frame file when it has one.
+    // Everything is back at `source` when one of the files cannot follow, and a file already at
+    // `target` is never replaced.
+    func renameFiles(target, source: string) fail
+    {
+        discard g_CaptureSaves.flush(source)
+        var origins, places: Array!{String}
+        for kind in companionKinds(source)
         {
-            let media = mediaPathOf(source, kind)
-            if File.exists(media)
+            origins.add(mediaPathOf(source, kind))
+            places.add(mediaPathOf(target, kind))
+        }
+
+        // The recovery of interrupted recordings adopts a video of the library that has no
+        // document, so the document enters the library first and leaves it last.
+        let entersLibrary = Path.equals(Path.directoryName(target) orelse "", Library.getFolder())
+        let documentAt    = entersLibrary ? 0_u64 : origins.count
+        origins.insertAt(documentAt, String.from(source))
+        places.insertAt(documentAt, String.from(target))
+
+        var renamed: u64
+        defer #fail
+        {
+            for i in renamed
             {
-                try File.duplicate(mediaPathOf(target, kind), media)
+                discard catch File.move(origins[i], places[i], replace: false)
             }
         }
+
+        for i in origins.count
+        {
+            try File.move(places[i], origins[i], replace: false)
+            renamed += 1
+        }
+    }
+
+    // Moves the capture or image `source` to `target` by copying it, for a target on another file
+    // system. The document is deleted first: when it cannot be, the copy goes away and `source`
+    // is still whole. Past that point the move holds, and a companion that stays behind costs its
+    // space, never the capture.
+    func transferFiles(target, source: string) fail
+    {
+        try duplicateFiles(target, source)
+        catch File.delete(source) as err
+        {
+            discard catch deleteFiles(target)
+            fail err
+        }
+
+        discard catch deleteCompanions(source)
     }
 
     // Deletes the capture file `file` and its frame file.
     func deleteFiles(file: string) fail
     {
         discard g_CaptureSaves.flush(file)
-        for kind in [CaptureMedia.Animation, CaptureMedia.Video]
-        {
-            let media = mediaPathOf(file, kind)
-            if File.exists(media)
-            {
-                try File.delete(media)
-            }
-        }
-
+        try deleteCompanions(file)
         try File.delete(file)
     }
 

@@ -47,7 +47,7 @@ impl SoundFile
     //
     // `firstFrame` and `frameCount` exclude codec priming and padding and must fit
     // [[Audio.SoundFile.sampleFrameCount]]. An empty range makes no callback. Fixed-width samples seek directly.
-    // Built-in FLAC starts at the containing packet, and indexed AAC starts one packet
+    // Built-in FLAC starts at the containing packet, and indexed AAC and Layer II start one packet
     // earlier for transform preroll. Other packet codecs decode preceding history as needed.
     // No audio engine is needed.
     //
@@ -527,12 +527,12 @@ private impl SoundFile
             try descriptor.prepareOffline(packetCodec, .decoderConfig.toSlice())
         }
 
-        var source        = try ByteSource.openFile(.path.toString(), .ReadWrite)
+        var source        = try .openSource(.ReadWrite)
         var packetBytes:  Array!{u8}
         var decodedBytes: Array!{u8}
         var firstPacket   = 0_u64
         let decodedTarget = .leadingTrim + firstFrame
-        if .encoding == .AacLc
+        if .encoding == .AacLc or .encoding == .Mp2
         {
             let containing = .packetAtDecodedFrame(decodedTarget)
             firstPacket = containing ? containing - 1 : 0
@@ -632,7 +632,7 @@ private impl SoundFile
 
         var pipeline: Dolby.Ac3DecodePipeline
         pipeline.initialize(.sampleRate, channels)
-        var source  = try ByteSource.openFile(.path.toString(), .ReadWrite)
+        var source  = try .openSource(.ReadWrite)
         var range   = Pcm16Range{target, frameCount}
         var first: [FirstPacketChannels * PacketFrames] s16
         let packet0 = .packets[0]
@@ -905,7 +905,7 @@ private impl SoundFile
         let packetCodec: IPacketCodec = ref codec
         try packetCodec.initialize(.decoderConfig.toSlice(), .sampleRate, .channelCount)
 
-        var source = try ByteSource.openFile(.path.toString(), .ReadWrite)
+        var source = try .openSource(.ReadWrite)
         var scratch: Array!{u8}
         while job.nextPacket < job.endPacket
         {

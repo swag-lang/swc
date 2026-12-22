@@ -322,12 +322,18 @@ namespace
         return (value + alignment - 1) & ~(alignment - 1);
     }
 
-    uint32_t appendString(ByteArray& bytes, const std::string_view name)
+    // The image section an input joins. Compilers that give every function and object its own
+    // section name it after the symbol ('.text._ZN...'): the suffix served the selection of
+    // the input and would only add a section header and a name to the image. A section grouped
+    // by its execution frequency ('.text.unlikely') stays apart from the rest of the code.
+    std::string_view imageSectionName(const std::string_view name)
     {
-        const auto offset = static_cast<uint32_t>(bytes.size());
-        bytes.append(name);
-        bytes.pushBack(std::byte{0});
-        return offset;
+        for (const std::string_view group : {".text.hot", ".text.unlikely", ".text.startup", ".text.exit", ".text", ".rodata", ".data.rel.ro", ".data", ".bss", ".gcc_except_table"})
+        {
+            if (name.starts_with(group) && (name.size() == group.size() || name[group.size()] == '.'))
+                return group;
+        }
+        return name;
     }
 
     size_t ElfImageLink::section(const std::string_view name, const uint32_t type, const uint64_t flags, const uint64_t align)
@@ -685,7 +691,7 @@ namespace
                                                    : input.flags & (ELF::SHF_ALLOC | ELF::SHF_WRITE | ELF::SHF_EXEC);
         const uint64_t         alignment = array ? std::max<uint64_t>(8, input.align) : input.align;
         const std::string_view name      = array ? arrayName : tls ? (input.type == ELF::SHT_NOBITS ? ".tbss" : ".tdata")
-                                                                   : std::string_view(input.name);
+                                                                   : imageSectionName(input.name);
         input.output                     = section(name, input.type, flags, alignment);
         if (tls)
         {
@@ -705,7 +711,7 @@ namespace
             output.entrySize = 8;
         }
         input.contribution = alignTo(output.size, alignment);
-        if (input.name == ".text" && output.size < input.contribution)
+        if (name == ".text" && output.size < input.contribution)
             textPadding_.emplace_back(output.size, input.contribution);
         output.size = input.contribution + input.size;
         if (output.size > UINT32_MAX)
@@ -1515,7 +1521,7 @@ namespace
 
     uint32_t ElfImageLink::dynamicString(const std::string_view name)
     {
-        return appendString(sections_[dynstr_].bytes, name);
+        return sections_[dynstr_].bytes.appendStringEntry(name);
     }
 
     uint64_t ElfImageLink::address(const Target& target) const
@@ -1691,7 +1697,7 @@ namespace
             {
                 if (target.name.empty() && !target.section && !target.absolute)
                     continue;
-                target.staticNameOffset = appendString(sections_[strtab_].bytes, target.name);
+                target.staticNameOffset = sections_[strtab_].bytes.appendStringEntry(target.name);
                 ++staticCount;
                 if (!(target.info >> 4))
                     ++localCount;
@@ -1704,7 +1710,7 @@ namespace
         shstrtab_ = section(".shstrtab", ELF::SHT_STRTAB, 0);
         sections_[shstrtab_].bytes.pushBack(std::byte{0});
         for (size_t index = 1; index < sections_.size(); ++index)
-            sections_[index].nameOffset = appendString(sections_[shstrtab_].bytes, sections_[index].name);
+            sections_[index].nameOffset = sections_[shstrtab_].bytes.appendStringEntry(sections_[index].name);
         for (OutputSection& output : sections_)
         {
             if (output.type != ELF::SHT_NOBITS)
@@ -2180,7 +2186,7 @@ namespace
         {
             interp_ = section(".interp", ELF::SHT_PROGBITS, ELF::SHF_ALLOC);
             // The Linux x86-64 ABI uses this runtime interpreter independently of GCC.
-            appendString(sections_[interp_].bytes, "/lib64/ld-linux-x86-64.so.2");
+            sections_[interp_].bytes.appendStringEntry("/lib64/ld-linux-x86-64.so.2");
             if (!addBootstrap())
                 return false;
         }

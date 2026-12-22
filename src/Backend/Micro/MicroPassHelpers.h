@@ -20,6 +20,20 @@ namespace MicroPassHelpers
 
     void invalidateCfgAndSsa(MicroPassContext& context);
 
+    // A call, a jump or any other terminator.
+    inline bool transfersControl(const MicroInstr& inst)
+    {
+        const MicroInstrFlags flags = MicroInstr::info(inst.op).flags;
+        return flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction);
+    }
+
+    // Control can enter at the instruction or leave through it, so a scan of consecutive
+    // instructions stops there.
+    inline bool endsStraightLine(const MicroInstr& inst)
+    {
+        return inst.op == MicroInstrOpcode::Label || transfersControl(inst);
+    }
+
     // On x64 these ALU operations set ZF/SF/PF from their result, as `cmp result, 0` does.
     // Multiply leaves those flags undefined and shifts depend on the count.
     inline bool isFlagReuseSafeMicroOp(const MicroOp op)
@@ -35,6 +49,17 @@ namespace MicroPassHelpers
             default:
                 return false;
         }
+    }
+
+    // Matches a 64-bit add or subtract of an immediate to the stack pointer and reads its amount.
+    inline bool matchStackAdjust(uint64_t& outAmount, const MicroInstr& inst, const MicroInstrOperand* ops, MicroReg stackPointer, MicroOp op)
+    {
+        if (inst.op != MicroInstrOpcode::OpBinaryRegImm || !ops || ops[0].reg != stackPointer || ops[1].opBits != MicroOpBits::B64 ||
+            ops[2].microOp != op || ops[3].hasWideImmediateValue())
+            return false;
+
+        outAmount = ops[3].valueU64;
+        return true;
     }
 
     struct RegTouch
@@ -332,6 +357,15 @@ namespace MicroPassHelpers
         }
     }
 
+    // The operands of a jump taken on a condition, null for any other instruction: an unconditional
+    // jump shares the opcode. Inline: the branch passes ask this of every instruction they scan.
+    template<typename INSTR, typename OPERANDS>
+    auto* conditionalJumpOperands(INSTR& inst, OPERANDS& operands)
+    {
+        auto* const ops = inst.op == MicroInstrOpcode::JumpCond ? inst.ops(operands) : nullptr;
+        return ops && ops[0].cpuCond != MicroCond::Unconditional ? ops : nullptr;
+    }
+
     // A natural loop on the per-instruction CFG: the header a back edge lands on, the tails those
     // back edges leave from, and the membership map of everything that reaches a tail without
     // leaving the header behind.
@@ -360,6 +394,25 @@ namespace MicroPassHelpers
     // the dominator tree of that graph. Without a shared state the loops are found afresh and
     // live until the next call on this worker.
     const NaturalLoopMap& naturalLoopsFor(MicroSsaState* sharedSsa, const MicroControlFlowGraph& cfg, const MicroDomTree& dom);
+
+    // Dominators and natural loops together, for a pass that looks at the loops of a function once.
+    struct LoopNest
+    {
+        MicroDomTree   dom;
+        NaturalLoopMap loops;
+    };
+
+    // False when the function has no loop, more than one entry, or control flow that keeps
+    // liveness from being known.
+    bool findLoopNest(LoopNest& out, const MicroControlFlowGraph& cfg);
+
+    // True when the only edge into the loop from outside comes from the instruction above its header.
+    bool entersOnlyFromAbove(const MicroControlFlowGraph& cfg, const NaturalLoop& loop);
+
+    // The instruction above the header, when it falls into the loop and the loop has a single edge
+    // in from outside: code inserted between the two runs once, on entry. Invalid otherwise.
+    // `instrRefs` are the instructions of the graph, in order.
+    MicroInstrRef findLoopPreheader(const MicroStorage& storage, const MicroControlFlowGraph& cfg, const NaturalLoop& loop, std::span<const MicroInstrRef> instrRefs);
 
     // The unique entry instruction of the per-instruction CFG, or
     // K_INVALID_NODE when there is no entry or more than one.
@@ -465,12 +518,19 @@ namespace MicroPassHelpers
     // float, conversion and packed operation leave the flags alone.
     bool instructionCpuFlagsDependOnOperands(const MicroInstr& inst);
     bool instructionActuallyDefinesCpuFlags(const MicroInstr& inst, const MicroInstrOperand* ops);
-    // Coarse flags guard. Distinguish the flag-writing ANDN from otherwise
-    // flag-neutral three-register operations; keep existing barriers for other opcode families.
+    // The same test, reading the operands only for the opcodes whose answer depends on them.
+    inline bool instructionActuallyDefinesCpuFlags(const MicroInstr& inst, const MicroOperandStorage& operands)
+    {
+        return MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
+               instructionActuallyDefinesCpuFlags(inst, instructionCpuFlagsDependOnOperands(inst) ? inst.ops(operands) : nullptr);
+    }
+    // Coarse flags guard. Distinguish the flag-writing ANDN and three-operand IMUL
+    // from otherwise flag-neutral non-destructive operations; keep existing barriers for other opcode families.
     inline bool instructionMayDefineCpuFlags(const MicroInstr& inst, const MicroOperandStorage& operands)
     {
-        const bool mayDefine = MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::DefinesCpuFlags);
-        return mayDefine && (inst.op != MicroInstrOpcode::OpBinaryRegRegReg || instructionActuallyDefinesCpuFlags(inst, inst.ops(operands)));
+        const bool mayDefine      = MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::DefinesCpuFlags);
+        const bool nonDestructive = inst.op == MicroInstrOpcode::OpBinaryRegRegReg || inst.op == MicroInstrOpcode::OpBinaryRegRegImm;
+        return mayDefine && (!nonDestructive || instructionActuallyDefinesCpuFlags(inst, inst.ops(operands)));
     }
     // A flag writer may preserve incoming flags: rotates and zero-count shifts
     // must not terminate a liveness proof. Keep any-write checks for invalidation.
@@ -563,6 +623,10 @@ namespace MicroPassHelpers
     };
 
     bool amcLayoutFor(AmcLayout& out, MicroInstrOpcode op);
+
+    // Whether the instruction uses 'reg' for anything but a plain [reg + displacement] access:
+    // it forms an address, indexes from it, or copies it.
+    bool formsAddressFrom(const MicroInstr& inst, const MicroInstrOperand* ops, MicroReg reg);
 
     // The operand holding the base register an instruction reads or writes THROUGH, in
     // either addressing shape. False when the instruction touches no memory, and false for

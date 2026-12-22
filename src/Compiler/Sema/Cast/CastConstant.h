@@ -1,5 +1,5 @@
 #pragma once
-#include "Compiler/Sema/Cast/Cast.h"
+#include "Compiler/Sema/Cast/CastRequest.h"
 #include "Compiler/Sema/Constant/ConstantHelpers.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
 #include "Compiler/Sema/Constant/ConstantValue.h"

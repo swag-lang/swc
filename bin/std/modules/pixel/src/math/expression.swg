@@ -191,7 +191,7 @@ internal struct MathNode
 //
 // ```swag
 // var expression = try Pixel.MathExpression.parse(#raw "\frac{x_i^2}{\sqrt{1+x}}")
-// let metrics = painter.drawMath(20, 30, &expression, font, Pixel.Argb.MidnightBlue)
+// let metrics = painter.drawMath(20, 30, ref expression, font, Pixel.Argb.MidnightBlue)
 // ```
 #[Swag.Opaque]
 struct MathExpression

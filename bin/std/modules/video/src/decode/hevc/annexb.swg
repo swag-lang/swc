@@ -615,7 +615,8 @@ impl AnnexIndex
     }
 }
 
-private func nominalFrameRate(sps: *const Sps)->FrameRate fail
+// Returns the picture rate the sequence declares, or 25 frames per second when it declares none.
+func nominalFrameRate(sps: *const Sps)->FrameRate fail
 {
     if not sps.vuiTimingPresent
     {

@@ -206,8 +206,8 @@ or link of the last drawn frame lies under a point. The owner acts on a badge; a
 closes with [[Prism.DebugDraw.Hud.dismiss]].
 
 ```swag
-var hud: Prism.DebugDraw.Hud
-overlay.addEmitter(ref hud)
+// `hud` points to a `Prism.DebugDraw.Hud` that outlives the overlay drawing it.
+overlay.addEmitter(hud)
 hud.set(.TopLeft, "lighting", "Neutral lighting", Prism.DebugDraw.Hud.Forever)
 hud.post(.BottomRight, "Model ready")
 hud.set(.BottomLeft, "fps", "60.0 FPS", Prism.DebugDraw.Hud.Forever)

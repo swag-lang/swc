@@ -36,6 +36,7 @@ struct ExplorerEntry
     previewFailure: ThumbnailFailure
     duration:       u64                    // Seconds of a time-based medium, from its thumbnail; zero for anything else.
     children:       u64 = Swag.U64.Max     // Items a folder holds, when they were counted.
+    archiveItems:   u64                    // Items a folder of an archive holds, counted with the listing.
     mosaic:         FolderMosaic           // What the picture of a folder shows of its first items.
     fileStoreId:    Guid128                // GUID of an indexed File Store item, or null for a native item.
     fileStoreText:  String                 // Searchable metadata copied from the File Store index.
@@ -83,10 +84,12 @@ impl ExplorerEntry
         {
             return displaySize(.size)
         }
+
         if .folderSize.complete
         {
             return displaySize(.folderSize.bytes)
         }
+
         return .folderSize.bytes ? Format.toString("≥ %", displaySize(.folderSize.bytes)) : String{}
     }
 
@@ -156,8 +159,16 @@ impl ExplorerEntry
         return result
     }
 
-    // Keeps folders first, then orders by the current field with a natural-name tiebreaker.
-    mtd const compareForSort(other: *const ExplorerEntry, column: u32, descending: bool)->s32
+    // Returns the member of `archive` this entry lists, or null for a folder it does not record.
+    mtd const archiveMember(archive: *const Viewers.Archive.Zip)->maybe *const Viewers.Archive.ZipEntry =>
+        .archiveIndex < archive.entries.count ? ref archive.entries[.archiveIndex] : null
+
+    // Keeps folders first, then orders by the current field with a natural-name tiebreaker. The
+    // columns of an archive read the members of `archive`; without it they order by name.
+    mtd const compareForSort(other: *const ExplorerEntry,
+                             column: u32,
+                             descending: bool,
+                             archive: maybe *const Viewers.Archive.Zip = null)->s32
     {
         if .directory != other.directory
         {
@@ -171,7 +182,7 @@ impl ExplorerEntry
             order = Text.compareNames(Path.extension(.name) orelse "", Path.extension(other.name) orelse "")
 
         case 2:
-            let size = .directory ? .folderSize.bytes : .size
+            let size      = .directory ? .folderSize.bytes : .size
             let otherSize = other.directory ? other.folderSize.bytes : other.size
             order = size == otherSize ? 0 : (size < otherSize ? -1 : 1)
 
@@ -194,6 +205,14 @@ impl ExplorerEntry
 
         case 9:
             order = .lines == other.lines ? 0 : (.lines < other.lines ? -1 : 1)
+
+        case 10, 11, 12:
+            if archive
+            {
+                order = Viewers.Archive.compareMembers(.archiveMember(archive),
+                                                       other.archiveMember(archive),
+                                                       SortColumnValues[column])
+            }
         }
 
         if order == 0
@@ -470,14 +489,14 @@ private func probeTable(entry: *ExplorerEntry)
 // A listing is acquired off the GUI thread; archive folders are projected without extraction.
 struct ExplorerListing
 {
-    path:          String
-    entries:       Array!{ExplorerEntry}
-    archive:       Viewers.Archive.Zip
-    isArchive:     bool
+    path:           String
+    entries:        Array!{ExplorerEntry}
+    archive:        Viewers.Archive.Zip
+    isArchive:      bool
     chunkContainer: bool
-    chunkRevision: File.Version
-    isFileStore:   bool
-    fileStorePath: Array!{ExplorerFileStoreBreadcrumb}
+    chunkRevision:  File.Version
+    isFileStore:    bool
+    fileStorePath:  Array!{ExplorerFileStoreBreadcrumb}
 }
 
 impl ExplorerListing
@@ -544,7 +563,35 @@ impl ExplorerListing
         return result
     }
 
-    mtd children(folder: string)->Array!{ExplorerEntry}
+    // Whether the member `relative` adds an item to the folder whose content starts at `start`: a
+    // file directly in it, or a folder that no earlier member of `seen` went through.
+    private func countsAsItem(relative: string, start: u64, directory: bool, seen: *HashSet!{string})->bool
+    {
+        let inside = relative[start to]
+        if not inside.count
+        {
+            return false
+        }
+
+        let slash = Utf8.indexOf(inside, "/")
+        if slash == Swag.U64.Max and not directory
+        {
+            return true
+        }
+
+        let folder = slash == Swag.U64.Max ? relative : relative[0 until start + slash]
+        if slash == 0 or seen.contains(folder)
+        {
+            return false
+        }
+
+        seen.add(folder)
+        return true
+    }
+
+    // Lists what `folder` holds. Each folder of an archive comes with the count of its own items,
+    // as listing it in turn would find: this pass over the members sees them all.
+    mtd const children(folder: string)->Array!{ExplorerEntry}
     {
         if not .isArchive
         {
@@ -555,6 +602,7 @@ impl ExplorerListing
         var result:  #returntype
         var folders: HashTable!{String, u64}
         var latest:  Array!{Time.DateTime}
+        var nested:  HashSet!{string}
         for ref entry, index in .archive.entries where Utf8.startsWith(entry.path, folder)
         {
             let relative = entry.path.toString()[folder.count to]
@@ -585,17 +633,23 @@ impl ExplorerListing
                     {
                         latest[found.value] = entry.modified
                     }
-
-                    continue
+                }
+                else
+                {
+                    var path = String.from(folder)
+                    path += name
+                    path += '/'_u8
+                    folders.add(name, result.count)
+                    latest.add(entry.modified)
+                    result.add({name: name, path: #move path, directory: true,
+                                archiveIndex: recorded ? index : Swag.U64.Max})
                 }
 
-                folders.add(name, result.count)
-                latest.add(entry.modified)
-                var path = String.from(folder)
-                path += name
-                path += '/'_u8
-                result.add({name: name, path: #move path, directory: true,
-                            archiveIndex: recorded ? index : Swag.U64.Max})
+                let holder = found ? found.value : result.count - 1
+                if slash != Swag.U64.Max and countsAsItem(relative, slash + 1, entry.isDirectory, ref nested)
+                {
+                    result[holder].archiveItems += 1
+                }
             }
             else
             {

@@ -37,6 +37,10 @@ namespace SemaHelpers
     void keepFunctionAttributesOutOfBody(AttributeList& bodyAttributes);
     bool isVariadicTypeNode(Sema& sema, AstNodeRef typeNodeRef);
 
+    // The AST that holds `node`: the current one, or the one of the file the node was written in.
+    // Null when the node's source view belongs to no file.
+    const Ast* owningAst(Sema& sema, const AstNode& node);
+
     Result materializeMovedValue(Sema& sema, SemaNodeView& view);
     bool   ownsExpressionValue(Sema& sema, AstNodeRef nodeRef);
     bool   expressionBorrowsStorage(Sema& sema, AstNodeRef nodeRef);
@@ -237,6 +241,9 @@ namespace SemaHelpers
 
     AstNodeRef unwrapCallCalleeRef(Sema& sema, AstNodeRef nodeRef);
 
+    // The expression a node stands for once substitutions and parentheses are looked through.
+    AstNodeRef stripParens(const Sema& sema, AstNodeRef ref);
+
     void pushConstExprRequirement(Sema& sema, AstNodeRef childRef);
 
     // Concatenate constant parts using their printed forms for compiler directives.
@@ -299,6 +306,7 @@ namespace SemaHelpers
     Result  resolveDestructuringPattern(Sema& sema, SmallVector<DestructuringField>& out, AstNodeRef patternRef, TypeRef sourceTypeRef, ConstantRef sourceConstantRef);
     Result  resolveDestructuringFieldIndices(Sema& sema, SmallVector<size_t>& outIndices, TypeRef sourceTypeRef, SourceViewRef patternSrcViewRef, std::span<const TokenRef> fieldNameRefs);
     TypeRef deduceConcretizedAggregateArrayType(Sema& sema, TypeRef typeRef, ConstantRef cstRef);
+    TypeRef deduceJoinedAggregateArrayType(Sema& sema, const SemaNodeView& leftView, const SemaNodeView& rightView);
     TypeRef deduceConcretizedAggregateLiteralType(Sema& sema, TypeRef typeRef, ConstantRef cstRef);
     Result  resolveStructLikeChildBindingType(Sema& sema, std::span<const AstNodeRef> children, AstNodeRef childRef, TypeRef targetTypeRef, TypeRef& outTypeRef);
     Result  resolveArrayLikeChildBindingType(Sema& sema, size_t childIndex, TypeRef targetTypeRef, TypeRef& outTypeRef);

@@ -67,39 +67,10 @@ impl Int128
     #[Swag.Safety(.Overflow, false)]
     func mul(x, y: s64)->Int128
     {
-        var lhs    = x
-        var rhs    = y
-        var result: #returntype
-        let negate = (lhs < 0) != (rhs < 0)
+        let negate   = (x < 0) != (y < 0)
+        let {hi, lo} = mulU64(cast(u64, x < 0 ? -x : x), cast(u64, y < 0 ? -y : y))
 
-        if lhs < 0
-        {
-            lhs = -lhs
-        }
-
-        let lhsHigh = cast(u64, lhs) >> 32
-        let lhsLow  = cast(u64, (lhs & 0xFFFFFFFF))
-
-        if rhs < 0
-        {
-            rhs = -rhs
-        }
-
-        let rhsHigh = cast(u64, rhs) >> 32
-        let rhsLow  = cast(u64, (rhs & 0xFFFFFFFF))
-
-        let highProduct  = lhsHigh * rhsHigh
-        let lowProduct   = lhsLow * rhsLow
-        let crossProduct = lhsHigh * rhsLow + lhsLow * rhsHigh
-
-        // Combine the magnitude, carrying overflow from the low half.
-        result.hi = cast(s64, (highProduct + (crossProduct >> 32)))
-        result.lo = crossProduct << 32
-        result.lo += lowProduct
-        if result.lo < lowProduct
-        {
-            result.hi += 1
-        }
+        var result = Int128{lo, cast(s64, hi)}
 
         // Restore the sign in two's complement.
         if negate

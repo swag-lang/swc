@@ -58,15 +58,15 @@ ships; history lives in Git, not here.
   within reference tolerances, and unsupported profiles are reported with original bytes intact.
 - Related: std.pixel.001, std.pixel.002, std.pixel.image.044
 
-### std.pixel.image.027 — Decode and encode VarDCT JPEG XL still images
+### std.pixel.image.027 — Encode VarDCT JPEG XL still images
 
-- Evidence: the JXL decoder and encoder handle modular stills. libjxl also reads and writes
-  VarDCT photos with adaptive transform sizes and chroma coding.
+- Evidence: the JXL decoder reads VarDCT pictures and matches libjxl within one 8-bit step.
+  The encoder only writes lossless modular pictures.
   [libjxl](https://github.com/libjxl/libjxl/blob/main/README.md)
-- Next: start with independent VarDCT stills, comparing transforms and color conversion
-  against libjxl before adding a writer and evaluating its quality and size.
-- Done when: supported VarDCT stills cover RGB, grayscale, alpha and source color metadata in
-  reference tests, and files written by Pixel open in libjxl at the requested fidelity.
+- Next: write fixed-size transforms with one distance setting, then evaluate quality and size
+  against libjxl before adding adaptive transform sizes.
+- Done when: RGB, grayscale and alpha files written by Pixel open in libjxl at the requested
+  fidelity with a measured size.
 - Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064,
   std.pixel.image.076
 
@@ -264,15 +264,14 @@ ships; history lives in Git, not here.
 - Done when: measured rectangle choices account for CPU, file size, alpha,
   and pixel distortion across the frame corpus.
 
-### std.pixel.image.063 — Read and write JPEG XL animation
+### std.pixel.image.063 — Write JPEG XL animation
 
-- Evidence: Pixel reads modular still frames; `ImageReader` already exposes timed image sets
-  for other formats. libjxl publishes displayed frame duration and optional composition.
-  [libjxl decoder API](https://github.com/libjxl/libjxl/blob/main/lib/include/jxl/decode.h)
-- Next: index modular animation frames, references, crops, blend modes and loop counts using
-  the existing timed image-set contract. Reuse this timing model for an encoder.
-- Done when: independently encoded animations reproduce frame times, loops and alpha across
-  sequential and random reads, and native output plays with the same timing in libjxl.
+- Evidence: `ImageReader` reads JXL animation with frame durations, loops and composition. The
+  encoder writes one still picture.
+  [libjxl encoder API](https://github.com/libjxl/libjxl/blob/main/lib/include/jxl/encode.h)
+- Next: reuse the timed image-set model of the other animation encoders for modular frames,
+  starting with full-canvas replacement and adding crops once their size gain is measured.
+- Done when: native output plays with the same timing, loops and alpha in libjxl.
 - Related: std.pixel.image.027, std.pixel.image.036
 
 ### std.pixel.image.064 — Reconstruct original JPEG bytes from JPEG XL
@@ -286,62 +285,31 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.065 — Read BigTIFF, separate planes and tiled regions
+### std.pixel.image.066 — Read TIFF integer and scientific sample encodings
 
-- Evidence: `Tiff.Decoder.decodePage` reads 8-bit chunky strips and tiles in classic TIFF,
-  including the older strip-offset aliases in the published `cramps-tile.tif`. Its pixels
-  match libtiff. Regional reads still require uncompressed upright strips. Libtiff also
-  handles 64-bit directories and separate planes.
-  [Published tiled artwork](https://raw.githubusercontent.com/OpenImageIO/oiio-images/d13e98f92b4e75ae7cd949cc5aa1df219560fb93/libtiffpic/cramps-tile.tif)
-  [Libtiff directory reader](https://github.com/vadz/libtiff/blob/master/libtiff/tif_dirread.c)
-- Next: add 64-bit offset and count parsing, decode separate planes, and extend the
-  region reader to request only the intersecting tiles.
-- Done when: independently generated classic and BigTIFF tiled fixtures expose the correct
-  dimensions and tile/plane pixels, including 64-bit offsets, short edge tiles and a cropped read.
-- Related: std.pixel.image.038, std.pixel.image.039
+- Evidence: `sampleStorage` in the TIFF decoder rejects signed integers and samples above 16 bits,
+  which GeoTIFF elevation models use. It also rejects LogLuv, ThunderScan, NeXT and LERC
+  compression, and old-style JPEG whose tables sit outside the JPEG stream.
+- Next: decide how signed and 32-bit integers map to a `PixelFormat`, since normalizing an elevation
+  range hides it. Then rebuild the JPEG tables of old-style files from their TIFF fields.
+- Done when: signed 16-bit and 32-bit integer fixtures follow one documented mapping, and an
+  old-style JPEG file with separate tables decodes.
+- Related: std.pixel.image.044
 
-### std.pixel.image.066 — Support TIFF sample depths and compression beyond baseline strips
+### std.pixel.image.068 — Preserve Photoshop layer masks and blend state
 
-- Evidence: the TIFF decoder accepts 8-bit samples with raw, PackBits or LZW compression.
-  Libtiff accepts Deflate and JPEG compression and higher bit depths used by scanned
-  documents and scientific images.
-  [Libtiff directory reader](https://github.com/vadz/libtiff/blob/master/libtiff/tif_dirread.c)
-- Next: reuse the existing Deflate and JPEG decoders for supported strip or tile layouts, and
-  add 16-bit Gray, RGB and alpha with the correct predictor and byte order. For bilevel fax
-  compression, share the portable CCITT decoder with PDF from a common lower-level module.
-- Done when: independent Deflate, JPEG, 16-bit predictor and bilevel fixtures decode within
-  codec tolerance and the reader reports the unsupported layouts explicitly.
-- Related: std.pixel.image.044, std.pixel.image.065
-
-### std.pixel.image.067 — Read PSB and ZIP-compressed Photoshop data
-
-- Evidence: the PSD reader exposes version-1 RGB or grayscale composites in 8-, 16- and
-  32-bit samples with raw or PackBits channels. The published 32-bit road photograph
-  `psd_rgb_32.psd` matches psd-tools sample for sample. The 8- and 16-bit layer reader
-  also accepts ZIP channels, while PSB and ZIP composites remain unsupported.
-  [Published 32-bit Photoshop file](https://raw.githubusercontent.com/OpenImageIO/oiio-images/d13e98f92b4e75ae7cd949cc5aa1df219560fb93/psd/psd_rgb_32.psd)
-  [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)
-- Next: add PSB field sizes and ZIP/ZIP-prediction channel reconstruction, keeping the
-  composite and layer payloads separately addressable.
-- Done when: independent PSB and ZIP PSD fixtures expose the reference composite and raster
-  layers, with 8- and 16-bit samples and correct bounds around partially clipped layers.
-- Related: std.pixel.image.036, std.pixel.image.038
-
-### std.pixel.image.068 — Preserve Photoshop layer masks and color-model information
-
-- Evidence: the layer selector exposes independent 8- and 16-bit rasters. The merged
-  8-bit RGB reader removes the white matte when the file marks a composite transparency
-  channel, as in the [RetroArch Ozone cursor](https://raw.githubusercontent.com/libretro/retroarch-assets/b44ba03e1b9191d290f5d64ab474e18bc6b261f8/src/ozone/cursor_static_dark.psd).
-  Floating-point layers, PSD layer masks, Photoshop color modes beyond RGB/gray, layer blend state and
-  effects are outside the current decoder contract. ImageMagick reads opacity masks and
-  CMYK layers.
+- Evidence: `Psd.Decoder` exposes every raster layer with its own transparency, and skips the mask
+  channels -2 and -3, the blend mode, the opacity and the visibility flag of each layer record.
+  Spot channels and effects are ignored without a descriptor. CMYK converts without the embedded
+  profile. Only 8-bit RGB composites lose the white matte of a marked transparency channel, as in the
+  [RetroArch Ozone cursor](https://raw.githubusercontent.com/libretro/retroarch-assets/b44ba03e1b9191d290f5d64ab474e18bc6b261f8/src/ozone/cursor_static_dark.psd).
   [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)
 - Next: expose layer visibility, masks and blend information as descriptors, then decode a
   masked RGB layer and an ICC-tagged CMYK composite.
 - Done when: an inspector can select a layer or its mask and read original bounds and blend
   state, a tagged CMYK preview matches the reference conversion within tolerance, and
   unsupported effects remain visible as unsupported descriptors.
-- Related: std.pixel.image.019, std.pixel.image.067
+- Related: std.pixel.image.019
 
 ### std.pixel.image.069 — Expose and select OpenEXR channel groups and samples
 
@@ -416,16 +384,6 @@ ships; history lives in Git, not here.
   and BC6H uploads agree with the half-float CPU fallback at the same face and mip level.
 - Related: std.pixel.002, std.pixel.image.042
 
-### std.pixel.image.074 — Write indexed PNG with an explicit palette policy
-
-- Evidence: the PNG reader expands palette files, and the still encoder writes grayscale and
-  true color with optional alpha. Palette decisions are currently private to other encoders.
-  [PNG reference writer](https://github.com/pnggroup/libpng/blob/libpng18/pngwrite.c)
-- Next: accept a caller palette or select an exact palette when colors fit, then add a separate
-  opt-in quantization mode with explicit alpha handling.
-- Done when: low-color fixtures write compact indexed PNGs with exact decoded RGBA, palette
-  bit depths are selected correctly, and quantized output meets a declared distortion limit.
-
 ### std.pixel.image.075 — Read deep OpenEXR data with bounded sample counts
 
 - Evidence: the OpenEXR parser rejects deep parts. OpenEXR exposes separate deep input with
@@ -437,16 +395,17 @@ ships; history lives in Git, not here.
   its projection, and a declared count beyond the caller's budget is rejected before allocation.
 - Related: std.pixel.image.036, std.pixel.image.050, std.pixel.image.069
 
-### std.pixel.image.076 — Complete JPEG XL modular prediction and sample precision
+### std.pixel.image.076 — Decode JPEG XL float mantissas, HDR transfers and CMYK
 
-- Evidence: the still decoder supports local prediction and single-group squeeze, with
-  multi-group squeeze, global predicted palettes and floating-point samples unavailable.
-  Three predictive modular photo derivatives take 2.94–3.20 ms CPU against libjxl 0.11.1's
-  2.28–2.36 ms. [libjxl](https://github.com/libjxl/libjxl/blob/main/README.md)
-- Next: cover multi-group color and prediction with independent fixtures, checking current
-  modular output precision and costs before extending floating-point support.
-- Done when: the added modular transforms and sample variants match the reference and the
-  remaining measured time on predictive stills has an explained, isolated cost.
+- Evidence: the decoder covers the modular and VarDCT tools of libjxl 0.7. It refuses modular
+  samples beyond 20 bits, which excludes most lossless 32-bit float pictures, PQ and HLG
+  transfers, black extra channels, and primaries other than sRGB without an ICC profile.
+  [libjxl](https://github.com/libjxl/libjxl/blob/main/README.md)
+- Next: widen the modular predictors for 32-bit samples and measure the cost on ordinary
+  pictures. Define how PQ, HLG and CMYK pictures reach the shared pixel formats before
+  accepting them.
+- Done when: the added sample ranges and color encodings match the reference and predictive
+  stills keep their decoding time.
 - Related: std.pixel.image.027, std.pixel.image.036
 
 ### std.pixel.image.077 — Resolve portable fonts for SVG text

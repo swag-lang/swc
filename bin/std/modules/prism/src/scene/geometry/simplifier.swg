@@ -203,7 +203,7 @@ impl MeshSimplifier
 internal impl MeshSimplifier
 {
     // Part of the cache key for cooks that use this simplifier.
-    const CookVersion = 2_u32
+    const CookVersion = 3_u32
 
     // Cookers can use the canonical positions to decide whether to weld
     // identical attributes before supplying the triangles.
@@ -281,6 +281,11 @@ private impl MeshSimplifier
         }
 
         .indices.resize(kept)
+        #static if Shared
+        {
+            .pairUsedWedges()
+        }
+
         .lockBorders!{Shared}()
         for fixed, vertex in locked where fixed
         {
@@ -380,21 +385,79 @@ private impl MeshSimplifier
             }
 
             .sharedPositions = true
-            if .locked[first]
+            .addWedge(first, cast(u32, vertex))
+        }
+    }
+
+    // Adds vertex `vertex` to the position of canonical vertex `first`: a second vertex pairs with
+    // the first, and a third locks the position.
+    mtd addWedge(first, vertex: u32)
+    {
+        if .locked[first]
+        {
+            return
+        }
+
+        if .wedges[first] == NoWedge
+        {
+            .wedges[first]  = vertex
+            .wedges[vertex] = first
+        }
+        else
+        {
+            .wedges[.wedges[first]] = NoWedge
+            .wedges[first] = NoWedge
+            .locked[first] = true
+        }
+    }
+
+    // Pairs the wedges again among the vertices the accepted triangles use. Welding identical
+    // vertices, or a source with unused ones, leaves copies that hold no side of a seam. The first
+    // used vertex of a position becomes its canonical one, and takes its count of triangles.
+    mtd pairUsedWedges()
+    {
+        let count = .positions.count
+        var used: Array!{bool}
+        used.resize(count)
+        for index in .indices
+        {
+            used[index] = true
+        }
+
+        var firstUsed: Array!{u32}
+        firstUsed.resize(count)
+        for vertex in count
+        {
+            firstUsed[vertex] = NoWedge
+            .wedges[vertex]   = NoWedge
+            .locked[vertex]   = false
+        }
+
+        for vertex in count where used[vertex]
+        {
+            let group = .canonical[vertex]
+            let first = firstUsed[group]
+            if first == NoWedge
             {
+                firstUsed[group] = cast(u32, vertex)
+                if group != vertex
+                {
+                    .firsts[vertex + 1] = .firsts[group + 1]
+                    .firsts[group + 1]  = 0
+                }
+
                 continue
             }
 
-            if .wedges[first] == NoWedge
+            .addWedge(first, cast(u32, vertex))
+        }
+
+        for ref canonical in .canonical
+        {
+            let first = firstUsed[deref canonical]
+            if first != NoWedge
             {
-                .wedges[first]  = cast(u32, vertex)
-                .wedges[vertex] = first
-            }
-            else
-            {
-                .wedges[.wedges[first]] = NoWedge
-                .wedges[first] = NoWedge
-                .locked[first] = true
+                deref canonical = first
             }
         }
     }

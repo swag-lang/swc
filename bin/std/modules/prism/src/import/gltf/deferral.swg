@@ -114,7 +114,10 @@ impl PrimitiveRecipe
     // importer builds a primitive it reads.
     mtd const decode(ranges: [..] [..] const u8)->Primitive fail
     {
+        // The import counted the vertices and the indices against its own limits.
         var parser: Parser
+        parser.options.maxVertices   = Swag.U64.Max
+        parser.options.maxIndices    = Swag.U64.Max
         parser.document.accessors    = .accessors
         parser.document.bufferViews  = .views
         parser.options.maxInputBytes = .maxBytes
@@ -251,8 +254,8 @@ impl Parser
     // `result.deferred` the ranges it reads and how they become its arrays, counts its vertices
     // and indices against the limits, and returns true. Returns false, changing nothing, for a
     // primitive the importer must read now: deformed, with a sparse accessor, a buffer that is
-    // not a file, or positions without their box. Anything malformed is also left to the reading
-    // path, which reports it.
+    // not a file, positions without their box, or a compressed strip. Anything malformed is also
+    // left to the reading path, which reports it.
     mtd deferPrimitive(primitive: PrimitiveEntry, user: string, texCoordSets: u32, result: *Primitive)->bool fail
     {
         // Skinning and morphing take their data at upload.
@@ -286,13 +289,19 @@ impl Parser
         deferral.accessors.resize(.document.accessors.count)
         deferral.views.resize(.document.bufferViews.count)
         let recipe = ref deferral.recipe
-        recipe.primitive.mode = TrianglesMode
+        recipe.primitive.mode = primitive.mode
 
         // A Draco primitive reads its compressed view; its attributes come from the decoder.
         let compressed = ref primitive.extensions.KHR_draco_mesh_compression
         let draco      = compressed.bufferView != Missing ? DecoderRegistry.primitiveDecoderType("KHR_draco_mesh_compression") : null
         if draco
         {
+            // Only the decoded bytes tell how many triangles a compressed strip has.
+            if primitive.mode != TrianglesMode
+            {
+                return false
+            }
+
             let view = .deferView(compressed.bufferView, 0, Swag.U64.Max, ref deferral)
             if view == Rejected
             {
@@ -332,15 +341,10 @@ impl Parser
         }
 
         // The limits count the geometry now, as if it were read.
-        let vertexCount = positions.count
-        let indexCount  = primitive.indices < .document.accessors.count ? .document.accessors[primitive.indices].count : vertexCount
-        .vertexCount += vertexCount
-        if .vertexCount > .options.maxVertices
-        {
-            fail limitError("glTF scene exceeds the limit of % vertices", .options.maxVertices)
-        }
-
-        try .countIndices(indexCount, user)
+        let vertexCount  = positions.count
+        let elementCount = primitive.indices < .document.accessors.count ? .document.accessors[primitive.indices].count : vertexCount
+        try .countVertices(vertexCount)
+        let indexCount = try .countIndices(primitive.mode, elementCount, user)
 
         let file = ref result.deferred
         file.bounds      = positionBounds(positions)
@@ -393,8 +397,14 @@ impl Parser
                 return Rejected
             }
 
-            // A plain view is reduced to the bytes of this accessor.
+            // Each element takes at least one byte, so checking the count first keeps the span in range.
             let source = ref .document.bufferViews[accessor.bufferView]
+            if accessor.count > source.byteLength
+            {
+                return Rejected
+            }
+
+            // A plain view is reduced to the bytes of this accessor.
             let stride = source.byteStride ? source.byteStride : size
             let span   = stride * (accessor.count - 1) + size
             let view   = .deferView(accessor.bufferView, accessor.byteOffset, span, deferral)

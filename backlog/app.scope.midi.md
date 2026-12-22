@@ -1,42 +1,29 @@
 # Swag Scope MIDI Viewer Backlog
 
 The MIDI viewer parses Standard MIDI Files into notes, tracks, tempo, time and key signatures,
-and a zoomable piano roll. The Binary viewer owns structured chunk and event bytes.
+a zoomable piano roll, and playback through `Audio.Midi`. The Binary viewer owns structured chunk and event bytes.
 
 Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displaySheetMusic). It is feature evidence for this viewer, not a code or runtime dependency.
 
-### app.scope.midi.001 — MIDI has no playback or synthesis
-
-- Evidence: the viewer is a static piano roll with no play, pause, stop, seek clock, playhead,
-  instrument rendering, MIDI output, or explicit silent-playback policy.
-  [FluidSynth](https://github.com/FluidSynth/fluidsynth#readme) provides SoundFont-based SMF
-  playback; the piano roll provides the basis for checking its time and event alignment.
-- Next: decide and document one bounded first path: internal General MIDI-compatible synthesis,
-  system/user-selected MIDI output, or both, including sound-bank licensing and device latency.
-- Done when: the decision records ownership and safety; the chosen path plays tempo changes,
-  channels, programs, controllers, percussion, sustain, and note-off timing; transport stays in
-  sync with the playhead; and inspection remains fully usable without an output.
-
 ### app.scope.midi.002 — MIDI transport has no loop, metronome, count-in, or playback rate
 
-- Evidence: because there is no clocked transport, the reader also cannot loop a tick/time/measure
-  range, hear or see a metronome, start with count-in, or audition at a temporary tempo percentage.
-- Next: add a tempo-map-aware transport-range model after app.scope.midi.001, with musical and absolute time
-  endpoints.
+- Evidence: the transport plays, seeks and repeats the whole score. The reader cannot loop a
+  tick/time/measure range, hear or see a metronome, start with count-in, or audition at a temporary
+  tempo percentage.
+- Next: add a tempo-map-aware transport-range model with musical and absolute time endpoints.
 - Done when: loop boundaries can snap to event/beat/bar or remain exact, metronome follows time
   signature and tempo changes, rate leaves source tempo events unchanged, and all timing displays
   agree.
-- Related: app.scope.midi.001
 
-### app.scope.midi.003 — The piano roll has no playhead, overview, or direct musical-time address
+### app.scope.midi.003 — The piano roll has no overview, bar address, or navigation history
 
-- Evidence: zoom changes horizontal scale and Fit shows the complete score, but there is no
-  scrollbar overview, current tick/time/bar:beat:ticks readout, Go To, selection range, or navigation
-  history.
-- Next: define one reversible map among SMF ticks, tempo-aware seconds, and bars/beats before adding
-  address entry, playhead, range selection, and overview ruler.
-- Done when: every coordinate form can be entered and copied, meter/tempo changes are handled,
-  SMPTE division is not forced through PPQN arithmetic, overview drag is bounded, and history
+- Evidence: playback has a play head, a click-to-seek timeline and Go To Time. The map between ticks and
+  tempo-aware seconds is `Document.timeline`, SMPTE division included; bars still follow the first meter alone.
+  There is no overview, current tick or bar:beat:ticks readout, address in either form, selection range,
+  or navigation history.
+- Next: extend the map to bars and beats through meter changes, then add address entry, range selection
+  and an overview ruler.
+- Done when: every coordinate form can be entered and copied, overview drag is bounded, and history
   restores track plus time range.
 
 ### app.scope.midi.004 — Notes have no selection or detail inspector
@@ -78,19 +65,15 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
   bar numbering follows meter changes, lyrics preserve syllable and source order, and lane
   visibility can be configured independently.
 
-### app.scope.midi.007 — Tracks and channels cannot be muted, soloed, regrouped, or understood
+### app.scope.midi.007 — Channels cannot be filtered, and tracks cannot be regrouped or understood
 
-- Evidence: the selector shows All Tracks or one track by note count. The information sheet lists
-  each lane of the roll, one track, with the first channel it plays on, the General MIDI instrument
-  of the first program the track selects (the tenth channel reads as percussion) and the count of
-  the notes the lane draws, whatever their channel; the roll counts them once when it is created.
-  It cannot mute/solo, rename session labels, show ports, banks or later program changes, or explain
-  format 0 channel mixtures.
-- Next: introduce a track/channel matrix with stable colors and diagnostic mute/solo state independent
-  of source events.
-- Done when: track and channel filters compose, mute/solo affect display and app.scope.midi.001 playback,
-  program/bank/percussion/port facts are visible over time, format 0/1/2 semantics are explicit, and
-  reset restores an unfiltered score.
+- Evidence: tracks can be muted and soloed, which changes playback and the roll, and reset. The
+  information sheet lists each lane with the first channel it plays on, the instrument of the first program
+  it selects and its note count. Channels cannot be muted or filtered, so a format 0 file has one switch.
+  Session labels, ports, banks and later program changes are not shown.
+- Next: extend the track mix to channels and explain format 0 channel mixtures.
+- Done when: track and channel filters compose, program/bank/percussion/port facts are visible over
+  time, and format 0/1/2 semantics are explicit.
 
 ### app.scope.midi.008 — Controller, pitch, velocity, aftertouch, and program automation have no lanes
 
@@ -186,7 +169,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 - Done when: the roll can distinguish key-down and sounding duration; inferred ends and unmatched
   events appear as navigable findings; and playback, event inspection and excerpt export share a
   documented pairing policy.
-- Related: app.scope.midi.001, app.scope.midi.004, app.scope.midi.005, app.scope.midi.013
+- Related: app.scope.midi.004, app.scope.midi.005, app.scope.midi.013
 
 ### app.scope.midi.017 — Summarize pitch, velocity and activity in a selected score range
 
@@ -199,3 +182,12 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 - Done when: readers can trace bins and dense intervals to actual notes, weighted versus count
   measures are stated, pitched and percussion events stay separate, and results use bounded memory.
 - Related: app.scope.midi.003, app.scope.midi.007, app.scope.midi.011
+
+### app.scope.midi.018 — Multi-port scores and bank variations play as plain General MIDI
+
+- Evidence: `Audio.Midi.Synthesizer` has sixteen channels and one kit. A file that names several ports
+  shares those channels between them, bank select and SysEx are ignored, and there is no reverb or chorus.
+- Next: keep one channel set per port meta event in `Audio.Midi.Event`, then weigh GS/XG drum
+  channels and a bounded reverb against real files.
+- Done when: a two-port fixture keeps its parts apart, and the ignored messages are named to the reader.
+- Related: app.scope.midi.005, app.scope.midi.007

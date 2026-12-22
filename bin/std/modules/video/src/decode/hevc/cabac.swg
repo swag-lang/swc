@@ -191,6 +191,50 @@ impl CabacReader
         return cast(u32, (symbol & 1))
     }
 
+    // Decodes a run of bins and appends them to `bins`, the first one highest.
+    //
+    // `offsets` states the context of each bin relative to `contextBase`, from entry `count - 1`
+    // down to entry zero. The arithmetic registers stay in locals for the whole run: each bin
+    // waits for the ones the previous bin left, so a trip through memory would delay them all.
+    #[Swag.Inline]
+    mtd decisionRun(contextBase: u32, offsets: [*] const u8, count: u32, bins: u32)->u32
+    {
+        let contexts = cast([*] u8, ref .contexts[contextBase])
+        var range    = .range
+        var low      = .low
+        var result   = bins
+        var left     = cast(u64, count)
+        while left
+        {
+            left -= 1
+            let context = contexts + offsets[left]
+            let state   = cast(s64, context[0])
+            let lps     = cast(u32, CabacDecisionTables[CabacLpsAt + cast(u64, (2 * (range & 0xC0))) + cast(u64, state)])
+            range -= lps
+
+            let scaledRange = cast(u64, range) << OffsetShift
+            let isLps       = low >= scaledRange
+            let offset      = low - #wrap scaledRange
+            low   = isLps ? offset : low
+            range = isLps ? lps : range
+            let symbol = isLps ? ~state : state
+            context[0] = CabacDecisionTables[CabacStateAt + cast(u64, (128 + symbol))]
+            result     = (result << 1) | cast(u32, (symbol & 1))
+
+            let shift = Swag.leadingZeros(range) - 23
+            range <<= shift
+            low   <<= shift
+            if cast #wrap(u32, low) == 0
+            {
+                low = .reload(low)
+            }
+        }
+
+        .range = range
+        .low   = low
+        return result
+    }
+
     // Decodes one bypass bin, clause 9.3.4.3.4.
     #[Swag.Inline]
     mtd bypass()->u32

@@ -70,10 +70,7 @@ namespace
         const MicroInstrDef& info = MicroInstr::info(inst.op);
         if (MicroPassHelpers::instructionMayDefineCpuFlags(inst, operands) ||
             info.flags.has(MicroInstrFlagsE::UsesCpuFlags) ||
-            info.flags.has(MicroInstrFlagsE::WritesMemory) ||
-            info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-            info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-            info.flags.has(MicroInstrFlagsE::JumpInstruction))
+            info.flags.has(MicroInstrFlagsE::WritesMemory) || MicroPassHelpers::transfersControl(inst))
             return false;
         if (inst.op == MicroInstrOpcode::Label ||
             inst.op == MicroInstrOpcode::Push ||

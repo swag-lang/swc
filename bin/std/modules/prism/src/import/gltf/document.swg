@@ -5,7 +5,10 @@ using Core, Core.Math
 // An absent index in the document. It equals `NoMesh`, `NoMaterial` and `NoTexture`.
 const Missing = Swag.U32.Max
 
-const TrianglesMode = 4_u32
+// Topologies of a primitive, the values of its `mode`. The lower ones are points and lines.
+const TrianglesMode     = 4_u32
+const TriangleStripMode = 5_u32
+const TriangleFanMode   = 6_u32
 
 // Texture coordinate sets the importer reads, `TEXCOORD_0` to `TEXCOORD_3`. A vertex format has
 // a fixed attribute budget, and no published sample uses more than two sets.

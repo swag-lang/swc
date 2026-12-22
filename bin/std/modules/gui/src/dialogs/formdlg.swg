@@ -27,8 +27,10 @@ struct FormDlgOptions
 // let dlg  = FormDlg.create(surface, options)
 // let name = dlg.form.addTextField("Name", "New Folder")
 // dlg.form.computeLayout()
-// if dlg.doModal() == Dialog.BtnOk { ... }
+// if dlg.doModal() == Dialog.BtnOk
+// {
 //     createFolder(name.text())
+// }
 // ```
 struct FormDlg
 {

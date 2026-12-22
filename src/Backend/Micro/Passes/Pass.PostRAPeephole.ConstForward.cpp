@@ -45,11 +45,7 @@ namespace PostRaPeephole
                 if (touch.def)
                     return false;
 
-                const MicroInstrDef& info = MicroInstr::info(inst->op);
-                if (inst->op == MicroInstrOpcode::Label ||
-                    info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                    info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                    info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+                if (MicroPassHelpers::endsStraightLine(*inst))
                     return false;
             }
             return false;
@@ -263,8 +259,7 @@ namespace PostRaPeephole
             MicroInstr probe;
             probe.op          = rewrite.newOp;
             probe.numOperands = rewrite.numOps;
-            MicroConformanceIssue issue;
-            if (ctx.encoder->queryConformanceIssue(issue, probe, rewrite.ops))
+            if (hasConformanceIssue(ctx, probe, rewrite.ops))
                 return false;
         }
 
@@ -430,9 +425,7 @@ namespace PostRaPeephole
                 return true;
             }
 
-            const MicroInstrDef& info = MicroInstr::info(previous->op);
-            if (previous->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            if (MicroPassHelpers::endsStraightLine(*previous))
                 return false;
 
             if (regTouch(ctx, *previous, reg).def)

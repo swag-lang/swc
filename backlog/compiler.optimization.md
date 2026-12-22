@@ -760,14 +760,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   Atod layout control across four instruction-address phases, adding 64 KiB to the direct
   call displacement leaves both simulated instruction-cache miss counts equal in every
   near/far pair. Native CPU timings do not establish an ordering benefit.
-- ELF section table opportunity. A stripped Linux Release Scope image contains
-  6,069 section headers, mostly native code and data subsections. A scratch
-  rewrite coalesces compatible adjacent ranges in their existing load segments,
-  rebuilds the section names and remaps section indices. It keeps 535 headers
-  and removes 713,752 bytes. Program headers and mapped bytes past the ELF file
-  header compare equal, and the executable produces the same help output.
-  Prototype this in the final writer after relocation. Check dynamic symbol
-  indices, unwind, RELRO, TLS and runtime symbol lookup with the merged ranges.
 - Next: retain the metadata needed to order functions by measured call locality, with a
   deterministic fallback. Compare shifted builds on both sides to account for address-sensitive
   variance.

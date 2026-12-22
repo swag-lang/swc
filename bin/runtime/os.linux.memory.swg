@@ -318,22 +318,9 @@ func __hostPageDecommit(address: maybe *void, size: u64)
     }
 }
 
-func __hostPageRelease(address: maybe *void, size: u64)
-{
-    if not address
-    {
-        return
-    }
+func __hostPageRelease(address: maybe *void, size: u64) => allocatorHostPageRelease(address, size, size)
 
-    #static if #safety(Swag.SafetyWhat.ValueBorrow)
-    {
-        let location = #curlocation
-        Swag.__valueBorrowWrite(address, size, ref location)
-    }
-
-    __linuxReleaseReservation(address, size)
-}
-
+// Releases a whole reservation, of which only the first 'committedSize' bytes can still be borrowed.
 func allocatorHostPageRelease(address: maybe *void, reservedSize, committedSize: u64)
 {
     if not address

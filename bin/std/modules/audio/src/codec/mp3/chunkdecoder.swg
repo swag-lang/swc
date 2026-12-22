@@ -83,7 +83,7 @@ private impl ChunkDecoder
             .codec.decodeFrame(ref entry.frame, payload)
             if index >= .warmCount
             {
-                .codec.writePcm16(.samples.storage() + at, entry.frames)
+                writePcm16(ref .codec.output, .codec.channels, .samples.storage() + at, entry.frames)
                 at += cast(u64, entry.frames) * .codec.channels
             }
         }
@@ -296,7 +296,7 @@ func decodeChunks(sound: *const SoundFile, firstFrame, frameCount, lanes: u64, c
     let firstPacket   = sound.packetAtDecodedFrame(decodedTarget)
     let endPacket     = sound.packetAtDecodedFrame(decodedTarget + frameCount - 1) + 1
     var planner: ChunkPlanner
-    planner.source = try ByteSource.openFile(sound.path.toString(), .ReadWrite)
+    planner.source = try sound.openSource(.ReadWrite)
     let sampleRate = sound.sampleRate
     let channels   = sound.channelCount
     for index in firstPacket

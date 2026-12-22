@@ -432,9 +432,7 @@ bool MicroRegisterAllocationPass::commuteCopiesTowardDyingOperand() const
             {
                 // Anything between the two must leave all three values as they are, and be
                 // on the copy's straight line.
-                const MicroInstrFlags flags = MicroInstr::info(inst->op).flags;
-                if (inst->op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                    flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+                if (MicroPassHelpers::endsStraightLine(*inst))
                     break;
                 const auto& uses = useVirtualIndices_[opIdx];
                 const auto& defs = defVirtualIndices_[opIdx];
@@ -4942,6 +4940,7 @@ namespace
         uint64_t             distance = 0;
         std::vector<BaseUse> uses;
         MicroInstrUseDef     useDef;
+        bool                 formsOtherAddress = false;
         for (size_t index = 0; index < refs.size(); ++index)
         {
             MicroInstr* inst = storage.ptr(refs[index]);
@@ -4977,6 +4976,7 @@ namespace
                     return false;
                 continue;
             }
+            formsOtherAddress |= MicroPassHelpers::formsAddressFrom(*inst, inst->ops(operands), stack);
             size_t baseUseCount = 0;
             for (const MicroReg reg : useDef.uses)
                 baseUseCount += reg == base;
@@ -5065,8 +5065,10 @@ namespace
                 ops[use.offsetIdx].valueU64 += distance;
         }
         storage.erase(defRef);
-        context.debugStackBaseVirtualReg = MicroReg::invalid();
-        context.localStackBaseFolded     = true;
+        context.debugStackBaseVirtualReg    = MicroReg::invalid();
+        context.localStackBaseFolded        = true;
+        context.foldedLocalsOffset          = distance;
+        context.foldedLocalsOwnAllAddresses = !formsOtherAddress;
         return true;
     }
 }

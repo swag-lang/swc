@@ -254,6 +254,7 @@ struct AppStrings
     options_PitchLabels:           string = "Pitch Labels"
     options_KeyboardWidth:         string = "Keyboard Width"
     options_KeySignatureHighlight: string = "Key Signature Highlight"
+    options_FollowPlayback:        string = "Follow Playback"
     options_SubtitleFont:          string = "Subtitle Font"
     options_SubtitleSize:          string = "Subtitle Size"
     options_SubtitleEffect:        string = "Subtitle Effect"
@@ -514,6 +515,9 @@ struct AppStrings
     cmd_SortType:         string = "Sort by Type"              // Command ordering the explored folder by type.
     cmd_SortSize:         string = "Sort by Size"              // Command ordering the explored folder by size.
     cmd_SortModified:     string = "Sort by Date Modified"     // Command ordering the explored folder by modification date.
+    cmd_SortPacked:       string = "Sort by Packed Size"       // Command ordering an archive by the size its files take in it.
+    cmd_SortMethod:       string = "Sort by Method"            // Command ordering an archive by compression method.
+    cmd_SortPermissions:  string = "Sort by Permissions"       // Command ordering an archive by recorded permissions.
     cmd_SortAscending:    string = "Ascending Order"           // Command ordering the explored folder from its first item to its last.
     cmd_SortDescending:   string = "Descending Order"          // Command reversing the order of the explored folder.
     cmd_Options:          string = "Options…"                  // Command opening the options sheet of the viewer.
@@ -633,6 +637,25 @@ struct AppStrings
     help_TableColumnFrequencies:       string = "Count how often each value appears in a column."
     help_TableCopyRows:                string = "Copy the selected rows to the clipboard."
     help_TableCopyRowsNames:           string = "Copy the selected rows with the column names to the clipboard."
+    help_TableGoToSourceRow:           string = "Go to a row by its number in the file, whatever the order on screen."
+    help_TableGoToColumn:              string = "Bring a column of the table into view."
+    help_TableThenByColumn:            string = "Order by one more column the rows the current sort leaves equal."
+    help_TableRemoveSort:              string = "Take one column out of the sort."
+    help_TableClearSort:               string = "Show the rows in the order of the file."
+    help_TableFilterColumn:            string = "Keep the rows whose cell in one column meets a condition."
+    help_TableRemoveFilter:            string = "Remove one filter of the table."
+    help_TableClearFilters:            string = "Remove every filter and show all the rows."
+    help_TableColumns:                 string = "Choose which columns of the table are shown."
+    help_TableColumnOptions:           string = "Sort, filter, move, freeze or hide one column."
+    help_TableShowColumn:              string = "Show or hide one column of the table."
+    help_TableShowAllColumns:          string = "Show the hidden columns again."
+    help_TableMoveColumn:              string = "Move a column to another place on screen."
+    help_TableFreezeColumns:           string = "Keep the first columns in place while the others scroll."
+    help_TableColumnWidth:             string = "Set the width of a column, or fit it to its content."
+    help_TableResetColumns:            string = "Return every column to its place and width."
+    help_TableRowNumbers:              string = "Number each row as the file does."
+    help_TableExportRows:              string = "Write the rows and columns shown to a CSV, TSV or JSON Lines file."
+    help_TableStopExport:              string = "Stop the export in progress and leave its destination as it was."
     help_MarkdownConfigure:            string = "Choose the width, theme and zoom of the reading page."
     help_MarkdownZoomMenu:             string = "Open the menu of zoom levels."
     help_MarkdownBack:                 string = "Go back to the previous place in the document."
@@ -682,6 +705,20 @@ struct AppStrings
     help_MidiFit:                      string = "Fit the whole piece in the window."
     help_MidiZoomMenu:                 string = "Open the menu of zoom levels."
     help_MidiTempoMarks:               string = "Show or hide the tempo changes."
+    help_MidiPlayPause:                string = "Play the score, or pause it."
+    help_MidiStop:                     string = "Stop playing and go back to the start of the score."
+    help_MidiSeekBackward:             string = "Go back ten seconds in the score."
+    help_MidiSeekForward:              string = "Go forward ten seconds in the score."
+    help_MidiGoToBeginning:            string = "Go to the start of the score."
+    help_MidiGoToTime:                 string = "Go to a time in the score."
+    help_MidiMute:                     string = "Silence the score, or let it be heard again."
+    help_MidiVolumeUp:                 string = "Raise the volume of the score."
+    help_MidiVolumeDown:               string = "Lower the volume of the score."
+    help_MidiFollow:                   string = "Turn the page of the score with the play head, or leave the view still."
+    help_MidiPlayMode:                 string = "Choose what follows the end of the score."
+    help_MidiMuteTrack:                string = "Silence one track of the score, or let it be heard again."
+    help_MidiSoloTrack:                string = "Play one track of the score without the others."
+    help_MidiHearAllTracks:            string = "Clear every muted and soloed track."
     help_SoundGoToLandmark:            string = "Go to a landmark of the sound."
     help_SoundGoToTime:                string = "Go to a time of the sound."
     help_SoundPlayPause:               string = "Play or pause the sound."
@@ -832,6 +869,11 @@ struct AppStrings
     help_ExploreSortType:              string = "Sort the files by type."
     help_ExploreSortSize:              string = "Sort the files by size."
     help_ExploreSortModified:          string = "Sort the files by date of change."
+    help_ExploreColumnsFit:            string = "Fit the visible columns to the width of the window."
+    help_ExploreColumnsReset:          string = "Give the columns their original widths back."
+    help_ExploreSortPacked:            string = "Sort the files of the archive by compressed size."
+    help_ExploreSortMethod:            string = "Sort the files of the archive by compression method."
+    help_ExploreSortPermissions:       string = "Sort the files of the archive by permissions."
     help_ExploreSortAscending:         string = "Sort in ascending order."
     help_ExploreSortDescending:        string = "Sort in descending order."
     help_ExploreFilterAll:             string = "Show every kind of file."
@@ -951,6 +993,7 @@ private func resolveScopePropertyText(key: string)->maybe string
     case "Pitch Labels":                                             return texts.options_PitchLabels
     case "Keyboard Width":                                           return texts.options_KeyboardWidth
     case "Key Signature Highlight":                                  return texts.options_KeySignatureHighlight
+    case "Follow Playback":                                          return texts.options_FollowPlayback
     case "Subtitle Font":                                            return texts.options_SubtitleFont
     case "Subtitle Size":                                            return texts.options_SubtitleSize
     case "Subtitle Effect":                                          return texts.options_SubtitleEffect

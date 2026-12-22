@@ -28,7 +28,7 @@ impl Voice
         }
 
         defer context.allocator = previousAllocator
-        var source = try ByteSource.openFile(file.path, share)
+        var source = try file.openSource(share)
         if versioned
         {
             try .verifySource(ref source)
@@ -397,6 +397,11 @@ impl Voice
             return 0
         }
 
+        if file.sampleSource
+        {
+            return .readSampleSource(destBuffer, length)
+        }
+
         var wantedBytes = length
 
         if not file.packets.isEmpty()
@@ -439,6 +444,17 @@ impl Voice
         wantedBytes = Math.min(wantedBytes, file.dataSize - .streamCurSeek)
         try .stream.readExact(Swag.makeSlice(cast([*] u8, destBuffer), wantedBytes))
         return wantedBytes
+    }
+
+    // Asks the source of a computed sound for the whole frames that fit in `length` bytes.
+    mtd readSampleSource(destBuffer: [*] void, length: u64)->u64
+    {
+        let file          = unwrap .file
+        let bytesPerFrame = cast(u64, file.channelCount) * 2
+        let frames        = Math.min(length, file.dataSize - .streamCurSeek) / bytesPerFrame
+        let samples       = Swag.makeSlice(cast([*] s16, destBuffer), frames * file.channelCount)
+        file.sampleSource!.readFrames(.streamCurSeek / bytesPerFrame, samples)
+        return frames * bytesPerFrame
     }
 
     // Reads a logical byte range from PCM chunks that are scattered through a container.

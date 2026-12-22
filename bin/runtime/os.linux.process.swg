@@ -226,19 +226,7 @@ func __raiseException666(message: maybe string, loc: Swag.SourceCodeLocation, ki
     let hostedPanic = context.compilerRaise and (kind == .Panic or kind == .Safety)
     if not Swag.jit() and not hostedPanic
     {
-        var msg = message
-        if not msg
-        {
-            switch kind
-            {
-            case .Assert: msg = "assertion does not hold"
-            case .Safety: msg = "runtime safety contract does not hold"
-            case .Check:  msg = "check does not hold"
-            default:      msg = "runtime error"
-            }
-        }
-
-        Swag.panic(msg, loc)
+        Swag.panic(message ? message : __defaultPanicText(kind), loc)
     }
 
     context.exceptionLoc       = loc

@@ -723,6 +723,12 @@ impl GlyphCache
         let cellBytes = ((bmpRef.width + cell - 1) / cell) * cell * bpp
         let cellRows  = cast(s32, ((bmpRef.rows + cell - 1) / cell) * cell)
 
+        // A sample at the border of a glyph also reads the texels beyond it. The channels of a
+        // distance field disagree far from the ink, and blending those of two glyphs raises the
+        // median into a false edge. One empty cell between glyphs leaves nothing to blend with,
+        // at every level of the chain.
+        let gutter = .renderMode.isDistanceField() ? cell : 0_u32
+
         // Creates a new atlas if this is the first time, or if the last atlas is full
         var atlas = .atlases.count ? ref .atlases.storage()[.atlases.count - 1] : null
         if atlas
@@ -763,8 +769,8 @@ impl GlyphCache
         let ca = atlas
         let x  = ca.curX
         let y  = ca.curY
-        ca.curX  += cellBytes
-        ca.nextY = Math.max(ca.nextY, ca.curY + cellRows)
+        ca.curX  += cellBytes + gutter * bpp
+        ca.nextY = Math.max(ca.nextY, ca.curY + cellRows + cast(s32, gutter))
 
         // Copy the rendered glyph to the atlas datas
         var buffer = ca.data.storage() + x + (ca.width * (ca.height - 1))

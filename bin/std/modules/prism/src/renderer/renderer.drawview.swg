@@ -361,12 +361,16 @@ internal impl Renderer
                     continue
                 }
 
-                let view = ref .shadows.views[group.view]
+                // Every page of the group draws the same casters.
+                let view     = ref .shadows.views[group.view]
+                let culled   = .viewState.shadowCulling.drawsOf(group.view)
+                let clusters = .shadowClustersOf(group.view)
+                let cut      = .gpuCulling.captured()
                 for slot in group.first until group.first + group.count
                 {
                     shadowPasses.add(ShadowPass{renderer: me, world: d.world, keys: view.keys.toSlice(), slots: view.keySlots, tile: VirtualShadowMaps.stagingTile(slot), paged: true,
-                                                bias: bias, frame: d.frame, culled: .viewState.shadowCulling.drawsOf(group.view), clusters: .shadowClustersOf(group.view),
-                                                cut: .gpuCulling.captured(), pageRecord: virtual.recordEntries[slot].index, group: cast(u32, groupIndex), pageSlot: slot})
+                                                bias: bias, frame: d.frame, culled: culled, clusters: clusters,
+                                                cut: cut, pageRecord: virtual.recordEntries[slot].index, group: cast(u32, groupIndex), pageSlot: slot})
                 }
             }
 

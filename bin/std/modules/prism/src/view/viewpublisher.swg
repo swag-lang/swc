@@ -18,6 +18,8 @@ private struct ViewFrameRecord
     hasStats:         bool
 }
 
+#assert(TargetReadback.Slots + View.SharedFrameSlots <= VulkanFrameNotifier.MaxSlots)
+
 // What the thread of a [[Prism.View]] publishes after each frame, and the frames it keeps for
 // picks.
 //
@@ -35,7 +37,7 @@ private struct ViewPublisher
     first:    u32     // Oldest submitted copy that has not been consumed.
     reserved: s32     // Atomic. From render admission to consumption of the copy.
     readback: TargetReadback
-    notifier: ViewFrameNotifier
+    notifier: VulkanFrameNotifier
 }
 
 internal impl ViewPublisher
@@ -120,13 +122,7 @@ internal impl ViewPublisher
             let slot = next.sharedFrame.slot
             catch
             {
-                let status = .notifier.status()
-                if status != .VK_SUCCESS
-                {
-                    device.observeStatus(status, "wait for shared image ownership", 0, ticket)
-                    try Vulkan.check(status, "wait for shared image ownership")
-                }
-
+                try .notifier.check("wait for shared image ownership", ticket)
                 if not try device.waitQueueFor(0, ticket, 0)
                 {
                     return
@@ -178,7 +174,7 @@ internal impl ViewPublisher
     {
         catch
         {
-            try Vulkan.check(.notifier.status(), "wait for frame copy")
+            try .notifier.check("wait for frame copy")
             let slot = try .readback.begin(device, target)
             swap(ref .current, ref .frames[slot])
             .notifier.watch(slot, .readback.slots[slot].ticket)
@@ -206,17 +202,7 @@ internal impl ViewPublisher
 
             catch
             {
-                let status = .notifier.status()
-                if status != .VK_SUCCESS
-                {
-                    if device is VulkanDevice as vulkan
-                    {
-                        vulkan.observeStatus(status, "wait for frame copy")
-                    }
-
-                    try Vulkan.check(status, "wait for frame copy")
-                }
-
+                try .notifier.check("wait for frame copy")
                 if not try .readback.isReady(device, slot)
                 {
                     break

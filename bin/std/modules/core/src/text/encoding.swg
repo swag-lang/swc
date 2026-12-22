@@ -20,20 +20,30 @@ enum Encoding
     Windows1252     // One byte per character, code page 1252.
 }
 
+// Returns the bytes of the byte-order mark of `encoding`, which are none for code page 1252.
+private func byteOrderMark(encoding: Encoding)->[..] const u8
+{
+    const Utf16LeMark: [?] u8 = [0xFF, 0xFE]
+    const Utf16BeMark: [?] u8 = [0xFE, 0xFF]
+    const Utf32LeMark: [?] u8 = [0xFF, 0xFE, 0, 0]
+    const Utf32BeMark: [?] u8 = [0, 0, 0xFE, 0xFF]
+
+    switch #complete encoding
+    {
+    case .Utf8:        return Utf8Bom
+    case .Utf16Le:     return Utf16LeMark
+    case .Utf16Be:     return Utf16BeMark
+    case .Utf32Le:     return Utf32LeMark
+    case .Utf32Be:     return Utf32BeMark
+    case .Windows1252: return ""
+    }
+}
+
 // Returns the length, in bytes, of the byte-order mark of `encoding`, or 0 when it has none.
 //
 // A byte-order mark is part of the file but not part of the text, so a reader skips exactly this
 // many bytes at offset zero and never inside.
-func bomLength(encoding: Encoding)->u64
-{
-    switch #complete encoding
-    {
-    case .Utf8:              return 3
-    case .Utf16Le, .Utf16Be: return 2
-    case .Utf32Le, .Utf32Be: return 4
-    case .Windows1252:       return 0
-    }
-}
+func bomLength(encoding: Encoding)->u64 => byteOrderMark(encoding).count
 
 // Returns the size, in bytes, of one unit of `encoding`, which a chunk boundary must be a multiple of.
 //
@@ -52,21 +62,8 @@ func unitSize(encoding: Encoding)->u64
 // Returns whether `bytes` starts with the byte-order mark of `encoding`.
 func hasBom(bytes: [..] const u8, encoding: Encoding)->bool
 {
-    let length = bomLength(encoding)
-    if not length or bytes.count < length
-    {
-        return false
-    }
-
-    switch encoding
-    {
-    case .Utf8:    return bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF
-    case .Utf16Le: return bytes[0] == 0xFF and bytes[1] == 0xFE
-    case .Utf16Be: return bytes[0] == 0xFE and bytes[1] == 0xFF
-    case .Utf32Le: return bytes[0] == 0xFF and bytes[1] == 0xFE and bytes[2] == 0 and bytes[3] == 0
-    case .Utf32Be: return bytes[0] == 0 and bytes[1] == 0 and bytes[2] == 0xFE and bytes[3] == 0xFF
-    default:       return false
-    }
+    let mark = byteOrderMark(encoding)
+    return mark.count and bytes.count >= mark.count and Slice.equals(bytes[until mark.count], mark)
 }
 
 // Number of zero bytes at even and at odd offsets of `bytes`.
@@ -108,73 +105,11 @@ internal func countZeroPositions(bytes: [..] const u8)->{ even: u64, odd: u64 }
     return result
 }
 
-// A probe may end inside the last character of a file. Only a three-byte tail can be
-// incomplete, since that is the longest UTF-8 sequence minus one byte.
+// A probe may end inside the last character of a file.
 private func isValidUtf8Prefix(bytes: [..] const u8)->bool
 {
-    if Utf8.isValid(bytes)
-    {
-        return true
-    }
-
-    let count = bytes.count
-    for back in 1_u64 to 4_u64 where back <= count
-    {
-        let start = count - back
-        let lead  = bytes[start]
-        var size  = 0_u8
-        if lead >= 0xC2 and lead <= 0xDF
-        {
-            size = 2
-        }
-        else if lead >= 0xE0 and lead <= 0xEF
-        {
-            size = 3
-        }
-        else if lead >= 0xF0 and lead <= 0xF4
-        {
-            size = 4
-        }
-
-        if not size or back >= size
-        {
-            continue
-        }
-
-        if not Utf8.isValid(bytes[until start])
-        {
-            continue
-        }
-
-        var validTail = true
-        for offset in 1 until back
-        {
-            let value = bytes[start + offset]
-            if value < 0x80 or value > 0xBF
-            {
-                validTail = false
-                break
-            }
-
-            // The second byte excludes overlong forms, surrogates, and values past MaxRune.
-            if offset == 1 and
-               ((lead == 0xE0 and value < 0xA0) or
-                (lead == 0xED and value > 0x9F) or
-                (lead == 0xF0 and value < 0x90) or
-                (lead == 0xF4 and value > 0x8F))
-            {
-                validTail = false
-                break
-            }
-        }
-
-        if validTail
-        {
-            return true
-        }
-    }
-
-    return false
+    let valid = Utf8.validPrefixLength(bytes)
+    return valid == bytes.count or Utf8.isTruncatedSequence(bytes[valid to])
 }
 
 // Decides how `probe` spells its characters.
@@ -321,35 +256,13 @@ private func encodeWindows1252(source: [..] const u8)->Array!{u8} fail
     return result
 }
 
-private func append16(output: *Array!{u8}, value: u16, littleEndian: bool)
+// Appends the bytes of one unit in the requested order, whatever the order of the host.
+private func appendUnit!{T}(output: *Array!{u8}, value: T, littleEndian: bool)
 {
-    if littleEndian
+    for index in #sizeof(T)
     {
-        output.add(cast(u8, value & 0xFF))
-        output.add(cast(u8, value >> 8))
-    }
-    else
-    {
-        output.add(cast(u8, value >> 8))
-        output.add(cast(u8, value & 0xFF))
-    }
-}
-
-private func append32(output: *Array!{u8}, value: u32, littleEndian: bool)
-{
-    if littleEndian
-    {
-        output.add(cast(u8, value & 0xFF))
-        output.add(cast(u8, (value >> 8) & 0xFF))
-        output.add(cast(u8, (value >> 16) & 0xFF))
-        output.add(cast(u8, value >> 24))
-    }
-    else
-    {
-        output.add(cast(u8, value >> 24))
-        output.add(cast(u8, (value >> 16) & 0xFF))
-        output.add(cast(u8, (value >> 8) & 0xFF))
-        output.add(cast(u8, value & 0xFF))
+        let byte = littleEndian ? index : #sizeof(T) - 1 - index
+        output.add(cast(u8, (value >> cast(u32, 8 * byte)) & 0xFF))
     }
 }
 
@@ -541,34 +454,7 @@ func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fa
     var result: Array!{u8}
     if includeBom
     {
-        switch encoding
-        {
-        case .Utf8:
-            result.add(cast([..] const u8, Utf8Bom))
-
-        case .Utf16Le:
-            result.add(0xFF)
-            result.add(0xFE)
-
-        case .Utf16Be:
-            result.add(0xFE)
-            result.add(0xFF)
-
-        case .Utf32Le:
-            result.add(0xFF)
-            result.add(0xFE)
-            result.add(0)
-            result.add(0)
-
-        case .Utf32Be:
-            result.add(0)
-            result.add(0)
-            result.add(0xFE)
-            result.add(0xFF)
-
-        case .Windows1252:
-            break
-        }
+        result.add(byteOrderMark(encoding))
     }
 
     if not source.count
@@ -594,7 +480,7 @@ func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fa
                 let count = Utf16.encodeRune(units, value)
                 for index in count
                 {
-                    append16(ref result, units[index], littleEndian)
+                    appendUnit(ref result, units[index], littleEndian)
                 }
             }
         }
@@ -616,7 +502,7 @@ func encode(text: string, encoding: Encoding, includeBom = false)->Array!{u8} fa
         {
             for value in Unicode.fromUtf8(source)
             {
-                append32(ref result, cast(u32, value), littleEndian)
+                appendUnit(ref result, cast(u32, value), littleEndian)
             }
         }
         else

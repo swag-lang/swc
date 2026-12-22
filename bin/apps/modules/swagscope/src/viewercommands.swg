@@ -36,8 +36,8 @@ namespace ViewerCommands
     const SameKind          = "scope.sameKind"
     const ClearHistory      = "scope.clearHistory"
     const ViewerRecent      = "scope.viewer.recent.show"
-    const OpenViewerRecent  = "scope.viewer.recent.open"
-    const ClearViewerRecent = "scope.viewer.recent.clear"
+    const OpenViewerRecent  = "scope.viewer.recent.reopen"
+    const ClearViewerRecent = "scope.viewer.recent.clearRecent"
     const KeepViewerRecent  = "scope.viewer.recent.keep"
     const Find              = "scope.find"
     const GoToLine          = "scope.goToLine"
@@ -77,6 +77,9 @@ namespace ViewerCommands
     const SortType          = "scope.explore.sort.type"
     const SortSize          = "scope.explore.sort.size"
     const SortModified      = "scope.explore.sort.modified"
+    const SortPacked        = "scope.explore.sort.packed"
+    const SortMethod        = "scope.explore.sort.method"
+    const SortPermissions   = "scope.explore.sort.permissions"
     const SortAscending     = "scope.explore.sort.ascending"
     const SortDescending    = "scope.explore.sort.descending"
     const FilterAll         = "scope.explore.filter.all"
@@ -364,6 +367,9 @@ impl ViewerWindow
                           ViewerCommands.SortType,
                           ViewerCommands.SortSize,
                           ViewerCommands.SortModified,
+                          ViewerCommands.SortPacked,
+                          ViewerCommands.SortMethod,
+                          ViewerCommands.SortPermissions,
                           ViewerCommands.SortAscending,
                           ViewerCommands.SortDescending,
                           ViewerCommands.FilterAll,
@@ -1024,6 +1030,8 @@ impl ViewerWindow
         let limit = alone ? LensFilesAlone : LensFilesBeside
         if alone and not results.query.isEmpty() and not results.collectingCommands and not results.collectingShortcuts
         {
+            // The folders read lately answer at once, before the index reports its matches.
+            .addFolderHistorySection(results, limit)
             let denied = me.workspace and me.workspace.canRestartForNtfs() ? deniedFileIndexVolume() : String{}
             .describeIndexedFiles(results, denied)
             return
@@ -1040,6 +1048,16 @@ impl ViewerWindow
         }
 
         .addFileSection(results, texts.lens_InFolder, .siblings.toSlice(), limit, remember: false)
+        .addFolderHistorySection(results, limit)
+    }
+
+    // Offers the folders read lately whose name matches, each returning to the last file read in it.
+    private mtd addFolderHistorySection(results: *Lens.Results, limit: u64)
+    {
+        if not .acceptsViewCommands()
+        {
+            return
+        }
 
         var section: maybe *Lens.Section
         for one in .folderHistory
@@ -1059,7 +1077,7 @@ impl ViewerWindow
 
             if not section
             {
-                section = results.addSection(texts.ui_FolderHistory)
+                section = results.addSection(appStrings().ui_FolderHistory)
             }
 
             with let entry = section.addEntry(name, #move found)
@@ -1425,6 +1443,7 @@ impl ViewerWindow
 
         case ViewerCommands.OpenViewerRecent:
             name = texts.cmd_OpenViewerRecent
+            icon = .commandGlyph(.History)
             evt.argumentHelp = texts.help_OpenViewerRecentArgument
             evt.argumentRequired = true
             hidden = .recentViewerKey().count == 0
@@ -1438,6 +1457,7 @@ impl ViewerWindow
 
         case ViewerCommands.KeepViewerRecent:
             name = texts.cmd_KeepViewerRecent
+            icon = .commandGlyph(.Save)
             hidden = .recentViewerKey().count == 0
             disabled = .recentViewerPrivate()
             evt.argumentHelp = texts.help_KeepViewerRecentArgument
@@ -1682,11 +1702,12 @@ impl ViewerWindow
             hidden = not exploring or .explorer!.nativeArchivePath().count == 0
 
         case ViewerCommands.SortName, ViewerCommands.SortType,
-             ViewerCommands.SortSize, ViewerCommands.SortModified:
+             ViewerCommands.SortSize, ViewerCommands.SortModified,
+             ViewerCommands.SortPacked, ViewerCommands.SortMethod, ViewerCommands.SortPermissions:
             let column = sortColumnOf(evt.id)
             name    = sortCommandName(column)
             icon    = .commandGlyph(.Sort)
-            hidden  = not exploring
+            hidden  = not exploring or (archiveColumnOnly(column) and not .explorer!.listing.isArchive)
             toggle  = true
             checked = exploring and .explorer!.sortColumn == column
             evt.renderingHint.add(.ExclusiveGroup)
@@ -1775,7 +1796,7 @@ impl ViewerWindow
             let reset = evt.id == ViewerCommands.ColumnsReset
             name   = reset ? texts.explore_ResetColumns : texts.explore_FitColumns
             icon   = .commandGlyph(reset ? .Update : .Settings)
-            hidden = not exploring or not .explorer!.showsColumns()
+            hidden = not exploring or not .explorer!.resizesColumns()
 
         default:
             for id, index in ViewerCommands.Columns where evt.id == id
@@ -2425,8 +2446,13 @@ impl ViewerWindow
             explorer.playAlbum(true)
 
         case ViewerCommands.SortName, ViewerCommands.SortType,
-             ViewerCommands.SortSize, ViewerCommands.SortModified:
-            explorer.sortBy(sortColumnOf(id), explorer.descending)
+             ViewerCommands.SortSize, ViewerCommands.SortModified,
+             ViewerCommands.SortPacked, ViewerCommands.SortMethod, ViewerCommands.SortPermissions:
+            let column = sortColumnOf(id)
+            if explorer.listing.isArchive or not archiveColumnOnly(column)
+            {
+                explorer.sortBy(column, explorer.descending)
+            }
 
         default:
             for command, index in ViewerCommands.Columns where id == command
@@ -2595,6 +2621,9 @@ func sortColumnOf(id: WndId)->u32
     case ViewerCommands.SortType:     return 1
     case ViewerCommands.SortSize:     return 2
     case ViewerCommands.SortModified: return 3
+    case ViewerCommands.SortPacked:      return cast(u32, ExplorerColumn.Packed)
+    case ViewerCommands.SortMethod:      return cast(u32, ExplorerColumn.Method)
+    case ViewerCommands.SortPermissions: return cast(u32, ExplorerColumn.Permissions)
     default: return 0
     }
 }
@@ -2609,6 +2638,9 @@ func sortCommandName(column: u32)->string
     case 2:  return texts.cmd_SortSize
     case 3:  return texts.cmd_SortModified
     case 5, 6, 7, 8, 9: return explorerColumnTitle(ExplorerColumnValues[column])
+    case 10: return texts.cmd_SortPacked
+    case 11: return texts.cmd_SortMethod
+    case 12: return texts.cmd_SortPermissions
     default: return texts.cmd_SortName
     }
 }

@@ -1185,6 +1185,75 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   visible interaction lag.
 - Related: std.prism.027, std.prism.058
 
+### std.prism.191 — Finish the 3MF materials and beam lattices
+
+- Evidence: texture layers mixed through their transparency are left out and recorded, as is the
+  clipping mesh of a beam lattice, which the official sample `variable_voronoi` uses.
+- Evidence: the official MUSTPASS samples `Chapter3.4.2` and `Chapter3.4.3a` are refused on purpose:
+  their multiproperties list names a `texture2d`, which the materials specification does not allow
+  and lib3mf rejects, and they name base materials that do not exist.
+- Next: render a textured package and check its orientation, tiling and mirrored faces. Then blend
+  transparent texture layers, and clip beams.
+- Done when: a layered transparent texture and a clipped lattice draw as their file describes.
+- Related: std.prism.006, app.scope.model.005
+
+### std.prism.192 — Make the mesh streaming tests pass on Linux in Release
+
+- Evidence: with the published Linux compiler, `-bc release` and four cores, three functional
+  tests fail: `meshheaders.swg:7` (`released`), `renderer.meshpages.swg:252` (missing clusters did
+  not change the cut) and `renderer.streaming.swg:563` (`written[0] >= 3`).
+- Evidence: `worldstreaming.swg`, `worldstreaming.shared.swg` and `hlod.streaming.swg` run together end
+  in a segmentation fault of the test process, at a different test each time.
+- Next: run each alone and with one worker to tell timing from a wrong expectation, and get a
+  native stack for the crash.
+- Done when: the functional Prism pass is green on Linux.
+- Related: std.prism.streaming.001
+
+### std.prism.193 — Finish FBX import
+
+- Evidence: `Prism.Fbx.Importer` reads binary and ASCII 7.x files. It refuses versions before 7.0
+  and big-endian files, and skips NURBS, patches, lines and area lights. It shows every LOD level
+  and uses neither smoothing groups nor file tangents.
+- Evidence: extrapolation, animated layer weights, and animated materials, cameras, lights and
+  visibility are not read, and only the last in-between shape is kept.
+- Lead: four public skinned samples (`blender_279_sausage`, `maya_dq_weights`,
+  `animation_with_skeleton` and three.js `Warrior`) do not skin back to their bind shape at rest. The
+  sausage stores a pose apart from its bind pose; the cause is unconfirmed for the other three.
+- Next: compare the skinned rest positions of those samples with an independent importer, then
+  render one textured and one animated character. Confirm the light intensity scale, and the 3ds
+  Max and Stingray property names, on real files.
+- Done when: those samples match the independent result, and the animated properties are read.
+- Related: std.prism.025, app.scope.model.007
+
+### std.prism.194 — Import the USD features a scene still loses
+
+- Evidence: `Prism.Usd.Importer` composes a stage and builds a scene from it. Subdivision surfaces
+  are drawn as their control mesh. Curves, dome lights, UDIM tiles, blend-shape inbetweens and
+  animated visibility, lights, cameras and mesh points are left out. The prototypes of a skinned
+  point instancer keep their rest pose. The crate reader drops array edits and the value types it
+  does not know without a message. The prim and value limits of the readers are fixed, and do not
+  follow `ImportOptions`: a stage of four million prims takes about 6 GB.
+  Composition does not apply relocates, value clips or variable expressions in asset paths, and 18
+  of 400 dense random scenes without reference cycles differ from OpenUSD, mostly where
+  `specializes` combines with other arcs.
+- Next: report the dropped crate values in `Scene.ignoredExtensions`, then derive the reader limits
+  from `ImportOptions`. Add Catmull-Clark subdivision before the other prim types: it changes the
+  look of most production assets.
+- Done when: a stage using each feature renders like `usdview`, or names what it lost.
+- Related: std.prism.006
+
+### std.prism.195 — Keep more of a scene in a USD export
+
+- Evidence: `Prism.Usd.encode` writes one animation clip and `UsdPreviewSurface` networks. Sheen,
+  iridescence, anisotropy, volume, dispersion, transmission color and material variants are lost:
+  the colored light under the tinted glass of `duo-split.glb` turns white after a round trip. A
+  scene that instances a skinned mesh is refused.
+- Next: write an OpenPBR MaterialX network beside the preview surface, which the importer already
+  reads in part, and material variants as a variant set.
+- Done when: `duo-split.glb` renders the same image after a round trip, and a scene with an
+  instanced skinned mesh exports.
+- Related: std.prism.194
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

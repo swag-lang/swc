@@ -4,7 +4,6 @@
 
 #include "Format/FormatOptions.h"
 #include "Format/Formatter.h"
-#include "Main/TaskContext.h"
 #include "Unittest/Format/FormatRewriteCheck.h"
 #include "Unittest/Unittest.h"
 

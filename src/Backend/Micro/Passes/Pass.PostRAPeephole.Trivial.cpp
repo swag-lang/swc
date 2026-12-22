@@ -147,8 +147,7 @@ namespace PostRaPeephole
                 auto&       inst = *storage.ptr(refs[j]);
                 auto*       ops  = inst.ops(operands);
                 const auto& info = MicroInstr::info(inst.op);
-                if (inst.op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
-                    info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                if (MicroPassHelpers::endsStraightLine(inst) ||
                     MicroPassHelpers::regTouch(inst, operands, local, context.encoder, stack).def)
                     break;
 
@@ -541,8 +540,7 @@ namespace PostRaPeephole
         MicroInstr probe;
         probe.op          = subtract ? MicroInstrOpcode::OpBinaryMemReg : MicroInstrOpcode::OpBinaryMemImm;
         probe.numOperands = 5;
-        MicroConformanceIssue issue;
-        if ((ctx.encoder && ctx.encoder->queryConformanceIssue(issue, probe, folded)) ||
+        if (hasConformanceIssue(ctx, probe, folded) ||
             !ctx.claimAll({loadRef, updateRef, storeRef}))
             return false;
 
@@ -1087,9 +1085,7 @@ namespace PostRaPeephole
                 return false;
         }
 
-        const MicroInstrRef      clearRef = ctx.previousRef(ref);
-        const MicroInstr*        clear    = ctx.instruction(clearRef);
-        const MicroInstrOperand* clearOps = clear ? clear->ops(*ctx.operands) : nullptr;
+        const auto [clearRef, clear, clearOps] = ctx.previousView(ref);
         if (!clearOps || clear->op != MicroInstrOpcode::ClearReg || clearOps[0].reg != reg)
             return false;
         if (needsUpperProof && !areFloatUpperLanesDeadAfter(ctx, ref, reg, ops[2].opBits))

@@ -14,8 +14,9 @@ The importer reads the default scene, else the first scene, else every root node
 hierarchy with its transforms, cameras, punctual lights, instances and visibility; triangle
 meshes with positions, normals, tangents, vertex colors and every texture coordinate set a
 material reads; materials with every ratified material extension; textures with their samplers;
-and images, decoded with [[Pixel.Image.decode]]. Primitives that are not triangle lists are
-skipped. Sparse accessors are applied and quantized attributes are decoded to floats.
+and images, decoded with [[Pixel.Image.decode]]. Triangle strips and fans become triangle lists;
+primitives of points or lines are skipped. Sparse accessors are applied and quantized attributes
+are decoded to floats.
 With [[Prism.ImportOptions.textureCompression]] set, each KTX2 or DDS image also keeps its block
 chain in [[Prism.Scene.compressedImages]]: transcoded to that format for a universal texture, as
 stored for BC, ASTC and ETC2 blocks.

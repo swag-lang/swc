@@ -111,120 +111,16 @@ public impl Event
     // auto-reset wait consumes the signal. Native synchronization failures are raised.
     mtd waitFor(timeout: Time.Duration)->bool fail
     {
-        if not Math.isFinite(timeout.seconds) or
-           timeout.seconds < 0 or
-           timeout.seconds >= 18_446_744_073_709_550.0
+        if not timeout.isValidTimeout()
         {
             fail Errors.BadParameterError{"event timeout is outside the supported range"}
         }
 
         let timeoutMilliseconds = timeout.millisecondsCeiling()
-        var deadline: Linux.timespec
-        if Linux.clock_gettime(Linux.CLOCK_MONOTONIC, ref deadline) != 0
-        {
-            try Errors.failLinuxError(Linux.errno())
-        }
-
-        deadline.tv_sec  += cast(s64, timeoutMilliseconds / 1000)
-        deadline.tv_nsec += cast(s64, timeoutMilliseconds % 1000) * 1_000_000
-        if deadline.tv_nsec >= 1_000_000_000
-        {
-            deadline.tv_nsec -= 1_000_000_000
-            deadline.tv_sec  += 1
-        }
-
-        if not .state
-        {
-            try eventStatus(Linux.EINVAL).raise()
-        }
-
-        let state: *EventState = unwrap .state
-        let locked = Linux.pthread_mutex_lock(ref state.mutex)
-        if locked != 0
-        {
-            try eventStatus(locked).raise()
-        }
-
-        if state.signaled or not state.manual and state.permits != 0
-        {
-            if not state.manual
-            {
-                if state.permits != 0
-                {
-                    state.permits -= #wrap 1
-                }
-                else
-                {
-                    state.signaled = false
-                }
-            }
-
-            let unlocked = Linux.pthread_mutex_unlock(ref state.mutex)
-            if unlocked != 0
-            {
-                try eventStatus(unlocked).raise()
-            }
-
-            return true
-        }
-
-        if not timeoutMilliseconds
-        {
-            let unlocked = Linux.pthread_mutex_unlock(ref state.mutex)
-            if unlocked != 0
-            {
-                try eventStatus(unlocked).raise()
-            }
-
-            return false
-        }
-
-        let generation = state.generation
-        state.waiters += #wrap 1
-        var waited: s32
-        while state.manual ? not state.signaled and state.generation == generation : state.permits == 0 and not state.signaled
-        {
-            waited = Linux.pthread_cond_timedwait(ref state.changed, ref state.mutex, ref deadline)
-            if waited != 0
-            {
-                break
-            }
-        }
-
-        if waited != 0 and waited != Linux.ETIMEDOUT
-        {
-            state.waiters -= #wrap 1
-            let unlocked = Linux.pthread_mutex_unlock(ref state.mutex)
-            if unlocked != 0
-            {
-                try eventStatus(unlocked).raise()
-            }
-
-            try eventStatus(waited).raise()
-        }
-
-        let signaled = state.manual ? state.signaled or state.generation != generation : state.permits != 0 or state.signaled
-        if signaled and not state.manual
-        {
-            if state.permits != 0
-            {
-                state.permits -= #wrap 1
-            }
-            else
-            {
-                state.signaled = false
-            }
-        }
-
-        state.waiters -= #wrap 1
-        let unlocked = Linux.pthread_mutex_unlock(ref state.mutex)
-
-        if unlocked != 0
-        {
-            try eventStatus(unlocked).raise()
-        }
-
-        return signaled
+        let deadline = Time.monotonicDeadline(timeoutMilliseconds)
+        let result   = .waitSignal(ref deadline)
+        try eventStatus(result.error).raise()
+        return result.signaled
     }
 
     // Signals without allocating error storage or invoking error hooks.
@@ -288,44 +184,46 @@ public impl Event
     //
     // A successful wait observes work published before signaling. This does not dispatch
     // messages or callbacks. Invalid events fail without allocating or invoking error hooks.
-    mtd waitStatus()->EventStatus
+    mtd waitStatus()->EventStatus => eventStatus(.waitSignal(null).error)
+
+    // Waits for a signal until `deadline`, or without limit when it is null, and consumes the
+    // signal of an auto-reset event. Reaching the deadline is not an error.
+    private mtd waitSignal(deadline: maybe *const Linux.timespec)->{ error: s32, signaled: bool }
     {
         if not .state
         {
-            return eventStatus(Linux.EINVAL)
+            return {Linux.EINVAL, false}
         }
 
         let state: *EventState = .state
         let locked = Linux.pthread_mutex_lock(ref state.mutex)
         if locked != 0
         {
-            return eventStatus(locked)
+            return {locked, false}
         }
 
+        // A newcomer takes the shared signal, and leaves the permits to the waiters they were
+        // reserved for.
         if state.signaled
         {
-            if not state.manual
-            {
-                state.signaled = false
-            }
-
-            return eventStatus(Linux.pthread_mutex_unlock(ref state.mutex))
+            state.signaled = state.manual
+            return {Linux.pthread_mutex_unlock(ref state.mutex), true}
         }
 
         let generation = state.generation
-        state.waiters += #wrap 1
         var waited: s32
-        while state.manual ? not state.signaled and state.generation == generation : state.permits == 0 and not state.signaled
+        state.waiters += #wrap 1
+        while waited == 0 and not isAvailable(state, generation)
         {
-            waited = Linux.pthread_cond_wait(ref state.changed, ref state.mutex)
-            if waited != 0
-            {
-                break
-            }
+            waited = deadline ?
+                     Linux.pthread_cond_timedwait(ref state.changed, ref state.mutex, deadline) :
+                     Linux.pthread_cond_wait(ref state.changed, ref state.mutex)
         }
 
-        state.waiters -= #wrap 1
-        if waited == 0 and not state.manual
+        // A signal that arrives while the wait expires still counts.
+        let failure  = waited == Linux.ETIMEDOUT ? 0 : waited
+        let signaled = failure == 0 and isAvailable(state, generation)
+        if signaled and not state.manual
         {
             if state.permits != 0
             {
@@ -337,7 +235,14 @@ public impl Event
             }
         }
 
+        state.waiters -= #wrap 1
         let unlocked = Linux.pthread_mutex_unlock(ref state.mutex)
-        return eventStatus(waited != 0 ? waited : unlocked)
+        return {failure != 0 ? failure : unlocked, signaled}
+    }
+
+    // Returns whether a waiter that arrived at `generation` can go on. The mutex is held.
+    private func isAvailable(state: *const EventState, generation: u64)->bool
+    {
+        return state.signaled or (state.manual ? state.generation != generation : state.permits != 0)
     }
 }

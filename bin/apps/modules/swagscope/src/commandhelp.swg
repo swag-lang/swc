@@ -114,6 +114,25 @@ func commandHelp(id: string)->string
     case "scope.table.columnFrequencies":           return appStrings().help_TableColumnFrequencies
     case "scope.table.copyRows":                    return appStrings().help_TableCopyRows
     case "scope.table.copyRowsNames":               return appStrings().help_TableCopyRowsNames
+    case "scope.table.goToSourceRow":               return appStrings().help_TableGoToSourceRow
+    case "scope.table.goToColumn":                  return appStrings().help_TableGoToColumn
+    case "scope.table.thenByColumn":                return appStrings().help_TableThenByColumn
+    case "scope.table.removeSort":                  return appStrings().help_TableRemoveSort
+    case "scope.table.clearSort":                   return appStrings().help_TableClearSort
+    case "scope.table.filterColumn":                return appStrings().help_TableFilterColumn
+    case "scope.table.removeFilter":                return appStrings().help_TableRemoveFilter
+    case "scope.table.clearFilters":                return appStrings().help_TableClearFilters
+    case "scope.table.columns":                     return appStrings().help_TableColumns
+    case "scope.table.columnOptions":               return appStrings().help_TableColumnOptions
+    case "scope.table.showColumn":                  return appStrings().help_TableShowColumn
+    case "scope.table.showAllColumns":              return appStrings().help_TableShowAllColumns
+    case "scope.table.moveColumn":                  return appStrings().help_TableMoveColumn
+    case "scope.table.freezeColumns":               return appStrings().help_TableFreezeColumns
+    case "scope.table.columnWidth":                 return appStrings().help_TableColumnWidth
+    case "scope.table.resetColumns":                return appStrings().help_TableResetColumns
+    case "scope.table.rowNumbers":                  return appStrings().help_TableRowNumbers
+    case "scope.table.exportRows":                  return appStrings().help_TableExportRows
+    case "scope.table.stopExport":                  return appStrings().help_TableStopExport
     case "scope.markdown.configure":                return appStrings().help_MarkdownConfigure
     case "scope.markdown.zoomMenu":                 return appStrings().help_MarkdownZoomMenu
     case "scope.markdown.back":                     return appStrings().help_MarkdownBack
@@ -163,6 +182,20 @@ func commandHelp(id: string)->string
     case "scope.midi.fit":                          return appStrings().help_MidiFit
     case "scope.midi.zoomMenu":                     return appStrings().help_MidiZoomMenu
     case "scope.midi.tempoMarks":                   return appStrings().help_MidiTempoMarks
+    case "scope.midi.playPause":                    return appStrings().help_MidiPlayPause
+    case "scope.midi.stop":                         return appStrings().help_MidiStop
+    case "scope.midi.seekBackward":                 return appStrings().help_MidiSeekBackward
+    case "scope.midi.seekForward":                  return appStrings().help_MidiSeekForward
+    case "scope.midi.goToBeginning":                return appStrings().help_MidiGoToBeginning
+    case "scope.midi.goToTime":                     return appStrings().help_MidiGoToTime
+    case "scope.midi.mute":                         return appStrings().help_MidiMute
+    case "scope.midi.volumeUp":                     return appStrings().help_MidiVolumeUp
+    case "scope.midi.volumeDown":                   return appStrings().help_MidiVolumeDown
+    case "scope.midi.follow":                       return appStrings().help_MidiFollow
+    case "scope.midi.playMode":                     return appStrings().help_MidiPlayMode
+    case "scope.midi.muteTrack":                    return appStrings().help_MidiMuteTrack
+    case "scope.midi.soloTrack":                    return appStrings().help_MidiSoloTrack
+    case "scope.midi.hearAllTracks":                return appStrings().help_MidiHearAllTracks
     case "scope.sound.goToLandmark":                return appStrings().help_SoundGoToLandmark
     case "scope.sound.goToTime":                    return appStrings().help_SoundGoToTime
     case "scope.sound.playPause":                   return appStrings().help_SoundPlayPause
@@ -290,6 +323,11 @@ func commandHelp(id: string)->string
     case "scope.explore.sort.type":                 return appStrings().help_ExploreSortType
     case "scope.explore.sort.size":                 return appStrings().help_ExploreSortSize
     case "scope.explore.sort.modified":             return appStrings().help_ExploreSortModified
+    case "scope.explore.columns.fit":               return appStrings().help_ExploreColumnsFit
+    case "scope.explore.columns.reset":             return appStrings().help_ExploreColumnsReset
+    case "scope.explore.sort.packed":               return appStrings().help_ExploreSortPacked
+    case "scope.explore.sort.method":               return appStrings().help_ExploreSortMethod
+    case "scope.explore.sort.permissions":          return appStrings().help_ExploreSortPermissions
     case "scope.explore.sort.ascending":            return appStrings().help_ExploreSortAscending
     case "scope.explore.sort.descending":           return appStrings().help_ExploreSortDescending
     case "scope.explore.filter.all":                return appStrings().help_ExploreFilterAll

@@ -132,13 +132,10 @@ impl Generator
     #[Swag.Inline]
     mtd nextF64()->f64 => cast(f64, (.nextU64() >> 11)) * (1_f64 / 9007199254740992_f64)
 
-    // Returns a uniformly distributed value in the half-open interval `[min, max)`.
-    //
-    // `max` must be greater than `min`.
-    mtd nextU32(min, max: u32)->u32
+    // Returns a uniformly distributed value below `range`, rejecting the draws that would favor
+    // the first values.
+    private mtd belowU32(range: u32)->u32
     {
-        Swag.assert(max > min, "[[max]] must be greater than [[min]]")
-        let range     = max - min
         let threshold = (0_u32 - #wrap range) % range
         var value     = .nextU32()
         while value < threshold
@@ -146,8 +143,28 @@ impl Generator
             value = .nextU32()
         }
 
-        value %= range
-        return min + value
+        return value % range
+    }
+
+    private mtd belowU64(range: u64)->u64
+    {
+        let threshold = (0_u64 - #wrap range) % range
+        var value     = .nextU64()
+        while value < threshold
+        {
+            value = .nextU64()
+        }
+
+        return value % range
+    }
+
+    // Returns a uniformly distributed value in the half-open interval `[min, max)`.
+    //
+    // `max` must be greater than `min`.
+    mtd nextU32(min, max: u32)->u32
+    {
+        Swag.assert(max > min, "[[max]] must be greater than [[min]]")
+        return min + .belowU32(max - min)
     }
 
     // Returns a uniformly distributed value in the half-open interval `[min, max)`.
@@ -156,16 +173,7 @@ impl Generator
     mtd nextU64(min, max: u64)->u64
     {
         Swag.assert(max > min, "[[max]] must be greater than [[min]]")
-        let range     = max - min
-        let threshold = (0_u64 - #wrap range) % range
-        var value     = .nextU64()
-        while value < threshold
-        {
-            value = .nextU64()
-        }
-
-        value %= range
-        return min + value
+        return min + .belowU64(max - min)
     }
 
     // Returns a uniformly distributed value in the half-open interval `[min, max)`.
@@ -174,18 +182,9 @@ impl Generator
     mtd nextS32(min, max: s32)->s32
     {
         Swag.assert(max > min, "[[max]] must be greater than [[min]]")
-        let minBits   = cast #bit (u32, min)
-        let maxBits   = cast #bit (u32, max)
-        let range     = (maxBits - #wrap minBits)
-        let threshold = (0_u32 - #wrap range) % range
-        var value     = .nextU32()
-        while value < threshold
-        {
-            value = .nextU32()
-        }
-
-        value %= range
-        return cast #bit (s32, (minBits + #wrap value))
+        let start = cast #bit (u32, min)
+        let range = cast #bit (u32, max) - #wrap start
+        return cast #bit (s32, start + #wrap .belowU32(range))
     }
 
     // Returns a uniformly distributed value in the half-open interval `[min, max)`.
@@ -194,18 +193,9 @@ impl Generator
     mtd nextS64(min, max: s64)->s64
     {
         Swag.assert(max > min, "[[max]] must be greater than [[min]]")
-        let minBits   = cast #bit (u64, min)
-        let maxBits   = cast #bit (u64, max)
-        let range     = (maxBits - #wrap minBits)
-        let threshold = (0_u64 - #wrap range) % range
-        var value     = .nextU64()
-        while value < threshold
-        {
-            value = .nextU64()
-        }
-
-        value %= range
-        return cast #bit (s64, (minBits + #wrap value))
+        let start = cast #bit (u64, min)
+        let range = cast #bit (u64, max) - #wrap start
+        return cast #bit (s64, start + #wrap .belowU64(range))
     }
 
     // Returns a value in the half-open interval `[min, max)` for finite bounds.

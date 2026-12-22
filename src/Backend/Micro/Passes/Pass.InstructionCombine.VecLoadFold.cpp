@@ -185,7 +185,7 @@ namespace InstructionCombine
                 if (!walker.current.isValid())
                     return true;
                 const MicroInstr& inst = *walker;
-                if (isControlOrCall(inst))
+                if (MicroPassHelpers::endsStraightLine(inst))
                     return false;
                 const MicroInstrUseDef* useDef = ctx.ssa->instrUseDef(walker.current);
                 if (useDef && std::ranges::find(useDef->defs, reg) != useDef->defs.end())
@@ -209,7 +209,7 @@ namespace InstructionCombine
                 return false;
 
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-            if (!def.valid() || def.isPhi || !def.inst)
+            if (!def.isInstruction())
                 return false;
             const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
             if (!ops)
@@ -272,7 +272,7 @@ namespace InstructionCombine
                 if (walker.current == useRef)
                     return true;
                 const MicroInstr& inst = *walker;
-                if (isControlOrCall(inst))
+                if (MicroPassHelpers::endsStraightLine(inst))
                     return false;
                 if (MicroPassHelpers::isAtomicOrdering(inst, inst.ops(*ctx.operands)))
                     return false;

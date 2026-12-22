@@ -61,7 +61,7 @@ public func isPacketEncoding(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .AdpcmMs, .AdpcmIma, .Vorbis, .Opus: return true
+    case .AacLc, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2, .AdpcmMs, .AdpcmIma, .Vorbis, .Opus: return true
     default: return false
     }
 }
@@ -87,6 +87,88 @@ public func mp3FrameInfo(header: [..] const u8)->{byteSize: u32, sampleFrames: u
 {
     let frame = try Mp3.readHeader(header)
     return {cast(u32, frame.frameBytes), frame.frameSamples, frame.sampleRate, frame.channels}
+}
+
+// Returns the encoding to read the MPEG audio frame that starts `header` with.
+//
+// Containers identify MPEG audio without saying which layer it is. The result is
+// [[Audio.SoundFileEncoding.Mp2]] for a Layer II frame and [[Audio.SoundFileEncoding.Mp3]] for
+// anything else. It does not validate the header: [[Audio.elementaryFrame]] refuses what is not a
+// frame of that encoding, Layer I included.
+public func mpegAudioEncoding(header: [..] const u8)->SoundFileEncoding
+    => header.count >= 2 and header[0] == 0xFF and (header[1] & 0xE6) == 0xE4 ? .Mp2 : .Mp3
+
+// Locates one self-delimited frame of an elementary sound stream and describes its sound.
+public struct ElementaryFrame
+{
+    public
+    {
+        byteSize:     u32     // Size of the whole frame in the stream, in bytes.
+        headerSize:   u32     // Leading bytes that belong to the stream and not to the packet a decoder takes.
+        sampleFrames: u32     // Decoded sample frames, or zero for a frame that only extends the one before it.
+        sampleRate:   u32     // Sample frames per second, in hertz.
+        channels:     u32     // Number of interleaved channels.
+        speakerMask:  u32     // WAVE speaker mask, or zero when the channel count alone decides it.
+    }
+}
+
+// Number of leading bytes that describe any frame [[Audio.elementaryFrame]] reads.
+public const ElementaryFrameHeaderBytes = 18_u64
+
+// Reads the frame at the start of `bytes`, taken from an elementary stream of `encoding`.
+//
+// A transport or program stream carries sound as such a stream, without a packet table. AAC must
+// be framed by ADTS headers; AC-3, E-AC-3, DTS, and MPEG Layers II and III frame themselves.
+// [[Audio.ElementaryFrameHeaderBytes]] bytes are enough and fewer can fail, except at the end of
+// the stream. Fails when no supported frame starts there, and for every other encoding.
+public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->ElementaryFrame fail
+{
+    switch encoding
+    {
+    case .AacLc:
+        return try Aac.elementaryFrame(bytes)
+
+    case .Mp3:
+        let frame = try mp3FrameInfo(bytes)
+        return {frame.byteSize, 0, frame.sampleFrames, frame.sampleRate, frame.channels}
+
+    case .Mp2:
+        let frame = try Mp2.readHeader(bytes)
+        return {cast(u32, frame.frameBytes), 0, Mp2.FrameSamples, frame.sampleRate, frame.channels}
+
+    case .Ac3:
+        let frame = try Dolby.ac3FrameInfo(bytes)
+        return {cast(u32, frame.frameBytes), 0, frame.frames, frame.sampleRate, frame.channels, frame.speakerMask}
+
+    case .Eac3:
+
+        // A substream other than the first independent one adds channels or another programme to
+        // the frame before it. The first one alone is a complete sound, clause E.2.8.2.
+        let frame  = try Dolby.eac3FrameInfo(bytes)
+        let isMain = (bytes[2] & 0x38) == 0 and (bytes[2] >> 6) != 1
+        return {cast(u32, frame.frameBytes), 0, isMain ? frame.frames : 0, frame.sampleRate, frame.channels, frame.speakerMask}
+
+    case .Dts:
+        let frame = try Dts.frameInfo(bytes)
+        return {cast(u32, frame.frameBytes), 0, frame.frames, frame.sampleRate, frame.channels, frame.speakerMask}
+
+    default:
+        fail UnsupportedFormatError{"sound encoding has no self-delimited frames"}
+    }
+}
+
+// Returns the decoder configuration of the elementary stream whose frame starts `bytes`.
+//
+// The result is what [[Audio.SoundFile.openPacketStream]] takes. It is empty for an encoding
+// whose packets describe themselves, which [[Audio.packetEncodingNeedsConfig]] reports.
+public func elementaryDecoderConfig(encoding: SoundFileEncoding, bytes: [..] const u8)->Array!{u8} fail
+{
+    if encoding == .AacLc
+    {
+        return try Aac.elementaryConfig(bytes)
+    }
+
+    return {}
 }
 
 // Returns the number of sample frames one packet of `encoding` decodes to.
@@ -118,6 +200,10 @@ public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)
     case .Mp3:
         return Mp3.packetFrameCount(packet)
 
+    case .Mp2:
+        discard Mp2.readHeader(packet)
+        return Mp2.FrameSamples
+
     case .Opus:
         let count = Opus.packetFrames(packet)
         if not count
@@ -141,7 +227,7 @@ public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)
 // Measures the duration of the packets a container indexes, in stream order.
 //
 // A Vorbis packet's duration depends on the block size of the preceding packet and the modes in
-// the stream's setup header. AAC, AC-3, E-AC-3, DTS, FLAC, MP3, and Opus state their duration in
+// the stream's setup header. AAC, AC-3, E-AC-3, DTS, FLAC, MP2, MP3, and Opus state their duration in
 // the packet header, which [[Audio.packetFrameCount]] reads. When configured for Vorbis, one probe
 // serves one stream: create it from the decoder configuration the container carries, then feed it
 // every packet in order.

@@ -4,8 +4,7 @@
 using Core, Pixel, Gui
 
 // The timeline and controls follow the host's palette and bottom action panel.
-private const VeilInk:   Color = 0xFFFFFFFF
-private const VeilTipBk: Color = 0xE0101114
+const VeilInk: Color = 0xFFFFFFFF
 
 // Geometry of the shared two-row media panel.
 const VeilInset      = 12.0     // Air between a veil's words and the edges of the window.
@@ -16,17 +15,18 @@ const RowBottom      = 18.0     // Distance from the bottom of the window to the
 const RowGap         = 12.0     // Air between two parts of the row.
 const TrackSize      = 3.0      // Thickness of the timeline.
 const KnobSize       = 14.0     // Diameter of the timeline's knob.
+const ChapterNameMin = 72.0     // Least room worth naming the chapter in.
 const VolumeWidth    = 88.0
 const KnobInset      = KnobSize * 0.5 + 1     // Room for the knob and its outline at either endpoint.
-const TickHeight     = 9.0      // Height of a chapter mark.
-const TipGap         = 16.0     // Air between the timeline and the time read under the pointer.
+const TickHeight     = 9.0     // Height of a chapter mark.
+const ChapterMarkGap = 4.0     // Least distance between two chapter marks.
 
 /*
 The timeline of a film, as the bottom veil draws it.
 
 The part to come is a faint track, the part already read is lighter, the part played is Arc, and
-a white knob stands at the play position. A chapter is a short mark across the track. Under the
-pointer, the time it points at reads in mono in a dark tip above the track. A press moves the knob
+a white knob stands at the play position. A chapter is a short mark across the track. What the
+pointer points at reads in the tip above the transport. A press moves the knob
 there and a drag follows it; the film seeks once the hand lets go.
 */
 struct VideoTimeline
@@ -35,6 +35,7 @@ struct VideoTimeline
 
     sigStartChange: SigArray!{func||(*VideoTimeline)}     // Emitted when a press starts moving the knob.
     sigEndChange:   SigArray!{func||(*VideoTimeline)}     // Emitted when the knob is let go, or set by a call.
+    sigPointer:     SigArray!{func||(*VideoTimeline)}     // Emitted when the pointer moves over the timeline or leaves it.
 
     minimum:   f32
     maximum:   f32 = 1
@@ -154,9 +155,17 @@ impl IWnd for VideoTimeline
             }
         }
 
+        // Marks closer than their own air would merge into a band.
+        var previousMark = -ChapterMarkGap
         for chapter in .chapters
         {
             let x = Math.round(.positionOf(chapter))
+            if x - previousMark < ChapterMarkGap
+            {
+                continue
+            }
+
+            previousMark = x
             painter.fillRect(Math.Rectangle{x, centerY - TickHeight * 0.5, 1, TickHeight}, .themeColors().faintText)
         }
 
@@ -181,9 +190,10 @@ impl IWnd for VideoTimeline
             if .dragging
             {
                 .current = .valueAt(x)
+                .invalidate()
             }
 
-            .parent?.invalidate()
+            .sigPointer.call(me)
 
         case .Released where .dragging:
             .dragging = false
@@ -194,7 +204,7 @@ impl IWnd for VideoTimeline
 
         case .Leave:
             .pointerX = -1
-            .parent?.invalidate()
+            .sigPointer.call(me)
 
         default:
             evt.accepted = false
@@ -370,31 +380,16 @@ impl IWnd for BottomVeil
         let room    = .clientRect()
 
         let metrics = .themeMetrics()
-        let mono    = .theme().createDefaultFontFs(metrics.defaultFixedFontSize)
         let words   = .theme().createDefaultFont(metrics.defaultFontSize)
         let lineY   = room.bottom() - RowBottom
 
-        let x       = .timeButton.position.right() + 2 * RowGap
-        let textEnd = .optionsButton.position.x
-        if not .compact and
-           not .chapter.isEmpty() and
-           x + Painter.measureString(.chapter, words).width + RowGap < textEnd
+        let x        = .timeButton.position.right() + 2 * RowGap
+        let textEnd  = .optionsButton.position.x
+        let nameRoom = textEnd - RowGap - x
+        if not .compact and not .chapter.isEmpty() and nameRoom >= ChapterNameMin
         {
-            painter.drawString(x, words.opticalLineTop(lineY), .chapter, words, .themeColors().faintText)
-        }
-
-        // The time under the pointer reads in a dark tip above the timeline.
-        let timeline = .timeline
-        if timeline.pointerX >= 0 and timeline.maximum > timeline.minimum
-        {
-            let text   = Viewer.timeText(timeline.valueAt(timeline.pointerX))
-            let width  = Painter.measureString(text, mono).width + 2 * 8
-            let height = mono.height + 8
-            let center = timeline.position.x + timeline.pointerX
-            let tip    = Math.Rectangle{Math.round(Math.clamp(center - width * 0.5, room.x, room.right() - width)), timeline.position.vertCenter() - TipGap - height, width, height}
-            painter.setParams(.Antialiased)
-            painter.fillRoundRect(tip, metrics.corner_Chip, metrics.corner_Chip, VeilTipBk)
-            painter.drawString(tip.x + 8, mono.opticalLineTop(tip.vertCenter()), text, mono, VeilInk)
+            let name = Painter.elideString(.chapter, words, nameRoom, .deviceScale())
+            painter.drawString(x, words.opticalLineTop(lineY), name, words, .themeColors().faintText)
         }
     }
 }

@@ -304,7 +304,7 @@ impl Panel
 
     mtd goToFrame(index: u64)
     {
-        .previousSeek = .currentSeconds()
+        .seekHistory.visit(.currentSeconds())
         .seekFrame(index)
         if .sceneSeek
         {
@@ -563,9 +563,19 @@ impl Panel
 
         .services.playback.addOptionRows(page, me)
         page.addLink(strings.ui_OptionSpeed, Viewer.playbackRateText(.playbackRate), func|view = me|(speeds) { view.describeSpeeds(speeds) }, theme.icon(.PlaybackSpeed, iconSize))
+        if .chapters.list().count
+        {
+            page.addLink(strings.ui_OptionChapters, .bottomVeil.chapter, func|view = me|(chapters) { view.describeChapters(chapters) }, theme.icon(.Rows, iconSize))
+        }
+
         page.addAction(strings.cmd_GoToTime, func|view = me|() { view.sendCommandEvent("scope.video.goToTime") }, disabled: not .hasFrame, closesSheet: true, icon: theme.icon(.GoTo, iconSize))
         page.addAction(strings.cmd_GoToFrame, func|view = me|() { view.sendCommandEvent("scope.video.goToFrame") }, disabled: not .canGoToFrame(), closesSheet: true, icon: theme.icon(.GoTo, iconSize))
-        page.addAction(strings.cmd_UndoSeek, func|view = me|() { view.sendCommandEvent("scope.video.undoSeek") }, disabled: .previousSeek < 0, icon: theme.icon(.ChevronLeft, iconSize))
+        page.addAction(strings.cmd_UndoSeek, func|view = me|() { view.sendCommandEvent("scope.video.undoSeek") }, disabled: not .seekHistory.canGoBack(), icon: theme.icon(.ChevronLeft, iconSize))
+        if .seekHistory.canGoForward()
+        {
+            page.addAction(strings.cmd_RedoSeek, func|view = me|() { view.sendCommandEvent(FilmCommands.RedoSeek) }, icon: theme.icon(.ChevronRight, iconSize))
+        }
+
         page.addAction(strings.cmd_PlaybackHelp, func|view = me|() { view.sendCommandEvent("scope.video.playbackHelp") }, closesSheet: true, icon: theme.icon(.Information, iconSize))
     }
 

@@ -524,6 +524,10 @@ bool MicroRegisterAllocationPass::computeIntoCopyDestination() const
         if (inst.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::JumpInstruction) ||
             flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
             return false;
+        // A multiply-add updates its first operand with the product before it reads
+        // the addend, so the two may not become one register.
+        if (inst.op == MicroInstrOpcode::OpTernaryRegRegReg && contains(defVirtualIndices_[idx], dst) && contains(useVirtualIndices_[idx], src))
+            return false;
         if (!flags.has(MicroInstrFlagsE::EncoderRegUseDef))
             return true;
 

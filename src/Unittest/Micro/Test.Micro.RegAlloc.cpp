@@ -3582,6 +3582,43 @@ SWC_TEST_BEGIN(RegAlloc_ComputesIntoCarriedValue)
 }
 SWC_TEST_END()
 
+// A multiply-add writes its first operand before it reads the addend: a value that is both a
+// factor and the addend keeps the copy that separates them.
+SWC_TEST_BEGIN(RegAlloc_KeepsMultiplyAddDestinationApartFromAddend)
+{
+    for (const bool packed : {false, true})
+    {
+        const CallConv&    conv  = CallConv::swag();
+        const MicroOpBits  bits  = packed ? MicroOpBits::B128 : MicroOpBits::B64;
+        constexpr MicroReg value = MicroReg::virtualFloatReg(9610);
+        constexpr MicroReg sum   = MicroReg::virtualFloatReg(9611);
+
+        MicroBuilder builder(ctx);
+        builder.setBackendBuildCfg({.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2});
+        builder.emitLoadRegMem(value, conv.stackPointer, 32, bits);
+        builder.emitLoadRegReg(sum, value, MicroOpBits::B128);
+        builder.emitOpTernaryRegRegReg(sum, value, value, packed ? MicroOp::VecMultiplyAddF64 : MicroOp::MultiplyAdd, bits);
+        builder.emitLoadMemReg(conv.stackPointer, 64, sum, bits);
+        builder.emitRet();
+
+        MicroRegisterAllocationPass regAllocPass;
+        MicroPassManager            passes;
+        passes.addStartPass(regAllocPass);
+        MicroPassContext passCtx;
+        passCtx.callConvKind = CallConvKind::Swag;
+        SWC_RESULT(builder.runPasses(passes, nullptr, passCtx));
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::OpTernaryRegRegReg && ops[0].reg == ops[2].reg)
+                return Result::Error;
+        }
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(RegAlloc_KeepsCarriedCopyOfAnotherValue)
 {
     // The old carried value is still an input after the temporary is defined,

@@ -116,9 +116,20 @@ impl ByteSource
             fail BadParameterError{"byte source has no open stream"}
         }
 
-        result = openMemory(unwrap .memory)
+        result = openMemory(.borrowedBytes())
         result.present(layout)
         return result
+    }
+
+    // Returns the bytes of a memory source. A stream of no bytes can have no storage at all.
+    private mtd const borrowedBytes()->[..] const u8
+    {
+        if let bytes = .memory
+        {
+            return bytes
+        }
+
+        return Swag.makeSlice(cast([*] const u8, ref .length), 0)
     }
 
     private mtd present(layout: maybe IByteLayout)
@@ -436,7 +447,7 @@ impl ByteSource
     {
         if .isMemory
         {
-            let bytes = unwrap .memory
+            let bytes = .borrowedBytes()
             if offset > bytes.count or buffer.count > bytes.count - offset
             {
                 fail InvalidFormatError{"byte source ends before the requested bytes"}

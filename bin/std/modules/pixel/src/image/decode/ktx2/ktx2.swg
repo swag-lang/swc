@@ -436,7 +436,7 @@ impl Decoder
                     format     = hasAlpha ? .ETC2RGBA : .ETC2RGB
                 }
 
-                try (deref compressedTarget).initialize(format, deref compressedFrame, isSrgb, hasAlpha, alphaMode, sourceTopDown, transcoded.toSlice())
+                try compressedTarget.initialize(format, deref compressedFrame, isSrgb, hasAlpha, alphaMode, sourceTopDown, transcoded.toSlice())
                 deref compressedReady = true
             }
             else if canExtractBlocks
@@ -473,13 +473,13 @@ impl Decoder
                                blocks == .ETC2RGBA or
                                blocks == .ASTC4x4 or
                                (blocks == .BC1 and (vkFormat == 133 or vkFormat == 134))
-                try (deref compressedTarget).initialize(compressedFormat,
-                                                        deref compressedFrame,
-                                                        isSrgb,
-                                                        hasAlpha,
-                                                        alphaMode,
-                                                        sourceTopDown,
-                                                        level[imageOffset until imageOffset + oneImageLength])
+                try compressedTarget.initialize(compressedFormat,
+                                                deref compressedFrame,
+                                                isSrgb,
+                                                hasAlpha,
+                                                alphaMode,
+                                                sourceTopDown,
+                                                level[imageOffset until imageOffset + oneImageLength])
                 deref compressedReady = true
             }
 

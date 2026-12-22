@@ -537,7 +537,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
 
     var mismatched = cb.toArray()
     let entry      = cast(*IcoEntry, mismatched.storage() + #sizeof(IcoDir))
-    (deref entry).width = 4
+    entry.width = 4
     var errorOutcome:    Swag.Error
     var mismatchedImage: Image
     catch { mismatchedImage = try decodeIco(nnBytes(mismatched.toSlice())) } into errorOutcome
@@ -582,7 +582,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     }     // 1x1 32-bit XOR and AND masks.
     var bytes = buildIco(1, 1, 32, 0, nnBytes(body.toSlice()))
     let entry = cast(*IcoEntry, bytes.storage() + #sizeof(IcoDir))
-    (deref entry).width = 2
+    entry.width = 2
 
     var decodeOutcome: Swag.Error
     var image:         #decltype(expect decodeIco(nnBytes(bytes.toSlice())))
@@ -605,7 +605,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     }     // 1x1 32-bit XOR and AND masks.
     var bytes = buildIco(1, 1, 32, 0, nnBytes(body.toSlice()))
     let dib   = cast(*IcoDib, bytes.storage() + #sizeof(IcoDir) + #sizeof(IcoEntry))
-    (deref dib).planes = 2
+    dib.planes = 2
 
     var errorOutcome: Swag.Error
     var image:        Image

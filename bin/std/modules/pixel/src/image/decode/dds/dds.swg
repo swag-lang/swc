@@ -644,13 +644,13 @@ impl Decoder
                 case .BC7:          compressedFormat = .BC7
                 }
 
-                try (deref compressedTarget).initialize(compressedFormat,
-                                                        selectedFrame,
-                                                        isSrgb,
-                                                        hasAlpha,
-                                                        alphaMode,
-                                                        true,
-                                                        buffer[offset until offset + selectedLength])
+                try compressedTarget.initialize(compressedFormat,
+                                                selectedFrame,
+                                                isSrgb,
+                                                hasAlpha,
+                                                alphaMode,
+                                                true,
+                                                buffer[offset until offset + selectedLength])
                 deref compressedReady = true
             }
 

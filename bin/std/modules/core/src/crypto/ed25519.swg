@@ -481,7 +481,7 @@ private func ed25519EncodePoint(point: Ed25519Point)->[32] u8
 
 private func ed25519HashFinalize(hash: *Hash.Sha512)->[64] u8
 {
-    let words = (deref hash).finalize()
+    let words = hash.finalize()
     var result: #returntype
     for word in 8
     {
@@ -492,7 +492,7 @@ private func ed25519HashFinalize(hash: *Hash.Sha512)->[64] u8
         }
     }
 
-    (deref hash).clear()
+    hash.clear()
     return result
 }
 

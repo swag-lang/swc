@@ -323,37 +323,45 @@ void traceProbeRay(uint probe, ivec3 grid, vec3 origin, uint ray, uvec4 rays, ui
 #ifndef PROBE_DIFFUSE_ONLY
             // The broad metallic approximation already accounts for the roughness
             // fraction. Fade the remaining mirror lobe as its angular spread grows.
+            float polish = 0.0;
             if (s.metallic > 0.0 && s.roughness < 0.3 && (traceFrame.environment.x > 0.0 || traceFrame.counts.x != 0u || traceFrame.counts.y != 0u))
-            {
-                float polish = (1.0 - s.roughness) * (1.0 - smoothstep(0.1, 0.3, s.roughness));
-                vec3 reflected = reflect(direction, s.normal);
-                if (dot(reflected, s.geometric) > 0.0)
-                {
-                    vec3 bounced;
-                    vec3 weight = s.metallic * polish * traceFresnel(s.baseColor, dot(-direction, s.normal));
-                    emission += probeSecondaryLight(s, reflected, weight, random, bounced);
-                    outgoing += bounced;
-                }
-            }
+                polish = (1.0 - s.roughness) * (1.0 - smoothstep(0.1, 0.3, s.roughness));
             bool scatter = any(greaterThan(transmittance, vec3(0.0)));
-            if (directMesh)
-                emission += probeMeshBounce(s, reflectance, vec3(0.0), random);
-            if (scatter && traceFrame.counts.x != 0u)
+            // Pass 0 follows the mirrored ray, pass 1 the ray behind a diffuser. The compiler copies
+            // the rays of `probeSecondaryLight` to every place that calls it, and the driver takes
+            // much longer than twice the time over twice the rays: both passes share one call.
+            for (uint side = 0u; side < 2u; ++side)
             {
-                // A light box may have no probes between its diffuser and emitter.
-                // Cosine sampling cancels the Lambertian cosine and 1/pi factors.
-                float u = traceNext(random);
-                vec3 behind = traceCosineDirection(-s.normal, u, 2.0 * TracePi * traceNext(random));
-                if (dot(behind, s.geometric) < 0.0)
+                vec3 secondary = vec3(0.0);
+                bool follows = false;
+                if (side == 0u)
+                {
+                    secondary = reflect(direction, s.normal);
+                    follows = polish > 0.0 && dot(secondary, s.geometric) > 0.0;
+                }
+                else if (scatter && traceFrame.counts.x != 0u)
+                {
+                    // A light box may have no probes between its diffuser and emitter.
+                    // Cosine sampling cancels the Lambertian cosine and 1/pi factors.
+                    float u = traceNext(random);
+                    secondary = traceCosineDirection(-s.normal, u, 2.0 * TracePi * traceNext(random));
+                    follows = dot(secondary, s.geometric) < 0.0;
+                }
+                if (follows)
                 {
                     vec3 bounced;
-                    vec3 transmitted = probeSecondaryLight(s, behind, vec3(1.0), random, bounced);
-                    storeSheetRadiance(s.position, s.geometric, hit.instance, transmitted + bounced);
-                    emission += transmittance * transmitted;
-                    outgoing += transmittance * bounced;
+                    vec3 weight = side == 0u ? s.metallic * polish * traceFresnel(s.baseColor, dot(-direction, s.normal)) : vec3(1.0);
+                    vec3 received = probeSecondaryLight(s, secondary, weight, random, bounced);
+                    if (side == 1u)
+                        storeSheetRadiance(s.position, s.geometric, hit.instance, received + bounced);
+                    vec3 share = side == 0u ? vec3(1.0) : transmittance;
+                    emission += share * received;
+                    outgoing += share * bounced;
                 }
+                if (side == 0u && directMesh)
+                    emission += probeMeshBounce(s, reflectance, vec3(0.0), random);
             }
-            else if (scatter)
+            if (scatter && traceFrame.counts.x == 0u)
             {
                 vec4 back = sampleProbeIrradiance(s.position, -s.geometric, -s.normal);
                 vec3 transmitted = back.rgb * back.a / TracePi;

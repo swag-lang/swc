@@ -415,6 +415,18 @@ func volumeSpace(dirName: string)->VolumeSpace fail
     return {space.f_blocks * space.f_frsize, space.f_bfree * space.f_frsize, space.f_bavail * space.f_frsize}
 }
 
+// Returns an empty string: Linux has no portable call for the name of a volume, and a desktop
+// already names the folder where it mounts a volume after it. Fails when `root` names no directory.
+func volumeLabel(root: string)->String fail
+{
+    if not exists(root)
+    {
+        fail Errors.FileNotFoundError{fileName: Errors.mkString(root)}
+    }
+
+    return {}
+}
+
 private func nativeVolumeSpace(dirName: string)->Linux.statvfs fail
 {
     let native     = try Path.nativePath(dirName)

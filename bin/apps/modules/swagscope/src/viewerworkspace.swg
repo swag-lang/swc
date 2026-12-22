@@ -25,6 +25,7 @@ struct SceneView
     explorerArchive: bool
     leftPane:        bool
     treeMode:        bool
+    openFolders:     Array!{String}     // Open branches of the tree while its document is away.
     location:        LocationViewRequest
     exploredFolder:  String     // Open Explorer folder retained while this tab is suspended.
     playMode:        Viewer.PlayMode
@@ -650,6 +651,7 @@ impl ViewerWorkspace
         {
             let history = view.explorerHistory.entries.isEmpty() ? null : ref view.explorerHistory
             document.openExplorer(view.explorerState.path, restore: ref view.explorerState, history: history, tree: view.treeMode)
+            document.explorer?.folderTree?.restoreFolders(view.openFolders.toSlice())
             if not view.location.key.isEmpty()
             {
                 discard document.openLocationViewer(view.location.key, view.location.paths.toSlice())
@@ -820,9 +822,10 @@ impl ViewerWorkspace
         view.explorerHistory.clear()
         view.explorerArchive = false
         view.treeMode        = false
-        view.location        = {}
-        view.offset          = 0
-        view.behind          = false
+        view.openFolders.clear()
+        view.location = {}
+        view.offset   = 0
+        view.behind   = false
         if scene.links.leader == index
         {
             scene.links.leader = Swag.U64.Max
@@ -1016,6 +1019,7 @@ impl ViewerWorkspace
 
         view.playMode = document.playMode
         view.exploredFolder.clear()
+        view.openFolders.clear()
         view.location = document.isLocationViewer() ? document.locationRequest : LocationViewRequest{}
 
         if let explorer = view.sessionExplorer()
@@ -1036,6 +1040,15 @@ impl ViewerWorkspace
 
             view.explorerHistory = explorer.history
             view.treeMode        = explorer.treeMode
+            if explorer.treeMode
+            {
+                view.openFolders = explorer.folderTree!.openFolders()
+                for path in view.openFolders where document != .primary
+                {
+                    document.privacy.shareKnownPolicy(deref path, ref .primary.privacy)
+                }
+            }
+
             view.explorerArchive = explorer.listing.isArchive and Path.equals(explorer.listing.path, explorer.requested)
             return
         }

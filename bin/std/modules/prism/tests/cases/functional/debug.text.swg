@@ -249,7 +249,7 @@ using Core, Core.Math
 
     // Each category retains its total across preparation batches until a new scene starts.
     let labels: [ViewCookKinds] string = ["Compiling shaders", "Baking lighting environment", "Cooking meshes", "Cooking textures",
-                                          "Streaming visible meshes", "Streaming visible textures", "Creating pipelines"]
+                                          "Streaming visible meshes", "Streaming visible textures", "Compiling shaders"]
     for kind in ViewCook
     {
         resetViewCooks(ref activity)
@@ -281,7 +281,7 @@ using Core, Core.Math
     settleViewCooks(ref activity, false)
     Swag.require(lines.isEmpty() and
                  hud.groups.count == 1 and
-                 hud.groups[0].title == "Cooking, compiling and streaming")
+                 hud.groups[0].title == "Preparing scene")
     reportViewCook(ref activity, .Textures, .Finished)
     settleViewCooks(ref activity, false)
     Swag.require(not hud.hasGroup(PrepareGroup) and lines.isEmpty())
@@ -331,15 +331,21 @@ using Core, Core.Math
     reportViewCook(log, .Pipelines, .Queued)
     reportViewCook(log, .Shaders, .Started)
     settleViewCooks(log, true)
-    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 2)
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
     resetViewCooks(log)
     Swag.require(view.cookStats().shaders.cooking == 1 and view.cookStats().pipelines.queued == 1)
     let ticket = beginViewPipeline(log, "material.Opaque", queued: true)
     Swag.require(view.cookStats().pipelines.queued == 0 and view.cookStats().pipelineName == "material.Opaque")
     reportViewCook(log, .Shaders, .Finished)
-    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 2)
+    Swag.require(hud.hasGroup(PrepareGroup) and hud.groups[0].rows.count == 1)
     endViewPipeline(log, ticket, true)
     Swag.require(not hud.hasGroup(PrepareGroup))
+
+    // A queued pipeline given up before it began leaves the total.
+    reportViewCook(log, .Pipelines, .Queued)
+    Swag.require(hud.hasGroup(PrepareGroup))
+    reportViewCook(log, .Pipelines, .Dropped)
+    Swag.require(view.cookStats().pipelines.queued == 0 and not hud.hasGroup(PrepareGroup))
 }
 
 // Pipeline creation keeps its own activity and name even when it reads a cached shader.
@@ -374,7 +380,7 @@ using Core, Core.Math
     let secondFailure = beginViewPipeline(ref view.activity, "Shadow trace")
     endViewPipeline(ref view.activity, secondFailure, false)
     Swag.require(lines.count == 1 and
-                 lines[0].category == "Creating pipelines" and
+                 lines[0].category == "Compiling shaders" and
                  lines[0].runs[0].text == "2 failed")
 }
 
@@ -387,6 +393,7 @@ using Core, Core.Math
     let bvh   = beginViewPipeline(ref view.activity, "Ray tracing acceleration structures")
     let trace = beginViewPipeline(ref view.activity, "Probe trace")
     Swag.require(bvh != trace and view.cookStats().pipelineName == "Probe trace")
+    Swag.require(hud.groups[0].rows[0].label == "Compiling shaders", "one name cannot stand for several pipelines")
 
     let reflection = beginViewPipeline(ref view.activity, "Reflection trace")
     let resolve    = beginViewPipeline(ref view.activity, "Reflection resolve")
@@ -424,7 +431,7 @@ using Core, Core.Math
     hud.setBadges("Modified rendering", "Reset all", badges)
     let runs: [1] DebugDraw.HudRun = [{String.from("hangar.hdr not found")}]
     hud.post(.BottomRight, DebugDraw.HudMessage{category: "Sky", runs: runs, icon: .Warning, dismissible: true}, DebugDraw.Hud.Forever)
-    hud.openGroup("prepare", "Cooking, compiling and streaming")
+    hud.openGroup("prepare", "Preparing scene")
     hud.setProgress("prepare", "textures", "Cooking textures", {done: 3, active: 1, total: 8})
 
     var frame: DebugDraw.Frame
@@ -460,7 +467,7 @@ using Core, Core.Math
 #test
 {
     var hud: DebugDraw.Hud
-    hud.openGroup("prepare", "Cooking, compiling and streaming")
+    hud.openGroup("prepare", "Preparing scene")
     hud.setProgress("prepare", "textures", "Cooking textures", {done: 120, active: 1, failed: 2, total: 234})
     hud.groups[0].advance(Time.monotonicMilliseconds() - DebugDraw.HudLogFadeMs)
     let emitter: DebugDraw.IEmitter = ref hud

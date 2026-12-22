@@ -998,6 +998,18 @@ TraceHit traceHardware(vec3 origin, vec3 direction, float tMax, bool anyHit)
 }
 #endif
 
+// Reports whether the rays of the frame go through its top level rather than the software walk.
+bool traceUsesHardware()
+{
+#if defined(PRISM_RAY_QUERY) && (defined(PROBE_TRACES) || defined(TRACE_HARDWARE_ONLY))
+    return true;
+#elif defined(PRISM_RAY_QUERY)
+    return any(notEqual(traceFrame.topAddress, uvec2(0)));
+#else
+    return false;
+#endif
+}
+
 TraceHit traceClosest(vec3 origin, vec3 direction, float tMax)
 {
 #if defined(PRISM_RAY_QUERY) && (defined(PROBE_TRACES) || defined(TRACE_HARDWARE_ONLY))

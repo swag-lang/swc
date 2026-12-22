@@ -270,21 +270,60 @@ impl ViewerWindow
                not .explorer!.listing.isFileStore
     }
 
-    mtd isFolderPinned(location: string)->bool
+    mtd isFolderPinned(location: string)->bool => .pinnedFolderIndex(location) != Swag.U64.Max
+
+    // Returns the place of a folder among the pins, or `Swag.U64.Max` when it is not pinned.
+    mtd pinnedFolderIndex(location: string)->u64
     {
         if not location.count
+        {
+            return Swag.U64.Max
+        }
+
+        var path = catch Path.absolute(location) { return Swag.U64.Max; }
+        Path.normalize(ref path)
+        for pinned, index in .historyWindow().pinnedFolders where Path.equals(folderPinIdentity(deref pinned), folderPinIdentity(path))
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
+    // Moves a pinned folder to `position` among the pins, and reports whether it moved.
+    mtd movePinnedFolder(location: string, position: u64)->bool
+    {
+        let history = .historyWindow()
+        let index   = .pinnedFolderIndex(location)
+        if index == Swag.U64.Max or index == position or position >= history.pinnedFolders.count
         {
             return false
         }
 
-        var path = catch Path.absolute(location) { return false; }
-        Path.normalize(ref path)
-        for pinned in .historyWindow().pinnedFolders where Path.equals(folderPinIdentity(deref pinned), folderPinIdentity(path))
+        var pinned = history.pinnedFolders[index]
+        history.pinnedFolders.removeAtOrdered(index)
+        history.pinnedFolders.insertAt(position, #move pinned)
+        catch history.saveState()
+        history.refreshHome()
+        return true
+    }
+
+    // Folds or unfolds one section of the Places trees.
+    mtd togglePlaceSection(group: ViewerHomePlaceGroup)
+    {
+        let history = .historyWindow()
+        let index   = Slice.findLinear(history.foldedPlaces.toSlice(), group)
+        if index == Swag.U64.Max
         {
-            return true
+            history.foldedPlaces.add(group)
+        }
+        else
+        {
+            history.foldedPlaces.removeAtOrdered(index)
         }
 
-        return false
+        catch history.saveState()
+        history.refreshFolderTrees()
     }
 
     mtd togglePinnedFolder(location: string)
@@ -550,6 +589,18 @@ impl ViewerWindow
                                   .commandGlyph(pinned ? .StarFilled : .Star))
         let option = Format.toString("--path=%", path)
         item.setArguments([option.toString()])
+    }
+
+    mtd addPinOrderActions(menu: *MenuCtrl, path: string)
+    {
+        let index = .pinnedFolderIndex(path)
+        let texts = appStrings()
+        menu.addItem(texts.explore_MovePinUp, ViewerCommands.MovePinUp, .commandGlyph(.ChevronUp), disabled: index == 0)
+        menu.addItem(texts.explore_MovePinDown,
+                     ViewerCommands.MovePinDown,
+                     .commandGlyph(.ChevronDown),
+                     disabled: index + 1 >= .historyWindow().pinnedFolders.count)
+        setPathMenuArguments(menu, path)
     }
 
     private mtd addOpenItemAction(menu: *MenuCtrl)
@@ -936,7 +987,8 @@ internal func pathActionGlyph(id: WndId)->ThemeIcons
 
 internal func isPathMenuAction(id: WndId)->bool
 {
-    return Slice.contains([TabCommands.OpenItem, ViewerCommands.ExploreContents, ViewerCommands.OpenPlace, ViewerCommands.PinFolder, ViewerCommands.ShowInItsFolder, ViewerCommands.Locate, ViewerCommands.OpenDefault,
+    return Slice.contains([TabCommands.OpenItem, ViewerCommands.ExploreContents, ViewerCommands.OpenPlace, ViewerCommands.PinFolder, ViewerCommands.MovePinUp, ViewerCommands.MovePinDown,
+                           ViewerCommands.ShowInItsFolder, ViewerCommands.Locate, ViewerCommands.OpenDefault,
                            ViewerCommands.OpenWith, ViewerCommands.CopyPath, ViewerCommands.CopyName,
                            ViewerCommands.CopyLocation, ViewerCommands.OpenSystemFolder,
                            ViewerCommands.RevealArchive],

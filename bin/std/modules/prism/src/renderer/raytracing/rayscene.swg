@@ -718,6 +718,11 @@ impl RayScene
 {
     const ShaderSource = #run shaderText(#include("shaders/raytrace.glsl"))
 
+    // Returns the definition that keeps one traversal in a shader that traces through
+    // [[RayScene.ShaderSource]]: the ray queries with `hardware`, else the software hierarchy. A shader
+    // with both holds each of its rays twice, and the driver compiles both.
+    internal func traversalDefine(hardware: bool)->string => hardware ? "#define TRACE_HARDWARE_ONLY\n" : "#undef PRISM_RAY_QUERY\n"
+
     // Flags of `TracedMaterial.flags`.
     const UnlitFlag                = 1_u32
     const DoubleSidedFlag          = 2_u32

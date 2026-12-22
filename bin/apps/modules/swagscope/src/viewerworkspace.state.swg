@@ -17,6 +17,7 @@ struct SavedSceneView
     tree:        bool     // Older sessions used the same flag for the left pane and tree mode.
     leftPane:    bool
     treeMode:    bool
+    openFolders: Array!{String}     // Open branches of the tree.
 }
 
 struct SavedScene
@@ -176,6 +177,7 @@ impl ViewerWorkspace
                 if places
                 {
                     record.views.add({places: true, leftPane: view.leftPane, treeMode: view.treeMode,
+                                      openFolders: rememberedFolders(view, ref owner.privacy),
                                       cellPlusOne: cell, history: #move history})
                 }
                 else if viewIndex == explorer or ((view.leftPane or view.treeMode) and not view.explorerState.path.isEmpty())
@@ -187,6 +189,7 @@ impl ViewerWorkspace
                     }
 
                     record.views.add({path: view.path, explorer: #move state, leftPane: view.leftPane, treeMode: view.treeMode,
+                                      openFolders: rememberedFolders(view, ref owner.privacy),
                                       cellPlusOne: cell, history: #move history})
                 }
                 else if handoff and not view.location.key.isEmpty()
@@ -320,6 +323,7 @@ impl ViewerWorkspace
                     restored.cellPlusOne = view.cellPlusOne
                     restored.leftPane    = view.leftPane or view.tree
                     restored.treeMode    = view.treeMode or view.tree
+                    restored.openFolders = #move view.openFolders
                     if .indexRestartSession.active
                     {
                         restored.explorerHistory = restartNavigationHistory(ref view.history, ref .primary.privacy)
@@ -346,7 +350,8 @@ impl ViewerWorkspace
 
                     let history = .indexRestartSession.active ? restartNavigationHistory(ref view.history, ref .primary.privacy) : NavigationHistory{}
                     scene.views.add({path: #move view.path, explorerState: #move state, leftPane: view.leftPane,
-                                     treeMode: view.treeMode, cellPlusOne: view.cellPlusOne, explorerHistory: history})
+                                     treeMode: view.treeMode, openFolders: #move view.openFolders,
+                                     cellPlusOne: view.cellPlusOne, explorerHistory: history})
                 }
                 else if .indexRestartSession.active and not view.location.key.isEmpty()
                 {
@@ -440,6 +445,32 @@ impl ViewerWorkspace
             .resumeScene(false)
         }
     }
+}
+
+// Returns the open branches of `view` that may be written. Asking `mayRemember` could wait for a
+// drive that does not answer; each branch was already asked about by the worker that listed it,
+// and one still to restore was allowed when it was written.
+private func rememberedFolders(view: *const SceneView, privacy: *ViewerPrivacy)->Array!{String}
+{
+    var result: #returntype
+    discard privacy.refresh()
+    for path in view.openFolders
+    {
+        var permitted = true
+        var folder    = path.toString()
+        while folder.count and permitted
+        {
+            permitted = not privacy.hiddenRecentPath(folder)
+            folder    = Path.directoryName(folder) orelse ""
+        }
+
+        if permitted
+        {
+            result.add(deref path)
+        }
+    }
+
+    return result
 }
 
 private func restartNavigationHistory(history: *const NavigationHistory, privacy: *ViewerPrivacy)->NavigationHistory

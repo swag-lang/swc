@@ -620,7 +620,8 @@ its failure tone; the status words remain in body ink. Both follow the current p
 - **Lists, trees, headers**: rows 30, hover raised (it comes in and goes out over 120 ms),
   selection Arc ground; header labels faint with a hairline under, each title aligned as its
   cells are and the sort marker right after its words; tree chevrons faint, turning a quarter
-  turn when a branch opens. Dates, sizes and counts in faint mono; the name column takes the room
+  turn when a branch opens. The Places tree of Swag Scope alone has rows of 26, the height of a
+  condensed property row. Dates, sizes and counts in faint mono; the name column takes the room
   the others leave. A list with no row says so in one faint sentence where its rows would be.
 - **Menus**: raised ground, corner 10, 6 px padding, rows 30, hover/selection Arc ground, shortcuts in
   mono faint at the right, `✓` in Arc, `›` for submenus, separators of one hairline inset 10.
@@ -852,6 +853,30 @@ the screen to its work.
   active Explorer between the Places tree and its flat presentation, keeping the cell in
   the scene. The tree uses the same Places sections as the flat page, including special folders
   and recent folders. Section labels stay in place as folder branches expand or collapse.
+  Only drives and network shares unfold, so a folder has one place in the tree. Pinned, special
+  and recent folders are shortcuts: choosing one opens the folder and selects its own row under
+  its drive. A drive mounted inside another one shows among the drives only. The tree follows
+  the folders and drives that come, go or change name, and keeps its selection, open branches and
+  visible position. When the current folder disappears, the nearest folder above takes the
+  selection. A folder that can't be read says so in one faint row below it, and choosing that row
+  reads the folder again.
+  In the tree the arrows move the keyboard alone and Enter opens the row it reached. Left folds a
+  branch or goes to the folder above, Right unfolds it or enters it, and typing letters or digits
+  finds a folder by name. A click opens a folder, a double click also folds or unfolds it, and a
+  middle click opens it in a new tab. Only a folder with subfolders to show has a chevron. The
+  folders on screen are looked into in the background, never a closed drive, and a folder whose
+  answer is in doubt keeps its chevron. **Collapse All** closes every branch without leaving the
+  current folder, whose drive takes the selection; this command and **Refresh** are in the menu
+  of the tree, over a folder as over the empty room. A folded branch that holds the current folder
+  takes its selection until it opens again. A click on a section label folds or unfolds its
+  section, as a faint chevron after the label shows; the choice is kept for the next sessions.
+  Opening a folder never unfolds a section: the selection waits, hidden, in **Drives**. A pinned
+  folder is dragged to another place of its section, or moved with **Move Up** and **Move Down** in
+  its menu, and the home follows that order. Escape, or a drop outside the section, leaves the
+  order alone. Two shortcuts with the same name show, faint after it, the nearest folder above that
+  differs. A drive shows its name and its letter once it answers, such as "Windows (C:)", and its
+  free space in a tooltip; a network drive that nobody opened is not asked. Open branches come back
+  with the session, as their drives answer, except the folders of a private place.
   Choosing a folder opens it in the next linked Explorer when there is one, and that Explorer's
   navigation updates the tree selection. The file viewer can stay linked on the right.
 - A vacant cell of a tiled scene invites instead of showing the home: one faint sentence above

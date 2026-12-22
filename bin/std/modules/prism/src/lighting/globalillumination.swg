@@ -504,16 +504,38 @@ impl GlobalIllumination
     }
 
     // Prepares the probe trace and stamps the last edit of its geometry or incident light.
-    mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool, directMesh: bool, activity: maybe *ViewActivityLog, deferHardware: bool, interactive: maybe *VulkanDevice)->bool fail
+    mtd prepareTrace(device: IDevice, scene: *const RayScene, rayQueries: bool, directMesh: bool, activity: maybe *ViewActivityLog, deferHardware, awaitsTop: bool, interactive: maybe *VulkanDevice)->bool fail
     {
         .traceRayQuery = rayQueries and scene.frame.hasTop()
         let diffuse  = diffuseTrace(scene)
         let hardware = diffuse ? ProbeTraceVariant.DiffuseHardware : .Hardware
-        if device is VulkanDevice as vulkan where rayQueries and
-                                                  deferHardware and
-                                                  (.traceRayQuery or .volume.frame > 1) and
-                                                  Swag.workerCount() and
-                                                  not .tracePipelines[cast(u32, hardware)].isValid()
+        let software = diffuse ? ProbeTraceVariant.DiffuseSoftware : .Software
+        if interactive and rayQueries and (.traceRayQuery or awaitsTop)
+        {
+            let queries = ref .tracePipelines[cast(u32, hardware)]
+            if not queries.isValid()
+            {
+                let source = stageSource(traceDefines(true, diffuse), TraceSource, true)
+                deref queries = interactive.adoptCompute({shaders: {glslCompute: source, name: "probetrace.comp"}})
+            }
+
+            // The diffuse software trace compiles in about a second: trace with it meanwhile. The
+            // general one takes longer to compile than the ray queries and the top level take to
+            // arrive: use it only when an earlier scene already compiled it.
+            if awaitsTop or not queries.isValid()
+            {
+                .traceRayQuery = false
+                if not diffuse and not .tracePipelines[cast(u32, software)].isValid()
+                {
+                    return false
+                }
+            }
+        }
+        else if device is VulkanDevice as vulkan where rayQueries and
+                                                       deferHardware and
+                                                       (.traceRayQuery or .volume.frame > 1) and
+                                                       Swag.workerCount() and
+                                                       not .tracePipelines[cast(u32, hardware)].isValid()
         {
             let defines = traceDefines(true, diffuse)
             let source  = stageSource(defines, TraceSource, true)
@@ -521,7 +543,7 @@ impl GlobalIllumination
             .traceRayQuery = .traceRayQuery and ready
         }
 
-        .traceVariant = .traceRayQuery ? hardware : (diffuse ? ProbeTraceVariant.DiffuseSoftware : .Software)
+        .traceVariant = .traceRayQuery ? hardware : software
         let pipeline = ref .tracePipelines[cast(u32, .traceVariant)]
         if interactive and not pipeline.isValid()
         {

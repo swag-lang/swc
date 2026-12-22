@@ -144,9 +144,10 @@ impl TracedReflections
     private func rayShaderSource(thinGlass = false, glassReflection = false, hardware = false)->String
     {
         var source = String.from("#version 450\n#define TRACED_REFLECTION_TRACE\n")
-        if hardware
+        // The glass trace selects its traversal in the shader.
+        if not glassReflection
         {
-            source += "#define TRACE_HARDWARE_ONLY\n"
+            source += RayScene.traversalDefine(hardware)
         }
 
         if not glassReflection
@@ -211,12 +212,16 @@ impl TracedReflections
         return {shaders: {glslCompute: source, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes}
     }
 
-    // Starts building the common reflection passes. A scene that can build a top level
-    // also prepares the variant that leaves the software BVH out of the hot trace shader.
+    // Starts building the reflection passes that every scene uses. The trace through the software
+    // BVH, which is slow to compile, waits for a scene without a top level on a device with ray queries.
     internal func preparePipelines(device: *VulkanDevice)
     {
-        let trace = traceSource(false)
-        device.prepareComputePipeline(traceDesc(trace, false))
+        if not device.caps.rayQuery
+        {
+            let trace = traceSource(false)
+            device.prepareComputePipeline(traceDesc(trace, false))
+        }
+
         device.prepareComputePipeline(screenDesc("tracedreflections.clear.comp", screenSource(ClearSource)))
         device.prepareComputePipeline(screenDesc("tracedreflections.screen.comp", screenSource(CandidateSource)))
         device.prepareComputePipeline(screenDesc("tracedreflections.resolve.comp", screenSource(ResolveSource)))
@@ -249,7 +254,7 @@ impl TracedReflections
             .hardwarePipeline = device.adoptCompute(traceDesc(source, true))
         }
 
-        if not .traceFor(hardware).isValid()
+        if not hardware and not .tracePipeline.isValid()
         {
             let source = traceSource(false)
             .tracePipeline = device.adoptCompute(traceDesc(source, false))

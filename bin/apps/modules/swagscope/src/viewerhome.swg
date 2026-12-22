@@ -127,6 +127,7 @@ struct ViewerHomeFolders
     useSystemPlaces:  bool
     useDrives:        bool
     allPlaces:        bool
+    driveList:        String     // File naming one drive per line in place of the machine's, for tests, maybe with a tab and a label.
 }
 
 impl ViewerHomeFolders
@@ -146,6 +147,7 @@ impl ViewerHomeFolders
         .system          = history.systemPlaces
         .useSystemPlaces = home.useSystemPlaces or history.home.useSystemPlaces
         .useDrives       = home.useDrives or history.home.useDrives
+        .driveList       = history.home.driveList
         .allPlaces       = home.explorer != null
 
         .generation = home.placesGeneration
@@ -190,7 +192,13 @@ impl ViewerHomeFolders
     {
         if drives
         {
-            .discoveredDrives = catch Directory.drives() orelse {}
+            .discoveredDrives = catch listDrives(.driveList) orelse {}
+
+            // A list that could not be read says nothing of the drives already known.
+            if .discoveredDrives.isEmpty()
+            {
+                .discoveredDrives = .drives
+            }
         }
 
         // Known folders can be redirected to an offline share, so resolve them here rather than
@@ -207,6 +215,41 @@ impl ViewerHomeFolders
                 .discoveredSystem.add(Env.getSpecialDirectory(kind))
             }
         }
+    }
+
+    // Linux also enumerates virtual filesystems. Keep the root and added or removable mounts.
+    private func listDrives(driveList: string)->Array!{String} fail
+    {
+        var result: #returntype
+        if driveList.count
+        {
+            let text = try File.readAllText(driveList)
+            for line in Tokenize.splitLines(text) where line.count
+            {
+                result.add(Tokenize.split(line, '\t'_u8)[0])
+            }
+
+            return result
+        }
+
+        for drive in try Directory.drives()
+        {
+            #static if #os != Swag.TargetOs.Windows
+            {
+                let path = drive.toString()
+                if path != "/" and
+                   not Utf8.startsWith(path, "/media/") and
+                   not Utf8.startsWith(path, "/mnt/") and
+                   not Utf8.startsWith(path, "/run/media/")
+                {
+                    continue
+                }
+            }
+
+            result.add(deref drive)
+        }
+
+        return result
     }
 
     mtd collectPlaces()
@@ -243,7 +286,6 @@ impl ViewerHomeFolders
         .submit(func|load, place|() { load.available = Directory.exists(place.folder) }, home, executor: ref .executor)
     }
 
-    // Linux also enumerates virtual filesystems. Keep the root and added or removable mounts.
     private mtd collectDrives()
     {
         var count = 0_u64
@@ -252,18 +294,6 @@ impl ViewerHomeFolders
             if not .allPlaces and count == MaxDrives
             {
                 return
-            }
-
-            #static if #os != Swag.TargetOs.Windows
-            {
-                let path = drive.toString()
-                if path != "/" and
-                   not Utf8.startsWith(path, "/media/") and
-                   not Utf8.startsWith(path, "/mnt/") and
-                   not Utf8.startsWith(path, "/run/media/")
-                {
-                    continue
-                }
             }
 
             var root = deref drive
@@ -473,6 +503,7 @@ struct ViewerHome
     placesGeneration: u64
     useSystemPlaces:  bool
     useDrives:        bool
+    driveList:        String     // File standing in for the drives of the machine, for tests.
     retiring:         bool
     scrollY:          f32     // How far the page is scrolled down.
 }

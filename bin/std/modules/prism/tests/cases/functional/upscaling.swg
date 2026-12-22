@@ -147,13 +147,13 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
         }
 
         Swag.require(Math.isEqualEpsilon(control.scale, 0.95, 1e-5))
-        for 40
+        for 80
         {
             control.observeCamera(camera)
             discard control.update(80, settings)
         }
 
-        Swag.require(control.scale == 0.75)
+        Swag.require(control.scale == settings.minScale)
     }
 }
 

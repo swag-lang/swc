@@ -217,6 +217,7 @@ const CONSOLE_TEXTMODE_BUFFER = 1_u32
 const MAX_PATH                = 260
 const DRIVE_NO_ROOT_DIR       = 1
 const DRIVE_REMOTE            = 4
+const SEM_FAILCRITICALERRORS  = 1_u32
 const LOCALE_NAME_MAX_LENGTH  = 85
 const INFINITE                = 0xFFFFFFFF
 const CREATE_SUSPENDED        = 0x00000004
@@ -745,6 +746,7 @@ const FIND_FIRST_EX_ON_DISK_ENTRIES_ONLY = 4
     #[BorrowSummary(0, observesExternal: false)]
     func GetLastError()->DWORD
     func SetLastError(dwErrCode: DWORD)
+    func SetThreadErrorMode(dwNewMode: DWORD, lpOldMode: maybe *DWORD)->BOOL
 
     func CompareStringOrdinal(lpString1: LPCWSTR, cchCount1: INT, lpString2: LPCWSTR, cchCount2: INT, bIgnoreCase: BOOL)->INT
 

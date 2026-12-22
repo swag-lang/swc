@@ -152,7 +152,14 @@ struct AppStrings
     explore_ListingOptions:        string = "Folder options"
     explore_View:                  string = "Choose View"     // Tooltip of the view choice in the window title bar.
     explore_FolderTree:            string = "Left Pane"
+    explore_CollapseAll:           string = "Collapse All"     // Command closing every open folder of the tree.
+    explore_ToggleSection:         string = "Fold or Unfold a Section"     // Command hiding or showing the rows of one section of the tree.
+    explore_MovePinUp:             string = "Move Up"          // Moves a pinned folder before the one above it.
+    explore_MovePinDown:           string = "Move Down"        // Moves a pinned folder after the one below it.
+    explore_MovePinTo:             string = "Move a Pinned Folder"     // Command giving a pinned folder another place among the pins.
+    explore_DriveSpace:            string = "% free of %"      // Tooltip of a drive: its free space, then its size.
     explore_ReadFolderTree:        string = "Read Left Pane State"
+    explore_FolderUnreadable:      string = "Can't be read. Retry?"     // Row under a folder of the tree; choosing it reads the folder again.
     explore_TreeMode:              string = "Tree View"
     explore_FlatMode:              string = "Flat View"
     explore_Organization:          string = "Arrange Thumbnails"     // Tooltip of the thumbnail arrangement choice.
@@ -954,6 +961,11 @@ struct AppStrings
     help_HiddenItems:                  string = "List hidden files and folders, faded, or leave them out."
     help_FolderTree:                   string = "Show or hide the linked pane on the left."
     help_ReadFolderTree:               string = "Report whether the left pane is open and visible."
+    help_CollapseAll:                  string = "Close every open folder of the tree."
+    help_ToggleSection:                string = "Hide or show the rows of one section of the tree."
+    help_MovePinUp:                    string = "Move a pinned folder one place up."
+    help_MovePinDown:                  string = "Move a pinned folder one place down."
+    help_MovePinTo:                    string = "Move a pinned folder to another place in its section."
     help_TreeMode:                     string = "Switch this Explorer between the folder tree and the flat view."
     help_ExploreBack:                  string = "Go back to the previous folder."
     help_ExploreForward:               string = "Go forward to the next folder."

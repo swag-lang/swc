@@ -186,7 +186,7 @@ internal impl Renderer
                        .settings.screenSpace.antiAliasing.transparencyResponse > 0
         if d.screenSpace
         {
-            try .screenSpace.prepareEffects(.device, FullScreenShader, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .deferredPipelines)
+            try .screenSpace.prepareEffects(.device, FullScreenShader, ref .settings, d.antiAliasing, d.reflects, d.opaqueCopy, .rayScene.frame.hasTop() or .awaitsTopLevel(), .deferredPipelines)
         }
 
         // Sharpening and output overlays run at the resolved size.
@@ -1303,7 +1303,7 @@ internal impl Renderer
                 }
 
                 let preview = me.awaitsStreamedAcceleration()
-                if (preview and screenSettings.diffuse.finalGather == .Adaptive) or
+                if (me.awaitsTopLevel() and screenSettings.diffuse.finalGather == .Adaptive) or
                    not me.screenSpace.gatherReady(screenSettings.diffuse.finalGather)
                 {
                     screenSettings.diffuse.finalGather = .Off

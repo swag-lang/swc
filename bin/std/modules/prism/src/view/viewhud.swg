@@ -379,6 +379,7 @@ internal enum ViewCookEvent
     Finished      // A cook that began ended.
     Failed        // A cook that began could not finish.
     Cancelled     // A cook stopped after its last owner released it.
+    Dropped       // A queued cook was given up before it began.
 }
 
 // Counts resource preparation for one kind of asset in the current scene.
@@ -428,10 +429,13 @@ internal impl ViewPrepareGroup
 }
 
 // Keeps each kind's final counts for the log's exit transition. Failures leave a dismissible warning.
+//
+// A pipeline compiles its shaders before the driver builds it, so one row counts both: the
+// shader compilations, which only some pipelines need, have no row of their own.
 internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks: [..] const ViewCookCount, activePipeline, failedPipeline: string)
 {
     var busy = false
-    for count in cooks where count.queued or count.cooking
+    for count, index in cooks where index != cast(u32, ViewCook.Shaders) and (count.queued or count.cooking)
     {
         busy = true
         break
@@ -439,7 +443,7 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
 
     if busy and not group.open
     {
-        hud.openGroup(PrepareGroup, "Cooking, compiling and streaming")
+        hud.openGroup(PrepareGroup, "Preparing scene")
     }
 
     for kind in ViewCook
@@ -451,7 +455,7 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
         let wasBusy = last.queued != 0 or last.cooking != 0
         let isBusy  = count.queued != 0 or count.cooking != 0
         let key     = cookKey(kind)
-        if isBusy or wasBusy
+        if kind != .Shaders and (isBusy or wasBusy)
         {
             if not wasBusy
             {
@@ -472,8 +476,9 @@ internal func logViewCooks(hud: *DebugDraw.Hud, group: *ViewPrepareGroup, cooks:
                     count.cooked != last.cooked or
                     count.failed != last.failed
             {
-                let label = kind == .Pipelines and activePipeline.count ? activePipeline : cookName(kind)
-                hud.setProgress(PrepareGroup, key, label, progress)
+                // A name stands for the whole row only while its pipeline is the last one building.
+                let named = kind == .Pipelines and count.cooking == 1 and activePipeline.count
+                hud.setProgress(PrepareGroup, key, named ? activePipeline : cookName(kind), progress)
             }
         }
 
@@ -521,7 +526,7 @@ private func cookName(kind: ViewCook)->string
     case .Geometry:    return "Streaming visible meshes"
     case .Images:      return "Streaming visible textures"
     case .Textures:    return "Cooking textures"
-    case .Pipelines:   return "Creating pipelines"
+    case .Pipelines:   return "Compiling shaders"
     }
 }
 

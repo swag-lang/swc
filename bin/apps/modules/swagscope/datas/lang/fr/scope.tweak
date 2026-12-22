@@ -417,9 +417,16 @@ home_RemovePinnedFolder Désépingler ce dossier
 explore_ListingOptions Options du dossier
 explore_View Vue
 explore_FolderTree Panneau gauche
+explore_CollapseAll Tout replier
+explore_ToggleSection Replier ou déplier une section
+explore_MovePinUp Monter
+explore_MovePinDown Descendre
+explore_MovePinTo Déplacer un dossier épinglé
+explore_DriveSpace % libres sur %
 explore_TreeMode Vue en arbre
 explore_FlatMode Vue à plat
 explore_ReadFolderTree Lire l’état du panneau gauche
+explore_FolderUnreadable Illisible. Réessayer ?
 explore_Organization Organiser les vignettes
 explore_ShowTileCaption Légendes des vignettes
 explore_Columns Colonnes
@@ -941,6 +948,11 @@ help_RemoveCriterion  Retirer un critère de la requête et garder les autres.
 help_HiddenItems  Lister les fichiers et dossiers masqués, estompés, ou les omettre.
 help_FolderTree  Afficher ou masquer le panneau lié à gauche.
 help_ReadFolderTree  Indiquer si le panneau gauche est ouvert et visible.
+help_CollapseAll  Refermer tous les dossiers ouverts de l’arbre.
+help_ToggleSection  Masquer ou afficher les lignes d’une section de l’arbre.
+help_MovePinUp  Monter un dossier épinglé d’une place.
+help_MovePinDown  Descendre un dossier épinglé d’une place.
+help_MovePinTo  Déplacer un dossier épinglé dans sa section.
 help_TreeMode  Basculer cet Explorateur entre la vue en arbre et la vue à plat.
 help_ExploreBack  Revenir au dossier précédent.
 help_ExploreForward  Avancer au dossier suivant.

@@ -345,8 +345,8 @@ impl RenderSettings
     //
     // The preset sets a pixel budget, a minimum scale and the sharpening of the upscaled frame.
     // [[Prism.DynamicResolution]] starts at the largest size the target and budget allow.
-    // The minimum on each axis is 50% of that size for `Low`, 60% for `Medium`, 75% for
-    // `High` and 85% for `UltraHigh`. The first two aim for 60 frames per second, the next
+    // The minimum on each axis is 50% of that size for `Low` and `High`, 60% for `Medium` and
+    // `UltraHigh`. The first two aim for 60 frames per second, the next
     // two for 30. `Reference` stays at the largest size.
     //
     // Every level but `Reference` enables every technique that a scene or a device can make free
@@ -480,7 +480,7 @@ impl RenderSettings
 
         case .High:
             .resolution.maxPixels               = 1920 * 1080
-            .resolution.minScale                = 0.75
+            .resolution.minScale                = 0.5
             .samples = 1
             .globalIllumination.rayBudget       = 131072
             .screenSpace.diffuse.samples        = 4
@@ -498,7 +498,7 @@ impl RenderSettings
 
         case .UltraHigh:
             .resolution.maxPixels               = 2560 * 1440
-            .resolution.minScale                = 0.85
+            .resolution.minScale                = 0.6
             .samples = 1
             .globalIllumination.rayBudget       = 262144
             .screenSpace.diffuse.samples        = 8

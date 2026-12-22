@@ -205,7 +205,7 @@ impl Renderer
         var proxyBound = -1_f32
         .probeSceneBounds      = {}
         .probeRayQueries       = false
-        .prepareHardwareProbes = false
+        .topPending            = false
         if RayScene.isSupported(.device)
         {
             // Every traced view measures its proxies against the same scene, whatever their order.
@@ -299,13 +299,7 @@ impl Renderer
             if let vulkan = .deferredPipelines where probesUsed
             {
                 let rayQueries = .probeRayQueries and .rayStructures.isBuilt()
-                .prepareHardwareProbes = rayQueries and (.meshStreaming or not vulkan.accelerationReady())
-                GlobalIllumination.prepareTracePipeline(vulkan, ref .rayScene, rayQueries and not .prepareHardwareProbes)
-                if rayQueries and not .prepareHardwareProbes
-                {
-                    // A frame can still need the software trace before the hardware pipeline is ready.
-                    GlobalIllumination.prepareTracePipeline(vulkan, ref .rayScene, false)
-                }
+                GlobalIllumination.prepareTracePipeline(vulkan, ref .rayScene, rayQueries)
             }
         }
 

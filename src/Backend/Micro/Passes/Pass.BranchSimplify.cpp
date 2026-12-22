@@ -90,6 +90,12 @@ namespace
     using CountTable         = FlatKeyMap<uint32_t>;
     using RetainedCountTable = TrackedClearFlatKeyMap<uint32_t>;
 
+    // Control never reaches the next instruction, and goes nowhere a label operand names.
+    bool isOpaqueExit(MicroInstrOpcode op)
+    {
+        return op == MicroInstrOpcode::Ret || op == MicroInstrOpcode::Trap || op == MicroInstrOpcode::JumpReg || op == MicroInstrOpcode::JumpTableData;
+    }
+
     struct ProgramLayout
     {
         std::vector<MicroInstrRef>    order;
@@ -105,6 +111,12 @@ namespace
         bool hasSubtract     = false;
         bool hasSetCondition = false;
         bool hasIntegerClear = false;
+
+        // Null past either end.
+        const MicroInstr* instructionAt(const MicroStorage& storage, size_t ordinal) const
+        {
+            return ordinal < order.size() ? storage.ptr(order[ordinal]) : nullptr;
+        }
 
         uint32_t ordinalOf(MicroInstrRef ref) const
         {
@@ -1364,8 +1376,7 @@ namespace
             const MicroInstr* prev = storage.ptr(layout.order[labelOrdinal - 1]);
             if (!prev)
                 return true;
-            if (prev->op == MicroInstrOpcode::Ret || prev->op == MicroInstrOpcode::Trap || prev->op == MicroInstrOpcode::JumpReg ||
-                prev->op == MicroInstrOpcode::JumpTableData)
+            if (isOpaqueExit(prev->op))
                 return false;
             const MicroInstrFlags    prevFlags = MicroInstr::info(prev->op).flags;
             const MicroInstrOperand* prevOps   = prevFlags.has(MicroInstrFlagsE::ConditionalJump) ? prev->ops(operands) : nullptr;
@@ -1419,8 +1430,7 @@ namespace
                 }
                 else
                 {
-                    if (inst->op == MicroInstrOpcode::Ret || inst->op == MicroInstrOpcode::Trap || inst->op == MicroInstrOpcode::JumpReg ||
-                        inst->op == MicroInstrOpcode::JumpTableData)
+                    if (isOpaqueExit(inst->op))
                         break;
                     --at;
                     continue;
@@ -2140,8 +2150,7 @@ namespace
                 }
                 else
                 {
-                    if (inst->op == MicroInstrOpcode::Ret || inst->op == MicroInstrOpcode::Trap || inst->op == MicroInstrOpcode::JumpReg ||
-                        inst->op == MicroInstrOpcode::JumpTableData)
+                    if (isOpaqueExit(inst->op))
                         break;
                     // Facts are matched by value, so a write of a register on the way only
                     // matters where it defines a tested value: above it, that value is gone,
@@ -3470,13 +3479,11 @@ namespace
         bool changed = false;
         for (uint32_t jumpOrdinal = static_cast<uint32_t>(count); jumpOrdinal > 0; --jumpOrdinal)
         {
-            const uint32_t    p        = jumpOrdinal - 1;
-            const MicroInstr* jumpInst = storage.ptr(layout.order[p]);
-            if (!jumpInst || jumpInst->op != MicroInstrOpcode::JumpCond)
-                continue;
-            const MicroInstrOperand* jumpOps = jumpInst->ops(operands);
-            uint32_t                 labelId = 0;
-            if (!jumpOps || jumpOps[0].cpuCond == MicroCond::Unconditional || !tryGetJumpTargetLabelId(labelId, *jumpInst, jumpOps))
+            const uint32_t           p        = jumpOrdinal - 1;
+            const MicroInstr*        jumpInst = storage.ptr(layout.order[p]);
+            const MicroInstrOperand* jumpOps  = jumpInst ? MicroPassHelpers::conditionalJumpOperands(*jumpInst, operands) : nullptr;
+            uint32_t                 labelId  = 0;
+            if (!jumpOps || !tryGetJumpTargetLabelId(labelId, *jumpInst, jumpOps))
                 continue;
             const auto* labelIt = layout.labelOrdinalById.find(labelId);
             if (!labelIt || *labelIt <= p)
@@ -3697,10 +3704,8 @@ namespace
         {
             const MicroInstrRef jumpRef  = layout.order[ordinal];
             MicroInstr*         jumpInst = storage.ptr(jumpRef);
-            if (!jumpInst || jumpInst->op != MicroInstrOpcode::JumpCond)
-                continue;
-            MicroInstrOperand* jumpOps = jumpInst->ops(operands);
-            if (!jumpOps || jumpOps[0].cpuCond == MicroCond::Unconditional)
+            MicroInstrOperand*  jumpOps  = jumpInst ? MicroPassHelpers::conditionalJumpOperands(*jumpInst, operands) : nullptr;
+            if (!jumpOps)
                 continue;
             uint32_t joinLabelId = 0;
             if (!tryGetJumpTargetLabelId(joinLabelId, *jumpInst, jumpOps))
@@ -3939,12 +3944,10 @@ namespace
         bool changed = false;
         for (size_t ordinal = 0; ordinal + 5 < layout.order.size(); ++ordinal)
         {
-            MicroInstr* branch = storage.ptr(layout.order[ordinal]);
-            if (!branch || branch->op != MicroInstrOpcode::JumpCond)
-                continue;
-            MicroInstrOperand* branchOps = branch->ops(operands);
+            MicroInstr*        branch    = storage.ptr(layout.order[ordinal]);
+            MicroInstrOperand* branchOps = branch ? MicroPassHelpers::conditionalJumpOperands(*branch, operands) : nullptr;
             uint32_t           elseLabel = 0;
-            if (!branchOps || branchOps[0].cpuCond == MicroCond::Unconditional || !tryGetJumpTargetLabelId(elseLabel, *branch, branchOps))
+            if (!branchOps || !tryGetJumpTargetLabelId(elseLabel, *branch, branchOps))
                 continue;
 
             const MicroInstr* thenInst = storage.ptr(layout.order[ordinal + 1]);
@@ -4056,10 +4059,8 @@ namespace
         {
             const MicroInstrRef jumpRef  = layout.order[ordinal];
             MicroInstr*         jumpInst = storage.ptr(jumpRef);
-            if (!jumpInst || jumpInst->op != MicroInstrOpcode::JumpCond)
-                continue;
-            MicroInstrOperand* jumpOps = jumpInst->ops(operands);
-            if (!jumpOps || jumpOps[0].cpuCond == MicroCond::Unconditional)
+            MicroInstrOperand*  jumpOps  = jumpInst ? MicroPassHelpers::conditionalJumpOperands(*jumpInst, operands) : nullptr;
+            if (!jumpOps)
                 continue;
             uint32_t joinLabelId = 0;
             if (!tryGetJumpTargetLabelId(joinLabelId, *jumpInst, jumpOps))
@@ -4484,8 +4485,8 @@ namespace
         };
 
         const size_t count  = layout.order.size();
-        const auto   instAt = [&](size_t index) -> const MicroInstr* {
-            return index < count ? storage.ptr(layout.order[index]) : nullptr;
+        const auto   instAt = [&](size_t index) {
+            return layout.instructionAt(storage, index);
         };
 
         bool                                        changed = false;
@@ -4687,8 +4688,8 @@ namespace
         const auto&          mentions        = scanPtr->mentions;
 
         const size_t count  = layout.order.size();
-        const auto   instAt = [&](size_t index) -> const MicroInstr* {
-            return index < count ? storage.ptr(layout.order[index]) : nullptr;
+        const auto   instAt = [&](size_t index) {
+            return layout.instructionAt(storage, index);
         };
 
         // `cmp X, imm; setcc T; R = T` (a byte copy), starting at `at`.
@@ -4858,8 +4859,8 @@ namespace
 
         using MicroOptimizationLimits::BranchSimplify::K_MAX_SHAPE;
         const size_t count  = layout.order.size();
-        const auto   instAt = [&](size_t index) -> const MicroInstr* {
-            return index < count ? storage.ptr(layout.order[index]) : nullptr;
+        const auto   instAt = [&](size_t index) {
+            return layout.instructionAt(storage, index);
         };
 
         bool               changed = false;
@@ -5055,8 +5056,8 @@ namespace
         auto&                labelReferences = scanPtr->labelReferences;
 
         const size_t count  = layout.order.size();
-        const auto   instAt = [&](size_t index) -> const MicroInstr* {
-            return index < count ? storage.ptr(layout.order[index]) : nullptr;
+        const auto   instAt = [&](size_t index) {
+            return layout.instructionAt(storage, index);
         };
         const auto unconditionalJumpOps = [&](const MicroInstr* inst) -> const MicroInstrOperand* {
             if (!inst || inst->op != MicroInstrOpcode::JumpCond)
@@ -6142,12 +6143,10 @@ namespace
 
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
         {
-            if (it->op != MicroInstrOpcode::JumpCond)
-                continue;
             const MicroInstrRef      jumpRef = it.current;
-            const MicroInstrOperand* jumpOps = it->ops(operands);
+            const MicroInstrOperand* jumpOps = MicroPassHelpers::conditionalJumpOperands(*it, operands);
             uint32_t                 joinId  = 0;
-            if (!jumpOps || jumpOps[0].cpuCond == MicroCond::Unconditional || !tryGetJumpTargetLabelId(joinId, *it, jumpOps))
+            if (!jumpOps || !tryGetJumpTargetLabelId(joinId, *it, jumpOps))
                 continue;
 
             // Before the jump: the copy of A into B, then the setcc of the
@@ -6497,12 +6496,9 @@ namespace
 
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
         {
-            if (it->op != MicroInstrOpcode::JumpCond)
-                continue;
-            const MicroInstrOperand* branchOps  = it->ops(operands);
+            const MicroInstrOperand* branchOps  = MicroPassHelpers::conditionalJumpOperands(*it, operands);
             uint32_t                 armLabelId = 0;
-            if (!branchOps || branchOps[0].cpuCond == MicroCond::Unconditional ||
-                !tryGetJumpTargetLabelId(armLabelId, *it, branchOps))
+            if (!branchOps || !tryGetJumpTargetLabelId(armLabelId, *it, branchOps))
                 continue;
 
             auto fallCopyIt = it;
@@ -6656,10 +6652,8 @@ namespace
         std::optional<FlatKeySet> claimedRefs; // instruction slot ids
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
         {
-            if (it->op != MicroInstrOpcode::JumpCond)
-                continue;
-            const MicroInstrOperand* firstJumpOps = it->ops(operands);
-            if (!firstJumpOps || firstJumpOps[0].cpuCond == MicroCond::Unconditional)
+            const MicroInstrOperand* firstJumpOps = MicroPassHelpers::conditionalJumpOperands(*it, operands);
+            if (!firstJumpOps)
                 continue;
             Candidate candidate;
             candidate.firstJumpRef = it.current;
@@ -7186,11 +7180,9 @@ namespace
 
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
         {
-            const MicroInstr& jumpInst = *it;
-            if (jumpInst.op != MicroInstrOpcode::JumpCond)
-                continue;
-            const MicroInstrOperand* jumpOps = jumpInst.ops(operands);
-            if (!jumpOps || jumpOps[0].cpuCond == MicroCond::Unconditional)
+            const MicroInstr&        jumpInst = *it;
+            const MicroInstrOperand* jumpOps  = MicroPassHelpers::conditionalJumpOperands(jumpInst, operands);
+            if (!jumpOps)
                 continue;
 
             Conversion    conversion;
@@ -9004,12 +8996,9 @@ namespace
 
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
         {
-            const MicroInstr& secondJumpInst = *it;
-            if (secondJumpInst.op != MicroInstrOpcode::JumpCond)
-                continue;
-            const MicroInstrOperand* secondJumpOps = secondJumpInst.ops(operands);
-            if (!secondJumpOps || secondJumpOps[0].cpuCond == MicroCond::Unconditional ||
-                !conditionSupportsConditionalMove(secondJumpOps[0].cpuCond))
+            const MicroInstr&        secondJumpInst = *it;
+            const MicroInstrOperand* secondJumpOps  = MicroPassHelpers::conditionalJumpOperands(secondJumpInst, operands);
+            if (!secondJumpOps || !conditionSupportsConditionalMove(secondJumpOps[0].cpuCond))
                 continue;
 
             Diamond diamond;
@@ -9131,11 +9120,9 @@ namespace
         diamonds.clear();
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
         {
-            const MicroInstr& jumpInst = *it;
-            if (jumpInst.op != MicroInstrOpcode::JumpCond)
-                continue;
-            const MicroInstrOperand* jumpOps = jumpInst.ops(operands);
-            if (!jumpOps || jumpOps[0].cpuCond == MicroCond::Unconditional)
+            const MicroInstr&        jumpInst = *it;
+            const MicroInstrOperand* jumpOps  = MicroPassHelpers::conditionalJumpOperands(jumpInst, operands);
+            if (!jumpOps)
                 continue;
 
             Diamond diamond;
@@ -9355,11 +9342,9 @@ namespace
         triangles.clear();
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
         {
-            const MicroInstr& jumpInst = *it;
-            if (jumpInst.op != MicroInstrOpcode::JumpCond)
-                continue;
-            const MicroInstrOperand* jumpOps = jumpInst.ops(operands);
-            if (!jumpOps || jumpOps[0].cpuCond == MicroCond::Unconditional)
+            const MicroInstr&        jumpInst = *it;
+            const MicroInstrOperand* jumpOps  = MicroPassHelpers::conditionalJumpOperands(jumpInst, operands);
+            if (!jumpOps)
                 continue;
 
             Triangle triangle;
@@ -9684,11 +9669,9 @@ namespace
         candidates.clear();
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
         {
-            const MicroInstr& jumpInst = *it;
-            if (jumpInst.op != MicroInstrOpcode::JumpCond)
-                continue;
-            const MicroInstrOperand* jumpOps = jumpInst.ops(operands);
-            if (!jumpOps || jumpOps[0].cpuCond == MicroCond::Unconditional)
+            const MicroInstr&        jumpInst = *it;
+            const MicroInstrOperand* jumpOps  = MicroPassHelpers::conditionalJumpOperands(jumpInst, operands);
+            if (!jumpOps)
                 continue;
 
             EarlyReturn candidate;

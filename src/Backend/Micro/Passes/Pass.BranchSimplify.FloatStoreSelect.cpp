@@ -979,11 +979,9 @@ bool BranchSimplify::convertFloatStoreTriangles(MicroPassContext& context)
     std::vector<MicroInstrRef> jumps;
     for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
     {
-        const MicroInstr& inst = *it;
-        if (inst.op != MicroInstrOpcode::JumpCond)
-            continue;
-        const MicroInstrOperand* ops = inst.ops(operands);
-        if (!ops || ops[0].cpuCond == MicroCond::Unconditional)
+        const MicroInstr&        inst = *it;
+        const MicroInstrOperand* ops  = MicroPassHelpers::conditionalJumpOperands(inst, operands);
+        if (!ops)
             continue;
         const MicroInstrRef next     = storage.findNextInstructionRef(it.current);
         const MicroInstr*   nextInst = next.isValid() ? storage.ptr(next) : nullptr;

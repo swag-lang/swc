@@ -283,6 +283,21 @@ namespace InstructionCombine
 
     MicroInstrRef singleDirectInstructionUse(const MicroSsaState& ssa, uint32_t valueId);
 
+    // Whether an access at `offset` starts before the `bytes` bytes at `rangeOffset` end. A
+    // displacement is signed: the end of an access that stops at the base, such as the eight bytes
+    // at `[b - 8]`, is zero and not the start of the address space.
+    constexpr bool startsBeforeEndOf(uint64_t offset, uint64_t rangeOffset, uint64_t bytes)
+    {
+        return static_cast<int64_t>(offset) < static_cast<int64_t>(rangeOffset + bytes);
+    }
+
+    // Whether two accesses through one base register share a byte. Different bases may alias, which
+    // the caller settles.
+    constexpr bool rangesOverlap(uint64_t firstOffset, uint64_t firstBytes, uint64_t secondOffset, uint64_t secondBytes)
+    {
+        return startsBeforeEndOf(firstOffset, secondOffset, secondBytes) && startsBeforeEndOf(secondOffset, firstOffset, firstBytes);
+    }
+
     // Whether `reg` holds a frame address where `atRef` reads it: the stack
     // pointer, or a chain of copies and constant-offset address computations
     // from it, followed through reaching definitions.

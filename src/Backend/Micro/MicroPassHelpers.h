@@ -357,6 +357,15 @@ namespace MicroPassHelpers
         }
     }
 
+    // The operands of a jump taken on a condition, null for any other instruction: an unconditional
+    // jump shares the opcode. Inline: the branch passes ask this of every instruction they scan.
+    template<typename INSTR, typename OPERANDS>
+    auto* conditionalJumpOperands(INSTR& inst, OPERANDS& operands)
+    {
+        auto* const ops = inst.op == MicroInstrOpcode::JumpCond ? inst.ops(operands) : nullptr;
+        return ops && ops[0].cpuCond != MicroCond::Unconditional ? ops : nullptr;
+    }
+
     // A natural loop on the per-instruction CFG: the header a back edge lands on, the tails those
     // back edges leave from, and the membership map of everything that reaches a tail without
     // leaving the header behind.

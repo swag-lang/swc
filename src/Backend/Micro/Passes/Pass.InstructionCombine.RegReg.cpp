@@ -587,15 +587,8 @@ namespace InstructionCombine
             std::array<const MicroInstrOperand*, 2> addresses;
             for (uint32_t i = 0; i < 2; ++i)
             {
-                if (defs[i].isInstruction(MicroInstrOpcode::LoadRegReg))
-                {
-                    const auto* copy = defs[i].inst->ops(*ctx.operands);
-                    if (!copy || copy[2].opBits != MicroOpBits::B64 || !copy[1].reg.isVirtualInt() ||
-                        ctx.ssa->transitiveInstructionUseCount(defs[i].valueId, 2) != 1)
-                        return false;
-                    copies[i] = defs[i].instRef;
-                    defs[i]   = ctx.ssa->reachingDef(copy[1].reg, copies[i]);
-                }
+                if (!skipSingleUseIntCopy(ctx, defs[i], copies[i], MicroOpBits::B64))
+                    return false;
                 if (!defs[i].isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem) ||
                     ctx.ssa->transitiveInstructionUseCount(defs[i].valueId, 2) != 1)
                     return false;
@@ -692,16 +685,8 @@ namespace InstructionCombine
             std::array<const MicroInstrOperand*, 2> shifts;
             for (uint32_t i = 0; i < 2; ++i)
             {
-                if (defs[i].isInstruction(MicroInstrOpcode::LoadRegReg))
-                {
-                    const auto* copy = defs[i].inst->ops(*ctx.operands);
-                    if (!copy || copy[2].opBits != bits || !copy[1].reg.isVirtualInt() ||
-                        ctx.ssa->transitiveInstructionUseCount(defs[i].valueId, 2) != 1)
-                        return false;
-                    copies[i] = defs[i].instRef;
-                    regs[i]   = copy[1].reg;
-                    defs[i]   = ctx.ssa->reachingDef(regs[i], copies[i]);
-                }
+                if (!skipSingleUseIntCopy(ctx, defs[i], regs[i], copies[i], bits))
+                    return false;
                 if (!defs[i].isInstruction(MicroInstrOpcode::OpBinaryRegImm) ||
                     ctx.ssa->transitiveInstructionUseCount(defs[i].valueId, 2) != 1)
                     return false;
@@ -858,15 +843,8 @@ namespace InstructionCombine
             for (uint32_t side = 0; side < 2; ++side)
             {
                 auto& def = defs[side];
-                if (def.isInstruction(MicroInstrOpcode::LoadRegReg))
-                {
-                    const auto* copy = def.inst->ops(*ctx.operands);
-                    if (!copy || getNumBits(copy[2].opBits) < getNumBits(bits) || !copy[1].reg.isVirtualInt() ||
-                        ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
-                        return false;
-                    copies[side] = def.instRef;
-                    def          = ctx.ssa->reachingDef(copy[1].reg, copies[side]);
-                }
+                if (!skipSingleUseIntCopy(ctx, def, copies[side], bits, CopyWidth::AtLeast))
+                    return false;
                 if (!def.isInstruction(MicroInstrOpcode::OpBinaryRegRegReg) ||
                     ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
                     return false;
@@ -1073,16 +1051,8 @@ namespace InstructionCombine
         bool readMaskedInput(MaskedInput& out, const Context& ctx, MicroReg reg, MicroInstrRef ref, MicroOpBits bits)
         {
             auto def = ctx.ssa->reachingDef(reg, ref);
-            if (def.isInstruction(MicroInstrOpcode::LoadRegReg))
-            {
-                const auto* copy = def.inst->ops(*ctx.operands);
-                if (!copy || !copy[1].reg.isVirtualInt() || getNumBits(copy[2].opBits) < getNumBits(bits) ||
-                    ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
-                    return false;
-                out.copyRef = def.instRef;
-                reg         = copy[1].reg;
-                def         = ctx.ssa->reachingDef(reg, out.copyRef);
-            }
+            if (!skipSingleUseIntCopy(ctx, def, reg, out.copyRef, bits, CopyWidth::AtLeast))
+                return false;
             if (!def.isInstruction() || ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
                 return false;
             const auto* ops = def.inst->ops(*ctx.operands);
@@ -1188,15 +1158,8 @@ namespace InstructionCombine
             std::array copies{MicroInstrRef::invalid(), MicroInstrRef::invalid()};
             for (uint32_t i = 0; i < 2; ++i)
             {
-                if (defs[i].isInstruction(MicroInstrOpcode::LoadRegReg))
-                {
-                    const auto* copy = defs[i].inst->ops(*ctx.operands);
-                    if (!copy || !copy[1].reg.isVirtualInt() || getNumBits(copy[2].opBits) < getNumBits(bits) ||
-                        ctx.ssa->transitiveInstructionUseCount(defs[i].valueId, 2) != 1)
-                        return false;
-                    copies[i] = defs[i].instRef;
-                    defs[i]   = ctx.ssa->reachingDef(copy[1].reg, copies[i]);
-                }
+                if (!skipSingleUseIntCopy(ctx, defs[i], copies[i], bits, CopyWidth::AtLeast))
+                    return false;
                 if (!defs[i].isInstruction(MicroInstrOpcode::OpUnaryReg) ||
                     ctx.ssa->transitiveInstructionUseCount(defs[i].valueId, 2) != 1)
                     return false;
@@ -1292,15 +1255,8 @@ namespace InstructionCombine
             {
                 auto          def = ctx.ssa->reachingDef(ops[side].reg, ref);
                 MicroInstrRef copyRef;
-                if (def.isInstruction(MicroInstrOpcode::LoadRegReg))
-                {
-                    const auto* copy = def.inst->ops(*ctx.operands);
-                    if (!copy || !copy[1].reg.isVirtualInt() || getNumBits(copy[2].opBits) < getNumBits(bits) ||
-                        ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
-                        continue;
-                    copyRef = def.instRef;
-                    def     = ctx.ssa->reachingDef(copy[1].reg, copyRef);
-                }
+                if (!skipSingleUseIntCopy(ctx, def, copyRef, bits, CopyWidth::AtLeast))
+                    continue;
                 if (!def.isInstruction(MicroInstrOpcode::OpUnaryReg) ||
                     ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
                     continue;
@@ -1387,16 +1343,8 @@ namespace InstructionCombine
             for (uint32_t side = 0; side < 2; ++side)
             {
                 auto& def = defs[side];
-                if (def.isInstruction(MicroInstrOpcode::LoadRegReg))
-                {
-                    const auto* copy = def.inst->ops(*ctx.operands);
-                    if (!copy || !copy[1].reg.isVirtualInt() || getNumBits(copy[2].opBits) < getNumBits(bits) ||
-                        ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
-                        return false;
-                    copies[side] = def.instRef;
-                    regs[side]   = copy[1].reg;
-                    def          = ctx.ssa->reachingDef(regs[side], copies[side]);
-                }
+                if (!skipSingleUseIntCopy(ctx, def, regs[side], copies[side], bits, CopyWidth::AtLeast))
+                    return false;
                 if (!def.isInstruction(MicroInstrOpcode::OpBinaryRegReg) ||
                     ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
                     return false;
@@ -1508,16 +1456,8 @@ namespace InstructionCombine
             for (uint32_t side = 0; side < 2; ++side)
             {
                 auto& def = defs[side];
-                if (def.isInstruction(MicroInstrOpcode::LoadRegReg))
-                {
-                    const auto* copy = def.inst->ops(*ctx.operands);
-                    if (!copy || copy[2].opBits != bits || !copy[1].reg.isVirtualInt() ||
-                        ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
-                        return false;
-                    copies[side] = def.instRef;
-                    regs[side]   = copy[1].reg;
-                    def          = ctx.ssa->reachingDef(regs[side], copies[side]);
-                }
+                if (!skipSingleUseIntCopy(ctx, def, regs[side], copies[side], bits))
+                    return false;
                 if (!def.isInstruction(MicroInstrOpcode::OpBinaryRegReg) ||
                     ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
                     return false;
@@ -1652,16 +1592,8 @@ namespace InstructionCombine
                 MicroReg      innerReg = ops[side].reg;
                 auto          def      = ctx.ssa->reachingDef(innerReg, ref);
                 MicroInstrRef resultCopy;
-                if (def.isInstruction(MicroInstrOpcode::LoadRegReg))
-                {
-                    const auto* copy = def.inst->ops(*ctx.operands);
-                    if (!copy || !copy[1].reg.isVirtualInt() || getNumBits(copy[2].opBits) < getNumBits(bits) ||
-                        ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
-                        continue;
-                    resultCopy = def.instRef;
-                    innerReg   = copy[1].reg;
-                    def        = ctx.ssa->reachingDef(innerReg, resultCopy);
-                }
+                if (!skipSingleUseIntCopy(ctx, def, innerReg, resultCopy, bits, CopyWidth::AtLeast))
+                    continue;
                 if (!def.isInstruction(MicroInstrOpcode::OpBinaryRegReg) ||
                     ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
                     continue;
@@ -1756,16 +1688,8 @@ namespace InstructionCombine
                 MicroReg      innerReg = ops[side].reg;
                 auto          def      = ctx.ssa->reachingDef(innerReg, ref);
                 MicroInstrRef resultCopy;
-                if (def.isInstruction(MicroInstrOpcode::LoadRegReg))
-                {
-                    const auto* copy = def.inst->ops(*ctx.operands);
-                    if (!copy || !copy[1].reg.isVirtualInt() || getNumBits(copy[2].opBits) < getNumBits(bits) ||
-                        ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
-                        continue;
-                    resultCopy = def.instRef;
-                    innerReg   = copy[1].reg;
-                    def        = ctx.ssa->reachingDef(innerReg, resultCopy);
-                }
+                if (!skipSingleUseIntCopy(ctx, def, innerReg, resultCopy, bits, CopyWidth::AtLeast))
+                    continue;
                 if (!def.isInstruction(MicroInstrOpcode::OpBinaryRegReg) ||
                     ctx.ssa->transitiveInstructionUseCount(def.valueId, 2) != 1)
                     continue;
@@ -1854,16 +1778,8 @@ namespace InstructionCombine
                 MicroReg      quotient     = ops[quotientSide].reg;
                 auto          quotientDef  = ctx.ssa->reachingDef(quotient, ref);
                 MicroInstrRef quotientCopy = MicroInstrRef::invalid();
-                if (quotientDef.isInstruction(MicroInstrOpcode::LoadRegReg))
-                {
-                    const auto* copy = quotientDef.inst->ops(*ctx.operands);
-                    if (!copy || copy[2].opBits != MicroOpBits::B64 || !copy[1].reg.isVirtualInt() ||
-                        ctx.ssa->transitiveInstructionUseCount(quotientDef.valueId, 2) != 1)
-                        continue;
-                    quotientCopy = quotientDef.instRef;
-                    quotient     = copy[1].reg;
-                    quotientDef  = ctx.ssa->reachingDef(quotient, quotientCopy);
-                }
+                if (!skipSingleUseIntCopy(ctx, quotientDef, quotient, quotientCopy, MicroOpBits::B64))
+                    continue;
                 if (!quotientDef.valid())
                     continue;
 
@@ -2105,16 +2021,8 @@ namespace InstructionCombine
                 MicroReg      productReg  = ops[side].reg;
                 auto          product     = ctx.ssa->reachingDef(productReg, ref);
                 MicroInstrRef productCopy = MicroInstrRef::invalid();
-                if (product.isInstruction(MicroInstrOpcode::LoadRegReg))
-                {
-                    const auto* copy = product.inst->ops(*ctx.operands);
-                    if (!copy || !copy[1].reg.isVirtualInt() || getNumBits(copy[2].opBits) < getNumBits(bits) ||
-                        ctx.ssa->transitiveInstructionUseCount(product.valueId, 2) != 1)
-                        continue;
-                    productCopy = product.instRef;
-                    productReg  = copy[1].reg;
-                    product     = ctx.ssa->reachingDef(productReg, productCopy);
-                }
+                if (!skipSingleUseIntCopy(ctx, product, productReg, productCopy, bits, CopyWidth::AtLeast))
+                    continue;
                 if (!product.isInstruction(MicroInstrOpcode::OpBinaryRegReg) ||
                     ctx.ssa->transitiveInstructionUseCount(product.valueId, 2) != 1)
                     continue;
@@ -2210,16 +2118,8 @@ namespace InstructionCombine
             std::array    regs{ops[0].reg, ops[1].reg};
             std::array    defs{ctx.ssa->reachingDef(regs[0], ref), ctx.ssa->reachingDef(regs[1], ref)};
             MicroInstrRef lhsCopy = MicroInstrRef::invalid();
-            if (defs[0].isInstruction(MicroInstrOpcode::LoadRegReg))
-            {
-                const MicroInstrOperand* copied = defs[0].inst->ops(*ctx.operands);
-                if (!copied || copied[2].opBits != bits || !copied[1].reg.isVirtualInt() ||
-                    ctx.ssa->transitiveInstructionUseCount(defs[0].valueId, 2) != 1)
-                    return false;
-                lhsCopy = defs[0].instRef;
-                regs[0] = copied[1].reg;
-                defs[0] = ctx.ssa->reachingDef(regs[0], lhsCopy);
-            }
+            if (!skipSingleUseIntCopy(ctx, defs[0], regs[0], lhsCopy, bits))
+                return false;
             if (regs[0] == regs[1])
                 return false;
             std::array<MicroSsaState::ReachingDef, 2> initial;

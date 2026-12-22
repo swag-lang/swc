@@ -1629,16 +1629,8 @@ namespace InstructionCombine
         MicroReg      productReg  = ops[0].reg;
         auto          product     = ctx.ssa->reachingDef(productReg, ref);
         MicroInstrRef productCopy = MicroInstrRef::invalid();
-        if (product.isInstruction(MicroInstrOpcode::LoadRegReg))
-        {
-            const auto* copy = product.inst->ops(*ctx.operands);
-            if (!copy || !copy[1].reg.isVirtualInt() || getNumBits(copy[2].opBits) < getNumBits(ops[2].opBits) ||
-                ctx.ssa->transitiveInstructionUseCount(product.valueId, 2) != 1)
-                return false;
-            productCopy = product.instRef;
-            productReg  = copy[1].reg;
-            product     = ctx.ssa->reachingDef(productReg, productCopy);
-        }
+        if (!skipSingleUseIntCopy(ctx, product, productReg, productCopy, ops[2].opBits, CopyWidth::AtLeast))
+            return false;
         if (!product.isInstruction(MicroInstrOpcode::OpBinaryRegReg) ||
             ctx.ssa->transitiveInstructionUseCount(product.valueId, 2) != 1)
             return false;

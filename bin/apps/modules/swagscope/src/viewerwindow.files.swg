@@ -629,6 +629,7 @@ impl ViewerWindow
         case TabCommands.OpenItem, ViewerCommands.OpenDefault, ViewerCommands.OpenWith:
             let index = explorer.selected
             if explorer.hasArchiveEntry(index) and explorer.readerEntryPath(index) == .logicalFile() and
+               explorer.entries[index].archiveIndex == .committedMemberRecord and
                (chosen == TabCommands.OpenItem or explorer.archiveEntryCanOpenExternally(index))
             {
                 explorer.runArchiveEntryAction(chosen, index)

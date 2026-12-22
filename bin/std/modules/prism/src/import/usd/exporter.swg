@@ -30,12 +30,17 @@ public struct ExportOptions
 //
 // Materials become `UsdPreviewSurface` networks. That surface has no sheen, iridescence,
 // anisotropy, volume, dispersion, diffuse transmission, specular tint, clearcoat normal or
-// transmission texture. These are left out, and so are material variants, tangents, texture
-// filters, light ranges, the second face of area lights, the infinite far plane or free aspect
-// ratio of a camera, and meshes, lights and cameras that no node places. A transmitting surface
-// becomes a transparent one, whose opacity is what it does not transmit. Vertex colors are always
-// stored, but a surface shows them only when its base color is plain white. Unlit materials become
-// emissive ones.
+// transmission texture, and shows vertex colors only when the base color is plain white. A
+// material that uses one of these also gets an OpenPBR network of MaterialX nodes, which
+// [[Prism.Usd.Importer]] and the renderers that know MaterialX prefer. For the others, a
+// transmitting surface becomes a transparent one, whose opacity is what it does not transmit.
+// OpenPBR has its own models of sheen and of volumes, so another renderer shows these close to
+// Prism, not equal; `prism:` attributes on the material keep what it has no input for. Unlit
+// materials become emissive ones.
+//
+// Material variants, tangents, texture filters, light ranges, the second face of area lights, the
+// infinite far plane or free aspect ratio of a camera, and meshes, lights and cameras that no node
+// places are left out.
 //
 // Images are encoded as PNG, or as OpenEXR when they are floating-point; one the importer left in
 // its file is copied when it is a PNG, JPEG or OpenEXR image.

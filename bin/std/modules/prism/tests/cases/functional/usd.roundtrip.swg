@@ -43,27 +43,6 @@ func mesh(name: string, material: u32 = NoMaterial)->Mesh
     return result
 }
 
-// Encodes `scene`, reads it back through the whole importer, and checks what must survive.
-func roundTrip(scene: Scene, format: Usd.FileFormat, options: Usd.ExportOptions = {})->Scene
-{
-    let bytes = expect Usd.encode(scene, format, options)
-    if format == .Package
-    {
-        var source = expect Usd.PackageSource.open(bytes.toSlice())
-        let name   = source.package.defaultLayer()
-        let layer  = expect Usd.readLayer(unwrap source.package.read(name), name)
-        let stage  = expect Usd.compose(layer, ref source)
-        Swag.require(stage.missing.isEmpty())
-        return expect Usd.buildScene(stage.layer, ref source, {})
-    }
-
-    var source = Usd.FileSource.create(null, Swag.U64.Max, 0)
-    let layer  = expect Usd.readLayer(bytes.toSlice(), "scene.usd")
-    let stage  = expect Usd.compose(layer, ref source)
-    Swag.require(stage.missing.isEmpty())
-    return expect Usd.buildScene(stage.layer, ref source, {})
-}
-
 func nodeNamed(scene: Scene, name: string)->u32
 {
     for ref node, index in scene.nodes where node.name == name
@@ -108,7 +87,7 @@ func requireNear(actual, expected: f32, tolerance = 1e-3_f32)
 
     for format in Formats
     {
-        let read = roundTrip(scene, format)
+        let read = roundTripUsd(scene, format)
         requireSameBounds(scene, read)
         Swag.require(read.triangleCount() == scene.triangleCount())
         Swag.require(read.nodes[nodeNamed(read, "Bäume")].children.count == 3)
@@ -153,7 +132,7 @@ func requireNear(actual, expected: f32, tolerance = 1e-3_f32)
 
     for format in Formats
     {
-        let read = roundTrip(scene, format)
+        let read = roundTripUsd(scene, format)
         Swag.require(read.lights.count == scene.lights.count and read.cameras.count == 2)
         for ref expected, index in scene.lights
         {
@@ -233,7 +212,7 @@ func requireNear(actual, expected: f32, tolerance = 1e-3_f32)
     scene.meshes[0].primitives.add(triangle(1))
     discard addNode(ref scene, Usd.NoNode, Node{mesh: 0})
 
-    let read = roundTrip(scene, .Package)
+    let read = roundTripUsd(scene, .Package)
     Swag.require(read.materials.count == 2)
     for ref material in read.materials
     {
@@ -318,7 +297,7 @@ func track(scene: Scene, node: u32, path: AnimationPath)->*const AnimationSample
 
     for format in Formats
     {
-        let read        = roundTrip(scene, format)
+        let read        = roundTripUsd(scene, format)
         let node        = nodeNamed(read, "Ball")
         let translation = track(read, node, .Translation)
         let scale       = track(read, node, .Scale)
@@ -391,7 +370,7 @@ func skinned(scene: Scene, vertex: u64)->Vector3
 
     for format in Formats
     {
-        let read = roundTrip(scene, format)
+        let read = roundTripUsd(scene, format)
         for vertex in 3
         {
             Swag.require(skinned(read, vertex).isEqualEpsilon(skinned(scene, vertex), 1e-4))
@@ -428,7 +407,7 @@ func skinned(scene: Scene, vertex: u64)->Vector3
 
     for format in Formats
     {
-        let read   = roundTrip(scene, format)
+        let read   = roundTripUsd(scene, format)
         var placed = 0
         for ref node, index in read.nodes where node.mesh != NoMesh
         {
@@ -449,7 +428,7 @@ func skinned(scene: Scene, vertex: u64)->Vector3
         Swag.require(placed == 1)
 
         // Without a clip, the rest weights are the ones of the mesh.
-        let still = roundTrip(scene, format, {animation: NoAnimation})
+        let still = roundTripUsd(scene, format, {animation: NoAnimation})
         Swag.require(still.animations.isEmpty())
         for ref node, index in still.nodes where node.mesh != NoMesh
         {
@@ -468,7 +447,7 @@ func skinned(scene: Scene, vertex: u64)->Vector3
     discard addNode(ref scene, Usd.NoNode, Node{light: 0, translation: {0, 0, 100}})
     for format in Formats
     {
-        let read = roundTrip(scene, format, {metersPerUnit: 0.01})
+        let read = roundTripUsd(scene, format, {metersPerUnit: 0.01})
         requireNear(read.bounds().max.x, 0.02, 1e-5)
         requireNear(read.lights[0].intensity, 0.1, 1e-4)
     }

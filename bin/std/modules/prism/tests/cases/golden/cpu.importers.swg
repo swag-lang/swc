@@ -26,6 +26,20 @@ using Core, Core.Math
     }
 }
 
+// The tinted glass and the lights of a scene show the same image once written to USD and read back.
+#[Swag.TestTag("golden")]
+#test
+{
+    var rig = expect GoldenRig.open()
+    defer rig.close()
+
+    var scene = expect Prism.Scene.load(testFixturePath("duo-split.glb"))
+    var read  = roundTripUsd(scene, .Package)
+    let given = expect rig.shoot(ref scene, 64)
+    let image = expect rig.shoot(ref read, 64)
+    Swag.require(countDifferent(given, image) == 0)
+}
+
 // The meshopt-compressed cube, with its buffers inlined, decodes into the same scene.
 #[Swag.TestTag("golden")]
 #test

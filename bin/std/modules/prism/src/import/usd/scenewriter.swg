@@ -38,6 +38,7 @@ struct SceneWriter
     root:             u32                         // `/Scene`.
     prototypes:       u32 = NoPrim                // Class holding the shared geometry, once there is some.
     materialPaths:    Array!{String}              // Path of the prim of each material.
+    tinted:           Array!{bool}                // Whether some vertices give each material a color.
     colored:          Array!{bool}                // Whether the diffuse color of each material is the vertex color.
     geometry:         Array!{SharedGeometry}      // Geometry that nodes place, by mesh and skin.
     skinned:          Array!{u32}                 // Nodes that place a skinned mesh.

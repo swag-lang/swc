@@ -12,6 +12,9 @@ struct FilterPlanes
     planes: [3] Array!{u8}
 }
 
+// The rows of one stage are independent, so workers take them by bands of this many cells.
+private const BandRows = 32_u32
+
 struct FrameFilters
 {
     private
@@ -32,11 +35,17 @@ impl FrameFilters
         var enhanced: bool
         if header.deblock.levels[0] or header.deblock.levels[1]
         {
+            let filters = me
             .prepareLevels(header)
             for plane in picture.planeCount where not plane or header.deblock.levels[plane + 1]
             {
-                .deblockEdges!{T}(state, plane, false)
-                .deblockEdges!{T}(state, plane, true)
+                for horizontal in [false, true]
+                {
+                    parallel for |filters, state, plane, horizontal| band in bandCount(header.rows)
+                    {
+                        filters.deblockEdges!{T}(state, plane, horizontal, cast(u32, band) * BandRows)
+                    }
+                }
             }
         }
 
@@ -44,7 +53,12 @@ impl FrameFilters
         if header.directional.enabled
         {
             .prepareSpare(picture, 0, true)
-            enhanceRows!{T}(state, ref .spares[0], 0, header.rows)
+            let target = ref .spares[0]
+            parallel for |state, target| band in bandCount(header.rows)
+            {
+                enhanceRows!{T}(state, target, cast(u32, band) * BandRows)
+            }
+
             swapPlanes(picture, ref .spares[0])
             enhanced = true
         }
@@ -131,7 +145,9 @@ impl FrameFilters
     }
 
     // Filters the edges of a plane in one direction: between columns, or between rows when `horizontal`.
-    private mtd deblockEdges!{T}(state: *FrameState, plane: u32, horizontal: bool)
+    //
+    // Handles the edges of one band of luma cells from `first` on.
+    private mtd deblockEdges!{T}(state: *FrameState, plane: u32, horizontal: bool, first: u32)
     {
         let header  = ref state.header
         let picture = unwrap state.picture
@@ -145,17 +161,24 @@ impl FrameFilters
         let backX   = horizontal ? 0_u32 : 1_u32 << shiftX
         let backY   = horizontal ? 1_u32 << shiftY : 0_u32
         let origin  = picture.planeAt!{T}(plane)
-        for row in cast(u32, horizontal) until rows
+        for row in max(first >> shiftY, cast(u32, horizontal)) until min((first + BandRows) >> shiftY, rows)
         {
             let cellY = (row << shiftY) | shiftY
-            for column in horizontal ? 0_u32 : 1_u32 until columns
+            var next  = horizontal ? 0_u32 : 1_u32
+            while next < columns
             {
+                let column = next
                 let cellX  = (column << shiftX) | shiftX
                 let block  = grid.at(cellX, cellY)
                 let size   = cast(u32, transformAt(state, block, plane, cellX, cellY))
                 let side   = cast(u32, horizontal ? TransformHeightLog2[size] : TransformWidthLog2[size])
                 let across = horizontal ? row : column
-                if across & ((1_u32 << (side - 2)) - 1)
+
+                // The rest of a transform holds no edge between columns, nor does a row of cells inside of one.
+                let cells  = 1_u32 << (TransformWidthLog2[size] - 2)
+                let inside = (across & ((1_u32 << (side - 2)) - 1)) != 0
+                next = horizontal and not inside ? column + 1 : (column | (cells - 1)) + 1
+                if inside
                 {
                     continue
                 }
@@ -163,8 +186,8 @@ impl FrameFilters
                 if block.skip and block.usesReferences()
                 {
                     let planeSize = plane ? planeBlockSize(block.size, shiftX, shiftY) : block.size
-                    let cells     = 1_u32 << (horizontal ? BlockRowsLog2[planeSize] : BlockColumnsLog2[planeSize])
-                    if across & (cells - 1)
+                    let extent    = 1_u32 << (horizontal ? BlockRowsLog2[planeSize] : BlockColumnsLog2[planeSize])
+                    if across & (extent - 1)
                     {
                         continue
                     }
@@ -238,8 +261,10 @@ private func edgeLevel(header: *const FrameHeader, edge, segment, reference, mov
     return cast(u32, level)
 }
 
-// Enhances the blocks of `rows` rows of cells from `first` on, from the picture to `target`.
-private func enhanceRows!{T}(state: *FrameState, target: *FilterPlanes, first, rows: u32)
+private func bandCount(rows: u32)->u32 => (rows + BandRows - 1) / BandRows
+
+// Enhances the blocks of one band of cells from `first` on, from the picture to `target`.
+private func enhanceRows!{T}(state: *FrameState, target: *FilterPlanes, first: u32)
 {
     let header  = ref state.header
     let filter  = ref header.directional
@@ -249,7 +274,7 @@ private func enhanceRows!{T}(state: *FrameState, target: *FilterPlanes, first, r
     let extra   = depth - 8
     let wide    = (header.columns + 15) >> 4
     var row     = first
-    while row < first + rows
+    while row < min(first + BandRows, header.rows)
     {
         var column: u32
         while column < header.columns
@@ -334,19 +359,38 @@ private func widenPlane!{T}(state: *FrameState, plane: u32, target: [*] u8, sour
     let shiftX  = plane ? picture.shiftX : 0
     let shiftY  = plane ? picture.shiftY : 0
     let stride  = picture.strides[plane]
-    upscaleRows!{T}(cast([*] T, target),
-                    stride,
-                    cast([*] const T, source),
-                    stride,
-                    (header.upscaledWidth + shiftX) >> shiftX,
-                    (header.width + shiftX) >> shiftX,
-                    ((header.columns * 4) >> shiftX) - 1,
-                    (header.height + shiftY) >> shiftY,
-                    picture.bitDepth)
+    let rows    = (header.height + shiftY) >> shiftY
+    parallel for |header, picture, target, source, shiftX, stride, rows| band in bandCount(rows)
+    {
+        let first = cast(u32, band) * BandRows
+        upscaleRows!{T}(cast([*] T, target) + cast(u64, first) * stride,
+                        stride,
+                        cast([*] const T, source) + cast(u64, first) * stride,
+                        stride,
+                        (header.upscaledWidth + shiftX) >> shiftX,
+                        (header.width + shiftX) >> shiftX,
+                        ((header.columns * 4) >> shiftX) - 1,
+                        min(BandRows, rows - first),
+                        picture.bitDepth)
+    }
 }
 
 // Restores a plane from the picture to `target`. `original` holds the samples before their enhancement.
 private func restorePlane!{T}(state: *FrameState, plane: u32, target: [*] u8, original: [*] const u8)
+{
+    let picture = unwrap state.picture
+    let shiftY  = plane ? picture.shiftY : 0
+
+    // Stripes start eight rows of luma higher than the superblocks.
+    let height  = (state.header.height + shiftY) >> shiftY
+    let stripes = (height + (8_u32 >> shiftY) + (64_u32 >> shiftY) - 1) / (64_u32 >> shiftY)
+    parallel for |state, plane, target, original| stripe in stripes
+    {
+        restoreStripe!{T}(state, plane, cast(u32, stripe), target, original)
+    }
+}
+
+private func restoreStripe!{T}(state: *FrameState, plane, index: u32, target: [*] u8, original: [*] const u8)
 {
     let header   = ref state.header
     let picture  = unwrap state.picture
@@ -364,48 +408,42 @@ private func restorePlane!{T}(state: *FrameState, plane: u32, target: [*] u8, or
     let step     = 64_u32 >> shiftY
     let scratch  = Memory.new!{RestorationScratch}()
     defer Memory.delete(scratch)
-    var top: u32
-    while top < height
+    let top     = index ? index * step - offset : 0
+    let bottom  = min((index + 1) * step - offset, height)
+    let unitRow = min((top + offset) >> sizeLog2, grid.rows - 1)
+    for unitColumn in grid.columns
     {
-        // Stripes start eight rows of luma higher than the superblocks.
-        let bottom  = min(((top + offset) / step + 1) * step - offset, height)
-        let unitRow = min((top + offset) >> sizeLog2, grid.rows - 1)
-        for unitColumn in grid.columns
+        let left  = unitColumn << sizeLog2
+        let right = unitColumn + 1 == grid.columns ? width : left + (1_u32 << sizeLog2)
+        let unit  = ref grid.units[cast(u64, unitRow) * grid.columns + unitColumn]
+        if unit.kind == .None
         {
-            let left  = unitColumn << sizeLog2
-            let right = unitColumn + 1 == grid.columns ? width : left + (1_u32 << sizeLog2)
-            let unit  = ref grid.units[cast(u64, unitRow) * grid.columns + unitColumn]
-            if unit.kind == .None
-            {
-                continue
-            }
-
-            var stripe = RestorationStripe{
-                samples: cast([*] const u8, source + cast(u64, top) * stride + left),
-                stride: stride,
-                width: right - left,
-                height: bottom - top,
-                columnsBefore: left,
-                columnsAfter: width - right}
-            for line in 2_u32
-            {
-                let above = top ? around + cast(u64, top - 1 - line) * stride : source
-                let below = bottom == height ? source + cast(u64, height - 1) * stride : around + cast(u64, min(bottom + line, height - 1)) * stride
-                stripe.above[line] = cast([*] const u8, above + left)
-                stripe.below[line] = cast([*] const u8, below + left)
-            }
-
-            let place = output + cast(u64, top) * stride + left
-            if unit.kind == .Wiener
-            {
-                restoreWiener!{T}(place, stride, ref stripe, unit.filter, picture.bitDepth, scratch)
-            }
-            else
-            {
-                restoreGuided!{T}(place, stride, ref stripe, unit.set, unit.weights[0], unit.weights[1], picture.bitDepth, scratch)
-            }
+            continue
         }
 
-        top = bottom
+        var stripe = RestorationStripe{
+            samples: cast([*] const u8, source + cast(u64, top) * stride + left),
+            stride: stride,
+            width: right - left,
+            height: bottom - top,
+            columnsBefore: left,
+            columnsAfter: width - right}
+        for line in 2_u32
+        {
+            let above = top ? around + cast(u64, top - 1 - line) * stride : source
+            let below = bottom == height ? source + cast(u64, height - 1) * stride : around + cast(u64, min(bottom + line, height - 1)) * stride
+            stripe.above[line] = cast([*] const u8, above + left)
+            stripe.below[line] = cast([*] const u8, below + left)
+        }
+
+        let place = output + cast(u64, top) * stride + left
+        if unit.kind == .Wiener
+        {
+            restoreWiener!{T}(place, stride, ref stripe, unit.filter, picture.bitDepth, scratch)
+        }
+        else
+        {
+            restoreGuided!{T}(place, stride, ref stripe, unit.set, unit.weights[0], unit.weights[1], picture.bitDepth, scratch)
+        }
     }
 }

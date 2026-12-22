@@ -180,7 +180,8 @@ impl MotionSearch
         while index < end and .contains(cast(s32, .column + offset + index), row)
         {
             let column = .column + offset + index
-            let length = max(min(.columns, .state.grid.at(column, cast(u32, row)).columns()), minimum)
+            let block  = .state.grid.at(column, cast(u32, row))
+            let length = max(min(.columns, block.columns()), minimum)
             .addNeighbor(column, cast(u32, row), length * 2)
             index += length
         }
@@ -197,7 +198,8 @@ impl MotionSearch
         while index < end and .contains(column, cast(s32, .row + offset + index))
         {
             let row    = .row + offset + index
-            let length = max(min(.rows, .state.grid.at(cast(u32, column), row).rows()), minimum)
+            let block  = .state.grid.at(cast(u32, column), row)
+            let length = max(min(.rows, block.rows()), minimum)
             .addNeighbor(cast(u32, column), row, length * 2)
             index += length
         }
@@ -547,7 +549,8 @@ impl MotionSearch
             var column = .column
             while column < min(header.columns, .column + .columns)
             {
-                if grid.at(column | 1, .row - 1).usesReferences()
+                let above = grid.at(column | 1, .row - 1)
+                if above.usesReferences()
                 {
                     return true
                 }
@@ -561,7 +564,8 @@ impl MotionSearch
             var row = .row
             while row < min(header.rows, .row + .rows)
             {
-                if grid.at(.column - 1, row | 1).usesReferences()
+                let left = grid.at(.column - 1, row | 1)
+                if left.usesReferences()
                 {
                     return true
                 }
@@ -585,7 +589,8 @@ impl MotionSearch
         .sampleCount = 0
         if .row > .firstRow
         {
-            let source = grid.at(.column, .row - 1).columns()
+            let above  = grid.at(.column, .row - 1)
+            let source = above.columns()
             if .columns <= source
             {
                 let offset = .column & (source - 1)
@@ -599,14 +604,16 @@ impl MotionSearch
                 while index < min(.columns, .state.header.columns - .column)
                 {
                     .addSample(left + cast(s32, index), top - 1, vector, ref scanned)
-                    index += min(.columns, grid.at(.column + index, .row - 1).columns())
+                    let block = grid.at(.column + index, .row - 1)
+                    index += min(.columns, block.columns())
                 }
             }
         }
 
         if .column > .firstColumn
         {
-            let source = grid.at(.column - 1, .row).rows()
+            let beyond = grid.at(.column - 1, .row)
+            let source = beyond.rows()
             if .rows <= source
             {
                 corner = corner and not (.row & (source - 1))
@@ -618,7 +625,8 @@ impl MotionSearch
                 while index < min(.rows, .state.header.rows - .row)
                 {
                     .addSample(left - 1, top + cast(s32, index), vector, ref scanned)
-                    index += min(.rows, grid.at(.column - 1, .row + index).rows())
+                    let block = grid.at(.column - 1, .row + index)
+                    index += min(.rows, block.rows())
                 }
             }
         }

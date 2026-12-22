@@ -1864,6 +1864,13 @@ void Sema::deferTopLevelCompilerRun(AstNodeRef nodeRef)
 void Sema::enqueueTopLevelSemaJob(AstNodeRef nodeRef)
 {
     auto* job = compiler().makeJob<SemaJob>(ctx(), *this, nodeRef);
+
+    // The declaration pass registered what the source declares. The job registers what a mixin
+    // expands, so the impl counts it until then.
+    const SymbolImpl* symImpl = frame().currentImpl();
+    if (symImpl && symImpl->isForStruct() && frame().currentInlinePayload())
+        job->trackMemberDeclaration(*symImpl);
+
     compiler().global().jobMgr().enqueue(*job, JobPriority::Normal, compiler().jobClientId());
 }
 

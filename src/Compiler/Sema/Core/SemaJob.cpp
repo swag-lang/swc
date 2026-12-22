@@ -1,6 +1,8 @@
 #include "pch.h"
 #include "Compiler/Sema/Core/SemaJob.h"
 #include "Compiler/Sema/Core/Sema.h"
+#include "Compiler/Sema/Symbol/Symbol.Impl.h"
+#include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/SourceFile.h"
 #include "Main/CompilerInstance.h"
 #include "Main/Global.h"
@@ -61,6 +63,33 @@ void SemaJob::describeSilentFailure(Diagnostic& diag) const
         diag.last().addSpan(failureRange_);
 }
 
+void SemaJob::trackMemberDeclaration(const SymbolImpl& symImpl)
+{
+    SWC_ASSERT(!memberDeclarationImpl_);
+    memberDeclarationImpl_ = &symImpl;
+    symImpl.beginMemberDeclaration();
+}
+
+// The rest of the declaration can depend on the lookup that waits, so a registered symbol is
+// enough. A declaration without a symbol, such as a condition, has queued its own by its end.
+void SemaJob::releaseMemberDeclaration(const JobResult result)
+{
+    if (!memberDeclarationImpl_)
+        return;
+    if (result == JobResult::Sleep && !sema_->viewSymbol(sema_->visit().root()).hasSymbol())
+        return;
+
+    const SymbolImpl& symImpl = *memberDeclarationImpl_;
+    const bool        isLast  = memberDeclarationImpl_->endMemberDeclaration();
+    memberDeclarationImpl_    = nullptr;
+    if (!isLast)
+        return;
+
+    CompilerInstance& compiler = sema_->compiler();
+    compiler.notifyAlive();
+    compiler.global().jobMgr().wake(WaitKey::name(symImpl.symStruct()->idRef(), TaskStateKind::SemaWaitImplRegistrations));
+}
+
 JobResult SemaJob::exec()
 {
 #if SWC_DEV_MODE
@@ -79,6 +108,7 @@ JobResult SemaJob::exec()
     }
 
     const JobResult result = sema_->exec();
+    releaseMemberDeclaration(result);
     if (result == JobResult::Sleep)
         return result;
     if (result == JobResult::Error)

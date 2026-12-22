@@ -44,6 +44,12 @@ public:
     IdentifierRef pendingRegistrationTargetIdRef() const noexcept { return pendingRegistrationTargetIdRef_; }
     void          setPendingRegistrationTargetIdRef(IdentifierRef idRef) noexcept { pendingRegistrationTargetIdRef_ = idRef; }
 
+    // Declarations a mixin expands in the impl are registered by jobs of their own, which can start
+    // after the impl completes. A lookup that needs every member waits for this count.
+    bool hasPendingMemberDeclarations() const noexcept { return pendingMemberDeclarations_.load(std::memory_order_acquire) != 0; }
+    void beginMemberDeclaration() const noexcept { pendingMemberDeclarations_.fetch_add(1, std::memory_order_relaxed); }
+    bool endMemberDeclaration() const noexcept { return pendingMemberDeclarations_.fetch_sub(1, std::memory_order_acq_rel) == 1; }
+
     AstNodeRef genericBlockRef() const noexcept { return genericBlockRef_; }
     void       setGenericBlockRef(AstNodeRef nodeRef) noexcept { genericBlockRef_ = nodeRef; }
 
@@ -75,6 +81,8 @@ private:
     mutable std::atomic<uint32_t> interfaceMethodTablePublishedRef_ = ConstantRef::invalid().get();
 
     mutable std::atomic<bool> missingMethodReported_ = false;
+
+    mutable std::atomic<uint32_t> pendingMemberDeclarations_ = 0;
 
     union
     {

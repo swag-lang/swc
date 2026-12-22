@@ -6,6 +6,7 @@
 
 SWC_BEGIN_NAMESPACE();
 
+class SymbolImpl;
 class SymbolNamespace;
 
 class SemaJob : public Job
@@ -15,6 +16,7 @@ class SemaJob : public Job
     std::unique_ptr<Sema> sema_;
     SymbolNamespace*      moduleNamespace_          = nullptr;
     SymbolFunction*       lazyFunction_             = nullptr;
+    const SymbolImpl*     memberDeclarationImpl_    = nullptr;
     bool                  enqueueFullPassAfterDecl_ = false;
     // Where the walk stood when it returned an error, kept after the Sema is released.
     SourceCodeRange failureRange_;
@@ -25,6 +27,7 @@ class SemaJob : public Job
 #endif
 
     void recordFailure();
+    void releaseMemberDeclaration(JobResult result);
 
 public:
     static constexpr auto K = JobKind::Sema;
@@ -37,6 +40,9 @@ public:
     // Analyzes the deferred body of 'function' for a consumer that reached it without a caller
     // analysis to complete it, such as native code generation.
     SemaJob(const TaskContext& ctx, NodePayload& nodePayloadContext, SymbolFunction& function);
+
+    // Keeps the members of 'symImpl' pending until this job has registered its declaration.
+    void trackMemberDeclaration(const SymbolImpl& symImpl);
 
     JobResult exec() override;
     void      describeSilentFailure(Diagnostic& diag) const override;

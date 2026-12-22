@@ -699,6 +699,8 @@ Result SymbolStruct::waitPendingImplMembers(Sema& sema, const SourceCodeRef& cod
 
         if (!symImpl->isSemaCompleted())
             return sema.waitSemaCompleted(symImpl, codeRef);
+        if (symImpl->hasPendingMemberDeclarations())
+            return sema.waitImplRegistrations(idRef(), codeRef);
     }
 
     return Result::Continue;

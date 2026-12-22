@@ -219,7 +219,7 @@ acting on an entry that proposes a boundary change.
   indices, lowered to AVX2 `vpgatherdd`. Scatter, compress and expand have no surface. The
   earlier gather timings were taken while the SIMD wrappers were still cross-module calls,
   so they do not establish the operation's cost. They are not evidence behind the
-  gather-driven rejections in std.pixel.image.054 and std.video.018 either.
+  gather-driven rejections in std.pixel.image.054 either.
 - Next: time the inlined `vpgatherdd` against scalar lane loads on a hot-LUT
   microbenchmark and in one consumer, then specify bounds and aliasing semantics for
   indexed loads/stores and mask compaction/expansion, with a cost model allowed to pick

@@ -491,8 +491,12 @@ are also available.
 - `MIDI` parses Standard MIDI Files into a dedicated piano roll. It shows musical duration,
   tempo changes, meter, key signature, General MIDI instrument and percussion names, named tracks
   with channel and key ranges, and note ranges; notes can be selected from the keyboard. Its options choose an all-tracks or
-  per-track view, the pitch names and the keyboard width, and it provides horizontal zoom through the common zoom control without
-  synthesizing or executing file content.
+  per-track view, the pitch names and the keyboard width, and it provides horizontal zoom through the common zoom control.
+  The score plays through the synthesizer of the `audio` module, `Audio.Midi`: simple voices for the General MIDI families and
+  the percussion kit, computed in Swag. This is a decision, not a stopgap: no SoundFont is read and no sound bank is shipped, so
+  every machine plays the same samples and there is no bank to license. The play head follows tempo changes, a press on
+  the time moves it, and tracks can be muted or soloed. Without an audio output the score plays silently against a clock and
+  everything else works the same. The tracks of a format 2 file are independent pieces, so only a file with one of them plays.
 - `Archive` opens ZIP and ZIP64 containers, including JAR, APK, EPUB, office and package formats,
   as well as TAR (ustar and PAX, with link targets), GZIP and `.tar.gz` (including concatenated
   members with per-member CRC-32 verification), `.tar.zst`, `.tar.bz2` and `.tar.xz` (up to 64 MiB of
@@ -636,7 +640,8 @@ Home for the start. Paged viewers share Previous, `page / total`, and Next in th
 panel, with `Ctrl+PageUp` / `Ctrl+PageDown`; endpoints are disabled. EPUB chapters and comic pages
 use this group too. Comics contribute their embedded image controls to the same footer. Zoom is always a percentage
 at the right of the bottom line, with `Ctrl++`, `Ctrl+-`, `Ctrl+0` and `Ctrl+Wheel`. In MIDI,
-`Ctrl+Shift++`, `Ctrl+Shift+-` and `Ctrl+Shift+Wheel` change pitch spacing separately.
+`Ctrl+Shift++`, `Ctrl+Shift+-` and `Ctrl+Shift+Wheel` change pitch spacing separately. The plain arrows and Home
+move through the score there, so its ten-second seeks, volume and return to the start take Ctrl.
 An installer may run `swagscope.exe --register-file-types`; normal launches never write the registry.
 
 The image and video controls offer the same play-mode button, and the lens the same modes. They decide what follows a file

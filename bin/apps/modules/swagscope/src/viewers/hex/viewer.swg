@@ -65,6 +65,11 @@ private func loadDocument(fileName: string)->Loaded fail
         fail InvalidFormatError{Errors.mkString(result.document.failureReason)}
     }
 
+    if not result.document.openWindowStream(fileName)
+    {
+        fail InvalidFormatError{Errors.mkString(result.document.failureReason)}
+    }
+
     let resident = Math.min(result.document.fileSize, WindowSize)
     if resident and not result.document.ensure(0, resident)
     {
@@ -541,7 +546,7 @@ impl Panel
     // A false result means a worker still borrows the view; the host polls again.
     mtd retire()->bool
     {
-        if not .load.retire() or not .analysis.retire()
+        if not .load.retire() or not .analysis.retire() or not .grid.windowLoad.retire()
         {
             return false
         }
@@ -982,6 +987,14 @@ impl Panel
     {
         .tabs.follow(.grid.caret)
 
+        // The bytes under a caret that jumped far away are described when they arrive. Until then
+        // the inspector keeps the last value beside the address it was read at.
+        if .grid.awaitsCaret()
+        {
+            .refreshDetails()
+            return
+        }
+
         with let view = .inspectorView
         {
             .headline.clear()
@@ -1216,7 +1229,7 @@ impl Panel
         let percent      = fileSize > 1 ? cast(f64, .grid.caret) * 100 / cast(f64, fileSize - 1) : 0_f64
         let hexCaret     = Format.toString("0x%{X}", .grid.caret)
         let decimalCaret = Format.toString("%", .grid.caret)
-        var value        = .inspectorView.headline.isEmpty() ? String.from("—") : .inspectorView.headline
+        var value        = .inspectorView.headline.isEmpty() or .grid.awaitsCaret() ? String.from("—") : .inspectorView.headline
         value.replace(" ", "")
         if .grid.hasSelection()
         {
@@ -1431,6 +1444,7 @@ impl Panel
         {
             result.load.start(host.fileName(), ref loadDocument, result)
         }
+
         return result
     }
 
@@ -1507,6 +1521,11 @@ impl Panel
                 view.refreshInspector()
                 view.copyBytesButton.enable(view.grid.hasSelection())
                 view.copyFormatsButton.enable(view.grid.hasSelection())
+            }
+
+            .sigBytesArrived += func|view = me|(_)
+            {
+                view.refreshInspector()
             }
 
             .sigZoomChanged += func|view = me|(_)

@@ -944,6 +944,7 @@ struct AstCastExpr : AstNodeT<AstNodeId::CastExpr, AstCastExprFlagsE>
     Result codeGenPreNodeChild(const CodeGen& codeGen, const AstNodeRef& childRef) const;
     Result codeGenPostNode(CodeGen& codeGen) const;
 
+    Result     semaPreNodeChild(Sema& sema, const AstNodeRef& childRef) const;
     Result     semaPostNode(Sema& sema);
     AstNodeRef semaClone(Sema& sema, const CloneContext& cloneContext) const;
 };

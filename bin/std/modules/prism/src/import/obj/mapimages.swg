@@ -9,7 +9,7 @@ private const DefaultMaxShininess = 1000_f32
 // `shininess`: the microfacet roughness is `sqrt(2 / (shininess + 2))`, the square of the perceptual one.
 func roughnessFromShininess(shininess: f32)->f32 => Math.sqrt(Math.sqrt(2 / (Math.max(shininess, 0) + 2)))
 
-private func scalarChannel(color: Pixel.Color, channel: MapChannel)->u8
+func scalarChannel(color: Pixel.Color, channel: MapChannel)->u8
 {
     switch #complete channel
     {

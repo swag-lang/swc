@@ -3,7 +3,7 @@
 
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 10, planes of different depths, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns slice headers, reference lists, and prediction weights.
 //
 
@@ -39,6 +39,18 @@ struct SliceHeader
     deblockIdc:     u32
     alphaOffset:    s32
     betaOffset:     s32
+    groupCycle:     u32     // How far the first slice group has grown.
+}
+
+// The residual of a slice that codes it apart from its prediction, section 7.3.2.9. The slice reads
+// everything else from its own data.
+struct SlicePartitions
+{
+    isUsed:     bool
+    hidesInter: bool     // Intra macroblocks do not count the coefficients of inter ones.
+    id:         u32
+    present:    [2] bool
+    bits:       [2] BitReader     // The residual of intra macroblocks, then of inter ones.
 }
 
 // One resolved reference picture of a slice, with its explicit prediction weights.
@@ -106,10 +118,12 @@ struct Slice
     // field macroblocks use in a frame that mixes both.
     activeRefs: maybe [*] RefPic
 
-    currentPoc: s32              // Order count of the picture before its own marking rebases it.
-    target:     maybe *Frame     // The picture its macroblocks are reconstructed into.
-    fieldScan:  bool             // Its macroblocks belong to a field: field scans and contexts.
-    scanOrders: u64              // Where the orders of that scan start in `ResidualOrder`.
+    currentPoc: s32                    // Order count of the picture before its own marking rebases it.
+    target:     maybe *Frame           // The picture its macroblocks are reconstructed into.
+    fieldScan:  bool                   // Its macroblocks belong to a field: field scans and contexts.
+    groupMap:   maybe [*] const u8     // The slice group of each macroblock, when there are several.
+    partitions: SlicePartitions
+    scanOrders: u64     // Where the orders of that scan start in `ResidualOrder`.
 
     // A macroblock reconstructed as soon as it is parsed consumes its coefficients and its
     // extra motion regions immediately, so one scratch record serves the whole slice instead of
@@ -191,17 +205,18 @@ impl Slice
         dec.sps = sps
         .pps    = pps
 
+        // The sequence set may have changed since the picture set was read.
+        if pps.groups.count > 1 and (pps.groups.mbCount != cast(u32, (sps.mbWidth * sps.mbHeight)) or not sps.frameMbsOnly)
+        {
+            fail InvalidFormatError{"H.264 slice groups do not fit the picture"}
+        }
+
         if sps.separateColourPlanes
         {
-            if not isIdr and .header.type != SliceTypeP
-            {
-                fail UnsupportedFormatError{"video decoder can only decode IDR and P slices in H.264 separate colour planes"}
-            }
-
             let plane = .bits.read(2)
-            if plane > 2 or not refIdc
+            if plane > 2
             {
-                fail InvalidFormatError{"H.264 separate colour plane slice needs a plane id from 0 to 2 and a reference NAL"}
+                fail InvalidFormatError{"H.264 separate colour plane slice needs a plane id from 0 to 2"}
             }
 
             .header.colourPlaneId = cast(u8, plane)
@@ -241,15 +256,15 @@ impl Slice
             .header.pocLsb = .bits.read(sps.log2MaxPocLsb)
             if pps.picOrderPresent and not isField
             {
-                .header.deltaPocBottom = .bits.se()
+                .header.deltaPocBottom = .bits.seBounded()
             }
         }
         else if sps.pocType == 1 and not sps.deltaPocAlwaysZero
         {
-            .header.deltaPoc0 = .bits.se()
+            .header.deltaPoc0 = .bits.seBounded()
             if pps.picOrderPresent and not isField
             {
-                .header.deltaPoc1 = .bits.se()
+                .header.deltaPoc1 = .bits.seBounded()
             }
         }
 
@@ -313,7 +328,13 @@ impl Slice
                     fail InvalidFormatError{"H.264 slice carries an unknown reference-list modification"}
                 }
 
-                .listOps[list].add(ListOp{kind, .bits.ue()})
+                let value = .bits.ue()
+                if value > 0x1_FFFF
+                {
+                    fail InvalidFormatError{"H.264 slice reorders an impossible reference"}
+                }
+
+                .listOps[list].add(ListOp{kind, value})
                 if .listOps[list].count > 64
                 {
                     fail InvalidFormatError{"H.264 slice carries more list modifications than references"}
@@ -401,6 +422,12 @@ impl Slice
                         operation.arg0 = .bits.ue()
                     }
 
+                    // Neither a difference of picture numbers nor a long-term index is larger.
+                    if operation.arg0 > 0x1_FFFF or operation.arg1 > 0x1_FFFF
+                    {
+                        fail InvalidFormatError{"H.264 slice marks an impossible reference"}
+                    }
+
                     dec.mmcoOps.add(operation)
                     if dec.mmcoOps.count > 64
                     {
@@ -443,7 +470,7 @@ impl Slice
             fail InvalidFormatError{"H.264 slice declares an unknown CABAC initialization"}
         }
 
-        .header.qp = pps.initQp + .bits.se()
+        .header.qp = pps.initQp + .bits.seBounded()
         if .header.qp < -sps.qpOffset() or .header.qp > 51
         {
             fail InvalidFormatError{"H.264 slice declares an out-of-range QP"}
@@ -459,9 +486,21 @@ impl Slice
 
             if .header.deblockIdc != 1
             {
-                .header.alphaOffset = .bits.se() * 2
-                .header.betaOffset  = .bits.se() * 2
+                let alpha = .bits.seBounded()
+                let beta  = .bits.seBounded()
+                if Math.abs(alpha) > 6 or Math.abs(beta) > 6
+                {
+                    fail InvalidFormatError{"H.264 slice declares an out-of-range deblocking offset"}
+                }
+
+                .header.alphaOffset = alpha * 2
+                .header.betaOffset  = beta * 2
             }
+        }
+
+        if pps.groups.evolves()
+        {
+            .header.groupCycle = .bits.read(pps.groups.cycleBits(cast(u32, (sps.mbWidth * sps.mbHeight))))
         }
 
         if .bits.overran

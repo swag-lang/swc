@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 10, planes of different depths, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns macroblock syntax, residuals, motion data, and reconstruction scheduling.
 //
 #global namespace H264
@@ -1507,6 +1507,12 @@ impl Slice
     #[Swag.Inline]
     mtd advanceMb()
     {
+        if .groupMap
+        {
+            .advanceInGroup()
+            return
+        }
+
         .mbAddr += 1
         .mbX    += 1
         if .mbX == .dec!.sps!.mbWidth
@@ -1528,6 +1534,23 @@ impl Slice
                 .dec.scheduleParsedRows(cast(u32, .mbY))
             }
         }
+    }
+
+    // Moves to the next macroblock of the slice group.
+    private mtd advanceInGroup()
+    {
+        let sps     = unwrap .dec!.sps
+        let map     = unwrap .groupMap
+        let mbCount = cast(u32, (sps.mbWidth * sps.mbHeight))
+        let group   = map[.mbAddr]
+        .mbAddr += 1
+        while .mbAddr < mbCount and map[.mbAddr] != group
+        {
+            .mbAddr += 1
+        }
+
+        .mbX = cast(s32, .mbAddr) % sps.mbWidth
+        .mbY = cast(s32, .mbAddr) / sps.mbWidth
     }
 
     // Parses one full macroblock with CAVLC entropy coding.
@@ -1622,13 +1645,36 @@ impl Slice
         }
 
         mb.qp = .qp
-        if .dec.sps!.bitDepth > 8
+        if .partitions.isUsed
+        {
+            try .parsePartitionedResidual(mb)
+        }
+        else if .dec.sps!.bitDepth > 8
         {
             try .parseResidualCavlc!{s32}(mb)
         }
         else
         {
             try .parseResidualCavlc!{s16}(mb)
+        }
+    }
+
+    // Parses a residual that lies in another partition than the rest of the macroblock. A macroblock
+    // whose partition is missing has none.
+    private mtd parsePartitionedResidual(mb: *Mb) fail
+    {
+        let part = mb.class == MbClassInter ? 1_u64 : 0_u64
+        if not .partitions.present[part]
+        {
+            return
+        }
+
+        Core.swap(ref .bits, ref .partitions.bits[part])
+        defer Core.swap(ref .bits, ref .partitions.bits[part])
+        try .parseResidualCavlc!{s16}(mb)
+        if .bits.overran
+        {
+            fail InvalidFormatError{"H.264 slice data partition is truncated"}
         }
     }
 
@@ -1848,6 +1894,11 @@ impl Slice
     // Reads the raw samples of an I_PCM macroblock.
     mtd parsePcm(mb: *Mb) fail
     {
+        if .partitions.isUsed
+        {
+            fail UnsupportedFormatError{"video decoder does not support raw macroblocks in H.264 data partitions"}
+        }
+
         let dec   = unwrap .dec
         var frame = unwrap dec.current
         if .pair.isField
@@ -3004,7 +3055,7 @@ impl Slice
             return -1
         }
 
-        if neighbor.info!.compact
+        if neighbor.info!.compact or .hidesCounts(mb, neighbor)
         {
             return 0
         }
@@ -3018,6 +3069,11 @@ impl Slice
 
         return cast(s32, (plane == 1 ? dec.nonZeroCb[index] : dec.nonZeroCr[index]))
     }
+
+    // Tells whether `mb` ignores the coefficients of `neighbor`: a constrained intra macroblock can
+    // decode without the partition that holds the residual of inter ones.
+    #[Swag.Inline]
+    mtd const hidesCounts(mb: *Mb, neighbor: *const MbNeighbor)->bool => .partitions.hidesInter and mb.class != MbClassInter and neighbor.info!.class == MbClassInter
 
     // Predicted nonzero count for one chroma block.
     mtd const chromaNc(mb: *Mb, plane: u32, bx, by: s32)->s32
@@ -3058,7 +3114,7 @@ impl Slice
             return -1
         }
 
-        if neighbor.info!.compact
+        if neighbor.info!.compact or .hidesCounts(mb, neighbor)
         {
             return 0
         }

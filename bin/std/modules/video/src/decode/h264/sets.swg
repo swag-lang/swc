@@ -3,7 +3,7 @@
 
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 10, planes of different depths, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns sequence and picture parameter-set parsing and capability checks.
 //
 
@@ -166,6 +166,7 @@ struct Pps
     constrainedIntra:       bool
     redundantPicCntPresent: bool
     transform8x8:           bool
+    groups:                 SliceGroups
 
     // Dequantization multiplier per list, QP, and raster position, with the `QP / 6` shift
     // folded in: a 4x4 level dequantizes as `(level * dequant4 + 8) >> 4`, an 8x8 one as
@@ -396,7 +397,7 @@ impl Sps
         }
 
         .log2MaxFrameNum = log2MaxFrameNumMinus4 + 4
-        .pocType         = cast(u8, bits.ue())
+        .pocType         = cast(u8, Math.min(bits.ue(), 3))
         switch .pocType
         {
         case 0:
@@ -408,8 +409,8 @@ impl Sps
 
         case 1:
             .deltaPocAlwaysZero   = bits.bit() != 0
-            .offsetForNonRefPic   = bits.se()
-            .offsetForTopToBottom = bits.se()
+            .offsetForNonRefPic   = bits.seBounded()
+            .offsetForTopToBottom = bits.seBounded()
             let cycleCount = bits.ue()
             if cycleCount > 255
             {
@@ -419,7 +420,7 @@ impl Sps
             .pocCycle.reserve(cycleCount)
             for cycleCount
             {
-                .pocCycle.add(bits.se())
+                .pocCycle.add(bits.seBounded())
             }
 
         case 2:
@@ -707,10 +708,10 @@ impl Pps
         .cabac = bits.bit() != 0
         .picOrderPresent = bits.bit() != 0
 
-        let sliceGroups = bits.ue() + 1
-        if sliceGroups > 1
+        try .groups.parse(ref bits, cast(u32, (sps.mbWidth * sps.mbHeight)))
+        if .groups.count > 1 and not sps.frameMbsOnly
         {
-            fail UnsupportedFormatError{"video decoder does not support H.264 slice groups"}
+            fail UnsupportedFormatError{"video decoder does not support slice groups in interlaced H.264 streams"}
         }
 
         .defaultRefCount[0] = bits.ue() + 1
@@ -722,9 +723,9 @@ impl Pps
 
         .weightedPred      = bits.bit() != 0
         .weightedBipredIdc = bits.read(2)
-        .initQp            = 26 + bits.se()
+        .initQp            = 26 + bits.seBounded()
         discard bits.se()     // pic_init_qs_minus26, SP/SI slices only.
-        .chromaQpOffset[0]      = bits.se()
+        .chromaQpOffset[0]      = bits.seBounded()
         .chromaQpOffset[1]      = .chromaQpOffset[0]
         .deblockControlPresent  = bits.bit() != 0
         .constrainedIntra       = bits.bit() != 0
@@ -749,12 +750,17 @@ impl Pps
                 parseScalingMatrices(ref bits, sps, scaling4, scaling8, toDefaults: not sps.hasScaling, listCount: listCount)
             }
 
-            .chromaQpOffset[1] = bits.se()
+            .chromaQpOffset[1] = bits.seBounded()
         }
 
         if bits.overran
         {
             fail InvalidFormatError{"H.264 picture parameter set is truncated"}
+        }
+
+        if Math.max(.chromaQpOffset[0], .chromaQpOffset[1]) > 12 or Math.min(.chromaQpOffset[0], .chromaQpOffset[1]) < -12
+        {
+            fail InvalidFormatError{"H.264 picture set declares an out-of-range chroma QP offset"}
         }
 
         if .initQp < -sps.qpOffset() or .initQp > 51

@@ -101,11 +101,13 @@ impl AnnexIndex
 
             switch kind
             {
-            case 1, 5: try .readSlice(source, unit, nal)
-            case 7, 8: try .readParameterSet(source, unit)
-            case 6, 9, 10, 11, 12: break
-            case 0:    fail InvalidFormatError{"H.264 Annex B stream carries a reserved NAL header"}
-            default:   fail UnsupportedFormatError{"H.264 Annex B stream carries an unsupported NAL type"}
+            case 1, 2, 5: try .readSlice(source, unit, nal)
+            case 7, 8:    try .readParameterSet(source, unit)
+
+            // Residual partitions follow their slice, and extensions their base picture.
+            case 3, 4, 6, 9, 10, 11, 12, 13, 14, 15, 19, 20, 21: break
+            case 0:  fail InvalidFormatError{"H.264 Annex B stream carries a reserved NAL header"}
+            default: fail UnsupportedFormatError{"H.264 Annex B stream carries an unsupported NAL type"}
             }
         }
 

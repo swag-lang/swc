@@ -501,3 +501,116 @@ func decodeDamagedCopy(bytes: [..] const u8, turn: u64)
         }
     }
 }
+
+// Slice groups of every map type, whose slices come in any order. The raw macroblocks show where each
+// map puts its groups, and the predicted ones that the loop filter crosses them.
+#test
+{
+    checkStreamDigest("h264-raw-slice-groups.h264", 14, "4fb11bd193eef49f4d3872ce25062418667fd424a8f5c6d7cdd376e527598059")
+    checkStreamDigest("ffmpeg-h264-slice-groups.h264", 21, "9f5c7519760c1e6ac67640366ac86c6471155a2f317f3478a9d399abc9b1b3a1")
+    checkSeeks("ffmpeg-h264-slice-groups.h264")
+    checkStreamDigest("jvt-fm2-sva-b.h264", 17, "d9763c459178e046b1a06da29a8cec9ccf486111bf7d4449c611fcb24c3c9631")
+    checkStreamDigest("jvt-fm2-sva-c.h264", 17, "6bac98e83251baa84ae611fb319890510bfe9e7089a9f65d1afd7351c247dbf7")
+    checkSeeks("jvt-fm2-sva-c.h264")
+}
+
+// Slices that carry their residual apart, whole, without its inter part, and with intra blocks that
+// must not depend on that part.
+#test
+{
+    checkStreamDigest("fate-data-partitioning.h264", 10, "e683a4f01a3de3e79f0fe9c0c8b646d6dee8be38a2ae60d34a4b397bc4ee0c5f")
+    checkStreamDigest("fate-data-partitioning-ab.h264", 10, "2fbd2482dbf336ddad0cc6dad39dfef9d141f32143e6cad4256291d7d627b195")
+    checkStreamDigest("fate-data-partitioning-cip.h264", 10, "040e0775fc11d865a92ef18388132b8933138b22b574f7a759c4a1e9a31227d5")
+    checkSeeks("fate-data-partitioning.h264")
+}
+
+// The base view of multiview streams, whose other view has sets and slices of its own.
+#test
+{
+    checkStreamDigest("fate-mvc-2view.h264", 16, "5a37bf9a83797089e23ee5862d3b816cdcc118f7f2020b49527f18fa351dd2df")
+    checkStreamDigest("fate-mvc-2view-field.h264", 8, "2832af673463a18b8f70f6a2f5f34c5e456f313bb3b685b4ecee913eba261f6d")
+    checkSeeks("fate-mvc-2view.h264")
+}
+
+// Direct prediction in separate colour planes reads the motion of the same plane.
+#test
+{
+    checkStreamDigest("ffmpeg-h264-separate-planes-cavlc-b.h264", 9, "56b7d7db882ce94fccb88b15a4aa5c3d6c7f03c71f49c44b88e3acd8c3c6cd21")
+    checkStreamDigest("ffmpeg-h264-separate-planes-cabac-b.h264", 12, "440f3631eed0a0c427ef5bbea1529e6a75ed27ad40937bc628d2492d5c1f6125")
+    checkSeeks("ffmpeg-h264-separate-planes-cavlc-b.h264")
+    checkSeeks("ffmpeg-h264-separate-planes-cabac-b.h264")
+}
+
+// Damaged and truncated copies of these streams fail, or decode something.
+#test
+{
+    for name in ["ffmpeg-h264-slice-groups.h264", "h264-raw-slice-groups.h264", "jvt-fm2-sva-c.h264", "fate-data-partitioning-cip.h264", "ffmpeg-h264-separate-planes-cabac-b.h264"]
+    {
+        let bytes = expect File.readAllBytes(videoFixturePath(name))
+        for turn in 12_u64
+        {
+            decodeDamagedCopy(bytes.toSlice(), turn)
+        }
+    }
+}
+
+// A picture that lost its first slice fails, and the pictures before it do not.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-lost-first-slice.h264"))
+    var picture: PlanarFrame
+    expect reader.decodeFramePlanesInto(ref picture, 1)
+
+    var rejected: Swag.Error
+    discard catch reader.decodeFramePlanesInto(ref picture, 2) into rejected
+    Swag.require(rejected.value() is InvalidFormatError)
+}
+
+// Requires that a picture set is refused as invalid.
+func requireBrokenSet(payload: [..] const u8, sps: *H264.Sps)
+{
+    var pps:      H264.Pps
+    var rejected: Swag.Error
+    discard catch pps.parse(payload, sps) into rejected
+    Swag.require(rejected.value() is InvalidFormatError)
+}
+
+// Maps that do not fit the picture, slice groups of an interlaced stream, and quantizers out of
+// range are refused.
+#test
+{
+    // Picture sets for 12 macroblocks: a rectangle that ends one macroblock after the picture, one
+    // that ends before it starts, a map one macroblock short, nine groups, and a map type of 7.
+    const Rectangle  = [0xC4_u8, 0xCC, 0x37, 0x1E, 0x40]
+    const Reversed   = [0xC4_u8, 0xCE, 0x6C, 0x79]
+    const ShortMap   = [0xC4_u8, 0x71, 0x6A, 0xAB, 0x1E, 0x40]
+    const ManyGroups = [0xC1_u8, 0x2B, 0x1E, 0x40]
+    const UnknownMap = [0xC4_u8, 0x23, 0x1E, 0x40]
+    const Valid      = [0xC4_u8, 0xCC, 0x33, 0x1E, 0x40]
+
+    var sps: H264.Sps
+    sps.mbWidth      = 4
+    sps.mbHeight     = 3
+    sps.frameMbsOnly = true
+
+    var pps: H264.Pps
+    expect pps.parse(Valid, ref sps)
+    Swag.require(pps.groups.count == 2)
+
+    requireBrokenSet(Rectangle, ref sps)
+    requireBrokenSet(Reversed, ref sps)
+    requireBrokenSet(ShortMap, ref sps)
+    requireBrokenSet(ManyGroups, ref sps)
+    requireBrokenSet(UnknownMap, ref sps)
+
+    // A picture QP near the largest 32-bit value, and a chroma offset of 13.
+    const HugeQp       = [0xCE_u8, 0x00, 0x00, 0x00, 0x00, 0x7F, 0xFF, 0xFF, 0xFF, 0x72]
+    const ChromaOffset = [0xCE_u8, 0x30, 0xD4, 0x80]
+    requireBrokenSet(HugeQp, ref sps)
+    requireBrokenSet(ChromaOffset, ref sps)
+
+    var rejected: Swag.Error
+    sps.frameMbsOnly = false
+    discard catch pps.parse(Valid, ref sps) into rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+}

@@ -3145,6 +3145,62 @@ for file in h264 mp4 mkv ts; do
 done
 ```
 
+The streams below exercise the tools of the Baseline and Extended profiles, base views, and separate
+colour planes. FFmpeg 6.1.1 reads neither slice groups nor data partitions nor separate planes, so the
+digests in `conformance.swg` come from elsewhere:
+
+- `fate-data-partitioning*.h264` and `fate-mvc-2view*.h264` are whole files that the FFmpeg test suite
+  serves in its `h264` folder. Their digests are of the pictures of libavcodec 63.24 (PyAV 19.1.0).
+- `ffmpeg-h264-slice-groups.h264` is one libx264 stream, repeated once for each map type. A script
+  wrote slice groups into its picture set, added the growth cycle to the slice headers of types 3 to
+  5, and shuffled the slices of each picture. No slice has a second macroblock, so the pictures stay
+  those of the libx264 stream, whose decode by FFmpeg gives the digest.
+- `h264-raw-slice-groups.h264` has two intra pictures for each map type, 3 by 4 raw macroblocks of a
+  ramp each. The script that wrote it places the macroblocks with its own maps, and the digest is of
+  the samples it stored.
+- `ffmpeg-h264-separate-planes-*.h264` join three monochrome libx264 streams of equal settings, one for
+  each plane of the source. A script put them under one High 4:4:4 Predictive sequence set and wrote
+  the plane number into each slice header. The digest is of the three streams as libavcodec 63.24
+  decodes them alone.
+- `jvt-fm2-sva-b.h264` and `jvt-fm2-sva-c.h264` are `FM2_SVA_B` and `FM2_SVA_C` of the JVT conformance
+  suite, as the FFmpeg test suite serves them. No independent decoder at hand reads them: their
+  digests are this decoder's own and only guard against changes.
+
+| Local file | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `ffmpeg-h264-slice-groups.h264` | The seven map types over the same 3 pictures, slices of one macroblock in random order, 21 pictures | 8,517 | `bc1c67b0d2a8fc9b438e551225ff24642e8a7879ed7fb643c8084d197e4b2707` |
+| `h264-raw-slice-groups.h264` | The seven map types over raw macroblocks, one slice for each group in random order, 14 pictures | 65,291 | `3f04e867202e7e4619e1135d092f57a38010d6a86be867d2d56e703c619515f0` |
+| `jvt-fm2-sva-b.h264` | Three dispersed slice groups and 5 references, 17 pictures | 10,722 | `1695c27d34ce6723a16ce1606b56db235c942876d65b61b724a864229122d031` |
+| `jvt-fm2-sva-c.h264` | Three interleaved slice groups and 5 references, 17 pictures | 10,145 | `f36f1435af82ac64cb5ba27f48da05b9878ca1d2aac4725712216255ae824220` |
+| `fate-data-partitioning.h264` | Slices in three partitions, 10 pictures | 26,915 | `10f35736d2049b5bcd86b980aaa59fb419b2cde2c0d6dae1337983cedadf37dc` |
+| `fate-data-partitioning-ab.h264` | Slices without their inter residual, 10 pictures | 46,808 | `4d3214ec0eff8675d216f39014f1f743d128fcf6063ff48a0482e8aa639c8ae3` |
+| `fate-data-partitioning-cip.h264` | Slices in three partitions with constrained intra prediction, 10 pictures | 28,552 | `8a013431ef64040b22e74a384fa0ff1bddb9129675b395289048b82d4b2a69b8` |
+| `fate-mvc-2view.h264` | Two views, 16 pictures in the base one | 18,628 | `2ccee749bbaa6dfec965212c21184897c3f52963fb6c85c7fac0b8311200c23e` |
+| `fate-mvc-2view-field.h264` | Two views in field pictures, 8 frames in the base one | 12,668 | `44e8a7f4ddcb370837c03d15d21a9b99cefe440f9df055f8d4a72e6c3a76eac3` |
+| `ffmpeg-h264-separate-planes-cavlc-b.h264` | Separate colour planes with CAVLC, B pictures and spatial direct prediction, 9 pictures | 6,885 | `55959d16ca1e4e8ef1b5d6ee24ff1e538e6e7588dbde7ebefc9cf4a0e681eb46` |
+| `ffmpeg-h264-separate-planes-cabac-b.h264` | Separate colour planes with CABAC, two slices, weights, reference B pictures and temporal direct prediction, 12 pictures | 11,732 | `287722f450b2a20a0c61ad83c31eb3bb736f32cc329539e777ea159928b13e5c` |
+
+```bash
+source="testsrc2=s=64x48:r=25,noise=alls=12:allf=t:all_seed=3"
+ffmpeg -f lavfi -i "$source" -frames:v 3 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:cabac=0:bframes=0:8x8dct=0:weightp=0:crf=26:slice-max-mbs=1:scenecut=0 groups.h264
+plane() {     # size, frames, settings, plane
+    ffmpeg -f lavfi -i "testsrc2=s=$1:r=25,noise=alls=12:allf=t:all_seed=3,fade=in:0:8,format=yuv444p,extractplanes=$4" \
+        -frames:v $2 -pix_fmt gray -c:v libx264 -x264-params "threads=1:scenecut=0:b-adapt=0:rc-lookahead=0:mbtree=0:$3" $4.h264
+}
+plane 64x48 9 cabac=0:bframes=3:weightp=0:keyint=12:direct=spatial y      # and u, v
+plane 64x64 12 cabac=1:bframes=3:weightp=2:keyint=12:direct=temporal:ref=3:slices=2:b-pyramid=normal y
+```
+
+`ffmpeg-h264-lost-first-slice.h264` (2,387 bytes, SHA-256
+`18a1755949f5614dc052d8e40c045db8c4cba4aa9c61c5ed683c005161369922`) has 4 pictures of two
+slices. The first slice of the third picture was removed from it.
+
+```bash
+ffmpeg -f lavfi -i testsrc2=s=64x64:r=25 -frames:v 4 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:bframes=0:slices=2:keyint=4:scenecut=0 two.h264
+```
+
 Four more are the adaptive interlaced frames x264 writes, in the formats and with the tools the
 conformance streams above leave out. The last one codes noise as raw macroblocks:
 

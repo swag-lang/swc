@@ -108,16 +108,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   and forward progress, with one-slice performance preserved.
 - Related: std.video.001, language.parallelism.001
 
-### std.video.014 — Decode multiple slices and B pictures in separate H.264 colour planes
-
-- Evidence: JM 19.0 provides independent one-slice IDR/P plane references; FFmpeg rejects these
-  separate-plane SPSs. Multi-slice assembly and B-picture reference behavior still need coverage.
-- Next: track multiple slice starts per plane and generate a four- to six-picture JM 19.0
-  IDR/P/B stream. Compare against `ldecod`, including reference-list modification, temporal-direct
-  state per plane, nonmonotone seeks, and incomplete plane sets.
-- Done when: the new slice forms match reference planes, incomplete sets fail before publishing,
-  and common-mode pictures remain exact.
-
 ### std.video.015 — Reach 1080p60/4K60 capture throughput and narrow the H.264 rate gap to x264
 
 - Evidence: at equal luma PSNR over six generated sources, x264 (Constrained Baseline, medium, one
@@ -465,3 +455,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: independently maintained readers open the encoded HEIF still with the requested
   dimensions and color information, and native decode meets a declared quality and size target.
 - Related: std.video.046, app.scope.viewers.009
+
+### std.video.057 — Cover the rest of the H.264 Baseline and Extended tools
+
+- Evidence: `sp1_bt_a` and `sp2_bt_b` of the JVT suite are refused for their SP slices. Slice groups
+  and separate colour planes are refused in interlaced streams, and raw macroblocks inside data
+  partitions. FFmpeg decodes SP slices as P slices and reads no slice groups, so neither can serve as
+  a reference. No official pictures were at hand for `FM1_BT_B`, `FM1_FT_E`, `FM2_SVA_B` and
+  `FM2_SVA_C`, which decode without errors.
+- Next: compare those four streams with the pictures of the JVT archives or of JM. Add the second
+  transform of SP and SI slices once the same archives can check it.
+- Done when: the four streams match official pictures, and SP and SI slices match them or stay
+  refused with a stated reason.

@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 10, planes of different depths, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns reference-picture storage, cropping, planar export, and display conversion.
 //
 #global namespace H264
@@ -110,6 +110,17 @@ struct Frame
 
     // Motion exported for co-located prediction in later B slices, one entry per 4x4 block:
     // the L0 motion when the block had one, its L1 motion otherwise.
+    using motion: FrameMotion
+
+    // Each separately coded colour plane has motion of its own. The one in use is in `motion`,
+    // and the place it has here is empty.
+    planeMotion: [3] FrameMotion
+    motionPlane: u32
+}
+
+// The motion a picture exports to direct prediction.
+struct FrameMotion
+{
     colMv:    Array!{s16}     // Two components per block.
     colRef:   Array!{s8}      // Reference index, or -1 for an intra or unpredicted block.
     colPoc:   Array!{s32}     // What names the referenced picture, as `RefPic.key` does.
@@ -121,6 +132,24 @@ struct Frame
     colMbRef:   Array!{s8}
     colMbPoc:   Array!{s32}
     colMbShort: Array!{u8}
+}
+
+impl FrameMotion
+{
+    // Makes room for a picture of `macroblocks` macroblocks.
+    mtd resize(macroblocks: u64)
+    {
+        let blocks = macroblocks * 16
+        .colMv.resize(blocks * 2)
+        .colRef.resize(blocks)
+        .colPoc.resize(blocks)
+        .colShort.resize(blocks)
+        .colKind.resize(macroblocks)
+        .colMbMv.resize(macroblocks * 2)
+        .colMbRef.resize(macroblocks)
+        .colMbPoc.resize(macroblocks)
+        .colMbShort.resize(macroblocks)
+    }
 }
 
 // The values of `Frame.structure`.
@@ -240,18 +269,9 @@ impl Frame
     private mtd prepareMotionExport()
     {
         let macroblocks = cast(u64, .mbWidth) * cast(u64, .mbHeight)
-        let blocks      = macroblocks * 16
-        if .colRef.count != blocks
+        if .colKind.count != macroblocks
         {
-            .colMv.resize(blocks * 2)
-            .colRef.resize(blocks)
-            .colPoc.resize(blocks)
-            .colShort.resize(blocks)
-            .colKind.resize(macroblocks)
-            .colMbMv.resize(macroblocks * 2)
-            .colMbRef.resize(macroblocks)
-            .colMbPoc.resize(macroblocks)
-            .colMbShort.resize(macroblocks)
+            .motion.resize(macroblocks)
         }
     }
 
@@ -355,6 +375,20 @@ impl Frame
     mtd selectLumaPlane(plane: u8)
     {
         .lumaTarget = plane == 0 ? .luma.storage() : plane == 1 ? .cb.storage() : .cr.storage()
+    }
+
+    // Selects the exported motion of one separately coded colour plane.
+    mtd selectMotionPlane(plane: u32)
+    {
+        if plane == .motionPlane
+        {
+            return
+        }
+
+        Core.swap(ref .motion, ref .planeMotion[.motionPlane])
+        Core.swap(ref .motion, ref .planeMotion[plane])
+        .motionPlane = plane
+        .motion.resize(cast(u64, .mbWidth) * cast(u64, .mbHeight))
     }
 
     // Returns the address of the luma sample at `x`, `y` of the coded plane.

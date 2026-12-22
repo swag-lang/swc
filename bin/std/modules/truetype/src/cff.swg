@@ -636,11 +636,10 @@ func readCffIndexWithCount!{countSize: u64}(block: [..] const u8, offset: u64)->
     if offSize < 1 or offSize > 4
     {
         try fault(0x08)
-
-        // Offsets are one-based. The last offset gives the end of the data and bounds
-        // all the preceding items once the offsets have been checked for monotonicity.
     }
 
+    // Offsets are one-based. The last offset gives the end of the data and bounds
+    // all the preceding items once the offsets have been checked for monotonicity.
     let table     = offset + countSize + 1
     let offsets   = try getSlice(block, table, (cast(u64, count) + 1) * offSize)
     let dataStart = table + offsets.count
@@ -996,10 +995,9 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
     if not glyphCount
     {
         try fault(0x08)
-
-        // The predefined identity charset needs no per-glyph storage for a CID font.
     }
 
+    // The predefined identity charset needs no per-glyph storage for a CID font.
     if font.isCid
     {
         try readCidCharset(font, offset, glyphCount)
@@ -1113,10 +1111,9 @@ private func readCffEncoding(font: *CffFont, offset: u64) fail
     if font.isCid
     {
         return
-
-        // Predefined encodings resolve through the charset on demand.
     }
 
+    // Predefined encodings resolve through the charset on demand.
     if offset <= 1
     {
         font.encoding = offset == 0 ? .Standard : .Expert
@@ -1296,11 +1293,10 @@ func parseCffFont(block: [..] const u8)->CffFont fail
     if result.charstringType != 2
     {
         try fault(0x07)
-
-        // The font matrix scales charstring units to the em square; its reciprocal is the
-        // units-per-em the rest of the module measures a design in.
     }
 
+    // The font matrix scales charstring units to the em square; its reciprocal is the
+    // units-per-em the rest of the module measures a design in.
     let matrixScale = top.value(CFF_OP_FONT_MATRIX, 0, 0.001)
     if matrixScale > 0
     {

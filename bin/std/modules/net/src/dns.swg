@@ -1,5 +1,7 @@
 #global public
 
+using Core
+
 // Selects the Internet Protocol address families returned by a DNS lookup.
 enum AddressFamilyFilter
 {
@@ -24,21 +26,15 @@ namespace Dns
     // while a host that cannot be resolved fails with [[Net.NetworkError]].
     func resolve(host: string, port: u16 = 0, options: ResolveOptions = {})->Array!{SocketEndpoint} fail
     {
-        if host.count == 0
-        {
-            fail Errors.BadParameterError{}
-        }
-
-        for i in host.count
-        {
-            if host[i] == 0
-            {
-                fail Errors.BadParameterError{}
-            }
-        }
-
+        try checkName(host)
         let ownedHost = String.from(host)
-        return try resolveNative(ownedHost.toString(), null, port, options)
+        var endpoints = try resolveNative(ownedHost.toString(), null, options)
+        for ref endpoint in endpoints
+        {
+            endpoint.port = port
+        }
+
+        return endpoints
     }
 
     // Resolves a host and a named or numeric service using the operating-system resolver.
@@ -49,29 +45,48 @@ namespace Dns
     // an unknown host or service fails with [[Net.NetworkError]].
     func resolve(host, service: string, options: ResolveOptions = {})->Array!{SocketEndpoint} fail
     {
-        if host.count == 0 or service.count == 0
+        try checkName(host)
+        try checkName(service)
+        let ownedHost    = String.from(host)
+        let ownedService = String.from(service)
+        return try resolveNative(ownedHost.toString(), ownedService.buffer, options)
+    }
+
+    // The resolver reads zero-terminated text, so a name holding a zero byte would be cut short.
+    private func checkName(name: string) fail
+    {
+        if name.count == 0 or Utf8.contains(name, 0_u8)
         {
             fail Errors.BadParameterError{}
         }
+    }
 
-        for i in host.count
+    private func resolveNative(host: string, service: maybe [*] const u8, options: ResolveOptions)->Array!{SocketEndpoint} fail
+    {
+        let addresses = try NativeSocket.resolveAddresses(host, service, options.family)
+        defer if addresses
         {
-            if host[i] == 0
-            {
-                fail Errors.BadParameterError{}
-            }
+            NativeSocket.freeAddresses(addresses)
         }
 
-        for i in service.count
+        var endpoints: Array!{SocketEndpoint}
+        var current = addresses
+        while current
         {
-            if service[i] == 0
+            let item = current
+            if item.ai_addr
             {
-                fail Errors.BadParameterError{}
+                endpoints.add(try NativeSocket.fromAddress(item.ai_addr))
             }
+
+            current = item.ai_next
         }
 
-        let ownedHost    = String.from(host)
-        let ownedService = String.from(service)
-        return try resolveNative(ownedHost.toString(), ownedService.buffer, 0, options)
+        if endpoints.isEmpty()
+        {
+            fail NetworkError{"host name resolution returned no IP addresses", code: 0}
+        }
+
+        return endpoints
     }
 }

@@ -811,3 +811,26 @@ struct UsageCapture
         Swag.require(first == mapColorIndex("c:/projects/ONE"))
     }
 }
+
+#test
+{
+    for palette in [ThemeColors.encrePalette(), ThemeColors.papierPalette()]
+    {
+        var colors: ThemeColors
+        colors.apply(palette)
+        for index in 6
+        {
+            for alternate in [false, true]
+            {
+                let background = mapTileColor(ref colors, cast(u32, index), alternate).adjustSaturation(-0.14)
+                let paint      = mapTreemapColors(background, ref colors, true)
+                Swag.require(paint.shade != paint.highlight)
+                for stop in [paint.shade, paint.base, paint.highlight]
+                {
+                    Swag.require(paint.text.contrastRatio(stop) >= 4.5)
+                    Swag.require(paint.detail.contrastRatio(stop) >= 4.5)
+                }
+            }
+        }
+    }
+}

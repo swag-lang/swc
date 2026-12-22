@@ -129,6 +129,31 @@ func mapLabelInk(background, preferred: Color)->Color
     return preferred.contrastRatio(background) >= 4.5 ? preferred : background.contrasting()
 }
 
+struct TreemapColors
+{
+    base:      Color
+    shade:     Color
+    highlight: Color
+    text:      Color
+    detail:    Color
+}
+
+func mapTreemapColors(background: Color, colors: *const ThemeColors, shaded: bool)->TreemapColors
+{
+    let text = mapLabelInk(background, colors.text)
+    if not shaded
+    {
+        return {background, background, background, text, mapLabelInk(background, colors.softText)}
+    }
+
+    let base      = background.ensuredContrast(text, 4.55)
+    let shade     = Color.darker(base, 0.22).ensuredContrast(text, 4.55)
+    let highlight = Color.lighter(base, 0.28).ensuredContrast(text, 4.55)
+    let soft      = colors.softText
+    let detail    = soft.contrastRatio(shade) >= 4.5 and soft.contrastRatio(highlight) >= 4.5 ? soft : text
+    return {base, shade, highlight, text, detail}
+}
+
 struct Map
 {
     using wnd:  Wnd
@@ -884,21 +909,44 @@ private impl Map
             let group      = not tile.headingRect.isEmpty()
             let chosen     = not tile.remainder and entry.id == .panel.query.selected
             let hovered    = not tile.remainder and entry.id == .hovered
-            let background = .tileColor(node, tile.remainder, colors)
+            var background = .tileColor(node, tile.remainder, colors)
+            if not tile.remainder
+            {
+                background = background.adjustSaturation(-0.14)
+            }
+
+            let shaded = not tile.remainder and Math.min(tile.rect.width, tile.rect.height) >= 8
+            let paint  = mapTreemapColors(background, colors, shaded)
+            var brush  = Brush.createSolid(paint.base)
+            if shaded
+            {
+                // Project the whole rectangle onto the same 45-degree axis, even for long tiles.
+                let center = Math.Vector2{tile.rect.horzCenter(), tile.rect.vertCenter()}
+                let span   = (tile.rect.width + tile.rect.height) * 0.25
+                let offset = Math.Vector2{span, -span}
+                brush = Brush.createLinearGradient(center - offset, center + offset, paint.shade, paint.highlight)
+                brush.addGradientStop(0.67, paint.base)
+            }
 
             if group
             {
-                painter.fillRoundRect(tile.rect, corner, corner, background)
+                painter.fillRoundRect(tile.rect, corner, corner, brush)
             }
             else
             {
-                painter.fillRect(tile.rect, background)
+                painter.fillRect(tile.rect, brush)
             }
 
             if chosen or hovered
             {
-                let ink = chosen ? colors.arc : colors.softText
-                let border = ink.ensuredContrast(background, 3.0)
+                let ink    = chosen ? colors.arc : colors.softText
+                let edge   = ink.contrastRatio(paint.shade) < ink.contrastRatio(paint.highlight) ? paint.shade : paint.highlight
+                var border = ink.ensuredContrast(edge, 3.0)
+                if border.contrastRatio(paint.shade) < 3.0 or border.contrastRatio(paint.highlight) < 3.0
+                {
+                    border = paint.text
+                }
+
                 var outline = tile.rect
                 outline.applyPadding({1, 1, 1, 1})
                 if group
@@ -914,18 +962,18 @@ private impl Map
             if group
             {
                 let title = Path.fileName(entry.path) orelse entry.name.toString()
-                .paintBandLabel(painter, tile.headingRect, title, headingFont, mono, colors, background, node.bytes)
+                .paintBandLabel(painter, tile.headingRect, title, headingFont, mono, paint, node.bytes)
             }
             else if tile.rect.width >= (entry.directory ? 48 : 70) and tile.rect.height >= 20
             {
                 let caption = tile.remainder ? texts().ui_MapRemainder : entry.name.toString()
                 let detail  = not tile.remainder and tile.rect.height >= 42 ? displaySize(node.bytes) : String{}
-                .paintTreemapLabel(painter, tile.rect, caption, detail, body, mono, colors, background)
+                .paintTreemapLabel(painter, tile.rect, caption, detail, body, mono, paint)
             }
         }
     }
 
-    mtd paintBandLabel(painter: *Painter, heading: Math.Rectangle, title: string, font, mono: *Font, colors: *const ThemeColors, background: Color, bytes: u64)
+    mtd paintBandLabel(painter: *Painter, heading: Math.Rectangle, title: string, font, mono: *Font, paint: TreemapColors, bytes: u64)
     {
         let center       = heading.vertCenter()
         var captionWidth = heading.width
@@ -935,28 +983,24 @@ private impl Map
             let width = Painter.measureString(value, mono).width
             if heading.width - width >= 100
             {
-                let readingInk = mapLabelInk(background, colors.softText)
-                painter.drawString(heading.right() - width, mono.opticalLineTop(center), value, mono, readingInk)
+                painter.drawString(heading.right() - width, mono.opticalLineTop(center), value, mono, paint.detail)
                 captionWidth -= width + 12
             }
         }
 
-        let ink = mapLabelInk(background, colors.text)
         let caption = Painter.elideString(title, font, captionWidth)
-        painter.drawString(heading.x, font.opticalLineTop(center), caption, font, ink)
+        painter.drawString(heading.x, font.opticalLineTop(center), caption, font, paint.text)
     }
 
-    mtd paintTreemapLabel(painter: *Painter, tile: Math.Rectangle, caption, detail: string, body, mono: *Font, colors: *const ThemeColors, background: Color)
+    mtd paintTreemapLabel(painter: *Painter, tile: Math.Rectangle, caption, detail: string, body, mono: *Font, paint: TreemapColors)
     {
         let x      = tile.x + GroupInset
         let center = tile.bottom() - (detail.count ? 27 : 13)
         let text   = Painter.elideString(caption, body, tile.width - 2 * GroupInset)
-        let ink    = mapLabelInk(background, colors.text)
-        painter.drawString(x, body.opticalLineTop(center), text, body, ink)
+        painter.drawString(x, body.opticalLineTop(center), text, body, paint.text)
         if detail.count
         {
-            let readingInk = mapLabelInk(background, colors.softText)
-            painter.drawString(x, mono.opticalLineTop(center + 14), detail, mono, readingInk)
+            painter.drawString(x, mono.opticalLineTop(center + 14), detail, mono, paint.detail)
         }
     }
 

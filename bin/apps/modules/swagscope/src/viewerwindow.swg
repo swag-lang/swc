@@ -2518,7 +2518,7 @@ impl ViewerWindow
         return dialog.selectedPath()
     }
 
-    mtd openExplorer(path: string, restore: maybe *const ExplorerFolderState = null, history: maybe *const NavigationHistory = null, keepLocation = false)
+    mtd openExplorer(path: string, restore: maybe *const ExplorerFolderState = null, history: maybe *const NavigationHistory = null, keepLocation = false, tree = false)
     {
         // Own the path before retiring the viewer whose currentFile may have supplied it.
         let source = String.from(path)
@@ -2536,6 +2536,10 @@ impl ViewerWindow
         if not .explorer
         {
             .explorer = Explorer.create(.documentPanel, me)
+            if tree
+            {
+                .explorer.setTreeMode(true)
+            }
         }
 
         if history

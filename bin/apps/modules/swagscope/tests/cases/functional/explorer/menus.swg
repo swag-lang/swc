@@ -53,8 +53,13 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
     for hidden in [false, true]
     {
         var host: Testing.HeadlessHost
-        let window     = openMenuExplorer(ref host)
-        let explorer   = unwrap window.explorer
+        let workspace  = testWorkspace(ref host, width: 1280, height: 720)
+        defer host.shutdown()
+        let window = workspace.primary
+        window.openExplorer(scopeTestFixtureDirectory())
+        let explorer = unwrap window.explorer
+        explorer.setMode(.Names)
+        waitMenuExplorer(ref host, window)
         let breadcrumb = explorer.address.breadcrumb
         if hidden
         {
@@ -89,15 +94,17 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
                 return
             }
 
-            Swag.require(menu.items.count == (hidden ? 4 : 2))
+            Swag.require(menu.items.count == (hidden ? 6 : 4))
             if hidden
             {
                 Swag.require(menu.items[0]!.name.text == "Parent" and menu.items[1]!.separator)
             }
 
-            let chooseFolder = unwrap menu.items[menu.items.count - 2]
+            let chooseFolder = unwrap menu.items[menu.items.count - 4]
             Swag.require(chooseFolder.id == ViewerCommands.ChooseFolder and not chooseFolder.separator)
             Swag.require(chooseFolder.icon.isValid() and chooseFolder.icon.index == cast(s32, ThemeIcons.ExploreFolder))
+            Swag.require(menu.items[menu.items.count - 3]!.id == ViewerCommands.FolderTree)
+            Swag.require(menu.items[menu.items.count - 2]!.id == ViewerCommands.TreeMode)
             let placesItem = unwrap menu.items.back()
             Swag.require(placesItem.id == ViewerCommands.Places and placesItem.popup == null)
             Swag.require(placesItem.icon.isValid() and placesItem.icon.index == cast(s32, ThemeIcons.PlacePin))
@@ -237,7 +244,7 @@ func selectParentInFolderPicker(host: *Testing.HeadlessHost, explorer: *Explorer
         if let menu = host.capturedPopupMenu() where not chosen
         {
             Swag.require(menu.items.count >= 4)
-            let item = unwrap menu.items[menu.items.count - 4]
+            let item = unwrap menu.items[menu.items.count - 5]
             Swag.require(item.name.text == "Parent folder")
             chosen = true
             Swag.require(host.clickPopupMenuItem(unwrap item.id))

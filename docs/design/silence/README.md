@@ -815,6 +815,11 @@ the screen to its work.
   Enter opens it. An archive listing keeps its own navigation and does not take part in the chain.
   **Linked Explorer** in a single-file viewer opens the file’s folder on the left and links its
   choices to the viewer on the right. The same action closes the Explorer.
+  **Left Pane** opens a linked Explorer on the left in tree mode. **Tree View** toggles the
+  active Explorer between the Places tree and its flat presentation, keeping the cell in
+  the scene. The tree starts with drives and pinned folders from Places. Choosing a folder
+  opens it in the next linked Explorer when there is one, and that Explorer's navigation
+  updates the tree selection. The file viewer can stay linked on the right.
 - A vacant cell of a tiled scene invites instead of showing the home: one faint sentence above
   two stacked actions, **Open File…** and **Explore Folder**, centred in the cell. The sentence
   is the first to give way when the cell is small, and the cell keeps neither history nor

@@ -23,6 +23,8 @@ struct SceneView
     explorerState:   ExplorerFolderState
     explorerHistory: NavigationHistory
     explorerArchive: bool
+    leftPane:        bool
+    treeMode:        bool
     location:        LocationViewRequest
     exploredFolder:  String     // Open Explorer folder retained while this tab is suspended.
     playMode:        Viewer.PlayMode
@@ -178,16 +180,34 @@ impl ViewerScene
         return Swag.U64.Max
     }
 
-    // The Folder / File layout names its one directory, even when the panes are swapped.
+    mtd const folderTreeIndex()->u64
+    {
+        for view, index in .views where view.leftPane
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
+    mtd const hasFolderTreeLayout()->bool
+    {
+        let tree = .folderTreeIndex()
+        return .linked and .links.explorer and (.layout == .SideBySide or .layout == .Columns3) and
+               tree != Swag.U64.Max and .cellOf(tree) == 0
+    }
+
+    // The Folder / File layout names its listing, even when the panes are swapped.
     mtd const explorerPaneIndex()->u64
     {
-        if .layout != .SideBySide or not .linked or not .links.explorer or .compared or .views.count > 2
+        if not .linked or not .links.explorer or .compared or
+           (not .hasFolderTreeLayout() and (.layout != .SideBySide or .views.count > 2))
         {
             return Swag.U64.Max
         }
 
         var explorer = Swag.U64.Max
-        for ref view, index in .views where view.sessionShowsPlaces() or view.explorerFolder().count
+        for ref view, index in .views where not view.leftPane and (view.sessionShowsPlaces() or view.explorerFolder().count)
         {
             if explorer != Swag.U64.Max
             {
@@ -226,6 +246,30 @@ impl ViewerScene
 
     mtd removeView(index: u64)
     {
+        if .hasFolderTreeLayout()
+        {
+            let removed = .cellOf(index) + 1
+            let leftPane = .views[index].leftPane
+            for ref view, i in .views
+            {
+                view.cellPlusOne = .cellOf(i) + 1
+            }
+
+            .views.removeAtOrdered(index)
+            for ref view in .views where view.cellPlusOne > removed
+            {
+                view.cellPlusOne -= 1
+            }
+
+            .layout = .views.count < 2 ? .Single : .SideBySide
+            if not leftPane
+            {
+                .split = 0.30
+            }
+
+            return
+        }
+
         var sparse = false
         for _, i in .views where .cellOf(i) != i
         {
@@ -596,7 +640,7 @@ impl ViewerWorkspace
         if not view.explorerState.path.isEmpty() or not view.explorerHistory.entries.isEmpty()
         {
             let history = view.explorerHistory.entries.isEmpty() ? null : ref view.explorerHistory
-            document.openExplorer(view.explorerState.path, restore: ref view.explorerState, history: history)
+            document.openExplorer(view.explorerState.path, restore: ref view.explorerState, history: history, tree: view.treeMode)
             if not view.location.key.isEmpty()
             {
                 discard document.openLocationViewer(view.location.key, view.location.paths.toSlice())
@@ -766,6 +810,7 @@ impl ViewerWorkspace
         view.explorerState = {}
         view.explorerHistory.clear()
         view.explorerArchive = false
+        view.treeMode        = false
         view.location        = {}
         view.offset          = 0
         view.behind          = false
@@ -969,6 +1014,7 @@ impl ViewerWorkspace
             }
 
             view.explorerHistory = explorer.history
+            view.treeMode        = explorer.treeMode
             view.explorerArchive = explorer.listing.isArchive and Path.equals(explorer.listing.path, explorer.requested)
             return
         }
@@ -976,6 +1022,7 @@ impl ViewerWorkspace
         view.explorerState = {}
         view.explorerHistory.clear()
         view.explorerArchive = false
+        view.treeMode        = false
         if document.currentFile != view.path or
            document.activeChoiceIndex >= document.instances.count
         {
@@ -1456,6 +1503,7 @@ impl ViewerWorkspace
         }
 
         .layoutScene()
+        .refreshLinkedMarks()
         let document = .activeDocument()
         if .sceneCaptionPending
         {

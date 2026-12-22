@@ -673,6 +673,7 @@ internal func fillPhotoFolder(host: *Testing.HeadlessHost, explorer: *Explorer)
     addPictured(ref host, explorer, "Estuary.png", boardPicture(192, 108, 0x294263, 0x52816A), 1600)
     showBoard(ref host, window, "Research", "Field notes")
     explorer.listing.path = "/Research/Field notes"
+    explorer.requested    = explorer.listing.path
     explorer.updateBreadcrumb()
     workspace.updateDocumentPath(window, explorer.listing.path)
     window.refreshTitle()

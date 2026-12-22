@@ -297,6 +297,7 @@ impl ViewerWindow
         history.pinnedFolders.insertAt(0, #move absolute)
         catch history.saveState()
         history.refreshHome()
+        history.refreshFolderTrees()
         .explorer?.refreshPinnedFolderButton()
     }
 
@@ -308,8 +309,24 @@ impl ViewerWindow
             history.pinnedFolders.removeAtOrdered(index)
             catch history.saveState()
             history.refreshHome()
+            history.refreshFolderTrees()
             .explorer?.refreshPinnedFolderButton()
             return
+        }
+    }
+
+    private mtd refreshFolderTrees()
+    {
+        .explorer?.folderTree?.refreshPins()
+        if .workspace
+        {
+            for scene in .workspace.scenes where scene
+            {
+                for view in scene.views where view.document != me
+                {
+                    view.document?.explorer?.folderTree?.refreshPins()
+                }
+            }
         }
     }
 

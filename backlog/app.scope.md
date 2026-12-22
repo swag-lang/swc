@@ -284,14 +284,3 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   downloaded without confirmation, a feature whose model is missing offers to install it, and
   Scope runs fully offline once models are installed.
 - Related: std.neural.014, std.net.013, app.scope.audio.014
-
-### app.scope.041 — Browse folders from an expandable Explorer pane
-
-- Evidence: the Places level groups pinned folders, known folders and drives. Moving between
-  distant branches still means leaving the current listing or editing its path.
-- Next: add a collapsible folder tree alongside the main listing. Use Places as the roots. Load
-  children on expansion, reveal the current folder as the listing navigates, and share the
-  folder context actions. Keep the tree usable with the keyboard and in a narrow split.
-- Done when: users can switch branches without losing the visible listing or blocking on an
-  unavailable location. Expanding, collapsing and navigating preserve selection and focus.
-- Related: app.scope.024, app.scope.027, app.scope.034, platform.portability.072, platform.portability.073

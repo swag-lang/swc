@@ -125,6 +125,12 @@ impl Explorer
         .archiveHeader.margin.z = .list.margin.z
         .scroll.margin.x        = .list.margin.x
         .scroll.margin.z        = .list.margin.z
+        if .folderTree
+        {
+            .folderTree.margin.x = .list.margin.x
+            .folderTree.margin.z = .list.margin.z
+        }
+
         .title.hide()
         .tools.show()
         .status.hide()
@@ -132,6 +138,7 @@ impl Explorer
         .foot.position.height   = FootHeight
         .foot.margin.w          = ViewerReadingLine.BottomInset
         .applyLayout()
+        .refreshFolderTreeSelection()
         let side   = metrics.spinner_Size
         let center = (.header.position.bottom() + .foot.position.y) * 0.5
         .loadingSpinner.setPosition({.clientRect().horzCenter() - side * 0.5, center - side * 0.5, side, side}, computeLayout: false)
@@ -144,18 +151,23 @@ impl Explorer
 
         let places    = .showingPlaces()
         let exploring = .window.isExploring()
-        let open      = .filterOpen and exploring
+        let listing   = not places and not .treeMode
+        let open      = listing and .filterOpen and exploring
         let query     = .filter.text()
         .refreshPinnedFolderButton()
-        .extractAll.show(not places and .listing.isArchive)
+        .pinFolder.show(listing and .pinFolder.isLocallyVisible())
+        .extractAll.show(listing and .listing.isArchive)
         .modeMenu.show(not places)
-        .sortButton.show(not places and exploring and .mode != .Details)
+        .sortButton.show(listing and exploring and .mode != .Details)
         let texts     = appStrings()
         let direction = .descending ? texts.cmd_SortDescending : texts.cmd_SortAscending
         .sortButton.setIcon(.sortDirectionIcon())
         .sortButton.toolTip = Format.toString("% · %", sortCommandName(.sortColumn), direction)
         .sortButton.setQuietText(.sortLabel())
-        .searchButton.show(not places)
+        .searchButton.show(listing)
+        let leftPane = .window.workspace?.folderTreeWindow()
+        .leftPaneButton.show(leftPane != .window and (.window.workspace?.canToggleFolderTree(.window) orelse false))
+        .leftPaneButton.setChecked(leftPane != null)
         .paneButton.show(.window.workspace?.canToggleExplorerPane(.window) orelse false)
         .paneButton.setChecked(.window.workspace?.explorerPaneOpen(.window) orelse false)
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
@@ -164,6 +176,7 @@ impl Explorer
 
         // Move archive extraction into View first, then the sort control if its label cannot fit.
         let wanted       = CrumbMinimum + (open ? 180.0 : 0.0)
+        let historyCount = .treeMode and places and not .history.canGoForward() ? 0_u64 : 3_u64
         var toolsWidth   = 0.0
         let fieldMinimum = ViewerWindow.SearchFieldWidth * .deviceScale()
         for tier in 4
@@ -185,7 +198,7 @@ impl Explorer
             }
 
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
-            if space - navigationWidth(3) - 2 * HeaderGap - toolsWidth >= wanted
+            if space - .navigationWidth(historyCount) - 2 * HeaderGap - toolsWidth >= wanted
             {
                 break
             }
@@ -194,28 +207,30 @@ impl Explorer
         // Then the history buttons leave, then the pin, the linked pane and the search glyph, which
         // the View menu, the lens and typing still reach: the name of the folder is the last thing
         // the line keeps.
-        var navCount = 3
-        while navCount > 1 and space - navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
+        var navCount = historyCount
+        while navCount > 1 and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
         {
             navCount -= 1
         }
 
-        .pinFolder.show(.pinFolder.isLocallyVisible() and space - navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
+        .pinFolder.show(.pinFolder.isLocallyVisible() and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
-        .paneButton.show(.paneButton.isLocallyVisible() and space - navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
+        .leftPaneButton.show(.leftPaneButton.isLocallyVisible() and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
+        .paneButton.show(.paneButton.isLocallyVisible() and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
-        .searchButton.show(not places and (open or space - navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted))
+
+        .searchButton.show(listing and (open or space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted))
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
         .tools.computeLayout()
         var right = .tools.position.x - HeaderGap
 
         // An open field takes room from history, then from its opener and View.
-        var room = right - HeaderGap - navigationWidth(navCount)
+        var room = right - HeaderGap - .navigationWidth(navCount)
         while open and room < fieldMinimum and navCount > 0
         {
             navCount -= 1
-            room     = right - HeaderGap - navigationWidth(navCount)
+            room     = right - HeaderGap - .navigationWidth(navCount)
         }
 
         for button in [.searchButton, .modeMenu] where open and room < fieldMinimum
@@ -225,7 +240,7 @@ impl Explorer
             .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
             .tools.computeLayout()
             right = toolsWidth > 0 ? .tools.position.x - HeaderGap : space
-            room  = right
+            room  = right - .navigationWidth(navCount)
         }
 
         // The navigation of the cell keeps its place at the start of the line.
@@ -233,13 +248,13 @@ impl Explorer
         .backButton.show(navCount >= 2)
         .forwardButton.show(navCount == 3)
         .upButton.show(navCount >= 1)
-        for button in [.backButton, .forwardButton, .upButton] where button.isLocallyVisible()
+        for button in [.leftPaneButton, .backButton, .forwardButton, .upButton] where button.isLocallyVisible()
         {
             button.setPosition({x, top, ControlSize, ControlSize})
             x += ControlSize + ControlGap
         }
 
-        let leftEdge   = navCount != 0 ? x - ControlGap + HeaderGap : 0.0
+        let leftEdge   = x != 0 ? x - ControlGap + HeaderGap : 0.0
         var fieldWidth = 0.0
         if open
         {
@@ -285,8 +300,8 @@ impl Explorer
         .kindChip.setLabel(.filterKindName())
         .queryChip.setLabel(query)
         let before = right
-        .placeChip(.queryChip, not places and query.count != 0 and not open, ref right, leftEdge)
-        .placeChip(.kindChip, not places and .hasKindFilter(), ref right, leftEdge)
+        .placeChip(.queryChip, listing and query.count != 0 and not open, ref right, leftEdge)
+        .placeChip(.kindChip, listing and .hasKindFilter(), ref right, leftEdge)
 
         // The path takes what remains and ellipsizes in it.
         let crumbRight = right < before ? right + ChipGap : right
@@ -299,7 +314,7 @@ impl Explorer
     // Give quick listings no progress mark and keep a shown mark up for the minimum reading time.
     mtd updateFolderSpinner(now: u64)
     {
-        let visible = .isLocallyVisible() and not .showingPlaces()
+        let visible = .isLocallyVisible() and not .showingPlaces() and not .treeMode
         let waiting = visible and .load.started and not .listingMatchesRequest
         if waiting and not .loadingWantedSince
         {
@@ -367,8 +382,12 @@ impl Explorer
         deref right -= ChipGap
     }
 
-    // Returns the width the first `count` buttons of the navigation take.
-    private func navigationWidth(count: u64)->f32 => count != 0 ? cast(f32, count) * Explorer.ControlSize + cast(f32, count - 1) * Explorer.ControlGap : 0
+    // Returns the width of the left pane toggle and the visible history buttons.
+    private mtd navigationWidth(historyCount: u64)->f32
+    {
+        let count = historyCount + (.leftPaneButton.isLocallyVisible() ? 1 : 0)
+        return count != 0 ? cast(f32, count) * ControlSize + cast(f32, count - 1) * ControlGap : 0
+    }
 
     // Enables the navigation of the cell as far as its own history goes.
     mtd refreshNavigation()
@@ -387,7 +406,7 @@ impl Explorer
     // cell already uses. `i` belongs to the information sheet, and `p` plays an album or a cover.
     mtd typesQuery(evt: *KeyEvent)->bool
     {
-        if not .isLocallyVisible() or .showingPlaces() or
+        if not .isLocallyVisible() or .treeMode or .showingPlaces() or
            .address.edit.isVisible() or
            .window.searchBox.hasFocus() or
            evt.modifiers.has(.Control) or
@@ -538,7 +557,7 @@ impl Explorer
             return
         }
 
-        if .showingPlaces() or (.failure != null and .failure.isLocallyVisible())
+        if .treeMode or .showingPlaces() or (.failure != null and .failure.isLocallyVisible())
         {
             .footLabel.setText("")
             .footLabel.toolTip = ""

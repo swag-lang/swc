@@ -345,6 +345,10 @@ explore_PinnedFolderLimit Swag Scope peut épingler % dossiers au maximum.
 home_RemovePinnedFolder Désépingler ce dossier
 explore_ListingOptions Options du dossier
 explore_View Vue
+explore_FolderTree Panneau gauche
+explore_TreeMode Vue en arbre
+explore_FlatMode Vue à plat
+explore_ReadFolderTree Lire l’état du panneau gauche
 explore_Organization Organiser les vignettes
 explore_ShowTileCaption Légendes des vignettes
 explore_Columns Colonnes
@@ -780,6 +784,9 @@ help_ExploreMode3  Afficher les fichiers en grandes miniatures.
 help_ExploreMode4  Afficher les fichiers en galerie.
 help_ExploreModeAuto  Afficher des vignettes dans les dossiers contenant surtout des images, des vidéos ou des scènes 3D.
 help_ExploreModeRead  Indiquer le mode choisi pour le dossier et la présentation affichée.
+help_FolderTree  Afficher ou masquer le panneau lié à gauche.
+help_ReadFolderTree  Indiquer si le panneau gauche est ouvert et visible.
+help_TreeMode  Basculer cet Explorateur entre la vue en arbre et la vue à plat.
 help_ExploreBack  Revenir au dossier précédent.
 help_ExploreForward  Avancer au dossier suivant.
 help_ExploreClearCaches  Oublier les miniatures et les détails gardés pour les dossiers.

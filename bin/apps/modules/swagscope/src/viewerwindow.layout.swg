@@ -227,7 +227,8 @@ impl ViewerWindow
         // A folder cell of a grid names its folder at the start of the Explorer's foot, with the
         // cross that closes it, as a file cell does on its reading line. A single folder view
         // shows its path in its own header and names nothing.
-        let name = places ? appStrings().home_Places : (Path.fileName(path) orelse path)
+        let name = places or (exploring and .explorer!.treeMode) ? appStrings().home_Places :
+                   (Path.fileName(path) orelse path)
         if not .hasViewCaption() or (exploring and not footer) or name.count == 0
         {
             caption.hide()

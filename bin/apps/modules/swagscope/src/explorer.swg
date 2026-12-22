@@ -9,7 +9,7 @@ func explorerHistoryShowsPlaces(history: *const NavigationHistory)->bool
 }
 
 // The original values keep their serialized identities in saved folder views.
-enum ExplorerMode { Names, Details, Small, Medium, Large, Auto }
+enum ExplorerMode { Names, Details, Small, Medium, Large, Auto, Tree }
 
 // Whether the foot reads the room left on the volume. Tests turn it off: the room is the machine's.
 var g_ExplorerReadsFreeSpace = true
@@ -202,6 +202,7 @@ struct Explorer
         modeMenu:      *IconButton     // Opens the Explorer's view options.
         sortButton:    *IconButton     // Opens the sort choices for the tiles.
         pinFolder:     *IconButton
+        leftPaneButton: *IconButton
         paneButton:    *IconButton     // Opens or closes the content cell linked beside the Explorer.
         backButton:    *IconButton
         forwardButton: *IconButton
@@ -229,6 +230,9 @@ struct Explorer
     footCount:             String                              // What the listing counts, before its weight or its selection.
     freeSpaceFolder:       String                              // The folder `freeSpace` was read for.
     freeSpace:             u64                                 // The room left on the volume of `freeSpaceFolder`, zero when unknown.
+    folderTree:            maybe *ExplorerFolderTree
+    treeMode:              bool
+    placesActive:          bool
     mode:                  ExplorerMode          = .Medium     // The layout currently shown.
     modeChoice:            ExplorerMode          = .Auto       // The reader's choice for this location.
     history:               NavigationHistory
@@ -557,6 +561,16 @@ impl Explorer
             .backgroundStyle = .Transparent
         }
 
+        with .leftPaneButton = IconButton.createQuiet(line, ViewerCommands.FolderTree, menu: false)
+        {
+            .setIcon(me.window.scopeIcon(.LinkedExplorer, iconSize))
+            .resize(ControlSize, ControlSize)
+            .updateFlags(add: .Toggle | .IconOnly)
+            .setCheckIndicator(.None)
+            .toolTip = appStrings().explore_FolderTree
+            .hide()
+        }
+
         // The navigation acts on this cell's own history.
         with .backButton = IconButton.createQuiet(line, menu: false)
         {
@@ -601,8 +615,14 @@ impl Explorer
                 explorer.fillBreadcrumbMenu(index, menu)
             }
 
-            .breadcrumb.sigFillOverflowMenu += func(_, menu)
+            .breadcrumb.sigFillOverflowMenu += func|explorer = me|(_, menu)
             {
+                if explorer.window.workspace
+                {
+                    menu.addItem(ViewerCommands.FolderTree)
+                }
+
+                menu.addItem(ViewerCommands.TreeMode)
                 menu.addItem(ViewerCommands.Places)
             }
 
@@ -835,7 +855,12 @@ impl Explorer
     {
         let text = appStrings()
         let size = themeRowIconSize(.themeMetrics())
-        page.addCommandLink(text.explore_View, ViewerCommands.ModeOptions, .window, .window.explorerModeIcon(.mode))
+        page.addCommandLink(text.explore_View, ViewerCommands.ModeOptions, .window, .window.explorerModeIcon(.treeMode ? .Tree : .mode))
+        if .treeMode
+        {
+            page.addCommand(ViewerCommands.Refresh, .window)
+            return
+        }
 
         if .mode != .Details and not .sortButton.isLocallyVisible()
         {
@@ -1136,6 +1161,7 @@ impl Explorer
         let text = appStrings()
         .modeMenu.toolTip     = text.explore_View
         .searchButton.toolTip = text.ui_FilterFiles
+        .leftPaneButton.toolTip = text.explore_FolderTree
         .paneButton.toolTip   = text.scene_ExplorerPane
         .extractAll.setQuietText(text.cmd_ExtractAll)
         .window.refreshExplorerCaption()
@@ -1545,7 +1571,11 @@ impl Explorer
     // Gives the keyboard to the listing, in whichever form it is shown.
     mtd focusContent()
     {
-        if .showingPlaces()
+        if .treeMode
+        {
+            .folderTree!.list.setFocus()
+        }
+        else if .showingPlaces()
         {
             .placesPage!.setFocus()
         }
@@ -1562,9 +1592,10 @@ impl Explorer
     mtd retranslate()
     {
         let text = appStrings()
+        .folderTree?.retranslate()
         if .showingPlaces()
         {
-            .placesPage!.retranslate()
+            .placesPage?.retranslate()
             .updateBreadcrumb()
         }
 
@@ -1592,7 +1623,69 @@ impl Explorer
         .refreshQuietMenus()
     }
 
-    mtd const showingPlaces()->bool => .placesPage?.isLocallyVisible() orelse false
+    mtd const showingPlaces()->bool => .placesActive
+
+    mtd setTreeMode(enabled: bool)
+    {
+        if enabled == .treeMode
+        {
+            return
+        }
+
+        .treeMode = enabled
+        if enabled
+        {
+            .clearFileDrag()
+            .filterOpen = false
+            if not .folderTree
+            {
+                .folderTree = ExplorerFolderTree.create(me)
+                .folderTree.refreshRoots()
+            }
+
+            .folderTree.show()
+            .placesPage?.hide(keepActivities: true)
+        }
+        else
+        {
+            .folderTree?.hide(keepActivities: true)
+            if .showingPlaces()
+            {
+                .placesPage!.show()
+                .refreshPlacesPage()
+            }
+        }
+
+        .refreshListingVisibility()
+        .updateFolderSpinner(Time.monotonicMicroseconds())
+        .window.updateSearchAvailability()
+        .refreshFoot()
+        .layoutTools()
+        .window.refreshTitle()
+    }
+
+    mtd refreshFolderTreeSelection()
+    {
+        if not .treeMode
+        {
+            return
+        }
+
+        let tree = unwrap .folderTree
+        let target = .window.workspace?.linkedFollowingExplorer(.window) orelse me
+        if target.showingPlaces()
+        {
+            tree.follow("", confirmed: false)
+        }
+        else
+        {
+            let path = target.listingMatchesRequest and target.listing.isArchive ?
+                       (Path.directoryName(target.nativeArchivePath()) orelse "") : target.requested.toString()
+            tree.follow(path, confirmed: target.listingMatchesRequest and not target.failure.isLocallyVisible())
+        }
+
+        tree.revealWhenVisible()
+    }
 
     mtd refreshPlacesPage()
     {
@@ -1617,7 +1710,16 @@ impl Explorer
                 .placesPage = ViewerHome.create(me, .window, me)
             }
 
-            .placesPage.show()
+            .placesActive = true
+            if .treeMode
+            {
+                .placesPage.hide(keepActivities: true)
+            }
+            else
+            {
+                .placesPage.show()
+            }
+
             .window.closeInformation()
         }
 
@@ -1628,6 +1730,7 @@ impl Explorer
         }
 
         .refreshPlacesPage()
+        .refreshFolderTreeSelection()
         .refreshListingVisibility()
         .updateWatchTimer()
         .updateFolderSpinner(Time.monotonicMicroseconds())
@@ -1644,6 +1747,7 @@ impl Explorer
         .clearFileDrag()
         .rememberView()
         let fromPlaces = .showingPlaces()
+        .placesActive = false
         .placesPage?.hide(keepActivities: true)
         var targetPath   = path.count ? (catch Path.absolute(path) orelse String.from(path)) : String{}
         var targetFolder = String.from(folder)
@@ -1711,6 +1815,7 @@ impl Explorer
         }
 
         .updateBreadcrumb()
+        .refreshFolderTreeSelection()
         .setStatus("")
         if not .load.started
         {
@@ -1750,6 +1855,12 @@ impl Explorer
     // media on shares whose timestamps do not change when their contents do.
     mtd forceRefresh()
     {
+        if .treeMode
+        {
+            .folderTree!.refreshRoots()
+            return
+        }
+
         if .showingPlaces()
         {
             .placesPage!.refresh()
@@ -3251,6 +3362,7 @@ impl Explorer
 
     mtd setMode(choice: ExplorerMode)
     {
+        .setTreeMode(false)
         .modeChoice = choice
         if .listingMatchesRequest
         {
@@ -3297,7 +3409,7 @@ impl Explorer
     // Keep a listing across refreshes of its own location. A navigation waits for its own rows.
     private mtd refreshListingVisibility()
     {
-        let visible = not .showingPlaces() and .listingMatchesRequest and not .failure.isLocallyVisible()
+        let visible = not .treeMode and not .showingPlaces() and .listingMatchesRequest and not .failure.isLocallyVisible()
         let rows    = (.mode == .Names or .mode == .Details) and not .grid.rows
         .list.show(visible and rows)
         .archiveHeader.show(visible and .grid.rows)
@@ -3433,6 +3545,7 @@ impl Explorer
 
     mtd cancelForRetirement()
     {
+        .folderTree?.cancelForRetirement()
         .placesPage?.cancelForRetirement()
         .load.task.cancel()
         .details.task.cancel()
@@ -3446,7 +3559,8 @@ impl Explorer
 
     mtd hasPendingWork()->bool
     {
-        if (.placesPage?.hasPendingWork() orelse false) or
+        if (.folderTree?.hasPendingWork() orelse false) or
+           (.placesPage?.hasPendingWork() orelse false) or
            (.load.started and not .load.isDone()) or
            (.details.started and not .details.isDone()) or
            (.extraction.started and not .extraction.isDone()) or

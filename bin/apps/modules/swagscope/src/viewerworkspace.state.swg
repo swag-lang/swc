@@ -12,6 +12,9 @@ struct SavedSceneView
     playMode:    Viewer.PlayMode
     explorer:    ExplorerFolderState
     places:      bool
+    tree:        bool   // Older sessions used the same flag for the left pane and tree mode.
+    leftPane:    bool
+    treeMode:    bool
 }
 
 struct SavedScene
@@ -35,7 +38,22 @@ struct SavedScene
 impl SavedScene
 {
     mtd const supportsExplorerPair()->bool
-        => .layout == .SideBySide and .linked and .links.explorer and not .compared and .views.count <= 2
+    {
+        if not .linked or not .links.explorer or .compared
+        {
+            return false
+        }
+
+        if .layout == .Columns3 and .views.count == 3
+        {
+            for view in .views where view.leftPane or view.tree
+            {
+                return true
+            }
+        }
+
+        return .layout == .SideBySide and .views.count <= 2
+    }
 
     // Older sessions only recorded paths. The startup scan identifies the Explorer's directory.
     mtd const explorerPaneIndex(scan: *const ViewerPrivacyScan)->u64
@@ -46,7 +64,8 @@ impl SavedScene
         }
 
         var explorer = Swag.U64.Max
-        for ref view, index in .views where view.places or not view.explorer.path.isEmpty() or scan.isDirectory(view.path)
+        for ref view, index in .views where not view.leftPane and not view.tree and
+                                           (view.places or not view.explorer.path.isEmpty() or scan.isDirectory(view.path))
         {
             if explorer != Swag.U64.Max
             {
@@ -116,7 +135,7 @@ impl ViewerWorkspace
             {
                 let owner = view.document orelse .primary
                 let places = view.sessionShowsPlaces()
-                if not places and explorer == Swag.U64.Max and not owner.privacy.mayRemember(view.path)
+                if not places and (explorer == Swag.U64.Max or view.leftPane) and not owner.privacy.mayRemember(view.path)
                 {
                     continue
                 }
@@ -137,27 +156,26 @@ impl ViewerWorkspace
                 }
 
                 let cell = scene.cellOf(viewIndex) + 1
+                .captureView(view)
                 if places
                 {
                     // Places has no filesystem path. The folder visited before it belongs
                     // to the live navigation history, just like history behind another folder.
-                    record.views.add({places: true, cellPlusOne: cell})
+                    record.views.add({places: true, leftPane: view.leftPane, treeMode: view.treeMode, cellPlusOne: cell})
                 }
-                else if explorer == Swag.U64.Max
+                else if viewIndex == explorer or ((view.leftPane or view.treeMode) and not view.explorerState.path.isEmpty())
                 {
-                    .captureView(view)
-                    record.views.add({path: view.path, reading: view.reading, readState: view.readState, offset: view.offset, playMode: view.playMode, cellPlusOne: cell})
-                }
-                else if viewIndex == explorer
-                {
-                    .captureView(view)
                     var state = view.explorerState
                     if not state.selected.isEmpty() and not owner.privacy.mayRemember(state.selected)
                     {
                         state.selected.clear()
                     }
 
-                    record.views.add({path: view.path, explorer: #move state, cellPlusOne: cell})
+                    record.views.add({path: view.path, explorer: #move state, leftPane: view.leftPane, treeMode: view.treeMode, cellPlusOne: cell})
+                }
+                else if explorer == Swag.U64.Max
+                {
+                    record.views.add({path: view.path, reading: view.reading, readState: view.readState, offset: view.offset, playMode: view.playMode, cellPlusOne: cell})
                 }
                 else
                 {
@@ -264,25 +282,29 @@ impl ViewerWorkspace
                 {
                     let restored = scene.views.emplaceInitAddress()
                     restored.cellPlusOne = view.cellPlusOne
+                    restored.leftPane = view.leftPane or view.tree
+                    restored.treeMode = view.treeMode or view.tree
                     restored.explorerHistory.push("")
+                }
+                else if index == explorer or not view.explorer.path.isEmpty()
+                {
+                    if not .primary.privacy.mayRemember(view.path)
+                    {
+                        continue
+                    }
+
+                    var state = #move view.explorer
+                    if state.path.isEmpty()
+                    {
+                        let savedFolder = .primary.privacy.folderView(view.path, "")
+                        state = savedFolder ? deref savedFolder : ExplorerFolderState{path: view.path}
+                    }
+
+                    scene.views.add({path: #move view.path, explorerState: #move state, leftPane: view.leftPane, treeMode: view.treeMode, cellPlusOne: view.cellPlusOne})
                 }
                 else if explorer != Swag.U64.Max
                 {
-                    if index == explorer
-                    {
-                        var state = #move view.explorer
-                        if state.path.isEmpty()
-                        {
-                            let savedFolder = .primary.privacy.folderView(view.path, "")
-                            state = savedFolder ? deref savedFolder : ExplorerFolderState{path: view.path}
-                        }
-
-                        scene.views.add({path: #move view.path, explorerState: #move state, cellPlusOne: view.cellPlusOne})
-                    }
-                    else
-                    {
-                        scene.views.add({cellPlusOne: view.cellPlusOne})
-                    }
+                    scene.views.add({cellPlusOne: view.cellPlusOne})
                 }
                 else if not view.path.isEmpty() and .primary.privacy.mayRemember(view.path)
                 {

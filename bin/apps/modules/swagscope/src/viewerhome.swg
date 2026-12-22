@@ -97,8 +97,13 @@ impl ViewerHomeFolders
         .useDrives       = home.useDrives or history.home.useDrives
         .allPlaces       = home.explorer != null
 
+        .generation = home.placesGeneration
+        .startDiscovery(home)
+    }
+
+    mtd startDiscovery(owner: *Wnd)
+    {
         .collectPlaces()
-        .generation  = home.placesGeneration
         .discovering = true
         .nextProbe   = 0
         if not .executor.isStarted()
@@ -107,7 +112,14 @@ impl ViewerHomeFolders
         }
 
         let load = me
-        .submit(func|load|() { load.discover() }, home, executor: ref .executor)
+        .submit(func|load|() { load.discover() }, owner, executor: ref .executor)
+    }
+
+    mtd finishDiscovery()
+    {
+        .discovering = false
+        .drives      = #move .discoveredDrives
+        .collectPlaces()
     }
 
     private mtd discover()
@@ -660,15 +672,13 @@ impl ViewerHome
 
         if .folders.discovering
         {
-            .folders.discovering = false
-            .folders.drives      = #move .folders.discoveredDrives
+            .folders.finishDiscovery()
             let history = .window.historyWindow()
             if .folders.useSystemPlaces and history.systemPlaces.isEmpty()
             {
                 history.systemPlaces = .folders.system
             }
 
-            .folders.collectPlaces()
         }
         else
         {

@@ -156,15 +156,105 @@ impl ViewerWorkspace
         return true
     }
 
+    mtd folderTreeWindow()->maybe *ViewerWindow
+    {
+        let scene = .scene()
+        if scene
+        {
+            let index = scene.folderTreeIndex()
+            if index != Swag.U64.Max
+            {
+                return scene.views[index].document
+            }
+        }
+
+        return null
+    }
+
+    mtd canToggleFolderTree(source: *ViewerWindow)->bool
+    {
+        if .folderTreeWindow()
+        {
+            return source.isExploring()
+        }
+
+        if not source.isExploring() or .vacancy
+        {
+            return false
+        }
+
+        let scene = .scene()
+        return not scene or scene.views.count == 1 or scene.explorerPaneIndex() == scene.viewIndex(source)
+    }
+
+    mtd toggleFolderTree(source: *ViewerWindow)->bool
+    {
+        if not .canToggleFolderTree(source)
+        {
+            return false
+        }
+
+        .adoptExplorerTab()
+        let scene = unwrap .scene()
+        let existing = scene.folderTreeIndex()
+        if existing != Swag.U64.Max
+        {
+            if scene.active == existing and scene.views.count > 1
+            {
+                scene.active = scene.viewInCell(1)
+            }
+
+            .closeView(existing)
+            return true
+        }
+
+        for ref view in scene.views
+        {
+            view.cellPlusOne = view.document == source ? 2 : 3
+        }
+
+        scene.layout         = scene.views.count == 1 ? .SideBySide : .Columns3
+        scene.maximized      = false
+        scene.linked         = true
+        scene.links.explorer = true
+        if scene.layout == .SideBySide
+        {
+            scene.split = 0.30
+        }
+
+        // Keep the first view narrower while leaving room for both the listing and the reader.
+        scene.columnCuts.resize(1, 3, 0.27)
+        scene.columnCuts.resize(2, 3, 0.64)
+        let view = scene.views.emplaceInitAddress()
+        view.cellPlusOne = 1
+        view.leftPane = true
+        view.treeMode = true
+        view.explorerHistory.push("")
+        ViewerWorkspace.attachDocument(me, view, remember: false)
+        .showScene()
+        catch .primary.saveState()
+        return true
+    }
+
     // Whether the source is one side of an Explorer and content pair.
     mtd explorerPaneOpen(source: *ViewerWindow)->bool
     {
         let scene = .scene()
         if not scene or
            not scene.linked or
-           not scene.links.explorer or
-           scene.cellCount() != 2 or
-           scene.views.count > 2
+           not scene.links.explorer
+        {
+            return false
+        }
+
+        if scene.hasFolderTreeLayout()
+        {
+            let cell = scene.viewInCell(2)
+            return cell != Swag.U64.Max and (scene.views[cell].document == source or
+                                            scene.viewInCell(1) == scene.viewIndex(source))
+        }
+
+        if scene.cellCount() != 2 or scene.views.count > 2
         {
             return false
         }
@@ -202,6 +292,11 @@ impl ViewerWorkspace
             return exploring and source == .primary
         }
 
+        if scene.hasFolderTreeLayout()
+        {
+            return exploring and not .vacancy and scene.viewIndex(source) == scene.viewInCell(1)
+        }
+
         if scene.views.count != 1 or scene.views[0].document != source or .vacancy != null
         {
             return false
@@ -216,6 +311,26 @@ impl ViewerWorkspace
         if not .canToggleExplorerPane(source)
         {
             return false
+        }
+
+        if let scene = .scene() where scene.hasFolderTreeLayout()
+        {
+            let reader = scene.viewInCell(2)
+            if reader != Swag.U64.Max
+            {
+                .closeView(source.isExploring() ? reader : scene.viewInCell(1))
+            }
+            else
+            {
+                scene.layout    = .Columns3
+                scene.maximized = false
+                scene.views.add({cellPlusOne: 3})
+                ViewerWorkspace.attachDocument(me, scene.views.backPtr(), remember: false)
+                .showScene()
+                catch .primary.saveState()
+            }
+
+            return true
         }
 
         if not .explorerPaneOpen(source)
@@ -285,7 +400,10 @@ impl ViewerWorkspace
                     return index
                 }
 
-                fallback = index
+                if not view.leftPane
+                {
+                    fallback = index
+                }
             }
         }
 
@@ -325,25 +443,13 @@ impl ViewerWorkspace
     // The folder the Explorer chained after the Explorer of `source` shows, or nothing.
     mtd linkedFollowingFolder(source: *ViewerWindow)->string
     {
-        let scene = .scene()
-        if not scene or not scene.linked or not scene.links.explorer or scene.compared
+        let explorer = .linkedFollowingExplorer(source)
+        if not explorer or explorer.showingPlaces()
         {
             return ""
         }
 
-        for view, index in scene.views where view.document == source
-        {
-            let target = .explorerFollowing(scene, index)
-            if target == Swag.U64.Max
-            {
-                return ""
-            }
-
-            let explorer = unwrap scene.views[target].document!.explorer
-            return explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path
-        }
-
-        return ""
+        return explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path
     }
 
     // Repaints the marks of the Explorers of the tab once a link has moved.
@@ -359,6 +465,7 @@ impl ViewerWorkspace
         {
             if let document = view.document where document.isExploring()
             {
+                document.explorer?.refreshFolderTreeSelection()
                 document.explorer?.refreshLinkedMarks()
             }
         }
@@ -412,6 +519,7 @@ impl ViewerWorkspace
         {
             for view in scene.views
             {
+                view.document?.explorer?.refreshFolderTreeSelection()
                 view.document?.refreshFileSteps()
             }
         }
@@ -550,7 +658,9 @@ impl ViewerWorkspace
             return index
         }
 
-        if let document = scene.views[index].document where document.isExploring() and not document.explorer!.listing.isArchive
+        if let document = scene.views[index].document where not scene.views[index].leftPane and document.isExploring() and
+                                                            ((scene.views[source].document?.explorer?.treeMode orelse false) or
+                                                             not document.explorer!.listing.isArchive)
         {
             return index
         }
@@ -577,29 +687,37 @@ impl ViewerWorkspace
         return Swag.U64.Max
     }
 
-    // Opens the folder in the next linked Explorer and leaves the source in place.
-    mtd openLinkedExplorerFolder(source: *ViewerWindow, path: string)->bool
+    mtd linkedFollowingExplorer(source: *ViewerWindow)->maybe *Explorer
     {
         let scene = .scene()
         if not scene
         {
-            return false
+            return null
         }
 
         let index = .linkedExplorerView(scene, source)
-        if index == Swag.U64.Max
+        if index != Swag.U64.Max
+        {
+            let target = .explorerFollowing(scene, index)
+            if target != Swag.U64.Max
+            {
+                return scene.views[target].document!.explorer
+            }
+        }
+
+        return null
+    }
+
+    // Opens the folder in the next linked Explorer and leaves the source in place.
+    mtd openLinkedExplorerFolder(source: *ViewerWindow, path: string)->bool
+    {
+        let explorer = .linkedFollowingExplorer(source)
+        if not explorer
         {
             return false
         }
 
-        let target = .explorerFollowing(scene, index)
-        if target == Swag.U64.Max
-        {
-            return false
-        }
-
-        let explorer = unwrap scene.views[target].document!.explorer
-        if not Path.equals(explorer.requested, path)
+        if explorer.showingPlaces() or not Path.equals(explorer.requested, path)
         {
             explorer.navigate(path)
         }

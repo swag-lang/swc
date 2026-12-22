@@ -139,6 +139,10 @@ struct AppStrings
     explore_FilterByType:          string = "Filter by Type"                  // Tooltip of the file-kind menu in the explorer.
     explore_ListingOptions:        string = "Folder options"
     explore_View:                  string = "Choose View"            // Tooltip of the view choice in the window title bar.
+    explore_FolderTree:            string = "Left Pane"
+    explore_ReadFolderTree:        string = "Read Left Pane State"
+    explore_TreeMode:              string = "Tree View"
+    explore_FlatMode:              string = "Flat View"
     explore_Organization:          string = "Arrange Thumbnails"     // Tooltip of the thumbnail arrangement choice.
     explore_ShowTileCaption:       string = "Show thumbnail captions"
     explore_Columns:               string = "Columns"                            // Group of the columns the Details listing can show.
@@ -793,6 +797,9 @@ struct AppStrings
     help_ExploreMode4:                 string = "Show the files as a gallery."
     help_ExploreModeAuto:              string = "Choose thumbnails for folders with mostly images, videos, or 3D scenes."
     help_ExploreModeRead:              string = "Report the chosen folder mode and the layout on screen."
+    help_FolderTree:                   string = "Show or hide the linked pane on the left."
+    help_ReadFolderTree:               string = "Report whether the left pane is open and visible."
+    help_TreeMode:                     string = "Switch this Explorer between the folder tree and the flat view."
     help_ExploreBack:                  string = "Go back to the previous folder."
     help_ExploreForward:               string = "Go forward to the next folder."
     help_ExploreClearCaches:           string = "Forget the thumbnails and details kept for the folders."

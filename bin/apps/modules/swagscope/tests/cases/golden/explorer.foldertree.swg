@@ -1,0 +1,78 @@
+#global private
+
+using Core, Gui, Pixel
+
+// The tree and a folder listing are separate Explorer cells with one shared divider.
+#[Swag.TestTag("golden")]
+#test
+{
+    let root    = Testing.tempFilePath("scope-tree-ink-", "")
+    let library = Path.combine(root, "Library")
+    let project = Path.combine(library, "Projects")
+    let reports = Path.combine(project, "Reports")
+    expect Directory.create(reports, recurse: true)
+    expect Directory.create(Path.combine(library, "Media"))
+    expect Directory.create(Path.combine(project, "Notes"))
+    defer catch Directory.delete(root, recurse: true)
+    expect File.writeAllText(Path.combine(reports, "April.txt"), "April")
+    expect File.writeAllText(Path.combine(reports, "May.txt"), "May")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, width: 900, height: 490)
+    defer host.shutdown()
+    let window = workspace.primary
+    window.openExplorer(reports)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    explorer.setMode(.Names)
+    explorer.address.breadcrumb.maxVisibleItems = 2
+    window.togglePinnedFolder(library)
+    Swag.require(window.runCommand(ViewerCommands.FolderTree))
+    let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
+    completeTreeSelection(ref host, tree, "Reports")
+
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "explorer.foldertree.encre")
+}
+
+// A narrow tab keeps its tree, folder listing and linked reader in three separate cells.
+#[Swag.TestTag("golden")]
+#test
+{
+    let root    = Testing.tempFilePath("scope-tree-paper-", "")
+    let library = Path.combine(root, "Library")
+    expect Directory.create(Path.combine(library, "Archive"), recurse: true)
+    expect Directory.create(Path.combine(library, "Drafts"))
+    defer catch Directory.delete(root, recurse: true)
+    expect File.writeAllText(Path.combine(library, "Agenda.txt"), "Planning session\nReview the next two releases.")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, light: true, width: ViewerWindow.MinWidth, height: 510)
+    defer host.shutdown()
+    registerAppStrings(ref host.app.resources)
+    expect host.app.setLanguage("fr")
+    host.notify(.LanguageChanged)
+
+    let window = workspace.primary
+    window.openExplorer(library)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    explorer.setMode(.Names)
+    explorer.address.breadcrumb.maxVisibleItems = 1
+    window.togglePinnedFolder(library)
+    Swag.require(window.runCommand(ViewerCommands.FolderTree))
+    Swag.require(window.runCommand(SceneCommands.ExplorerPane))
+    let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
+    completeTreeSelection(ref host, tree, "Library")
+    let scene  = unwrap workspace.scene()
+    let reader = unwrap scene.views[scene.viewInCell(2)].document
+    for index in explorer.shown where not explorer.entries[index].directory
+    {
+        explorer.activate(index)
+    }
+
+    completeQueuedViewerFile(ref host, reader)
+    Swag.require(reader.currentFile.count and tree.isVisible())
+    let image = host.renderSettled(ref host.surfaceWnd)
+    assertScopeImageGolden(ref image, "explorer.foldertree.linked.paper.fr")
+}

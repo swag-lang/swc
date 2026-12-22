@@ -60,6 +60,8 @@ namespace ViewerCommands
     const Refresh           = "scope.explore.refresh"
     const ClearCaches       = "scope.explore.clearCaches"
     const PinFolder         = "scope.explore.pinFolder"
+    const FolderTree        = "scope.explore.folderTree"
+    const FolderTreeRead    = "scope.explore.folderTree.get"
     const EditLocation      = "scope.explore.location"
     const ChooseFolder      = "scope.explore.chooseFolder"
     const OpenPlace         = "scope.explore.openPlace"
@@ -101,11 +103,12 @@ namespace ViewerCommands
 
     const ModeAuto = "scope.explore.mode.auto"
     const ModeRead = "scope.explore.mode.get"
+    const TreeMode = "scope.explore.mode.toggleTree"
 
     // Each family is ordered like its matching Explorer enum.
     const Modes = ["scope.explore.mode.0", "scope.explore.mode.1", "scope.explore.mode.2",
                    "scope.explore.mode.3", "scope.explore.mode.4", ModeAuto]
-    const ModeOptions = [ModeAuto, Modes[0], Modes[1], Modes[2], Modes[3], Modes[4]]
+    const ModeOptions = [ModeAuto, Modes[0], Modes[1], Modes[2], Modes[3], Modes[4], TreeMode]
     const Boards      = ["scope.explore.board.0", "scope.explore.board.1", "scope.explore.board.2",
                          "scope.explore.board.3"]
     const Artwork = [ArtworkOnline, ArtworkLocal]
@@ -138,6 +141,12 @@ private struct ExplorerModeReading
     layout: ExplorerMode
 }
 
+private struct ExplorerFolderTreeReading
+{
+    open:    bool
+    visible: bool
+}
+
 impl ViewerWindow
 {
     // Registers the commands of the views on screen: this document first, so that a name runs on
@@ -163,10 +172,27 @@ impl ViewerWindow
 
                                             if receive
                                             {
-                                                try receive(ExplorerModeReading{explorer.modeChoice, explorer.mode})
+                                                let choice = explorer.treeMode ? ExplorerMode.Tree : explorer.modeChoice
+                                                let layout = explorer.treeMode ? ExplorerMode.Tree : explorer.mode
+                                                try receive(ExplorerModeReading{choice, layout})
                                             }
                                         }}
-            try catalog.add("scope.explorer", strings.explore_View, [read])
+            let tree = Commands.Binding{spec: {name: ViewerCommands.FolderTreeRead, title: strings.explore_ReadFolderTree,
+                                               description: strings.help_ReadFolderTree},
+                                        invoke: func|owner = me|(_, arguments, receive) fail
+                                    {
+                                        if arguments.count
+                                        {
+                                            fail BadParameterError{"Reading the folder tree takes no arguments"}
+                                        }
+
+                                        if receive
+                                        {
+                                            let pane = owner.workspace?.folderTreeWindow()
+                                            try receive(ExplorerFolderTreeReading{pane != null, pane?.isVisible() orelse false})
+                                        }
+                                    }}
+            try catalog.add("scope.explorer", strings.explore_View, [read, tree])
         }
 
         let workspace = .workspace
@@ -299,6 +325,7 @@ impl ViewerWindow
                          menuSection: 1)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.OpenPlace, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.Places, inMenu: false)
+            .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.FolderTree, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.PinFolder, menuSection: 1)
 
             // The explorer's own sort, kind and view menus, and the actions of what it holds,
@@ -1294,7 +1321,7 @@ impl ViewerWindow
         case ViewerCommands.Find:
             name   = exploring ? texts.cmd_FilterFiles : texts.cmd_Find
             icon   = .commandGlyph(.Search)
-            hidden = not search and not exploring
+            hidden = not search and (not exploring or .explorer!.treeMode)
 
         case ViewerCommands.GoToLine:
             evt.argumentHelp = "Use --position with line or line:column, both starting at one. With no arguments, Scope opens the line-search lens."
@@ -1491,6 +1518,21 @@ impl ViewerWindow
             icon   = .commandGlyph(.PlacePin)
             hidden = places
 
+        case ViewerCommands.FolderTree:
+            name     = texts.explore_FolderTree
+            icon     = .scopeIcon(.LinkedExplorer)
+            hidden   = not browsing or not (.workspace?.canToggleFolderTree(me) orelse false)
+            checked  = not hidden and .workspace!.folderTreeWindow() != null
+            toggle   = true
+            evt.help = texts.help_FolderTree
+
+        case ViewerCommands.TreeMode:
+            let tree = browsing and .explorer!.treeMode
+            name     = tree ? texts.explore_FlatMode : texts.explore_TreeMode
+            icon     = .explorerModeIcon(tree ? .Names : .Tree)
+            hidden   = not browsing
+            evt.help = texts.help_TreeMode
+
         case ViewerCommands.OpenPlace:
             name                 = texts.home_Places
             icon                 = .commandGlyph(.PlacePin)
@@ -1626,7 +1668,7 @@ impl ViewerWindow
                 icon    = .explorerModeIcon(ExplorerModeValues[index])
                 hidden  = not exploring
                 toggle  = true
-                checked = exploring and .explorer!.modeChoice == ExplorerModeValues[index]
+                checked = exploring and not .explorer!.treeMode and .explorer!.modeChoice == ExplorerModeValues[index]
                 evt.renderingHint.add(.ExclusiveGroup)
                 evt.updatedFields.add(.RenderingHint)
             }
@@ -1733,6 +1775,7 @@ impl ViewerWindow
         case .Small:   return .commandGlyph(.ZoomOut)
         case .Medium:  return .commandGlyph(.Grid)
         case .Large:   return .commandGlyph(.ZoomIn)
+        case .Tree:    return .commandGlyph(.Outline)
         }
     }
 
@@ -1878,7 +1921,12 @@ impl ViewerWindow
                 if .isExploring()
                 {
                     let explorer = unwrap .explorer
-                    explorer.navigate(argument)
+                    let forward = explorer.treeMode or (explorer.showingPlaces() and .workspace?.folderTreeWindow() == me)
+                    if not forward or not (.workspace?.openLinkedExplorerFolder(me, argument) orelse false)
+                    {
+                        explorer.navigate(argument)
+                    }
+
                     explorer.focusContent()
                 }
                 else
@@ -2109,6 +2157,19 @@ impl ViewerWindow
 
         case ViewerCommands.Refresh:
             explorer.forceRefresh()
+
+        case ViewerCommands.FolderTree:
+            return .workspace?.toggleFolderTree(me) orelse false
+
+        case ViewerCommands.TreeMode:
+            if not .isExploring()
+            {
+                return false
+            }
+
+            explorer.setTreeMode(not explorer.treeMode)
+            explorer.focusContent()
+            catch .saveState()
 
         case ViewerCommands.ClearCaches:
             explorer.clearCaches()

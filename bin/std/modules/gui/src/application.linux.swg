@@ -442,7 +442,7 @@ impl Application
                 LinuxDesktop.syncInputFocus(context, surface.app)
 
             case Linux.XCB_EXPOSE:
-                surface.invalidate()
+                surface.invalidatePresentation()
 
             case Linux.XCB_DESTROY_NOTIFY:
                 surface.windowId = 0

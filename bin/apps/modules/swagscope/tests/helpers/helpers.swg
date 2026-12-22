@@ -612,3 +612,22 @@ func clickScopeContextRadiusWhenShown(host: *Testing.HeadlessHost, radius: u64)
         }
     }
 }
+
+// Waits for the render thread of `view` to present at least `frames` images.
+func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView, frames = 1_u64)->Pixel.Image
+{
+    discard host.render(window)
+    for 500
+    {
+        if view.framesShown >= frames
+        {
+            break
+        }
+
+        Threading.Thread.sleep(10_ms)
+        host.runFrames(1)
+    }
+
+    Swag.require(view.framesShown >= frames and view.texture.isValid())
+    return host.render(window)
+}

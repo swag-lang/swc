@@ -337,6 +337,7 @@ struct TraceFrameData
     counts:                 [4] u32       // Emissive triangles, all punctual lights, directional prefix, then the flags of the frame.
     topAddress:             [2] u32       // Low and high words of the top-level device address, zero for none.
     jitterStep:             Vector2       // Change of the sub-pixel offset of the image since the previous frame, in pixels.
+    lens:                   Vector4       // Near plane and depth range of an orthographic view, zero in perspective.
 }
 
 impl TraceFrameData
@@ -688,7 +689,10 @@ struct RayScene
     triangleArray:         ElementArray = {concurrentRead: true}
     primitiveArray:        ElementArray = {concurrentRead: true}
     materialArray:         ElementArray = {concurrentRead: true}
-    materialsDirty:        DirtyRecords     // Entries of `materials` that `materialArray` does not hold yet.
+    primitivesChanged:     bool              // Whether `primitives` changed material since `primitiveArray` was written.
+    hasVariant:            bool              // Whether a material variant was ever shown: a proxy transfer under way may hold older materials.
+    variantCandidates:     HashSet!{u32}     // Primitives a variant of which tests its hits.
+    materialsDirty:        DirtyRecords      // Entries of `materials` that `materialArray` does not hold yet.
     tlasNodeArray:         ElementArray = {concurrentRead: true}
     instanceArray:         ElementArray = {concurrentRead: true}
     lightArray:            ElementArray = {concurrentRead: true}
@@ -712,7 +716,7 @@ struct RayScene
 
 impl RayScene
 {
-    const ShaderSource = #include("shaders/raytrace.glsl")
+    const ShaderSource = #run shaderText(#include("shaders/raytrace.glsl"))
 
     // Flags of `TracedMaterial.flags`.
     const UnlitFlag                = 1_u32
@@ -788,7 +792,10 @@ impl RayScene
         .triangleArray.release(device)
         .primitiveArray.release(device)
         .materialArray.release(device)
-        .materialsDirty = {}
+        .materialsDirty    = {}
+        .primitivesChanged = false
+        .hasVariant        = false
+        .variantCandidates.clear()
         .tlasNodeArray.release(device)
         .tlasNodes.clear()
         .preparedPlacement  = 0
@@ -905,10 +912,10 @@ impl RayScene
                 let skin  = primitive.influences.isEmpty() ? 0_u8 : SkinDeformation
                 let morph = primitive.targets.isEmpty() ? 0_u8 : MorphDeformation
                 .deformation.add(skin | morph)
-                let animated = .animated[material] ? renderer.animatedMaterial(material) : null
-                .emission.add(emissionOf(scene, primitive, animated ? animated.reach : material < defaultMaterial ? scene.materials[material] : Material{}))
+                .emission.add(.sceneEmission(renderer, scene, primitive, material))
                 .errors.add(0)
                 .spans.add(TracedSpan{firstVertex, cast(u32, .vertices.count) - firstVertex, root, cast(u32, .blasNodes.count) - root, false})
+                .addVariants(cast(u32, .primitives.count - 1), primitive)
             }
         }
 
@@ -1577,6 +1584,7 @@ internal impl RayScene
         }
 
         .pendingUpload        = false
+        .primitivesChanged    = .primitivesChanged or .hasVariant
         .counters.compactions += cast(u32, .compacted)
         .revision             += 1
         .counters.updates     += 1
@@ -1715,6 +1723,12 @@ private impl RayScene
         if .animatesMaterials
         {
             try .writeMaterials(device)
+        }
+
+        if .primitivesChanged
+        {
+            try .primitiveArray.write(device, elementsOf(.primitives.toSlice()))
+            .primitivesChanged = false
         }
 
         try .writePlacements(device)
@@ -1970,14 +1984,20 @@ private impl RayScene
     // material, for example, has nonzero metalness.
     mtd addTracedPrimitive(primitive: TracedPrimitive)
     {
-        let material = ref .materials[primitive.material]
+        .noteProbeSurface(primitive.material)
+        .primitives.add(primitive)
+    }
+
+    // Chooses the probe shader that can shade material `index`.
+    mtd noteProbeSurface(index: u32)
+    {
+        let material = ref .materials[index]
         .advancedProbeSurfaces = .advancedProbeSurfaces or
                                  (material.flags & (RayCandidateFlags |
                                                     DiffuseTransmissionFlag |
                                                     SpecularTransmissionFlag)) != 0 or
                                  material.surface.x != 0 or
-                                 .animated[primitive.material]
-        .primitives.add(primitive)
+                                 .animated[index]
     }
 
     mtd tracedMaterial(renderer: *const Renderer, index: u32, material: Material)->TracedMaterial
@@ -2095,6 +2115,19 @@ private impl RayScene
 
     // Returns the share of the radiance of `material` that each triangle of `primitive` emits, the
     // average of its emissive map: empty when it emits nothing.
+    mtd const sceneEmission(renderer: *const Renderer, scene: *const Scene, primitive: *const Primitive, material: u32)->Array!{Vector3}
+    {
+        if .animated[material]
+        {
+            if let animated = renderer.animatedMaterial(material)
+            {
+                return emissionOf(scene, primitive, animated.reach)
+            }
+        }
+
+        return emissionOf(scene, primitive, material < scene.materials.count ? scene.materials[material] : Material{})
+    }
+
     func emissionOf(scene: *const Scene, primitive: *const Primitive, material: Material)->Array!{Vector3}
     {
         var result: #returntype

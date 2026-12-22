@@ -273,6 +273,15 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     catch catalog.run("main", "prism.view.camera.fit", ["--authored=true"]) into noCamera
     Swag.require(noCamera.value() != null)
 
+    let height = camera.halfHeightAt(camera.distance)
+    expect catalog.run("main", "prism.view.camera.projection.set", ["--orthographic=true"])
+    Swag.require(camera.halfHeight == height)
+    expect catalog.run("main", "prism.view.camera.projection.set", ["--orthographic=false"])
+    Swag.require(not camera.isOrthographic() and Math.isEqualEpsilon(camera.halfHeightAt(camera.distance), height, 1e-4))
+    var noProjection: Swag.Error
+    catch catalog.run("main", "prism.view.camera.projection.set") into noProjection
+    Swag.require(noProjection.value() != null)
+
     var stats: String
     expect catalog.run("main", "prism.scene.stats", [], func|ref stats|(value) fail { stats = Format.toString("%", value) })
     Swag.require(Utf8.contains(stats.toString(), "triangles") and Utf8.contains(stats.toString(), "24"))

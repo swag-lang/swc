@@ -15,7 +15,7 @@ using Core, Core.Math
     }
 
     var code = String.from("#version 450\n")
-    code += cast(string, RayScene.ShaderSource)
+    code += RayScene.ShaderSource
     code += """
         layout(local_size_x = 4) in;
         PRISM_IMAGE(rgba32f, image2D, outputImage);

@@ -173,14 +173,14 @@ impl GlobalIllumination
 
     // Frames between two edits of the lighting past which they are not one animation.
     private const LightingAnimationGap = 4_u32
-    private const ProbeCommonSource    = #include("shaders/probecommon.glsl")
-    private const ProbesSource         = #include("shaders/probes.glsl")
-    private const ScheduleSource       = #include("shaders/probeschedule.comp")
-    private const TraceSource          = #include("shaders/probetrace.comp")
-    private const RelocateSource       = #include("shaders/proberelocate.comp")
-    private const UpdateSource         = #include("shaders/probeupdate.comp")
-    private const CacheSource          = #include("shaders/probecache.comp")
-    private const CacheCommonSource    = #include("shaders/radiancecache.glsl")
+    private const ProbeCommonSource    = #run shaderText(#include("shaders/probecommon.glsl"))
+    private const ProbesSource         = #run shaderText(#include("shaders/probes.glsl"))
+    private const ScheduleSource       = #run shaderText(#include("shaders/probeschedule.comp"))
+    private const TraceSource          = #run shaderText(#include("shaders/probetrace.comp"))
+    private const RelocateSource       = #run shaderText(#include("shaders/proberelocate.comp"))
+    private const UpdateSource         = #run shaderText(#include("shaders/probeupdate.comp"))
+    private const CacheSource          = #run shaderText(#include("shaders/probecache.comp"))
+    private const CacheCommonSource    = #run shaderText(#include("shaders/radiancecache.glsl"))
 
     mtd opDrop()
     {
@@ -381,15 +381,15 @@ impl GlobalIllumination
         .irradianceStore = try device.createStorageTextureDescriptor(.irradiance, 0)
         .visibilityStore = try device.createStorageTextureDescriptor(.visibility, 0)
 
-        .pipelines[cast(u32, ProbeStage.Schedule)] = try compile(device, "probeschedule.comp", "", cast(string, ScheduleSource), false)
+        .pipelines[cast(u32, ProbeStage.Schedule)] = try compile(device, "probeschedule.comp", "", ScheduleSource, false)
         if settings.useRadianceCache
         {
-            .pipelines[cast(u32, ProbeStage.Cache)] = try compile(device, "probecache.comp", "", cast(string, CacheSource), false)
+            .pipelines[cast(u32, ProbeStage.Cache)] = try compile(device, "probecache.comp", "", CacheSource, false)
         }
 
-        .pipelines[cast(u32, ProbeStage.Relocate)]   = try compile(device, "proberelocate.comp", "", cast(string, RelocateSource), false)
-        .pipelines[cast(u32, ProbeStage.Irradiance)] = try compile(device, "probeupdate.comp", "#define PROBE_IRRADIANCE\n", cast(string, UpdateSource), false)
-        .pipelines[cast(u32, ProbeStage.Visibility)] = try compile(device, "probeupdate.comp", "", cast(string, UpdateSource), false)
+        .pipelines[cast(u32, ProbeStage.Relocate)]   = try compile(device, "proberelocate.comp", "", RelocateSource, false)
+        .pipelines[cast(u32, ProbeStage.Irradiance)] = try compile(device, "probeupdate.comp", "#define PROBE_IRRADIANCE\n", UpdateSource, false)
+        .pipelines[cast(u32, ProbeStage.Visibility)] = try compile(device, "probeupdate.comp", "", UpdateSource, false)
         .passes = [{me, .Schedule}, {me, .Trace}, {me, .Cache}, {me, .Relocate}, {me, .Irradiance}, {me, .Visibility}]
     }
 
@@ -400,12 +400,12 @@ impl GlobalIllumination
         result += define
         if traces
         {
-            result += cast(string, RayScene.ShaderSource)
+            result += RayScene.ShaderSource
         }
 
-        result += cast(string, ProbeCommonSource)
-        result += cast(string, CacheCommonSource)
-        result += cast(string, ProbesSource)
+        result += ProbeCommonSource
+        result += CacheCommonSource
+        result += ProbesSource
         result += stage
         return result
     }
@@ -437,7 +437,7 @@ impl GlobalIllumination
     internal func prepareTracePipeline(device: *VulkanDevice, scene: *const RayScene, rayQueries: bool)
     {
         let defines = traceDefines(rayQueries, diffuseTrace(scene))
-        let text    = stageSource(defines, cast(string, TraceSource), true)
+        let text    = stageSource(defines, TraceSource, true)
         device.prepareComputePipeline({shaders: {glslCompute: text, name: "probetrace.comp"}})
     }
 
@@ -451,11 +451,11 @@ impl GlobalIllumination
             device.prepareComputePipeline({shaders: {glslCompute: text, name: name}})
         }
 
-        prepare(device, "probeschedule.comp", "", cast(string, ScheduleSource))
-        prepare(device, "probecache.comp", "", cast(string, CacheSource))
-        prepare(device, "proberelocate.comp", "", cast(string, RelocateSource))
-        prepare(device, "probeupdate.comp", "#define PROBE_IRRADIANCE\n", cast(string, UpdateSource))
-        prepare(device, "probeupdate.comp", "", cast(string, UpdateSource))
+        prepare(device, "probeschedule.comp", "", ScheduleSource)
+        prepare(device, "probecache.comp", "", CacheSource)
+        prepare(device, "proberelocate.comp", "", RelocateSource)
+        prepare(device, "probeupdate.comp", "#define PROBE_IRRADIANCE\n", UpdateSource)
+        prepare(device, "probeupdate.comp", "", UpdateSource)
     }
 
     // Places the cascades using the scene bounds and eye, then counts the frame.
@@ -514,7 +514,7 @@ impl GlobalIllumination
                                                   not .tracePipelines[cast(u32, hardware)].isValid()
         {
             let defines = traceDefines(true, diffuse)
-            let source  = stageSource(defines, cast(string, TraceSource), true)
+            let source  = stageSource(defines, TraceSource, true)
             let ready   = vulkan.preparedComputeReady({shaders: {glslCompute: source, name: "probetrace.comp"}})
             .traceRayQuery = .traceRayQuery and ready
         }
@@ -523,7 +523,7 @@ impl GlobalIllumination
         let pipeline = ref .tracePipelines[cast(u32, .traceVariant)]
         if interactive and not pipeline.isValid()
         {
-            let source = stageSource(traceDefines(.traceRayQuery, diffuse), cast(string, TraceSource), true)
+            let source = stageSource(traceDefines(.traceRayQuery, diffuse), TraceSource, true)
             deref pipeline = interactive.adoptCompute({shaders: {glslCompute: source, name: "probetrace.comp"}})
             if not pipeline.isValid()
             {
@@ -537,7 +537,7 @@ impl GlobalIllumination
             var compiled = false
             defer endViewPipeline(activity, started, compiled)
             let defines = traceDefines(.traceRayQuery, diffuse)
-            deref pipeline = try compile(device, "probetrace.comp", defines, cast(string, TraceSource), traces: true)
+            deref pipeline = try compile(device, "probetrace.comp", defines, TraceSource, traces: true)
             compiled       = true
         }
 

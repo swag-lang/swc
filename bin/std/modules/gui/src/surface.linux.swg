@@ -303,6 +303,9 @@ impl Surface
     // The window manager applies opacity after EGL swaps.
     internal mtd frameOpacity()->f32 => 1
 
+    // Reports whether the desktop shows nothing of this surface.
+    internal mtd isOffDesktop()->bool => .isHidden
+
     internal mtd presentNativeTarget(target: *const Pixel.RenderTarget)->bool fail
     {
         return try .app.rendererOgl.blitRenderTargetToWindow(target, .rc.width, .rc.height)
@@ -736,6 +739,7 @@ impl Surface
             .initializing = false
         }
 
+        .wnd.settleStyles()
         .invalidate()
         .wnd.applyLayout(.size())
 

@@ -11,7 +11,7 @@ struct GridConstants
     vec4 rayStepY;
     vec4 stripEdges;
     vec4 grid;         // Base cell, major interval, exposure, log2 of the major interval.
-    vec4 projection;   // Depth scale, depth offset, reciprocal log2 of the interval, unused.
+    vec4 projection;   // Depth scale, depth offset, reciprocal log2 of the interval, then the slope of the rays of an orthographic view, zero in perspective.
     vec4 minorColor;
     vec4 majorColor;
     vec4 axisXColor;
@@ -62,15 +62,16 @@ vec4 overColor(vec4 below, vec4 above, float coverage)
 void main()
 {
     vec3 ray = worldRay;
+    bool parallel = projection.w != 0.0;
     float rayHeight = abs(ray.y);
     float rayY = (ray.y < 0.0 ? -1.0 : 1.0) * max(rayHeight, 1e-7);
     float distanceAlongRay = camera.w / rayY;
-    vec2 ground = camera.xz + ray.xz * distanceAlongRay;
+    vec2 ground = parallel ? ray.xz : camera.xz + ray.xz * distanceAlongRay;
 
     // Take derivatives across the quad before rejecting sky or near-plane fragments.
     vec2 dx = dFdx(ground);
     vec2 dy = dFdy(ground);
-    if (rayHeight < 1e-7 || distanceAlongRay <= 0.0)
+    if (!parallel && (rayHeight < 1e-7 || distanceAlongRay <= 0.0))
         discard;
 
     // Crossfade two nested pairs. The major lines of one pair are the minor lines
@@ -90,7 +91,7 @@ void main()
 
     // Fade only where the view ray becomes parallel to the plane. There is no world-space radius
     // or line-count cutoff, so every visible ground pixel can contribute to the grid.
-    float horizon = smoothstep(0.003, 0.065, rayHeight * inversesqrt(dot(ray, ray)));
+    float horizon = smoothstep(0.003, 0.065, parallel ? projection.w : rayHeight * inversesqrt(dot(ray, ray)));
     vec2 axes = strokeCoverage(abs(ground) * pixelsPerUnit, 1.15);
     vec4 color = mix(finer, coarser, blend);
     color = overColor(color, axisXColor, axes.y);

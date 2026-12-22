@@ -322,8 +322,8 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.046 — Preserve decoded precision and HDR color information
 
-- Evidence: `PlanarFrame` stores 8-bit samples with a range and matrix. H.265 decodes higher
-  precision internally and narrows it for the public frame. ProRes does the same with its 10 bits in
+- Evidence: `PlanarFrame` stores 8-bit samples with a range and matrix. H.264 and
+  H.265 decode higher precision internally and narrow it for the public frame. ProRes does the same with its 10 bits in
   4:2:2 and 12 bits in 4:4:4. `PlanarFrame` has no alpha plane either: the alpha of ProRes 4444
   reaches `Reader.decodeFrame` as 8-bit RGBA, and a player that draws planes shows the picture opaque.
   The HEIF path rejects PQ and HLG transfer characteristics on color items. The ISO-BMFF AVC reader

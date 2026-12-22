@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlaced separate colour planes, bit depths above 10, planes of different depths, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns reference-picture storage, cropping, planar export, and display conversion.
 //
 #global namespace H264
@@ -44,6 +44,7 @@ enum ColMotionKind: u8
 // stream needs from it.
 struct Frame
 {
+    // Samples take one byte at eight bits and two above. Strides count samples.
     luma:         Array!{u8}       // Padded luma plane.
     cb:           Array!{u8}       // Padded blue-difference plane.
     cr:           Array!{u8}       // Padded red-difference plane.
@@ -57,6 +58,7 @@ struct Frame
     matrix:       Pixel.YuvMatrix
     studioRange:  bool
     monochrome:   bool
+    bitDepth:     u32 = 8
 
     // The visible part of the picture, in luma samples.
     width:    s32
@@ -137,17 +139,20 @@ impl Frame
     }
 
     // Allocates or reuses a picture of macroblocks with the specified chroma layout.
-    mtd prepare(mbWidth, mbHeight, chromaShift: s32, chromaShiftY = -1_s32, monochrome = false)
+    mtd prepare(mbWidth, mbHeight, chromaShift: s32, chromaShiftY = -1_s32, monochrome = false, bitDepth = 8_u32)
     {
         .mbWidth      = mbWidth
         .mbHeight     = mbHeight
         .chromaShift  = chromaShift
         .chromaShiftY = chromaShiftY < 0 ? chromaShift : chromaShiftY
-        .strideLuma   = spreadStride(cast(u64, (mbWidth * 16 + FramePadding * 2)))
-        .strideChroma = spreadStride(cast(u64, (mbWidth * (16 >> chromaShift) + FramePadding * 2)))
+        .bitDepth     = bitDepth
 
-        let lumaSize     = .strideLuma * cast(u64, (mbHeight * 16 + FramePadding * 2))
-        let chromaSize   = .strideChroma * cast(u64, (mbHeight * (16 >> .chromaShiftY) + FramePadding * 2))
+        let sampleSize = .sampleSize()
+        .strideLuma   = spreadStride(sampleSize * cast(u64, (mbWidth * 16 + FramePadding * 2))) / sampleSize
+        .strideChroma = spreadStride(sampleSize * cast(u64, (mbWidth * (16 >> chromaShift) + FramePadding * 2))) / sampleSize
+
+        let lumaSize     = sampleSize * .strideLuma * cast(u64, (mbHeight * 16 + FramePadding * 2))
+        let chromaSize   = sampleSize * .strideChroma * cast(u64, (mbHeight * (16 >> .chromaShiftY) + FramePadding * 2))
         let clearNeutral = monochrome and (not .monochrome or .cb.count != chromaSize)
         let crSize       = monochrome ? 0_u64 : chromaSize
         if .luma.count != lumaSize or .cb.count != chromaSize or .cr.count != crSize
@@ -185,6 +190,10 @@ impl Frame
         Swag.assert(.progressWaiters == 0)
     }
 
+    // Returns the bytes one sample takes.
+    #[Swag.Inline]
+    mtd const sampleSize()->u64 => .bitDepth > 8 ? 2_u64 : 1_u64
+
     // Lays the two fields of an interlaced frame over the samples [[prepare]] just allocated.
     mtd prepareFields()
     {
@@ -203,7 +212,7 @@ impl Frame
             // vertical padding in rows of the picture they address, which are twice as long here,
             // so the plane of a field starts that much earlier.
             let field = unwrap .fields[parity]
-            let lead  = cast(u64, FramePadding) - parity
+            let lead  = (cast(u64, FramePadding) - parity) * .sampleSize()
             field.owner        = me
             field.structure    = parity == 0 ? StructureTop : StructureBottom
             field.mbWidth      = .mbWidth
@@ -211,6 +220,7 @@ impl Frame
             field.chromaShift  = .chromaShift
             field.chromaShiftY = .chromaShiftY
             field.monochrome   = .monochrome
+            field.bitDepth     = .bitDepth
             field.strideLuma   = .strideLuma * 2
             field.strideChroma = .strideChroma * 2
             field.lumaTarget   = unwrap .lumaTarget - lead * .strideLuma
@@ -273,7 +283,8 @@ impl Frame
                .mbHeight == other.mbHeight and
                .chromaShift == other.chromaShift and
                .chromaShiftY == other.chromaShiftY and
-               .monochrome == other.monochrome
+               .monochrome == other.monochrome and
+               .bitDepth == other.bitDepth
     }
 
     // Returns the progress value that covers the whole picture, padding included.
@@ -373,6 +384,30 @@ impl Frame
         return .pixChroma(plane - 1, x, y)
     }
 
+    // Returns the address of a luma sample of a picture whose samples are of type `T`.
+    #[Swag.Inline]
+    mtd lumaAt!{T}(x, y: s32)->[*] T => cast([*] T, unwrap .lumaTarget) + cast(u64, (y + FramePadding)) * .strideLuma + cast(u64, (x + FramePadding))
+
+    // Returns the address of a chroma sample of type `T`; `plane` selects Cb or Cr.
+    #[Swag.Inline]
+    mtd chromaAt!{T}(plane: u32, x, y: s32)->[*] T
+    {
+        let base = cast([*] T, plane == 0 ? unwrap .cbTarget : unwrap .crTarget)
+        return base + cast(u64, (y + FramePadding)) * .strideChroma + cast(u64, (x + FramePadding))
+    }
+
+    // Returns the address of a sample of type `T` in one colour plane, luma being plane zero.
+    #[Swag.Inline]
+    mtd planeAt!{T}(plane: u32, x, y: s32)->[*] T
+    {
+        if plane == 0
+        {
+            return .lumaAt!{T}(x, y)
+        }
+
+        return .chromaAt!{T}(plane - 1, x, y)
+    }
+
     // Returns the row pitch of one colour plane, luma being plane zero.
     #[Swag.Inline]
     mtd const planeStride(plane: u32)->u64 => plane == 0 ? .strideLuma : .strideChroma
@@ -412,15 +447,24 @@ impl Frame
     // limited-range BT.601 arithmetic every decoder of this module uses.
     mtd toRgb(target: *Pixel.Image)
     {
+        if .bitDepth > 8
+        {
+            var planes: PlanarFrame
+            .copyPlanes(ref planes)
+            planes.view().convertToRgb(target)
+            return
+        }
+
         .view(.width, .height, .cropLeft, .cropTop).convertToRgb(target)
     }
 
-    // Describes the visible window of the picture without copying it.
+    // Describes the visible window of an 8-bit picture without copying it.
     //
     // A crop is stated in chroma units, so its offsets are a whole number of chroma samples and
     // the chroma planes are addressed at the shifted luma coordinates.
     mtd view(width, height, cropLeft, cropTop: s32)->Pixel.YuvPlanarView
     {
+        Swag.assert(.bitDepth == 8)
         Swag.assert(.monochrome or (((cropLeft >> .chromaShift) << .chromaShift) == cropLeft and ((cropTop >> .chromaShiftY) << .chromaShiftY) == cropTop))
         let blue = .pixChroma(0, cropLeft >> .chromaShift, cropTop >> .chromaShiftY)
         return {
@@ -439,18 +483,30 @@ impl Frame
 
     // Copies the visible window of the frame into tightly packed planes.
     //
-    // The samples leave exactly as the codec reconstructed them: this is the whole point of the
-    // planar output, which exists so nothing converts a picture to RGB on the processor.
+    // Bytes leave exactly as the codec reconstructed them: this is the whole point of the planar
+    // output, which exists so nothing converts a picture to RGB on the processor. Deeper samples
+    // are rounded to eight bits.
     mtd copyPlanes(target: *PlanarFrame)
     {
         target.resize(.width, .height, .chromaShift, fullHeightChroma: .chromaShift != .chromaShiftY)
         target.matrix      = .matrix
         target.studioRange = .studioRange
+        if .bitDepth > 8
+        {
+            .copyWindow!{u16}(target)
+        }
+        else
+        {
+            .copyWindow!{u8}(target)
+        }
+    }
 
+    private mtd copyWindow!{T}(target: *PlanarFrame)
+    {
         var destination = target.luma.storage()
         for y in .height
         {
-            Memory.copy(destination, .pixLuma(.cropLeft, .cropTop + y), cast(u64, .width))
+            copySamples!{T}(destination, .lumaAt!{T}(.cropLeft, .cropTop + y), cast(u64, .width), .bitDepth)
             destination += cast(u64, target.strideLuma)
         }
 
@@ -469,8 +525,8 @@ impl Frame
         var destinationR = target.chromaR.storage()
         for y in chromaRows
         {
-            Memory.copy(destinationB, .pixChroma(0, chromaLeft, chromaTop + y), chromaWidth)
-            Memory.copy(destinationR, .pixChroma(1, chromaLeft, chromaTop + y), chromaWidth)
+            copySamples!{T}(destinationB, .chromaAt!{T}(0, chromaLeft, chromaTop + y), chromaWidth, .bitDepth)
+            copySamples!{T}(destinationR, .chromaAt!{T}(1, chromaLeft, chromaTop + y), chromaWidth, .bitDepth)
             destinationB += chromaWidth
             destinationR += chromaWidth
         }
@@ -479,23 +535,20 @@ impl Frame
     // Replicates the picture edges into the padding so motion compensation can read there.
     mtd extendEdges()
     {
-        let chromaMbWidth  = 16 >> .chromaShift
-        let chromaMbHeight = 16 >> .chromaShiftY
-        extendPlane(.luma.storage(), .strideLuma, .mbWidth * 16, .mbHeight * 16)
-        if .monochrome
+        for row in .mbHeight
         {
-            return
+            .extendRowEdges(row)
         }
 
-        extendPlane(.cb.storage(), .strideChroma, .mbWidth * chromaMbWidth, .mbHeight * chromaMbHeight)
-        extendPlane(.cr.storage(), .strideChroma, .mbWidth * chromaMbWidth, .mbHeight * chromaMbHeight)
+        .extendBottomEdge()
     }
 
     // Replicates the left and right edges of a field, for the field that follows it in the same
     // frame. The vertical padding belongs to the frame, which writes it once it is complete.
     mtd extendFieldSides()
     {
-        extendPlaneRows(unwrap .lumaTarget, .strideLuma, .mbWidth * 16, 0, .mbHeight * 16)
+        let sampleSize = .sampleSize()
+        extendPlaneRows(unwrap .lumaTarget, .strideLuma, .mbWidth * 16, 0, .mbHeight * 16, sampleSize)
         if .monochrome
         {
             return
@@ -503,8 +556,8 @@ impl Frame
 
         let chromaWidth  = .mbWidth * (16 >> .chromaShift)
         let chromaHeight = .mbHeight * (16 >> .chromaShiftY)
-        extendPlaneRows(unwrap .cbTarget, .strideChroma, chromaWidth, 0, chromaHeight)
-        extendPlaneRows(unwrap .crTarget, .strideChroma, chromaWidth, 0, chromaHeight)
+        extendPlaneRows(unwrap .cbTarget, .strideChroma, chromaWidth, 0, chromaHeight, sampleSize)
+        extendPlaneRows(unwrap .crTarget, .strideChroma, chromaWidth, 0, chromaHeight, sampleSize)
     }
 
     // Shows the only field of a frame at full height, by giving its rows to the missing one too.
@@ -512,11 +565,23 @@ impl Frame
     // Nothing predicts from the copy: the missing field is never marked for reference.
     mtd repeatField(field: *Frame)
     {
+        if .bitDepth > 8
+        {
+            .repeatFieldRows!{u16}(field)
+        }
+        else
+        {
+            .repeatFieldRows!{u8}(field)
+        }
+    }
+
+    private mtd repeatFieldRows!{T}(field: *Frame)
+    {
         let missing = unwrap .fields[2 - cast(u64, field.structure)]
         let width   = cast(u64, .mbWidth) * 16
         for y in field.mbHeight * 16
         {
-            Memory.copy(missing.pixLuma(0, y), field.pixLuma(0, y), width)
+            Memory.copy(missing.lumaAt!{T}(0, y), field.lumaAt!{T}(0, y), width * #sizeof(T))
         }
 
         if .monochrome
@@ -529,7 +594,7 @@ impl Frame
         {
             for plane in 2_u32
             {
-                Memory.copy(missing.pixChroma(plane, 0, y), field.pixChroma(plane, 0, y), chromaWidth)
+                Memory.copy(missing.chromaAt!{T}(plane, 0, y), field.chromaAt!{T}(plane, 0, y), chromaWidth * #sizeof(T))
             }
         }
     }
@@ -541,10 +606,11 @@ impl Frame
     {
         let chromaMbWidth  = 16 >> .chromaShift
         let chromaMbHeight = 16 >> .chromaShiftY
-        extendPlaneRows(.luma.storage(), .strideLuma, .mbWidth * 16, mbRow * 16, 16)
+        let sampleSize     = .sampleSize()
+        extendPlaneRows(.luma.storage(), .strideLuma, .mbWidth * 16, mbRow * 16, 16, sampleSize)
         if mbRow == 0
         {
-            extendPlaneTop(.luma.storage(), .strideLuma)
+            extendPlaneTop(.luma.storage(), .strideLuma * sampleSize)
         }
 
         if .monochrome
@@ -552,12 +618,12 @@ impl Frame
             return
         }
 
-        extendPlaneRows(.cb.storage(), .strideChroma, .mbWidth * chromaMbWidth, mbRow * chromaMbHeight, chromaMbHeight)
-        extendPlaneRows(.cr.storage(), .strideChroma, .mbWidth * chromaMbWidth, mbRow * chromaMbHeight, chromaMbHeight)
+        extendPlaneRows(.cb.storage(), .strideChroma, .mbWidth * chromaMbWidth, mbRow * chromaMbHeight, chromaMbHeight, sampleSize)
+        extendPlaneRows(.cr.storage(), .strideChroma, .mbWidth * chromaMbWidth, mbRow * chromaMbHeight, chromaMbHeight, sampleSize)
         if mbRow == 0
         {
-            extendPlaneTop(.cb.storage(), .strideChroma)
-            extendPlaneTop(.cr.storage(), .strideChroma)
+            extendPlaneTop(.cb.storage(), .strideChroma * sampleSize)
+            extendPlaneTop(.cr.storage(), .strideChroma * sampleSize)
         }
     }
 
@@ -565,31 +631,90 @@ impl Frame
     mtd extendBottomEdge()
     {
         let chromaMbHeight = 16 >> .chromaShiftY
-        extendPlaneBottom(.luma.storage(), .strideLuma, .mbHeight * 16)
+        let sampleSize     = .sampleSize()
+        extendPlaneBottom(.luma.storage(), .strideLuma * sampleSize, .mbHeight * 16)
         if .monochrome
         {
             return
         }
 
-        extendPlaneBottom(.cb.storage(), .strideChroma, .mbHeight * chromaMbHeight)
-        extendPlaneBottom(.cr.storage(), .strideChroma, .mbHeight * chromaMbHeight)
+        extendPlaneBottom(.cb.storage(), .strideChroma * sampleSize, .mbHeight * chromaMbHeight)
+        extendPlaneBottom(.cr.storage(), .strideChroma * sampleSize, .mbHeight * chromaMbHeight)
+    }
+}
+
+// Copies one row of samples, rounding those deeper than a byte to eight bits.
+#[Swag.Inline]
+private func copySamples!{T}(destination: [*] u8, source: [*] const T, width: u64, bitDepth: u32)
+{
+    #static if T == u8
+    {
+        Memory.copy(destination, source, width)
+    }
+    else
+    {
+        let shift  = bitDepth - 8
+        let half   = 1_u16 << (shift - 1)
+        var column = 0_u64
+        while column + 16 <= width
+        {
+            let low  = cast #bit(Simd.S16x8, (Simd.load(source + column) + half) >> shift)
+            let high = cast #bit(Simd.S16x8, (Simd.load(source + column + 8) + half) >> shift)
+            Simd.store(destination + column, Simd.packUnsigned(low, high))
+            column += 16
+        }
+
+        while column < width
+        {
+            destination[column] = cast(u8, min((source[column] + half) >> shift, 255_u16))
+            column += 1
+        }
     }
 }
 
 // Replicates the left and right edges of `count` rows starting at `first`.
-private func extendPlaneRows(base: [*] u8, stride: u64, width, first, count: s32)
+private func extendPlaneRows(base: [*] u8, stride: u64, width, first, count: s32, sampleSize: u64)
+{
+    if sampleSize == 1
+    {
+        extendSampleRows!{u8}(base, stride, width, first, count)
+    }
+    else
+    {
+        extendSampleRows!{u16}(cast([*] u16, base), stride, width, first, count)
+    }
+}
+
+#[Swag.Inline]
+private func extendSampleRows!{T}(base: [*] T, stride: u64, width, first, count: s32)
 {
     let pad = cast(u64, FramePadding)
     var row = base + (pad + cast(u64, first)) * stride + pad
     for count
     {
-        Memory.set(row - pad, row[0], pad)
-        Memory.set(row + cast(u64, width), row[cast(u64, width) - 1], pad)
+        fillSamples!{T}(row - pad, row[0], pad)
+        fillSamples!{T}(row + cast(u64, width), row[cast(u64, width) - 1], pad)
         row += stride
     }
 }
 
-// Copies the first row of a plane into the padding above it.
+#[Swag.Inline]
+private func fillSamples!{T}(destination: [*] T, value: T, count: u64)
+{
+    #static if T == u8
+    {
+        Memory.set(destination, value, count)
+    }
+    else
+    {
+        for index in count
+        {
+            destination[index] = value
+        }
+    }
+}
+
+// Copies the first row of a plane, `stride` bytes long, into the padding above it.
 private func extendPlaneTop(base: [*] u8, stride: u64)
 {
     let pad = cast(u64, FramePadding)
@@ -600,34 +725,13 @@ private func extendPlaneTop(base: [*] u8, stride: u64)
     }
 }
 
-// Copies the last row of a plane into the padding below it.
+// Copies the last row of a plane, `stride` bytes long, into the padding below it.
 private func extendPlaneBottom(base: [*] u8, stride: u64, height: s32)
 {
     let pad    = cast(u64, FramePadding)
     let bottom = base + (pad + cast(u64, height) - 1) * stride
     for index in pad
     {
-        Memory.copy(bottom + (index + 1) * stride, bottom, stride)
-    }
-}
-
-// Replicates the edges of one plane into its padding border.
-private func extendPlane(base: [*] u8, stride: u64, width, height: s32)
-{
-    let pad = cast(u64, FramePadding)
-    var row = base + pad * stride + pad
-    for height
-    {
-        Memory.set(row - pad, row[0], pad)
-        Memory.set(row + cast(u64, width), row[cast(u64, width) - 1], pad)
-        row += stride
-    }
-
-    let top    = base + pad * stride
-    let bottom = base + (pad + cast(u64, height) - 1) * stride
-    for index in pad
-    {
-        Memory.copy(base + index * stride, top, stride)
         Memory.copy(bottom + (index + 1) * stride, bottom, stride)
     }
 }

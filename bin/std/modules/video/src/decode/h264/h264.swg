@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlaced separate colour planes, bit depths above 10, planes of different depths, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Separate colour planes: CAVLC/CABAC IDR and P pictures, with full-coverage slices per plane.
 //! Role: This file owns decoder state, access units, parameter-set dispatch, and picture ordering.
 //
@@ -95,7 +95,7 @@ struct BlockMotion
 // container knows each sample's composition time and reorders decoded frames itself, so the
 // decoder only keeps the reference frames prediction needs.
 //
-// Progressive and interlaced 8-bit 4:2:0, 4:2:2, and 4:4:4 streams are supported. The decoder handles CAVLC and CABAC entropy coding, I, P, and B slices,
+// Progressive and interlaced 4:2:0, 4:2:2, and 4:4:4 streams of 8 to 10 bits are supported. The decoder handles CAVLC and CABAC entropy coding, I, P, and B slices,
 // multiple slices per picture, multiple and long-term reference frames, explicit and implicit
 // weighted prediction, spatial and temporal direct modes, 8x8 transforms, and scaling lists.
 struct Decoder
@@ -160,9 +160,10 @@ struct Decoder
     // Entropy parsing stays serial inside a slice. Parsed macroblocks and their immutable
     // slice contexts remain here until inter reconstruction fans out through the runtime scheduler.
     parsedMbs:          Array!{Mb}
-    parsedResiduals:    Array!{MbResidual}
-    parsedResiduals422: Array!{MbResidual422}     // The colour planes of a 4:2:2 picture, if any.
-    parsedResiduals444: Array!{MbResidual444}     // The colour planes of a 4:4:4 picture, if any.
+    parsedResiduals:    Array!{MbResidual!{s16}}
+    parsedResiduals422: Array!{MbResidual422!{s16}}     // The colour planes of a 4:2:2 picture, if any.
+    parsedResiduals444: Array!{MbResidual444!{s16}}     // The colour planes of a 4:4:4 picture, if any.
+    deepResiduals:      Array!{DeepResidual}            // The macroblocks of a picture with deeper samples, or one for each slice reconstructed at once.
     parsedExtraJobs:    Array!{MbExtraJobs}
     pictureSlices:      Array!{Slice}
 
@@ -552,6 +553,11 @@ impl Decoder
     {
         if .preparedData
         {
+            if .inlineRecon and .sps!.bitDepth > 8
+            {
+                .deepResiduals.resize(.pictureSlices.count)
+            }
+
             if .sps!.separateColourPlanes
             {
                 return try .decodeSeparatePlanes()
@@ -1375,7 +1381,7 @@ impl Decoder
             }
 
             let frame = try .takeFrame()
-            frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome())
+            frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome(), bitDepth: sps.bitDepth)
             frame.frameNum   = missing.frameNum
             frame.poc        = poc
             frame.isMissing  = true
@@ -1423,7 +1429,7 @@ impl Decoder
     {
         let sps   = unwrap .sps
         let frame = try .takeFrame()
-        frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome())
+        frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome(), bitDepth: sps.bitDepth)
         frame.setColorSignal(sps)
         frame.setWindow(sps)
         frame.frameNum    = frameNum
@@ -1464,15 +1470,22 @@ impl Decoder
         // immediately and uses the slice scratch instead.
         if not .inlineRecon
         {
-            .parsedResiduals.reserve(mbCount)
             .parsedExtraJobs.reserve(mbCount)
-            if sps.is444()
+            if sps.bitDepth > 8
             {
-                .parsedResiduals444.reserve(mbCount)
+                .deepResiduals.reserve(mbCount)
             }
-            else if sps.is422()
+            else
             {
-                .parsedResiduals422.reserve(mbCount)
+                .parsedResiduals.reserve(mbCount)
+                if sps.is444()
+                {
+                    .parsedResiduals444.reserve(mbCount)
+                }
+                else if sps.is422()
+                {
+                    .parsedResiduals422.reserve(mbCount)
+                }
             }
         }
 
@@ -1515,6 +1528,7 @@ impl Decoder
         .parsedResiduals.clear()
         .parsedResiduals422.clear()
         .parsedResiduals444.clear()
+        .deepResiduals.clear()
         .parsedExtraJobs.clear()
 
         // A stale slice id would make a mb from the previous picture look like a neighbor.

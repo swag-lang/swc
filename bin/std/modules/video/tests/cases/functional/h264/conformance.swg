@@ -368,27 +368,34 @@ func checkSeeks(name: string)
     }
 }
 
+// Decodes a copy of a stream with some bits flipped and, one time in two, its end missing. Every
+// picture may fail, and none may do worse.
+func decodeDamagedCopy(bytes: [..] const u8, turn: u64)
+{
+    var damaged: Array!{u8}
+    damaged.add(bytes[until bytes.count - (turn & 1 ? turn * 331 : 0)])
+    for hit in 6_u64
+    {
+        let at = (turn * 7919 + hit * 2657) % damaged.count
+        damaged[at] ^= cast(u8, 1 << ((turn + hit) & 7))
+    }
+
+    var picture: PlanarFrame
+    var reader:  Reader
+    reader = catch Reader.openMemory("damaged.h264", damaged.toSlice()) orelse {}
+    for index in reader.isOpen() ? reader.frameCount() : 0_u64
+    {
+        catch reader.decodeFramePlanesInto(ref picture, index)
+    }
+}
+
 // Damaged and truncated copies of a stream that changes its sets fail, or decode something.
 #test
 {
     let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-annexb-resized.h264"))
-    var picture: PlanarFrame
     for turn in 48_u64
     {
-        var damaged: Array!{u8}
-        damaged.add(bytes.toSlice()[until bytes.count - (turn & 1 ? turn * 331 : 0)])
-        for hit in 6_u64
-        {
-            let at = (turn * 7919 + hit * 2657) % damaged.count
-            damaged[at] ^= cast(u8, 1 << ((turn + hit) & 7))
-        }
-
-        var reader: Reader
-        reader = catch Reader.openMemory("damaged.h264", damaged.toSlice()) orelse {}
-        for index in reader.isOpen() ? reader.frameCount() : 0_u64
-        {
-            catch reader.decodeFramePlanesInto(ref picture, index)
-        }
+        decodeDamagedCopy(bytes.toSlice(), turn)
     }
 }
 
@@ -426,4 +433,71 @@ func checkSeeks(name: string)
 #test
 {
     checkStreamDigest("ffmpeg-h264-marked-nonkey-start.mp4", 12, "5d2b3c64f815b8a239bd5316aa06c65e3c127d3697dfe26ed38037f95d732d4a")
+}
+
+// Samples of nine and ten bits, rounded to eight in the planar output. The files are intra pictures
+// in 4:2:2 with both entropy coders, the pictures of a nine-bit stream, field pairs, adaptive
+// frames with weighted prediction, and the 4:4:4 tools.
+#test
+{
+    checkStreamDigest("jvt-hi422fr13-sony-b.h264", 5, "85b9ca17f610249c8203bd3331c94b49245b3695b8df8dc9fd5039d13bbb716d")
+    checkStreamDigest("jvt-hi422fr6-sony-a.h264", 5, "195ad71dbcfd3f1fbea5409b0592acbe1bc4fb346128c4cc61b34716cd620a07")
+    checkStreamDigest("fate-9bit-cabac-start.h264", 4, "f632ece4c83fb245fad23ef59c8dc860192b525faf82a1a96e7a683994af97ab")
+    checkStreamDigest("jvt-10bit-hcaff1-hhi.h264", 10, "2deb20551dd81d9ed8e83b663653c9df262042b83c745216af218ad257e4b08d")
+    checkStreamDigest("ffmpeg-h264-10bit-444-cavlc.h264", 6, "3a42cea1dd9d30df4489048b4c4ac5d863ece924fa22776816b828938d02f395")
+}
+
+// Lossless and raw macroblocks of ten-bit samples.
+#test
+{
+    checkStreamDigest("ffmpeg-h264-10bit-444-bypass.h264", 3, "76b621471cbf12de290fb2b7417cb0f1cbabe2c5998704d9166134ac661c0aa6")
+    checkStreamDigest("ffmpeg-h264-10bit-pcm-cabac.h264", 2, "bb63f2afb0de677e491862a2aee3d2d32969cd8b0c924d2dde1902c1060a7029")
+    checkStreamDigest("ffmpeg-h264-10bit-pcm-cavlc.h264", 2, "bb63f2afb0de677e491862a2aee3d2d32969cd8b0c924d2dde1902c1060a7029")
+}
+
+// Ten-bit pictures are the same ones in every container, and on both sides of a seek.
+#test
+{
+    const Digest = "346b733e70dfec9b0a2ab49ab1571e066002e0bb9d7d8ccef909dc1981205b88"
+    checkStreamDigest("ffmpeg-h264-10bit-mbaff-cabac.h264", 10, Digest)
+    checkStreamDigest("ffmpeg-h264-10bit-mbaff-cabac.mp4", 10, Digest)
+    checkStreamDigest("ffmpeg-h264-10bit-mbaff-cabac.ts", 10, Digest)
+    checkSeeks("ffmpeg-h264-10bit-mbaff-cabac.h264")
+
+    let bytes    = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-10bit-mbaff-cabac.mkv"))
+    var resident = expect Reader.openMemory("deep.mkv", bytes.toSlice())
+    Swag.require(digestPictures(ref resident, 10) == Digest)
+
+    let image = expect resident.decodeFrame(7)
+    Swag.require(image.width == 96 and image.height == 80)
+}
+
+// Depths above ten bits, and planes of different depths, are refused.
+#test
+{
+    const TenBits    = [0x6E_u8, 0x00, 0x0A, 0xA6, 0xCB, 0x21, 0xAD, 0x80, 0x88, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x01, 0x90, 0x78, 0x91, 0x32, 0x40]
+    const TwelveBits = [0x6E_u8, 0x00, 0x0A, 0xA2, 0x94, 0xB2, 0x1A, 0xD8, 0x08, 0x80, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x19, 0x07, 0x89, 0x13, 0x24]
+    const MixedBits  = [0x6E_u8, 0x00, 0x0A, 0xA7, 0x2C, 0x86, 0xB6, 0x02, 0x20, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x06, 0x41, 0xE2, 0x44, 0xC9]
+    var sps: H264.Sps
+    expect sps.parse(TenBits)
+    Swag.require(sps.bitDepth == 10 and sps.qpOffset() == 12)
+
+    var rejected: Swag.Error
+    discard catch sps.parse(TwelveBits) into rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+    discard catch sps.parse(MixedBits) into rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+}
+
+// Damaged and truncated copies of ten-bit streams fail, or decode something.
+#test
+{
+    for name in ["ffmpeg-h264-10bit-mbaff-cabac.h264", "ffmpeg-h264-10bit-444-cavlc.h264", "jvt-10bit-hcaff1-hhi.h264"]
+    {
+        let bytes = expect File.readAllBytes(videoFixturePath(name))
+        for turn in 12_u64
+        {
+            decodeDamagedCopy(bytes.toSlice(), turn)
+        }
+    }
 }

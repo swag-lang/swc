@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlaced separate colour planes, bit depths above 10, planes of different depths, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns sequence and picture parameter-set parsing and capability checks.
 //
 
@@ -58,31 +58,43 @@ const ResidualOrder: [224] u8 = [
 // for a 4x4 block and 6 for an 8x8 one.
 //
 // The product is formed at 64 bits, where no level a stream can code overflows it, so the level
-// needs no clamp of its own before the one the result takes into sixteen bits.
+// needs no clamp of its own before the one the result takes into the range of its block.
 #[Swag.Inline]
-func dequantLevel(level: s32, scale: u32, shift: u32)->s16 => cast(s16, Math.clamp((cast(s64, level) * cast(s64, scale) + (1_s64 << (shift - 1))) >> shift, -32768, 32767))
+func dequantLevel!{C}(level: s32, scale: u32, shift: u32)->C => clampCoefficient!{C}((cast(s64, level) * cast(s64, scale) + (1_s64 << (shift - 1))) >> shift)
 
 // Stores the levels of one block, decoded in scan order, at their raster positions, dequantized
 // with one row of the scaling table.
-func storeLevels!{COUNT: u32}(levels: *const ([16] s16), coeffs: [*] s16, order: u64, scale: [*] const u32, shift: u32)
+func storeLevels!{COUNT: u32, C}(levels: *const ([16] C), coeffs: [*] C, order: u64, scale: [*] const u32, shift: u32)
 {
     using Core.Math.Simd
-    let input   = cast([*] const u16, levels)
-    let zero    = splat(0_u16)
-    let low     = bitmask(load(input) != zero)
-    let high    = bitmask(load(input + 8) != zero)
-    var present = (low | (high << 8)) & ((1_u32 << COUNT) - 1)
+    var present: u32
+    #static if C == s16
+    {
+        let input = cast([*] const u16, levels)
+        let zero  = splat(0_u16)
+        let low   = bitmask(load(input) != zero)
+        let high  = bitmask(load(input + 8) != zero)
+        present = (low | (high << 8)) & ((1_u32 << COUNT) - 1)
+    }
+    else
+    {
+        for index in COUNT
+        {
+            present |= cast(u32, (deref levels)[index] != 0 ? 1 : 0) << index
+        }
+    }
+
     while present
     {
         let index  = cast(u64, Swag.trailingZeros(present))
         let raster = cast(u64, ResidualOrder[order + index])
         let level  = cast(s32, (deref levels)[index])
-        coeffs[raster] = dequantLevel(level, scale[raster], shift)
+        coeffs[raster] = dequantLevel!{C}(level, scale[raster], shift)
         present        &= present - 1
     }
 }
 
-// One sequence parameter set, reduced to what an 8-bit decoder uses.
+// One sequence parameter set, reduced to what the decoder uses.
 struct Sps
 {
     valid:   bool
@@ -94,7 +106,8 @@ struct Sps
     chromaFormat:         u8
     chromaArrayType:      u8
     separateColourPlanes: bool
-    transformBypass:      bool     // A zero luma QP stores spatial residuals without quantization.
+    bitDepth:             u32 = 8     // Of luma and chroma alike.
+    transformBypass:      bool        // A zero luma QP stores spatial residuals without quantization.
 
     pocType:              u8
     log2MaxFrameNum:      u32
@@ -133,6 +146,9 @@ struct Sps
     scaling8: [384] u8
 }
 
+// The quantizers of ten-bit samples.
+const DequantQpCount = 64_u64
+
 // One picture parameter set, with its dequantization tables resolved against its sequence set.
 struct Pps
 {
@@ -155,8 +171,10 @@ struct Pps
     // folded in: a 4x4 level dequantizes as `(level * dequant4 + 8) >> 4`, an 8x8 one as
     // `(level * dequant8 + 32) >> 6`. Lists follow Table 7-2: intra Y, Cb, Cr then inter Y,
     // Cb, Cr for 4x4, and intra then inter per plane for 8x8.
-    dequant4: [6, 52, 16] u32
-    dequant8: [6, 52, 64] u32
+    //
+    // The quantizers of deeper samples start below zero. The tables count them from the lowest one.
+    dequant4: [6, DequantQpCount, 16] u32
+    dequant8: [6, DequantQpCount, 64] u32
 }
 
 // Parses one `scaling_list` syntax structure into `list`, reporting the use-default escape.
@@ -170,6 +188,7 @@ private func parseScalingList(bits: *BitReader, list: [..] u8)->bool
         if nextScale != 0
         {
             let delta = bits.se()
+
             // Only the low byte counts, and a damaged list can state any difference.
             nextScale = (lastScale + (delta & 0xFF)) & 0xFF
             if index == 0 and nextScale == 0
@@ -304,6 +323,7 @@ impl Sps
             deref value = 16
         }
 
+        .bitDepth             = 8
         .transformBypass      = false
         .separateColourPlanes = false
         var chromaFormat = 1_u32
@@ -327,8 +347,8 @@ impl Sps
                 .separateColourPlanes = bits.bit() != 0
             }
 
-            let bitDepthLuma    = bits.ue() + 8
-            let bitDepthChroma  = bits.ue() + 8
+            let extraLumaBits   = bits.ue()
+            let extraChromaBits = bits.ue()
             let transformBypass = bits.bit()
             if chromaFormat > 3
             {
@@ -340,10 +360,17 @@ impl Sps
                 fail UnsupportedFormatError{"H.264 separate colour planes require the High 4:4:4 Predictive profile"}
             }
 
-            if bitDepthLuma != 8 or bitDepthChroma != 8
+            if extraLumaBits > 2 or (chromaFormat != 0 and extraChromaBits > 2)
             {
-                fail UnsupportedFormatError{"video decoder only supports 8-bit H.264 streams"}
+                fail UnsupportedFormatError{"video decoder only supports H.264 streams of 8, 9 and 10 bits per sample"}
             }
+
+            if chromaFormat != 0 and extraChromaBits != extraLumaBits
+            {
+                fail UnsupportedFormatError{"video decoder only supports H.264 streams with one bit depth for luma and chroma"}
+            }
+
+            .bitDepth = 8 + extraLumaBits
 
             if transformBypass and (.profile != 244 or .separateColourPlanes)
             {
@@ -551,6 +578,11 @@ impl Sps
     #[Swag.Inline]
     mtd const is444()->bool => .chromaArrayType == 3
 
+    // Returns how far below zero the quantizers of these samples start. A decoder keeps every
+    // quantizer above zero by this much.
+    #[Swag.Inline]
+    mtd const qpOffset()->s32 => cast(s32, .bitDepth - 8) * 6
+
     #[Swag.Inline]
     mtd const hasSubsampledChroma()->bool => .chromaArrayType == 1 or .chromaArrayType == 2
 
@@ -725,21 +757,21 @@ impl Pps
             fail InvalidFormatError{"H.264 picture parameter set is truncated"}
         }
 
-        if .initQp < 0 or .initQp > 51
+        if .initQp < -sps.qpOffset() or .initQp > 51
         {
             fail InvalidFormatError{"H.264 picture set declares an out-of-range picture QP"}
         }
 
-        .buildDequant(scaling4, scaling8)
+        .buildDequant(scaling4, scaling8, 52 + cast(u64, sps.qpOffset()))
         .valid = true
     }
 
     // Builds the per-QP dequantization multipliers from the effective weight lists.
-    mtd buildDequant(scaling4, scaling8: [..] const u8)
+    mtd buildDequant(scaling4, scaling8: [..] const u8, qpCount: u64)
     {
         for list in 6_u64
         {
-            for qp in 52_u64
+            for qp in qpCount
             {
                 let shift = cast(u32, (qp / 6))
                 let mod6  = qp % 6
@@ -756,7 +788,7 @@ impl Pps
 
         for list in 6_u64
         {
-            for qp in 52_u64
+            for qp in qpCount
             {
                 let shift = cast(u32, (qp / 6))
                 let mod6  = qp % 6

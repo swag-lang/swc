@@ -3106,6 +3106,45 @@ expected pictures come from `whole.mp4`.
 | `ffmpeg-h264-bypass-old-x264.h264` | 9,134 | `706b950560b5879f033d3763bd1a92f0472c148d7baf7949d2d9b135b28526f2` |
 | `ffmpeg-h264-marked-nonkey-start.mp4` | 2,940 | `b8d65c569b3b6af916195e4d2688c77cc2dc0be673cf81c49bec8f9ccf178514` |
 
+The streams below have samples of nine and ten bits. `conformance.swg` states the digest of the
+pictures rounded to eight bits, `min((sample + (1 << (depth - 9))) >> (depth - 8), 255)`, from the
+samples FFmpeg 6.1.1 writes with `-cpuflags 0`: its vector code rounds some weighted samples wrongly.
+The two `jvt-hi422*` files are whole streams of the professional profiles suite that the FFmpeg test
+suite serves as `h264-conformance/FRext/Hi422FR13_SONY_B.264` and `Hi422FR6_SONY_A.jsv.264`.
+`fate-9bit-cabac-start.h264` is the first four pictures of its `h264-high-depth/normal-9.h264`.
+`jvt-10bit-hcaff1-hhi.h264` is `jvt-hcaff1-hhi.h264` with a sequence set that states High 10 and ten
+bits: the slices keep their meaning, at a quarter of the residual amplitude.
+
+| Local file | What it exercises | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `jvt-hi422fr13-sony-b.h264` | 10-bit 4:2:2 intra pictures with CABAC, 5 pictures | 6,905 | `aa55f7064732a83c86fe228ba3cf8ab065b3129cf0f107c9fba469e57dd59881` |
+| `jvt-hi422fr6-sony-a.h264` | 10-bit 4:2:2 intra pictures with CAVLC, 5 pictures | 17,648 | `2ba847a7f9756eebd6a1204f9eecbb85628ebc6b424d5af2493bccb4fd0e2e61` |
+| `fate-9bit-cabac-start.h264` | 9-bit 4:2:0 with CABAC and B pictures, 4 pictures | 28,088 | `f74f8dcb58be6a1be4333d901cb9457765d395a8c715a82fc68b167f8e966b7e` |
+| `jvt-10bit-hcaff1-hhi.h264` | 10-bit field pairs among frames with CABAC, 10 frames | 19,851 | `e2271c17feede57e652d64cd406913d82db8b301a05f8102002f34c8818aa178` |
+| `ffmpeg-h264-10bit-444-cavlc.h264` | 10-bit 4:4:4 with CAVLC and B pictures, 6 pictures | 35,465 | `28f190a49fd7f97c21e759ac0de55285a90001393702c5c835707bcfbc1679ac` |
+| `ffmpeg-h264-10bit-444-bypass.h264` | 10-bit lossless 4:4:4, 3 pictures | 30,579 | `75381ab79d9862fd54477b506ff106094719eb0a6ad6712c39cc6f2f351a3920` |
+| `ffmpeg-h264-10bit-pcm-cabac.h264` | 10-bit raw macroblocks between CABAC ones, 2 pictures | 4,567 | `7cca713576291bee81c3a0972222c78640720b0922da2b4cbcbd00c94a1208f7` |
+| `ffmpeg-h264-10bit-pcm-cavlc.h264` | 10-bit raw macroblocks between CAVLC ones, 2 pictures | 4,592 | `e538228a4aecc63676718cb005b4ab98484aa821c4a6d063710f2c6d2bde42f5` |
+| `ffmpeg-h264-10bit-mbaff-cabac.h264` | 10-bit adaptive frames with weighted P and B pictures, 10 pictures | 46,641 | `a2f97cddbcb73abf99d332ab9c5fdbae5d9489b0f91b12eec63273f2043d6e05` |
+| `ffmpeg-h264-10bit-mbaff-cabac.mp4` | The same pictures in MP4 | 47,511 | `68123c4f000facbc2f4db320e62e201d81923446ed881159a66edd6dce05c483` |
+| `ffmpeg-h264-10bit-mbaff-cabac.mkv` | The same pictures in Matroska | 47,293 | `755a5b3701207ad0ae786fcb70341d36f43b236962beb0526c294e486b87c3bc` |
+| `ffmpeg-h264-10bit-mbaff-cabac.ts` | The same pictures in a transport stream | 50,948 | `82bab712fdcecedd0364ab700baaa9326a6ca6fd6b7802a661afe55df904b8fc` |
+
+```bash
+encode() {
+    ffmpeg -f lavfi -i "$4" -frames:v $3 -pix_fmt $2 -c:v libx264 $6 -x264-params "threads=1:$5" ffmpeg-h264-10bit-$1
+}
+moving="testsrc2=s=96x80:r=25,noise=alls=20:allf=t:all_seed=5,fade=in:0:10"
+noise="nullsrc=s=48x32:r=25,format=yuv420p10le,geq=lum='if(gt(X,15),random(1)*1023,(X+Y+N)*4)':cb='if(gt(X,7),random(2)*1023,512)':cr='if(gt(X,7),random(3)*1023,512)'"
+encode 444-cavlc.h264 yuv444p10le 6 "$moving" cabac=0:bframes=2:qp=20:keyint=30 "-preset slow"
+encode 444-bypass.h264 yuv444p10le 3 "$moving" bframes=1:qp=0 "-preset slow"
+encode pcm-cabac.h264 yuv420p10le 2 "$noise" cabac=1:qp=1:subme=7:psy=0:bframes=0
+encode pcm-cavlc.h264 yuv420p10le 2 "$noise" cabac=0:qp=1:subme=7:psy=0:bframes=0
+for file in h264 mp4 mkv ts; do
+    encode mbaff-cabac.$file yuv420p10le 10 "$moving" interlaced=1:bframes=3:weightp=2:keyint=5:qp=26:ref=3 "-preset slow"
+done
+```
+
 Four more are the adaptive interlaced frames x264 writes, in the formats and with the tools the
 conformance streams above leave out. The last one codes noise as raw macroblocks:
 

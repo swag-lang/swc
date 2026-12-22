@@ -2,8 +2,8 @@
 #global internal
 
 //! Format: H.264/AVC decoder component.
-//! Supported: Progressive and interlaced 8-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, bit depths above 8, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
+//! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
+//! Not supported: Interlaced separate colour planes, bit depths above 10, planes of different depths, slice groups, data partitioning, scalable/multiview extensions, and lossless separate colour planes.
 //! Role: This file owns slice headers, reference lists, and prediction weights.
 //
 
@@ -115,7 +115,7 @@ struct Slice
     // extra motion regions immediately, so one scratch record serves the whole slice instead of
     // one per macroblock of the picture. That removes about fifty megabytes per decoder lane at
     // this resolution, and the record stays in cache between the two passes over it.
-    scratchResidual: MbResidual
+    scratchResidual: MbResidual!{s16}
 
     // Whether every coefficient of `scratchResidual` is zero. A reconstructed 4:2:0 macroblock
     // zeroes the blocks its coded pattern let it write, as FFmpeg clears a block after adding
@@ -123,8 +123,8 @@ struct Slice
     scratchClean: bool
 
     // The colour planes of the macroblock a 4:2:2 or 4:4:4 picture reconstructs inline.
-    scratchResidual422: MbResidual422
-    scratchResidual444: MbResidual444
+    scratchResidual422: MbResidual422!{s16}
+    scratchResidual444: MbResidual444!{s16}
     scratchExtraJobs:   MbExtraJobs
 
     // The record of the macroblock being parsed when it is reconstructed at once. Nothing reads
@@ -132,7 +132,7 @@ struct Slice
     // instead of a fresh one per macroblock of the picture.
     scratchMb: Mb
 
-    qp:                  s32     // Current luma QP, carried from macroblock to macroblock.
+    qp:                  s32     // Current luma QP above the lowest of the bit depth, carried from macroblock to macroblock.
     lastQpDelta:         s32     // For the CABAC QP-delta context.
     mbX:                 s32
     mbY:                 s32
@@ -444,7 +444,7 @@ impl Slice
         }
 
         .header.qp = pps.initQp + .bits.se()
-        if .header.qp < 0 or .header.qp > 51
+        if .header.qp < -sps.qpOffset() or .header.qp > 51
         {
             fail InvalidFormatError{"H.264 slice declares an out-of-range QP"}
         }
@@ -470,7 +470,7 @@ impl Slice
         }
 
         .isCabac    = pps.cabac
-        .qp         = .header.qp
+        .qp         = .header.qp + sps.qpOffset()
         .fieldScan  = isField
         .scanOrders = isField ? ResidualFieldOrders : 0
         return true

@@ -91,6 +91,11 @@ impl Document
         }
 
         var bytes = try File.readAllBytes(fileName)
+        return try decode(#move bytes)
+    }
+
+    func decode(bytes: #move Array!{u8})->Document fail
+    {
         if bytes.count > MaxDocumentBytes
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}

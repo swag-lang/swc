@@ -8,6 +8,7 @@ struct SlideTheme
 {
     office:    Package.OfficeTheme
     colorMap:  [4] String
+    styles:    String         // The theme's `fmtScheme`, whose lists the shapes' style references index.
     titleSize: u32 = 4400     // Hundredths of a point.
     bodySize:  u32 = 1800
     otherSize: u32 = 1800
@@ -31,8 +32,73 @@ struct SlideTextStyle
     italic: bool
 }
 
+// One entry of the theme's line list.
+struct SlideLineStyle
+{
+    width: f32     // In pixels, or zero when the theme has no such entry.
+    miter: bool
+}
+
+// One entry of the theme's fill list, painted with the color of the reference to it.
+struct SlideFillStyle
+{
+    color:    String
+    gradient: SlideGradient
+}
+
 impl SlideTheme
 {
+    // The line style that `lnRef` names by its one-based index.
+    mtd const lineStyle(index: u64)->SlideLineStyle
+    {
+        var result: #returntype
+        var scan    = Package.Scanner.create(.styles)
+        var token:  Package.Token
+        var inList  = false
+        var ordinal = 0_u64
+        while index and scan.next(ref token)
+        {
+            if token.isElement("lnStyleLst")
+            {
+                inList = token.kind == .Start
+            }
+            else if inList and token.isElement("ln") and token.kind == .Start
+            {
+                ordinal += 1
+                if ordinal == index
+                {
+                    let width = catch StrConv.toU64(token.attribute("w") orelse "9525") orelse 9525
+                    result.width = cast(f32, Math.min(width, 20_116_800)) / 9525
+                }
+            }
+            else if inList and ordinal == index and token.kind == .Start and token.isElement("miter")
+            {
+                result.miter = true
+            }
+        }
+
+        return result
+    }
+
+    // The fill that `fillRef` names by its one-based index. A pattern or picture entry keeps the plain color.
+    mtd const fillStyle(index: u64, color: string)->SlideFillStyle
+    {
+        let source = themeFill(.styles, index)
+        var scan   = Package.Scanner.create(source)
+        var token: Package.Token
+        if not source.count or not scan.next(ref token)
+        {
+            return {}
+        }
+
+        if token.isElement("solidFill")
+        {
+            return {color: .transformedColor(source, linearTintShade: true, placeholder: color)}
+        }
+
+        return token.isElement("gradFill") ? {gradient: readDrawingGradient(source[scan.offset to], me, color)} : {}
+    }
+
     func defaults()->SlideTheme
     {
         var result: #returntype
@@ -259,26 +325,23 @@ impl SlideTheme
 
                 color = Format.toString("%{X02}%{X02}%{X02}", adjusted.r, adjusted.g, adjusted.b)
             }
-            else if inColor and token.kind == .Start and placeholder.count
+            else if inColor and
+                    token.kind == .Start and
+                    (token.isElement("lumMod") or token.isElement("lumOff"))
             {
-                if not token.isElement("satMod") and not token.isElement("lumMod")
-                {
-                    return {}
-                }
-
+                color = .transformLuminance(color, ref token)
+            }
+            else if inColor and token.kind == .Start and token.isElement("satMod")
+            {
                 let amount = catch StrConv.toU32(token.attribute("val") orelse "") { return {} }
-                let factor = cast(f32, amount) / 100_000
-                if token.isElement("lumMod")
-                {
-                    color = .transformLightness(color, factor)
-                }
-                else
-                {
-                    let rgb  = catch StrConv.toU32(Format.toString("0x%", color)) orelse 0
-                    let hsl  = Color.fromArgb(0xFF000000 | rgb).toHsl()
-                    let next = Color.fromHsl(hsl.h, hsl.s * factor, hsl.l)
-                    color = Format.toString("%{X02}%{X02}%{X02}", next.r, next.g, next.b)
-                }
+                let rgb    = catch StrConv.toU32(Format.toString("0x%", color)) orelse 0
+                let hsl    = Color.fromArgb(0xFF000000 | rgb).toHsl()
+                let next   = Color.fromHsl(hsl.h, hsl.s * cast(f32, amount) / 100_000, hsl.l)
+                color = Format.toString("%{X02}%{X02}%{X02}", next.r, next.g, next.b)
+            }
+            else if inColor and token.kind == .Start and placeholder.count and not token.isElement("alpha")
+            {
+                return {}
             }
             else if token.kind == .End and
                     (token.isElement("srgbClr") or token.isElement("schemeClr") or token.isElement("sysClr"))
@@ -298,6 +361,16 @@ impl SlideTheme
     mtd read(source: string)
     {
         .office.read(source)
+        let stylesStart = Utf8.indexOf(source, "<a:fmtScheme")
+        let stylesEnd   = Utf8.indexOf(source, "</a:fmtScheme>")
+        if stylesStart != Swag.U64.Max and
+           stylesEnd != Swag.U64.Max and
+           stylesEnd > stylesStart and
+           stylesEnd - stylesStart <= 128 * 1024
+        {
+            .styles = source[stylesStart until stylesEnd + "</a:fmtScheme>".count]
+        }
+
         var scan              = Package.Scanner.create(source)
         var token:     Package.Token
         var textStyle: string = ""

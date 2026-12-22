@@ -15,7 +15,9 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     Swag.require(deck.slides[0].shapes[2].textColor == "2F6FB0" and not deck.slides[0].shapes[2].textBold)
     let master = ref deck.slides[1].shapes[1]
     Swag.require(master.textBold and master.textColor == "1F3A5F")
-    Swag.require(deck.slides[1].shapes[2].textColor == "1B1B1B")
+
+    // The master dims body text with `lumMod` and `lumOff`; Impress 24.2 draws it as 545454.
+    Swag.require(deck.slides[1].shapes[2].textColor == "535353")
     let canvas = deck.slides[1].canvasHtml(deck.width, deck.height)
     Swag.require(Utf8.contains(canvas, "font-weight:700;"))
     Swag.require(Utf8.contains(canvas, "color:#1F3A5F;"))
@@ -120,7 +122,7 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
            <a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="952500"/></a:xfrm>
         </p:grpSpPr>
         <p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm>
-          <a:prstGeom prst="curvedRightArrow"/>
+          <a:prstGeom prst="unknownFuturePreset"/>
         </p:spPr></p:sp>
         <p:sp><p:spPr><a:xfrm><a:off x="1428750" y="0"/><a:ext cx="476250" cy="952500"/></a:xfrm>
           <a:prstGeom prst="rect"/>

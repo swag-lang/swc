@@ -4,37 +4,24 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 
 Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us/powerpoint/how-certain-features-behave-in-web-based-powerpoint). It is feature evidence for this viewer, not a code or runtime dependency.
 
-### app.scope.pptx.002 — Complete PPTX group transforms and remaining slide geometry
+### app.scope.pptx.002 — Finish approximated slide geometry and line ends
 
-- Evidence: groups apply flips, translation, independent axis scales and rotation about the group
-  centre; unflipped and flipped nested groups compose, and a non-uniform scale is refused only when
-  it would skew a rotated child. A group with a known transform keeps the authored positions of
-  supported members when another member's artwork is simplified. Text and strokes keep their
-  authored size inside a scaled group, as LibreOffice 24.2 draws them (`slide-transforms.pptx`).
-  Straight connectors (`line`,
-  `straightConnector1`, flips, rotation, group rotation and arrowheads) and elbow connectors
-  (`bentConnector2` to `bentConnector5` with `adj1` to `adj3`, flips and rotation) draw from their
-  preset polyline. Impress 24.2 routes `bentConnector3` identically but reroutes the other
-  presets with its own algorithm when they are not glued, so Scope follows the preset path.
-  Filled shapes paint their flips and rotation, including within groups. Their text stays
-  selectable and follows the authored turn. As in Impress, a horizontal flip keeps letters
-  unmirrored and a vertical flip turns them upside down.
-  Preset dashes on straight and elbow connectors draw as a repeating pattern along the polyline
-  (`connector-dashes.pptx`); dashed outlines on other shapes still use the approximate CSS border.
-  Curved connectors (`curvedConnector*`), curves, named guides, stroked and
-  multiple contours, unsupported graphic frames and SmartArt remain simplified. Filled, unstroked
-  custom polygons with one closed numeric contour use their authored path. Slide 8 of Revature's
-  Java course now keeps its fitted canvas and the “Default Constructor” text. Impress shows two
-  code panels, translucent highlights and grouped arrow callouts on that reference slide.
+- Evidence: every DrawingML preset with an outline draws from its formula and authored adjustments, custom
+  outlines draw curves, arcs, guides, holes and several paths, and SmartArt draws the `dsp:drawing` saved with
+  it (`drawing/presets.pptx`, `drawing/shapes.pptx`, compared with Impress 24.2). Fourteen presets keep a named
+  approximation, among them the ellipse ribbons, the gears, `funnel`, `mathNotEqual`, `leftCircularArrow` and
+  the action buttons, which lose their symbol. Every arrowhead is a triangle, whatever its authored type and
+  size. Curved connectors follow the preset path where Impress reroutes them. SmartArt saved without a drawing
+  lists its texts instead of laying them out. A picture cropped to an outline with a hole fills the hole, since
+  the Pixel SVG rasterizer has no `clip-rule`. Path and shape gradients draw as a radial approximation, and
+  shadows, glows and 3D effects are not drawn.
+- Next: draw oval, diamond, stealth and open arrowheads at their authored sizes, complete the approximated
+  presets, and preserve the shape and text when unequal group scales would skew an already rotated child.
+  Compare curved connectors with PowerPoint, and compare slide 8 of Revature's Java course with Impress: it
+  holds two code panels, translucent highlights and grouped arrow callouts.
   [Published Java course](https://github.com/briandiazrevature/Rev-ppt/blob/6d122e009672da210f144d5826049c156a173620/Day_5.pptx).
-- Recheck cluster-analysis slide 10 with vertical flips applied to the polygon of its unlabeled
-  triangle markers and slide 7's banner with wrapping disabled by the saved `wrap="none"` setting.
+- Recheck slide 7 of cluster-analysis, whose banner has wrapping disabled by the saved `wrap="none"` setting.
   Chap2-data slide 53's "Distance Matrix" title wraps and is covered by the table in Impress.
-  `geometry.pptx` needs a master list, layout list and content types to load in Impress (a trimmed
-  copy matched Scope).
-- Next: compare the fitted Revature slide's grouped artwork against Impress. Cover curved
-  connectors and other presets, and preserve the shape and text when unequal group scales
-  would skew an already rotated child.
 - Done when: common grouped drawings and connectors preserve authored placement and appearance,
   and unsupported geometry stays readable and is identified.
 - Related: app.scope.pptx.008, std.gui.html.013
@@ -85,15 +72,13 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 - Done when: a reader can start at the selected slide, advance and go back through the deck in full screen, and exit without losing the selected slide.
 - Related: app.scope.pptx.005
 
-### app.scope.pptx.008 — Report remaining PPTX omissions and assess static WMF preview
+### app.scope.pptx.008 — Draw WMF previews and embedded objects of slides
 
-- Evidence: “Graph Data” in `viewer.chap2-data.pptx` reports two omitted WMF previews. The
-  “Euclidean Distance” slide reports an omitted OLE coordinate plot while retaining its tables.
-  These fixtures can distinguish a named local omission from generic slide simplification.
-- Next: inventory other omitted visible constructs and expose concise per-slide details. Add a
-  bounded inert WMF path if feasible, keeping actions, playback and macros inert.
-- Done when: each simplified slide identifies its omitted visible content and the viewer states
-  its static-reading limits.
+- Evidence: the details under a slide name the kinds of content it leaves out, and an omitted picture, chart,
+  table, diagram or object keeps its frame with a label. “Graph Data” in `viewer.chap2-data.pptx` omits two WMF
+  previews and “Euclidean Distance” an OLE coordinate plot with a WMF preview.
+- Next: add a bounded inert WMF path if feasible, keeping actions, playback and macros inert.
+- Done when: the two chap2-data slides show their saved previews.
 - Related: app.scope.pptx.002, app.scope.pptx.006
 
 ### app.scope.pptx.009 — Handle legacy PPTX table merges and additional style families

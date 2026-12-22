@@ -101,6 +101,10 @@ struct CrateFile
     fieldSets: Array!{u32}     // Groups of fields, each ended by `CrateEndOfFieldSet`.
     paths:     Array!{CratePath}
     specs:     Array!{CrateSpec}
+
+    // Type code of the last value left out because this reader does not know it, until its reader
+    // tells which one it was; `NoValueType` for none.
+    unknownType: u32 = NoValueType
 }
 
 // Opening: the version, the section table, then the sections.
@@ -696,9 +700,15 @@ impl CrateFile
         try .charge(#sizeof(Value))
         var result: #returntype
         let type = rep.type()
-        if type == .Invalid or rep.isArrayEdit()
+        if type == .Invalid
         {
+            .unknownType = cast(u32, rep.code())
             return result
+        }
+
+        if rep.isArrayEdit()
+        {
+            return try .arrayEdit(rep, depth)
         }
 
         result.type    = type
@@ -795,9 +805,41 @@ impl CrateFile
             result.entries = try .splineData(ref cursor, depth)
 
         default:
+            .unknownType = cast(u32, rep.code())
             return {}
         }
 
+        return result
+    }
+
+    // Reads an edit of an array: the references to its literals and to its instructions.
+    private mtd arrayEdit(rep: CrateRep, depth: u32)->Value fail
+    {
+        var result: #returntype
+        result.type    = rep.type()
+        result.isArray = true
+        result.isEdit  = true
+        if not rep.payload()
+        {
+            return result
+        }
+
+        var cursor   = try .cursorAt(rep)
+        let literals = CrateRep{try cursor.read!{u64}()}
+        let words    = CrateRep{try cursor.read!{u64}()}
+        if literals.isArrayEdit() or
+           words.isArrayEdit() or
+           literals.type() != result.type or
+           words.type() != .Int64
+        {
+            fail invalidError("USD crate array edit has values of the wrong type")
+        }
+
+        result         = try .value(literals, depth + 1)
+        result.isArray = true
+        result.isEdit  = true
+        result.entries.clear()
+        result.entries.add(DictionaryEntry{value: try .value(words, depth + 1)})
         return result
     }
 

@@ -142,6 +142,30 @@ impl List
     #[Swag.Inline]
     mtd const isEmpty()->bool => .count == 0
 
+    // Returns whether both lists hold equal elements in the same order.
+    mtd const opEquals(other: List)->bool
+    {
+        if .count != other.count
+        {
+            return false
+        }
+
+        var left  = .head
+        var right = other.head
+        while left and right
+        {
+            if not Slice.equalValues(left.value, right.value)
+            {
+                return false
+            }
+
+            left  = left.next
+            right = right.next
+        }
+
+        return true
+    }
+
     // Copies the nodes into independently owned storage while preserving their order.
     mtd opPostCopy()
     {

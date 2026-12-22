@@ -651,6 +651,7 @@ func addTextures(source: *MemorySource)
             rel material:binding = </Thing/Look>
             def Mesh "Body"
             {
+                uniform token subdivisionScheme = "none"
                 int[] faceVertexCounts = [3]
                 int[] faceVertexIndices = [0, 1, 2]
                 point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
@@ -770,7 +771,9 @@ func addTextures(source: *MemorySource)
                  result.alphaMode == .Mask and
                  result.alphaCutoff == 0.25)
     Swag.require(builder.scene.images.count == 1 and result.transmission == 0.5 and result.volume.thickness == 2)
-    Swag.require(result.volume.attenuationDistance == 3 and
+
+    // The scene is in meters, and the stage in centimeters.
+    Swag.require(Math.isEqualEpsilon(result.volume.attenuationDistance, 0.03, 1e-6) and
                  result.sheen.roughness == 0.5 and
                  result.sheen.color.z == 1)
 

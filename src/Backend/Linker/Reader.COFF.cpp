@@ -506,88 +506,303 @@ namespace
                !name.starts_with(".CRT") && !name.starts_with(".tls");
     }
 
-    void discardUnreachableCoffComdats(std::vector<CoffObject>& objects, const LinkImage& image, const CoffLinkRoots& linkRoots)
+    // Every retained section of a link, numbered across its objects, with the names they define.
+    class CoffSectionGraph
     {
-        std::vector<size_t> firstUnits;
-        size_t              count     = 0;
-        bool                removable = false;
-        firstUnits.reserve(objects.size());
-        for (const CoffObject& object : objects)
+    public:
+        struct Address
         {
-            firstUnits.push_back(count);
-            count += object.sections.size();
-            removable |= std::ranges::any_of(object.sections, isRemovableCoffComdat);
-        }
-        if (!removable)
-            return;
+            size_t   unit  = 0;
+            uint32_t value = 0;
+        };
 
-        // The first retained definition of a name is the one the image uses.
-        std::vector<const CoffInputSection*>         units(count);
-        std::vector<size_t>                          parents(count, count);
-        std::vector<std::vector<size_t>>             children(count);
-        std::unordered_map<std::string_view, size_t> unitByName;
-        std::vector<size_t>                          roots;
-        for (size_t objectIndex = 0; objectIndex < objects.size(); ++objectIndex)
+        CoffSectionGraph(std::vector<CoffObject>& objects, const CoffLinkRoots& linkRoots) :
+            aliases_(linkRoots.aliases)
         {
-            const CoffObject& object       = objects[objectIndex];
-            const size_t      firstUnit    = firstUnits[objectIndex];
-            const size_t      sectionCount = object.sections.size();
-            const auto        retained     = [&](const size_t index) {
-                return index < sectionCount && !object.sections[index].discarded && !omitCoffSection(object.sections[index]);
-            };
-            for (size_t index = 0; index < sectionCount; ++index)
+            for (CoffObject& object : objects)
             {
-                if (!retained(index))
-                    continue;
-                const CoffInputSection& section = object.sections[index];
-                const size_t            unit    = firstUnit + index;
-                units[unit]                     = &section;
-                if (section.comdatSelection == PE::COMDAT_ASSOCIATIVE && section.comdatParent && retained(section.comdatParent - 1))
+                const size_t firstUnit    = units.size();
+                const size_t sectionCount = object.sections.size();
+                units.resize(firstUnit + sectionCount);
+                parents.resize(units.size(), SIZE_MAX);
+                children.resize(units.size());
+                const auto retained = [&](const size_t index) {
+                    return index < sectionCount && !object.sections[index].discarded && !omitCoffSection(object.sections[index]);
+                };
+                for (size_t index = 0; index < sectionCount; ++index)
                 {
+                    if (!retained(index))
+                        continue;
+                    CoffInputSection& section = object.sections[index];
+                    const size_t      unit    = firstUnit + index;
+                    units[unit]               = &section;
+                    if (section.comdatSelection != PE::COMDAT_ASSOCIATIVE || !section.comdatParent || !retained(section.comdatParent - 1))
+                        continue;
                     parents[unit] = firstUnit + section.comdatParent - 1;
                     children[parents[unit]].push_back(unit);
                 }
-                else if (!isRemovableCoffComdat(section))
-                    roots.push_back(unit);
+
+                // The first retained definition of a name is the one the image uses.
+                for (const CoffInputSymbol& symbol : object.definedSymbols)
+                    if (retained(symbol.sectionIndex))
+                        addresses_.try_emplace(symbol.name.view(), Address{firstUnit + symbol.sectionIndex, symbol.value});
             }
-            for (const CoffInputSymbol& symbol : object.definedSymbols)
-                if (retained(symbol.sectionIndex))
-                    unitByName.try_emplace(symbol.name.view(), firstUnit + symbol.sectionIndex);
         }
 
-        const auto visitName = [&](const Utf8& name, const auto& visit) {
-            if (const auto unit = unitByName.find(name.view()); unit != unitByName.end())
-                visit(unit->second);
-            if (!linkRoots.aliases)
-                return;
-            if (const auto alias = linkRoots.aliases->find(name); alias != linkRoots.aliases->end())
-                if (const auto unit = unitByName.find(alias->second.view()); unit != unitByName.end())
-                    visit(unit->second);
+        const Address* find(const Utf8& name) const
+        {
+            if (const auto found = addresses_.find(name.view()); found != addresses_.end())
+                return &found->second;
+            if (!aliases_)
+                return nullptr;
+            const auto alias = aliases_->find(name);
+            if (alias == aliases_->end())
+                return nullptr;
+            const auto found = addresses_.find(alias->second.view());
+            return found == addresses_.end() ? nullptr : &found->second;
+        }
+
+        std::vector<CoffInputSection*>   units; // null for a section the image leaves out
+        std::vector<size_t>              parents;
+        std::vector<std::vector<size_t>> children;
+
+    private:
+        std::unordered_map<std::string_view, Address> addresses_;
+        const std::unordered_map<Utf8, Utf8>*         aliases_ = nullptr;
+    };
+
+    // Visits what the link names besides the relocations of the objects.
+    template<typename Visit>
+    void visitCoffLinkRoots(const CoffSectionGraph& graph, const LinkImage& image, const CoffLinkRoots& linkRoots, Visit visit)
+    {
+        const auto visitName = [&](const Utf8& name) {
+            if (const auto* address = graph.find(name))
+                visit(address->unit);
         };
-        const auto addRoot = [&](const size_t unit) { roots.push_back(unit); };
         for (const LinkSection& section : image.sections)
             for (const LinkReloc& relocation : section.relocs)
-                visitName(relocation.symbolName, addRoot);
+                visitName(relocation.symbolName);
         for (const LinkExport& exported : image.exports)
-            visitName(exported.symbolName, addRoot);
+            visitName(exported.symbolName);
         for (const Utf8& symbol : linkRoots.forcedSymbols)
-            visitName(symbol, addRoot);
-        visitName(image.entrySymbol, addRoot);
-        visitName(Utf8("_tls_used"), addRoot); // the image writer looks it up by name
+            visitName(symbol);
+        visitName(image.entrySymbol);
+        visitName(Utf8("_tls_used")); // the image writer looks it up by name
+    }
+
+    void discardUnreachableCoffComdats(CoffSectionGraph& graph, const LinkImage& image, const CoffLinkRoots& linkRoots)
+    {
+        std::vector<size_t> roots;
+        for (size_t unit = 0; unit < graph.units.size(); ++unit)
+            if (graph.units[unit] && graph.parents[unit] == SIZE_MAX && !isRemovableCoffComdat(*graph.units[unit]))
+                roots.push_back(unit);
+        visitCoffLinkRoots(graph, image, linkRoots, [&](const size_t unit) { roots.push_back(unit); });
 
         // A group stays whole: its key brings the associative sections, and one of them brings its key.
-        const std::vector<bool> reached = reachContent(count, roots, [&](const size_t unit, const auto& visit) {
-            for (const size_t child : children[unit])
+        const std::vector<bool> reached = reachContent(graph.units.size(), roots, [&](const size_t unit, const auto& visit) {
+            for (const size_t child : graph.children[unit])
                 visit(child);
-            if (parents[unit] != count)
-                visit(parents[unit]);
-            for (const CoffInputReloc& relocation : units[unit]->relocs)
-                visitName(relocation.symbolName, visit);
+            if (graph.parents[unit] != SIZE_MAX)
+                visit(graph.parents[unit]);
+            for (const CoffInputReloc& relocation : graph.units[unit]->relocs)
+                if (const auto* address = graph.find(relocation.symbolName))
+                    visit(address->unit);
         });
-        for (size_t objectIndex = 0; objectIndex < objects.size(); ++objectIndex)
-            for (size_t index = 0; index < objects[objectIndex].sections.size(); ++index)
-                if (!reached[firstUnits[objectIndex] + index])
-                    objects[objectIndex].sections[index].discarded = true;
+        for (size_t unit = 0; unit < graph.units.size(); ++unit)
+        {
+            if (!graph.units[unit] || reached[unit])
+                continue;
+            graph.units[unit]->discarded = true;
+            graph.units[unit]            = nullptr;
+        }
+    }
+
+    bool isCoffUnwindSection(const CoffInputSection& section)
+    {
+        return section.name.view().starts_with(".pdata") || section.name.view().starts_with(".xdata");
+    }
+
+    // A call or a jump ends with its displacement. Its last opcode byte cannot be taken for the
+    // ModRM byte of an instruction that computes the address.
+    bool isCoffBranch(const CoffInputSection& section, const CoffInputReloc& relocation)
+    {
+        if (!(section.characteristics & PE::SCN_CNT_CODE) || relocation.type != PE::REL_AMD64_REL32 || !relocation.offset || relocation.offset > section.bytes.size())
+            return false;
+        const auto opcode = std::to_integer<uint8_t>(section.bytes[relocation.offset - 1]);
+        if (opcode == 0xE8 || opcode == 0xE9)
+            return true;
+        return (opcode & 0xF0) == 0x80 && relocation.offset > 1 && section.bytes[relocation.offset - 2] == std::byte{0x0F};
+    }
+
+    // Keeps one copy of the foreign functions whose code, unwind data and exception data are the
+    // same. Templates over different types often compile to one body. A program may compare
+    // function addresses, so a function folds only when nothing but calls, jumps and virtual
+    // tables names it.
+    void foldIdenticalCoffFunctions(const CoffSectionGraph& graph, const std::vector<CoffObject>& objects, const LinkImage& image, const CoffLinkRoots& linkRoots)
+    {
+        struct Group
+        {
+            std::vector<size_t> members; // the code, then its associative sections
+            size_t              canonical = SIZE_MAX;
+            bool                observed  = false;
+        };
+        struct Member
+        {
+            size_t group   = SIZE_MAX;
+            size_t ordinal = 0;
+        };
+        std::vector<Group>  groups;
+        std::vector<Member> memberOf(graph.units.size());
+        for (size_t unit = 0; unit < graph.units.size(); ++unit)
+        {
+            const CoffInputSection* section = graph.units[unit];
+            if (!section || graph.parents[unit] != SIZE_MAX || !isRemovableCoffComdat(*section) || !(section->characteristics & PE::SCN_CNT_CODE))
+                continue;
+            Group group;
+            group.members.push_back(unit);
+            for (size_t next = 0; next < group.members.size(); ++next)
+            {
+                const auto& children = graph.children[group.members[next]];
+                group.members.insert(group.members.end(), children.begin(), children.end());
+            }
+            for (size_t ordinal = 0; ordinal < group.members.size(); ++ordinal)
+            {
+                memberOf[group.members[ordinal]] = {groups.size(), ordinal};
+                group.observed |= (graph.units[group.members[ordinal]]->characteristics & PE::SCN_MEM_WRITE) != 0;
+            }
+            groups.push_back(std::move(group));
+        }
+        if (groups.size() < 2)
+            return;
+
+        std::vector<bool> virtualTables(graph.units.size());
+        size_t            firstUnit = 0;
+        for (const CoffObject& object : objects)
+        {
+            for (const CoffInputSymbol& symbol : object.definedSymbols)
+                if (symbol.sectionIndex < object.sections.size() && symbol.name.view().starts_with("??_7"))
+                    virtualTables[firstUnit + symbol.sectionIndex] = true;
+            firstUnit += object.sections.size();
+        }
+
+        for (size_t unit = 0; unit < graph.units.size(); ++unit)
+        {
+            if (!graph.units[unit])
+                continue;
+            const CoffInputSection& section = *graph.units[unit];
+            const size_t            reader  = memberOf[unit].group;
+            for (const CoffInputReloc& relocation : section.relocs)
+            {
+                const auto* address = graph.find(relocation.symbolName);
+                if (!address || memberOf[address->unit].group == SIZE_MAX)
+                    continue;
+                const auto [target, ordinal] = memberOf[address->unit];
+
+                // Unwind records outside a group describe that very copy of the function.
+                const bool named = isCoffBranch(section, relocation) || (virtualTables[unit] && relocation.type == PE::REL_AMD64_ADDR64);
+                const bool own   = reader == target && (isCoffUnwindSection(section) || ordinal || address->value);
+                groups[target].observed |= !named && !own;
+            }
+        }
+        visitCoffLinkRoots(graph, image, linkRoots, [&](const size_t unit) {
+            if (memberOf[unit].group != SIZE_MAX)
+                groups[memberOf[unit].group].observed = true;
+        });
+
+        // An observed function cannot fold, but it can stand for the others: it comes first.
+        std::ranges::stable_partition(groups, [](const Group& group) { return group.observed; });
+        for (size_t index = 0; index < groups.size(); ++index)
+            for (const size_t unit : groups[index].members)
+                memberOf[unit].group = index;
+
+        std::vector<std::vector<size_t>> readers(groups.size());
+        for (size_t index = 0; index < groups.size(); ++index)
+            for (const size_t unit : groups[index].members)
+                for (const CoffInputReloc& relocation : graph.units[unit]->relocs)
+                    if (const auto* address = graph.find(relocation.symbolName))
+                        if (const size_t target = memberOf[address->unit].group; target != SIZE_MAX && target != index)
+                            readers[target].push_back(index);
+
+        // Two relocations agree when they reach the same place of one group, of their own group,
+        // or of one other section.
+        struct Target
+        {
+            size_t           place   = SIZE_MAX;
+            size_t           ordinal = 0;
+            uint32_t         value   = 0;
+            std::string_view name;
+
+            bool operator==(const Target&) const = default;
+        };
+        const auto targetOf = [&](const size_t reader, const CoffInputReloc& relocation) -> Target {
+            const auto* address = graph.find(relocation.symbolName);
+            if (!address)
+                return {.name = relocation.symbolName.view()};
+            const auto [group, ordinal] = memberOf[address->unit];
+            if (group == SIZE_MAX)
+                return {.place = address->unit, .ordinal = SIZE_MAX, .value = address->value};
+            if (group == reader)
+                return {.place = SIZE_MAX - 1, .ordinal = ordinal, .value = address->value};
+            size_t canonical = group;
+            while (groups[canonical].canonical != SIZE_MAX)
+                canonical = groups[canonical].canonical;
+            return {.place = canonical, .ordinal = ordinal, .value = address->value};
+        };
+        const auto hash = [&](const size_t index) {
+            uint32_t result = Math::hashCombine(0, groups[index].members.size());
+            for (const size_t unit : groups[index].members)
+            {
+                const CoffInputSection& section = *graph.units[unit];
+                result                          = Math::hashCombine(result, Math::hash(section.bytes.span(), section.characteristics));
+                for (const CoffInputReloc& relocation : section.relocs)
+                {
+                    const Target target = targetOf(index, relocation);
+                    result              = Math::hashCombine(result, relocation.offset);
+                    result              = Math::hashCombine(result, target.place);
+                    result              = Math::hashCombine(result, target.value);
+                    result              = Math::hashCombine(result, Math::hash(target.name));
+                }
+            }
+            return result;
+        };
+        const auto equal = [&](const size_t index, const size_t other) {
+            if (groups[index].observed || groups[index].members.size() != groups[other].members.size())
+                return false;
+            for (size_t ordinal = 0; ordinal < groups[index].members.size(); ++ordinal)
+            {
+                const CoffInputSection& left  = *graph.units[groups[index].members[ordinal]];
+                const CoffInputSection& right = *graph.units[groups[other].members[ordinal]];
+                if (left.name != right.name || left.characteristics != right.characteristics || left.bssSize != right.bssSize || left.bytes != right.bytes)
+                    return false;
+                const auto sameTarget = [&](const CoffInputReloc& leftRelocation, const CoffInputReloc& rightRelocation) {
+                    return leftRelocation.offset == rightRelocation.offset && leftRelocation.type == rightRelocation.type &&
+                           targetOf(index, leftRelocation) == targetOf(other, rightRelocation);
+                };
+                if (!std::ranges::equal(left.relocs, right.relocs, sameTarget))
+                    return false;
+            }
+            return true;
+        };
+        const auto fold = [&](const size_t index, const size_t canonical) {
+            groups[index].canonical = canonical;
+            for (size_t ordinal = 0; ordinal < groups[index].members.size(); ++ordinal)
+            {
+                CoffInputSection& section = *graph.units[groups[index].members[ordinal]];
+                section.discarded         = true;
+                section.foldedInto        = graph.units[groups[canonical].members[ordinal]];
+            }
+        };
+        foldIdenticalContentGraph(readers, hash, equal, fold);
+    }
+
+    void reduceCoffComdats(std::vector<CoffObject>& objects, const LinkImage& image, const CoffLinkRoots& linkRoots)
+    {
+        if (std::ranges::none_of(objects, [](const CoffObject& object) { return std::ranges::any_of(object.sections, isRemovableCoffComdat); }))
+            return;
+
+        CoffSectionGraph graph(objects, linkRoots);
+        discardUnreachableCoffComdats(graph, image, linkRoots);
+        foldIdenticalCoffFunctions(graph, objects, image, linkRoots);
     }
 }
 
@@ -628,7 +843,7 @@ bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::ve
 
     discardDuplicateCoffComdats(objects);
     if (roots)
-        discardUnreachableCoffComdats(objects, outImage, *roots);
+        reduceCoffComdats(objects, outImage, *roots);
     std::vector<std::vector<CoffSectionPlacement>> objectPlacements(objects.size());
     std::vector<Contribution>                      contributions;
     bool                                           hasGroupedSections = false;
@@ -733,6 +948,24 @@ bool mergeCoffObjectsIntoImage(LinkImage& outImage, Diagnostic& outDiag, std::ve
 
         // These records are consumed; only definition names must survive the whole merge.
         std::vector<CoffInputReloc>().swap(section.relocs);
+    }
+
+    // The names of a folded section move to the copy that stands for it.
+    std::unordered_map<const CoffInputSection*, const CoffSectionPlacement*> placementBySection;
+    if (std::ranges::any_of(objects, [](const CoffObject& object) { return std::ranges::any_of(object.sections, [](const CoffInputSection& section) { return section.foldedInto != nullptr; }); }))
+        for (const Contribution& contribution : contributions)
+            placementBySection.emplace(contribution.section, contribution.placement);
+    for (size_t index = 0; index < objects.size() && !placementBySection.empty(); ++index)
+    {
+        for (size_t s = 0; s < objects[index].sections.size(); ++s)
+        {
+            const CoffInputSection* survivor = objects[index].sections[s].foldedInto;
+            if (!survivor)
+                continue;
+            while (survivor->foldedInto)
+                survivor = survivor->foldedInto;
+            objectPlacements[index][s] = *placementBySection.at(survivor);
+        }
     }
 
     for (size_t index = 0; index < objects.size(); ++index)

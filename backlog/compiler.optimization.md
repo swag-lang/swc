@@ -669,11 +669,8 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   allocation is not emitted. Recover precise roots without dropping initializer
   effects, exports, address uses, callback registrations, interface tables, runtime type
   information, TLS, or explicitly retained symbols.
-- Foreign archives: the PE link leaves out unreachable COMDAT code and constants, but keeps
-  identical functions of a foreign archive. LLD's identical folding saved a further 685,056
-  bytes on the bundled Shaderc archive after `/OPT:REF`. Folding changes function addresses, so
-  restrict it to functions whose address is never compared. Scope uses the GLSL frontend of
-  Shaderc: also measure a GLSL-only MSVC archive.
+- Foreign archives: Scope uses only the GLSL frontend of Shaderc, but the bundled Windows
+  archive also carries the HLSL one. Measure a GLSL-only MSVC archive.
 - Linux Shaderc prelink probe. GCC 14 full LTO across the pinned dependencies
   reports conflicting SPIR-V enum definitions between glslang and SPIRV-Headers
   and fails in LTO partitioning. Optimizing SPIRV-Tools alone before passing a

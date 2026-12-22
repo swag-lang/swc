@@ -2903,3 +2903,12 @@ eight-bit samples written by FFmpeg 6.1.1 (`ffmpeg -i <stream> -f rawvideo -`).
 | --- | --- | --- | --- | --- |
 | `jvt-sl1-sva-b.h264` | `SL1_SVA_B` | Direct quadrants beside smaller B partitions, 33 pictures | 11 373 | `47cdb0ded4dab7f41d8fdda4e76d7d01d38a5b58d8ac57e44e93b389bf107158` |
 | `jvt-hcafr1-hhi.h264` | `HCAFR1_HHI` | High profile intra with fall-back scaling lists, 10 pictures | 19 672 | `bc6b6fe1d3860c88eb6564125c20c3cd272240bf6a22b4fb93876c64cb1b6e83` |
+
+`conformance.swg` checks one generated stream the same way. `ffmpeg-h264-default-scaling.h264` (1 692
+bytes, SHA-256 `c5f7f21fe93d8d7137444a48b1d976ccd51d007f2c7785fbf15fbeaa68db4565`) states its
+matrices in the picture set alone, whose absent lists then stand for the default ones:
+
+```bash
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -frames:v 4 -pix_fmt yuv420p -c:v libx264 \
+    -x264-params threads=1:cqm=jvt:bframes=0 ffmpeg-h264-default-scaling.h264
+```

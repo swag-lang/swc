@@ -185,9 +185,10 @@ private func setList(list: [..] u8, values: [..] const u8)
 // because its Cb and Cr planes take the 8x8 transform as luma does and so need an intra and an
 // inter 8x8 list of their own.
 //
-// `fromSps` selects the fall-back rule: an absent sequence list falls back to the default
-// matrices, while an absent picture list falls back to the active sequence lists.
-private func parseScalingMatrices(bits: *BitReader, sps: *Sps, scaling4: [..] u8, scaling8: [..] u8, fromSps: bool, listCount: u64)
+// `toDefaults` selects the fall-back rule: an absent sequence list falls back to the default
+// matrices, and so does an absent picture list when the sequence set carries no lists, while
+// one that carries them lends its own.
+private func parseScalingMatrices(bits: *BitReader, sps: *Sps, scaling4: [..] u8, scaling8: [..] u8, toDefaults: bool, listCount: u64)
 {
     for listIndex in listCount
     {
@@ -215,7 +216,7 @@ private func parseScalingMatrices(bits: *BitReader, sps: *Sps, scaling4: [..] u8
         switch
         {
         case listIndex == 0 or listIndex == 3:
-            if useDefault or fromSps
+            if useDefault or toDefaults
             {
                 setList(list4, defaults4)
             }
@@ -225,7 +226,7 @@ private func parseScalingMatrices(bits: *BitReader, sps: *Sps, scaling4: [..] u8
             }
 
         case listIndex == 6 or listIndex == 7:
-            if useDefault or fromSps
+            if useDefault or toDefaults
             {
                 setList(list8, defaults8)
             }
@@ -339,7 +340,7 @@ impl Sps
             .hasScaling = bits.bit() != 0
             if .hasScaling
             {
-                parseScalingMatrices(ref bits, me, .scaling4, .scaling8, fromSps: true, listCount: chromaFormat == 3 ? 12 : 8)
+                parseScalingMatrices(ref bits, me, .scaling4, .scaling8, toDefaults: true, listCount: chromaFormat == 3 ? 12 : 8)
             }
         }
 
@@ -684,7 +685,7 @@ impl Pps
                     listCount += sps.chromaFormat == 3 ? 6 : 2
                 }
 
-                parseScalingMatrices(ref bits, sps, scaling4, scaling8, fromSps: false, listCount: listCount)
+                parseScalingMatrices(ref bits, sps, scaling4, scaling8, toDefaults: not sps.hasScaling, listCount: listCount)
             }
 
             .chromaQpOffset[1] = bits.se()

@@ -45,3 +45,9 @@ func checkStreamDigest(name: string, pictures: u64, digest: string)
 {
     checkStreamDigest("jvt-hcafr1-hhi.h264", 10, "0df5e4159c0eb2cf35887bed1a360b07f5eac989ec55d2f39055a62f9f7ed853")
 }
+
+// A picture set whose absent lists fall back to the default matrices, as the sequence set has none.
+#test
+{
+    checkStreamDigest("ffmpeg-h264-default-scaling.h264", 4, "c384d2acd016aff5761024def55b6484b350a2576a2f49693f5995ec64290640")
+}

@@ -732,7 +732,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     // read-only formats.
     let decodable = Reader.decodableFormats()
     let encodable = Writer.encodableFormats()
-    Swag.require(decodable.count == 10 and encodable.count == 3)
+    Swag.require(decodable.count == 11 and encodable.count == 3)
     for index in encodable.count
     {
         Swag.require(decodable[index].name == encodable[index].name)

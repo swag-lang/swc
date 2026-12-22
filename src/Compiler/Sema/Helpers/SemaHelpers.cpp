@@ -876,14 +876,11 @@ TypeRef SemaHelpers::nullNarrowedTypeRef(Sema& sema, AstNodeRef nodeRef, TypeRef
                     const SpanRef targetsRef = sema.node(leftRef).cast<AstAssignList>().spanChildrenRef;
                     if (sema.ast().hasSpan(targetsRef))
                     {
-                        const auto targets = sema.ast().nodeSpan(targetsRef);
-                        for (auto chunk = targets.chunksBegin(); chunk != targets.chunksEnd(); ++chunk)
+                        const auto targets = sema.ast().nodeRefs(targetsRef);
+                        for (const AstNodeRef targetRef : targets)
                         {
-                            for (const AstNodeRef targetRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                            {
-                                if (sema.resolvedNodeRef(targetRef) == nodeRef)
-                                    return TypeRef::invalid();
-                            }
+                            if (sema.resolvedNodeRef(targetRef) == nodeRef)
+                                return TypeRef::invalid();
                         }
                     }
                 }
@@ -984,14 +981,11 @@ namespace
         if (!sema_.ast().hasSpan(childrenRef))
             return true;
 
-        const auto children = sema_.ast().nodeSpan(childrenRef);
-        for (auto chunk = children.chunksBegin(); chunk != children.chunksEnd(); ++chunk)
+        const auto children = sema_.ast().nodeRefs(childrenRef);
+        for (const AstNodeRef childRef : children)
         {
-            for (const AstNodeRef childRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-            {
-                if (!sema_.isImplicitCodeBlockArg(nodeRef, childRef) && !continues(childRef, targets))
-                    return false;
-            }
+            if (!sema_.isImplicitCodeBlockArg(nodeRef, childRef) && !continues(childRef, targets))
+                return false;
         }
 
         return true;
@@ -1049,14 +1043,11 @@ namespace
             return lowering && !lowering->conditionBindingTestsValue;
         }
 
-        const auto conditions = sema_.ast().nodeSpan(caseStmt.spanExprRef);
-        for (auto chunk = conditions.chunksBegin(); chunk != conditions.chunksEnd(); ++chunk)
+        const auto conditions = sema_.ast().nodeRefs(caseStmt.spanExprRef);
+        for (const AstNodeRef conditionRef : conditions)
         {
-            for (const AstNodeRef conditionRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-            {
-                if (sema_.viewConstant(conditionRef).cstRef() == sema_.cstMgr().cstTrue())
-                    return true;
-            }
+            if (sema_.viewConstant(conditionRef).cstRef() == sema_.cstMgr().cstTrue())
+                return true;
         }
         return false;
     }

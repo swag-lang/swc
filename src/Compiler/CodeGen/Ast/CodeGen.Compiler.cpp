@@ -29,29 +29,23 @@ namespace
 
         AstNodeRef defaultBodyRef = AstNodeRef::invalid();
         const Ast& ast            = codeGen.ast();
-        const auto cases          = ast.nodeSpan(node.spanCasesRef);
-        for (auto chunk = cases.chunksBegin(); chunk != cases.chunksEnd(); ++chunk)
+        const auto cases          = ast.nodeRefs(node.spanCasesRef);
+        for (const AstNodeRef caseRef : cases)
         {
-            for (const AstNodeRef caseRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
+            const auto& caseNode = codeGen.node(caseRef).cast<AstCompilerSwitchCase>();
+            if (caseNode.spanExprRef.isInvalid())
             {
-                const auto& caseNode = codeGen.node(caseRef).cast<AstCompilerSwitchCase>();
-                if (caseNode.spanExprRef.isInvalid())
-                {
-                    defaultBodyRef = caseNode.nodeBodyRef;
-                    continue;
-                }
+                defaultBodyRef = caseNode.nodeBodyRef;
+                continue;
+            }
 
-                const auto expressions = ast.nodeSpan(caseNode.spanExprRef);
-                for (auto expressionChunk = expressions.chunksBegin(); expressionChunk != expressions.chunksEnd(); ++expressionChunk)
-                {
-                    for (const AstNodeRef exprRef : std::span(static_cast<const AstNodeRef*>(expressionChunk->ptr), expressionChunk->count))
-                    {
-                        const ConstantRef caseCstRef = codeGen.viewConstant(exprRef).cstRef();
-                        SWC_ASSERT(caseCstRef.isValid());
-                        if (caseCstRef == switchCstRef)
-                            return caseNode.nodeBodyRef;
-                    }
-                }
+            const auto expressions = ast.nodeRefs(caseNode.spanExprRef);
+            for (const AstNodeRef exprRef : expressions)
+            {
+                const ConstantRef caseCstRef = codeGen.viewConstant(exprRef).cstRef();
+                SWC_ASSERT(caseCstRef.isValid());
+                if (caseCstRef == switchCstRef)
+                    return caseNode.nodeBodyRef;
             }
         }
 

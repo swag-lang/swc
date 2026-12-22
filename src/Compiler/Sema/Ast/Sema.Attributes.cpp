@@ -844,13 +844,9 @@ namespace
         if (target.none())
             return Result::Continue;
 
-        const auto attributes = sema.ast().nodeSpan(list.spanChildrenRef);
-        for (auto chunk = attributes.chunksBegin(); chunk != attributes.chunksEnd(); ++chunk)
-        {
-            const std::span attributeRefs(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count);
-            for (const AstNodeRef attributeRef : attributeRefs)
-                SWC_RESULT(checkAttributeUsage(sema, attributeRef, target));
-        }
+        const auto attributes = sema.ast().nodeRefs(list.spanChildrenRef);
+        for (const AstNodeRef attributeRef : attributes)
+            SWC_RESULT(checkAttributeUsage(sema, attributeRef, target));
 
         return Result::Continue;
     }

@@ -142,12 +142,9 @@ namespace
 
         if (paramNode->is(AstNodeId::VarDeclList))
         {
-            const auto vars = sema.ast().nodeSpan(paramNode->cast<AstVarDeclList>().spanChildrenRef);
-            for (auto chunk = vars.chunksBegin(); chunk != vars.chunksEnd(); ++chunk)
-            {
-                for (const AstNodeRef varRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                    appendFunctionParamDesc(sema, varRef, outParams);
-            }
+            const auto vars = sema.ast().nodeRefs(paramNode->cast<AstVarDeclList>().spanChildrenRef);
+            for (const AstNodeRef varRef : vars)
+                appendFunctionParamDesc(sema, varRef, outParams);
             return;
         }
 
@@ -837,14 +834,10 @@ namespace
         if (!sema.ast().hasSpan(body.spanChildrenRef))
             return;
 
-        const auto fields = sema.ast().nodeSpan(body.spanChildrenRef);
-        auto       chunk  = fields.chunksBegin();
-        outFields.reserve(chunk.total);
-        for (; chunk != fields.chunksEnd(); ++chunk)
-        {
-            for (const AstNodeRef fieldRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                appendFunctionParamDesc(sema, fieldRef, outFields);
-        }
+        const auto fields = sema.ast().nodeRefs(body.spanChildrenRef);
+        outFields.reserve(fields.size());
+        for (const AstNodeRef fieldRef : fields)
+            appendFunctionParamDesc(sema, fieldRef, outFields);
     }
 
     Result deduceFromAnonymousStructPattern(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, AstNodeRef patternRef, const TypeInfo& argType, AstNodeRef argExprRef, uint32_t callArgIndex, CastFailure* outFailure, DeductionMode mode)

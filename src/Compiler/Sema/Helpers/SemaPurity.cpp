@@ -33,12 +33,25 @@ namespace
         return true;
     }
 
-    AstNodeRef functionBodyRef(const AstFunctionDecl& decl)
+    // A node that spells a value's type: it runs nothing and is no operand.
+    bool isTypeOperandNode(AstNodeId id)
     {
-        if (decl.nodeBodyRef.isInvalid())
-            return AstNodeRef::invalid();
-
-        return decl.nodeBodyRef;
+        switch (id)
+        {
+            case AstNodeId::NamedType:
+            case AstNodeId::QualifiedType:
+            case AstNodeId::BuiltinType:
+            case AstNodeId::ValuePointerType:
+            case AstNodeId::BlockPointerType:
+            case AstNodeId::MoveRefType:
+            case AstNodeId::SliceType:
+            case AstNodeId::ArrayType:
+            case AstNodeId::TupleType:
+            case AstNodeId::LambdaType:
+                return true;
+            default:
+                return false;
+        }
     }
 
     bool isWritableLocalVariable(const SymbolFunction& fn, const Symbol* sym)
@@ -706,25 +719,8 @@ namespace
             uint32_t operands = 0;
             for (const AstNodeRef child : children)
             {
-                if (child.isInvalid())
-                    continue;
-                switch (sema_.node(child).id())
-                {
-                    case AstNodeId::NamedType:
-                    case AstNodeId::QualifiedType:
-                    case AstNodeId::BuiltinType:
-                    case AstNodeId::ValuePointerType:
-                    case AstNodeId::BlockPointerType:
-                    case AstNodeId::MoveRefType:
-                    case AstNodeId::SliceType:
-                    case AstNodeId::ArrayType:
-                    case AstNodeId::TupleType:
-                    case AstNodeId::LambdaType:
-                        break;
-                    default:
-                        ++operands;
-                        break;
-                }
+                if (child.isValid() && !isTypeOperandNode(sema_.node(child).id()))
+                    ++operands;
             }
 
             if (operands < 2)
@@ -1274,23 +1270,10 @@ namespace
             }
 
             // A node that names a type runs nothing, whatever the type it names carries.
-            switch (node.id())
+            if (isTypeOperandNode(node.id()) || node.is(AstNodeId::CurrentReturnType))
             {
-                case AstNodeId::NamedType:
-                case AstNodeId::QualifiedType:
-                case AstNodeId::BuiltinType:
-                case AstNodeId::ValuePointerType:
-                case AstNodeId::BlockPointerType:
-                case AstNodeId::MoveRefType:
-                case AstNodeId::SliceType:
-                case AstNodeId::ArrayType:
-                case AstNodeId::TupleType:
-                case AstNodeId::LambdaType:
-                case AstNodeId::CurrentReturnType:
-                    descend = false;
-                    return true;
-                default:
-                    break;
+                descend = false;
+                return true;
             }
 
             // Lifecycle hooks are calls no node shows: a drop at scope exit, a copy or move hook.
@@ -1327,19 +1310,8 @@ namespace
 
             switch (node.id())
             {
-                // Types, nested declarations and literals run nothing.
-                case AstNodeId::NamedType:
-                case AstNodeId::QualifiedType:
-                case AstNodeId::BuiltinType:
-                case AstNodeId::ValuePointerType:
-                case AstNodeId::BlockPointerType:
-                case AstNodeId::MoveRefType:
-                case AstNodeId::SliceType:
-                case AstNodeId::ArrayType:
-                case AstNodeId::TupleType:
+                // The types left, nested declarations and literals run nothing.
                 case AstNodeId::SimdType:
-                case AstNodeId::LambdaType:
-                case AstNodeId::CurrentReturnType:
                 case AstNodeId::VariadicType:
                 case AstNodeId::TypedVariadicType:
                 case AstNodeId::GenericArgListExpr:
@@ -1559,7 +1531,7 @@ namespace SemaPurity
         if (!resolveFunctionDeclInCurrentAst(sema, sym, decl))
             return;
 
-        const AstNodeRef bodyRef = functionBodyRef(*decl);
+        const AstNodeRef bodyRef = decl->nodeBodyRef;
         if (bodyRef.isInvalid())
             return;
 
@@ -1594,7 +1566,7 @@ namespace SemaPurity
         if (!resolveFunctionDeclInCurrentAst(sema, sym, decl))
             return;
 
-        const AstNodeRef bodyRef = functionBodyRef(*decl);
+        const AstNodeRef bodyRef = decl->nodeBodyRef;
         if (bodyRef.isInvalid())
             return;
 
@@ -1663,7 +1635,7 @@ namespace SemaPurity
         if (!resolveFunctionDeclInCurrentAst(sema, sym, decl))
             return;
 
-        const AstNodeRef bodyRef = functionBodyRef(*decl);
+        const AstNodeRef bodyRef = decl->nodeBodyRef;
         if (bodyRef.isValid() && buildsReturnStorageBlind(sema, sym, bodyRef))
             sym.setBuildsReturnStorageBlind(true);
     }
@@ -1677,7 +1649,7 @@ namespace SemaPurity
         if (!resolveFunctionDeclInCurrentAst(sema, sym, decl))
             return;
 
-        const AstNodeRef bodyRef = functionBodyRef(*decl);
+        const AstNodeRef bodyRef = decl->nodeBodyRef;
         if (bodyRef.isInvalid())
             return;
 

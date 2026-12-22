@@ -833,23 +833,19 @@ namespace SemaGeneric
         AstNodeRef makeConstraintBlockRunNode(Sema& sema, AstNodeRef constraintBlockRef, std::span<const SemaClone::ParamBinding> bindings)
         {
             const auto& constraintBlock = sema.node(constraintBlockRef).cast<AstConstraintBlock>();
-            const auto  sourceChildren  = sema.ast().nodeSpan(constraintBlock.spanChildrenRef);
-            auto        chunk           = sourceChildren.chunksBegin();
+            const auto  sourceChildren  = sema.ast().nodeRefs(constraintBlock.spanChildrenRef);
 
             SmallVector<AstNodeRef> clonedChildren;
-            clonedChildren.reserve(chunk.total);
+            clonedChildren.reserve(sourceChildren.size());
 
             const SemaClone::CloneContext cloneContext{bindings};
-            for (; chunk != sourceChildren.chunksEnd(); ++chunk)
+            for (const AstNodeRef childRef : sourceChildren)
             {
-                for (const AstNodeRef childRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                {
-                    const AstNodeRef clonedChildRef = SemaClone::cloneAst(sema, childRef, cloneContext);
-                    if (clonedChildRef.isInvalid())
-                        return AstNodeRef::invalid();
+                const AstNodeRef clonedChildRef = SemaClone::cloneAst(sema, childRef, cloneContext);
+                if (clonedChildRef.isInvalid())
+                    return AstNodeRef::invalid();
 
-                    clonedChildren.push_back(clonedChildRef);
-                }
+                clonedChildren.push_back(clonedChildRef);
             }
 
             TokenRef bodyTokRef = constraintBlock.tokRef();
@@ -927,25 +923,21 @@ namespace SemaGeneric
 
         AstNodeRef cloneGenericImplBlock(Sema& sema, const AstImpl& implDecl, std::span<const SemaClone::ParamBinding> bindings)
         {
-            const auto children = sema.ast().nodeSpan(implDecl.spanChildrenRef);
-            auto       chunk    = children.chunksBegin();
-            if (!chunk.total)
+            const auto children = sema.ast().nodeRefs(implDecl.spanChildrenRef);
+            if (children.empty())
                 return AstNodeRef::invalid();
 
             SmallVector<AstNodeRef> clonedChildren;
-            clonedChildren.reserve(chunk.total);
+            clonedChildren.reserve(children.size());
 
             const SemaClone::CloneContext cloneContext{bindings, {}, true};
-            for (; chunk != children.chunksEnd(); ++chunk)
+            for (const AstNodeRef childRef : children)
             {
-                for (const AstNodeRef childRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                {
-                    const AstNodeRef clonedRef = SemaClone::cloneAst(sema, childRef, cloneContext);
-                    if (clonedRef.isInvalid())
-                        return AstNodeRef::invalid();
+                const AstNodeRef clonedRef = SemaClone::cloneAst(sema, childRef, cloneContext);
+                if (clonedRef.isInvalid())
+                    return AstNodeRef::invalid();
 
-                    clonedChildren.push_back(clonedRef);
-                }
+                clonedChildren.push_back(clonedRef);
             }
 
             auto [blockRef, blockPtr] = sema.ast().makeNode<AstNodeId::TopLevelBlock>(implDecl.tokRef());

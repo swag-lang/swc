@@ -1632,11 +1632,9 @@ namespace
         return TypeRef::invalid();
     }
 
-    bool isVariadicTypeNode(Sema& sema, AstNodeRef typeNodeRef, bool resolveAliases)
+    // Unlike SemaHelpers::isVariadicTypeNode, accepts a name nothing has resolved yet.
+    bool isDeclaredVariadicTypeNode(Sema& sema, AstNodeRef typeNodeRef)
     {
-        if (resolveAliases)
-            return SemaHelpers::isVariadicTypeNode(sema, typeNodeRef);
-
         if (typeNodeRef.isInvalid())
             return false;
 
@@ -1662,12 +1660,9 @@ namespace
 
         if (paramNode->is(AstNodeId::VarDeclList))
         {
-            const auto vars = sema.ast().nodeSpan(paramNode->cast<AstVarDeclList>().spanChildrenRef);
-            for (auto chunk = vars.chunksBegin(); chunk != vars.chunksEnd(); ++chunk)
-            {
-                for (const AstNodeRef varRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-                    appendGenericRootCallParams(sema, varRef, outParams, captureNames);
-            }
+            const auto vars = sema.ast().nodeRefs(paramNode->cast<AstVarDeclList>().spanChildrenRef);
+            for (const AstNodeRef varRef : vars)
+                appendGenericRootCallParams(sema, varRef, outParams, captureNames);
             return;
         }
 
@@ -1675,7 +1670,7 @@ namespace
         {
             const AstNodeRef    typeRef = varDecl->typeOrInitRef();
             const IdentifierRef idRef   = captureNames ? SemaHelpers::resolveIdentifier(sema, {varDecl->srcViewRef(), varDecl->tokNameRef}) : IdentifierRef::invalid();
-            outParams.push_back({.idRef = idRef, .hasDefault = varDecl->nodeInitRef.isValid(), .isVariadic = isVariadicTypeNode(sema, typeRef, false)});
+            outParams.push_back({.idRef = idRef, .hasDefault = varDecl->nodeInitRef.isValid(), .isVariadic = isDeclaredVariadicTypeNode(sema, typeRef)});
             return;
         }
 
@@ -1685,7 +1680,7 @@ namespace
             sema.ast().appendTokens(tokNames, multiVar->spanNamesRef);
             const AstNodeRef typeRef    = multiVar->typeOrInitRef();
             const bool       hasDefault = multiVar->nodeInitRef.isValid();
-            const bool       isVariadic = isVariadicTypeNode(sema, typeRef, false);
+            const bool       isVariadic = isDeclaredVariadicTypeNode(sema, typeRef);
             for (const TokenRef tokNameRef : tokNames)
             {
                 const IdentifierRef idRef = captureNames ? SemaHelpers::resolveIdentifier(sema, {multiVar->srcViewRef(), tokNameRef}) : IdentifierRef::invalid();

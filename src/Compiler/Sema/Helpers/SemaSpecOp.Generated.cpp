@@ -618,11 +618,11 @@ namespace
         if (!declAst->hasSpan(paramsRef))
             return false;
 
-        const auto params = declAst->nodeSpan(paramsRef).chunksBegin();
-        if (!params.total)
+        const auto params = declAst->nodeRefs(paramsRef);
+        if (params.empty())
             return false;
 
-        const AstNode* paramNode = &declAst->node(static_cast<const AstNodeRef*>(params->ptr)[0]);
+        const AstNode* paramNode = &declAst->node(params[0]);
         while (const auto* attrList = paramNode->safeCast<AstAttributeList>())
             paramNode = &declAst->node(attrList->nodeBodyRef);
         const auto* param = paramNode->safeCast<AstSingleVarDecl>();

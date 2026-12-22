@@ -35,6 +35,36 @@ public:
 
         const AstNodeRef& operator[](size_t index) const;
 
+        // Walks the references in order, one continuation chunk after the other.
+        class Iterator
+        {
+        public:
+            explicit Iterator(const PagedStore::SpanView::ChunkIterator& chunk) :
+                chunk_(chunk)
+            {
+            }
+
+            bool              operator==(std::default_sentinel_t end) const { return chunk_ == end; }
+            const AstNodeRef& operator*() const { return static_cast<const AstNodeRef*>(chunk_->ptr)[index_]; }
+
+            Iterator& operator++()
+            {
+                if (++index_ == chunk_->count)
+                {
+                    ++chunk_;
+                    index_ = 0;
+                }
+                return *this;
+            }
+
+        private:
+            PagedStore::SpanView::ChunkIterator chunk_;
+            uint32_t                            index_ = 0;
+        };
+
+        Iterator                begin() const { return Iterator(first_); }
+        std::default_sentinel_t end() const { return {}; }
+
     private:
         friend class Ast;
         explicit NodeSpanView(PagedStore::SpanView::ChunkIterator first) :
@@ -98,8 +128,8 @@ public:
         return shards_[refShard(globalRef)].store.span<AstNodeRef>(refLocal(globalRef));
     }
 
-    // Borrow references for sparse indexed queries without copying the list.
-    // Indexing walks continuation chunks; sequential walks use nodeSpan instead.
+    // Borrow the references of a list without copying it, to walk it or for sparse indexed queries:
+    // indexing walks continuation chunks each time.
     NodeSpanView nodeRefs(SpanRef spanRef) const;
 
     size_t                spanSize(SpanRef spanRef) const;

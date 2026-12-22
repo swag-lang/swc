@@ -638,19 +638,16 @@ namespace
 
     Result emitAssignList(CodeGen& codeGen, const AstAssignList& assignList, const CodeGenNodePayload& rightPayload, TypeRef rightTypeRef, TokenId assignOp)
     {
-        const auto leftRefs = codeGen.ast().nodeSpan(assignList.spanChildrenRef);
+        const auto leftRefs = codeGen.ast().nodeRefs(assignList.spanChildrenRef);
 
-        for (auto chunk = leftRefs.chunksBegin(); chunk != leftRefs.chunksEnd(); ++chunk)
+        for (const AstNodeRef leftRef : leftRefs)
         {
-            for (const AstNodeRef leftRef : std::span(static_cast<const AstNodeRef*>(chunk->ptr), chunk->count))
-            {
-                if (leftRef.isInvalid())
-                    continue;
-                if (codeGen.node(leftRef).is(AstNodeId::AssignIgnore))
-                    continue;
+            if (leftRef.isInvalid())
+                continue;
+            if (codeGen.node(leftRef).is(AstNodeId::AssignIgnore))
+                continue;
 
-                SWC_RESULT(emitAssign(codeGen, leftRef, rightPayload, rightTypeRef, assignOp));
-            }
+            SWC_RESULT(emitAssign(codeGen, leftRef, rightPayload, rightTypeRef, assignOp));
         }
 
         return Result::Continue;

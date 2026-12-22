@@ -152,6 +152,11 @@ impl LayerSet
             return known
         }
 
+        for message in layer.ignored
+        {
+            .report("layer \"%\": %", path, deref message)
+        }
+
         let index = cast(u32, .loaded.count + 1)
         .loaded.add(#move layer)
         .registerLayer(ref .loaded[index - 1])

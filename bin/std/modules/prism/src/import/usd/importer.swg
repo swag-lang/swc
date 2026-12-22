@@ -35,7 +35,7 @@ func buildScene(stage: Layer, source: IAssetSource, options: ImportOptions)->Sce
 // not be read with the prim types it cannot hold.
 private func importLayer(root: Layer, source: IAssetSource, options: ImportOptions)->Scene fail
 {
-    let composition = try compose(root, source)
+    let composition = try compose(root, source, ReadLimits.ofImport(options))
     var result      = try buildScene(composition.layer, source, options)
     for message in composition.missing
     {
@@ -72,6 +72,10 @@ The scene then holds the stage at its `startTimeCode`:
 
 Curves, patches, volumes, dome lights and the other prim types without a counterpart are listed once
 in [[Prism.Scene.ignoredExtensions]], by their schema, as in `UsdGeomBasisCurves`.
+
+Prims that are not nodes, as shaders, and decoded values are bounded too: 16 prims for each node of
+[[Prism.ImportOptions.maxNodes]] and 65536 more, and 4 times [[Prism.ImportOptions.maxInputBytes]]
+and 64 MB more of values.
 
 A malformed file reports `InvalidFormatError`, a feature that cannot be read `UnsupportedFormatError`,
 and a document beyond an [[Prism.ImportOptions]] limit `OverflowError`. Every message names the
@@ -112,6 +116,7 @@ public impl ISceneImporter for Importer
             fail limitError("USD input exceeds the limit of % bytes", options.maxInputBytes)
         }
 
+        let limits = ReadLimits.ofImport(options)
         if isPackage(bytes)
         {
             var source = try PackageSource.open(bytes)
@@ -122,11 +127,11 @@ public impl ISceneImporter for Importer
                 fail invalidError("USD package has no root layer")
             }
 
-            return try importLayer(try readLayer(member, name), ref source, options)
+            return try importLayer(try readLayer(member, name, limits), ref source, options)
         }
 
         var source     = FileSource.create(baseDirectory, options.maxInputBytes, bytes.count)
         let identifier = Path.fileName(options.documentPath) orelse "document"
-        return try importLayer(try readLayer(bytes, identifier), ref source, options)
+        return try importLayer(try readLayer(bytes, identifier, limits), ref source, options)
     }
 }

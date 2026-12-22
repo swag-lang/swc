@@ -268,18 +268,10 @@ namespace
         if (!implDecl)
             return false;
 
-        if (sema.ast().tryFindNodeRef(implDecl).isValid())
-        {
-            outAst = &sema.ast();
-            outAst->appendNodes(outChildren, implDecl->spanChildrenRef);
-            return true;
-        }
-
-        const SourceFile* sourceFile = sema.srcView(implDecl->srcViewRef()).file();
-        if (!sourceFile)
+        outAst = SemaHelpers::owningAst(sema, *implDecl);
+        if (!outAst)
             return false;
 
-        outAst = &sourceFile->ast();
         outAst->appendNodes(outChildren, implDecl->spanChildrenRef);
 
         return true;

@@ -370,15 +370,15 @@ namespace SemaGeneric
 
     namespace Internal
     {
-        Sema* tryCreateSemaForGenericDecl(Sema& sema, const Symbol& root, std::unique_ptr<Sema>& ownedSema)
+        Sema& semaForGenericDecl(Sema& sema, const Symbol& root, std::unique_ptr<Sema>& ownedSema)
         {
             const auto* function = root.safeCast<SymbolFunction>();
             Sema*       result   = sema.tryCreateDeclSema(ownedSema, root.srcViewRef(), root.decl(), genericDeclNodeRef(root), function ? function->declNodePayloadContext() : nullptr);
             if (!result)
-                return nullptr;
+                return sema;
 
             prepareGenericDeclSemaContext(*ownedSema, sema, root);
-            return result;
+            return *result;
         }
     }
 

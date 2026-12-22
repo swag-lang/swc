@@ -172,8 +172,7 @@ impl ShortcutEditor
     mtd fill()
     {
         let selected = .selected()
-        let matcher  = assume Text.NameMatcher.create(.filter.text(), {comparisonType: .UnicodeNoCase})
-        let hasQuery = .filter.text().count != 0
+        let filter   = assume Text.NameFilter.create(.filter.text(), {comparisonType: .UnicodeNoCase})
         let text     = strings()
         var index: u32
         var restore  = Swag.U32.Max
@@ -191,9 +190,7 @@ impl ShortcutEditor
                 reach = text.shortcuts_Document
             }
 
-            if hasQuery and
-               not matcher.isMatch(command.title.toString()) and
-               not matcher.isMatch(chord.toString())
+            if not filter.isMatch([command.title.toString(), chord.toString()])
             {
                 continue
             }

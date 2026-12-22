@@ -134,7 +134,7 @@ impl ExplorerTraversal
         let name = criteria.name.toString()
         var subject: String     // The name the pattern reads, which must outlive its folder.
         var regex:   ViewerRegexSearch
-        var literal: Text.NameMatcher
+        var literal: Text.NameFilter
         if name.count and .options.regularExpression
         {
             regex.prepare(name, .options)
@@ -146,7 +146,7 @@ impl ExplorerTraversal
         }
         else if name.count
         {
-            literal = assume Viewer.createNameMatcher(name, .options)
+            literal = assume Viewer.createNameFilter(name, .options, wildcards: true)
         }
 
         // A file fact says nothing about a folder: only its name can answer.

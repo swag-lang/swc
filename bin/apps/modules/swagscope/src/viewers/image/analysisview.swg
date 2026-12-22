@@ -28,11 +28,11 @@ private impl HistogramView
         switch #complete .panel.analysis.rendition
         {
         case .Composite, .Opaque: result.add([ImageChannel.Luminance, .Red, .Green, .Blue])
-        case .Red:       result.add(ImageChannel.Red)
-        case .Green:     result.add(ImageChannel.Green)
-        case .Blue:      result.add(ImageChannel.Blue)
-        case .Alpha:     result.add(ImageChannel.Alpha)
-        case .Luminance: result.add(ImageChannel.Luminance)
+        case .Red:       result.add(.Red)
+        case .Green:     result.add(.Green)
+        case .Blue:      result.add(.Blue)
+        case .Alpha:     result.add(.Alpha)
+        case .Luminance: result.add(.Luminance)
         }
 
         for i in reversed(result.count) where not histogram.hasChannel(result[i])
@@ -43,7 +43,7 @@ private impl HistogramView
         // The channels of a gray picture are all its luminance.
         if result.isEmpty()
         {
-            result.add(ImageChannel.Luminance)
+            result.add(.Luminance)
         }
 
         return result

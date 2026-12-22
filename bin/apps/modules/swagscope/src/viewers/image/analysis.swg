@@ -163,16 +163,16 @@ impl Panel
             return result
         }
 
-        result.add(ImageRendition.Composite)
+        result.add(.Composite)
         if .imageView.pictureHasAlpha()
         {
-            result.add(ImageRendition.Opaque)
+            result.add(.Opaque)
         }
 
         result.add([ImageRendition.Luminance, .Red, .Green, .Blue])
         if .imageView.pictureHasAlpha()
         {
-            result.add(ImageRendition.Alpha)
+            result.add(.Alpha)
         }
 
         return result

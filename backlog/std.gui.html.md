@@ -464,3 +464,11 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: the original five markers match Chromium, a nested list can select its own image,
   and a missing or disallowed URL uses the authored text fallback without changing item order.
 - Related: std.gui.html.010, std.gui.html.028
+
+### std.gui.html.041 — Raise the inline children of superscript and subscript text
+
+- Evidence: layout reads `vertical-align` from the style of each text item, and the property does not
+  inherit, so `<sup><a href="#n">1</a></sup>` stays on the baseline while `<a href="#n"><sup>1</sup></a>` is
+  raised. Browsers raise both. The Word reader writes its note and comment marks in the first form.
+- Next: carry the shift of an aligned inline box to its inline descendants when their line is placed.
+- Done when: both forms draw the mark at the same height, and nested shifts add up as in Chromium.

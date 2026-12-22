@@ -1710,6 +1710,21 @@ the side note before the text flows beside it, the character box 3 cm after the 
 top of the page.
 SHA-256 `87740065127d088ff754bea3c41004e48013c1c0f90d12fee20909d1318e7d80`.
 
+## odt/review.odt
+
+`odt/review.odt` is a repository-authored OpenDocument text package written for Swag Scope tests and
+covered by this repository's licence; its text is original. A deterministic Python 3 `zipfile` script
+emitted it: members `mimetype` (stored, first), `content.xml`, `styles.xml` and `META-INF/manifest.xml`
+(Deflate), each with the fixed timestamp 2026-01-01 00:00:00. The page is A5 with 1.5 cm margins and the
+default font is Liberation Serif 12 pt. It holds two footnotes, one of them in a table cell and with two
+paragraphs, an endnote marked `i`, a commented range with a resolved answer, and five tracked changes by
+Alice Author and Bob Reviewer: an insertion, a deletion inside a paragraph, a reformatted word, a deletion
+that runs over two paragraph ends and an insertion over one. LibreOffice 24.2 exported the same input to PDF
+as the reference: insertions underlined and deletions struck out in the author's colour (Alice `#C69200`,
+Bob `#0646A2`), the reformatted word bold in it, the text after the long deletion in the style of the last
+deleted paragraph, the footnotes under a short rule at the foot of the page and the endnote on its own page.
+SHA-256 `7528b78c0946b011cbcf1bf3f9a8d8899520edde23ec28782253017b804e4dab`.
+
 ## docx/tab-leaders.docx
 
 `docx/tab-leaders.docx` is a repository-authored WordprocessingML package written for Swag Scope

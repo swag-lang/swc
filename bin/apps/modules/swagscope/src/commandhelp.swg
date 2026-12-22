@@ -304,6 +304,10 @@ func commandHelp(id: string)->string
     case "scope.docx.nextChange":                   return appStrings().help_DocxNextChange
     case "scope.docx.previousChange":               return appStrings().help_DocxPreviousChange
     case "scope.docx.goToChange":                   return appStrings().help_DocxGoToChange
+    case "scope.odt.setMarkup":                     return appStrings().help_DocxSetMarkup
+    case "scope.odt.nextChange":                    return appStrings().help_DocxNextChange
+    case "scope.odt.previousChange":                return appStrings().help_DocxPreviousChange
+    case "scope.odt.goToChange":                    return appStrings().help_DocxGoToChange
     case "scope.explore.up":                        return appStrings().help_ExploreUp
     case ViewerCommands.SearchFolder:               return appStrings().help_SearchFolder
     case ViewerCommands.SearchBelow:                return appStrings().help_SearchBelow

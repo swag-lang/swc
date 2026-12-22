@@ -266,6 +266,28 @@ impl CompressedTextureSource
     // [[Core.Errors.InvalidFormatError]].
     func encode(image: Image, format: CompressedTextureFormat)->CompressedTextureSource fail
     {
+        return try encodeImage(image, format)
+    }
+
+    // Encodes opaque BC1 and measures its RGB error in 8-bit channel codes.
+    //
+    // Returns the same owned blocks as [[CompressedTextureSource.encode]] with BC1.
+    // The metrics are the largest absolute channel error and the sum of squared RGB
+    // channel errors between the source converted to RGBA8 and the encoded colors.
+    // Alpha and any texels replicated to fill edge blocks are excluded. An empty
+    // image fails with [[Core.Errors.InvalidFormatError]].
+    func encodeBc1(image: Image)->{texture: CompressedTextureSource, maxChannelError: u8, squaredError: u64} fail
+    {
+        var error:  TextureBlocks.Bc1Error
+        var result: #returntype
+        result.texture         = try encodeImage(image, .BC1, ref error)
+        result.maxChannelError = error.maxChannelError
+        result.squaredError    = error.squaredError
+        return result
+    }
+
+    private func encodeImage(image: Image, format: CompressedTextureFormat, error: maybe *TextureBlocks.Bc1Error = null)->CompressedTextureSource fail
+    {
         if format != .BC1 and format != .BC4 and format != .BC5 and format != .BC7
         {
             fail UnsupportedFormatError{"the texture encoder supports BC1, BC4, BC5, and BC7"}
@@ -282,12 +304,12 @@ impl CompressedTextureSource
         result.blocks.resize(byteCount)
         if image.pixelFormat == .RGBA8
         {
-            encodeBlocks(ref image, format, result.blocks.toSlice())
+            encodeBlocks(ref image, format, result.blocks.toSlice(), error)
         }
         else
         {
             let converted = image.convertedTo(.RGBA8)
-            encodeBlocks(ref converted, format, result.blocks.toSlice())
+            encodeBlocks(ref converted, format, result.blocks.toSlice(), error)
         }
 
         return result
@@ -316,8 +338,14 @@ impl CompressedTextureSource
         return result
     }
 
-    private func encodeBlocks(image: *const Image, format: CompressedTextureFormat, output: [..] u8)
+    private func encodeBlocks(image: *const Image, format: CompressedTextureFormat, output: [..] u8, error: maybe *TextureBlocks.Bc1Error)
     {
+        if error
+        {
+            TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC1, false, true}(image, output, error)
+            return
+        }
+
         switch format
         {
         case .BC1: TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC1}(image, output)

@@ -11,6 +11,12 @@ private struct Bc1Fit
     error:     f32
 }
 
+struct Bc1Error
+{
+    maxChannelError: u8
+    squaredError:    u64
+}
+
 #[Swag.Inline]
 private func bc1Rgb(pixel: u32)->Vector3
 {
@@ -66,7 +72,7 @@ private func fitBc1(colors: [..] const Vector3, low, high: Vector3)->Bc1Fit
 
 // Seeds two RGB565 endpoints with a farthest pair, then refits them to the selected palette
 // indices by least squares. The block always decodes with opaque alpha.
-func encodeBc1Block(pixels: [16] u32, target: [*] u8)
+func encodeBc1Block!{MEASURE: bool}(pixels: [16] u32, target: [*] u8, error: *Bc1Error, width, height: u64)
 {
     // Equal RGB endpoints always select index zero. Alpha is ignored for opaque BC1.
     var differences = 0_u32
@@ -85,6 +91,14 @@ func encodeBc1Block(pixels: [16] u32, target: [*] u8)
         }
 
         Memory.set(target + 4, 0, 4)
+        #static if MEASURE
+        {
+            let delta   = bc1Rgb(pixels[0]) - bc1Rgb(colorPalette(target, false)[0])
+            let maximum = Math.max(Math.abs(delta.x), Math.max(Math.abs(delta.y), Math.abs(delta.z)))
+            error.maxChannelError = Math.max(error.maxChannelError, cast(u8, maximum))
+            error.squaredError    += cast(u64, delta.lengthSquared()) * width * height
+        }
+
         return
     }
 
@@ -145,4 +159,33 @@ func encodeBc1Block(pixels: [16] u32, target: [*] u8)
         target[byte]     = cast(u8, (best.endpoints >> shift) & 0xFF)
         target[byte + 4] = cast(u8, (best.indices >> shift) & 0xFF)
     }
+
+    #static if MEASURE
+    {
+        measureBc1Block(pixels.buffer, target, best.indices, error, width, height)
+    }
+}
+
+// Measure the colors represented by the stored block over its visible texels.
+private func measureBc1Block(pixels: [*] const u32, target: [*] const u8, indices: u32, error: *Bc1Error, width, height: u64)
+{
+    const Columns = cast(Simd.U32x4, [0_u32, 1, 2, 3])
+    const RgbMask = cast #bit(Simd.U8x16, Simd.splat(0xFFFFFF_u32))
+    let mask    = RgbMask & cast #bit(Simd.U8x16, Columns < Simd.splat(cast(u32, width)))
+    let palette = cast #bit(Simd.U8x16, colorPalette(target, false))
+    var maximum: Simd.U8x16
+    var squares: Simd.S32x4
+    for row in height
+    {
+        let source = cast #bit(Simd.U8x16, Simd.load(pixels + row * 4))
+        let colors = Simd.shuffle(palette, ColorRowShuffles[(indices >> (row * 8)) & 255])
+        let delta  = (Simd.subSaturating(source, colors) | Simd.subSaturating(colors, source)) & mask
+        maximum = Swag.max(maximum, delta)
+        let low  = cast #bit(Simd.S16x8, Simd.widenLow(delta))
+        let high = cast #bit(Simd.S16x8, Simd.widenHigh(delta))
+        squares += Simd.mulAddPairs(low, low) + Simd.mulAddPairs(high, high)
+    }
+
+    error.maxChannelError = Math.max(error.maxChannelError, Simd.maximum(maximum))
+    error.squaredError    += cast(u64, Simd.sum(squares))
 }

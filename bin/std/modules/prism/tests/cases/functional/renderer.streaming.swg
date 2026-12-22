@@ -219,8 +219,8 @@ const LevelBytes = 262_144_u64
     }
 }
 
-// A single large green error must reject BC1 both inside a four-pixel group and
-// at the last scalar texel. Smaller distributed errors can exceed the mean alone.
+// A single large green error must reject BC1 both inside a full block and at a
+// clipped edge. Smaller distributed errors can exceed the mean alone.
 #test
 {
     var cook = TextureCook.create(true, .Bc7, linearLight: false)
@@ -245,6 +245,31 @@ const LevelBytes = 262_144_u64
 
         let cooked = expect cook.cook(image)
         Swag.require(cooked.format == (variant == 0 ? TextureFormat.Bc1 : TextureFormat.Bc7))
+        if variant == 0
+        {
+            var filtered: Pixel.Image
+            var level:    *const Pixel.Image = ref image
+            for bytes, index in cooked.levels
+            {
+                let expected = expect Pixel.CompressedTextureSource.encode(deref level, .BC1)
+                Swag.require(bytes.toSlice() == expected.data())
+                if index + 1 < cooked.levels.count
+                {
+                    filtered = halve(level, null)
+                    level    = ref filtered
+                }
+            }
+        }
+        else
+        {
+            let fallback = TextureCook.create(true, .Bc7, linearLight: false)
+            let expected = expect fallback.cook(image)
+            Swag.require(expected.levels.count == cooked.levels.count)
+            for bytes, index in cooked.levels
+            {
+                Swag.require(bytes.toSlice() == expected.levels[index].toSlice())
+            }
+        }
     }
 }
 

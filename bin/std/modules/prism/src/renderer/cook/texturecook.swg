@@ -41,6 +41,8 @@ struct CookedLevels
     levels:    Array!{Array!{u8}}
 }
 
+private const Bc1MaxChannelError = 32_u8
+
 impl TextureCook
 {
     // Raw packs keep each upload range contiguous so a cache hit can read straight into its upload buffer.
@@ -196,6 +198,7 @@ impl TextureCook
         for index in count
         {
             var bytes: Array!{u8}
+
             // The fast encoder shares endpoint parity across RGBA and can cross a mask cutoff.
             if encoder and format == .Bc7 and index == 0 and opaqueRgba(level)
             {
@@ -207,14 +210,22 @@ impl TextureCook
             {
                 bytes = try Pixel.CompressedTextureSource.encodeNormalPlanes(deref level)
             }
-            else if bytes.isEmpty()
+            else if format == .Bc1
             {
-                let blocks = try encodeCookedBlocks(level, format)
-                if format == .Bc1 and not (try withinBc1Error(level, blocks))
+                let encoded = try Pixel.CompressedTextureSource.encodeBc1(deref level)
+                let pixels  = cast(u64, level.width) * cast(u64, level.height)
+
+                // Ordinary mips must reach 38 dB. The smallest ones allow more RGB565 rounding.
+                if encoded.maxChannelError > Bc1MaxChannelError or encoded.squaredError > pixels * 3 * (pixels < 16 ? 12 : 10)
                 {
                     return {}
                 }
 
+                bytes.add(encoded.texture.data())
+            }
+            else if bytes.isEmpty()
+            {
+                let blocks = try encodeCookedBlocks(level, format)
                 bytes.add(blocks.data())
             }
 
@@ -297,7 +308,6 @@ private func encodeCookedBlocks(level: *const Pixel.Image, format: TextureFormat
 {
     switch format
     {
-    case .Bc1: return try Pixel.CompressedTextureSource.encode(deref level, .BC1)
     case .Bc4: return try Pixel.CompressedTextureSource.encode(deref level, .BC4)
     default:   return try Pixel.CompressedTextureSource.encode(deref level, .BC7)
     }
@@ -336,64 +346,8 @@ private func previewBc1(source: *const Pixel.Image)->bool fail
         }
     }
 
-    let encoded = try Pixel.CompressedTextureSource.encode(sample, .BC1)
-    return try withinBc1Error(ref sample, encoded, checkMean: false)
-}
-
-// Bounds RGB error in stored color codes. An ordinary mip must reach at least 38 dB, with
-// a slightly looser mean on the last few texels, where RGB565 rounding dominates.
-private func withinBc1Error(source: *const Pixel.Image, encoded: Pixel.CompressedTextureSource, checkMean = true)->bool fail
-{
-    let decoded = try encoded.decode()
-    let a       = source.pixels.toSlice()
-    let b       = decoded.pixels.toSlice()
-    let count   = cast(u64, source.width) * cast(u64, source.height)
-    var squared = 0_u64
-
-    // Evaluate four RGBA texels at a time, excluding alpha from both error bounds.
-    // Reduce once per batch. Even 1024 * 12 * 255 squared fits in s32.
-    const Groups = 1024_u64
-    let aligned = count - count % 4
-    for batch in (aligned / 4 + Groups - 1) / Groups
-    {
-        var excess: Simd.U8x16
-        var sums:   Simd.S32x4
-        let first = batch * Groups
-        for group in first until Math.min(first + Groups, aligned / 4)
-        {
-            let x     = Simd.load(a.buffer + group * 16)
-            let y     = Simd.load(b.buffer + group * 16)
-            let delta = (Simd.subSaturating(x, y) | Simd.subSaturating(y, x)) & CookRgbMask
-            excess |= Simd.subSaturating(delta, Simd.splat(32_u8))
-            let low  = cast #bit(Simd.S16x8, Simd.widenLow(delta))
-            let high = cast #bit(Simd.S16x8, Simd.widenHigh(delta))
-            sums += Simd.mulAddPairs(low, low) + Simd.mulAddPairs(high, high)
-        }
-
-        if Simd.bitwiseOr(excess)
-        {
-            return false
-        }
-
-        squared += cast(u64, Simd.sum(sums))
-    }
-
-    for pixel in aligned until count
-    {
-        for channel in 3
-        {
-            let at    = pixel * 4 + channel
-            let error = cast(s32, a[at]) - cast(s32, b[at])
-            if Math.abs(error) > 32
-            {
-                return false
-            }
-
-            squared += cast(u64, error * error)
-        }
-    }
-
-    return not checkMean or squared <= count * 3 * (count < 16 ? 12 : 10)
+    let encoded = try Pixel.CompressedTextureSource.encodeBc1(sample)
+    return encoded.maxChannelError <= Bc1MaxChannelError
 }
 
 // The sRGB transfer function as tables: decoding a code, encoding a linear value in 4096 steps.

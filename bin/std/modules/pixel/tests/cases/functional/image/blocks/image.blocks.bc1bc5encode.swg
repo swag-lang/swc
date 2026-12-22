@@ -1,5 +1,7 @@
 #global private
 
+using Core.Math
+
 // BC1 encodes opaque RGB and BC5 independently encodes red and green, even at partial blocks.
 #test
 {
@@ -114,4 +116,54 @@
     Swag.require(planes.toSlice() == converted.toSlice())
     Swag.require(planes.toSlice()[0 until xy.data().count] == xy.data())
     Swag.require(planes.toSlice()[xy.data().count to ] == z.data())
+}
+
+// Measure only visible RGB texels, across full and clipped blocks and worker runs.
+#test
+{
+    for dimensions in [[1_s32, 3], [6_s32, 5], [131_s32, 9]]
+    {
+        var image  = Image.create(dimensions[0], dimensions[1], .RGBA8)
+        let width  = cast(u64, image.width)
+        let height = cast(u64, image.height)
+        for y in height
+        {
+            for x in width
+            {
+                let at     = (y * width + x) * 4
+                let blockY = (height - 1 - y) / 4
+                let value  = x / 4 % 2 == 0 ? x / 4 * 19 + blockY * 31 : x * 17 + y * 31
+                for channel in 3
+                {
+                    image.pixels[at + channel] = cast(u8, (value + channel * 47) & 255)
+                }
+
+                image.pixels[at + 3] = cast(u8, (x * 37 + y * 23) & 255)
+            }
+        }
+
+        for format in [PixelFormat.RGBA8, PixelFormat.BGR8]
+        {
+            let source   = image.convertedTo(format)
+            let rgba     = source.convertedTo(.RGBA8)
+            let original = expect CompressedTextureSource.encode(source, .BC1)
+            let measured = expect CompressedTextureSource.encodeBc1(source)
+            Swag.require(measured.texture.data() == original.data())
+            let decoded = expect original.decode()
+            var maximum = 0_u8
+            var squared = 0_u64
+            for pixel in width * height
+            {
+                for channel in 3
+                {
+                    let at    = pixel * 4 + channel
+                    let delta = Math.abs(cast(s32, rgba.pixels[at]) - cast(s32, decoded.pixels[at]))
+                    maximum = Math.max(maximum, cast(u8, delta))
+                    squared += cast(u64, delta * delta)
+                }
+            }
+
+            Swag.require(measured.maxChannelError == maximum and measured.squaredError == squared)
+        }
+    }
 }

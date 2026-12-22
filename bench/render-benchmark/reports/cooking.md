@@ -891,3 +891,22 @@ chain 0.613 vs 1.026 ms and the cached range 0.615 vs 0.980 ms. All
 These are separate comparisons under different host load. The 109
 focused Prism tests passed, including a byte comparison one byte below
 the threshold, at the threshold and 37 bytes above with a three-byte prefix.
+
+## BC1 error measured during encoding
+
+Accumulate RGB error from the emitted blocks during encoding. Prism
+uses the maximum channel error for its preview and also checks the sum
+of squared errors for each mip. The cook saves a full RGBA decode and
+scan per candidate mip.
+
+On an Intel Core Ultra 9 185H running Windows, native Release cooking of
+the 2,048-square stepped ramp fell from a median of 23.732 ms to 8.925 ms
+(62.4%). The test times the full in-memory mip chain and excludes image
+generation, hashing, and cache I/O. After one warm-up per build, 32 fresh
+processes per build ran in ABBA order. All 16 blocks improved. The
+ranges were 19.812–38.275 ms before and 6.738–10.268 ms after. All chains
+had 12 mips and hash `5269942665984986832`. The ramp favors uniform blocks.
+
+Pixel checks the error totals against decoded bytes across worker runs,
+odd dimensions, and converted inputs. Prism checks the full BC1 and BC7
+fallback chains byte for byte.

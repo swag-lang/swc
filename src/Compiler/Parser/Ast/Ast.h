@@ -14,14 +14,6 @@ SWC_BEGIN_NAMESPACE();
 class SourceView;
 class Verify;
 
-enum class AstFlagsE : uint32_t
-{
-    Zero        = 0,
-    HasErrors   = 1 << 0,
-    HasWarnings = 1 << 1,
-};
-using AstFlags = EnumFlags<AstFlagsE>;
-
 class Ast
 {
 public:
@@ -94,8 +86,6 @@ public:
     const SourceFile* sourceFile() const { return srcView_ ? srcView_->file() : nullptr; }
     void              setSourceView(SourceView& srcView) { srcView_ = &srcView; }
     std::mutex&       generatedParseMutex() { return generatedParseMutex_; }
-    bool              hasFlag(AstFlags flag) const { return flags_.has(flag); }
-    void              addFlag(AstFlags flag) { flags_.add(flag); }
     void              captureParsedNodeBoundary();
     bool              isAdditionalNode(AstNodeRef nodeRef) const;
 
@@ -266,7 +256,6 @@ private:
     Shard                                       shards_[SHARD_COUNT];
     SourceView*                                 srcView_ = nullptr;
     AstNodeRef                                  root_    = AstNodeRef::invalid();
-    AstFlags                                    flags_   = AstFlagsE::Zero;
     std::mutex                                  generatedParseMutex_;
     mutable std::shared_mutex                   reachableNodeIndexMutex_;
     mutable std::unique_ptr<ReachableNodeIndex> reachableNodeIndex_;

@@ -114,7 +114,6 @@ struct MicroInstrOperand
         MicroCond     cpuCond;
         MicroOp       microOp;
         uint32_t      valueU32;
-        int32_t       valueI32;
         uint64_t      valueU64;
     };
 

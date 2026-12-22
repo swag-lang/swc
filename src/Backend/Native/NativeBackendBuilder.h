@@ -272,8 +272,6 @@ public:
     const ScopedSymbolNames& scopedSymbolNames() const;
 
 private:
-    struct NativeTestProgressContext;
-
     Result remapRDataReference(NativeSectionData& section, NativeSectionRelocation& relocation, const ScopedSymbolNames& names);
     size_t selectedNativeTestCount() const;
     void   parseNativeTestSummary(const std::string& output);

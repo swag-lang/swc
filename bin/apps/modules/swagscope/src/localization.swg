@@ -139,6 +139,7 @@ struct AppStrings
     explore_ListingOptions:        string = "Folder options"
     explore_View:                  string = "Choose View"     // Tooltip of the view choice in the window title bar.
     explore_FolderTree:            string = "Left Pane"
+    explore_CollapseAll:           string = "Collapse All"     // Command closing every open folder of the tree.
     explore_ReadFolderTree:        string = "Read Left Pane State"
     explore_FolderUnreadable:      string = "Can't be read. Retry?"     // Row under a folder of the tree; choosing it reads the folder again.
     explore_TreeMode:              string = "Tree View"
@@ -898,6 +899,7 @@ struct AppStrings
     help_HiddenItems:                  string = "List hidden files and folders, faded, or leave them out."
     help_FolderTree:                   string = "Show or hide the linked pane on the left."
     help_ReadFolderTree:               string = "Report whether the left pane is open and visible."
+    help_CollapseAll:                  string = "Close every open folder of the tree."
     help_TreeMode:                     string = "Switch this Explorer between the folder tree and the flat view."
     help_ExploreBack:                  string = "Go back to the previous folder."
     help_ExploreForward:               string = "Go forward to the next folder."

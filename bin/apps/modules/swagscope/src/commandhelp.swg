@@ -315,6 +315,7 @@ func commandHelp(id: string)->string
     case ViewerCommands.RemoveCriterion:            return appStrings().help_RemoveCriterion
     case ViewerCommands.HiddenItems:                return appStrings().help_HiddenItems
     case "scope.explore.refresh":                   return appStrings().help_ExploreRefresh
+    case ViewerCommands.CollapseAll:                return appStrings().help_CollapseAll
     case "scope.explore.location":                  return appStrings().help_ExploreLocation
     case "scope.explore.mode.0":                    return appStrings().help_ExploreMode0
     case "scope.explore.mode.1":                    return appStrings().help_ExploreMode1

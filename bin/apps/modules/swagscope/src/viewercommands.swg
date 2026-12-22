@@ -67,6 +67,7 @@ namespace ViewerCommands
     const PinFolder         = "scope.explore.pinFolder"
     const FolderTree        = "scope.explore.folderTree"
     const FolderTreeRead    = "scope.explore.folderTree.get"
+    const CollapseAll       = "scope.explore.folderTree.collapseAll"
     const EditLocation      = "scope.explore.location"
     const ChooseFolder      = "scope.explore.chooseFolder"
     const OpenPlace         = "scope.explore.openPlace"
@@ -414,6 +415,7 @@ impl ViewerWindow
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.OpenPlace, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.Places, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.FolderTree, inMenu: false)
+            .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.CollapseAll, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.PinFolder, menuSection: 1)
             .addCommands(func()->string => appStrings().lens_Folder,
                          [ViewerCommands.SearchBelow, ViewerCommands.SearchFolder, ViewerCommands.StopSearch,
@@ -1806,6 +1808,13 @@ impl ViewerWindow
             toggle   = true
             evt.help = texts.help_FolderTree
 
+        case ViewerCommands.CollapseAll:
+            let tree = .placesTree()
+            name     = texts.explore_CollapseAll
+            icon     = .commandGlyph(.ChevronRight)
+            hidden   = not tree
+            disabled = not tree or not tree.hasOpenBranch()
+
         case ViewerCommands.TreeMode:
             let tree = browsing and .explorer!.treeMode
             name     = tree ? texts.explore_FlatMode : texts.explore_TreeMode
@@ -2515,6 +2524,18 @@ impl ViewerWindow
         toggle.sigCheckedChanged.call(toggle)
     }
 
+    // The tree a command of the folders reaches: the one of this Explorer, or the one beside it.
+    private mtd placesTree()->maybe *ExplorerFolderTree
+    {
+        if .isExploring() and .explorer!.treeMode
+        {
+            return .explorer!.folderTree
+        }
+
+        let explorer = .workspace?.folderTreeWindow()?.explorer
+        return explorer and explorer.treeMode ? explorer.folderTree : null
+    }
+
     // Runs one command of the explored folder, and reports whether it was one.
     private mtd runExplorerCommand(id: WndId)->bool
     {
@@ -2540,6 +2561,15 @@ impl ViewerWindow
 
         case ViewerCommands.FolderTree:
             return .workspace?.toggleFolderTree(me) orelse false
+
+        case ViewerCommands.CollapseAll:
+            let tree = .placesTree()
+            if not tree
+            {
+                return false
+            }
+
+            tree.collapseAll()
 
         case ViewerCommands.TreeMode:
             if not .isExploring()

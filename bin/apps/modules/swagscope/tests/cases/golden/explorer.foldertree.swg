@@ -10,7 +10,8 @@ func nameDrive(tree: *ExplorerFolderTree, path, name: string)
     tree.list.invalidate()
 }
 
-// The tree and a folder listing are separate Explorer cells with one shared divider.
+// The tree and a folder listing are separate Explorer cells with one shared divider. The keyboard is on
+// another row than the selection, and only the folders that hold folders can unfold.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -49,6 +50,13 @@ func nameDrive(tree: *ExplorerFolderTree, path, name: string)
     Swag.require(window.runCommand(ViewerCommands.FolderTree))
     let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
     completeTreeSelection(ref host, tree, "Reports")
+    waitMark(ref host, tree, papers, false)
+    waitMark(ref host, tree, media, false)
+    waitMark(ref host, tree, Path.combine(project, "Notes"), false)
+    waitMark(ref host, tree, reports, false)
+    tree.list.scrollWnd.setScrollPos(0, 0)
+    tree.list.setFocus()
+    host.keyPress(.Up)
     nameDrive(tree, root, "C:/")
 
     let image = host.renderSettled(ref host.surfaceWnd)

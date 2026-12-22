@@ -11,6 +11,23 @@ private struct FolderWatch
     failed:  bool     // Whether the last listing below it failed.
 }
 
+// What a look into a closed folder learned: whether opening it would show anything.
+enum FolderGlance
+{
+    None     // Nobody looked yet.
+    Empty
+    Filled
+    Unreadable
+}
+
+struct FolderProbe
+{
+    path:    String
+    row:     u32     // Row that asked for it.
+    answer:  FolderGlance
+    elapsed: u64     // Milliseconds the look took.
+}
+
 // Reads the folders of one drive and follows their changes on a thread of its own, so a drive
 // that no longer answers holds back only its own branches.
 //
@@ -25,15 +42,20 @@ struct ExplorerFolderDisk
     retryInterval = RetryInterval
 
     // The request.
-    open:       Array!{String}     // Paths of the open branches, the ones to watch first.
-    watchCount: u64                // How many of them get a watch.
-    read:       String             // Folder to list, or empty.
-    readRow:    u32                // Row that asked for it.
+    open:       Array!{String}          // Paths of the open branches, the ones to watch first.
+    watchCount: u64                     // How many of them get a watch.
+    read:       String                  // Folder to list, or empty.
+    readRow:    u32                     // Row that asked for it.
+    restoring:  bool                    // Whether `read` was open in an earlier session, and opens only if it can be read.
+    probes:     Array!{FolderProbe}     // Closed folders to look into when there is nothing to list.
+    showHidden: bool                    // Whether a hidden subfolder counts.
+    shown:      Array!{String}          // Closed folders on screen, whose changes are worth a report.
 
     // The answer.
     folders:  Array!{File.FileInfo}     // Subfolders of `read`, in natural order.
     readable: bool     // Whether `read` could be listed.
-    changed:  Array!{String}            // Open branches whose subfolders may have changed.
+    policy:   File.MountPrivacy         // What may be remembered of `read`, once it was listed.
+    changed:  Array!{String}            // Folders of `open` and `shown` whose subfolders may have changed.
     renamed:  Array!{Directory.Change}
 
     private watches: ArrayPtr!{FolderWatch}
@@ -44,6 +66,10 @@ impl ExplorerFolderDisk
     // A branch nothing watches is listed again at this pace, which is also how often a refused
     // watch is asked for again.
     const RetryInterval = 10_000_u64
+
+    // How long looking into closed folders may hold back a listing, in milliseconds. One folder is
+    // always read to its end.
+    const ProbeBudget = 40_u64
 
     mtd start(owner: *Wnd)
     {
@@ -78,6 +104,7 @@ private impl ExplorerFolderDisk
         .updateWatches()
         if .read.isEmpty()
         {
+            .probe()
             return
         }
 
@@ -99,6 +126,39 @@ private impl ExplorerFolderDisk
         }
 
         .folders.sort(func(a, b)->s32 { return Text.compareNames(a.fullName, b.fullName) })
+        .policy = File.MountPrivacy.query(.read)
+    }
+
+    mtd probe()
+    {
+        let start = Time.monotonicMilliseconds()
+        for ref probe in .probes
+        {
+            let before = Time.monotonicMilliseconds()
+            if Swag.isCancelled() or before - start >= ProbeBudget
+            {
+                return
+            }
+
+            probe.answer  = glance(probe.path, .showHidden)
+            probe.elapsed = Time.monotonicMilliseconds() - before
+        }
+    }
+
+    // `Directory` has no enumeration that stops at the first match, so the whole folder is read.
+    internal func glance(path: string, showHidden: bool)->FolderGlance
+    {
+        let folders = catch Directory.enumerate(path, {wantFiles: false}) { return .Unreadable; }
+        for ref folder in folders
+        {
+            let name = Path.fileName(folder.fullName) orelse ""
+            if showHidden or not explorerHiddenName(name, cast(u64, folder.attributes))
+            {
+                return .Filled
+            }
+        }
+
+        return .Empty
     }
 
     mtd updateWatches()
@@ -204,13 +264,18 @@ private impl ExplorerFolderDisk
         {
             .reportBranch(deref path)
         }
+
+        for path in .shown
+        {
+            .reportBranch(deref path)
+        }
     }
 
     mtd reportBranch(path: string)
     {
         // The listing under way comes after every change reported here.
         if not Path.equals(path, .read) and
-           holdsPath(.open.toSlice(), path) and
+           (holdsPath(.open.toSlice(), path) or holdsPath(.shown.toSlice(), path)) and
            not holdsPath(.changed.toSlice(), path)
         {
             .changed.add(path)

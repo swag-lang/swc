@@ -402,6 +402,7 @@ home_RemovePinnedFolder Désépingler ce dossier
 explore_ListingOptions Options du dossier
 explore_View Vue
 explore_FolderTree Panneau gauche
+explore_CollapseAll Tout replier
 explore_TreeMode Vue en arbre
 explore_FlatMode Vue à plat
 explore_ReadFolderTree Lire l’état du panneau gauche
@@ -885,6 +886,7 @@ help_RemoveCriterion  Retirer un critère de la requête et garder les autres.
 help_HiddenItems  Lister les fichiers et dossiers masqués, estompés, ou les omettre.
 help_FolderTree  Afficher ou masquer le panneau lié à gauche.
 help_ReadFolderTree  Indiquer si le panneau gauche est ouvert et visible.
+help_CollapseAll  Refermer tous les dossiers ouverts de l’arbre.
 help_TreeMode  Basculer cet Explorateur entre la vue en arbre et la vue à plat.
 help_ExploreBack  Revenir au dossier précédent.
 help_ExploreForward  Avancer au dossier suivant.

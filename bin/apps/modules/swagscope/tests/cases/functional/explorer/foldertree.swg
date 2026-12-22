@@ -1154,3 +1154,610 @@ func createFolders(root: string, folders: [..] const string)
         waitFolder(ref host, tree, added)
     }
 }
+
+func pressKeys(host: *Testing.HeadlessHost, keys: [..] const Input.Key)
+{
+    for key in keys
+    {
+        host.keyPress(key)
+    }
+}
+
+// The keyboard walks the tree without opening anything, and Return opens the row it reached.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-keyboard-", "")
+    createFolders(root, ["Images/Holidays/Beach", "Library/Projects", "Library/Zoo", "Papers"])
+    defer catch Directory.delete(root, recurse: true)
+    let images   = Path.combine(root, "Images")
+    let library  = Path.combine(root, "Library")
+    let projects = Path.combine(library, "Projects")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let window = workspace.primary
+    setTreeDrives(window, root, [root])
+    window.togglePinnedFolder(library)
+    let tree       = openTree(ref host, window, projects)
+    let list       = tree.list
+    let explorer   = unwrap window.explorer
+    let selected   = list.selectedLine()
+    let visits     = explorer.history.entries.count
+    let treeWindow = unwrap workspace.folderTreeWindow()
+    waitFolder(ref host, tree, images)
+    list.setFocus()
+
+    func requireAt(tree: *ExplorerFolderTree, path: string)
+    {
+        Swag.require(tree.list.focusedLine() == treeFolder(tree, path), Format.toString("The keyboard is not on %\n%", path, treeText(tree)))
+    }
+
+    // Left goes up to the drive, then folds it; neither goes further.
+    host.keyPress(.Left)
+    requireAt(tree, library)
+    pressKeys(ref host, [.Left, .Left])
+    requireAt(tree, root)
+    Swag.require(not treeFolder(tree, library)!.expanded and treeFolder(tree, root)!.expanded)
+    Swag.require(list.selectedLine() == treeFolder(tree, library))
+    pressKeys(ref host, [.Left, .Left])
+    requireAt(tree, root)
+    Swag.require(not treeFolder(tree, root)!.expanded and list.selectedLine() == treeFolder(tree, root))
+
+    // Opening the branches again shows the current folder where it stands.
+    pressKeys(ref host, [.Right])
+    waitFolder(ref host, tree, images)
+    list.expand(unwrap treeFolder(tree, library))
+    completeFolderSelection(ref host, tree, projects)
+    requireAt(tree, root)
+    Swag.require(list.selectedLine() == selected)
+
+    // A shortcut has nothing to fold and no row above it.
+    let shortcut = treeShortcut(tree, library)
+    host.keyPress(.Up)
+    Swag.require(list.focusedLine() == shortcut)
+    pressKeys(ref host, [.Left, .Right])
+    Swag.require(list.focusedLine() == shortcut and not shortcut.expanded and shortcut.lines.isEmpty())
+
+    // Typing finds a folder, though I alone shows the information elsewhere.
+    host.keyPress(.I)
+    host.sendRune(.I, 'i'_rune)
+    requireAt(tree, images)
+    Swag.require(not window.infoSheet.isLocallyVisible() and not treeWindow.infoSheet.isLocallyVisible())
+
+    // Right opens a branch read on demand, then enters it.
+    host.keyPress(.Right)
+    let holidays = Path.combine(images, "Holidays")
+    waitFolder(ref host, tree, holidays)
+    requireAt(tree, images)
+    host.keyPress(.Right)
+    requireAt(tree, holidays)
+
+    // A branch that changes elsewhere leaves the keyboard where it is.
+    let added = Path.combine(root, "Added")
+    expect Directory.create(added)
+    waitFolder(ref host, tree, added)
+    requireAt(tree, holidays)
+
+    // Nothing was opened until now, and leaving the tree changes nothing either.
+    Swag.require(list.selectedLine() == selected and explorer.history.entries.count == visits)
+    Swag.require(Path.equals(explorer.requested, projects))
+    explorer.focusContent()
+    host.pump()
+    Swag.require(list.selectedLine() == selected)
+    list.setFocus()
+    host.keyPress(.Return)
+    completeExplorer(ref host, explorer)
+    completeFolderSelection(ref host, tree, holidays)
+    Swag.require(Path.equals(explorer.requested, holidays) and explorer.history.entries.count == visits + 1)
+    requireAt(tree, holidays)
+
+    // The other shortcuts still reach the window.
+    treeWindow.explorer!.address.edit.hide()
+    host.shortcut(.L, .Control)
+    Swag.require(treeWindow.explorer.address.edit.isLocallyVisible())
+}
+
+// A key pressed while the way to the current folder is being read keeps the keyboard.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-focus-", "")
+    createFolders(root, ["Library/Projects/Reports/April", "Music"])
+    defer catch Directory.delete(root, recurse: true)
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let window = workspace.primary
+    setTreeDrives(window, root, [root])
+    let music = Path.combine(root, "Music")
+    let tree  = openTree(ref host, window, music)
+    let april = Path.combine(root, "Library", "Projects", "Reports", "April")
+    tree.list.setFocus()
+    window.explorer!.navigate(april)
+    host.keyPress(.Home)
+    let focused = tree.list.focusedLine()
+    Swag.require(focused == treeFolder(tree, root) and not treeFolder(tree, april))
+    completeFolderSelection(ref host, tree, april)
+    Swag.require(tree.list.focusedLine() == focused)
+}
+
+// A double click opens a folder once and folds it. The middle button opens it in a tab, as in a
+// listing.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-clicks-", "")
+    createFolders(root, ["Disk/Library/Projects", "Disk/Papers"])
+    defer catch Directory.delete(root, recurse: true)
+    let disk    = Path.combine(root, "Disk")
+    let absent  = Path.combine(root, "Absent")
+    let library = Path.combine(disk, "Library")
+    let papers  = Path.combine(disk, "Papers")
+    let project = Path.combine(library, "Projects")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let window = workspace.primary
+    setTreeDrives(window, root, [disk, absent])
+    window.togglePinnedFolder(library)
+    let tree     = openTree(ref host, window, papers)
+    let explorer = unwrap window.explorer
+
+    func doubleClickAt(host: *Testing.HeadlessHost, explorer: *Explorer, point: Math.Point)
+    {
+        host.click(point)
+        completeExplorer(host, explorer)
+        host.doubleClick(point)
+        host.mouseUp(point)
+        completeExplorer(host, explorer)
+    }
+
+    var visits = explorer.history.entries.count
+    let line   = unwrap treeFolder(tree, library)
+    doubleClickAt(ref host, explorer, rowPoint(ref host, tree, line))
+    waitFolder(ref host, tree, project)
+    visits += 1
+    Swag.require(line.expanded and
+                 Path.equals(explorer.requested, library) and
+                 explorer.history.entries.count == visits)
+    completeFolderSelection(ref host, tree, library)
+    doubleClickAt(ref host, explorer, rowPoint(ref host, tree, line))
+    Swag.require(not line.expanded and explorer.history.entries.count == visits)
+    completeFolderSelection(ref host, tree, library)
+
+    // The mark folds alone: a double click there folds and unfolds.
+    let row     = rowOf(tree, line)
+    let text    = tree.list.cellTextRect(row, 0)
+    let metrics = tree.themeMetrics()
+    let mark    = text.x - tree.list.iconSize - metrics.iconText_Margin - metrics.list_ExpandSize * 0.5
+    var point   = tree.list.listView.localToSurface(Math.Point{mark, text.vertCenter()})
+    host.surface.surfaceToScreen(ref point)
+    host.click(point)
+    Swag.require(line.expanded)
+    host.doubleClick(point)
+    host.mouseUp(point)
+    Swag.require(not line.expanded and explorer.history.entries.count == visits)
+
+    // A shortcut and the row of a drive that can't be read act once.
+    host.click(rowPoint(ref host, tree, unwrap treeFolder(tree, papers)))
+    completeExplorer(ref host, explorer)
+    completeFolderSelection(ref host, tree, papers)
+    let shortcut = treeShortcut(tree, library)
+    visits = explorer.history.entries.count + 1
+    doubleClickAt(ref host, explorer, rowPoint(ref host, tree, shortcut))
+    completeFolderSelection(ref host, tree, library)
+    Swag.require(explorer.history.entries.count == visits and not line.expanded and not shortcut.expanded)
+
+    let drive = unwrap treeFolder(tree, absent)
+    tree.list.expand(drive)
+    followTree(ref host, tree, func|drive|()->bool => drive.lines.count == 1, "The drive does not say that it can't be read")
+    doubleClickAt(ref host, explorer, rowPoint(ref host, tree, unwrap drive.lines[0]))
+    Swag.require(drive.expanded and explorer.history.entries.count == visits)
+    Swag.require(tree.list.selectedLine() == treeFolder(tree, library))
+
+    // The middle button: not on a heading, then on a shortcut and on a folder.
+    host.click(treeRowPoint(ref host, tree, appStrings().home_Drives), .Middle)
+    Swag.require(workspace.scenes.count == 1 and tree.isVisible())
+    host.click(rowPoint(ref host, tree, shortcut), .Middle)
+    Swag.require(workspace.scenes.count == 2)
+    let first = unwrap workspace.scenes[1]!.views[0].document
+    completeQueuedViewerFile(ref host, first)
+    Swag.require(first.isExploring() and Path.equals(first.explorer!.requested, library))
+    workspace.selectScene(0)
+    host.pump()
+
+    let again = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
+    again.pace = {listing: 20, drives: 20}
+    waitFolder(ref host, again, papers)
+    let visited = String.from(workspace.scenes[0]!.views[0].document!.explorer!.requested)
+    host.click(rowPoint(ref host, again, unwrap treeFolder(again, papers)), .Middle)
+    Swag.require(workspace.scenes.count == 3)
+    let second = unwrap workspace.scenes[2]!.views[0].document
+    completeQueuedViewerFile(ref host, second)
+    Swag.require(second.isExploring() and Path.equals(second.explorer!.requested, papers))
+    workspace.selectScene(0)
+    Swag.require(Path.equals(workspace.scenes[0]!.views[0].document!.explorer!.requested, visited))
+}
+
+// Shows the row of the folder, as only the folders on screen are looked into, and waits for its mark.
+internal func waitMark(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, path: string, shown: bool)
+{
+    tree.list.ensureVisibleLine(rowOf(tree, unwrap treeFolder(tree, path)))
+    followTree(host,
+               tree,
+               func|tree, path, shown|()->bool
+               {
+                   let line = treeFolder(tree, path)
+                   return line != null and line.canExpand() == shown
+               },
+               Format.toString("The mark of % is not right", path))
+}
+
+// Only a folder with something to show offers to unfold, and the mark follows what happens there.
+#test
+{
+    for wholeDrive in [false, true]
+    {
+        let root = Testing.tempFilePath("scope-tree-marks-", "")
+        createFolders(root, ["Disk/Empty", "Disk/Files", "Disk/Full/Inside", "Disk/Secret/.hidden", "Disk/Way/.store/Inner", "Other/Closed"])
+        defer catch Directory.delete(root, recurse: true)
+        let disk   = Path.combine(root, "Disk")
+        let other  = Path.combine(root, "Other")
+        let empty  = Path.combine(disk, "Empty")
+        let files  = Path.combine(disk, "Files")
+        let full   = Path.combine(disk, "Full")
+        let secret = Path.combine(disk, "Secret")
+        let way    = Path.combine(disk, "Way")
+        expect File.writeAllText(Path.combine(files, "Notes.txt"), "Scope")
+        for i in 40
+        {
+            expect Directory.create(Path.combine(disk, Format.toString("Leaf %", i)))
+        }
+
+        var host: Testing.HeadlessHost
+        let workspace = testWorkspace(ref host, height: 420)
+        defer host.shutdown()
+        let window = workspace.primary
+        window.showHiddenItems = false
+        setTreeDrives(window, root, [disk, other])
+        window.openExplorer(Path.combine(way, ".store"))
+        completeExplorer(ref host, unwrap window.explorer)
+        Swag.require(window.runCommand(ViewerCommands.TreeMode))
+        let tree = unwrap window.explorer.folderTree
+        tree.watchWholeDrives = wholeDrive
+
+        // The rare second look leaves the reports of a drive alone to tell what changed.
+        tree.pace = {listing: 20, drives: 20, probe: wholeDrive ? 600_000_u64 : 20_u64}
+        completeFolderSelection(ref host, tree, Path.combine(way, ".store"))
+        Swag.require(treeFolder(tree, way)!.canExpand())
+
+        // The rows beyond the view wait until they are shown.
+        let middle = Path.combine(disk, "Leaf 18")
+        let far    = unwrap treeFolder(tree, middle)
+        for path in [empty.toString(), files.toString(), secret.toString()]
+        {
+            waitMark(ref host, tree, path, false)
+        }
+
+        let label = tree.list.cellTextRect(rowOf(tree, unwrap treeFolder(tree, empty)), 0).x
+        Swag.require(label == tree.list.cellTextRect(rowOf(tree, unwrap treeFolder(tree, full)), 0).x)
+        Swag.require(treeFolder(tree, full)!.canExpand())
+        Swag.require(far.canExpand() and tree.entries[far.index].probeAt == 0)
+        host.fireTimer(tree.probeTimer)
+        completeTreeWork(ref host, tree)
+        Swag.require(not tree.probeTimer)
+        tree.list.ensureVisibleLine(rowOf(tree, far))
+        Swag.require(tree.probeTimer != null)
+        host.fireTimer(tree.probeTimer)
+        Swag.require(tree.probeTimer == null and tree.entries[far.index].probeAt != 0)
+        waitMark(ref host, tree, middle, false)
+
+        // A closed drive is never looked into.
+        let closed = unwrap treeFolder(tree, other)
+        Swag.require(closed.canExpand() and tree.entries[closed.index].probeAt == 0)
+
+        // The mark comes back with a first subfolder, and leaves with the last one.
+        expect Directory.create(Path.combine(empty, "First"))
+        waitMark(ref host, tree, empty, true)
+        expect Directory.delete(Path.combine(full, "Inside"))
+        waitMark(ref host, tree, full, false)
+
+        // An open branch that empties too, and it opens again by itself.
+        tree.list.expand(unwrap treeFolder(tree, empty))
+        waitFolder(ref host, tree, Path.combine(empty, "First"))
+        expect Directory.delete(Path.combine(empty, "First"))
+        waitMark(ref host, tree, empty, false)
+        expect Directory.create(Path.combine(empty, "Second"))
+        waitMark(ref host, tree, empty, true)
+
+        // A folder that can't be read leaves the question open.
+        Swag.require(ExplorerFolderDisk.glance(Path.combine(disk, "Nowhere"), true) == .Unreadable)
+
+        // Another choice of hidden items looks at once, and so does Refresh.
+        tree.pace.probe        = 600_000
+        window.showHiddenItems = true
+        window.explorer.refreshHiddenItems()
+        waitMark(ref host, tree, secret, true)
+        expect Directory.create(Path.combine(files, "New"))
+        host.pump()
+        Swag.require(window.runCommand(ViewerCommands.Refresh))
+        waitMark(ref host, tree, files, true)
+
+        // A new current folder opens the way to it, below a folder that had no mark.
+        let leaf   = Path.combine(disk, "Leaf 0")
+        let inside = Path.combine(leaf, "Inside")
+        waitMark(ref host, tree, leaf, false)
+        expect Directory.create(inside)
+        window.openExplorer(inside)
+        completeExplorer(ref host, window.explorer)
+        completeFolderSelection(ref host, tree, inside)
+    }
+}
+
+// The menu of the tree closes the branches and reads them again, by commands every client has.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-menu-", "")
+    createFolders(root, ["Library/Projects/Reports", "Music/Live"])
+    defer catch Directory.delete(root, recurse: true)
+    let library = Path.combine(root, "Library")
+    let reports = Path.combine(library, "Projects", "Reports")
+    let music   = Path.combine(root, "Music")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    registerAppStrings(ref host.app.resources)
+    defer discard catch host.app.setLanguage(ReferenceLanguage)
+    let window = workspace.primary
+    setTreeDrives(window, root, [root])
+    window.openExplorer(reports)
+    completeExplorer(ref host, unwrap window.explorer)
+    Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.CollapseAll).hidden)
+    let tree     = openTree(ref host, window, reports)
+    let explorer = window.explorer
+    let visits   = explorer.history.entries.count
+    tree.list.expand(unwrap treeFolder(tree, music))
+    waitFolder(ref host, tree, Path.combine(music, "Live"))
+
+    // The listing is active, and the command still reaches the tree beside it.
+    let commands = expect window.lens.listMcpCommands(#raw """{"query":"scope.explore.folderTree.collapseAll"}""")
+    Swag.require(Utf8.contains(commands, ViewerCommands.CollapseAll) and Utf8.contains(commands, appStrings().help_CollapseAll))
+    let pending = expect window.lens.runMcpCommand(#raw """{"name":"scope.explore.folderTree.collapseAll"}""")
+    Swag.require(Utf8.contains(pending, "queued"))
+    host.pumpPostedEvents()
+    let drive = unwrap treeFolder(tree, root)
+    Swag.require(not drive.expanded and tree.list.selectedLine() == drive and not treeFolder(tree, library))
+    Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.CollapseAll).disabled)
+    followTree(ref host, tree, func|tree|()->bool => not tree.disks[0]!.isWatching(), "The closed branches are still watched")
+    Swag.require(not drive.expanded and
+                 Path.equals(explorer.requested, reports) and
+                 explorer.history.entries.count == visits)
+
+    // The branches below were closed too.
+    tree.list.expand(drive)
+    waitFolder(ref host, tree, music)
+    Swag.require(not treeFolder(tree, music)!.expanded and not treeFolder(tree, library)!.expanded)
+    Swag.require(tree.list.selectedLine() == treeFolder(tree, library))
+
+    // Right click: a folder, then a heading and the empty room below the rows.
+    host.clickPopupMenuItemWhenShown(ViewerCommands.CollapseAll)
+    host.click(rowPoint(ref host, tree, unwrap treeFolder(tree, music)), .Right)
+    Swag.require(host.autoHandled and not drive.expanded)
+
+    expect host.app.setLanguage("fr")
+    host.notify(.LanguageChanged)
+    var empty = tree.list.listView.localToSurface(Math.Point{20, tree.list.listView.clientRect().height - 4})
+    host.surface.surfaceToScreen(ref empty)
+    var names: Array!{String}
+    host.app.sigFrame += func|host = ref host, ref names|(_)
+    {
+        if let menu = host.capturedPopupMenu() where names.isEmpty()
+        {
+            for item in menu.items
+            {
+                names.add(item!.name.text)
+            }
+        }
+    }
+
+    for point in [treeRowPoint(ref host, tree, appStrings().home_Drives), empty]
+    {
+        names.clear()
+
+        // The refresh of the menu reaches the tree, not the listing.
+        for row in tree.list.lineCount()
+        {
+            tree.entries[tree.list.lineAt(cast(u32, row))!.index].probeAt = 1
+        }
+
+        host.clickPopupMenuItemWhenShown(ViewerCommands.Refresh)
+        host.click(deref point, .Right)
+        Swag.require(host.autoHandled and names.count == 2)
+        Swag.require(names[0] == "Tout replier" and names[1] == "Actualiser")
+        Swag.require(tree.entries[treeFolder(tree, root)!.index].probeAt == 0)
+    }
+
+    completeTreeWork(ref host, tree)
+}
+
+func completeTreeWork(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree)
+{
+    followTree(host, tree, func()->bool => true, "The tree is still at work")
+}
+
+func treeSession(workspace: *ViewerWorkspace)->Array!{String}
+{
+    for ref scene in workspace.restored
+    {
+        for ref view in scene.views where view.treeMode
+        {
+            return view.openFolders
+        }
+    }
+
+    return {}
+}
+
+// The open branches come back with the session, without waking what is gone or closing what the
+// reader opens or opening what the reader closed.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-branches-", "")
+    createFolders(root, ["Disk/Library/Projects/Reports", "Disk/Music/Live/Year", "Disk/Gone/Below/Deep", "Disk/Vault/Kept/Inside",
+                         "Disk/Archive/Old/Older", "Key/Photos/Summer", "Net/Share/Team"])
+    defer catch Directory.delete(root, recurse: true)
+    let disk     = Path.combine(root, "Disk")
+    let key      = Path.combine(root, "Key")
+    let net      = Path.combine(root, "Net")
+    let reports  = Path.combine(disk, "Library", "Projects", "Reports")
+    let live     = Path.combine(disk, "Music", "Live")
+    let archive  = Path.combine(disk, "Archive")
+    let vault    = Path.combine(disk, "Vault")
+    let photos   = Path.combine(key, "Photos")
+    let share    = Path.combine(net, "Share")
+    let settings = Testing.tempFilePath("scope-tree-branches-", ".scc")
+    defer catch File.delete(settings)
+    for i in 40
+    {
+        expect Directory.create(Path.combine(disk, "Archive", Format.toString("Volume %", i)))
+    }
+
+    scope
+    {
+        var publisher: File.MountPrivacyPublisher
+        expect publisher.open(vault, true)
+        defer publisher.close()
+        var host: Testing.HeadlessHost
+        let workspace = testWorkspace(ref host)
+        defer host.shutdown()
+        host.app.setStatePath(settings)
+        let window = workspace.primary
+        setTreeDrives(window, root, [disk, key, net])
+        let tree = openTree(ref host, window, reports)
+        for path in [Path.combine(disk, "Music"), live, Path.combine(disk, "Gone"), Path.combine(disk, "Gone", "Below"), vault,
+                     Path.combine(vault, "Kept"), archive, Path.combine(archive, "Old"), key, photos, net, share]
+        {
+            waitFolder(ref host, tree, deref path)
+            tree.list.expand(unwrap treeFolder(tree, deref path))
+            completeTreeWork(ref host, tree)
+        }
+
+        waitFolder(ref host, tree, Path.combine(share, "Team"))
+        workspace.destroy()
+        host.pump()
+    }
+
+    // Between the two sessions a folder is deleted, a drive unplugged, and another stops answering.
+    expect Directory.delete(Path.combine(disk, "Gone"), recurse: true)
+    expect Directory.delete(net, recurse: true)
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, height: 420)
+    defer host.shutdown()
+    setTreeDrives(workspace.primary, root, [disk, net])
+    host.app.setStatePath(settings)
+    expect host.app.loadState()
+    let saved = treeSession(workspace)
+    Swag.require(saved.contains(live) and saved.contains(photos) and saved.contains(share))
+    for path in saved
+    {
+        Swag.require(not Utf8.contains(path.toSlice(), "Vault"), deref path)
+    }
+
+    workspace.scanSavedScenes()
+    workspace.restoreScenes()
+    let window = workspace.activeDocument()
+    let tree   = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
+    tree.pace = {listing: 20, drives: 20}
+    completeExplorer(ref host, unwrap window.explorer)
+    waitFolder(ref host, tree, Path.combine(live, "Year"))
+    waitFolder(ref host, tree, Path.combine(archive, "Old", "Older"))
+    completeFolderSelection(ref host, tree, reports)
+    Swag.require(not treeFolder(tree, vault)!.expanded and not treeFolder(tree, Path.combine(disk, "Gone")))
+
+    // The long branch above the current folder did not push it out of view.
+    let selected = rowOf(tree, unwrap tree.list.selectedLine())
+    Swag.require(tree.list.firstVisibleLineIndex() <= selected and selected <= tree.list.lastVisibleLineIndex())
+
+    // The silent drive stays closed, without a complaint and without another try.
+    let drive = unwrap treeFolder(tree, net)
+    Swag.require(not drive.expanded and drive.lines.isEmpty() and drive.canExpand())
+    createFolders(net, ["Share/Team"])
+    for 5
+    {
+        host.fireTimer(tree.timer)
+        completeTreeWork(ref host, tree)
+    }
+
+    Swag.require(not drive.expanded and tree.openFolders().contains(share) and tree.openFolders().contains(photos))
+
+    // It opens as it was once the reader asks, and so does the drive plugged in again.
+    tree.list.expand(drive)
+    waitFolder(ref host, tree, Path.combine(share, "Team"))
+    setTreeDrives(workspace.primary, root, [disk, key, net])
+    waitFolder(ref host, tree, Path.combine(photos, "Summer"))
+
+    // What the reader closes stays closed.
+    tree.list.collapse(unwrap treeFolder(tree, archive))
+    completeTreeWork(ref host, tree)
+    Swag.require(not treeFolder(tree, archive)!.expanded and not tree.openFolders().contains(archive))
+}
+
+struct OlderSceneView
+{
+    cellPlusOne: u64
+    path:        String
+    places:      bool
+    leftPane:    bool
+    treeMode:    bool
+}
+
+struct OlderScene
+{
+    views:  Array!{OlderSceneView}
+    layout: SceneLayout
+    active: u64
+    linked: bool
+}
+
+// A session written before the branches were kept opens its tree all the same.
+#test
+{
+    let root = Testing.tempFilePath("scope-tree-older-", "")
+    createFolders(root, ["Work"])
+    defer catch Directory.delete(root, recurse: true)
+    var older:      Array!{OlderScene}
+    with var scene: OlderScene
+    {
+        .layout = .SideBySide
+        .linked = true
+        .views.add({cellPlusOne: 1, places: true, leftPane: true, treeMode: true})
+        .views.add({cellPlusOne: 2, places: true})
+    }
+
+    older.add(scene)
+
+    var fields: Serialization.Value
+    var writer: Serialization.Serializer
+    expect writer.startNamed(ref fields, true)
+    expect writer.beginSection(.Unordered)
+    expect writer.serialize("Scope.Scenes", ref older)
+    expect writer.endSection()
+    expect writer.end()
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    setTreeDrives(workspace.primary, root, [root])
+    var reader: Serialization.Serializer
+    expect reader.startNamed(ref fields, false)
+    expect reader.beginSection(.Unordered)
+    workspace.serializeScenes(ref reader)
+    expect reader.endSection()
+    expect reader.end()
+    workspace.restoreScenes()
+    let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
+    waitFolder(ref host, tree, root)
+    Swag.require(tree.openFolders().isEmpty() and not treeFolder(tree, root)!.expanded)
+}

@@ -853,6 +853,16 @@ the screen to its work.
   visible position. When the current folder disappears, the nearest folder above takes the
   selection. A folder that can't be read says so in one faint row below it, and choosing that row
   reads the folder again.
+  In the tree the arrows move the keyboard alone and Enter opens the row it reached. Left folds a
+  branch or goes to the folder above, Right unfolds it or enters it, and typing letters or digits
+  finds a folder by name. A click opens a folder, a double click also folds or unfolds it, and a
+  middle click opens it in a new tab. Only a folder with subfolders to show has a chevron. The
+  folders on screen are looked into in the background, never a closed drive, and a folder whose
+  answer is in doubt keeps its chevron. **Collapse All** closes every branch without leaving the
+  current folder, whose drive takes the selection; this command and **Refresh** are in the menu
+  of the tree, over a folder as over the empty room. A folded branch that holds the current folder
+  takes its selection until it opens again. Open branches come back with the session, as their
+  drives answer, except the folders of a private place.
   Choosing a folder opens it in the next linked Explorer when there is one, and that Explorer's
   navigation updates the tree selection. The file viewer can stay linked on the right.
 - A vacant cell of a tiled scene invites instead of showing the home: one faint sentence above

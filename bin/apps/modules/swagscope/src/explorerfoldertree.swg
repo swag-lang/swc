@@ -15,14 +15,24 @@ struct ExplorerFolderTreeEntry
     doubtful:         bool     // Whether the last listing failed.
     opened:           u64      // Rank of the last opening among all of them.
     readAt:           u64      // Time of the last listing; zero lists again without a pause.
+    link:             bool     // Leads elsewhere, maybe to a place that does not answer.
+    probeAt:          u64      // When to look again for subfolders while the branch is closed.
 }
 
 // How long the tree waits, in milliseconds, before it asks a drive the same question again.
 struct ExplorerFolderTreePace
 {
-    listing: u64 = 1_000     // One branch that keeps changing.
-    drives:  u64 = 2_000     // The list of the drives.
+    listing: u64 = 1_000      // One branch that keeps changing.
+    drives:  u64 = 2_000      // The list of the drives.
     retry:   u64 = ExplorerFolderDisk.RetryInterval     // A branch that nothing watches.
+    probe:   u64 = 15_000     // A closed folder on screen, for its mark.
+}
+
+// A folder that was open in an earlier session, or before the tab was left.
+private struct FolderRestore
+{
+    path:  String
+    tried: bool     // Whether it was read once; only the reader asks again.
 }
 
 private struct FolderTreeSection
@@ -41,9 +51,10 @@ struct ExplorerFolderTree
     late explorer: *Explorer
     late list:     *ListCtrl
 
-    timer:   maybe *Timer     // Follows the folders and drives while the tree is visible.
-    entries: HashTable!{u32, ExplorerFolderTreeEntry}     // By row identity, which the list never reuses.
-    disks:   ArrayPtr!{ExplorerFolderDisk}     // One worker for each drive with an open branch.
+    timer:      maybe *Timer     // Follows the folders and drives while the tree is visible.
+    probeTimer: maybe *Timer     // Waits for the end of a scroll before asking about the new rows.
+    entries:    HashTable!{u32, ExplorerFolderTreeEntry}     // By row identity, which the list never reuses.
+    disks:      ArrayPtr!{ExplorerFolderDisk}     // One worker for each drive with an open branch.
 
     // Branches beyond this count, the ones opened longest ago, are listed again at the pace of a
     // branch that can't be watched.
@@ -61,10 +72,13 @@ struct ExplorerFolderTree
     private outsideRoots: Array!{String}     // Roots visited that the drives don't list, such as a network share.
     private confirmed:    bool
     private manualFold:   bool
+    private guiding:      bool     // Whether the keyboard and the view go with the folder being revealed.
     private revealing:    bool
     private recheck:      bool            // Whether a missing folder deserves one more listing of its parent.
     private substitute = Swag.U32.Max     // Row selected for want of the current folder, further down.
     private pressed    = Swag.U32.Max
+    private clicked    = Swag.U32.Max     // Row the last click opened, which a double click folds.
+    private restores:     Array!{FolderRestore}
     private openings:     u64
     private nextDrives:   u64
     private retiring:     bool
@@ -73,6 +87,13 @@ struct ExplorerFolderTree
 impl ExplorerFolderTree
 {
     const PollInterval: Time.Duration = 500_ms
+    const ProbeDelay:   Time.Duration = 80_ms
+
+    // The most open branches kept from one session to the next.
+    const MaxOpenFolders = 64_u64
+
+    // The most closed folders one drive looks into before it takes other work.
+    const ProbeBatch = 16_u64
 
     private const MaxOutsideRoots = 8_u64
 
@@ -91,21 +112,25 @@ impl ExplorerFolderTree
             .setFrameForm(.Transparent)
             .setIndentWidth(14)
             .setFirstColumnIconMargin(false)
-            .updateFlags(add: .Ellipsis | .HotTrack | .ReserveExpandMargin | .PreserveSelectionOnEmptyClick)
+            .updateFlags(add: .Ellipsis | .HotTrack | .ReserveExpandMargin | .PreserveSelectionOnEmptyClick |
+                         .BranchKeys | .TypeAhead | .DetachedFocus)
             .sigExpanded += func|tree|(_, line)
             {
                 tree.openBranch(line)
                 tree.readBranches()
             }
 
-            .sigCollapsed += func|tree|(_, _)
+            .sigCollapsed += func|tree|(_, line)
             {
                 tree.revealing  = false
                 tree.manualFold = true
+                tree.forgetRestores(tree.entries[line.index].path)
+                tree.reselect()
             }
 
             .sigKeyPressed += func|tree|(_, evt)
             {
+                tree.guiding = false
                 if evt.key == .Return and evt.modifiers == .None
                 {
                     tree.openLine(tree.list.focusedLine())
@@ -113,26 +138,17 @@ impl ExplorerFolderTree
                 }
             }
 
-            .sigRightClicked += func|tree|(_, point)
+            .scrollWnd.sigScrollPositionChanged += func|tree|(_, _, _)
             {
-                tree.showContextMenu(tree.list.listView.localToSurface(point))
+                tree.requestProbes()
             }
 
             .listView.hookOnEvent = func|tree|(_, evt)
             {
-                if evt is MouseEvent as mouse
+                switch evt
                 {
-                    if mouse.button == .Right and mouse.kind == .Pressed
-                    {
-                        return true
-                    }
-
-                    return tree.openClickedFolder(mouse)
-                }
-
-                if evt is FocusEvent as focus where focus.kind == .Lost
-                {
-                    tree.releaseShortcut()
+                case MouseEvent as mouse: return tree.handleMouse(mouse)
+                case ResizeEvent:         tree.requestProbes()
                 }
 
                 return false
@@ -179,11 +195,71 @@ impl ExplorerFolderTree
         .rereadBranches()
     }
 
+    mtd hasOpenBranch()->bool
+    {
+        for line in .drives() where line!.expanded
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Closes every branch, without leaving the current folder: its drive stands for it.
+    mtd collapseAll()
+    {
+        .restores.clear()
+        .revealing  = false
+        .manualFold = true
+        .list.collapseAll()
+        .reselect()
+        .readBranches()
+    }
+
+    // Returns the branches to open again next time, the last opened first. Their drives were read
+    // or were not reached yet: nothing here touches a disk.
+    mtd openFolders()->Array!{String}
+    {
+        var result: #returntype
+        for line in .openBranches() where result.count < MaxOpenFolders
+        {
+            let entry = ref .entries[line.index]
+            if entry.loaded and not entry.doubtful and not line.lines.isEmpty()
+            {
+                result.add(entry.path)
+            }
+        }
+
+        for ref restore in .restores where result.count < MaxOpenFolders and not result.contains(restore.path)
+        {
+            result.add(restore.path)
+        }
+
+        return result
+    }
+
+    // Opens these branches again as their rows appear. Each one opens once it has been read, so a
+    // folder that is gone or a drive that does not answer stays closed.
+    mtd restoreFolders(paths: [..] const String)
+    {
+        for path in paths where .restores.count < MaxOpenFolders
+        {
+            .restores.add({path: folderTreePath(deref path)})
+        }
+
+        .readBranches()
+    }
+
     // Follows a new choice of hidden items. A folded branch follows it when it is next opened.
     mtd refreshHidden() { .rereadBranches() }
 
     private mtd rereadBranches()
     {
+        for row in .list.lineCount()
+        {
+            .entries[.list.lineAt(cast(u32, row))!.index].probeAt = 0
+        }
+
         for line in .openBranches()
         {
             .reread(line)
@@ -248,6 +324,7 @@ impl ExplorerFolderTree
             .current    = location
             .chain      = ancestry(location)
             .manualFold = false
+            .guiding    = true
         }
         else if .confirmed == confirmed or .manualFold
         {
@@ -290,6 +367,7 @@ impl ExplorerFolderTree
 
         .retiring = true
         .stopTimer(ref .timer)
+        .stopTimer(ref .probeTimer)
         .roots.task.cancel()
         for index in reversed(.disks.count)
         {
@@ -569,8 +647,10 @@ impl ExplorerFolderTree
             var missing         = index
             while missing
             {
-                if unfold
+                // The way to the current folder opens even when nothing was seen below this row.
+                if unfold and not line.expanded
                 {
+                    line.forceExpandMark = true
                     .list.expand(line)
                 }
 
@@ -632,8 +712,12 @@ impl ExplorerFolderTree
         if row != Swag.U32.Max
         {
             .list.selectLine(row)
-            .list.setFocusedIndex(row, ensureVisible: false)
-            .list.ensureVisibleLine(row)
+            if .guiding
+            {
+                .list.setFocusedIndex(row, ensureVisible: false)
+                .list.ensureVisibleLine(row)
+                .guiding = found.missing != 0
+            }
         }
 
         .readBranches()
@@ -682,7 +766,7 @@ impl ExplorerFolderTree
             parent = parent.parent
         }
 
-        .substitute = found.missing ? shown.index : Swag.U32.Max
+        .substitute = found.missing or shown != line ? shown.index : Swag.U32.Max
         .list.selectLine(.visibleRow(shown))
     }
 
@@ -690,8 +774,15 @@ impl ExplorerFolderTree
     private mtd revealReturned()
     {
         let selected = .list.selectedLine()
-        if .manualFold or not selected or selected.index != .substitute
+        if not selected or selected.index != .substitute
         {
+            return
+        }
+
+        // A branch the reader closes and opens again shows the current folder where it stands.
+        if .manualFold
+        {
+            .reselect()
             return
         }
 
@@ -699,16 +790,7 @@ impl ExplorerFolderTree
         if nearest and nearest != selected
         {
             .revealing = true
-        }
-    }
-
-    // The arrow keys can stand on a shortcut, but the selection returns to the folder itself.
-    private mtd releaseShortcut()
-    {
-        let line = .list.selectedLine()
-        if line and not .holdsSelection(line)
-        {
-            .reselect()
+            .guiding   = .list.focusedLine() == selected
         }
     }
 
@@ -779,9 +861,13 @@ impl ExplorerFolderTree
         .openings += 1
         .entries[line.index].opened = .openings
         .reread(line)
-        for child in line.lines where child!.expanded
+        for child in line.lines
         {
-            .openBranch(child)
+            .entries[child!.index].probeAt = 0
+            if child.expanded
+            {
+                .openBranch(child)
+            }
         }
     }
 
@@ -827,8 +913,8 @@ impl ExplorerFolderTree
         return result
     }
 
-    // Gives each idle drive its next work: the most urgent listing, or with `poll` a look at what
-    // changed even when there is nothing to list.
+    // Gives each idle drive its next work: the most urgent listing, then a branch to restore, then
+    // the closed folders on screen. With `poll` it looks at what changed even without any of them.
     private mtd readBranches(poll = false)
     {
         if .retiring or not .isVisible()
@@ -842,6 +928,14 @@ impl ExplorerFolderTree
             .addDisk(.entries[line.index].path)
         }
 
+        for ref restore in .restores
+        {
+            if let line = .rowToRestore(restore)
+            {
+                .addDisk(.entries[rootOf(line).index].path)
+            }
+        }
+
         for disk in .disks where not disk!.started and not disk.retired
         {
             let next = .planDisk(disk, branches.toSlice())
@@ -853,7 +947,14 @@ impl ExplorerFolderTree
                 disk.readRow = next.index
             }
 
-            if next or (poll and (disk.isWatching() or not disk.open.isEmpty()))
+            else
+            {
+                .planRestore(disk)
+            }
+
+            .planProbes(disk)
+            let hasWork = not disk.read.isEmpty() or not disk.probes.isEmpty()
+            if hasWork or (poll and (disk.isWatching() or not disk.open.isEmpty()))
             {
                 disk.start(me)
             }
@@ -880,6 +981,7 @@ impl ExplorerFolderTree
         let now = Time.monotonicMilliseconds()
         disk.open.clear()
         disk.read.clear()
+        disk.restoring  = false
         disk.watchCount = 0
 
         var next: maybe *ListLine
@@ -914,6 +1016,229 @@ impl ExplorerFolderTree
         return next
     }
 
+    // Returns the closed row of a branch to open again, once it shows and until it was tried.
+    private mtd rowToRestore(restore: *const FolderRestore)->maybe *ListLine
+    {
+        let line = restore.tried ? null : .rowAt(restore.path)
+        return line and not line.expanded and (not line.parent or line.parent.expanded) ? line : null
+    }
+
+    private mtd planRestore(disk: *ExplorerFolderDisk)
+    {
+        for ref restore in .restores
+        {
+            let line = .rowToRestore(restore)
+            if not line or not Path.equals(.entries[rootOf(line).index].path, disk.root)
+            {
+                continue
+            }
+
+            // Its watch opens before it is listed, as for any branch.
+            restore.tried   = true
+            disk.restoring  = true
+            disk.read       = .entries[line.index].path
+            disk.readRow    = line.index
+            disk.watchCount += 1
+            disk.open.insertAt(0, disk.read)
+            return
+        }
+    }
+
+    // Opens a branch of an earlier session now that it was read. The view stays on the selection
+    // when it shows it, and otherwise on the row at its top.
+    private mtd finishRestore(disk: *ExplorerFolderDisk)
+    {
+        let line = .rowAt(disk.read)
+        if not line or
+           line.index != disk.readRow or
+           line.expanded or
+           not disk.readable or
+           not .awaitsRestore(disk.read)
+        {
+            return
+        }
+
+        let selected = .list.selectedLine()
+        let height   = .list.lineHeight()
+        let scroll   = .list.scrollWnd
+        let row      = selected ? .visibleRow(selected) : Swag.U32.Max
+        let top      = cast(f32, row) * height - scroll.scrollPosition().y
+        let inView   = row != Swag.U32.Max and top > -height and top < .list.listView.clientRect().height
+
+        .publishListing(line, disk)
+        if line.lines.isEmpty()
+        {
+            return
+        }
+
+        .openings     += 1
+        .entries[line.index].opened = .openings
+        line.expanded = true
+        .list.updateRootLines(.rootLines().toSlice())
+        if inView
+        {
+            let place = cast(f32, .visibleRow(unwrap selected)) * height - top
+            scroll.setScrollPos(scroll.scrollPosition().x, place)
+        }
+    }
+
+    private mtd awaitsRestore(path: string)->bool
+    {
+        for ref restore in .restores where Path.equals(restore.path, path)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Leaves closed what the reader closed: the branch at `path` and the ones below it.
+    private mtd forgetRestores(path: string)
+    {
+        for index in reversed(.restores.count)
+        {
+            for folder in ancestry(.restores[index].path) where Path.equals(deref folder, path)
+            {
+                .restores.removeAtOrdered(index)
+                break
+            }
+        }
+    }
+
+    // A listing settles the branch itself, and the ones below it whose folder is gone.
+    private mtd settleRestores(line: *ListLine)
+    {
+        let path = .entries[line.index].path
+        for index in reversed(.restores.count)
+        {
+            var below: string = ""
+            let folders       = ancestry(.restores[index].path)
+            for folder in folders
+            {
+                if not Path.equals(deref folder, path)
+                {
+                    below = deref folder
+                    continue
+                }
+
+                if not below.count or
+                   (not .rowAtPath(line.lines.toSlice(), below) and not .rowAtPath(.drives().toSlice(), below))
+                {
+                    .restores.removeAtOrdered(index)
+                }
+
+                break
+            }
+        }
+    }
+
+    private mtd requestProbes()
+    {
+        if .timer and not .probeTimer
+        {
+            .probeTimer = .addTimer(ProbeDelay)
+        }
+    }
+
+    // Describes the closed folders on screen to their drive, and asks about the ones due when
+    // there is nothing to list. A drive that was not read, or no longer is, is left alone.
+    private mtd planProbes(disk: *ExplorerFolderDisk)
+    {
+        disk.probes.clear()
+        disk.shown.clear()
+        disk.showHidden = .explorer.window.showHiddenItems
+        let root = .rowAtPath(.drives().toSlice(), disk.root)
+        if not root or not .entries[root.index].loaded or .entries[root.index].doubtful
+        {
+            return
+        }
+
+        let first = .list.firstVisibleLineIndex()
+        let last  = .list.lastVisibleLineIndex()
+        if first == Swag.U32.Max or last == Swag.U32.Max
+        {
+            return
+        }
+
+        let now = Time.monotonicMilliseconds()
+        for row in first to last
+        {
+            let line = unwrap .list.lineAt(row)
+            if not .mayProbe(line) or rootOf(line) != root
+            {
+                continue
+            }
+
+            let entry = ref .entries[line.index]
+            if disk.wholeDrive
+            {
+                disk.shown.add(entry.path)
+            }
+
+            if disk.read.isEmpty() and disk.probes.count < ProbeBatch and now >= entry.probeAt
+            {
+                entry.probeAt = now + .pace.probe
+                disk.probes.add({path: entry.path, row: line.index})
+            }
+        }
+    }
+
+    // An open branch is listed instead. A link is never followed, and the way to the current
+    // folder keeps its mark, as it can go through hidden folders.
+    private mtd mayProbe(line: *ListLine)->bool
+    {
+        let entry = ref .entries[line.index]
+        return line.parent != null and
+               not line.expanded and
+               not entry.retry and
+               not entry.link and
+               not .entries[line.parent.index].doubtful and
+               (not .leadsToCurrent(entry.path) or Path.equals(entry.path, .current))
+    }
+
+    private mtd finishProbes(disk: *ExplorerFolderDisk)
+    {
+        if disk.probes.isEmpty()
+        {
+            return
+        }
+
+        let now = Time.monotonicMilliseconds()
+        for ref probe in disk.probes where .entries.contains(probe.row)
+        {
+            let entry = ref .entries[probe.row]
+            let line  = .rowAt(probe.path)
+            let asked = probe.answer != .None and disk.showHidden == .explorer.window.showHiddenItems
+            if not asked or not line or line.index != probe.row
+            {
+                entry.probeAt = 0
+                continue
+            }
+
+            if not .mayProbe(line)
+            {
+                continue
+            }
+
+            // A folder that is long to read is read again less often. Zero means that something
+            // changed since the question.
+            if entry.probeAt
+            {
+                entry.probeAt = Math.max(entry.probeAt, now + probe.elapsed * 1000)
+            }
+
+            // In doubt the mark stays: opening the folder tells.
+            line.forceExpandMark = probe.answer != .Empty
+            if probe.answer == .Empty and not line.lines.isEmpty()
+            {
+                var none: Array!{maybe *ListLine}
+                .setChildren(line, none.toSlice(), line.lines.count)
+            }
+        }
+
+        .list.invalidate()
+    }
+
     private mtd finishDisk(index: u64)
     {
         let disk = unwrap .disks[index]
@@ -939,11 +1264,26 @@ impl ExplorerFolderTree
             }
 
             if not disk.read.isEmpty() and
+               not disk.restoring and
                disk.readRow == line.index and
                Path.equals(entry.path, disk.read)
             {
                 listed = line
             }
+        }
+
+        for path in disk.changed
+        {
+            if let closed = .rowAt(deref path)
+            {
+                .entries[closed.index].probeAt = 0
+            }
+        }
+
+        .finishProbes(disk)
+        if disk.restoring
+        {
+            .finishRestore(disk)
         }
 
         if listed
@@ -995,10 +1335,13 @@ impl ExplorerFolderTree
         entry.readAt = Time.monotonicMilliseconds()
         if disk.readable
         {
+            // Saving the session asks what may be remembered of a branch; the answer is known by then.
+            .explorer.window.privacy.track(entry.path, disk.policy)
             entry.loaded         = true
             entry.doubtful       = false
             line.forceExpandMark = false
             .mergeFolders(line, disk.folders.toSlice())
+            .settleRestores(line)
             return
         }
 
@@ -1057,6 +1400,7 @@ impl ExplorerFolderTree
                 .moveFolder(row, path)
             }
 
+            .entries[row.index].link = folder.attributes.has(.ReparsePoint)
             .setHidden(row, hidden)
             rows.add(row)
         }
@@ -1299,35 +1643,61 @@ impl ExplorerFolderTree
         {
             .manualFold = false
             .revealing  = true
+            .guiding    = true
             .reveal()
         }
     }
 
-    private mtd openClickedFolder(evt: *MouseEvent)->bool
+    // Reads the mouse before the list, which would select what is pressed. Returns whether the
+    // event stops here.
+    private mtd handleMouse(evt: *MouseEvent)->bool
     {
-        if evt.button != .Left or (evt.kind != .Pressed and evt.kind != .Released)
+        let press   = evt.kind == .Pressed
+        let release = evt.kind == .Released
+        if not press and not release and evt.kind != .DoubleClick
         {
             return false
         }
 
-        let pressed = .pressed
-        .pressed = Swag.U32.Max
-        let row = .list.rowAt(evt.surfacePos)
-        if row >= .list.lineCount()
+        let row  = .list.rowAt(evt.surfacePos)
+        let line = row < .list.lineCount() ? .list.lineAt(row) : null
+        switch evt.button
         {
+        case .Left where line:
+            return .handleClick(evt, unwrap line, row)
+
+        case .Middle:
+            if release and line
+            {
+                .explorer.openPathInNewTab(.entries[line.index].path)
+            }
+
+            return true
+
+        case .Right:
+            if release
+            {
+                .showContextMenu(evt.surfacePos, line ? .entries[line.index].path.toString() : "")
+            }
+
+            return true
+
+        default:
             return false
         }
+    }
 
-        let line = unwrap .list.lineAt(row)
+    // A click opens the folder and a double click also folds it. The mark folds on its own.
+    private mtd handleClick(evt: *MouseEvent, line: *ListLine, row: u32)->bool
+    {
         let x    = .list.listView.surfaceToLocal(evt.surfacePos).x
         let text = .list.cellTextRect(row, 0)
-        let body = x >= text.x - .list.iconSize - .themeMetrics().iconText_Margin
-        if evt.kind == .Pressed
+        let body = not line.canExpand() or x >= text.x - .list.iconSize - .themeMetrics().iconText_Margin
+        switch evt.kind
         {
-            if body and evt.modifiers == .None
-            {
-                .pressed = line.index
-            }
+        case .Pressed:
+            .pressed = body and evt.modifiers == .None ? line.index : Swag.U32.Max
+            .clicked = Swag.U32.Max
 
             // The list selects what is pressed, which only a folder in its own place may be.
             if .holdsSelection(line)
@@ -1337,29 +1707,42 @@ impl ExplorerFolderTree
 
             .list.setFocusedIndex(row, ensureVisible: false)
             return true
-        }
 
-        if body and pressed == line.index
-        {
-            .openLine(line)
+        case .DoubleClick:
+
+            // The first click may have moved another row under the pointer.
+            if body and .clicked == line.index
+            {
+                .list.toggleExpand(line)
+            }
+
+            .clicked = Swag.U32.Max
+            return body
+
+        default:
+            if body and .pressed == line.index
+            {
+                .clicked = line.index
+                .openLine(line)
+            }
+
+            .pressed = Swag.U32.Max
             return true
         }
-
-        return false
     }
 
-    private mtd showContextMenu(position: Math.Point)
+    private mtd showContextMenu(position: Math.Point, path: string)
     {
-        let row = .list.rowAt(position)
-        if row < .list.lineCount()
+        let window = .explorer.window
+        let menu   = path.count ? window.createLocationMenu(path, directory: true) : MenuCtrl.createPopup(window, owner: window)
+        if path.count
         {
-            let line = unwrap .list.lineAt(row)
-            let path = .entries[line.index].path.toString()
-            if path.count
-            {
-                .explorer.window.showLocationMenu(path, position, directory: true)
-            }
+            menu.addSeparator()
         }
+
+        menu.addItem(ViewerCommands.CollapseAll)
+        menu.addItem(ViewerCommands.Refresh)
+        discard menu.doModal(position, autoDestroy: true)
     }
 }
 
@@ -1384,6 +1767,13 @@ impl IWnd for ExplorerFolderTree
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
+        if .probeTimer and evt.timer == .probeTimer
+        {
+            .stopTimer(ref .probeTimer)
+            .readBranches()
+            return
+        }
+
         if evt.timer != .timer
         {
             evt.accepted = false

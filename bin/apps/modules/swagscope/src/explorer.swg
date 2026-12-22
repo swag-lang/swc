@@ -3985,9 +3985,17 @@ impl Explorer
             return
         }
 
-        if workspace.scenes.count < ViewerWorkspace.MaxScenes
+        .openPathInNewTab(.entries[index].path)
+    }
+
+    // Opens `path` in a new tab, leaving this one as it is. The path may belong to a row of this
+    // Explorer, which the new tab can retire.
+    mtd openPathInNewTab(path: string)
+    {
+        let workspace = .window.workspace
+        if workspace and path.count and workspace.scenes.count < ViewerWorkspace.MaxScenes
         {
-            workspace.openDocument(.entries[index].path, newTab: true)
+            workspace.openDocument(String.from(path), newTab: true)
         }
     }
 

@@ -135,6 +135,13 @@ func startFileIndex(root: string, refresh: bool) fail
 
 func fileIndexStatus(root: string)->IndexStatus => g_FileIndexes.status(root)
 
+func fileIndexPaused()->bool
+{
+    g_FileIndexes.mutex.lock()
+    defer g_FileIndexes.mutex.unlock()
+    return g_FileIndexes.realtime != 0
+}
+
 func readIndexedVolumeMetadata(index: *FileIndex.Index, root: string)->bool
 {
     var stamp: FileIndex.JournalStamp

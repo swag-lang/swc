@@ -1099,6 +1099,10 @@ impl Index
             {
                 .allocationKnown = version.allocatedSize(ref .allocated)
                 .linkKey = version.hardLinkKey()
+                if not .identity
+                {
+                    .identity = fileReference(version)
+                }
             }
         }
     }

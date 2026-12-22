@@ -644,6 +644,126 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(resumed.hasMore and resumed.projection.duplicateGroups == 1 and resumed.projection.rows.count == 2)
 }
 
+// Journal changes update the existing totals, map and content groups.
+#test
+{
+    let root = makeUsageFixture()
+    defer discard catch Directory.delete(root, recurse: true)
+    var worker: Worker
+    worker.paths.add(root)
+    worker.disableCache = true
+    var request = WorkRequest{scan: true, reset: true, project: true, query: {mode: .Duplicates}}
+    var result = expect worker.run(ref request)
+    request.reset = false
+    while result.hasMore or result.resultsPending
+    {
+        request.scan = result.hasMore
+        result = expect worker.run(ref request)
+    }
+
+    Swag.require(result.projection.root.bytes == 18 and result.projection.duplicateGroups == 1)
+    request.scan = false
+    worker.live = {}
+    worker.live.volumes.add({state: LiveState.Following})
+    let rootEntry = ref worker.model.entries[1]
+    rootEntry.journal = 0
+    rootEntry.reference = 100
+    discard worker.live.volumes[0].directories.add(100, 1)
+    for ref entry in worker.model.entries.toSlice()[2 to]
+    {
+        entry.journal = 0
+    }
+
+    let first = Path.combine(root, "a.txt")
+    let originalCount = worker.model.entries.count
+    expect File.writeAllText(first, "edited")
+    worker.live.volumes[0].changes.add({parentIdentity: 100, name: "a.txt"})
+    worker.live.apply(ref worker.model, 0, limit: 128)
+    result = expect worker.run(ref request)
+    while result.resultsPending
+    {
+        result = expect worker.run(ref request)
+    }
+    Swag.require(result.projection.root.bytes == 18 and result.projection.duplicateGroups == 0)
+    Swag.require(worker.duplicates.cursor == originalCount and worker.model.entries.count == originalCount)
+
+    let replacement = Path.combine(root, "another.bin")
+    expect File.writeAllText(first, "longer-content")
+    expect File.writeAllText(replacement, "longer-content")
+    with let volume = ref worker.live.volumes[0]
+    {
+        .seen.clear()
+        .changes.add({parentIdentity: 100, name: "a.txt"})
+        .changes.add({parentIdentity: 100, name: "another.bin", namespaceChanged: true})
+    }
+    while not worker.live.volumes[0].changes.isEmpty()
+    {
+        worker.live.apply(ref worker.model, 0, limit: 128)
+    }
+    result = expect worker.run(ref request)
+    while result.resultsPending
+    {
+        result = expect worker.run(ref request)
+    }
+    Swag.require(result.projection.root.files == 4 and result.projection.root.bytes == 40)
+    Swag.require(result.projection.map[0].bytes == 40 and result.projection.duplicateGroups == 1)
+    let binary = unwrap result.projection.typeIndex.tryFind(String.from(".bin"))
+    Swag.require(result.projection.types[binary.value].bytes == 20)
+    Swag.require(worker.model.pending.isEmpty())
+
+    expect File.delete(first)
+    worker.live.volumes[0].seen.clear()
+    worker.live.volumes[0].changes.add({parentIdentity: 100, name: "a.txt", namespaceChanged: true})
+    worker.live.apply(ref worker.model, 0, limit: 128)
+    result = expect worker.run(ref request)
+    Swag.require(result.projection.root.files == 3 and result.projection.root.bytes == 26)
+    Swag.require(result.projection.map[0].bytes == 26 and result.projection.duplicateGroups == 0)
+    Swag.require(worker.model.pending.isEmpty())
+}
+
+#static if WINDOWS
+{
+    #test
+    {
+        let root = makeUsageFixture()
+        defer discard catch Directory.delete(root, recurse: true)
+        var model = scanFixture([root])
+        var live: LiveScan
+        live.volumes.add({state: LiveState.Following})
+        var nested: u32
+        for ref entry, id in model.entries.toSlice()[1 to]
+        {
+            entry.journal = 0
+            live.track(ref model, cast(u32, id + 1))
+            if entry.name == "nested"
+            {
+                nested = cast(u32, id + 1)
+            }
+        }
+        Swag.require(nested and model.entries[nested].reference)
+        let before = model.entries.count
+        let rootReference = model.entries[1].reference
+        let identity = model.entries[nested].reference
+        let renamed = Path.combine(root, "renamed")
+        expect File.move(renamed, Path.combine(root, "nested"))
+        with let volume = ref live.volumes[0]
+        {
+            .changes.add({identity: identity, parentIdentity: rootReference, name: "nested", namespaceChanged: true})
+            .changes.add({identity: identity, parentIdentity: rootReference, name: "renamed", namespaceChanged: true})
+        }
+        while not live.volumes[0].changes.isEmpty()
+        {
+            live.apply(ref model, 0, limit: 128)
+        }
+        Swag.require(model.entries.count == before and model.pending.isEmpty())
+        Swag.require(model.entries[nested].path == renamed and model.entries[0].bytes == 18)
+        for id in model.entries[nested].children
+        {
+            Swag.require(Path.equals(Path.directoryName(model.entries[id].path) orelse "", renamed))
+        }
+    }
+}
+
 // The same partial-scan metadata is exported in both report formats.
 #test
 {

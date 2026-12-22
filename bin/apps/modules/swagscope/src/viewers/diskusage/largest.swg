@@ -34,7 +34,6 @@ struct LargestScan
     query: Query
     cursor: u64
     matches: u64
-    inside: Array!{bool}
     ranked: PriorityQueue!{RankedFile}
 }
 
@@ -56,10 +55,8 @@ impl LargestScan
         {
             let id = cast(u32, .cursor)
             let entry = ref model.entries[id]
-            let inside = id == query.visibleRoot or (id != 0 and .inside[entry.parent])
-            .inside.add(inside)
             .cursor += 1
-            if not inside or entry.directory or not query.matches(entry)
+            if entry.removed or entry.directory or not query.matches(entry) or not model.containsEntry(query.visibleRoot, id)
             {
                 continue
             }

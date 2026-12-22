@@ -25,7 +25,7 @@ func createReport(model: *const Model, paths: [..] const String, partial: bool)-
     var result: #returntype
     result.locations.add(paths)
     result.partial = partial or model.failures != 0
-    for entry in model.entries.toSlice()[1 to]
+    for entry in model.entries.toSlice()[1 to] where not entry.removed
     {
         result.entries.add({path: entry.path,
                             directory: entry.directory,

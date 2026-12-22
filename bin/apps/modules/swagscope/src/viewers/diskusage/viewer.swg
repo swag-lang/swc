@@ -69,6 +69,9 @@ struct Panel
     exportPending:           String
     revealPending:           String
     revealDirectory:         bool
+    live:                    LiveState
+    livePending:             bool
+    liveTimer:               maybe *Timer
     nextPath:                String
     updating:                bool
     requestRevision:         u64
@@ -382,6 +385,9 @@ impl Panel
 
     mtd refresh()
     {
+        .stopTimer(ref .liveTimer)
+        .live = .Unavailable
+        .livePending = false
         .cached = false
         .volumeMetadata = false
         .folderScan = false
@@ -418,7 +424,9 @@ impl Panel
         }
 
         let scan = .state == .Running
+        let follow = .livePending and .state == .Complete
         if not scan and
+           not follow and
            not .projectPending and
            not .resultsPending and
            .exportPending.isEmpty() and
@@ -430,6 +438,7 @@ impl Panel
         .request = {query: .query,
                     reset: .resetPending,
                     scan: scan,
+                    live: follow,
                     project: .projectPending,
                     exportPath: #move .exportPending,
                     revealPath: #move .revealPending,
@@ -439,6 +448,7 @@ impl Panel
         .query.reveal      = false
         .resetPending      = false
         .projectPending    = false
+        .livePending       = false
         let panel = me
         .work.start(func|panel|()->WorkResult fail
         {
@@ -659,6 +669,8 @@ impl Panel
 
     private mtd retire()->bool
     {
+        .stopTimer(ref .liveTimer)
+        .livePending = false
         if not .work.retire()
         {
             return false
@@ -740,6 +752,15 @@ impl Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onTimerEvent(evt: *TimerEvent)
+    {
+        if evt.timer == .liveTimer and .state == .Complete and not .cleaning and not fileIndexPaused()
+        {
+            .livePending = true
+            .schedule()
+        }
+    }
+
     mtd impl onCommandEvent(evt: *CommandEvent)
     {
         evt.accepted = evt.id == FilterTypeAction or evt.id == TypeSortAction
@@ -766,6 +787,7 @@ private impl IWnd for Panel
             .cached = outcome.cached
             .volumeMetadata = outcome.volumeMetadata
             .folderScan = outcome.folderScan
+            .live = outcome.live
             if .displayRevision == .requestRevision
             {
                 .resultsPending = outcome.resultsPending
@@ -798,6 +820,18 @@ private impl IWnd for Panel
                 .state = .Complete
             }
 
+            if outcome.liveWatching and .state == .Complete
+            {
+                if not .liveTimer
+                {
+                    .liveTimer = .addTimer(250_ms)
+                }
+            }
+            else
+            {
+                .stopTimer(ref .liveTimer)
+            }
+            .livePending = .livePending or (outcome.liveMore and .state == .Complete)
             .nextPath = #move outcome.path
         }
 
@@ -806,6 +840,11 @@ private impl IWnd for Panel
             .discarded = #move .projected
             .projected = #move outcome.projection
             .awaitingFirstProjection = false
+            .query.visibleRoot = .projected.root.id
+            if outcome.selectionRemoved
+            {
+                .clearSelection()
+            }
             .publishProjection()
         }
         else
@@ -819,6 +858,7 @@ private impl IWnd for Panel
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
+        .stopTimer(ref .liveTimer)
         .work.task.cancel()
         .executor.close()
     }

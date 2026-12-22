@@ -24,6 +24,7 @@ struct Texts
     ui_MixedScan:         string = "NTFS (MFT) and folder scans"
     ui_Cached:            string = "Saved snapshot · % files"
     ui_CachedHint:        string = "Refresh the scan to check for changes."
+    ui_LiveStale:         string = "Live updates interrupted"
     ui_Partial:           string = "% incomplete folders"
     ui_OmittedRows:       string = "% rows hidden by the display limit. Narrow the search to see them."
     ui_Amount:            string = "% analyzed"

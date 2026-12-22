@@ -21,6 +21,10 @@ struct Entry
     link:              bool
     sharedAllocation:  bool
     extension:         String
+    linkKey:           String
+    reference:         u64
+    journal:           u32 = NoEntry
+    removed:           bool
 }
 
 struct FolderRequest
@@ -28,6 +32,7 @@ struct FolderRequest
     entry:        u32
     path:         String
     readCapacity: bool
+    live:         bool
 }
 
 struct Model
@@ -35,7 +40,9 @@ struct Model
     entries:     Array!{Entry}
     pending:     Array!{FolderRequest}
     mountPoints: HashSet!{String}
-    seenLinks:   HashSet!{String}
+    linkGroups:  HashTable!{String, Array!{u32}}
+    fileTypes:   HashTable!{String, FileType}
+    tracksTypes: bool
     space:       Directory.VolumeSpace
     failures:    u64
 }
@@ -72,6 +79,7 @@ impl Model
     mtd reset(paths: [..] const String)
     {
         deref me = {}
+        .tracksTypes = true
         #static if #os == Swag.TargetOs.Linux
         {
             let drives = catch Directory.drives() orelse {}
@@ -129,72 +137,142 @@ impl Model
         let link      = info.attributes.has(.ReparsePoint)
         .entries[parent].children.add(index)
 
-        .entries.resize(.entries.count + 1)
-        with let entry = .entries.backPtr()
+        var name = String.from(Path.fileName(info.fullName) orelse info.fullName.toString())
+        .entries.add({path: #move info.fullName, name: #move name, parent: parent, directory: directory, link: link,
+                      reference: indexed.identity, journal: .entries[parent].journal})
+        if directory
         {
-            .path      = #move info.fullName
-            .name      = Path.fileName(.path) orelse .path.toString()
-            .parent    = parent
-            .directory = directory
-            .link      = link
-            if directory
-            {
-                .mountPoint = me.mountPoints.contains(.path)
-                return
-            }
+            .entries[index].mountPoint = .mountPoints.contains(.entries[index].path)
+            return
+        }
 
-            .bytes     = info.size
-            .files     = 1
-            .extension = String.toLower(Path.extension(.name))
-            .allocated = indexed.allocated
-            .unknownAllocation = .link or indexed.allocationKnown ? 0 : 1
-            let key = indexed.linkKey
-            if key.count and not .unknownAllocation
-            {
-                .sharedAllocation = me.seenLinks.contains(key)
-                if .sharedAllocation
-                {
-                    .allocated = 0
-                }
-                else
-                {
-                    me.seenLinks.add(key)
-                }
-            }
+        .entries[index].extension = String.toLower(Path.extension(.entries[index].name))
+        .attachFile(index, info.size, indexed)
+    }
 
-            var ancestor = parent
-            while ancestor != NoEntry
+    mtd attachFile(id: u32, bytes: u64, indexed: *const FileIndex.Entry)
+    {
+        let entry = ref .entries[id]
+        entry.bytes = bytes
+        entry.files = 1
+        entry.allocated = indexed.allocated
+        entry.unknownAllocation = entry.link or indexed.allocationKnown ? 0 : 1
+        entry.linkKey = indexed.linkKey
+        entry.sharedAllocation = false
+        if entry.linkKey.count and not entry.unknownAllocation
+        {
+            let group = .linkGroups.add(entry.linkKey, Array!{u32}{}, updateValue: false)
+            entry.sharedAllocation = not group.value.isEmpty()
+            if entry.sharedAllocation
             {
-                let aggregate = ref me.entries[ancestor]
-                aggregate.bytes             += .bytes
-                aggregate.allocated         += .allocated
-                aggregate.files             += 1
-                aggregate.unknownAllocation += .unknownAllocation
-                ancestor                    = aggregate.parent
+                entry.allocated = 0
+            }
+            group.value.add(id)
+        }
+        .adjustAncestors(entry, add: true)
+    }
+
+    mtd detachFile(id: u32)->u32
+    {
+        let entry = ref .entries[id]
+        .adjustAncestors(entry, add: false)
+        if let group = .linkGroups.tryFind(entry.linkKey)
+        {
+            .removeChild(ref group.value, id)
+            if group.value.isEmpty()
+            {
+                .linkGroups.remove(entry.linkKey)
+            }
+            else if not entry.sharedAllocation
+            {
+                let owner = ref .entries[group.value[0]]
+                .adjustAncestors(owner, add: false)
+                owner.allocated = entry.allocated
+                owner.sharedAllocation = false
+                .adjustAncestors(owner, add: true)
+                return group.value[0]
             }
         }
+        return NoEntry
+    }
+
+    mtd adjustAncestors(entry: *const Entry, add: bool)
+    {
+        if .tracksTypes and not entry.directory
+        {
+            if add
+            {
+                let totals = .fileTypes.add(entry.extension, FileType{name: entry.extension}, updateValue: false)
+                totals.value.bytes += entry.bytes
+                totals.value.allocated += entry.allocated
+                totals.value.unknownAllocation += entry.unknownAllocation
+                totals.value.files += entry.files
+            }
+            else
+            {
+                let totals = unwrap .fileTypes.tryFind(entry.extension)
+                totals.value.bytes -= entry.bytes
+                totals.value.allocated -= entry.allocated
+                totals.value.unknownAllocation -= entry.unknownAllocation
+                totals.value.files -= entry.files
+                if not totals.value.files
+                {
+                    .fileTypes.remove(entry.extension)
+                }
+            }
+        }
+
+        var ancestor = entry.parent
+        while ancestor != NoEntry
+        {
+            let aggregate = ref .entries[ancestor]
+            if add
+            {
+                aggregate.bytes             += entry.bytes
+                aggregate.allocated         += entry.allocated
+                aggregate.files             += entry.files
+                aggregate.unknownAllocation += entry.unknownAllocation
+            }
+            else
+            {
+                aggregate.bytes             -= entry.bytes
+                aggregate.allocated         -= entry.allocated
+                aggregate.files             -= entry.files
+                aggregate.unknownAllocation -= entry.unknownAllocation
+            }
+            ancestor = aggregate.parent
+        }
+    }
+
+    mtd const removeChild(children: *Array!{u32}, id: u32)
+    {
+        for child, index in children where child == id
+        {
+            children.removeAtOrdered(index)
+            break
+        }
+    }
+
+    mtd const containsEntry(root, id: u32)->bool
+    {
+        if root == 0
+        {
+            return true
+        }
+        var current = id
+        while current != NoEntry
+        {
+            if current == root
+            {
+                return true
+            }
+            current = .entries[current].parent
+        }
+        return false
     }
 
     mtd const visitFiles(root: u32, visit: func||(u32))
     {
-        if root == 0
-        {
-            for entry, index in .entries
-            {
-                if Swag.isCancelled()
-                {
-                    return
-                }
-
-                if not entry.directory
-                {
-                    visit(cast(u32, index))
-                }
-            }
-
-            return
-        }
-
         var folders: Array!{u32}
         folders.add(root)
         while not folders.isEmpty() and not Swag.isCancelled()

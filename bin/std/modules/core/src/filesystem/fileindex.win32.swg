@@ -239,11 +239,6 @@ private const UsnNamespaceReasons = UsnNameReasons | UsnRenameOld | UsnHardLinkC
 
 func directoryReferenceNative(path: string)->u64
 {
-    if Env.isSandboxed()
-    {
-        return 0
-    }
-
     let handle = catch File.openMetadataHandleNative(path) { return 0 }
     defer CloseHandle(handle)
     var identity: FILE_ID_INFO

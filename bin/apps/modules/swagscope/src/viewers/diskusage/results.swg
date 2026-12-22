@@ -11,6 +11,7 @@ private struct UsageSummary
     files:                  u64
     failedDirectories:      u64
     partial:                bool
+    live:                   LiveState
 }
 
 private struct FilterOptions
@@ -158,12 +159,20 @@ impl Panel
             status += " · "
             status += Format.toString(labels.ui_Partial, Viewer.groupThousands(.projected.failures))
         }
+        if .state == .Complete and .live == .Stale
+        {
+            status += " · "
+            status += labels.ui_LiveStale
+        }
 
         var details = showScanInDetails ? Format.toString("%\n%", status, scan) : status
-        if .cached and .state == .Complete
+        if .state == .Complete and .live != .Following
         {
-            details += "\n"
-            details += labels.ui_CachedHint
+            if .live == .Stale or .cached
+            {
+                details += "\n"
+                details += labels.ui_CachedHint
+            }
         }
         if .query.mode == .Duplicates and .projected.duplicateSkipped
         {
@@ -344,7 +353,8 @@ impl Panel
                                                let root = ref panel.projected.root
                                                try receive(UsageSummary{root.bytes, root.allocated, root.unknownAllocation,
                                                                         root.files, panel.projected.failures,
-                                                                        panel.state != .Complete or panel.cached or panel.projected.failures != 0})
+                                                                        panel.state != .Complete or panel.cached or panel.projected.failures != 0 or panel.live == .Stale,
+                                                                        panel.live})
                                            }
                                        }}
         let filter = Commands.Binding{spec: {name: "scope.diskUsage.filterDiskUsage",

@@ -14,6 +14,7 @@ ui_Stopped Analyse arrêtée · % fichiers
 ui_Complete % fichiers
 ui_Cached Instantané · % fichiers
 ui_CachedHint Relancez l’analyse pour vérifier les changements.
+ui_LiveStale Mises à jour en direct interrompues
 ui_Partial % dossiers incomplets
 ui_Amount % analysés
 ui_Logical Taille logique

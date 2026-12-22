@@ -14,6 +14,7 @@ struct WorkRequest
     query:           Query
     reset:           bool
     scan:            bool
+    live:            bool
     project:         bool
     exportPath:      String
     revealPath:      String
@@ -33,6 +34,10 @@ struct WorkResult
     cached:     bool
     volumeMetadata: bool
     folderScan: bool
+    live:       LiveState
+    liveMore:   bool
+    liveWatching: bool
+    selectionRemoved: bool
 }
 
 struct Worker
@@ -43,6 +48,9 @@ struct Worker
     collapsedMatches: HashSet!{u32}
     duplicates:      DuplicateScan
     largest:         LargestScan
+    live:            LiveScan
+    liveProject:     bool
+    currentLive:     bool
     nextProjection:  u64
     breakdown:       BreakdownCache
     index:           FileIndex.Index
@@ -68,22 +76,57 @@ impl Worker
             .reset()
         }
 
-        if request.scan
+        let follow = request.live and not fileIndexPaused()
+        if request.scan or (follow and .scanPending())
         {
             .advance()
         }
+        if follow and not .scanPending()
+        {
+            result.liveMore = .live.poll(ref .model) or .scanPending()
+        }
+        else
+        {
+            result.liveMore = follow and .scanPending() and not request.scan
+        }
 
-        result.hasMore = .index.scanning() or .cursor < .index.count() or .pendingSave or not .model.pending.isEmpty()
+        if .live.dirty
+        {
+            .live.dirty = false
+            .liveProject = true
+            .cached = false
+            .largest = {}
+            .breakdown = {}
+        }
+        for id in .live.changed
+        {
+            .duplicates.invalidate(ref .model, id)
+        }
+        .live.changed.clear()
+
+        result.hasMore = .scanPending()
         result.cached = .cached
         result.volumeMetadata = .usedVolume
         result.folderScan = .usedFolders
+        result.live = .live.state()
+        result.liveWatching = .live.watching()
         if Swag.isCancelled()
         {
             return result
         }
 
+        var query = request.query
+        if query.visibleRoot >= .model.entries.count or .model.entries[query.visibleRoot].removed
+        {
+            query.visibleRoot = 0
+        }
+        result.selectionRemoved = query.selected < .model.entries.count and .model.entries[query.selected].removed
+        if result.selectionRemoved
+        {
+            query.selected = NoEntry
+        }
         var resultsChanged: bool
-        switch #complete request.query.mode
+        switch #complete query.mode
         {
         case .Tree:
             break
@@ -96,7 +139,7 @@ impl Worker
             }
         case .Largest:
             let before = .largest.cursor
-            .largest.advance(ref .model, ref request.query)
+            .largest.advance(ref .model, ref query)
             result.resultsPending = .largest.cursor < .model.entries.count
             resultsChanged = before != .largest.cursor
         }
@@ -128,9 +171,9 @@ impl Worker
             }
         }
 
-        if request.query.reveal and request.query.selected < .model.entries.count
+        if query.reveal and query.selected < .model.entries.count
         {
-            var id = .model.entries[request.query.selected].parent
+            var id = .model.entries[query.selected].parent
             while id != NoEntry
             {
                 .expanded.add(id)
@@ -147,21 +190,25 @@ impl Worker
         let now = Time.monotonicMicroseconds()
         let scanningUpdate = request.scan and (not result.hasMore or now >= .nextProjection)
         let resultsUpdate = resultsChanged and (now >= .nextProjection or (not request.scan and not result.resultsPending))
-        if not Swag.isCancelled() and (request.project or resultsUpdate or scanningUpdate)
+        if not Swag.isCancelled() and (request.project or resultsUpdate or scanningUpdate or (.liveProject and now >= .nextProjection))
         {
             var builder = ProjectionBuilder{model: ref .model,
-                                            query: ref request.query,
+                                            query: ref query,
                                             result: ref result.projection,
                                             expanded: ref .expanded,
                                             collapsedMatches: ref .collapsedMatches}
-            builder.build(ref .duplicates.report, request.query.mode == .Duplicates and not result.resultsPending,
+            builder.build(ref .duplicates, query.mode == .Duplicates and not result.resultsPending,
                           ref .largest, ref .breakdown)
             let finish = Time.monotonicMicroseconds()
             .nextProjection = finish + Math.max(280_000, (finish - now) * 2)
+            .liveProject = not result.projection.ready
         }
 
         return result
     }
+
+    private mtd const scanPending()->bool
+        => .index.scanning() or .cursor < .index.count() or .pendingSave or not .model.pending.isEmpty()
 
     private mtd advance()
     {
@@ -206,12 +253,25 @@ impl Worker
                     break
                 }
 
-                let folder = .model.pending.popBack()
+                var folder = .model.pending.popBack()
+                if folder.live
+                {
+                    if .model.entries[folder.entry].removed
+                    {
+                        continue
+                    }
+                    folder.path = .model.entries[folder.entry].path
+                }
                 .index = {}
                 .entryMap.clear()
                 .cursor   = 0
                 .rootPath = folder.path
-                let cachePath = .allowCache ? catch FileIndexCache.path(folder.path) orelse String{} : String{}
+                .currentLive = folder.live
+                if not folder.live
+                {
+                    .live.watch(ref .model, folder.entry)
+                }
+                let cachePath = .allowCache and not folder.live ? catch FileIndexCache.path(folder.path) orelse String{} : String{}
                 var loaded: bool
                 if cachePath.count
                 {
@@ -232,8 +292,8 @@ impl Worker
                 }
                 else
                 {
-                    if not (.allowCache and readIndexedVolumeMetadata(ref .index, folder.path)) and
-                       not .index.tryVolumeMetadata(folder.path)
+                    if folder.live or (not (.allowCache and readIndexedVolumeMetadata(ref .index, folder.path)) and
+                       not .index.tryVolumeMetadata(folder.path))
                     {
                         catch .index.begin(folder.path, allocations: true) as error
                         {
@@ -241,7 +301,7 @@ impl Worker
                             continue
                         }
                     }
-                    .pendingSave = not .disableCache
+                    .pendingSave = not folder.live and not .disableCache
                 }
 
                 if .index.usesVolumeMetadata()
@@ -249,7 +309,7 @@ impl Worker
                     .model.failures += .index.failures()
                     .usedVolume = true
                 }
-                else
+                else if not folder.live
                 {
                     .usedFolders = true
                 }
@@ -269,6 +329,8 @@ impl Worker
             var info = .index.info(id)
             let next = cast(u32, .model.entries.count)
             .model.publishEntry(.entryMap[item.parent], ref info, ref item)
+            .live.track(ref .model, next)
+            .live.dirty = .live.dirty or .currentLive
             .entryMap.add(next)
             .cursor += 1
         }
@@ -288,6 +350,9 @@ impl Worker
         .cursor         = 0
         .nextProjection = 0
         .breakdown      = {}
+        .live           = {}
+        .liveProject    = false
+        .currentLive    = false
         .model.reset(.paths.toSlice())
         .expanded.clear()
         .collapsedMatches.clear()

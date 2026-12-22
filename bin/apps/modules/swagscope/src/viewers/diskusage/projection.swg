@@ -191,7 +191,7 @@ private func displayEntry(id: u32, entry: *const Entry)->DisplayEntry
 
 impl ProjectionBuilder
 {
-    mtd build(duplicates: *const DuplicateReport, duplicatesReady: bool, largest: *const LargestScan, cache: *BreakdownCache)
+    mtd build(duplicates: *const DuplicateScan, duplicatesReady: bool, largest: *const LargestScan, cache: *BreakdownCache)
     {
         let root = .query.visibleRoot
         .result.root             = displayEntry(root, ref .model.entries[root])
@@ -200,7 +200,7 @@ impl ProjectionBuilder
         .result.allocated        = .query.allocated
         .result.mode             = .query.mode
         .result.filtered         = .query.hasFilter()
-        .result.duplicateGroups  = duplicates.groups.count
+        .result.duplicateGroups  = duplicates.groupCount()
         .result.duplicateSkipped = duplicates.skipped
         .result.duplicatesReady  = duplicatesReady
 
@@ -211,12 +211,24 @@ impl ProjectionBuilder
                      cache.typeSort == .query.typeSort and
                      cache.typeDescending == .query.typeDescending
         let filteredTree = .query.mode == .Tree and .query.hasFilter()
-        if not cached or filteredTree
+        let rootChildren = ref .model.entries[0].children
+        let wholeModel = root == 0 or (rootChildren.count == 1 and rootChildren[0] == root)
+        let useTotals = not cached and .model.tracksTypes and wholeModel
+        if useTotals
+        {
+            for extension, totals in .model.fileTypes
+            {
+                discard extension
+                .result.types.add(totals)
+            }
+        }
+        let gatherTypes = not cached and not useTotals
+        if gatherTypes or filteredTree
         {
             var types: HashTable!{String, u64}
-            let visit = func|builder = me, cached, filteredTree, root, types = ref types|(id: u32)
+            let visit = func|builder = me, gatherTypes, filteredTree, root, types = ref types|(id: u32)
             {
-                if not cached
+                if gatherTypes
                 {
                     builder.addFileType(types, id)
                 }
@@ -237,9 +249,9 @@ impl ProjectionBuilder
 
         if .query.mode == .Duplicates
         {
-            for group, number in duplicates.groups
+            for number in duplicates.groupCount()
             {
-                for id in group.entries where .matches(id)
+                for id in duplicates.groupMembers(number) where .matches(id)
                 {
                     .appendRow(id, 0, cast(u32, number + 1))
                 }

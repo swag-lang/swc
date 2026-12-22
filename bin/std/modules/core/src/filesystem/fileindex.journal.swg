@@ -45,3 +45,38 @@ func readJournalChanges(path: string, cursor: *JournalStamp, changes: *Array!{Jo
 // Returns the 64-bit NTFS journal reference of an existing directory.
 // Returns zero when that directory cannot be identified.
 func directoryReference(path: string)->u64 => directoryReferenceNative(path)
+
+// Returns the 64-bit NTFS journal reference held by a file version, or zero when unavailable.
+func fileReference(version: File.Version)->u64 => version.host == .Windows ? version.id[0] : 0
+
+// Replaces `paths` with the full NTFS hard-link names of a file in its local volume.
+// Returns false without changing `paths` when enumeration is unavailable.
+func hardLinkPaths(path: string, paths: *Array!{String})->bool
+{
+    if Env.isSandboxed()
+    {
+        return false
+    }
+
+    let mount = volumeLocation(path)
+    if mount.root.isEmpty()
+    {
+        return false
+    }
+
+    var names: Array!{String}
+    if not volumeLinksNative(path, ref names)
+    {
+        return false
+    }
+    for ref name in names
+    {
+        if name.count < 2 or not Path.isDirectorySeparator(name[0])
+        {
+            return false
+        }
+        deref name = catch Path.absolute(Path.combine(mount.root, name.toString()[1 to])) { return false }
+    }
+    deref paths = #move names
+    return true
+}

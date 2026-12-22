@@ -99,6 +99,7 @@ public struct RegExp
         innerScan:          Regex.Prefilter       // The scan for a literal every match must contain.
         innerPrefix:        Regex.Program         // Reverse program of the pattern before that literal.
         innerDfa:           Regex.Dfa             // The automaton that runs it.
+        innerAlphabet:      Regex.ByteSet         // Every byte that part of the pattern can consume.
         useInner:           bool                  // Whether looking for the inner literal beats looking for a start byte.
         forwardDfa:         Regex.Dfa             // The automaton that finds where a match ends.
         reverseDfa:         Regex.Dfa             // The automaton that finds where it starts.
@@ -537,6 +538,15 @@ public impl RegExp
     }
 }
 
+// What one search for an occurrence established.
+private struct SpanSearch
+{
+    found: bool     // Whether there is an occurrence, between 'start' and 'end'.
+    quit:  bool     // Whether an automaton gave up, so that nothing is established.
+    start: u64
+    end:   u64
+}
+
 private impl RegExp
 {
     mtd clearMatchResult(subject: string)
@@ -580,6 +590,17 @@ private impl RegExp
         .innerScan   = scan
         .innerPrefix = try Regex.Program.compile(ast, true, inner.prefixRoot, expansionSteps)
         .useInner    = true
+
+        // The instructions of the prefix come before the loop that skips to a later start.
+        .innerAlphabet = {}
+        for pc in .innerPrefix.startUnanchored
+        {
+            let kind = .innerPrefix.insts[pc].kind
+            if kind == .ByteRange or kind == .ByteSet
+            {
+                .innerPrefix.addAcceptedBytes(pc, ref .innerAlphabet)
+            }
+        }
     }
 
     // Runs the engines over one subject and keeps what they found.
@@ -711,101 +732,102 @@ private impl RegExp
             return true
         }
 
-        if .useInner and not anchored
+        let step = .spanAt(hay, start, limit, anchored)
+        .automataAnswered = not step.quit
+        if not step.found
         {
-            return .searchWithInnerLiteral(hay, start, limit)
+            return false
+        }
+
+        return .recordSpan(hay, step.start, step.end, limit)
+    }
+
+    // Finds the leftmost occurrence at or after 'at' the cheapest way the pattern allows.
+    mtd spanAt(hay: [..] const u8, at, limit: u64, anchored: bool)->SpanSearch
+    {
+        // A pattern that can only match at the start of the subject is searched there and
+        // nowhere else, whatever the caller asked for.
+        if anchored or .program.anchoredStart
+        {
+            return foundSpan(at, .forwardDfa.searchAnchoredEnd(ref .program, hay, at, limit))
+        }
+
+        if .useInner
+        {
+            return .innerSpanAt(hay, at, limit)
         }
 
         // A scan that names the offsets a match can begin at answers the question the reverse
-        // automaton is there for, so the search is anchored at each of them and read forwards
-        // only. It is worth it while the scan stops rarely enough that one anchored attempt per
-        // hit costs less than the walk backwards it replaces.
-        if not anchored and .anchorOnCandidates
+        // automaton is there for. It is worth it while the scan stops rarely enough that one
+        // anchored attempt per hit costs less than the walk backwards it replaces.
+        if .anchorOnCandidates
         {
-            return .searchFromCandidates(hay, start, limit)
+            return .candidateSpanAt(hay, at, limit)
         }
 
-        // A pattern that can only match at the start of the subject is searched there and
-        // nowhere else, whatever the caller asked for.
-        let anchoredSearch = anchored or .program.anchoredStart
+        return .twoPassSpanAt(hay, at, limit)
+    }
 
-        let forward = .forwardDfa.searchForward(ref .program, ref .prefilter, hay, start, limit, anchoredSearch)
-        if forward.quit
+    // Reads forwards for the end of the leftmost occurrence, then backwards for its start.
+    //
+    // This is the search whose cost never exceeds the length of the subject, so the two
+    // cheaper ones hand over to it when their attempts stop paying.
+    mtd twoPassSpanAt(hay: [..] const u8, at, limit: u64)->SpanSearch
+    {
+        let forward = .forwardDfa.searchForward(ref .program, ref .prefilter, hay, at, limit, false)
+        if forward.quit or not forward.found
         {
-            return false
+            return {quit: forward.quit}
         }
 
-        .automataAnswered = true
-        if not forward.found
+        let backward = .reverseDfa.searchReverse(ref .reverse, hay, at, forward.end)
+        if backward.quit or not backward.found
         {
-            return false
+            return {quit: true}
         }
 
-        var matchStart = start
-        if not anchoredSearch
-        {
-            let backward = .reverseDfa.searchReverse(ref .reverse, hay, start, forward.end)
-            if backward.quit
-            {
-                .automataAnswered = false
-                return false
-            }
-
-            if not backward.found
-            {
-                .automataAnswered = false
-                return false
-            }
-
-            matchStart = backward.start
-        }
-
-        return .recordSpan(hay, matchStart, forward.end, limit)
+        return {found: true, start: backward.start, end: forward.end}
     }
 
     // Tries the pattern at each offset the scan names, reading forwards only.
     //
     // The offsets come in order, so the first one that matches is the leftmost match, and its
     // start is where the attempt began — nothing has to be read backwards to find it.
-    mtd searchFromCandidates(hay: [..] const u8, start, limit: u64)->bool
+    mtd candidateSpanAt(hay: [..] const u8, at, limit: u64)->SpanSearch
     {
-        var at = start
+        var scanAt = at
+        .forwardDfa.walked = 0
 
-        while at <= limit
+        while scanAt <= limit
         {
-            let candidate = .prefilter.find(hay, at)
+            let candidate = .prefilter.find(hay, scanAt)
             if candidate >= limit
             {
-                .automataAnswered = true
-                return false
+                break
             }
 
-            // A scan that decides its own matches has already answered; only the capture
-            // groups are left to read.
+            // A scan that decides its own matches has already answered.
             if .prefilter.complete
             {
-                .automataAnswered = true
-                return .recordSpan(hay, candidate, candidate + .prefilter.spanLength, limit)
+                return {found: true, start: candidate, end: candidate + .prefilter.spanLength}
             }
 
             let end = .forwardDfa.searchAnchoredEnd(ref .program, hay, candidate, limit)
-            if end == Regex.QuitOffset
-            {
-                .automataAnswered = false
-                return false
-            }
-
             if end != Regex.NoOffset
             {
-                .automataAnswered = true
-                return .recordSpan(hay, candidate, end, limit)
+                return foundSpan(candidate, end)
             }
 
-            at = candidate + 1
+            // No match starts before the next offset, so the search over the rest does not
+            // have to go back to where this one began.
+            scanAt = candidate + 1
+            if exceedsWalkBudget(.forwardDfa.walked, scanAt - at)
+            {
+                return .twoPassSpanAt(hay, scanAt, limit)
+            }
         }
 
-        .automataAnswered = true
-        return false
+        return {}
     }
 
     // Looks for the literal every match must contain, and works outwards from each hit.
@@ -814,47 +836,62 @@ private impl RegExp
     // prefix gives the earliest offset a match could start at, and the ordinary forward
     // automaton then confirms it and finds the end. A hit that leads nowhere costs the two
     // short walks and the scan moves on.
-    mtd searchWithInnerLiteral(hay: [..] const u8, start, limit: u64)->bool
+    mtd innerSpanAt(hay: [..] const u8, at, limit: u64)->SpanSearch
     {
-        var scanAt = start
+        var scanAt = at
+        .forwardDfa.walked = 0
+        .innerDfa.walked   = 0
 
         while scanAt <= limit
         {
             let candidate = .innerScan.find(hay, scanAt)
             if candidate >= limit
             {
-                .automataAnswered = true
-                return false
+                break
             }
 
-            let backward = .innerDfa.searchReverse(ref .innerPrefix, hay, start, candidate)
+            let backward = .innerDfa.searchReverse(ref .innerPrefix, hay, at, candidate)
             if backward.quit
             {
-                .automataAnswered = false
-                return false
+                return {quit: true}
             }
 
             if backward.found
             {
-                let forward = .forwardDfa.searchForward(ref .program, ref .prefilter, hay, backward.start, limit, true)
-                if forward.quit
+                let end = .forwardDfa.searchAnchoredEnd(ref .program, hay, backward.start, limit)
+                if end == Regex.QuitOffset
                 {
-                    .automataAnswered = false
-                    return false
+                    return {quit: true}
                 }
 
-                if forward.found
+                if end != Regex.NoOffset
                 {
-                    .automataAnswered = true
-                    return .recordSpan(hay, backward.start, forward.end, limit)
+                    // The part before the literal may hold the literal too, and a match that
+                    // goes through a later hit may then start further left. It cannot start
+                    // beyond a byte that part of the pattern never consumes.
+                    var leftmost = backward.start
+                    while leftmost > at and .innerAlphabet.contains(hay[leftmost - 1])
+                    {
+                        leftmost -= 1
+                    }
+
+                    if leftmost != backward.start
+                    {
+                        return .twoPassSpanAt(hay, leftmost, limit)
+                    }
+
+                    return foundSpan(backward.start, end)
                 }
             }
 
             scanAt = candidate + 1
+            if exceedsWalkBudget(.forwardDfa.walked + .innerDfa.walked, scanAt - at)
+            {
+                return .twoPassSpanAt(hay, at, limit)
+            }
         }
 
-        .automataAnswered = true
-        return false
+        return {}
     }
 
     // Keeps the span an automaton found, and replays the simulation over it when the pattern
@@ -942,29 +979,8 @@ private impl RegExp
 
         while at <= limit
         {
-            var start = 0_u64
-            var end   = 0_u64
-
-            // The two ways to find one occurrence. The automata are asked here rather than
-            // through a call, because this is the loop the cost per match is measured in.
-            if .useInner
-            {
-                let step = .innerSpanAt(hay, at, limit)
-                if step.quit
-                {
-                    quit = true
-                    break
-                }
-
-                if not step.found
-                {
-                    break
-                }
-
-                start = step.span.start
-                end   = step.span.end
-            }
-            else if tryAnchored
+            var step: SpanSearch
+            if tryAnchored
             {
                 // With no scan to skip ahead with, trying the pattern at the offset itself is
                 // the cheapest thing there is: a match found this way needs nothing read
@@ -972,12 +988,6 @@ private impl RegExp
                 // every few bytes — which is exactly the kind that has no usable scan — then
                 // costs one search per match instead of two.
                 let endOffset = .forwardDfa.searchAnchoredEnd(ref .program, hay, at, limit)
-                if endOffset == Regex.QuitOffset
-                {
-                    quit = true
-                    break
-                }
-
                 if endOffset == Regex.NoOffset
                 {
                     // Nothing here. Past a few offsets in a row, this is the wrong way to look
@@ -1001,56 +1011,40 @@ private impl RegExp
                 }
 
                 misses = 0
-                start  = at
-                end    = endOffset
+                step   = foundSpan(at, endOffset)
             }
             else
             {
-                let forward = .forwardDfa.searchForward(ref .program, ref .prefilter, hay, at, limit, false)
-                if forward.quit
-                {
-                    quit = true
-                    break
-                }
-
-                if not forward.found
-                {
-                    break
-                }
-
-                let backward = .reverseDfa.searchReverse(ref .reverse, hay, at, forward.end)
-                if backward.quit or not backward.found
-                {
-                    quit = true
-                    break
-                }
-
-                start = backward.start
-                end   = forward.end
+                step = .spanAt(hay, at, limit, false)
             }
 
-            batch[held].start = start
-            batch[held].end   = end
-            held += 1
+            if not step.found
+            {
+                quit = step.quit
+                break
+            }
+
+            batch[held] = {step.start, step.end}
+            held        += 1
             if held == BatchSize
             {
                 out.add(Swag.makeSlice(cast([*] const Span, ref batch[0]), held))
                 held = 0
             }
 
-            .matchStart = start
-            .matchEnd   = end
+            .matchStart = step.start
+            .matchEnd   = step.end
             .matched    = true
 
-            if end > start
+            if step.end > step.start
             {
-                at = end
+                at = step.end
                 continue
             }
 
             // An empty occurrence must not be found again at the same place, and the next
             // offset is the next scalar value rather than the next byte.
-            at = end + 1
+            at = step.end + 1
             while at < limit and (subject[at] & 0xC0) == 0x80
             {
                 at += 1
@@ -1063,52 +1057,6 @@ private impl RegExp
         }
 
         return quit ? at : limit + 1
-    }
-
-    // One occurrence, found by looking for the literal every match contains and working
-    // outwards from each hit.
-    mtd innerSpanAt(hay: [..] const u8, at, limit: u64)->{ found: bool, quit: bool, span: Span }
-    {
-        var result: #returntype
-        var scanAt = at
-
-        while scanAt <= limit
-        {
-            let candidate = .innerScan.find(hay, scanAt)
-            if candidate >= limit
-            {
-                return result
-            }
-
-            let backward = .innerDfa.searchReverse(ref .innerPrefix, hay, at, candidate)
-            if backward.quit
-            {
-                result.quit = true
-                return result
-            }
-
-            if backward.found
-            {
-                let end = .forwardDfa.searchAnchoredEnd(ref .program, hay, backward.start, limit)
-                if end == Regex.QuitOffset
-                {
-                    result.quit = true
-                    return result
-                }
-
-                if end != Regex.NoOffset
-                {
-                    result.found      = true
-                    result.span.start = backward.start
-                    result.span.end   = end
-                    return result
-                }
-            }
-
-            scanAt = candidate + 1
-        }
-
-        return result
     }
 
     // Finds the occurrence at or after 'at', and says where the search for the next one
@@ -1205,4 +1153,25 @@ private impl RegExp
             i += 1
         }
     }
+}
+
+// The outcome of an attempt anchored at one offset, from where the automaton says it ends.
+private func foundSpan(start, end: u64)->SpanSearch
+{
+    if end == Regex.QuitOffset
+    {
+        return {quit: true}
+    }
+
+    return {found: end != Regex.NoOffset, start: start, end: end}
+}
+
+// Whether the attempts around the hits of a scan have read too much for the distance the scan
+// covered. Each attempt may read the whole subject, so without this bound a subject full of
+// refused hits would cost the square of its length.
+private func exceedsWalkBudget(walked, scanned: u64)->bool
+{
+    const WalkBudgetBase = 4096_u64
+    const WalkBudgetRate = 4_u64
+    return walked > WalkBudgetBase + WalkBudgetRate * scanned
 }

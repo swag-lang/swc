@@ -516,7 +516,6 @@ impl Program
             // depend on what another accepted.
             let continuation = .insts[reachable[0]].next
             var set: ByteSet
-            var added        = 0_u32
             for pc in reachable
             {
                 if .insts[pc].next != continuation
@@ -524,7 +523,7 @@ impl Program
                     return false
                 }
 
-                me.addAcceptedBytes(pc, ref set, ref added)
+                .addAcceptedBytes(pc, ref set)
             }
 
             sets.add(set)
@@ -607,15 +606,14 @@ impl Program
             }
 
             var set: ByteSet
-            var count = 0_u32
             for pc in reachable
             {
-                me.addAcceptedBytes(pc, ref set, ref count)
+                .addAcceptedBytes(pc, ref set)
             }
 
             sets.add(set)
             scores.add(setScore(ref set))
-            counts.add(count)
+            counts.add(set.members)
 
             roots.clear()
             for pc in reachable
@@ -753,35 +751,28 @@ impl Program
         return value >= .insts[pc].lo and value <= .insts[pc].hi
     }
 
-    // Adds every byte one instruction accepts to a set, and counts the ones that were not
-    // there already.
+    // Adds every byte one instruction accepts to a set.
     //
     // An interval is walked over its own bounds rather than over all two hundred and
     // fifty-six byte values: compiling a pattern asks this once per offset per instruction,
     // and a literal of eight characters was paying two thousand answers for eight bytes.
-    mtd const addAcceptedBytes(pc: u32, set: *ByteSet, added: *u32)
+    mtd const addAcceptedBytes(pc: u32, set: *ByteSet)
     {
-        let before = set.members
+        let inst = .insts[pc]
+        if inst.kind == InstKind.ByteRange
+        {
+            for value in inst.lo to inst.hi
+            {
+                set.add(value)
+            }
 
-        if .insts[pc].kind == InstKind.ByteSet
-        {
-            for var b = 0_u32; b < 256; b += 1
-            {
-                if .byteSets[.insts[pc].slot].contains(cast(u8, b))
-                {
-                    set.add(cast(u8, b))
-                }
-            }
-        }
-        else
-        {
-            for var b = cast(u32, .insts[pc].lo); b <= cast(u32, .insts[pc].hi); b += 1
-            {
-                set.add(cast(u8, b))
-            }
+            return
         }
 
-        deref added += set.members - before
+        for b in 256 where .byteSets[inst.slot].contains(cast(u8, b))
+        {
+            set.add(cast(u8, b))
+        }
     }
 }
 

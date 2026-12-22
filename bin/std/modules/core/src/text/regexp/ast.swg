@@ -201,44 +201,38 @@ impl Ast
         return .addNode({kind: kind, first: range.first, count: range.count})
     }
 
-    // Adds a class node, folding case when the flags ask for it.
+    // Adds a class node. The class is final: its case is already folded, because folding a
+    // negated class would put back the very values the negation removed.
     mtd addClassNode(value: RuneClass)->u32
     {
-        var cls = value
-        if .flags.ignoreCase
-        {
-            cls.foldCase()
-        }
-        else
-        {
-            cls.normalize()
-        }
-
         // A class holding one scalar value is a literal, which is what literal extraction
         // and the prefilters look for.
-        if cls.ranges.count == 1 and cls.ranges[0].lo == cls.ranges[0].hi
+        if value.ranges.count == 1 and value.ranges[0].lo == value.ranges[0].hi
         {
-            return .addNode({kind: .Literal, value: cls.ranges[0].lo})
+            return .addNode({kind: .Literal, value: value.ranges[0].lo})
         }
 
-        .classes.add(cls)
+        .classes.add(value)
         return .addNode({kind: .Class, classIndex: cast(u32, .classes.count) - 1})
     }
 
-    // Adds a class node whose case folding is already done, so a negated class is not
-    // folded a second time — which would put back the very values the negation removed.
-    mtd addFinalClassNode(value: RuneClass)->u32
+    // Folds the case of a class when the flags ask for it, then negates it. In that order:
+    // `[^a]` with case folding rejects both spellings of the letter.
+    mtd const finishClass(value: *RuneClass, negated: bool)
     {
-        var cls = value
-        cls.normalize()
-
-        if cls.ranges.count == 1 and cls.ranges[0].lo == cls.ranges[0].hi
+        if .flags.ignoreCase
         {
-            return .addNode({kind: .Literal, value: cls.ranges[0].lo})
+            value.foldCase()
+        }
+        else
+        {
+            value.normalize()
         }
 
-        .classes.add(cls)
-        return .addNode({kind: .Class, classIndex: cast(u32, .classes.count) - 1})
+        if negated
+        {
+            value.negate()
+        }
     }
 
     // Adds a literal node, which becomes a class when the flags fold its case.
@@ -251,6 +245,7 @@ impl Ast
 
         var cls: RuneClass
         cls.addRune(value)
+        .finishClass(ref cls, false)
         return .addClassNode(cls)
     }
 
@@ -457,8 +452,7 @@ impl Ast
                 cls.negate()
             }
 
-            .classes.add(cls)
-            return .addNode({kind: .Class, classIndex: cast(u32, .classes.count) - 1})
+            return .addClassNode(cls)
 
         case '^':
             .advance()
@@ -838,7 +832,7 @@ impl Ast
     }
 
     // Returns the class of a one-letter shorthand, negated for its upper-case spelling.
-    mtd shorthandClass(letter: rune)->RuneClass
+    mtd const shorthandClass(letter: rune)->RuneClass
     {
         var result: #returntype
 
@@ -851,11 +845,7 @@ impl Ast
         case 'u', 'U': result = RuneClass.posix("upper").value
         }
 
-        if letter == 'D' or letter == 'W' or letter == 'S' or letter == 'L' or letter == 'U'
-        {
-            result.negate()
-        }
-
+        .finishClass(ref result, letter >= 'A' and letter <= 'Z')
         return result
     }
 
@@ -896,11 +886,7 @@ impl Ast
         }
 
         var result = found.value
-        if negated
-        {
-            result.negate()
-        }
-
+        .finishClass(ref result, negated)
         return result
     }
 
@@ -912,8 +898,9 @@ impl Ast
     {
         .advance()
 
-        var result: #returntype
-        var negated = .eat('^')
+        // The nested classes are final, so they stay apart from the members still to fold.
+        var result, nested: RuneClass
+        let negated = .eat('^')
         var first   = true
 
         while not .atEnd() and (.peek() != ']' or first)
@@ -923,7 +910,7 @@ impl Ast
             // A POSIX class, which is the only construct nested brackets may spell.
             if .peek() == '[' and .peekAt(1) == ':'
             {
-                result.addClass(try .parsePosixClass())
+                nested.addClass(try .parsePosixClass())
                 continue
             }
 
@@ -935,7 +922,7 @@ impl Ast
                     fail SyntaxError{"a class cannot be the bound of a range"}
                 }
 
-                result.addClass(low.value)
+                nested.addClass(low.value)
                 continue
             }
 
@@ -968,17 +955,9 @@ impl Ast
             fail SyntaxError{"unterminated '['"}
         }
 
-        // Case folding happens before the negation: '[^a]' with case folding must reject
-        // both spellings of the letter, not accept the other one.
-        if .flags.ignoreCase
-        {
-            result.foldCase()
-        }
-        else
-        {
-            result.normalize()
-        }
-
+        .finishClass(ref result, false)
+        result.addClass(nested)
+        result.normalize()
         if negated
         {
             result.negate()
@@ -1043,11 +1022,7 @@ impl Ast
         }
 
         var result = found.value
-        if negated
-        {
-            result.negate()
-        }
-
+        .finishClass(ref result, negated)
         return result
     }
 }

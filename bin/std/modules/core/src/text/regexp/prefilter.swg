@@ -131,7 +131,7 @@ struct Prefilter
     sequence:   Array!{ByteSet}     // Sequence form: what each offset of a match accepts.
     scanAt:     u32                 // Sequence form: the offset whose set is rarest.
     scanAt2:    u32                 // Sequence form: the second offset scanned, when two pay off.
-    bytes2:     [3] u8              // The bytes accepted at that second offset.
+    bytes2:     [2] u8              // The bytes accepted at that second offset.
     byteCount2: u32                 // How many of them there are, zero when only one offset is scanned.
     spanLength: u64                 // Length of the match a hit stands for, when the scan decides one.
     literal:    Array!{u8}          // Literal form: the byte string every match starts with.
@@ -352,8 +352,17 @@ impl Prefilter
     // A case-insensitive literal is the reason this exists: every offset of `(?i)sherlock`
     // accepts two bytes, and no single one of them is rare — but two of them together are, and
     // comparing two vectors is barely more work than comparing one.
+    //
+    // The vector loop compares each offset against two bytes, so a set of three stays with the
+    // scan that looks at a single offset.
     mtd addSecondScan(sequence: *const Array!{ByteSet}, rarest: u32, rarestScore: u32)
     {
+        const MaxBytesPerOffset = 2_u32
+        if setCount(ref sequence[rarest]) > MaxBytesPerOffset
+        {
+            return
+        }
+
         var second      = 0_u32
         var secondScore = 0xFFFF_u32
 
@@ -364,7 +373,7 @@ impl Prefilter
                 continue
             }
 
-            if setCount(ref sequence[i]) > 3
+            if setCount(ref sequence[i]) > MaxBytesPerOffset
             {
                 continue
             }

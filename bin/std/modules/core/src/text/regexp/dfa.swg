@@ -94,6 +94,7 @@ struct Dfa
     reverse:     bool            // Whether the automaton walks the subject backwards.
     matchAll:    bool            // Whether a match keeps the lower-priority branches alive.
     quitHigh:    bool            // Whether a byte outside ASCII must stop the automaton.
+    walked:      u64             // Bytes the anchored and the reverse walks read since a caller last cleared it.
     exhausted:   bool            // Whether the cache filled up, so the automaton no longer answers.
 
     stack:      Array!{u32}     // Closure walk.
@@ -732,6 +733,7 @@ impl Dfa
         var transitions = .trans.storage()
         var lastMatch   = NoOffset
         var pos         = start
+        defer .walked += pos - start
 
         while pos < limit
         {
@@ -815,6 +817,7 @@ impl Dfa
         var lastMatch   = NoOffset
         var alive       = true
         var pos         = end
+        defer .walked += end - pos
 
         // A match starting at one offset is only seen by the step that reads the byte before
         // it, so the walk has to take that step for the lowest offset it may report — the

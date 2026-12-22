@@ -56,6 +56,11 @@ func compose(root: Layer, source: IAssetSource, limits: ReadLimits = {})->Compos
     var composer = Composer{layers: ref layers, indexer: Indexer.create(ref layers), limits: limits}
     let stack    = try layers.stackOf(0)
     composer.stage = Layer.create(root.identifier)
+    for message in root.ignored
+    {
+        layers.report("layer \"%\": %", root.identifier, deref message)
+    }
+
     for ref field in root.metadata
     {
         composer.stage.metadata.add(Field{field.name, try composer.resolveValue(field.value, Opinion{})})
@@ -348,12 +353,7 @@ private impl Composer
     // the time of the stage.
     mtd resolveValue(value: Value, opinion: Opinion, typeName: string = "")->Value fail
     {
-        .valueBytes += value.bytes.count + value.strings.count * #sizeof(String)
-        if .valueBytes > .limits.maxValueBytes
-        {
-            fail limitError("USD stage exceeds the limit of % bytes of values", .limits.maxValueBytes)
-        }
-
+        try .chargeValue(value)
         var result = value
         switch value.type
         {
@@ -445,8 +445,9 @@ private impl Composer
     {
         var result: #returntype
         var chain:  Array!{u64}
-        var isTimed = false     // Whether the samples are found, or hidden by a default.
-        var link    = first
+        var isTimed  = false     // Whether the samples are found, or hidden by a default.
+        var hasEdits = false
+        var link     = first
         while link != Swag.U64.Max
         {
             chain.add(link)
@@ -484,6 +485,7 @@ private impl Composer
                 isTimed        = true
             }
 
+            hasEdits = hasEdits or holdsArrayEdit(deref source)
             if source.value.type != .Invalid
             {
                 isTimed = true
@@ -492,6 +494,11 @@ private impl Composer
                     result.value = try .resolveValue(source.value, opinion, source.typeName)
                 }
             }
+        }
+
+        if hasEdits
+        {
+            try .composeArrayEdits(ref result, opinions, links, chain.toSlice())
         }
 
         // Targets are edits of the weaker ones.
@@ -510,6 +517,147 @@ private impl Composer
 
         result.targets.explicit = #move composed
         return result
+    }
+
+    // Composes the value and the samples of an attribute that some opinions edit instead of
+    // replacing. An edit applies to what the weaker opinions give at the same time.
+    mtd composeArrayEdits(result: *Property, opinions: [..] const Opinion, links: [..] const PropertyOpinion, chain: [..] const u64) fail
+    {
+        // The values of one opinion over time. A constant one has a single value and no time.
+        var constants: Array!{Value}
+        var timed:     Array!{TimeSamples}
+        var isTimed       = false
+        var hidesSamples  = false
+        var needsConstant = true
+        var needsTimed    = true
+        for position in chain
+        {
+            let opinion = opinions[links[position].opinion]
+            let source  = ref .primOf(opinion).properties[links[position].property]
+            if source.isRelationship != result.isRelationship
+            {
+                continue
+            }
+
+            let hasSamples = not source.samples.times.isEmpty() and not hidesSamples
+            let hasDefault = source.value.type != .Invalid and source.value.type != .AnimationBlock
+            var constant: Value
+            if hasDefault and (needsConstant or (needsTimed and not hasSamples))
+            {
+                constant = try .decodeArrayEdit(try .resolveValue(source.value, opinion, source.typeName), result.typeName)
+            }
+
+            if needsConstant and hasDefault
+            {
+                constants.add(constant)
+                needsConstant = constant.isEdit
+            }
+
+            if needsTimed and hasSamples
+            {
+                var samples = try .resolveSamples(deref source, opinion)
+                var anyEdit = false
+                for ref value in samples.values
+                {
+                    deref value = try .decodeArrayEdit(deref value, result.typeName)
+                    anyEdit     = anyEdit or value.isEdit
+                }
+
+                needsTimed = anyEdit
+                isTimed    = true
+                timed.add(#move samples)
+            }
+            else if needsTimed and hasDefault
+            {
+                var held: TimeSamples
+                needsTimed = constant.isEdit
+                held.values.add(constant)
+                timed.add(#move held)
+            }
+
+            hidesSamples = hidesSamples or source.value.type == .AnimationBlock
+        }
+
+        result.samples = {}
+        if not constants.isEmpty()
+        {
+            var value: Value
+            for index in reversed(constants.count)
+            {
+                value = try .applyOpinion(constants[index], value)
+            }
+
+            result.value = #move value
+        }
+
+        if not isTimed
+        {
+            return
+        }
+
+        var times: Array!{f64}
+        for ref samples in timed
+        {
+            times.add(samples.times.toSlice())
+        }
+
+        times.sort()
+        for time, index in times where index == 0 or time != times[index - 1]
+        {
+            var value: Value
+            for rank in reversed(timed.count)
+            {
+                let samples = ref timed[rank]
+                let sample  = samples.times.isEmpty() ? 0_u64 : samples.before(time)
+                value = try .applyOpinion(samples.values[sample], value)
+            }
+
+            result.samples.times.add(time)
+            result.samples.values.add(#move value)
+        }
+    }
+
+    // Returns what a stronger opinion makes of `weaker`.
+    mtd applyOpinion(value, weaker: Value)->Value fail
+    {
+        if not value.isEdit
+        {
+            return value
+        }
+
+        let result = try applyArrayEdit(value, weaker, .limits)
+        try .chargeValue(result)
+        return result
+    }
+
+    // Decodes the source of an array edit. One that is not valid leaves the array as it is.
+    mtd decodeArrayEdit(value: Value, typeName: string)->Value fail
+    {
+        if value.isEdit or not isArrayEdit(value)
+        {
+            return value
+        }
+
+        return catch parseArrayEdit(value.text(), typeName, .limits) as error
+        {
+            if error is Errors.OverflowError
+            {
+                fail limitError("%", Errors.message(error))
+            }
+
+            .layers.report("%", Errors.message(error))
+            return Value{type: valueTypeOf(typeName).type, isArray: true, isEdit: true}
+        }
+    }
+
+    // Counts a value of the stage against the limit.
+    mtd chargeValue(value: Value) fail
+    {
+        .valueBytes += value.bytes.count + value.strings.count * #sizeof(String)
+        if .valueBytes > .limits.maxValueBytes
+        {
+            fail limitError("USD stage exceeds the limit of % bytes of values", .limits.maxValueBytes)
+        }
     }
 
     // Returns the samples of an attribute at the times of the stage.
@@ -557,6 +705,22 @@ private impl Composer
         result.ordered    = mapPaths(op.ordered)
         return result
     }
+}
+
+// Reports whether an opinion edits an array instead of replacing it.
+private func holdsArrayEdit(source: Property)->bool
+{
+    if isArrayEdit(source.value)
+    {
+        return true
+    }
+
+    for ref value in source.samples.values where isArrayEdit(deref value)
+    {
+        return true
+    }
+
+    return false
 }
 
 // Applies `offset` to the packed time codes of `value`.

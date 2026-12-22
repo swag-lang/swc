@@ -59,19 +59,10 @@ impl ReversedList
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(T)
-                {
-                    #inject(stmt,
-                            item = cast(*const T, ref current.value),
-                            node = current,
-                            index = index,
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            item = current.value,
+                            item = visitedValue(ref current.value),
                             node = current,
                             index = index,
                             break = break to Up,
@@ -115,19 +106,10 @@ impl ConstReversedList
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(T)
-                {
-                    #inject(stmt,
-                            item = cast(*const T, ref current.value),
-                            node = current,
-                            index = index,
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            item = current.value,
+                            item = visitedValue(ref current.value),
                             node = current,
                             index = index,
                             break = break to Up,
@@ -212,7 +194,35 @@ impl List
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(T)
+                else
+                {
+                    #inject(stmt,
+                            item = visitedValue(ref node.value),
+                            node = node,
+                            index = ordinal,
+                            break = break to Up,
+                            continue = break to Down)
+                }
+            }
+
+            n       = node.next
+            ordinal += 1
+        }
+    }
+
+    // Visits every element from head to tail through const borrows.
+    #[Macro]
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, node, index: u64))
+    {
+        var n:       maybe *const ListEntry!{T} = .head
+        var ordinal: u64
+        scope(Up)
+        while n
+        {
+            let node = n orelse cast(*const ListEntry!{T}, 1_u64)
+            scope(Down)
+            {
+                #static if ptr
                 {
                     #inject(stmt,
                             item = cast(*const T, ref node.value),
@@ -224,7 +234,7 @@ impl List
                 else
                 {
                     #inject(stmt,
-                            item = node.value,
+                            item = visitedValue(ref node.value),
                             node = node,
                             index = ordinal,
                             break = break to Up,

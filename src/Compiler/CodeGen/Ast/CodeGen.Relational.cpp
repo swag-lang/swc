@@ -926,21 +926,31 @@ namespace
         return Result::Continue;
     }
 
+    struct RelationalOperand
+    {
+        CodeGenNodePayload payload;        // The operand to compare: a scalar behind a reference is already looked through.
+        TypeRef            typeRef;        // The type 'payload' holds.
+        TypeRef            compareTypeRef; // The type the comparison is resolved with.
+    };
+
+    RelationalOperand prepareRelationalOperand(CodeGen& codeGen, AstNodeRef nodeRef)
+    {
+        RelationalOperand result;
+        result.payload = codeGen.payload(nodeRef);
+        result.typeRef = resolveRelationalOperandTypeRef(codeGen, nodeRef, result.payload);
+        SWC_ASSERT(result.typeRef.isValid());
+        result.compareTypeRef = normalizeScalarReferenceOperand(codeGen, result.payload, result.typeRef);
+        return result;
+    }
+
     Result emitRelationalBool(CodeGen& codeGen, TypeRef resultTypeRef, const AstRelationalExpr& node, TokenId tokId)
     {
-        const CodeGenNodePayload& leftPayload         = codeGen.payload(node.nodeLeftRef);
-        const CodeGenNodePayload& rightPayload        = codeGen.payload(node.nodeRightRef);
-        TypeRef                   leftOperandTypeRef  = resolveRelationalOperandTypeRef(codeGen, node.nodeLeftRef, leftPayload);
-        TypeRef                   rightOperandTypeRef = resolveRelationalOperandTypeRef(codeGen, node.nodeRightRef, rightPayload);
-        SWC_ASSERT(leftOperandTypeRef.isValid());
-        SWC_ASSERT(rightOperandTypeRef.isValid());
+        const CodeGenNodePayload& leftPayload  = codeGen.payload(node.nodeLeftRef);
+        const CodeGenNodePayload& rightPayload = codeGen.payload(node.nodeRightRef);
+        RelationalOperand         left         = prepareRelationalOperand(codeGen, node.nodeLeftRef);
+        RelationalOperand         right        = prepareRelationalOperand(codeGen, node.nodeRightRef);
 
-        CodeGenNodePayload leftOperandPayload  = leftPayload;
-        CodeGenNodePayload rightOperandPayload = rightPayload;
-        const TypeRef      leftCompareTypeRef  = normalizeScalarReferenceOperand(codeGen, leftOperandPayload, leftOperandTypeRef);
-        const TypeRef      rightCompareTypeRef = normalizeScalarReferenceOperand(codeGen, rightOperandPayload, rightOperandTypeRef);
-
-        const TypeRef   compareTypeRef = resolveCompareTypeRef(codeGen, leftCompareTypeRef, rightCompareTypeRef);
+        const TypeRef   compareTypeRef = resolveCompareTypeRef(codeGen, left.compareTypeRef, right.compareTypeRef);
         const TypeInfo& compareType    = codeGen.typeMgr().get(compareTypeRef);
         if ((tokId == TokenId::SymEqualEqual || tokId == TokenId::SymBangEqual) && compareType.isString())
         {
@@ -955,16 +965,16 @@ namespace
         if ((tokId == TokenId::SymEqualEqual || tokId == TokenId::SymBangEqual) && compareType.isSlice())
         {
             if (const SymbolFunction* compareFunction = preparedRuntimeContentCompare(codeGen))
-                return emitSliceCompareBool(codeGen, *compareFunction, resultTypeRef, tokId, leftOperandPayload, rightOperandPayload, compareType);
+                return emitSliceCompareBool(codeGen, *compareFunction, resultTypeRef, tokId, left.payload, right.payload, compareType);
         }
 
         if ((tokId == TokenId::SymEqualEqual || tokId == TokenId::SymBangEqual) && compareType.isAnyTypeInfo(codeGen.ctx()))
-            return emitTypeInfoCompareBool(codeGen, resultTypeRef, tokId, leftPayload, leftOperandTypeRef, rightPayload, rightOperandTypeRef, compareTypeRef);
+            return emitTypeInfoCompareBool(codeGen, resultTypeRef, tokId, leftPayload, left.typeRef, rightPayload, right.typeRef, compareTypeRef);
 
         if ((tokId == TokenId::SymEqualEqual || tokId == TokenId::SymBangEqual) &&
-            codeGen.typeMgr().isRuntimeTypeInfoPointer(codeGen.ctx(), leftOperandTypeRef) &&
-            codeGen.typeMgr().isRuntimeTypeInfoPointer(codeGen.ctx(), rightOperandTypeRef))
-            return emitTypeInfoCompareBool(codeGen, resultTypeRef, tokId, leftPayload, leftOperandTypeRef, rightPayload, rightOperandTypeRef, codeGen.typeMgr().typeTypeInfo());
+            codeGen.typeMgr().isRuntimeTypeInfoPointer(codeGen.ctx(), left.typeRef) &&
+            codeGen.typeMgr().isRuntimeTypeInfoPointer(codeGen.ctx(), right.typeRef))
+            return emitTypeInfoCompareBool(codeGen, resultTypeRef, tokId, leftPayload, left.typeRef, rightPayload, right.typeRef, codeGen.typeMgr().typeTypeInfo());
 
         // Compare wide aggregates over their full content, interfaces over both
         // receiver and method table, and members with custom equality at any size.
@@ -973,8 +983,8 @@ namespace
             (SemaHelpers::isByValueAggregateType(compareType) || compareType.isInterface()))
         {
             SmallVector<ComparePart> parts;
-            if (leftCompareTypeRef != rightCompareTypeRef && SemaHelpers::sameRecordOrTupleShape(codeGen.ctx(), leftCompareTypeRef, rightCompareTypeRef))
-                appendRecordOrTupleCompareParts(codeGen, parts, leftCompareTypeRef, rightCompareTypeRef);
+            if (left.compareTypeRef != right.compareTypeRef && SemaHelpers::sameRecordOrTupleShape(codeGen.ctx(), left.compareTypeRef, right.compareTypeRef))
+                appendRecordOrTupleCompareParts(codeGen, parts, left.compareTypeRef, right.compareTypeRef);
             else
                 appendCompareParts(codeGen, parts, compareType, 0);
 
@@ -1001,9 +1011,9 @@ namespace
                     payload.reg = address;
                     payload.setIsAddress();
                 };
-                materializeAddress(leftOperandPayload, node.nodeLeftRef, leftOperandTypeRef);
-                materializeAddress(rightOperandPayload, node.nodeRightRef, rightOperandTypeRef);
-                return emitAggregateEqualsBool(codeGen, resultTypeRef, tokId, leftOperandPayload, rightOperandPayload, parts.span());
+                materializeAddress(left.payload, node.nodeLeftRef, left.typeRef);
+                materializeAddress(right.payload, node.nodeRightRef, right.typeRef);
+                return emitAggregateEqualsBool(codeGen, resultTypeRef, tokId, left.payload, right.payload, parts.span());
             }
         }
 
@@ -1011,8 +1021,8 @@ namespace
         SWC_ASSERT(opBits != MicroOpBits::Zero);
 
         MicroReg leftReg, rightReg;
-        materializeCompareOperand(leftReg, codeGen, leftOperandPayload, leftOperandTypeRef, compareTypeRef);
-        materializeCompareOperand(rightReg, codeGen, rightOperandPayload, rightOperandTypeRef, compareTypeRef);
+        materializeCompareOperand(leftReg, codeGen, left.payload, left.typeRef, compareTypeRef);
+        materializeCompareOperand(rightReg, codeGen, right.payload, right.typeRef, compareTypeRef);
 
         CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
         resultPayload.reg                 = codeGen.nextVirtualIntRegister();
@@ -1027,26 +1037,17 @@ namespace
 
     Result emitThreeWayCompare(CodeGen& codeGen, TypeRef resultTypeRef, const AstRelationalExpr& node)
     {
-        const CodeGenNodePayload& leftPayload         = codeGen.payload(node.nodeLeftRef);
-        const CodeGenNodePayload& rightPayload        = codeGen.payload(node.nodeRightRef);
-        TypeRef                   leftOperandTypeRef  = resolveRelationalOperandTypeRef(codeGen, node.nodeLeftRef, leftPayload);
-        TypeRef                   rightOperandTypeRef = resolveRelationalOperandTypeRef(codeGen, node.nodeRightRef, rightPayload);
-        SWC_ASSERT(leftOperandTypeRef.isValid());
-        SWC_ASSERT(rightOperandTypeRef.isValid());
+        const RelationalOperand left  = prepareRelationalOperand(codeGen, node.nodeLeftRef);
+        const RelationalOperand right = prepareRelationalOperand(codeGen, node.nodeRightRef);
 
-        CodeGenNodePayload leftOperandPayload  = leftPayload;
-        CodeGenNodePayload rightOperandPayload = rightPayload;
-        const TypeRef      leftCompareTypeRef  = normalizeScalarReferenceOperand(codeGen, leftOperandPayload, leftOperandTypeRef);
-        const TypeRef      rightCompareTypeRef = normalizeScalarReferenceOperand(codeGen, rightOperandPayload, rightOperandTypeRef);
-
-        const TypeRef     compareTypeRef = resolveCompareTypeRef(codeGen, leftCompareTypeRef, rightCompareTypeRef);
+        const TypeRef     compareTypeRef = resolveCompareTypeRef(codeGen, left.compareTypeRef, right.compareTypeRef);
         const TypeInfo&   compareType    = codeGen.typeMgr().get(compareTypeRef);
         const MicroOpBits opBits         = CodeGenTypeHelpers::compareBits(compareType, codeGen.ctx());
         SWC_ASSERT(opBits != MicroOpBits::Zero);
 
         MicroReg leftReg, rightReg;
-        materializeCompareOperand(leftReg, codeGen, leftOperandPayload, leftOperandTypeRef, compareTypeRef);
-        materializeCompareOperand(rightReg, codeGen, rightOperandPayload, rightOperandTypeRef, compareTypeRef);
+        materializeCompareOperand(leftReg, codeGen, left.payload, left.typeRef, compareTypeRef);
+        materializeCompareOperand(rightReg, codeGen, right.payload, right.typeRef, compareTypeRef);
 
         MicroBuilder& builder = codeGen.builder();
 

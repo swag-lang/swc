@@ -916,7 +916,7 @@ Result MicroValueNumberingPass::run(MicroPassContext& context)
         if (inst->op == MicroInstrOpcode::LoadRegMem && !ripLoad && !instReloc)
         {
             const MicroSsaState::ReachingDef baseDef = ssaState->reachingDef(ops[1].reg, instRef);
-            if (baseDef.valid() && !baseDef.isPhi && baseDef.inst && baseDef.inst->op == MicroInstrOpcode::LoadAddrAmcRegMem &&
+            if (baseDef.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem) &&
                 !relocationByInstruction.find(baseDef.instRef))
             {
                 const MicroInstrOperand* leaOps = baseDef.inst->ops(operands);

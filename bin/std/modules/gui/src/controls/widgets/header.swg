@@ -37,6 +37,7 @@ enum HeaderFlags
     None = 0       // Disables column click actions and separator-based resizing.
     Clickable      // Enables click actions for individually clickable columns.
     Separators     // Draws column separators and lets resizable columns be dragged.
+    Movable        // Lets a clickable column be dragged to another place; the owner moves it.
 }
 
 // Indicates the direction displayed by a column sort marker.
@@ -46,6 +47,12 @@ enum HeaderSortDirection
     Ascending      // Displays an ascending sort marker.
     Descending     // Displays a descending sort marker.
 }
+
+// Distance a pressed column travels before the gesture moves it instead of clicking it.
+private const ColumnDragDistance = 6.0_f32
+
+// Largest share of the header its frozen columns take, so the others keep room to scroll.
+private const FrozenShare = 0.7_f32
 
 // Height of the faint line a column's detail takes under its title.
 private const DetailBand = 16.0_f32
@@ -57,11 +64,13 @@ struct Header
     {
         using wnd: Wnd     // Embedded window behavior and presentation.
 
-        form = HeaderForm.Flat                             // Background and border presentation.
-        itemPadding:      f32 = 5                          // Horizontal inset applied to each item label.
-        ruleInset:        f32                              // Inset of the rule under the header from each side, so it spans what the rows under it span.
-        sigLayoutChanged: SigArray!{func||(*Wnd)}          // Emitted after an effective column width changes.
-        sigColumnClicked: SigArray!{func||(*Wnd, u32)}     // Emitted after the user clicks a column.
+        form = HeaderForm.Flat                                       // Background and border presentation.
+        itemPadding:           f32 = 5                               // Horizontal inset applied to each item label.
+        ruleInset:             f32                                   // Inset of the rule under the header from each side, so it spans what the rows under it span.
+        sigLayoutChanged:      SigArray!{func||(*Wnd)}               // Emitted after an effective column width changes.
+        sigColumnClicked:      SigArray!{func||(*Wnd, u32)}          // Emitted after the user clicks a column.
+        sigColumnRightClicked: SigArray!{func||(*Wnd, u32)}          // Emitted after the user right-clicks a column.
+        sigColumnMoved:        SigArray!{func||(*Wnd, u32, u32)}     // Emitted after a column is dropped, with its logical identifier and the display index it asks for.
 
         // The columns the header shows, and which one it sorts on. Add columns through the methods
         // so the layout and the owning list stay in step.
@@ -69,18 +78,22 @@ struct Header
         readonly
         {
             flags         = HeaderFlags.Clickable | .Separators     // Active interaction and separator options.
-            items: ArrayPtr!{HeaderItem}     // Columns in display order.
+            items:          ArrayPtr!{HeaderItem}         // Columns in display order.
             sortColumn    = Swag.U32.Max     // Logical column carrying the sort marker.
-            sortDirection = HeaderSortDirection.None     // Direction of the sort marker.
+            sortDirection = HeaderSortDirection.None      // Direction of the sort marker.
+            frozenColumns:  u32     // Leading display columns asked to stay in place while the others scroll.
+            clickModifiers: Input.KeyModifiers = None     // Modifiers held during the last column click.
         }
     }
 
     // Hover and drag state of one gesture over the header.
-    hotIdx = Swag.U32.Max     // Column under the mouse.
-    hotSeparator:  bool       // Whether the mouse is over a separator.
-    moving:        bool       // Whether a separator drag is in progress.
-    clicked:       bool       // Whether a click gesture started on a column.
-    correctMoving: f32        // Grab offset inside the separator, kept for the drag.
+    hotIdx   = Swag.U32.Max     // Column under the mouse.
+    hotSeparator:  bool         // Whether the mouse is over a separator.
+    moving:        bool         // Whether a separator drag is in progress.
+    clicked:       bool         // Whether a click gesture started on a column.
+    correctMoving: f32          // Grab offset inside the separator, kept for the drag.
+    pressX:        f32          // Local position a column was pressed at.
+    dropSlot = Swag.U32.Max     // Gap a dragged column would land in, or none while it is only pressed.
 }
 
 impl IWnd for Header
@@ -230,44 +243,89 @@ impl IWnd for Header
         painter.pushClippingRect(clientRect)
         defer painter.popClippingRect()
 
-        var x = .padding.x
-        for item, idx in .items
+        let frozen = .frozenCount()
+        .paintItems(evt.paintContext, clientRect, 0, frozen)
+        if frozen
         {
-            Swag.assert(item != null)
-            .paintItem(evt.paintContext, item, cast(u32, idx), x)
+            // The other columns scroll under the edge of the frozen ones.
+            let edge = .frozenExtent()
+            clientRect.moveLeft(edge - .padding.x)
+            painter.fillRect(Math.Rectangle{.scrollPos.x + edge, clientRect.y, metrics.separator_HairlineSize, clientRect.height}, colors.headerItem_Separator)
+        }
+
+        painter.pushClippingRect(clientRect)
+        .paintItems(evt.paintContext, clientRect, frozen, cast(u32, .items.count))
+        painter.popClippingRect()
+
+        if .dropSlot != Swag.U32.Max
+        {
+            let mark = .scrollPos.x + .slotPosition(.dropSlot)
+            painter.fillRect(Math.Rectangle{mark - 1, clientRect.y, 2, clientRect.height}, colors.arc)
+        }
+    }
+
+    // Paints the columns from display index `first` up to `end`, in content coordinates.
+    private mtd paintItems(bc: PaintContext, bounds: Math.Rectangle, first, end: u32)
+    {
+        let metrics = .themeMetrics()
+        for idx in first until end
+        {
+            let item = .itemAt(idx)
+            var x    = .scrollPos.x + .itemViewPositionForColumn(item.column)
+            .paintItem(bc, item, idx, x)
             x += item.width
 
             // The rules between heads are a resize affordance, not a frame: they show while the
             // pointer is over the header, the way the work shows nothing it does not need.
             if .flags.has(.Separators) and (.hotIdx != Swag.U32.Max or .hotSeparator or .moving)
             {
-                var rect = clientRect
-                rect.x = x + (metrics.header_Separator * 0.5)
-                painter.drawLine(rect.x, rect.y, rect.x, rect.bottom(), colors.headerItem_Separator, metrics.separator_HairlineSize)
+                x += metrics.header_Separator * 0.5
+                bc.painter.drawLine(x, bounds.y, x, bounds.bottom(), .themeColors().headerItem_Separator, metrics.separator_HairlineSize)
             }
-
-            x += metrics.header_Separator
         }
     }
 
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
-        if evt.kind == .Released and evt.button == .Left
+        if evt.button == .Right and not .sigColumnRightClicked.isEmpty()
         {
-            if .clicked and not .sigColumnClicked.isEmpty()
+            let hit = .hitTest(evt.surfacePos).idx
+            evt.accepted = hit != Swag.U32.Max
+            if evt.accepted and evt.kind == .Released and not .moving and not .clicked
             {
-                let {idx: hit, sep: _} = .hitTest(evt.surfacePos)
-                if hit == .hotIdx
-                {
-                    .sigColumnClicked.call(me, .items[.hotIdx]!.column)
-                }
+                .sigColumnRightClicked.call(me, .items[hit]!.column)
             }
 
-            if .moving or .clicked
+            return
+        }
+
+        if evt.kind == .Released and evt.button == .Left and (.moving or .clicked)
+        {
+            // The gesture is over before its owner answers: it can replace the columns.
+            let source  = .hotIdx
+            let clicked = .clicked and source < .items.count
+            let slot    = .dropSlot
+            .moving, .clicked = false
+            .dropSlot         = Swag.U32.Max
+            .releaseMouse()
+            .invalidate()
+
+            if clicked and slot != Swag.U32.Max
             {
-                .moving, .clicked = false
-                .releaseMouse()
-                .invalidate()
+                let place = slot > source ? slot - 1 : slot
+                if place != source
+                {
+                    .sigColumnMoved.call(me, .items[source]!.column, place)
+                }
+            }
+            else if clicked and not .sigColumnClicked.isEmpty()
+            {
+                let {idx: hit, sep: _} = .hitTest(evt.surfacePos)
+                if hit == source
+                {
+                    .clickModifiers = evt.modifiers
+                    .sigColumnClicked.call(me, .items[hit]!.column)
+                }
             }
         }
 
@@ -322,11 +380,18 @@ impl IWnd for Header
         case .Move:
             if .moving
             {
-                var pos = .surfaceToLocal(evt.surfacePos)
-                pos += .scrollPos.x
-                var move = pos.x - .itemPositionAt(.hotIdx) + .padding.x
+                var move = .surfaceToLocal(evt.surfacePos).x - .itemViewPositionForColumn(.items[.hotIdx]!.column)
                 move -= .correctMoving
                 .setItemWidth(.hotIdx, move)
+            }
+            else if .clicked and .flags.has(.Movable)
+            {
+                let x = .surfaceToLocal(evt.surfacePos).x
+                if .dropSlot != Swag.U32.Max or Math.abs(x - .pressX) >= ColumnDragDistance
+                {
+                    .dropSlot = .slotAt(x)
+                    .invalidate()
+                }
             }
 
         case .Leave:
@@ -341,16 +406,15 @@ impl IWnd for Header
             {
                 if .hotSeparator
                 {
-                    .moving = true
-                    var pos = .surfaceToLocal(evt.surfacePos)
-                    pos += .scrollPos.x
-                    .correctMoving = pos.x - .itemPositionAt(.hotIdx) + .padding.x
+                    .moving        = true
+                    .correctMoving = .surfaceToLocal(evt.surfacePos).x - .itemViewPositionForColumn(.items[.hotIdx]!.column)
                     .correctMoving -= .itemWidthAt(.hotIdx)
                     .captureMouse()
                 }
                 else if .items[.hotIdx]!.isClickable
                 {
                     .clicked = true
+                    .pressX  = .surfaceToLocal(evt.surfacePos).x
                     .captureMouse()
                     .invalidate()
                 }
@@ -367,12 +431,13 @@ private impl Header
     mtd hitTest(surfacePos: Math.Point)->{ idx: u32, sep: bool }
     {
         let metrics = .themeMetrics()
-        var pos     = .surfaceToLocal(surfacePos)
-        pos += .scrollPos.x
-        var x = .padding.x
-        for itemIt, idx in .items
+        let pos     = .surfaceToLocal(surfacePos)
+        let frozen  = .frozenCount()
+        let edge    = .frozenExtent()
+        for itemIt, idx in .items where idx < frozen or not frozen or pos.x >= edge
         {
             let item = unwrap itemIt
+            var x    = .itemViewPositionForColumn(item.column)
             if pos.x >= x and pos.x < x + item.width
             {
                 return {idx: cast(u32, idx), sep: false}
@@ -386,11 +451,63 @@ private impl Header
             {
                 return {idx: cast(u32, idx), sep: true}
             }
-
-            x += metrics.header_Separator
         }
 
         return {idx: Swag.U32.Max, sep: false}
+    }
+
+    // Returns the gap between columns nearest to the local position `x`.
+    mtd slotAt(x: f32)->u32
+    {
+        let frozen = .frozenCount()
+        let first  = frozen and x >= .frozenExtent() ? frozen : 0_u32
+        for idx in first until cast(u32, .items.count)
+        {
+            let item = .itemAt(idx)
+            if x < .itemViewPositionForColumn(item.column) + item.width * 0.5
+            {
+                return idx
+            }
+        }
+
+        return cast(u32, .items.count)
+    }
+
+    // Returns the local position of the gap before display index `slot`.
+    mtd slotPosition(slot: u32)->f32
+    {
+        if slot < .items.count
+        {
+            return .itemViewPositionForColumn(.items[slot]!.column)
+        }
+
+        let last = unwrap .items.back()
+        return .itemViewPositionForColumn(last.column) + last.width
+    }
+
+    // Returns how many of the frozen columns fit in their share of the header.
+    mtd frozenCount()->u32
+    {
+        if not .frozenColumns
+        {
+            return 0
+        }
+
+        let room  = .clientRect().width * FrozenShare
+        var count = 0_u32
+        var width = .padding.x
+        for item in .items where item
+        {
+            width += item.width + .themeMetrics().header_Separator
+            if count == .frozenColumns or width > room
+            {
+                break
+            }
+
+            count += 1
+        }
+
+        return count
     }
 }
 
@@ -499,6 +616,7 @@ impl Header
         .hotIdx        = Swag.U32.Max
         .hotSeparator  = false
         .clicked       = false
+        .dropSlot      = Swag.U32.Max
         .sortColumn    = Swag.U32.Max
         .sortDirection = .None
         .sigLayoutChanged.call(me)
@@ -579,6 +697,56 @@ impl Header
         }
 
         return 0
+    }
+
+    // Keeps the first `count` display columns in place while the others scroll under their edge.
+    //
+    // Only the leading columns that fit in most of the header stay in place, so a narrow header
+    // always leaves room to scroll. Zero lets every column scroll.
+    mtd setFrozenColumns(count: u32)
+    {
+        if .frozenColumns == count
+        {
+            return
+        }
+
+        .frozenColumns = count
+        .sigLayoutChanged.call(me)
+        .invalidate()
+    }
+
+    // Returns the width the columns held in place cover, or zero when every column scrolls.
+    mtd frozenExtent()->f32
+    {
+        let count = .frozenCount()
+        return count ? .itemPositionAt(count - 1) + .itemWidthAt(count - 1) + .themeMetrics().header_Separator : 0
+    }
+
+    // Returns whether a logical column is held in place while the others scroll.
+    mtd isColumnFrozen(column: u32)->bool
+    {
+        for idx in .frozenCount() where .items[idx]!.column == column
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns the logical column under a surface position, or `Swag.U32.Max` when none is.
+    //
+    // Only the horizontal position counts, so a list finds the column of one of its cells here.
+    mtd columnAt(surfacePos: Math.Point)->u32
+    {
+        let hit = .hitTest(surfacePos).idx
+        return hit < .items.count ? .items[hit]!.column : Swag.U32.Max
+    }
+
+    // Returns where a logical column stands in the header, once the scroll has moved it.
+    mtd itemViewPositionForColumn(column: u32)->f32
+    {
+        let position = .itemPositionForColumn(column)
+        return .isColumnFrozen(column) ? position : position - .scrollPos.x
     }
 
     // Returns the complete width occupied by columns, separators, and leading padding.

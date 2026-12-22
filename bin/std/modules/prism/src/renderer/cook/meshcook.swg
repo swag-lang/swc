@@ -264,7 +264,9 @@ impl MeshCook
         var writer = .packWriter(cooked, dag)
         if not context.isCancelled()
         {
-            context.publication = cache.enqueuePublication(cooker(), .key, ref writer, context)
+            // Bind the receipt first: assigned straight from the call, it would never be dropped.
+            let publication = cache.enqueuePublication(cooker(), .key, ref writer, context)
+            context.publication = publication
         }
     }
 
@@ -548,7 +550,7 @@ private func decodePagedMesh(context: *Streaming.DecodeContext, primitive: *cons
         return false
     }
 
-    let baseOnly = publish and cache.canReopenPublication()
+    let baseOnly  = publish and cache.canReopenPublication()
     var cooked: CookedMesh
     var complete  = cookMeshHierarchy(ref cooked, dag, head, view, context, baseOnly: baseOnly)
     var pagedPack = false

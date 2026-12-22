@@ -1196,9 +1196,20 @@ impl Parser
             var imported: Mesh
             imported.name    = mesh.name
             imported.weights = mesh.weights
-            for primitive, primitiveIndex in mesh.primitives where primitive.mode == TrianglesMode
+            for primitive, primitiveIndex in mesh.primitives
             {
-                let user      = Format.toString("mesh % primitive %", meshIndex, primitiveIndex)
+                let user = Format.toString("mesh % primitive %", meshIndex, primitiveIndex)
+                if primitive.mode > TriangleFanMode
+                {
+                    fail invalidError("glTF % has the unknown mode %", user, primitive.mode)
+                }
+
+                // A scene draws triangles: points and lines are skipped.
+                if primitive.mode < TrianglesMode
+                {
+                    continue
+                }
+
                 var converted = try .importPrimitive(primitive, user)
                 if not converted.positions.isEmpty() or not converted.deferred.isEmpty()
                 {
@@ -1213,10 +1224,11 @@ impl Parser
         return result
     }
 
-    // Decodes a compressed primitive with its registered decoder, and makes its accessors read
-    // the decoded arrays. Returns false when no decoder is registered: the accessors' own data,
-    // if any, is then read.
-    mtd decompressPrimitive(primitive: PrimitiveEntry, user: string)->bool fail
+    // Decodes a compressed primitive with its registered decoder, makes its attribute accessors
+    // read the decoded arrays, and moves the decoded triangles to `indices` when the primitive has
+    // an index accessor. Returns false when it is not compressed or no decoder is registered: the
+    // accessors' own data, if any, is then read.
+    mtd decompressPrimitive(primitive: PrimitiveEntry, user: string, indices: *Array!{u32})->bool fail
     {
         let compressed = ref primitive.extensions.KHR_draco_mesh_compression
         if compressed.bufferView == Missing
@@ -1228,6 +1240,12 @@ impl Parser
         if not decoderType
         {
             return false
+        }
+
+        // The extension compresses lists and strips.
+        if primitive.mode == TriangleFanMode
+        {
+            fail invalidError("glTF % is a triangle fan, which KHR_draco_mesh_compression does not accept", user)
         }
 
         let decoder = unwrap Swag.makeInterface(null, decoderType, IPrimitiveDecoder)
@@ -1293,7 +1311,9 @@ impl Parser
             discard .keepAccessor(accessors[position], #move deref bytes)
         }
 
-        // The indices become an accessor of unsigned 32-bit scalars.
+        // The decoder gives whole triangles, whatever the mode. The accessor of a list counts their
+        // indices. The accessor of a strip counts the vertices of the strip, whose stitches the
+        // compressed mesh may leave out: it only bounds the number of triangles.
         if primitive.indices != Missing
         {
             if primitive.indices >= .document.accessors.count
@@ -1301,19 +1321,22 @@ impl Parser
                 fail invalidError("glTF % refers to missing accessor %", user, primitive.indices)
             }
 
-            let accessor = ref .document.accessors[primitive.indices]
-            if decoded.indices.count != accessor.count
+            let count         = .document.accessors[primitive.indices].count
+            let triangleCount = decoded.indices.count / 3
+            if primitive.mode == TrianglesMode and decoded.indices.count != count
             {
-                fail invalidError("glTF % decompresses to % indices instead of %", user, decoded.indices.count, accessor.count)
+                fail invalidError("glTF % decompresses to % indices instead of %", user, decoded.indices.count, count)
             }
 
-            var bytes: Array!{u8}
-            bytes.resize(decoded.indices.count * 4)
-            Memory.copy(bytes.storage(), decoded.indices.storage(), bytes.count)
-            try .countDecodedBytes(bytes.count)
-            accessor.componentType = ComponentUnsignedInt
-            accessor.kind = "SCALAR"
-            discard .keepAccessor(primitive.indices, #move bytes)
+            if primitive.mode == TriangleStripMode and
+               triangleCount and
+               (count < 3 or triangleCount > count - 2)
+            {
+                fail invalidError("glTF % decompresses to % triangles, more than a strip of % vertices holds", user, triangleCount, count)
+            }
+
+            try .countDecodedBytes(decoded.indices.count * #sizeof(u32))
+            deref indices = #move decoded.indices
         }
 
         return true
@@ -1372,8 +1395,8 @@ impl Parser
     // coordinate set `n`.
     mtd importGeometry(primitive: PrimitiveEntry, user: string, texCoordSets: u32, result: *Primitive) fail
     {
-        discard try .decompressPrimitive(primitive, user)
-        let attributes = ref primitive.attributes
+        let isDecompressed = try .decompressPrimitive(primitive, user, ref result.indices)
+        let attributes     = ref primitive.attributes
 
         // Quantized attributes, under KHR_mesh_quantization, are decoded to floats.
         let quantizedIntegers = .quantized ? Encoding.Normalized | Encoding.Integer : Encoding.None
@@ -1387,12 +1410,7 @@ impl Parser
         }
 
         let vertexCount = positions.count
-        .vertexCount += vertexCount
-        if .vertexCount > .options.maxVertices
-        {
-            fail limitError("glTF scene exceeds the limit of % vertices", .options.maxVertices)
-        }
-
+        try .countVertices(vertexCount)
         positions.appendVectors(ref result.positions)
 
         // Returns the elements of the attribute `accessor`, checked against the vertex count.
@@ -1476,16 +1494,33 @@ impl Parser
 
         try .importDeformation(primitive, user, result)
 
-        // Triangle indices, generated in order for a primitive without an index accessor.
+        // The vertices of the topology, in order for a primitive without an index accessor.
         if primitive.indices == Missing
         {
-            try .countIndices(vertexCount, user)
+            discard try .countIndices(primitive.mode, vertexCount, user)
             result.indices.reserve(vertexCount)
             for vertex in vertexCount
             {
                 result.indices.add(cast(u32, vertex))
             }
 
+            result.indices = triangleIndices(primitive.mode, #move result.indices)
+            return
+        }
+
+        // Reports the first of the indices beyond the vertices.
+        func checkIndices(indices: [..] const u32, accessor: u32, vertexCount: u64, user: string) fail
+        {
+            for index in indices where index >= vertexCount
+            {
+                fail invalidError("glTF accessor % holds the index % beyond the % vertices of %", accessor, index, vertexCount, user)
+            }
+        }
+
+        if isDecompressed
+        {
+            discard try .countIndices(TrianglesMode, result.indices.count, user)
+            try checkIndices(result.indices.toSlice(), primitive.indices, vertexCount, user)
             return
         }
 
@@ -1498,28 +1533,69 @@ impl Parser
             fail invalidError("glTF accessor % holds indices that are not unsigned integer scalars", primitive.indices)
         }
 
-        try .countIndices(indices.count, user)
-        if indices.appendIndices(ref result.indices) >= vertexCount
+        discard try .countIndices(primitive.mode, indices.count, user)
+        let largest = indices.appendIndices(ref result.indices)
+
+        // Some graphics APIs restart a strip or a fan at the largest value of the component type.
+        // glTF forbids that value, and joining the parts it separates would add triangles.
+        if primitive.mode != TrianglesMode and largest == Swag.U32.Max >> (32 - 8 * componentSize(indices.componentType))
         {
-            for index in result.indices where index >= vertexCount
-            {
-                fail invalidError("glTF accessor % holds the index % beyond the % vertices of %", primitive.indices, index, vertexCount, user)
-            }
+            fail invalidError("glTF accessor % holds the primitive restart index %, which glTF does not accept", primitive.indices, largest)
         }
+
+        if largest >= vertexCount
+        {
+            try checkIndices(result.indices.toSlice(), primitive.indices, vertexCount, user)
+        }
+
+        result.indices = triangleIndices(primitive.mode, #move result.indices)
     }
 
-    mtd countIndices(count: u64, user: string) fail
+    // Counts `count` vertices against the limit of the import.
+    mtd countVertices(count: u64) fail
     {
-        if count % 3
+        if count > .options.maxVertices or .vertexCount > .options.maxVertices - count
         {
-            fail invalidError("glTF % has % indices, which is not a whole number of triangles", user, count)
+            fail limitError("glTF scene exceeds the limit of % vertices", .options.maxVertices)
         }
 
-        .indexCount += count
-        if .indexCount > .options.maxIndices
+        .vertexCount += count
+    }
+
+    // Returns the number of triangle indices that a primitive of topology `mode` over `count`
+    // vertices becomes, counted against the limit of the import. A primitive without vertices has
+    // none.
+    mtd countIndices(mode: u32, count: u64, user: string)->u64 fail
+    {
+        var triangleCount: u64
+        if mode == TrianglesMode
         {
-            fail limitError("glTF scene exceeds the limit of % indices", .options.maxIndices)
+            if count % 3
+            {
+                fail invalidError("glTF % has % indices, which is not a whole number of triangles", user, count)
+            }
+
+            triangleCount = count / 3
         }
+        else if count
+        {
+            if count < 3
+            {
+                fail invalidError("glTF % has % vertices, but a triangle strip or fan needs at least 3", user, count)
+            }
+
+            triangleCount = count - 2
+        }
+
+        // Compared before multiplying: a hostile count would overflow.
+        let limit = .options.maxIndices
+        if triangleCount > limit / 3 or .indexCount > limit - triangleCount * 3
+        {
+            fail limitError("glTF scene exceeds the limit of % indices", limit)
+        }
+
+        .indexCount += triangleCount * 3
+        return triangleCount * 3
     }
 
     // Validates the node graph and copies the nodes the selected scene reaches into `scene`.
@@ -1819,6 +1895,41 @@ impl Parser
 
         return result
     }
+}
+
+// Returns the triangle list of a primitive of topology `mode` over `vertices`, with the winding the
+// glTF specification gives: every second triangle of a strip swaps its last two vertices.
+//
+// A triangle that repeats a vertex, as those that stitch two strips do, is kept: it covers nothing,
+// and the number of indices then depends on the number of vertices alone.
+private func triangleIndices(mode: u32, vertices: #move Array!{u32})->Array!{u32}
+{
+    if mode == TrianglesMode
+    {
+        return #move vertices
+    }
+
+    var result: #returntype
+    if vertices.count < 3
+    {
+        return result
+    }
+
+    let triangleCount = vertices.count - 2
+    result.reserve(triangleCount * 3)
+    for triangle in triangleCount
+    {
+        if mode == TriangleFanMode
+        {
+            result.add([vertices[triangle + 1], vertices[triangle + 2], vertices[0]])
+            continue
+        }
+
+        let swapped = triangle % 2
+        result.add([vertices[triangle], vertices[triangle + 1 + swapped], vertices[triangle + 2 - swapped]])
+    }
+
+    return result
 }
 
 // Returns the image that texture extension `name` gives as a source, or `Missing`.

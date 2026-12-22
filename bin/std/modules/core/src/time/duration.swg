@@ -28,6 +28,10 @@ impl Duration
 
     #[Inline]
     {
+        // Returns whether a bounded wait accepts this value: finite, nonnegative, and representable
+        // as a u64 millisecond count.
+        internal mtd const isValidTimeout()->bool => .seconds >= 0 and .seconds < 18_446_744_073_709_550.0
+
         // Returns the duration rounded to the nearest whole millisecond.
         //
         // Panics when the value is negative, non-finite, or too large for a u64 millisecond count.

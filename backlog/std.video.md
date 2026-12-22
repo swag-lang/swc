@@ -91,19 +91,19 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   and malformed input stays within configured limits.
 - Related: std.video.005, std.video.046
 
-### std.video.010 — Finish VP9 inter-picture decoding and container playback
+### std.video.010 — Decode the remaining VP9 profiles and track layouts
 
-- Evidence: the internal decoder exercises a subset of profile 0 key, intra-only, show-existing
-  and stationary inter pictures. The stationary path requires an unscaled LAST reference and
-  omits loop filtering and segmentation. The Matroska reader advertises `.webm` without VP9
-  dispatch. FFmpeg decodes reference-scaled, compound, filtered and higher-bit-depth VP9 pictures.
+- Evidence: profile 0 matches libvpx on its conformance vectors and plays from Matroska, WebM and
+  classic MP4. Profiles 1 through 3 are refused: other chroma samplings, RGB and 10 or 12 bits per
+  sample. A displayed picture of another size than its track, a hidden picture after the displayed
+  one in a superframe, and VP9 in fragmented MP4 are refused too. Reading coefficients takes about
+  half of the instructions of a noisy 1080p clip.
   [FFmpeg VP9 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/vp9.c)
-- Next: adapt coefficients in nonparallel refreshing lossless inter pictures and retain segmentation
-  across inter pictures. Complete moving and compound prediction and connect the decoder to the
-  existing picture, plane and seek contract, retaining Opus/Vorbis synchronization.
-- Done when: independent VP9 Matroska/WebM fixtures decode and seek against reference planes,
-  unsupported profiles are explicit, and Scope discovers the playback support.
-- Related: std.video.011, app.scope.binary.011
+- Next: generalize reconstruction and the loop filter over chroma sampling and sample depth,
+  reusing the deep planes of H.264 and HEVC.
+- Done when: the profile 1 through 3 libvpx vectors match, tracks that change size present each
+  picture at its size, and fragmented VP9 MP4 seeks against reference planes.
+- Related: std.video.011, std.video.046, app.scope.binary.011
 
 ### std.video.011 — Decode timed AV1 in Matroska, WebM and MP4
 
@@ -386,21 +386,23 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   clear reason for the picture limitation.
 - Related: std.audio.025, app.scope.video.020
 
-### std.video.048 — Index local MPEG transport streams
+### std.video.048 — Complete MPEG transport stream sound and long-capture opening
 
-- Evidence: the reader registry has no MPEG-TS backend. FFmpeg demuxes program tables, PES
-  data, discontinuous clocks and indexed transport streams.
-  [FFmpeg MPEG-TS demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mpegts.c)
-- Next: demux a local single-program H.264/AAC stream through existing access-unit decoders,
-  then expose program selection, 33-bit PTS rollover and discontinuities for long captures.
-- Done when: `.ts` and 192-byte `.m2ts` variants open through `Reader`, seek from a preceding
-  access point and match reference packet times and A/V alignment across discontinuities while
-  retaining bounded input buffers.
+- Evidence: the reader indexes one program in a single pass at open, which costs the reading time
+  of the whole file before the first picture. MPEG Layer II and LATM sound have no decoder in the
+  audio module, so broadcast programs often open silent. TrueHD tracks that interleave AC-3, AAC
+  that FFmpeg stores as private data in `.m2ts`, and DVB or PGS subtitles are not offered. A
+  program that changes its sequence parameters or picture track fails to open.
+- Next: decode the first pictures from a bounded prefix and finish the index in the background, as
+  the Matroska reader does. Add Layer II and LATM to the audio module, then their stream types here.
+- Done when: a capture of several gigabytes shows its first picture without a full read, and a DVB
+  broadcast with Layer II or LATM sound plays in sync.
+- Related: std.video.038, std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
-- Evidence: MPEG-1 and MPEG-2 pictures decode from program streams, elementary streams, Matroska
-  and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
+- Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
+  streams, Matroska and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
   stream has been decoded. MPEG Layer II and the linear PCM of DVD video have no decoder in the
   audio module, so such programs open silent. Opening reads the whole file before the first
   picture. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture

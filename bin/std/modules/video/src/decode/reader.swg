@@ -33,7 +33,8 @@ private const BuiltinDecoders = [
     builtinDecoder!{Mjpeg.Decoder}(),
     builtinDecoder!{H264.AnnexBReader}(),
     builtinDecoder!{Hevc.AnnexBReader}(),
-    builtinDecoder!{MpegPs.Decoder}()]
+    builtinDecoder!{MpegPs.Decoder}(),
+    builtinDecoder!{MpegTs.Decoder}()]
 
 // Decodes one video format, one frame at a time, from a byte source.
 //
@@ -106,6 +107,26 @@ internal interface IPictureOnlyDecoder
 {
     // Called before opening a reader that exposes no sound or subtitle tracks.
     mtd skipOtherTracks()
+}
+
+// Describes one program of a stream that multiplexes several of them.
+struct ProgramInfo
+{
+    public
+    {
+        number:          u32      // Number that selects the program in [[Video.Reader.open]].
+        hasPictures:     bool     // The program declares a picture track, decodable or not.
+        soundTrackCount: u32      // Sound tracks the program declares in codecs this module knows.
+    }
+}
+
+// Internal capability for a container that carries several independent programs.
+internal interface IProgramDecoder
+{
+    // Called before opening a reader for one given program.
+    mtd selectProgram(number: u32)
+    mtd const programCount()->u32
+    mtd const program(index: u32)->ProgramInfo
 }
 
 // Optional decoder capability exposing sound tracks carried by a video container.
@@ -243,6 +264,7 @@ struct Reader
         timedDecoder:      maybe ITimedDecoder                  // Optional exact-timestamp capability.
         keyPictureDecoder: maybe IKeyPictureDecoder             // Optional clean-point-by-time capability.
         deferred:          maybe IDeferredDecoder               // Optional deferred sample-index capability.
+        programDecoder:    maybe IProgramDecoder                // Optional multiplexed-program capability.
         decoderType:       maybe *const Swag.TypeInfoStruct     // Concrete decoder type, used to release it.
     }
 }
@@ -382,19 +404,28 @@ impl Reader
     // caller that wants a few frames, such as a thumbnail, then pays for those frames rather
     // than for walking the sound of a whole film.
     //
+    // An MPEG transport stream is read once at open to index one program. Pictures damaged by
+    // lost packets are left out, with those up to the next clean decode point, and the frame
+    // times keep the gap. `program` selects a program by its number, as
+    // [[Video.Reader.program]] lists them; zero selects the first one with decodable pictures.
+    // Any other number fails with [[Core.Errors.BadParameterError]] when the stream has no such
+    // program or is in a format without programs.
+    //
     // ## Example
     //
     // ```swag
     // var reader = try Video.Reader.open("clip.avi")
     // var frame: Pixel.Image
-    // for index in reader.frameCount() { }
-    //     try reader.decodeFrameInto(&frame, index)
+    // for index in reader.frameCount()
+    // {
+    //     try reader.decodeFrameInto(ref frame, index)
+    // }
     // ```
-    func open(fileName: string, pictureOnly: bool = false)->Reader fail
+    func open(fileName: string, pictureOnly: bool = false, program: u32 = 0)->Reader fail
     {
         var result: #returntype
         result.source = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
-        try result.start(fileName, pictureOnly)
+        try result.start(fileName, pictureOnly, program)
         return result
     }
 
@@ -402,18 +433,18 @@ impl Reader
     //
     // `fileName` supplies an extension. With no recognized extension, `bytes` may supply a
     // registered signature. No file is opened. `bytes` is borrowed and
-    // must stay valid and unchanged until the reader is closed. `pictureOnly` has the meaning
-    // it has for [[Video.Reader.open]].
-    func openMemory(fileName: string, bytes: [..] const u8, pictureOnly: bool = false)->Reader fail
+    // must stay valid and unchanged until the reader is closed. `pictureOnly` and `program` have
+    // the meaning they have for [[Video.Reader.open]].
+    func openMemory(fileName: string, bytes: [..] const u8, pictureOnly: bool = false, program: u32 = 0)->Reader fail
     {
         var result: #returntype
         result.source = ByteSource.openMemory(bytes)
-        try result.start(fileName, pictureOnly)
+        try result.start(fileName, pictureOnly, program)
         return result
     }
 
     // Selects the decoder for `fileName`, creates its instance, and opens the source with it.
-    private mtd start(fileName: string, pictureOnly: bool) fail
+    private mtd start(fileName: string, pictureOnly: bool, program: u32) fail
     {
         var selected = findDecoder(fileName)
         if not selected
@@ -439,6 +470,17 @@ impl Reader
         .timedDecoder      = Swag.makeInterface(instance, selected.type, ITimedDecoder)
         .keyPictureDecoder = Swag.makeInterface(instance, selected.type, IKeyPictureDecoder)
         .deferred          = Swag.makeInterface(instance, selected.type, IDeferredDecoder)
+        .programDecoder    = Swag.makeInterface(instance, selected.type, IProgramDecoder)
+        if program
+        {
+            if not .programDecoder
+            {
+                fail BadParameterError{"video format has no programs to select from"}
+            }
+
+            .programDecoder.selectProgram(program)
+        }
+
         if pictureOnly
         {
             let pictures = Swag.makeInterface(instance, selected.type, IPictureOnlyDecoder)
@@ -479,6 +521,7 @@ impl Reader
             .timedDecoder      = null
             .keyPictureDecoder = null
             .deferred          = null
+            .programDecoder    = null
             .decoderType       = null
         }
 
@@ -537,6 +580,14 @@ impl Reader
     {
         .deferred?.requestCancel()
     }
+
+    // Returns the number of programs the stream declares, or zero in a format without programs.
+    mtd const programCount()->u32 => .programDecoder ? .programDecoder.programCount() : 0
+
+    // Returns program `index` in the order the stream lists them.
+    //
+    // The result has number zero, which no program uses, when `index` is past the end.
+    mtd const program(index: u32)->ProgramInfo => index < .programCount() ? .programDecoder!.program(index) : {}
 
     // Returns the number of decoded sound tracks carried by the opened stream.
     mtd const audioTrackCount()->u32 => .audioDecoder ? .audioDecoder.audioTrackCount() : 0

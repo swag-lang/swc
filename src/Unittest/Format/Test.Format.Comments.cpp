@@ -3,9 +3,7 @@
 #if SWC_HAS_UNITTEST
 
 #include "Format/FormatOptions.h"
-#include "Format/FormatOptionsLoader.h"
 #include "Format/Formatter.h"
-#include "Main/TaskContext.h"
 #include "Unittest/Format/FormatRewriteCheck.h"
 #include "Unittest/Unittest.h"
 

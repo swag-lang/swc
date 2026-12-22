@@ -566,15 +566,16 @@ repository's licence.
 
 - SHA-256: `e087753d7ee12a4ec41894308de9da5bfdf4a05167fa790900afc8568dc788e3`
 
-`vp9-opus-audio-fallback.webm` and `vp9-opus-late-tracks.webm` are synthetic 32 × 32 VP9 clips
-with mono 48 kHz Opus tracks carrying 440 Hz and 660 Hz sine waves for 0.4 seconds. FFmpeg 7.1.5
-encoded them with `libvpx-vp9` and `libopus` at 24 kb/s, one encoder thread per type, and bit-exact
-flags. The late-track fixture adds a title of 5000 `x` characters, so its Tracks element starts
-at byte 5251 and the seek table can reach it past a 4096-byte probe. The files are covered by this
-repository's licence.
+`unsupported-opus-audio-fallback.webm` and `unsupported-opus-late-tracks.webm` are synthetic
+32 × 32 VP9 clips with mono 48 kHz Opus tracks carrying 440 Hz and 660 Hz sine waves for 0.4
+seconds. FFmpeg 7.1.5 encoded them with `libvpx-vp9` and `libopus` at 24 kb/s, one encoder thread
+per type, and bit-exact flags. Their picture codec identifier was then replaced by the unregistered
+`V_TST`, so the picture track names a codec no reader decodes. The late-track fixture adds a title
+of 5000 `x` characters, so its Tracks element starts at byte 5251 and the seek table can reach it
+past a 4096-byte probe. The files are covered by this repository's licence.
 
-- `vp9-opus-audio-fallback.webm` SHA-256: `513d925041ad9296a6b7ef3ca567ff1430508e6c07802e084399d96cbe522a9b`
-- `vp9-opus-late-tracks.webm` SHA-256: `cf2f0c5b9e9e610274fce41aa95af13061e6fd7588d4c7ec826237c20e41e37a`
+- `unsupported-opus-audio-fallback.webm` SHA-256: `cc121c9798969187de413d28229efb43e3785d2361b0c95cc2a930324a44be67`
+- `unsupported-opus-late-tracks.webm` SHA-256: `0cc735a0ae6b89ab584dd57c41021431c89808ac4569e21d41ba322491fca883`
 
 `edited-truncated-tail.mkv` is `ffmpeg-h264-two-aac.mkv` with everything from its second cluster
 onward replaced by zeros, which is what a write that stopped part way leaves behind, and what two
@@ -1054,6 +1055,72 @@ FFmpeg 9.1 decodes six visible pictures at 40, 120, 160, 240, 320, and 360
 milliseconds. The 38,082 packed YUV420p bytes have SHA-256
 `c99701e66b2608413b15e016fa64a48e5ab8d9dacfa22e74a0ee52a92face035`.
 
+`vp9-keyframes.webm` holds eight 79×53 Profile 0 key pictures at 25 fps and a 0.32-second
+mono 48 kHz Opus sine at 733 Hz. FFmpeg 6.1.1 generated the pictures with its `geq` filter and
+encoded them with `libvpx-vp9 -g 1 -threads 1 -deadline good -cpu-used 0 -b:v 0 -crf 50` and
+`libopus -b:a 24k`, with bit-exact flags and an 80-millisecond cluster limit. Plane `p` of
+picture `N` starts from the sample formula below, applied to a black `gbrp` source before
+conversion to `yuv420p`. Its 13,219 bytes have SHA-256
+`3cfb19a1defd14249845f045431ea5aa886d43aee951d9d76a4bf5cf3eb1230d`.
+
+```text
+16 + (X*(3+2*p) + Y*(2+p) + (floor((X+2*N)/5) xor floor(Y/7))*31 + 7*N + 33*p) mod 220
+```
+
+`vp9-keyframes.mp4` holds the same pictures, copied by FFmpeg 6.1.1 with
+`-map 0:v -c copy -movflags +faststart` and bit-exact flags.
+Its 12,353 bytes have SHA-256
+`c628f785689c04373503193fd3eb58879a4f17476bd9a69f379cc1cdcb188e15`.
+
+The next four files were written by a small deterministic EBML writer from existing packets. FFmpeg
+6.1.1 opens each of them.
+
+`vp9-hidden.webm` lays the packets of `vp9-keyframes.webm` out in nine blocks, two to a cluster.
+The display bit is cleared on pictures 1, 3, 5 and 6. Picture 1 precedes picture 2 in a
+superframe, picture 3 is shown by the one-byte packet of the next block, picture 5 is never
+shown, picture 6 is shown by the second frame of its superframe, and the last block shows picture 7
+again. The track declares BT.709 and the WebM features Profile 0, level 1, 8-bit samples and
+4:2:0. FFmpeg decodes seven pictures at 0, 40, 120, 160, 240, 280 and 320 milliseconds.
+Its 12,323 bytes have SHA-256
+`47afc44e44c00a73e968a910eeb61aba02cb9238e1f1cde828de45b0f447a780`.
+
+`vp9-stripped.webm` holds the first four of those packets with the four bytes they all begin with
+moved to a header-stripping track encoding. Its 6,468 bytes have SHA-256
+`30189ba7d69dd9a7869cab915ebedc5576f6576fbbe2764eef82ede1b1687c82`.
+
+`vp9-stationary.webm` joins the packets of `vp9-profile0-stationary-adaptation.ivf` and
+`vp9-profile0-stationary-switchable.ivf`, 18 pictures of 24×24 in two groups and six clusters.
+Its 2,548 bytes have SHA-256
+`3a9d53b4d4a11335da536890ac68a8e3e2daa1d92672f87522f6ad916913ccd3`.
+
+`vp9-intra-only.webm` holds the six packets of `vp9-profile0-intra-only.ivf` in three clusters. Its
+track declares 96×64, the size of the first key. Its 4,086 bytes have SHA-256
+`ab05e5aafe9d3c563469beb5e3af2b6cd93a5bf21ce33a4b3895e365cd98de78`.
+
+The CRC-32 values in `vp9.container.swg` are those of the planes FFmpeg 6.1.1 decodes. For
+`vp9-intra-only.webm` only the 96×64 pictures are compared, since FFmpeg scales the others.
+All six files are covered by this repository's licence.
+
+`vp9-inter.webm` holds 48 displayed 96×64 Profile 0 pictures at 25 fps in groups of 16. Each group
+hides two alternate references in superframes, before its second and ninth pictures. FFmpeg 6.1.1
+encoded `testsrc2=size=96x64:rate=25:duration=1.92` as `yuv420p` in two passes with
+`libvpx-vp9 -threads 1 -deadline good -cpu-used 0 -g 16 -keyint_min 16 -b:v 60k -lag-in-frames 25
+-auto-alt-ref 1`, bit-exact flags and a 400-millisecond cluster limit.
+Its 14,437 bytes have SHA-256
+`936b01d2969ef564e8ea2d83d937b54e581c37fdda76265a704b197e46687e1f`.
+
+`vp9-inter.mp4` holds the same packets, copied by FFmpeg 6.1.1 with `-c copy -movflags +faststart`
+and bit-exact flags. Its 14,608 bytes have SHA-256
+`8cb518f7cfa49d3358afa54c80a70551554354251e2285cc9a3889621e3107db`.
+
+`vp9-inter-hidden-blocks.webm` splits every superframe, so each hidden picture has a block of its
+own at the time of the displayed picture after it. The EBML writer described above laid out
+the 54 blocks, seven to a cluster. Its 14,837 bytes have SHA-256
+`f49dedbdd164ea9e58cf007910ff83000164aeec16d3006cdc6452e5e166c540`.
+
+FFmpeg 6.1.1 decodes identical planes from the three files; `vp9.inter.swg` holds their CRC-32
+values. The files are covered by this repository's licence.
+
 `vp9-profile0.ivf` is one lossless 96×64 profile-zero VP9 key picture generated
 from FFmpeg 7.1.5 `testsrc2=size=96x64:rate=1` with libvpx-vp9, one frame,
 one worker, no lookahead, and alternate references disabled. Its 2,549 bytes
@@ -1201,7 +1268,7 @@ The 11,962-byte IVF has SHA-256
 Tests omit the last tile or declare an empty earlier tile and check that
 the decoder still presents the previously retained surface. A separate
 test changes active color range with a hidden intra picture and checks
-that stationary replay rejects the stale LAST surface.
+that the next P picture takes the new range while the older surface keeps its own.
 
 `vp9-profile0-stationary-nonparallel.ivf` and
 `vp9-profile0-stationary-nonparallel-multitile.ivf` repeat the same
@@ -1267,7 +1334,7 @@ probabilities in the 24×24 libvpx key from the switchable fixture, keeping
 the original key tile. Its independently authored inter pictures exercise
 parallel refresh, local forward updates, backward adaptation of an all-skip
 picture, lossy all-skip forward updates for the 4×4 model, and resilient
-reset. Two included negative test packets derive from the same syntax.
+reset. A truncated packet and one with backward adaptation derive from the same syntax.
 FFmpeg 9.1 strict and libvpx 1.15.0 software agree on 10,368 visible
 samples, raw YUV MD5 `e2a45aa15833eea6802644481a423ca4`. The 1,115-byte
 IVF has SHA-256
@@ -1276,9 +1343,20 @@ IVF has SHA-256
 `vp9-profile0-lossless-inter-crop.ivf` uses the same stock encoder
 settings on a 129×97 crop of `testsrc2=size=130x98:rate=1`. Its first P
 uses a clipped intra block at the edited corner. The two references
-agree on the decoded stream. Swag exercises rejecting the unsupported
-P and retaining its preceding key. The 3,970-byte IVF has SHA-256
+agree on the decoded stream, whose five picture digests the test checks. The 3,970-byte IVF has SHA-256
 `32ac0842dee8f7477faecab8fe9932eeeb9f0852c1bb5f2f8a19326b8ce7ba85`.
+
+The `vp9-profile0-inter-*.ivf` clips cover general motion. FFmpeg 6.1.1 with libvpx 1.14.0 encodes all
+but the resized one from `testsrc2` with a growing `rotate` and temporal `noise`. Libvpx decodes the
+expected samples, of which the test keeps one MD5 of all displayed pictures.
+
+| Fixture | Pictures | Coverage and distinct settings | SHA-256 |
+| --- | --- | --- | --- |
+| `inter-odd` | 21 of 99×75 | `-crf 34`; subsample motion past clipped edges | `96504794a3096bbd1bafed706920a7f600bcb263dce578640b73d9731fba35b7` |
+| `inter-compound` | 30 of 96×80 | two passes, `-crf 36 -auto-alt-ref 1 -lag-in-frames 16`; hidden references and averaged predictions | `0e9a3cfd2fb3203baf938738ba378e2bf61a90dcf0401fe29f553660823b83dc` |
+| `inter-multitile` | 6 of 520×200 | `-crf 50 -tile-columns 1 -tile-rows 1 -aq-mode 1` | `4c17ed397435adb747b8b0cbb3311e84f903646c9b4c7dcf74d9b21b27f777cf` |
+| `inter-segmented` | 21 of 96×64 | `-deadline realtime -cpu-used 6 -b:v 60k -aq-mode 3`; predicted segment maps | `4e9c686830bcda2e9877912b61f4cf2534afda4c9380a7c8d65f0a0bd2097f1a` |
+| `inter-resize` | 20 | one key and four size changes without another, 175×143, 96×80, 161×97, 88×72 and 128×96, through the libvpx encoder interface on a procedural texture | `a351511f21ad12b73a8676dc32aa583fa5ce523db5fe7babdcd9824927ef2f62` |
 
 `vp9-profile0-key-multitile-lossless.ivf` is a 512×193 lossless key with two
 tile columns and two tile rows. Its source is FFmpeg's
@@ -2891,6 +2969,41 @@ otherwise identical stream at slice QP zero decodes that sample to 128.
 - `h264-pcm-deblock-qp.h264`, 1190 bytes, SHA-256 `16b1aa9117caf525e66f27273ced631471c756ca24ceb7acf6e164194c646cbd`.
 - `h264-pcm-deblock-qp.yuv`, 1536 bytes, SHA-256 `dd4fa30f75903e3f9a2463992ac2a3aadeb32b0cb7150fa6b6a5dac806fc9187`.
 
+### MPEG transport streams
+
+FFmpeg 6.1.1 generated the `ffmpeg-ts-*` streams from its own synthetic sources. The `.sha256`
+files hold one SHA-256 per displayed picture, over the planar 4:2:0 output of FFmpeg's decoder;
+the ones of `two-programs` cover program 10. All commands use `-bitexact`, `-pix_fmt yuv420p`,
+`-threads 1`, and `-f mpegts`.
+
+```sh
+ffmpeg -f lavfi -i testsrc2=s=128x96:r=25:d=1.6 -f lavfi -i sine=440:d=1.6:r=48000 \
+  -c:v libx264 -preset veryfast -crf 36 -bf 2 -b_strategy 0 \
+  -x264-params open-gop=1:keyint=10:min-keyint=10:scenecut=0:aud=1 \
+  -c:a aac -b:a 32k -ac 1 -metadata:s:a language=fra -output_ts_offset 95441.9 \
+  ffmpeg-ts-avc-open-gop-wrap.ts
+ffmpeg -f lavfi -i testsrc2=s=128x96:r=24:d=1 -f lavfi -i sine=440:d=1:r=48000 \
+  -c:v libx265 -preset fast -crf 38 \
+  -x265-params keyint=8:open-gop=1:bframes=3:pools=1:frame-threads=1 \
+  -c:a ac3 -b:a 64k -ac 1 ffmpeg-ts-hevc-cra.ts
+ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=0.4 -f lavfi -i smptebars=s=64x64:r=25:d=0.4 \
+  -f lavfi -i sine=300:d=0.4 -map 0 -map 1 -map 2 \
+  -c:v libx264 -preset veryfast -crf 36 -g 5 -c:a libmp3lame -b:a 32k \
+  -program program_num=10:st=0:st=2 -program program_num=20:st=1 ffmpeg-ts-two-programs.ts
+```
+
+The offset of the first stream makes its 33-bit clock wrap between two pictures. These fixtures use
+the same license as this repository.
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-ts-avc-open-gop-wrap.ts` | 32,524 | `f6777bddca085d6380b4fff95a58065fce5f36131c347fb5a8c9a4d1d26b62ce` |
+| `ffmpeg-ts-avc-open-gop-wrap.sha256` | 1,280 | `8c87011664b368324326d731e4aa6ccf9fc6543cc187567ae2fe6cf810f45047` |
+| `ffmpeg-ts-hevc-cra.ts` | 28,200 | `82d72d797738f7facd44e5382c1183e9819128eec3bb3177d5e053888f9170f3` |
+| `ffmpeg-ts-hevc-cra.sha256` | 768 | `9df9f99b59a9da6c15fea9cae9b6a515c288915224c03ffa8b143188588c2e0e` |
+| `ffmpeg-ts-two-programs.ts` | 13,160 | `94f7e215a95c1f0f3d64b01929540fa524059d1d789e60fa35e8794dc1da739a` |
+| `ffmpeg-ts-two-programs.sha256` | 320 | `3cf479e4c0c608f931b3b8c5457e511cc11555b81b1d45ca5fdd98a8a4c16c9a` |
+
 ## MPEG-1 and MPEG-2 video
 
 The `generated-mpeg2-*.m2v` streams come from a random bitstream writer: it draws macroblock types,
@@ -2911,5 +3024,7 @@ three planes as `ffmpeg -flags bitexact -idct simple` decodes them.
 | `ffmpeg-mpeg2.mp4` | The pictures of `ffmpeg-mpeg2.mkv`, copied | 6,706 | `45d0d08a3f5d93942ca57ad70eabad3ef77c9c0c74ab79293ca45bd7d192a5fd` |
 | `ffmpeg-mpeg2-ac3.vob` | `-c:v mpeg2video -g 9 -bf 2 -q:v 8 -c:a ac3 -b:a 96k -f vob` | 18,432 | `ad899e3d69d0c3d8f60ed7a0be2c7c6a4fdf9d3436540a6a952bc22a042f62c7` |
 | `ffmpeg-mpeg1-mp3.mpg` | `-c:v mpeg1video -g 9 -bf 2 -q:v 8 -c:a libmp3lame -b:a 64k -f mpeg` | 14,336 | `1f356fc6e4474b8667d5803452521a657b1c7d49b5badf32b6fce52079642fa9` |
+| `ffmpeg-ts-mpeg2-ac3.ts` | The packets of `ffmpeg-mpeg2-ac3.vob`, `-map 0:v -map 0:a -c copy -bitexact -f mpegts` | 23,876 | `74f0a248ffbe3a30ad6705e050570de198528ee0c2207f4131b8eb09d4b1ebd3` |
+| `generated-ts-mpeg2-fields.ts` | `-fflags +genpts -r 25 -i generated-mpeg2-fields.m2v -c copy -f mpegts` | 7,520 | `0b14acdd9ff82a102003de861f97925f25ffe21b9ac6d56429f4d8400399107c` |
 
 All of them are synthetic and use the license of this repository.

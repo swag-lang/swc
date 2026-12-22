@@ -26,6 +26,10 @@ public:
         bool          isPhi   = false;
 
         bool valid() const { return valueId != K_INVALID_VALUE; }
+
+        // A phi and a value live into the function name no defining instruction.
+        bool isInstruction() const { return valid() && !isPhi && inst; }
+        bool isInstruction(MicroInstrOpcode op) const { return isInstruction() && inst->op == op; }
     };
 
     struct UseSite

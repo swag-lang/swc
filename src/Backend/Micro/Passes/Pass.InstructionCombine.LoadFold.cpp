@@ -132,6 +132,37 @@ namespace InstructionCombine
             outIter = {&storage, anchor};
             return true;
         }
+
+        // Reach the first instruction past a load that touches the loaded value. Folding the load
+        // there delays its read, so the walk refuses to cross a store, a call, control flow or a
+        // redefinition of an address register.
+        bool findLoadedValueReference(MicroStorage::Iterator& outIter, const Context& ctx, MicroInstrRef loadRef, MicroReg value, std::initializer_list<MicroReg> addressRegs)
+        {
+            if (!findAnchorPosition(outIter, *ctx.storage, loadRef))
+                return false;
+            ++outIter;
+
+            const auto endIt = ctx.storage->view().end();
+            for (uint32_t step = 0; step < K_MAX_LOADFOLD_WINDOW && outIter != endIt; ++step, ++outIter)
+            {
+                if (MicroPassHelpers::endsStraightLine(*outIter) || writesMemory(*outIter))
+                    return false;
+
+                const auto* useDef = ctx.ssa->instrUseDef(outIter.current);
+                if (!useDef)
+                    return false;
+                for (const MicroReg addressReg : addressRegs)
+                {
+                    if (microRegSpanContains(useDef->defs, addressReg))
+                        return false;
+                }
+
+                if (microRegSpanContains(useDef->uses, value) || microRegSpanContains(useDef->defs, value))
+                    return true;
+            }
+
+            return false;
+        }
     }
 
     bool tryFoldLoadIntoRegOp(Context& ctx, MicroInstrRef loadRef, const MicroInstr& loadInst)
@@ -164,71 +195,85 @@ namespace InstructionCombine
             return false;
 
         MicroStorage::Iterator walker;
-        if (!findAnchorPosition(walker, *ctx.storage, loadRef))
+        if (!findLoadedValueReference(walker, ctx, loadRef, vt, {base}))
             return false;
-        ++walker;
+        const MicroInstr& w = *walker;
 
-        const auto endIt = ctx.storage->view().end();
+        // First (and, by single-use, only) reference to vt. It must be an
+        // OpBinaryRegReg with vt as the right-hand source and a distinct
+        // register destination; anything else is not foldable.
+        if (w.op != MicroInstrOpcode::OpBinaryRegReg)
+            return false;
 
-        for (uint32_t step = 0; step < K_MAX_LOADFOLD_WINDOW && walker != endIt; ++step, ++walker)
+        const MicroInstrOperand* wOps = w.ops(*ctx.operands);
+        if (!wOps)
+            return false;
+
+        const MicroReg    dstReg  = wOps[0].reg;
+        const MicroReg    rhsReg  = wOps[1].reg;
+        const MicroOpBits opBits  = wOps[2].opBits;
+        const MicroOp     microOp = wOps[3].microOp;
+
+        if (rhsReg != vt || dstReg == vt)
+            return false;
+        if (zeroExtend ? !isNarrowRegMemFoldableOp(microOp, opBits, loadBits) : (opBits != loadBits || !isRegMemFoldableOp(microOp, opBits)))
+            return false;
+
+        const MicroInstrRef opRef = walker.current;
+        if (!ctx.claimAll({loadRef, opRef}))
+            return false;
+
+        // OpBinaryRegMem: [regDst, memReg, opBits, microOp, memOffset].
+        MicroInstrOperand newOps[5];
+        newOps[0].reg      = dstReg;
+        newOps[1].reg      = base;
+        newOps[2].opBits   = opBits;
+        newOps[3].microOp  = microOp;
+        newOps[4].valueU64 = loadOff;
+        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegMem, newOps, /*allocNewBlock=*/true);
+        ctx.emitErase(loadRef);
+        return true;
+    }
+
+    namespace
+    {
+        // The indexed `lea` that forms the address of one access and nothing else.
+        struct SingleUseIndexedAddress
         {
-            const MicroInstr& w = *walker;
+            MicroInstrRef instRef;
+            MicroReg      base;
+            MicroReg      index;
+            uint64_t      scale  = 0;
+            uint64_t      offset = 0; // Displacement of the access from the scaled sum, sign-extended from 32 bits
+        };
 
-            // The load read is being delayed to the consumer's position, so an
-            // aliasing memory write, a call, or any control flow in between
-            // could change the value it observes.
-            if (isControlOrCall(w) || writesMemory(w))
+        // Matches when the access at `ref` can form `[address + accessAt]` itself: base and index
+        // still hold what the `lea` read. The caller checks that it can encode the scale.
+        bool matchSingleUseIndexedAddress(SingleUseIndexedAddress& outAddress, Context& ctx, MicroInstrRef ref, MicroReg address, uint64_t accessAt)
+        {
+            const auto lea = ctx.ssa->reachingDef(address, ref);
+            if (!lea.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem) || ctx.isClaimed(lea.instRef))
+                return false;
+            const MicroInstrOperand* leaOps = lea.inst->ops(*ctx.operands);
+            if (!leaOps || leaOps[0].reg != address || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64)
+                return false;
+            if (ctx.ssa->transitiveInstructionUseCount(lea.valueId, 2) != 1)
                 return false;
 
-            const auto* useDef   = ctx.ssa->instrUseDef(walker.current);
-            const bool  defsBase = useDef && microRegSpanContains(useDef->defs, base);
-            const bool  defsVt   = useDef && microRegSpanContains(useDef->defs, vt);
-            const bool  usesVt   = useDef && microRegSpanContains(useDef->uses, vt);
-
-            // Rewriting [base+off] in place requires base to be unchanged.
-            if (defsBase)
+            const MicroReg base  = leaOps[1].reg;
+            const MicroReg index = leaOps[2].reg;
+            if (!ctx.ssa->sameValueAt(base, lea.instRef, ref) || !ctx.ssa->sameValueAt(index, lea.instRef, ref))
+                return false;
+            if (keepAccessScalar(ctx, ref, base))
                 return false;
 
-            if (!usesVt && !defsVt)
-                continue;
-
-            // First (and, by single-use, only) reference to vt. It must be an
-            // OpBinaryRegReg with vt as the right-hand source and a distinct
-            // register destination; anything else is not foldable.
-            if (w.op != MicroInstrOpcode::OpBinaryRegReg)
+            const int64_t offset = static_cast<int64_t>(leaOps[6].valueU64 + accessAt);
+            if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
                 return false;
 
-            const MicroInstrOperand* wOps = w.ops(*ctx.operands);
-            if (!wOps)
-                return false;
-
-            const MicroReg    dstReg  = wOps[0].reg;
-            const MicroReg    rhsReg  = wOps[1].reg;
-            const MicroOpBits opBits  = wOps[2].opBits;
-            const MicroOp     microOp = wOps[3].microOp;
-
-            if (rhsReg != vt || dstReg == vt)
-                return false;
-            if (zeroExtend ? !isNarrowRegMemFoldableOp(microOp, opBits, loadBits) : (opBits != loadBits || !isRegMemFoldableOp(microOp, opBits)))
-                return false;
-
-            const MicroInstrRef opRef = walker.current;
-            if (!ctx.claimAll({loadRef, opRef}))
-                return false;
-
-            // OpBinaryRegMem: [regDst, memReg, opBits, microOp, memOffset].
-            MicroInstrOperand newOps[5];
-            newOps[0].reg      = dstReg;
-            newOps[1].reg      = base;
-            newOps[2].opBits   = opBits;
-            newOps[3].microOp  = microOp;
-            newOps[4].valueU64 = loadOff;
-            ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegMem, newOps, /*allocNewBlock=*/true);
-            ctx.emitErase(loadRef);
+            outAddress = {.instRef = lea.instRef, .base = base, .index = index, .scale = leaOps[5].valueU64, .offset = static_cast<uint64_t>(offset)};
             return true;
         }
-
-        return false;
     }
 
     // An access whose address is a single-use indexed `lea` reads through
@@ -281,35 +326,17 @@ namespace InstructionCombine
         else if (!dst.isVirtual())
             return false;
 
-        const auto lea = ctx.ssa->reachingDef(address, ref);
-        if (!lea.valid() || lea.isPhi || !lea.inst || lea.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem || ctx.isClaimed(lea.instRef))
+        SingleUseIndexedAddress lea;
+        if (!matchSingleUseIndexedAddress(lea, ctx, ref, address, accessAt) || !lea.base.isVirtualInt() || !lea.index.isVirtualInt())
             return false;
-        const MicroInstrOperand* leaOps = lea.inst->ops(*ctx.operands);
-        if (!leaOps || leaOps[0].reg != address || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64 ||
-            !leaOps[1].reg.isVirtualInt() || !leaOps[2].reg.isVirtualInt())
-            return false;
-
-        const MicroReg base  = leaOps[1].reg;
-        const MicroReg index = leaOps[2].reg;
-        const uint64_t scale = leaOps[5].valueU64;
-        const bool     fits  = scale == 1 || scale == 2 || scale == 4 || scale == 8;
+        const uint64_t scale = lea.scale;
+        const bool     fits  = isAmcScale(scale);
         if (!fits && (scale < 16 || scale > (uint64_t{1} << 30) || !std::has_single_bit(scale)))
-            return false;
-        if (ctx.ssa->transitiveInstructionUseCount(lea.valueId, 2) != 1)
-            return false;
-
-        if (!ctx.ssa->sameValueAt(base, lea.instRef, ref) || !ctx.ssa->sameValueAt(index, lea.instRef, ref))
-            return false;
-        if (keepAccessScalar(ctx, ref, base))
-            return false;
-
-        const int64_t offset = static_cast<int64_t>(leaOps[6].valueU64 + accessAt);
-        if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
             return false;
         if (!ctx.claimAll({ref, lea.instRef}))
             return false;
 
-        MicroReg scaledIndex = index;
+        MicroReg scaledIndex = lea.index;
         if (!fits)
         {
             if (!ctx.ensureAvailableVirtualIntReg())
@@ -318,7 +345,7 @@ namespace InstructionCombine
 
             MicroInstrOperand copy[3] = {};
             copy[0].reg               = scaledIndex;
-            copy[1].reg               = index;
+            copy[1].reg               = lea.index;
             copy[2].opBits            = MicroOpBits::B64;
             ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegReg, copy);
             MicroInstrOperand shift[4] = {};
@@ -331,12 +358,12 @@ namespace InstructionCombine
 
         MicroInstrOperand access[8] = {};
         access[0].reg               = dst;
-        access[1].reg               = base;
+        access[1].reg               = lea.base;
         access[2].reg               = scaledIndex;
         access[3].opBits            = bits;
         access[4].opBits            = MicroOpBits::B64;
         access[5].valueU64          = fits ? scale : 1;
-        access[6].valueU64          = static_cast<uint64_t>(offset);
+        access[6].valueU64          = lea.offset;
         if (isLoad)
         {
             ctx.emitRewrite(ref, MicroInstrOpcode::LoadAmcRegMem, std::span{access, 7}, true);
@@ -508,7 +535,7 @@ namespace InstructionCombine
                                 .indexAt = ref};
         if (!form.address.isVirtualInt() || !form.base.isVirtualInt() || !form.index.isVirtualInt() || form.address == form.base || form.address == form.index)
             return false;
-        if (form.scale != 1 && form.scale != 2 && form.scale != 4 && form.scale != 8)
+        if (!isAmcScale(form.scale))
             return false;
         if (!ctx.ssa->defValue(form.address, ref, form.valueId))
             return false;
@@ -544,7 +571,7 @@ namespace InstructionCombine
             return false;
 
         const auto copy = ctx.ssa->reachingDef(address, ref);
-        if (!copy.valid() || copy.isPhi || !copy.inst || copy.inst->op != MicroInstrOpcode::LoadRegReg || ctx.isClaimed(copy.instRef))
+        if (!copy.isInstruction(MicroInstrOpcode::LoadRegReg) || ctx.isClaimed(copy.instRef))
             return false;
         // LoadRegReg: [dst, src, opBits].
         const MicroInstrOperand* copyOps = copy.inst->ops(*ctx.operands);
@@ -630,7 +657,7 @@ namespace InstructionCombine
         }
         if (!base.isVirtualInt() || !index.isVirtualInt() || base == address || index == address)
             return false;
-        if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+        if (!isAmcScale(scale))
             return false;
 
         // Each input of the address must reach the access as the value every
@@ -712,7 +739,7 @@ namespace InstructionCombine
             return false;
 
         const auto sum = ctx.ssa->reachingDef(index, ref);
-        if (!sum.valid() || sum.isPhi || !sum.inst || sum.inst->op != MicroInstrOpcode::OpBinaryRegReg)
+        if (!sum.isInstruction(MicroInstrOpcode::OpBinaryRegReg))
             return false;
         const MicroInstrOperand* sumOps = sum.inst->ops(*ctx.operands);
         if (!sumOps || sumOps[0].reg != index || sumOps[2].opBits != MicroOpBits::B32 || sumOps[3].microOp != MicroOp::Add)
@@ -723,7 +750,7 @@ namespace InstructionCombine
 
         // The left term is a copy of the row term made for the two-address add.
         const auto copy = ctx.ssa->reachingDef(index, sum.instRef);
-        if (!copy.valid() || copy.isPhi || !copy.inst || copy.inst->op != MicroInstrOpcode::LoadRegReg)
+        if (!copy.isInstruction(MicroInstrOpcode::LoadRegReg))
             return false;
         const MicroInstrOperand* copyOps = copy.inst->ops(*ctx.operands);
         if (!copyOps || copyOps[0].reg != index || copyOps[2].opBits != MicroOpBits::B64)
@@ -797,42 +824,21 @@ namespace InstructionCombine
                       (bits == MicroOpBits::B64 && !X64Immediate::canEncodeSigned32(ops[3].valueU64))))
             return false;
 
-        const auto lea = ctx.ssa->reachingDef(address, ref);
-        if (!lea.valid() || lea.isPhi || !lea.inst || lea.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem || ctx.isClaimed(lea.instRef))
-            return false;
-        const MicroInstrOperand* leaOps = lea.inst->ops(*ctx.operands);
-        if (!leaOps || leaOps[0].reg != address || leaOps[3].opBits != MicroOpBits::B64 || leaOps[4].opBits != MicroOpBits::B64 ||
-            !leaOps[1].reg.isVirtualInt() || !leaOps[2].reg.isVirtualInt())
-            return false;
-
-        const MicroReg base  = leaOps[1].reg;
-        const MicroReg index = leaOps[2].reg;
-        const uint64_t scale = leaOps[5].valueU64;
-        if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
-            return false;
-        if (ctx.ssa->transitiveInstructionUseCount(lea.valueId, 2) != 1)
-            return false;
-        if (!ctx.ssa->sameValueAt(base, lea.instRef, ref) || !ctx.ssa->sameValueAt(index, lea.instRef, ref))
-            return false;
-        if (keepAccessScalar(ctx, ref, base))
-            return false;
-
-        const int64_t offset = static_cast<int64_t>(leaOps[6].valueU64 + accessAt);
-        if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
-            return false;
-        if (!ctx.claimAll({ref, lea.instRef}))
+        SingleUseIndexedAddress lea;
+        if (!matchSingleUseIndexedAddress(lea, ctx, ref, address, accessAt) || !lea.base.isVirtualInt() || !lea.index.isVirtualInt() ||
+            !isAmcScale(lea.scale) || !ctx.claimAll({ref, lea.instRef}))
             return false;
 
         MicroInstrOperand compare[7] = {};
-        compare[0].reg               = base;
-        compare[1].reg               = index;
+        compare[0].reg               = lea.base;
+        compare[1].reg               = lea.index;
         if (isImm)
         {
             // CmpAmcImm: [base, index, cmpBits, addrBits, mul, add, imm].
             compare[2].opBits   = bits;
             compare[3].opBits   = MicroOpBits::B64;
-            compare[4].valueU64 = scale;
-            compare[5].valueU64 = static_cast<uint64_t>(offset);
+            compare[4].valueU64 = lea.scale;
+            compare[5].valueU64 = lea.offset;
             compare[6]          = ops[3];
             ctx.emitRewrite(ref, MicroInstrOpcode::CmpAmcImm, std::span{compare, 7}, true);
         }
@@ -842,8 +848,8 @@ namespace InstructionCombine
             compare[2].reg      = rhs;
             compare[3].opBits   = MicroOpBits::B64;
             compare[4].opBits   = bits;
-            compare[5].valueU64 = scale;
-            compare[6].valueU64 = static_cast<uint64_t>(offset);
+            compare[5].valueU64 = lea.scale;
+            compare[6].valueU64 = lea.offset;
             ctx.emitRewrite(ref, MicroInstrOpcode::CmpAmcReg, std::span{compare, 7}, true);
         }
         ctx.emitErase(lea.instRef);
@@ -866,78 +872,40 @@ namespace InstructionCombine
         if (!vt.isVirtualInt() || !address.isVirtualInt() || vt == address || !valueHasSingleUse(*ctx.ssa, vt, loadRef))
             return false;
 
-        const auto reaching = ctx.ssa->reachingDef(address, loadRef);
-        if (!reaching.valid() || reaching.isPhi || !reaching.inst || reaching.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem ||
-            ctx.ssa->transitiveInstructionUseCount(reaching.valueId, 2) != 1)
-            return false;
-
-        const MicroInstrOperand* addressOps = reaching.inst->ops(*ctx.operands);
-        if (!addressOps || addressOps[0].reg != address || addressOps[3].opBits != MicroOpBits::B64 || addressOps[4].opBits != MicroOpBits::B64)
-            return false;
-
         // A memory operand only scales by 1, 2, 4 or 8: the address of a wider
         // element stays a separate computation the legalizer can split.
-        const uint64_t scale = addressOps[5].valueU64;
-        if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
-            return false;
-
-        const MicroReg base  = addressOps[1].reg;
-        const MicroReg index = addressOps[2].reg;
-        if (!ctx.ssa->sameValueAt(base, reaching.instRef, loadRef) || !ctx.ssa->sameValueAt(index, reaching.instRef, loadRef))
-            return false;
-        if (keepAccessScalar(ctx, loadRef, base))
-            return false;
-
-        const int64_t offset = static_cast<int64_t>(addressOps[6].valueU64 + loadOps[3].valueU64);
-        if (offset != static_cast<int64_t>(static_cast<int32_t>(offset)))
+        SingleUseIndexedAddress lea;
+        if (!matchSingleUseIndexedAddress(lea, ctx, loadRef, address, loadOps[3].valueU64) || !isAmcScale(lea.scale))
             return false;
 
         MicroStorage::Iterator walker;
-        if (!findAnchorPosition(walker, *ctx.storage, loadRef))
+        if (!findLoadedValueReference(walker, ctx, loadRef, vt, {lea.base, lea.index}))
             return false;
-        ++walker;
+        const MicroInstr& w = *walker;
 
-        const auto endIt = ctx.storage->view().end();
-        for (uint32_t step = 0; step < K_MAX_LOADFOLD_WINDOW && walker != endIt; ++step, ++walker)
-        {
-            const MicroInstr& w = *walker;
-            if (isControlOrCall(w) || writesMemory(w))
-                return false;
+        const MicroInstrOperand* wOps = w.ops(*ctx.operands);
+        if (w.op != MicroInstrOpcode::OpBinaryRegReg || !wOps || wOps[1].reg != vt || wOps[0].reg == vt ||
+            wOps[2].opBits != loadOps[2].opBits || !isRegMemFoldableOp(wOps[3].microOp, wOps[2].opBits) ||
+            (wOps[3].microOp == MicroOp::MultiplySigned && wOps[2].opBits == MicroOpBits::B8))
+            return false;
 
-            const auto* useDef = ctx.ssa->instrUseDef(walker.current);
-            if (!useDef || microRegSpanContains(useDef->defs, base) || microRegSpanContains(useDef->defs, index))
-                return false;
-            const bool defsVt = microRegSpanContains(useDef->defs, vt);
-            const bool usesVt = microRegSpanContains(useDef->uses, vt);
-            if (!defsVt && !usesVt)
-                continue;
+        const MicroInstrRef opRef = walker.current;
+        if (!ctx.claimAll({lea.instRef, loadRef, opRef}))
+            return false;
 
-            const MicroInstrOperand* wOps = w.ops(*ctx.operands);
-            if (w.op != MicroInstrOpcode::OpBinaryRegReg || !wOps || wOps[1].reg != vt || wOps[0].reg == vt ||
-                wOps[2].opBits != loadOps[2].opBits || !isRegMemFoldableOp(wOps[3].microOp, wOps[2].opBits) ||
-                (wOps[3].microOp == MicroOp::MultiplySigned && wOps[2].opBits == MicroOpBits::B8))
-                return false;
-
-            const MicroInstrRef opRef = walker.current;
-            if (!ctx.claimAll({reaching.instRef, loadRef, opRef}))
-                return false;
-
-            MicroInstrOperand newOps[8] = {};
-            newOps[0].reg               = wOps[0].reg;
-            newOps[1].reg               = base;
-            newOps[2].reg               = index;
-            newOps[3].opBits            = wOps[2].opBits;
-            newOps[4].opBits            = MicroOpBits::B64;
-            newOps[5].valueU64          = addressOps[5].valueU64;
-            newOps[6].valueU64          = static_cast<uint64_t>(offset);
-            newOps[7].microOp           = wOps[3].microOp;
-            ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegAmcMem, newOps, /*allocNewBlock=*/true);
-            ctx.emitErase(loadRef);
-            ctx.emitErase(reaching.instRef);
-            return true;
-        }
-
-        return false;
+        MicroInstrOperand newOps[8] = {};
+        newOps[0].reg               = wOps[0].reg;
+        newOps[1].reg               = lea.base;
+        newOps[2].reg               = lea.index;
+        newOps[3].opBits            = wOps[2].opBits;
+        newOps[4].opBits            = MicroOpBits::B64;
+        newOps[5].valueU64          = lea.scale;
+        newOps[6].valueU64          = lea.offset;
+        newOps[7].microOp           = wOps[3].microOp;
+        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegAmcMem, newOps, /*allocNewBlock=*/true);
+        ctx.emitErase(loadRef);
+        ctx.emitErase(lea.instRef);
+        return true;
     }
 
     // Fold an already canonical indexed load into the right operand of an
@@ -965,56 +933,38 @@ namespace InstructionCombine
             return false;
 
         const uint64_t scale = loadOps[5].valueU64;
-        if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+        if (!isAmcScale(scale))
             return false;
 
         MicroStorage::Iterator walker;
-        if (!findAnchorPosition(walker, *ctx.storage, loadRef))
+        if (!findLoadedValueReference(walker, ctx, loadRef, vt, {base, index}))
             return false;
-        ++walker;
+        const MicroInstr& w = *walker;
 
-        const auto endIt = ctx.storage->view().end();
-        for (uint32_t step = 0; step < K_MAX_LOADFOLD_WINDOW && walker != endIt; ++step, ++walker)
-        {
-            const MicroInstr& w = *walker;
-            if (isControlOrCall(w) || writesMemory(w))
-                return false;
+        const MicroInstrOperand* wOps = w.ops(*ctx.operands);
+        if (w.op != MicroInstrOpcode::OpBinaryRegReg || !wOps || wOps[1].reg != vt || wOps[0].reg == vt)
+            return false;
+        if (zeroExtend ? !isNarrowRegMemFoldableOp(wOps[3].microOp, wOps[2].opBits, loadBits)
+                       : (wOps[2].opBits != loadBits || !isRegMemFoldableOp(wOps[3].microOp, wOps[2].opBits) ||
+                          (wOps[3].microOp == MicroOp::MultiplySigned && loadBits == MicroOpBits::B8)))
+            return false;
 
-            const auto* useDef = ctx.ssa->instrUseDef(walker.current);
-            if (!useDef || microRegSpanContains(useDef->defs, base) || microRegSpanContains(useDef->defs, index))
-                return false;
-            const bool defsVt = microRegSpanContains(useDef->defs, vt);
-            const bool usesVt = microRegSpanContains(useDef->uses, vt);
-            if (!defsVt && !usesVt)
-                continue;
+        const MicroInstrRef opRef = walker.current;
+        if (!ctx.claimAll({loadRef, opRef}))
+            return false;
 
-            const MicroInstrOperand* wOps = w.ops(*ctx.operands);
-            if (w.op != MicroInstrOpcode::OpBinaryRegReg || !wOps || wOps[1].reg != vt || wOps[0].reg == vt)
-                return false;
-            if (zeroExtend ? !isNarrowRegMemFoldableOp(wOps[3].microOp, wOps[2].opBits, loadBits)
-                           : (wOps[2].opBits != loadBits || !isRegMemFoldableOp(wOps[3].microOp, wOps[2].opBits) ||
-                              (wOps[3].microOp == MicroOp::MultiplySigned && loadBits == MicroOpBits::B8)))
-                return false;
-
-            const MicroInstrRef opRef = walker.current;
-            if (!ctx.claimAll({loadRef, opRef}))
-                return false;
-
-            MicroInstrOperand newOps[8] = {};
-            newOps[0].reg               = wOps[0].reg;
-            newOps[1].reg               = base;
-            newOps[2].reg               = index;
-            newOps[3].opBits            = loadBits;
-            newOps[4].opBits            = MicroOpBits::B64;
-            newOps[5].valueU64          = scale;
-            newOps[6].valueU64          = loadOps[6].valueU64;
-            newOps[7].microOp           = wOps[3].microOp;
-            ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegAmcMem, newOps, /*allocNewBlock=*/true);
-            ctx.emitErase(loadRef);
-            return true;
-        }
-
-        return false;
+        MicroInstrOperand newOps[8] = {};
+        newOps[0].reg               = wOps[0].reg;
+        newOps[1].reg               = base;
+        newOps[2].reg               = index;
+        newOps[3].opBits            = loadBits;
+        newOps[4].opBits            = MicroOpBits::B64;
+        newOps[5].valueU64          = scale;
+        newOps[6].valueU64          = loadOps[6].valueU64;
+        newOps[7].microOp           = wOps[3].microOp;
+        ctx.emitRewrite(opRef, MicroInstrOpcode::OpBinaryRegAmcMem, newOps, /*allocNewBlock=*/true);
+        ctx.emitErase(loadRef);
+        return true;
     }
 
     // The left operand of a register compare loaded just before it compares
@@ -1043,45 +993,29 @@ namespace InstructionCombine
             return false;
 
         MicroStorage::Iterator walker;
-        if (!findAnchorPosition(walker, *ctx.storage, loadRef))
+        if (!findLoadedValueReference(walker, ctx, loadRef, vt, {base}))
             return false;
-        ++walker;
+        const MicroInstr& w = *walker;
 
-        const auto endIt = ctx.storage->view().end();
-        for (uint32_t step = 0; step < K_MAX_LOADFOLD_WINDOW && walker != endIt; ++step, ++walker)
-        {
-            const MicroInstr& w = *walker;
-            if (isControlOrCall(w) || writesMemory(w))
-                return false;
+        // CmpRegReg: [lhs, rhs, opBits].
+        const MicroInstrOperand* wOps = w.ops(*ctx.operands);
+        if (w.op != MicroInstrOpcode::CmpRegReg || !wOps || wOps[0].reg != vt || wOps[1].reg == vt || !wOps[1].reg.isAnyInt() ||
+            wOps[2].opBits != loadBits)
+            return false;
 
-            const auto* useDef = ctx.ssa->instrUseDef(walker.current);
-            if (!useDef || microRegSpanContains(useDef->defs, base))
-                return false;
-            if (!microRegSpanContains(useDef->uses, vt) && !microRegSpanContains(useDef->defs, vt))
-                continue;
+        const MicroInstrRef cmpRef = walker.current;
+        if (!ctx.claimAll({loadRef, cmpRef}))
+            return false;
 
-            // CmpRegReg: [lhs, rhs, opBits].
-            const MicroInstrOperand* wOps = w.ops(*ctx.operands);
-            if (w.op != MicroInstrOpcode::CmpRegReg || !wOps || wOps[0].reg != vt || wOps[1].reg == vt || !wOps[1].reg.isAnyInt() ||
-                wOps[2].opBits != loadBits)
-                return false;
-
-            const MicroInstrRef cmpRef = walker.current;
-            if (!ctx.claimAll({loadRef, cmpRef}))
-                return false;
-
-            // CmpMemReg: [base, reg, opBits, offset].
-            MicroInstrOperand newOps[4];
-            newOps[0].reg      = base;
-            newOps[1].reg      = wOps[1].reg;
-            newOps[2].opBits   = loadBits;
-            newOps[3].valueU64 = loadOps[3].valueU64;
-            ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpMemReg, newOps, /*allocNewBlock=*/true);
-            ctx.emitErase(loadRef);
-            return true;
-        }
-
-        return false;
+        // CmpMemReg: [base, reg, opBits, offset].
+        MicroInstrOperand newOps[4];
+        newOps[0].reg      = base;
+        newOps[1].reg      = wOps[1].reg;
+        newOps[2].opBits   = loadBits;
+        newOps[3].valueU64 = loadOps[3].valueU64;
+        ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpMemReg, newOps, /*allocNewBlock=*/true);
+        ctx.emitErase(loadRef);
+        return true;
     }
 
     // Fuse a plain load feeding a widening of the loaded bits into one
@@ -1121,55 +1055,86 @@ namespace InstructionCombine
             return false;
 
         MicroStorage::Iterator walker;
-        if (!findAnchorPosition(walker, *ctx.storage, loadRef))
+        if (!findLoadedValueReference(walker, ctx, loadRef, vt, {base}))
             return false;
-        ++walker;
+        const MicroInstr& w = *walker;
 
-        const auto endIt = ctx.storage->view().end();
-        for (uint32_t step = 0; step < K_MAX_LOADFOLD_WINDOW && walker != endIt; ++step, ++walker)
+        const bool signExtend = w.op == MicroInstrOpcode::LoadSignedExtRegReg;
+        if (!signExtend && w.op != MicroInstrOpcode::LoadZeroExtRegReg)
+            return false;
+        if (!signExtend && loadBits == MicroOpBits::B32)
+            return false;
+
+        // LoadSignedExtRegReg / LoadZeroExtRegReg: [dst, src, dstBits, srcBits].
+        const MicroInstrOperand* wOps = w.ops(*ctx.operands);
+        if (!wOps || wOps[1].reg != vt || !wOps[0].reg.isAnyInt() || wOps[3].opBits != loadBits)
+            return false;
+        if (wOps[2].opBits != MicroOpBits::B32 && wOps[2].opBits != MicroOpBits::B64)
+            return false;
+
+        const MicroInstrRef extRef = walker.current;
+        if (!ctx.claimAll({loadRef, extRef}))
+            return false;
+
+        // LoadSignedExtRegMem / LoadZeroExtRegMem: [dst, base, dstBits, srcBits, offset].
+        MicroInstrOperand newOps[5];
+        newOps[0].reg      = wOps[0].reg;
+        newOps[1].reg      = base;
+        newOps[2].opBits   = wOps[2].opBits;
+        newOps[3].opBits   = loadBits;
+        newOps[4].valueU64 = loadOff;
+        ctx.emitRewrite(extRef, signExtend ? MicroInstrOpcode::LoadSignedExtRegMem : MicroInstrOpcode::LoadZeroExtRegMem, newOps, /*allocNewBlock=*/true);
+        ctx.emitErase(loadRef);
+        return true;
+    }
+
+    namespace
+    {
+        // Shared body of the two indexed extends below: the single consumer of an indexed load
+        // must be `extendOp`, which becomes `fusedOp` at its own position.
+        bool foldAmcLoadIntoExtend(Context& ctx, MicroInstrRef loadRef, const MicroInstrOperand* loadOps, MicroInstrOpcode extendOp, MicroInstrOpcode fusedOp)
         {
-            const MicroInstr& w = *walker;
-            if (isControlOrCall(w) || writesMemory(w))
+            // LoadAmcRegMem: [dst, base, index, loadBits, addrBits, mulValue, addValue].
+            const MicroReg    vt       = loadOps[0].reg;
+            const MicroReg    base     = loadOps[1].reg;
+            const MicroReg    index    = loadOps[2].reg;
+            const MicroOpBits loadBits = loadOps[3].opBits;
+            if (loadOps[4].opBits != MicroOpBits::B64 || !vt.isVirtualInt() || base == vt || index == vt)
+                return false;
+            if (!valueHasSingleUse(*ctx.ssa, vt, loadRef))
                 return false;
 
-            const auto* useDef = ctx.ssa->instrUseDef(walker.current);
-            if (!useDef || microRegSpanContains(useDef->defs, base))
-                return false;
-            const bool usesVt = microRegSpanContains(useDef->uses, vt);
-            const bool defsVt = microRegSpanContains(useDef->defs, vt);
-            if (!usesVt && !defsVt)
-                continue;
-
-            const bool signExtend = w.op == MicroInstrOpcode::LoadSignedExtRegReg;
-            if (!signExtend && w.op != MicroInstrOpcode::LoadZeroExtRegReg)
-                return false;
-            if (!signExtend && loadBits == MicroOpBits::B32)
+            MicroStorage::Iterator walker;
+            if (!findLoadedValueReference(walker, ctx, loadRef, vt, {base, index}) || walker->op != extendOp)
                 return false;
 
             // LoadSignedExtRegReg / LoadZeroExtRegReg: [dst, src, dstBits, srcBits].
-            const MicroInstrOperand* wOps = w.ops(*ctx.operands);
-            if (!wOps || wOps[1].reg != vt || !wOps[0].reg.isAnyInt() || wOps[3].opBits != loadBits)
+            const MicroInstrOperand* extOps = walker->ops(*ctx.operands);
+            if (!extOps)
                 return false;
-            if (wOps[2].opBits != MicroOpBits::B32 && wOps[2].opBits != MicroOpBits::B64)
+            const MicroReg    dstReg  = extOps[0].reg;
+            const MicroOpBits dstBits = extOps[2].opBits;
+            if (extOps[1].reg != vt || dstReg == vt || extOps[3].opBits != loadBits ||
+                (dstBits != MicroOpBits::B32 && dstBits != MicroOpBits::B64) || getNumBits(dstBits) <= getNumBits(loadBits))
                 return false;
 
             const MicroInstrRef extRef = walker.current;
             if (!ctx.claimAll({loadRef, extRef}))
                 return false;
 
-            // LoadSignedExtRegMem / LoadZeroExtRegMem: [dst, base, dstBits, srcBits, offset].
-            MicroInstrOperand newOps[5];
-            newOps[0].reg      = wOps[0].reg;
+            // LoadSignedExtAmcRegMem / LoadZeroExtAmcRegMem: [dst, base, index, dstBits, srcBits, mul, add].
+            MicroInstrOperand newOps[7];
+            newOps[0].reg      = dstReg;
             newOps[1].reg      = base;
-            newOps[2].opBits   = wOps[2].opBits;
-            newOps[3].opBits   = loadBits;
-            newOps[4].valueU64 = loadOff;
-            ctx.emitRewrite(extRef, signExtend ? MicroInstrOpcode::LoadSignedExtRegMem : MicroInstrOpcode::LoadZeroExtRegMem, newOps, /*allocNewBlock=*/true);
+            newOps[2].reg      = index;
+            newOps[3].opBits   = dstBits;
+            newOps[4].opBits   = loadBits;
+            newOps[5].valueU64 = loadOps[5].valueU64;
+            newOps[6].valueU64 = loadOps[6].valueU64;
+            ctx.emitRewrite(extRef, fusedOp, newOps, /*allocNewBlock=*/true);
             ctx.emitErase(loadRef);
             return true;
         }
-
-        return false;
     }
 
     // Fuse an indexed byte, word, or dword load feeding a sign extension into
@@ -1194,84 +1159,13 @@ namespace InstructionCombine
         if (!loadOps)
             return false;
 
-        // LoadAmcRegMem: [dst, base, index, loadBits, addrBits, mulValue, addValue].
-        const MicroReg    vt       = loadOps[0].reg;
-        const MicroReg    base     = loadOps[1].reg;
-        const MicroReg    index    = loadOps[2].reg;
-        const MicroOpBits loadBits = loadOps[3].opBits;
-        const MicroOpBits addrBits = loadOps[4].opBits;
-
         // Indexed sign extension accepts byte/word sources into 32/64 bits
         // and dword sources into 64 bits, with 64-bit addressing.
-        if ((loadBits != MicroOpBits::B8 && loadBits != MicroOpBits::B16 && loadBits != MicroOpBits::B32) || addrBits != MicroOpBits::B64)
-            return false;
-        if (!vt.isVirtualInt() || base == vt || index == vt)
-            return false;
-
-        uint32_t loadValueId = 0;
-        if (!ctx.ssa->defValue(vt, loadRef, loadValueId) || ctx.ssa->transitiveInstructionUseCount(loadValueId, 2) != 1)
+        const MicroOpBits loadBits = loadOps[3].opBits;
+        if (loadBits != MicroOpBits::B8 && loadBits != MicroOpBits::B16 && loadBits != MicroOpBits::B32)
             return false;
 
-        MicroStorage::Iterator walker;
-        if (!findAnchorPosition(walker, *ctx.storage, loadRef))
-            return false;
-        ++walker;
-
-        const auto endIt = ctx.storage->view().end();
-        for (uint32_t step = 0; step < K_MAX_LOADFOLD_WINDOW && walker != endIt; ++step, ++walker)
-        {
-            const MicroInstr& w = *walker;
-
-            // Delaying the load to the extend's position must not cross an
-            // aliasing store, a call, control flow, or a redefinition of an
-            // addressing register.
-            if (isControlOrCall(w) || writesMemory(w))
-                return false;
-
-            const auto* useDef   = ctx.ssa->instrUseDef(walker.current);
-            const bool  defsAddr = useDef && (microRegSpanContains(useDef->defs, base) || microRegSpanContains(useDef->defs, index));
-            const bool  usesVt   = useDef && microRegSpanContains(useDef->uses, vt);
-            const bool  defsVt   = useDef && microRegSpanContains(useDef->defs, vt);
-
-            if (defsAddr)
-                return false;
-            if (!usesVt && !defsVt)
-                continue;
-
-            // First reference to vt must be the sign-extend.
-            if (w.op != MicroInstrOpcode::LoadSignedExtRegReg)
-                return false;
-
-            const MicroInstrOperand* wOps = w.ops(*ctx.operands);
-            if (!wOps)
-                return false;
-            const MicroReg    dstReg  = wOps[0].reg;
-            const MicroReg    srcReg  = wOps[1].reg;
-            const MicroOpBits dstBits = wOps[2].opBits;
-            const MicroOpBits srcBits = wOps[3].opBits;
-            if (srcReg != vt || dstReg == vt || srcBits != loadBits ||
-                (dstBits != MicroOpBits::B32 && dstBits != MicroOpBits::B64) || getNumBits(dstBits) <= getNumBits(srcBits))
-                return false;
-
-            const MicroInstrRef extRef = walker.current;
-            if (!ctx.claimAll({loadRef, extRef}))
-                return false;
-
-            // LoadSignedExtAmcRegMem: [dst, base, index, dstBits, srcBits, mul, add].
-            MicroInstrOperand newOps[7];
-            newOps[0].reg      = dstReg;
-            newOps[1].reg      = base;
-            newOps[2].reg      = index;
-            newOps[3].opBits   = dstBits;
-            newOps[4].opBits   = srcBits;
-            newOps[5].valueU64 = loadOps[5].valueU64;
-            newOps[6].valueU64 = loadOps[6].valueU64;
-            ctx.emitRewrite(extRef, MicroInstrOpcode::LoadSignedExtAmcRegMem, newOps, /*allocNewBlock=*/true);
-            ctx.emitErase(loadRef);
-            return true;
-        }
-
-        return false;
+        return foldAmcLoadIntoExtend(ctx, loadRef, loadOps, MicroInstrOpcode::LoadSignedExtRegReg, MicroInstrOpcode::LoadSignedExtAmcRegMem);
     }
 
     // Fuse an indexed byte or word load feeding a zero-extend into a single
@@ -1294,85 +1188,13 @@ namespace InstructionCombine
         if (!loadOps)
             return false;
 
-        // LoadAmcRegMem: [dst, base, index, loadBits, addrBits, mulValue, addValue].
-        const MicroReg    vt       = loadOps[0].reg;
-        const MicroReg    base     = loadOps[1].reg;
-        const MicroReg    index    = loadOps[2].reg;
-        const MicroOpBits loadBits = loadOps[3].opBits;
-        const MicroOpBits addrBits = loadOps[4].opBits;
-
         // The encoder's indexed movzx handles byte and word sources into a 32-
         // or 64-bit register with 64-bit addressing.
-        if ((loadBits != MicroOpBits::B8 && loadBits != MicroOpBits::B16) || addrBits != MicroOpBits::B64)
-            return false;
-        if (!vt.isVirtualInt() || base == vt || index == vt)
-            return false;
-
-        uint32_t loadValueId = 0;
-        if (!ctx.ssa->defValue(vt, loadRef, loadValueId) || ctx.ssa->transitiveInstructionUseCount(loadValueId, 2) != 1)
+        const MicroOpBits loadBits = loadOps[3].opBits;
+        if (loadBits != MicroOpBits::B8 && loadBits != MicroOpBits::B16)
             return false;
 
-        MicroStorage::Iterator walker;
-        if (!findAnchorPosition(walker, *ctx.storage, loadRef))
-            return false;
-        ++walker;
-
-        const auto endIt = ctx.storage->view().end();
-        for (uint32_t step = 0; step < K_MAX_LOADFOLD_WINDOW && walker != endIt; ++step, ++walker)
-        {
-            const MicroInstr& w = *walker;
-
-            // Delaying the load to the extend's position must not cross an
-            // aliasing store, a call, control flow, or a redefinition of an
-            // addressing register.
-            if (isControlOrCall(w) || writesMemory(w))
-                return false;
-
-            const auto* useDef   = ctx.ssa->instrUseDef(walker.current);
-            const bool  defsAddr = useDef && (microRegSpanContains(useDef->defs, base) || microRegSpanContains(useDef->defs, index));
-            const bool  usesVt   = useDef && microRegSpanContains(useDef->uses, vt);
-            const bool  defsVt   = useDef && microRegSpanContains(useDef->defs, vt);
-
-            if (defsAddr)
-                return false;
-            if (!usesVt && !defsVt)
-                continue;
-
-            // First reference to vt must be the zero-extend.
-            if (w.op != MicroInstrOpcode::LoadZeroExtRegReg)
-                return false;
-
-            const MicroInstrOperand* wOps = w.ops(*ctx.operands);
-            if (!wOps)
-                return false;
-            const MicroReg    dstReg  = wOps[0].reg;
-            const MicroReg    srcReg  = wOps[1].reg;
-            const MicroOpBits dstBits = wOps[2].opBits;
-            const MicroOpBits srcBits = wOps[3].opBits;
-            if (srcReg != vt || dstReg == vt || srcBits != loadBits)
-                return false;
-            if (dstBits != MicroOpBits::B32 && dstBits != MicroOpBits::B64)
-                return false;
-
-            const MicroInstrRef extRef = walker.current;
-            if (!ctx.claimAll({loadRef, extRef}))
-                return false;
-
-            // LoadZeroExtAmcRegMem: [dst, base, index, dstBits, srcBits, mul, add].
-            MicroInstrOperand newOps[7];
-            newOps[0].reg      = dstReg;
-            newOps[1].reg      = base;
-            newOps[2].reg      = index;
-            newOps[3].opBits   = dstBits;
-            newOps[4].opBits   = srcBits;
-            newOps[5].valueU64 = loadOps[5].valueU64;
-            newOps[6].valueU64 = loadOps[6].valueU64;
-            ctx.emitRewrite(extRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, newOps, /*allocNewBlock=*/true);
-            ctx.emitErase(loadRef);
-            return true;
-        }
-
-        return false;
+        return foldAmcLoadIntoExtend(ctx, loadRef, loadOps, MicroInstrOpcode::LoadZeroExtRegReg, MicroInstrOpcode::LoadZeroExtAmcRegMem);
     }
 
     namespace
@@ -1414,9 +1236,7 @@ namespace InstructionCombine
                         return false;
                 }
 
-                if (info.flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
-                    MicroPassHelpers::instructionActuallyDefinesCpuFlags(
-                        inst, MicroPassHelpers::instructionCpuFlagsDependOnOperands(inst) ? inst.ops(*ctx.operands) : nullptr))
+                if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, *ctx.operands))
                     return true;
                 if (info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || inst.op == MicroInstrOpcode::Label)
                     return true;
@@ -1459,9 +1279,7 @@ namespace InstructionCombine
                         return true;
                 }
 
-                if (info.flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
-                    MicroPassHelpers::instructionActuallyDefinesCpuFlags(
-                        inst, MicroPassHelpers::instructionCpuFlagsDependOnOperands(inst) ? inst.ops(*ctx.operands) : nullptr))
+                if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(inst, *ctx.operands))
                     return !out.empty();
                 if (info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
                     inst.op == MicroInstrOpcode::Label)
@@ -1479,7 +1297,7 @@ namespace InstructionCombine
         MicroSsaState::ReachingDef rootAddressValue(const Context& ctx, MicroReg reg, MicroInstrRef atRef)
         {
             MicroSsaState::ReachingDef reach = ctx.ssa->reachingDef(reg, atRef);
-            for (uint32_t depth = 0; depth < MicroOptimizationLimits::InstructionCombineLoadFold::K_MAX_REREAD_COPY_DEPTH && reach.valid() && !reach.isPhi && reach.inst && reach.inst->op == MicroInstrOpcode::LoadRegReg; ++depth)
+            for (uint32_t depth = 0; depth < MicroOptimizationLimits::InstructionCombineLoadFold::K_MAX_REREAD_COPY_DEPTH && reach.isInstruction(MicroInstrOpcode::LoadRegReg); ++depth)
             {
                 const MicroInstrOperand* copyOps = reach.inst->ops(*ctx.operands);
                 if (!copyOps || copyOps[2].opBits != MicroOpBits::B64 || !copyOps[1].reg.isVirtual())
@@ -1598,7 +1416,7 @@ namespace InstructionCombine
                     if (ops[plain ? 3 : 4].valueU64 != 0)
                         return false;
                     const MicroSsaState::ReachingDef addr = ctx.ssa->reachingDef(ops[1].reg, ref);
-                    if (!addr.valid() || addr.isPhi || !addr.inst || addr.inst->op != MicroInstrOpcode::LoadAddrAmcRegMem)
+                    if (!addr.isInstruction(MicroInstrOpcode::LoadAddrAmcRegMem))
                         return false;
                     const MicroInstrOperand* leaOps = addr.inst->ops(*ctx.operands);
                     if (!leaOps || leaOps[3].opBits != MicroOpBits::B64)
@@ -1680,99 +1498,36 @@ namespace InstructionCombine
         bool foldAmcLoadIntoCompareAt(Context& ctx, MicroInstrRef loadRef, MicroReg vt, MicroReg base, MicroReg index, uint64_t mulValue, uint64_t addValue, MicroOpBits expectedCmpBits, MicroOpBits cmpBits, bool needsUnsignedConds)
         {
             MicroStorage::Iterator walker;
-            if (!findAnchorPosition(walker, *ctx.storage, loadRef))
+            if (!findLoadedValueReference(walker, ctx, loadRef, vt, {base, index}))
                 return false;
-            ++walker;
+            const MicroInstr& w = *walker;
 
-            const auto endIt = ctx.storage->view().end();
-            for (uint32_t step = 0; step < K_MAX_LOADFOLD_WINDOW && walker != endIt; ++step, ++walker)
+            // First reference to vt must be a comparison with vt on the
+            // left, so replacing that operand preserves every condition.
+            if (w.op != MicroInstrOpcode::CmpRegImm && w.op != MicroInstrOpcode::CmpRegReg)
+                return false;
+
+            // CmpRegImm: [reg, opBits, imm].
+            // CmpRegReg: [lhs, rhs, opBits].
+            const MicroInstrOperand* wOps = w.ops(*ctx.operands);
+            if (!wOps)
+                return false;
+            const MicroOpBits actualCmpBits = w.op == MicroInstrOpcode::CmpRegImm ? wOps[1].opBits : wOps[2].opBits;
+            if (wOps[0].reg != vt || actualCmpBits != expectedCmpBits)
+                return false;
+
+            if (w.op == MicroInstrOpcode::CmpRegReg)
             {
-                const MicroInstr& w = *walker;
-
-                // Delaying the load to the compare's position must not cross
-                // an aliasing store, a call, control flow, or a redefinition
-                // of an addressing register.
-                if (isControlOrCall(w) || writesMemory(w))
+                const MicroReg rhs = wOps[1].reg;
+                if (needsUnsignedConds || !rhs.isVirtualInt() || rhs == vt || rhs == base || rhs == index)
                     return false;
 
-                const auto* useDef   = ctx.ssa->instrUseDef(walker.current);
-                const bool  defsAddr = useDef && (microRegSpanContains(useDef->defs, base) || microRegSpanContains(useDef->defs, index));
-                const bool  usesVt   = useDef && microRegSpanContains(useDef->uses, vt);
-                const bool  defsVt   = useDef && microRegSpanContains(useDef->defs, vt);
+                const MicroSsaState::ReachingDef rhsDef = ctx.ssa->reachingDef(rhs, walker.current);
 
-                if (defsAddr)
-                    return false;
-                if (!usesVt && !defsVt)
-                    continue;
-
-                // First reference to vt must be a comparison with vt on the
-                // left, so replacing that operand preserves every condition.
-                if (w.op != MicroInstrOpcode::CmpRegImm && w.op != MicroInstrOpcode::CmpRegReg)
-                    return false;
-
-                // CmpRegImm: [reg, opBits, imm].
-                // CmpRegReg: [lhs, rhs, opBits].
-                const MicroInstrOperand* wOps = w.ops(*ctx.operands);
-                if (!wOps)
-                    return false;
-                const MicroOpBits actualCmpBits = w.op == MicroInstrOpcode::CmpRegImm ? wOps[1].opBits : wOps[2].opBits;
-                if (wOps[0].reg != vt || actualCmpBits != expectedCmpBits)
-                    return false;
-
-                if (w.op == MicroInstrOpcode::CmpRegReg)
-                {
-                    const MicroReg rhs = wOps[1].reg;
-                    if (needsUnsignedConds || !rhs.isVirtualInt() || rhs == vt || rhs == base || rhs == index)
-                        return false;
-
-                    const MicroSsaState::ReachingDef rhsDef = ctx.ssa->reachingDef(rhs, walker.current);
-
-                    const bool rhsIsSingleUseMemoryLoad = rhsDef.valid() && !rhsDef.isPhi && rhsDef.inst &&
-                                                          (rhsDef.inst->op == MicroInstrOpcode::LoadRegMem ||
-                                                           rhsDef.inst->op == MicroInstrOpcode::LoadAmcRegMem) &&
-                                                          ctx.ssa->transitiveInstructionUseCount(rhsDef.valueId, 2) == 1;
-
-                    const MicroInstrRef cmpRef = walker.current;
-                    if (cellReadAgainInStraightLine(ctx, loadRef, cmpRef, base, index, mulValue, addValue, cmpBits))
-                        return false;
-                    if (!ctx.claimAll({loadRef, cmpRef}))
-                        return false;
-
-                    // CmpAmcReg: [base, index, src, addrBits, cmpBits, mul, add].
-                    MicroInstrOperand newOps[7];
-                    newOps[0].reg      = base;
-                    newOps[1].reg      = index;
-                    newOps[2].reg      = rhs;
-                    newOps[3].opBits   = MicroOpBits::B64;
-                    newOps[4].opBits   = cmpBits;
-                    newOps[5].valueU64 = mulValue;
-                    newOps[6].valueU64 = addValue;
-                    if (cmpBits == MicroOpBits::B64 && rhsIsSingleUseMemoryLoad)
-                        protectReturnedB64ComparisonSource(ctx, cmpRef, rhs);
-                    ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpAmcReg, newOps, /*allocNewBlock=*/true);
-                    ctx.emitErase(loadRef);
-                    return true;
-                }
-
-                // The immediate must keep its meaning at the memory width,
-                // and stay encodable (cmp r/m64 sign-extends a 32-bit
-                // immediate).
-                const uint64_t immU64 = wOps[2].valueU64;
-                if (needsUnsignedConds)
-                {
-                    const uint64_t maxNarrow = cmpBits == MicroOpBits::B8 ? 0xFFull : 0xFFFFull;
-                    if (immU64 > maxNarrow)
-                        return false;
-                }
-                else if (cmpBits == MicroOpBits::B64)
-                {
-                    const uint64_t signExtended = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(immU64)));
-                    if (immU64 != signExtended)
-                        return false;
-                }
-
-                if (needsUnsignedConds && !allCmpFlagConsumersSatisfy(ctx, walker.current, MicroPassHelpers::isUnsignedOrEqualityCondition))
-                    return false;
+                const bool rhsIsSingleUseMemoryLoad = rhsDef.isInstruction() &&
+                                                      (rhsDef.inst->op == MicroInstrOpcode::LoadRegMem ||
+                                                       rhsDef.inst->op == MicroInstrOpcode::LoadAmcRegMem) &&
+                                                      ctx.ssa->transitiveInstructionUseCount(rhsDef.valueId, 2) == 1;
 
                 const MicroInstrRef cmpRef = walker.current;
                 if (cellReadAgainInStraightLine(ctx, loadRef, cmpRef, base, index, mulValue, addValue, cmpBits))
@@ -1780,21 +1535,60 @@ namespace InstructionCombine
                 if (!ctx.claimAll({loadRef, cmpRef}))
                     return false;
 
-                // CmpAmcImm: [base, index, cmpBits, addrBits, mul, add, imm].
+                // CmpAmcReg: [base, index, src, addrBits, cmpBits, mul, add].
                 MicroInstrOperand newOps[7];
                 newOps[0].reg      = base;
                 newOps[1].reg      = index;
-                newOps[2].opBits   = cmpBits;
+                newOps[2].reg      = rhs;
                 newOps[3].opBits   = MicroOpBits::B64;
-                newOps[4].valueU64 = mulValue;
-                newOps[5].valueU64 = addValue;
-                newOps[6]          = wOps[2];
-                ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpAmcImm, newOps, /*allocNewBlock=*/true);
+                newOps[4].opBits   = cmpBits;
+                newOps[5].valueU64 = mulValue;
+                newOps[6].valueU64 = addValue;
+                if (cmpBits == MicroOpBits::B64 && rhsIsSingleUseMemoryLoad)
+                    protectReturnedB64ComparisonSource(ctx, cmpRef, rhs);
+                ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpAmcReg, newOps, /*allocNewBlock=*/true);
                 ctx.emitErase(loadRef);
                 return true;
             }
 
-            return false;
+            // The immediate must keep its meaning at the memory width,
+            // and stay encodable (cmp r/m64 sign-extends a 32-bit
+            // immediate).
+            const uint64_t immU64 = wOps[2].valueU64;
+            if (needsUnsignedConds)
+            {
+                const uint64_t maxNarrow = cmpBits == MicroOpBits::B8 ? 0xFFull : 0xFFFFull;
+                if (immU64 > maxNarrow)
+                    return false;
+            }
+            else if (cmpBits == MicroOpBits::B64)
+            {
+                const uint64_t signExtended = static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(immU64)));
+                if (immU64 != signExtended)
+                    return false;
+            }
+
+            if (needsUnsignedConds && !allCmpFlagConsumersSatisfy(ctx, walker.current, MicroPassHelpers::isUnsignedOrEqualityCondition))
+                return false;
+
+            const MicroInstrRef cmpRef = walker.current;
+            if (cellReadAgainInStraightLine(ctx, loadRef, cmpRef, base, index, mulValue, addValue, cmpBits))
+                return false;
+            if (!ctx.claimAll({loadRef, cmpRef}))
+                return false;
+
+            // CmpAmcImm: [base, index, cmpBits, addrBits, mul, add, imm].
+            MicroInstrOperand newOps[7];
+            newOps[0].reg      = base;
+            newOps[1].reg      = index;
+            newOps[2].opBits   = cmpBits;
+            newOps[3].opBits   = MicroOpBits::B64;
+            newOps[4].valueU64 = mulValue;
+            newOps[5].valueU64 = addValue;
+            newOps[6]          = wOps[2];
+            ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpAmcImm, newOps, /*allocNewBlock=*/true);
+            ctx.emitErase(loadRef);
+            return true;
         }
     }
 
@@ -1813,24 +1607,16 @@ namespace InstructionCombine
         MicroReg      productReg  = ops[0].reg;
         auto          product     = ctx.ssa->reachingDef(productReg, ref);
         MicroInstrRef productCopy = MicroInstrRef::invalid();
-        if (product.valid() && !product.isPhi && product.inst && product.inst->op == MicroInstrOpcode::LoadRegReg)
-        {
-            const auto* copy = product.inst->ops(*ctx.operands);
-            if (!copy || !copy[1].reg.isVirtualInt() || getNumBits(copy[2].opBits) < getNumBits(ops[2].opBits) ||
-                ctx.ssa->transitiveInstructionUseCount(product.valueId, 2) != 1)
-                return false;
-            productCopy = product.instRef;
-            productReg  = copy[1].reg;
-            product     = ctx.ssa->reachingDef(productReg, productCopy);
-        }
-        if (!product.valid() || product.isPhi || !product.inst || product.inst->op != MicroInstrOpcode::OpBinaryRegReg ||
+        if (!skipSingleUseIntCopy(ctx, product, productReg, productCopy, ops[2].opBits, CopyWidth::AtLeast))
+            return false;
+        if (!product.isInstruction(MicroInstrOpcode::OpBinaryRegReg) ||
             ctx.ssa->transitiveInstructionUseCount(product.valueId, 2) != 1)
             return false;
         const auto* multiply = product.inst->ops(*ctx.operands);
         if (!multiply || multiply[3].microOp != MicroOp::MultiplySigned || multiply[2].opBits != ops[2].opBits || !multiply[1].reg.isVirtualInt())
             return false;
         const auto initial = ctx.ssa->reachingDef(productReg, product.instRef);
-        if (!initial.valid() || initial.isPhi || !initial.inst || initial.inst->op != MicroInstrOpcode::LoadRegMem ||
+        if (!initial.isInstruction(MicroInstrOpcode::LoadRegMem) ||
             ctx.ssa->transitiveInstructionUseCount(initial.valueId, 2) != 1)
             return false;
         const auto* load = initial.inst->ops(*ctx.operands);
@@ -1853,7 +1639,7 @@ namespace InstructionCombine
                 break;
             }
             const auto& between = *scanIt;
-            if (isControlOrCall(between) || writesMemory(between) || between.op == MicroInstrOpcode::LoadVolatileRegMem)
+            if (MicroPassHelpers::endsStraightLine(between) || writesMemory(between) || between.op == MicroInstrOpcode::LoadVolatileRegMem)
                 return false;
         }
         if (!reached || !ctx.areCpuFlagsDeadAfter(ref) ||
@@ -1980,59 +1766,46 @@ namespace InstructionCombine
             return false;
 
         MicroStorage::Iterator walker;
-        if (!findAnchorPosition(walker, *ctx.storage, loadRef))
+        if (!findLoadedValueReference(walker, ctx, loadRef, vt, {base, index}))
             return false;
-        ++walker;
-        const auto endIt = ctx.storage->view().end();
-        for (uint32_t step = 0; step < K_MAX_LOADFOLD_WINDOW && walker != endIt; ++step, ++walker)
+        const MicroInstr& w = *walker;
+
+        const auto* cmpOps = w.ops(*ctx.operands);
+        if (w.op != MicroInstrOpcode::CmpRegReg || !cmpOps || cmpOps[1].reg != vt ||
+            !cmpOps[0].reg.isAnyInt() || cmpOps[0].reg == vt ||
+            cmpOps[0].reg == base || cmpOps[0].reg == index || cmpOps[2].opBits != bits)
+            return false;
+
+        const MicroInstrRef          cmpRef = walker.current;
+        SmallVector<FlagConsumer, 4> consumers;
+        const bool                   equality = allCmpFlagConsumersSatisfy(ctx, cmpRef, condSurvivesCompareOperandSwap);
+        if (!equality && !collectCompleteSwappedFlagConsumers(consumers, ctx, cmpRef))
+            return false;
+        if (cellReadAgainInStraightLine(ctx, loadRef, cmpRef, base, index,
+                                        loadOps[5].valueU64, loadOps[6].valueU64, bits))
+            return false;
+        for (const FlagConsumer& consumer : consumers)
         {
-            const MicroInstr& w = *walker;
-            if (isControlOrCall(w) || writesMemory(w))
+            if (ctx.isClaimed(consumer.ref))
                 return false;
-            const auto* useDef = ctx.ssa->instrUseDef(walker.current);
-            if (!useDef || microRegSpanContains(useDef->defs, base) || microRegSpanContains(useDef->defs, index))
-                return false;
-            if (!microRegSpanContains(useDef->uses, vt) && !microRegSpanContains(useDef->defs, vt))
-                continue;
-
-            const auto* cmpOps = w.ops(*ctx.operands);
-            if (w.op != MicroInstrOpcode::CmpRegReg || !cmpOps || cmpOps[1].reg != vt ||
-                !cmpOps[0].reg.isAnyInt() || cmpOps[0].reg == vt ||
-                cmpOps[0].reg == base || cmpOps[0].reg == index || cmpOps[2].opBits != bits)
-                return false;
-
-            const MicroInstrRef          cmpRef = walker.current;
-            SmallVector<FlagConsumer, 4> consumers;
-            const bool                   equality = allCmpFlagConsumersSatisfy(ctx, cmpRef, condSurvivesCompareOperandSwap);
-            if (!equality && !collectCompleteSwappedFlagConsumers(consumers, ctx, cmpRef))
-                return false;
-            if (cellReadAgainInStraightLine(ctx, loadRef, cmpRef, base, index,
-                                            loadOps[5].valueU64, loadOps[6].valueU64, bits))
-                return false;
-            for (const FlagConsumer& consumer : consumers)
-            {
-                if (ctx.isClaimed(consumer.ref))
-                    return false;
-            }
-            if (!ctx.claimAll({loadRef, cmpRef}))
-                return false;
-            for (const FlagConsumer& consumer : consumers)
-                ctx.claimed.insert(consumer.ref.get());
-            emitSwappedFlagConsumers(ctx, consumers.span());
-
-            MicroInstrOperand cmp[7] = {};
-            cmp[0].reg               = base;
-            cmp[1].reg               = index;
-            cmp[2].reg               = cmpOps[0].reg;
-            cmp[3].opBits            = MicroOpBits::B64;
-            cmp[4].opBits            = bits;
-            cmp[5].valueU64          = loadOps[5].valueU64;
-            cmp[6].valueU64          = loadOps[6].valueU64;
-            ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpAmcReg, cmp, /*allocNewBlock=*/true);
-            ctx.emitErase(loadRef);
-            return true;
         }
-        return false;
+        if (!ctx.claimAll({loadRef, cmpRef}))
+            return false;
+        for (const FlagConsumer& consumer : consumers)
+            ctx.claimed.insert(consumer.ref.get());
+        emitSwappedFlagConsumers(ctx, consumers.span());
+
+        MicroInstrOperand cmp[7] = {};
+        cmp[0].reg               = base;
+        cmp[1].reg               = index;
+        cmp[2].reg               = cmpOps[0].reg;
+        cmp[3].opBits            = MicroOpBits::B64;
+        cmp[4].opBits            = bits;
+        cmp[5].valueU64          = loadOps[5].valueU64;
+        cmp[6].valueU64          = loadOps[6].valueU64;
+        ctx.emitRewrite(cmpRef, MicroInstrOpcode::CmpAmcReg, cmp, /*allocNewBlock=*/true);
+        ctx.emitErase(loadRef);
+        return true;
     }
 
     // A value loaded into a general register only to be moved into a vector
@@ -2120,7 +1893,7 @@ namespace InstructionCombine
             if (!ctx.ssa || !ctx.builder || !reg.isVirtualInt() || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
                 return false;
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, useRef);
-            if (!def.valid() || def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegReg || ctx.isRelocated(def.instRef))
+            if (!def.isInstruction(MicroInstrOpcode::LoadRegReg) || ctx.isRelocated(def.instRef))
                 return false;
             const MicroInstrOperand* copyOps = def.inst->ops(*ctx.operands);
             if (!copyOps || copyOps[0].reg != reg || !copyOps[1].reg.isVirtualFloat() || copyOps[2].opBits != bits)

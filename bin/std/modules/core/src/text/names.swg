@@ -60,8 +60,10 @@ public struct NameOrderOptions
 // using Core
 //
 // let query = try Text.NameMatcher.create("file", {matchCase: false})
-// if query.isMatch("Readme_File.txt") { }
+// if query.isMatch("Readme_File.txt")
+// {
 //     Swag.assert(query.findAll("Readme_File.txt").count == 1)
+// }
 // ```
 #[Swag.Opaque]
 public struct NameMatcher
@@ -121,37 +123,7 @@ public impl NameMatcher
             return false
         }
 
-        let comparison = .options.matchCase ? Utf8.ComparisonType.Latin1 : .options.comparisonType
-        if .options.mode == .Exact
-        {
-            return Utf8.compare(candidate, .query.toString(), comparison) == 0
-        }
-
-        var start = 0_u64
-        while start < candidate.count
-        {
-            let match = Utf8.indexOfMatch(candidate, .query.toString(), start, comparison)
-            if not match.found
-            {
-                return false
-            }
-
-            if .options.mode == .StartsWith and match.index
-            {
-                return false
-            }
-
-            let end = match.index + match.length
-            if not .options.wholeWord or isNameWordBoundary(candidate, match.index, end)
-            {
-                return true
-            }
-
-            let {eat: nextRuneBytes} = Utf8.decodeRune(candidate[match.index to])
-            start = match.index + nextRuneBytes
-        }
-
-        return false
+        return .nextLiteralMatch(candidate, 0).found
     }
 
     // Appends each non-overlapping, non-empty match as a byte range in `candidate`.
@@ -174,46 +146,55 @@ public impl NameMatcher
             return result
         }
 
-        let comparison = .options.matchCase ? Utf8.ComparisonType.Latin1 : .options.comparisonType
-        if .options.mode == .Exact
-        {
-            if Utf8.compare(candidate, .query.toString(), comparison) == 0
-            {
-                result.add(NameSpan{0, candidate.count})
-            }
-
-            return result
-        }
-
         var start = 0_u64
-        while start < candidate.count
+        for
         {
-            let match = Utf8.indexOfMatch(candidate, .query.toString(), start, comparison)
+            let match = .nextLiteralMatch(candidate, start)
             if not match.found
             {
-                break
+                return result
             }
 
-            if .options.mode == .StartsWith and match.index
-            {
-                break
-            }
-
-            let end = match.index + match.length
-            if not .options.wholeWord or isNameWordBoundary(candidate, match.index, end)
-            {
-                result.add(NameSpan{match.index, match.length})
-            }
-
-            start = end
+            result.add(NameSpan{match.index, match.length})
+            start = match.index + match.length
         }
-
-        return result
     }
 }
 
 private impl NameMatcher
 {
+    // Returns the first literal match at or after `start` that every option accepts.
+    mtd const nextLiteralMatch(candidate: string, start: u64)->{ found: bool, index: u64, length: u64 }
+    {
+        let comparison = .options.matchCase ? Utf8.ComparisonType.Latin1 : .options.comparisonType
+        if .options.mode == .Exact
+        {
+            let isEqual = start == 0 and Utf8.compare(candidate, .query.toString(), comparison) == 0
+            return {isEqual, 0, candidate.count}
+        }
+
+        var from = start
+        while from < candidate.count
+        {
+            let match = Utf8.indexOfMatch(candidate, .query.toString(), from, comparison)
+            if not match.found or (.options.mode == .StartsWith and match.index)
+            {
+                break
+            }
+
+            if not .options.wholeWord or isNameWordBoundary(candidate, match.index, match.index + match.length)
+            {
+                return {true, match.index, match.length}
+            }
+
+            // The rejected match may overlap an accepted one, so only its first rune is skipped.
+            let {eat} = Utf8.decodeRune(candidate[match.index to])
+            from = match.index + eat
+        }
+
+        return {false, 0, 0}
+    }
+
     mtd const acceptsRegexSpan(candidate: string, start, end: u64)->bool
     {
         if end <= start or (.options.mode == .StartsWith and start != 0)

@@ -5,33 +5,28 @@ using Core
 // Identifiers that backend implementations may name: graphics APIs and their platform glue.
 const GraphicsApiNames: [6] string = ["Ogl", "Vulkan", "D3D12", "Wgl", "Glx", "Egl"]
 
+// The parts of View's worker, which owns the backend device, publishes its shared images and
+// reads its targets back.
+const ViewWorkerFiles = ["view/view.swg", "view/viewpublisher.swg", "view/targetreadback.swg"]
+
 // Returns whether `relative` is backend implementation code: a device backend, its selector,
-// or View's Vulkan-specific worker that owns and routes the backend device.
+// or View's Vulkan-specific worker.
 func mayNameGraphicsApi(relative: string)->bool
 {
-    if relative == "device/selection.swg" or
-       relative == "device\\selection.swg" or
-       relative == "view/view.swg" or
-       relative == "view\\view.swg"
+    var path = String.from(relative)
+    path.replace("\\", "/")
+    if path == "device/selection.swg"
     {
         return true
     }
 
-    if not Utf8.startsWith(relative, "device/") and not Utf8.startsWith(relative, "device\\")
+    for file in ViewWorkerFiles where path == file
     {
-        return false
+        return true
     }
 
-    var separators = 0
-    for i in 0 until relative.count
-    {
-        if relative[i] == '/' or relative[i] == '\\'
-        {
-            separators += 1
-        }
-    }
-
-    return separators >= 2
+    // The files directly under the device folder are its portable contract.
+    return Utf8.startsWith(path, "device/") and Utf8.contains(path["device/".count to], "/")
 }
 
 // Returns whether the bytes of `source` from `start` to `end` spell `name`.
@@ -109,6 +104,8 @@ func graphicsApiNamed(source: string)->string
     Swag.require(mayNameGraphicsApi("device\\selection.swg"))
     Swag.require(mayNameGraphicsApi("view/view.swg"))
     Swag.require(mayNameGraphicsApi("view\\view.swg"))
+    Swag.require(mayNameGraphicsApi("view/targetreadback.swg"))
+    Swag.require(mayNameGraphicsApi("view\\viewpublisher.swg"))
     Swag.require(not mayNameGraphicsApi("view/viewhelper.swg"))
     Swag.require(not mayNameGraphicsApi("device/device.swg"))
     Swag.require(not mayNameGraphicsApi("renderer/renderer.swg"))

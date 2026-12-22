@@ -174,3 +174,96 @@ using Swag, Core
 
     Swag.require(ink)
 }
+
+// A frozen column keeps its place while the others scroll under it, for the paint, the pointer and
+// the cells of the list alike. A header too narrow for its frozen columns lets them scroll.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 160)
+    let list = ListCtrl.createMultiColumns(ref host.root, {0, 0, 320, 160})
+    list.addColumn("Name", 100)
+    list.addColumn("Kind", 180)
+    list.addColumn("Size", 180)
+    let line = list.createLine("alpha")
+    line.setItem(1, "beta")
+    line.setItem(2, "gamma")
+    list.computeLayout()
+    host.pump()
+
+    let header = list.header
+    let name   = list.cellTextRect(0, 0)
+    let kind   = list.cellTextRect(0, 1)
+    header.setFrozenColumns(1)
+    list.scrollWnd.setScrollPos(60, 0)
+    Swag.require(header.scrollPos.x == 60 and header.isColumnFrozen(0) and not header.isColumnFrozen(1))
+    Swag.require(list.cellTextRect(0, 0) == name and list.cellTextRect(0, 1).x == kind.x - 60)
+
+    // The pointer over the frozen column reads it, not the one scrolled under it.
+    Swag.require(header.columnAt(header.localToSurface(Math.Point{header.itemPositionForColumn(0) + 90, 5})) == 0)
+    Swag.require(header.columnAt(header.localToSurface(Math.Point{header.frozenExtent() + 1, 5})) == 1)
+    discard host.render()
+
+    header.setItemWidth(0, 300)
+    Swag.require(header.frozenExtent() == 0 and not header.isColumnFrozen(0))
+}
+
+// Dragging a movable column asks for the place it is dropped at. The same gesture without the flag,
+// or a press that hardly moves, is a click that reports the keys held.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(420, 60)
+    let header = Header.create(ref host.root, {0, 0, 400, 30})
+    header.addColumn("A", 100)
+    header.addColumn("B", 100)
+    header.addColumn("C", 100)
+
+    var clicked, moved, place, pointed = Swag.U32.Max
+    header.sigColumnClicked += func|ref clicked|(_, column)
+    {
+        clicked = column
+    }
+
+    header.sigColumnRightClicked += func|ref pointed|(_, column)
+    {
+        pointed = column
+    }
+
+    header.sigColumnMoved += func|ref moved, ref place|(_, column, index)
+    {
+        moved = column
+        place = index
+    }
+
+    func send(header: *Header, kind: MouseEvent.Kind, button: Input.MouseButton, x: f32)
+    {
+        var evt = MouseEvent{kind: kind, button: button, modifiers: .Shift}
+        evt.surfacePos = header.localToSurface(Math.Point{x, 10})
+        header.sendEvent(ref evt)
+    }
+
+    let from = header.itemPositionAt(0) + 30
+    let goal = header.itemPositionAt(1) + 80
+    send(header, .Move, .Left, from)
+    send(header, .Pressed, .Left, from)
+    send(header, .Move, .Left, goal)
+    send(header, .Released, .Left, goal)
+    Swag.require(clicked == Swag.U32.Max and moved == Swag.U32.Max)
+
+    header.updateFlags(.Movable)
+    send(header, .Move, .Left, from)
+    send(header, .Pressed, .Left, from)
+    send(header, .Move, .Left, goal)
+    send(header, .Released, .Left, goal)
+    Swag.require(moved == 0 and place == 1 and clicked == Swag.U32.Max)
+
+    send(header, .Move, .Left, from)
+    send(header, .Pressed, .Left, from)
+    send(header, .Move, .Left, from + 2)
+    send(header, .Released, .Left, from + 2)
+    Swag.require(clicked == 0 and header.clickModifiers.has(.Shift))
+
+    send(header, .Released, .Right, goal)
+    Swag.require(pointed == 1)
+}

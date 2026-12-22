@@ -248,7 +248,7 @@ namespace InstructionCombine
             for (uint32_t step = 0; step <= K_MAX_COPIES && reg.isVirtualInt(); ++step)
             {
                 const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(reg, atRef);
-                if (!def.valid() || def.isPhi || !def.inst)
+                if (!def.isInstruction())
                     return false;
                 const MicroInstrOperand* ops = def.inst->ops(*ctx.operands);
                 if (!ops)
@@ -1148,7 +1148,7 @@ namespace InstructionCombine
                 if (!store.isImmediate)
                 {
                     const auto value = ctx.ssa->reachingDef(store.value, it.current);
-                    if (value.valid() && !value.isPhi && value.inst && value.inst->op == MicroInstrOpcode::ClearReg)
+                    if (value.isInstruction(MicroInstrOpcode::ClearReg))
                         zero = getNumBits(value.inst->ops(*ctx.operands)[1].opBits) >= getNumBits(store.bits);
                     else if (value.valid() && store.value.isVirtualInt())
                         kept = isValueZeroExtended32(ctx, value.valueId);
@@ -1637,18 +1637,13 @@ namespace InstructionCombine
                 return nullptr;
             return candidateOps;
         };
-        const auto endsBlock = [](const MicroInstr& scan) {
-            const MicroInstrFlags flags = MicroInstr::info(scan.op).flags;
-            return scan.op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
-                   flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction);
-        };
 
         // An earlier division of the block whose quotient still holds here.
         MicroReg quotient = MicroReg::invalid();
         {
             MicroStorage::ConstIterator it{ctx.storage, ref};
             --it;
-            for (uint32_t steps = 0; it.current.isValid() && steps < 64 && !endsBlock(*it); --it, ++steps)
+            for (uint32_t steps = 0; it.current.isValid() && steps < 64 && !MicroPassHelpers::endsStraightLine(*it); --it, ++steps)
             {
                 const MicroInstrOperand* divideOps = dividesSameValues(it.current, *it);
                 if (!divideOps)
@@ -1667,7 +1662,7 @@ namespace InstructionCombine
         {
             MicroStorage::ConstIterator it{ctx.storage, ref};
             ++it;
-            for (uint32_t steps = 0; it.current.isValid() && steps < 64 && !endsBlock(*it); ++it, ++steps)
+            for (uint32_t steps = 0; it.current.isValid() && steps < 64 && !MicroPassHelpers::endsStraightLine(*it); ++it, ++steps)
             {
                 const MicroInstrOperand* divideOps = dividesSameValues(it.current, *it);
                 if (!divideOps)
@@ -1765,7 +1760,7 @@ namespace InstructionCombine
         const MicroReg src = ops[1].reg;
 
         const MicroSsaState::ReachingDef reaching = ctx.ssa->reachingDef(src, ref);
-        if (!reaching.valid() || reaching.isPhi || !reaching.inst || ctx.isClaimed(reaching.instRef))
+        if (!reaching.isInstruction() || ctx.isClaimed(reaching.instRef))
             return false;
 
         const MicroInstr&        def    = *reaching.inst;
@@ -1839,7 +1834,7 @@ namespace InstructionCombine
         const MicroReg src = ops[1].reg;
 
         const MicroSsaState::ReachingDef reaching = ctx.ssa->reachingDef(src, ref);
-        if (!reaching.valid() || reaching.isPhi || !reaching.inst || ctx.isClaimed(reaching.instRef) ||
+        if (!reaching.isInstruction() || ctx.isClaimed(reaching.instRef) ||
             reaching.inst->op != MicroInstrOpcode::OpBinaryRegImm)
             return false;
 

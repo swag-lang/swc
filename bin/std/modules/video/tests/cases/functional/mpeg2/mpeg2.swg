@@ -55,6 +55,23 @@ func requirePictures(name, digestName: string, frameCount: u64)
 #test { requirePictures("ffmpeg-mpeg2.mp4", "ffmpeg-mpeg2.sha256", 24) }
 #test { requirePictures("ffmpeg-mpeg2-ac3.vob", "ffmpeg-mpeg2-ac3.sha256", 24) }
 #test { requirePictures("ffmpeg-mpeg1-mp3.mpg", "ffmpeg-mpeg1-mp3.sha256", 24) }
+#test { requirePictures("ffmpeg-ts-mpeg2-ac3.ts", "ffmpeg-mpeg2-ac3.sha256", 24) }
+#test { requirePictures("generated-ts-mpeg2-fields.ts", "generated-mpeg2-fields.sha256", 12) }
+
+// A transport stream states the times and the sound of the same program.
+#test
+{
+    var program   = expect Reader.open(videoFixturePath("ffmpeg-mpeg2-ac3.vob"))
+    var transport = expect Reader.open(videoFixturePath("ffmpeg-ts-mpeg2-ac3.ts"))
+    Swag.require(transport.streamInfo().codecName == "MPEG-2 Video")
+    Swag.require(transport.frameRate() == program.frameRate() and transport.audioTrackCount() == 1)
+    let first = transport.frameTimestamp(0)
+    for index in transport.frameCount()
+    {
+        let expected = program.frameTimestamp(index) - program.frameTimestamp(0)
+        Swag.require(Math.abs(transport.frameTimestamp(index) - first - expected) < 0.000_1)
+    }
+}
 
 #test
 {

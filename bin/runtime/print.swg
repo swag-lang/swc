@@ -1,85 +1,57 @@
 using Swag
 
-#[Discardable, Safety(.All, false)]
-func __itoa(result: [*] u8, value: s64)->[*] u8
-{
-    const conv = "zyxwvutsrqponmlkjihgfedcba9876543210123456789abcdefghijklmnopqrstuvwxyz"
-
-    var ptr      = result
-    var orgValue = value
-    for
-    {
-        let tmpValue = orgValue
-        orgValue  /= 10
-        deref ptr = conv[35 + (tmpValue - (orgValue * 10))]
-        ptr       += 1
-        if not orgValue
-        {
-            break
-        }
-    }
-
-    if value < 0
-    {
-        deref ptr = '-'
-        ptr       += 1
-    }
-
-    let retVal = ptr
-    deref ptr = 0
-    ptr       -= 1
-
-    var ptr1 = result
-    while ptr1 < ptr
-    {
-        let tmpChar = deref ptr
-        deref ptr  = deref ptr1
-        ptr        -= 1
-        deref ptr1 = tmpChar
-        ptr1       += 1
-    }
-
-    return retVal
-}
-
+// Writes `value` in decimal followed by a null terminator, and returns the terminator's address.
 #[Discardable, Safety(.All, false)]
 func __utoa(result: [*] u8, value: u64)->[*] u8
 {
-    const conv = "zyxwvutsrqponmlkjihgfedcba9876543210123456789abcdefghijklmnopqrstuvwxyz"
-
-    var ptr      = result
-    var orgValue = value
+    var cursor    = result
+    var remaining = value
     for
     {
-        let tmpValue = orgValue
-        orgValue  /= 10_u64
-        deref ptr = conv[35_u64 + (tmpValue - (orgValue * 10_u64))]
-        ptr       += 1
-        if not orgValue
+        let quotient = remaining / 10
+        deref cursor = cast(u8, '0') + cast(u8, remaining - quotient * 10)
+        cursor       += 1
+        remaining    = quotient
+        if not remaining
         {
             break
         }
     }
 
-    let retVal = ptr
-    deref ptr = 0
-    ptr       -= 1
+    let terminator = cursor
+    deref terminator = 0
 
-    var ptr1 = result
-    while ptr1 < ptr
+    // The digits came out lowest first.
+    var first = result
+    var last  = terminator - 1
+    while first < last
     {
-        let tmpChar = deref ptr
-        deref ptr  = deref ptr1
-        ptr        -= 1
-        deref ptr1 = tmpChar
-        ptr1       += 1
+        let digit = deref first
+        deref first = deref last
+        deref last  = digit
+        first       += 1
+        last        -= 1
     }
 
-    return retVal
+    return terminator
+}
+
+// Writes `value` like [[__utoa]], with a leading minus sign when it is negative.
+#[Discardable, Safety(.All, false)]
+func __itoa(result: [*] u8, value: s64)->[*] u8
+{
+    if value >= 0
+    {
+        return __utoa(result, cast(u64, value))
+    }
+
+    // Negating the bits rather than the value keeps the smallest `s64` representable.
+    deref result = '-'
+    return __utoa(result + 1, 0_u64 - #wrap cast #bit (u64, value))
 }
 
 #[Safety(.All, false)]
-private func __ftoaScientific(result: [*] u8, value: f64)
+private func __ftoaScientific(result: [*] u8, value: f64)->[*] u8
 {
     var mantissa = value < 0 ? -value : value
     var exponent = 0_s64
@@ -120,16 +92,18 @@ private func __ftoaScientific(result: [*] u8, value: f64)
         ptr       += 1
     }
 
-    __itoa(ptr, exponent)
+    return __itoa(ptr, exponent)
 }
 
+// Writes `value` with eight fractional digits, or in scientific notation when its integer part does
+// not fit in an `s64`. The text ends with a null terminator, whose address is returned.
 #[Safety(.All, false)]
-func __ftoa(result: [*] u8, value: f64)
+func __ftoa(result: [*] u8, value: f64)->[*] u8
 {
     if value != value
     {
         Swag.memcpy(result, "nan".buffer, 4)
-        return
+        return result + 3
     }
 
     if value > Swag.F64.Max or value < -Swag.F64.Max
@@ -137,123 +111,93 @@ func __ftoa(result: [*] u8, value: f64)
         if value < 0
         {
             Swag.memcpy(result, "-inf".buffer, 5)
-        }
-        else
-        {
-            Swag.memcpy(result, "inf".buffer, 4)
+            return result + 4
         }
 
-        return
+        Swag.memcpy(result, "inf".buffer, 4)
+        return result + 3
     }
 
     // The fixed-point path converts the integer part to s64. Large finite floats still
     // have a meaningful decimal form, but must not pass through that narrowing cast.
     if value >= cast(f64, Swag.S64.Max) or value < cast(f64, Swag.S64.Min)
     {
-        __ftoaScientific(result, value)
-        return
+        return __ftoaScientific(result, value)
     }
 
-    var ipart = cast(s64, value)
-    var fpart = value - cast(f64, ipart)
+    const FractionDigits = 8
+    const FractionScale  = 100_000_000_s64
 
-    const AfterFracN = 8
-    var afterPoint = AfterFracN
-    if fpart < 0
+    var integer  = cast(s64, value)
+    var fraction = value - cast(f64, integer)
+    if fraction < 0
     {
-        fpart = -fpart
+        fraction = -fraction
     }
 
-    while afterPoint
+    for FractionDigits
     {
-        fpart      *= 10
-        afterPoint -= 1
+        fraction *= 10
     }
 
-    var fractional = cast(s64, fpart)
-    if fpart - fractional > 0.5
+    var decimals = cast(s64, fraction)
+    if fraction - decimals > 0.5
     {
-        fractional += 1
+        decimals += 1
     }
 
-    if fractional == 100000000
+    if decimals == FractionScale
     {
-        if value < 0
-        {
-            ipart -= 1
-        }
-        else
-        {
-            ipart += 1
-        }
-
-        fractional = 0
+        integer  += value < 0 ? -1 : 1
+        decimals = 0
     }
 
-    var n = result
-    if ipart == 0
+    // An integer part of zero carries no sign of its own.
+    var cursor = result
+    if integer == 0 and value < 0
     {
-        if value < 0
-        {
-            deref n = '-'
-            n       += 1
-        }
-
-        n[0] = '0'
-        n    += 1
-    }
-    else
-    {
-        n = __itoa(result, ipart)
+        deref cursor = '-'
+        cursor       += 1
     }
 
-    n[0] = '.'
-    n    += 1
+    cursor       = __itoa(cursor, integer)
+    deref cursor = '.'
+    cursor       += 1
 
     // Count padding after rounding: a carry can consume a leading fractional zero.
-    var leadingZeros = 0
-    if fractional
+    if decimals
     {
-        var place = 10000000_s64
-        while fractional < place
+        var place = FractionScale / 10
+        while decimals < place
         {
-            leadingZeros += 1
+            deref cursor = '0'
+            cursor       += 1
             place        /= 10
         }
     }
 
-    while leadingZeros
-    {
-        n[0]         = '0'
-        n            += 1
-        leadingZeros -= 1
-    }
-
-    __itoa(n, fractional)
+    return __itoa(cursor, decimals)
 }
 
 func __printU64(value: u64)
 {
-    var buf: [100] u8
-    __utoa(ref buf[0], value)
-    let str = cast(string, Swag.makeSlice(ref buf[0], cast(cstring, ref buf[0]).count))
-    __printString(str)
+    var buffer: [32] u8
+    let text:   [*] u8 = ref buffer[0]
+    __printString(Swag.makeString(text, cast(u64, __utoa(text, value) - text)))
 }
 
 func __printS64(value: s64)
 {
-    var buf: [100] u8
-    __itoa(ref buf[0], value)
-    let str = cast(string, Swag.makeSlice(ref buf[0], cast(cstring, ref buf[0]).count))
-    __printString(str)
+    var buffer: [32] u8
+    let text:   [*] u8 = ref buffer[0]
+    __printString(Swag.makeString(text, cast(u64, __itoa(text, value) - text)))
 }
 
 func __printF64(value: f64)
 {
-    var buf: [100] u8
-    __ftoa(ref buf[0], value)
-    let str = cast(string, Swag.makeSlice(ref buf[0], cast(cstring, ref buf[0]).count))
-    __printString(str)
+    var buffer: [64] u8
+    let text:   [*] u8 = ref buffer[0]
+    __printString(Swag.makeString(text, cast(u64, __ftoa(text, value) - text)))
 }
 
 // Basic print to console function

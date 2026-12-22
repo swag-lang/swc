@@ -188,7 +188,7 @@ struct ViewerWindow
     openingRequest:          u64
     openingFile:             ViewerClassifiedFile
     pendingMember:           String
-    pendingMemberRecord:     u64 = Swag.U64.Max
+    pendingMemberRecord:     u64  = Swag.U64.Max
     pendingContent:          Array!{u8}
     hasPendingContent:       bool
     currentContent:          Array!{u8}
@@ -198,7 +198,7 @@ struct ViewerWindow
     pendingFileStep:         bool
     pendingReuseFolder:      bool
     committedMember:         String
-    committedMemberRecord:   u64 = Swag.U64.Max
+    committedMemberRecord:   u64  = Swag.U64.Max
     folderFilesPath:         String
     explorerFiles:           Array!{String}
     memberResumePoints:      Array!{ViewerResumePoint}
@@ -651,6 +651,7 @@ impl IWnd for ViewerWindow
             {
                 .captionDocument().refreshViewerRecent()
             }
+
             if .privacy.dirty
             {
                 .refreshHome()
@@ -744,6 +745,7 @@ impl IWnd for ViewerWindow
             .concealViewerBar()
             return
         }
+
         if evt.timer == .fileLensSearch.timer
         {
             .fileLensSearch.tick(me)
@@ -766,6 +768,7 @@ impl IWnd for ViewerWindow
         {
             return
         }
+
         if .privacy.scan.claim(evt)
         {
             .privacy.finishScan()
@@ -1211,23 +1214,6 @@ impl ViewerWindow
         added.atlas = atlas
         added.icons.setup(.app().renderer, atlas)
         return added.icons.icon(index, size, .theme().res.atlasScale)
-    }
-
-    // Resolves one descriptor-owned glyph without leaking plugin metadata into the window.
-    private mtd choiceIcon(index: u32, size = 0.0)->Icon
-    {
-        if index >= .choices.count
-        {
-            return {}
-        }
-
-        let choice = ref .choices[index]
-        if choice.pluginIndex >= .index.plugins.count
-        {
-            return {}
-        }
-
-        return .pluginIcon(ref .index.plugins[choice.pluginIndex], size)
     }
 
     mtd applyTheme(index: u32)
@@ -2123,6 +2109,7 @@ impl ViewerWindow
                 .sigPressed += func|window = result|(_) { window.captionDocument().showViewerChoicesMenu() }
                 .hide()
             }
+
             with result.recentCaptionButton = CaptionButton.create(result.surface, .History)
             {
                 .updateFlags(.Toggle)
@@ -2488,7 +2475,7 @@ impl ViewerWindow
                 return
             }
 
-            let path     = explorer.listingMatchesRequest ? explorer.listing.path.toString() : explorer.requested.toString()
+            let path = explorer.listingMatchesRequest ? explorer.listing.path.toString() : explorer.requested.toString()
             surface.setTitle(Path.fileName(path) orelse path)
             return
         }
@@ -2578,6 +2565,7 @@ impl ViewerWindow
     {
         .hideViewerRecent()
         .viewerRecentArchive.clear()
+
         // Own the path before retiring the viewer whose currentFile may have supplied it.
         let source = String.from(path)
         if .workspace?.primary == me
@@ -2610,6 +2598,7 @@ impl ViewerWindow
         {
             .privacy.track(source)
         }
+
         if not keepLocation
         {
             .closeFile(forExplorer: true)
@@ -2629,6 +2618,7 @@ impl ViewerWindow
             let folder = restore and Path.equals(restore.path, source) ? restore.folder.toString() : ""
             .explorer.navigate(source, folder, remember: not history, restore: restore)
         }
+
         .workspace?.updateMedia()
         if .isWorkspaceActive()
         {

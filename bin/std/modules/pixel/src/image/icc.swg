@@ -239,6 +239,45 @@ private func linearToSrgb(value: f32)->f32
     return 1.055 * Math.pow(value, 1.0 / 2.4) - 0.055
 }
 
+private const SrgbSteps = 16384
+
+// Linear light in [0, 1] to encoded sRGB bytes.
+#[Swag.Compiler]
+private func buildSrgbBytes()->[SrgbSteps + 1] u8
+{
+    var result: #returntype
+    for ref value, index in result
+    {
+        let light = cast(f32, index) / cast(f32, SrgbSteps)
+        deref value = cast(u8, Math.round(Math.saturate(linearToSrgb(light)) * 255.0))
+    }
+
+    return result
+}
+
+private const SrgbBytes = #run buildSrgbBytes()
+
+// Encodes linear light as an sRGB byte. Values outside [0, 1] saturate.
+#[Swag.Inline]
+internal func linearToSrgbByte(light: f32)->u8 =>
+    SrgbBytes[cast(u64, Math.saturate(light) * cast(f32, SrgbSteps) + 0.5)]
+
+// Encodes linear light as an sRGB word. Values outside [0, 1] saturate.
+internal func linearToSrgbWord(light: f32)->u16 =>
+    cast(u16, Math.saturate(linearToSrgb(Math.saturate(light))) * 65535.0 + 0.5)
+
+// Converts CIE L*a*b* over the D50 white point, which the ICC connection space uses, to linear sRGB.
+#[Swag.Inline]
+internal func labToLinearSrgb(lightness, a, b: f32)->Math.Vector3
+{
+    #[Swag.Inline]
+    func fromLab(value: f32)->f32 => value > 6.0 / 29.0 ? value * value * value : (value - 4.0 / 29.0) * (108.0 / 841.0)
+
+    let fy    = (lightness + 16.0) / 116.0
+    let color = Math.Vector3{0.9642 * fromLab(fy + a / 500.0), fromLab(fy), 0.8249 * fromLab(fy - b / 200.0)}
+    return XyzD50ToSrgb.transformVector(color)
+}
+
 private func profileBytes(metadata: [..] const ImageMetadata)->Array!{u8} fail
 {
     var direct: maybe [..] const u8

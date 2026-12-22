@@ -22,17 +22,6 @@ const ExplorerModeValues:          [6] ExplorerMode          = [.Names, .Details
 const ExplorerKindFilterValues:    [8] ExplorerKindFilter    = [.All, .Videos, .Images, .Audio, .Documents, .Subtitles, .Archives, .Folders]
 const ExplorerArtworkSourceValues: [2] ExplorerArtworkSource = [.Online, .Local]
 
-func explorerBoardName(text: *const AppStrings, index: u64)->string
-{
-    switch index
-    {
-    case 1:  return text.board_Grid
-    case 2:  return text.board_Posters
-    case 3:  return text.board_Covers
-    default: return text.board_Automatic
-    }
-}
-
 // The shape the tiles of a folder take, read from what most of it holds.
 enum ExplorerBoard
 {
@@ -171,13 +160,13 @@ func thumbnailDuration(image: *const Image)->u64
 
 struct ExplorerTemporary
 {
-    file:    String
-    title:   String
-    archive: String
+    file:       String
+    title:      String
+    archive:    String
     parentFile: String
-    record:  u64
-    child:   Viewers.Archive.VirtualChild
-    external: bool    // An external application may still need the prepared copy.
+    record:     u64
+    child:      Viewers.Archive.VirtualChild
+    external:   bool     // An external application may still need the prepared copy.
 }
 
 // Owns exploration independently of the file currently being viewed.
@@ -194,35 +183,35 @@ struct Explorer
 
     late
     {
-        window:        *ViewerWindow
-        header:        *Wnd
-        tools:         *StackLayoutCtrl
-        address:       *PathBar
-        title:         *Label
-        status:        *Label
-        failure:       *ViewerErrorView
-        extractAll:    *IconButton
-        modeMenu:      *IconButton     // Opens the Explorer's view options.
-        sortButton:    *IconButton     // Opens the sort choices for the tiles.
-        pinFolder:     *IconButton
+        window:         *ViewerWindow
+        header:         *Wnd
+        tools:          *StackLayoutCtrl
+        address:        *PathBar
+        title:          *Label
+        status:         *Label
+        failure:        *ViewerErrorView
+        extractAll:     *IconButton
+        modeMenu:       *IconButton     // Opens the Explorer's view options.
+        sortButton:     *IconButton     // Opens the sort choices for the tiles.
+        pinFolder:      *IconButton
         leftPaneButton: *IconButton
-        paneButton:    *IconButton     // Opens or closes the content cell linked beside the Explorer.
-        backButton:    *IconButton
-        forwardButton: *IconButton
-        upButton:      *IconButton
-        searchButton:  *IconButton
-        kindChip:      *ExplorerChip
-        queryChip:     *ExplorerChip
-        foot:          *Wnd
-        footLabel:     *Label
-        footSpace:     *Label     // The room left on the volume, at the end of the foot.
-        openLink:      *IconButton
-        compareLink:   *IconButton
-        filter:        *EditBox
-        list:          *ListCtrl
-        archiveHeader: *Header
-        scroll:        *ScrollWnd
-        grid:          *ExplorerGrid
+        paneButton:     *IconButton     // Opens or closes the content cell linked beside the Explorer.
+        backButton:     *IconButton
+        forwardButton:  *IconButton
+        upButton:       *IconButton
+        searchButton:   *IconButton
+        kindChip:       *ExplorerChip
+        queryChip:      *ExplorerChip
+        foot:           *Wnd
+        footLabel:      *Label
+        footSpace:      *Label     // The room left on the volume, at the end of the foot.
+        openLink:       *IconButton
+        compareLink:    *IconButton
+        filter:         *EditBox
+        list:           *ListCtrl
+        archiveHeader:  *Header
+        scroll:         *ScrollWnd
+        grid:           *ExplorerGrid
     }
 
     detailNameWidth:       f32
@@ -230,9 +219,9 @@ struct Explorer
     layingHeader:          bool
     filterOpen:            bool     // Whether the filename field stands open in the header.
     nameFilterStatus:      ViewerRegexSearchStatus
-    footCount:             String                              // What the listing counts, before its weight or its selection.
-    freeSpaceFolder:       String                              // The folder `freeSpace` was read for.
-    freeSpace:             u64                                 // The room left on the volume of `freeSpaceFolder`, zero when unknown.
+    footCount:             String     // What the listing counts, before its weight or its selection.
+    freeSpaceFolder:       String     // The folder `freeSpace` was read for.
+    freeSpace:             u64        // The room left on the volume of `freeSpaceFolder`, zero when unknown.
     folderTree:            maybe *ExplorerFolderTree
     treeMode:              bool
     placesActive:          bool
@@ -255,7 +244,7 @@ struct Explorer
     loadingWantedSince:    u64
     loadingShownSince:     u64
     watchTimer:            maybe *Timer
-    folderSizeRevision:    u64 = Swag.U64.Max
+    folderSizeRevision:    u64                   = Swag.U64.Max
     watchRefreshAt:        u64
     watchReload:           bool
     refreshPending:        bool
@@ -263,11 +252,11 @@ struct Explorer
     dragOrigin:            Math.Point
     dragPath:              String
     draggingFile:          bool
-    dragEntry:              u64 = Swag.U64.Max
-    dragListing:            u64
+    dragEntry:             u64                   = Swag.U64.Max
+    dragListing:           u64
     previews:              Array!{*ExplorerPreview}     // Stable task storage while the runtime owns each preview.
     generation:            u64
-    selectedFiles:         Array!{u64}
+    selectedFiles:         ExplorerSelection
     selected:              u64                   = Swag.U64.Max
     visibleFiles:          Array!{String}
     pendingOpen:           u64                   = Swag.U64.Max
@@ -1134,6 +1123,7 @@ impl Explorer
         {
             return false
         }
+
         return refreshIndexedFolderSizes(.listing.path, .entries.toSlice(), ref .folderSizeRevision)
     }
 
@@ -1177,10 +1167,10 @@ impl Explorer
     mtd refreshQuietMenus()
     {
         let text = appStrings()
-        .modeMenu.toolTip     = text.explore_View
-        .searchButton.toolTip = text.ui_FilterFiles
+        .modeMenu.toolTip       = text.explore_View
+        .searchButton.toolTip   = text.ui_FilterFiles
         .leftPaneButton.toolTip = text.explore_FolderTree
-        .paneButton.toolTip   = text.scene_ExplorerPane
+        .paneButton.toolTip     = text.scene_ExplorerPane
         .extractAll.setQuietText(text.cmd_ExtractAll)
         .window.refreshExplorerCaption()
 
@@ -1226,13 +1216,6 @@ impl Explorer
         return Path.fileName(trimmed) orelse trimmed
     }
 
-    // Turns the online movie and music details on or off, and shows the tiles again under them.
-    mtd setOnlineMedia(movies, music: bool)
-    {
-        .window.applyOnlineMedia(movies, music)
-        catch .window.saveState()
-    }
-
     // Reports whether the chosen item is a piece of music the reader may match by hand.
     mtd canChooseMusic()->bool => .selected < .entries.count and
                                   .window.onlineMusic and
@@ -1243,7 +1226,11 @@ impl Explorer
     // Returns the displayed directory while its Explorer visit is still open.
     mtd const recentFolder()->string
     {
-        if .folderVisitOpen and not .showingPlaces() and .listingMatchesRequest and not .listing.isArchive and not .privateView
+        if .folderVisitOpen and
+           not .showingPlaces() and
+           .listingMatchesRequest and
+           not .listing.isArchive and
+           not .privateView
         {
             return .listing.path.toString()
         }
@@ -1300,8 +1287,13 @@ impl Explorer
 
     private mtd warmListingIndex()
     {
-        if .folderVisitOpen and not .showingPlaces() and .listingMatchesRequest and not .listing.path.isEmpty() and
-           not .privateView and not .listing.isArchive and not .listing.isFileStore
+        if .folderVisitOpen and
+           not .showingPlaces() and
+           .listingMatchesRequest and
+           not .listing.path.isEmpty() and
+           not .privateView and
+           not .listing.isArchive and
+           not .listing.isFileStore
         {
             warmFileIndex(.listing.path)
         }
@@ -1477,6 +1469,7 @@ impl Explorer
         {
             return
         }
+
         let revision = .listingRevision
         let selected = .selected
 
@@ -1492,6 +1485,7 @@ impl Explorer
         {
             return
         }
+
         if .listingRevision != revision or (not all and .selected != selected)
         {
             return
@@ -1695,7 +1689,7 @@ impl Explorer
             return
         }
 
-        let tree = unwrap .folderTree
+        let tree   = unwrap .folderTree
         let target = .window.workspace?.linkedFollowingExplorer(.window) orelse me
         if target.showingPlaces()
         {
@@ -1859,7 +1853,8 @@ impl Explorer
 
     mtd rememberView()
     {
-        if .showingPlaces() or .restoringView or
+        if .showingPlaces() or
+           .restoringView or
            .listing.path.isEmpty() or
            not Path.equals(.listing.path, .requested) or
            .folder != .requestedFolder or
@@ -1989,7 +1984,8 @@ impl Explorer
 
     private mtd requestListingDetails()
     {
-        if not .showingPlaces() and not .load.started and
+        if not .showingPlaces() and
+           not .load.started and
            not .details.started and
            .listingMatchesRequest and
            not .listing.isContainer() and
@@ -2322,7 +2318,7 @@ impl Explorer
         let path         = String.from(entry.path)
         let directory    = entry.directory
         let nativeFolder = directory and not .listing.isArchive and not .listing.isFileStore
-        if .window.workspace and .selectionPaths().count > 1
+        if .window.workspace and .selectedEntries().count > 1
         {
             let menu = MenuCtrl.createPopup(me, owner: .window)
             menu.addItems([ViewerCommands.OpenChosen, SceneCommands.CompareSelection])
@@ -3443,8 +3439,11 @@ impl Explorer
     // Keep a listing across refreshes of its own location. A navigation waits for its own rows.
     private mtd refreshListingVisibility()
     {
-        let visible = not .treeMode and not .showingPlaces() and .listingMatchesRequest and not .failure.isLocallyVisible()
-        let rows    = (.mode == .Names or .mode == .Details) and not .grid.rows
+        let visible = not .treeMode and
+                      not .showingPlaces() and
+                      .listingMatchesRequest and
+                      not .failure.isLocallyVisible()
+        let rows = (.mode == .Names or .mode == .Details) and not .grid.rows
         .list.show(visible and rows)
         .archiveHeader.show(visible and .grid.rows)
         .scroll.show(visible and not rows)
@@ -3492,11 +3491,11 @@ impl Explorer
                 let entry = ref .entries[.shown[row]]
                 if .isReaderEntry(.shown[row]) and not entry.path.isEmpty()
                 {
-                    .dragPath   = entry.path
-                    .dragEntry  = .shown[row]
+                    .dragPath    = entry.path
+                    .dragEntry   = .shown[row]
                     .dragListing = .listingRevision
-                    .dragOrigin = evt.surfacePos
-                    .dragSource = source
+                    .dragOrigin  = evt.surfacePos
+                    .dragSource  = source
                     source.captureMouse()
                 }
             }
@@ -3535,10 +3534,10 @@ impl Explorer
         }
 
         var archive: String
-        var member: Viewers.Archive.ZipEntry
+        var member:  Viewers.Archive.ZipEntry
         var version: File.Version
-        var data: DragData
-        let index = .dragEntry
+        var data:    DragData
+        let index    = .dragEntry
         let revision = .dragListing
         if .listing.isContainer()
         {
@@ -3555,6 +3554,7 @@ impl Explorer
             {
                 member = .listing.archive.entries[entry.archiveIndex]
             }
+
             let chunk = entry.chunkId
             data.addContent(entry.name, func|ref archive, ref version, ref member, chunk|()->Array!{u8}
             {
@@ -3562,6 +3562,7 @@ impl Explorer
                 {
                     return catch readSccEntry(archive, chunk, version) orelse {}
                 }
+
                 return catch Viewers.Archive.Zip.loadEntry(archive, ref member, expectedVersion: version) orelse {}
             })
         }
@@ -3579,6 +3580,7 @@ impl Explorer
             .draggingFile = false
             .dragEntry    = Swag.U64.Max
         }
+
         discard source.startDrag(ref data, .Copy)
         return true
     }
@@ -3766,7 +3768,21 @@ impl Explorer
     mtd isSelected(index: u64)->bool =>
         .selectedFiles.isEmpty() ? .selected == index : .selectedFiles.contains(index)
 
+    // Returns the paths of the chosen files, in the order they are listed.
     mtd selectionPaths()->Array!{String}
+    {
+        var result: #returntype
+        for index in .selectedEntries()
+        {
+            result.add(.entries[index].path)
+        }
+
+        return result
+    }
+
+    // Returns the entries of the chosen files, in the order they are listed. Folders are not
+    // files, and an archive or a page without tabs offers nothing to open together.
+    mtd selectedEntries()->Array!{u64}
     {
         var result: #returntype
         if .showingPlaces() or .listing.isContainer() or not .window.workspace
@@ -3780,7 +3796,7 @@ impl Explorer
             let selected = rows ? .list.isLineSelected(cast(u32, row)) : .isSelected(index)
             if selected
             {
-                result.add(.entries[index].path)
+                result.add(index)
             }
         }
 
@@ -3927,7 +3943,8 @@ impl Explorer
     // Submit every useful visible preview; the runtime admits background work for the host.
     mtd requestPreview()
     {
-        if .showingPlaces() or .listing.isFileStore or
+        if .showingPlaces() or
+           .listing.isFileStore or
            .clearingCaches or
            .load.started or
            not .listingMatchesRequest or
@@ -3985,8 +4002,9 @@ impl Explorer
             return
         }
 
-        for preview in .previews where preview.started and not preview.opening and
-                                        thumbnailUsesTheme(ref .window.index, preview.path)
+        for preview in .previews where preview.started and
+                                       not preview.opening and
+                                       thumbnailUsesTheme(ref .window.index, preview.path)
         {
             preview.task.cancel()
             if preview.generation == .generation and preview.index < .entries.count
@@ -3997,7 +4015,7 @@ impl Explorer
 
         for position in reversed(.cached.count)
         {
-            let entry = ref .entries[.cached[position]]
+            let entry  = ref .entries[.cached[position]]
             let themed = entry.previewReader.isEmpty() ? thumbnailUsesTheme(ref .window.index, entry.viewerFileName()) :
                          thumbnailKindUsesTheme(entry.previewReader)
             if not entry.directory and themed
@@ -4019,7 +4037,8 @@ impl Explorer
     {
         let settings = ThumbnailSettings.capture(.window,
                                                  localArtworkOnly: .artworkSource == .Local,
-                                                 previewEpoch: .previewEpoch, includeTheme: false)
+                                                 previewEpoch: .previewEpoch,
+                                                 includeTheme: false)
         if .previewSettings == settings
         {
             return
@@ -4092,6 +4111,7 @@ impl Explorer
         {
             return false
         }
+
         if not opening
         {
             if .mode == .Names or .mode == .Details
@@ -4207,25 +4227,25 @@ impl Explorer
             return false
         }
 
-        preview.openAction  = opening ? .pendingOpenAction : null
-        .pendingOpen        = Swag.U64.Max
-        .pendingOpenAction  = null
-        preview.path        = entry.path
-        preview.mediaFile   = entry.albumTrack
-        preview.musicArtwork = .showsMusicArtwork() or not entry.albumTrack.isEmpty()
-        preview.index       = wanted
-        preview.generation  = .generation
-        preview.opening     = opening
-        preview.settings    = ThumbnailSettings.capture(.window, entry, localArtworkOnly: .artworkSource == .Local, previewEpoch: .previewEpoch)
-        preview.archivePath = .listing.isContainer() ? .listing.path : {}
-        preview.privacy     = .listing.isContainer() ? .window.privacy.policy(.listing.path) : {}
-        preview.chunkId     = entry.chunkId
+        preview.openAction     = opening ? .pendingOpenAction : null
+        .pendingOpen           = Swag.U64.Max
+        .pendingOpenAction     = null
+        preview.path           = entry.path
+        preview.mediaFile      = entry.albumTrack
+        preview.musicArtwork   = .showsMusicArtwork() or not entry.albumTrack.isEmpty()
+        preview.index          = wanted
+        preview.generation     = .generation
+        preview.opening        = opening
+        preview.settings       = ThumbnailSettings.capture(.window, entry, localArtworkOnly: .artworkSource == .Local, previewEpoch: .previewEpoch)
+        preview.archivePath    = .listing.isContainer() ? .listing.path : {}
+        preview.privacy        = .listing.isContainer() ? .window.privacy.policy(.listing.path) : {}
+        preview.chunkId        = entry.chunkId
         preview.archiveVersion = .listing.sourceRevision()
         if .listing.isArchive
         {
-            preview.entry          = .listing.archive.entries[entry.archiveIndex]
-            preview.archiveRecord  = entry.archiveIndex
-            preview.archiveBudget  = .archiveBudgetFor(.listing.path)
+            preview.entry         = .listing.archive.entries[entry.archiveIndex]
+            preview.archiveRecord = entry.archiveIndex
+            preview.archiveBudget = .archiveBudgetFor(.listing.path)
         }
 
         if not opening and
@@ -4295,6 +4315,7 @@ impl IWnd for Explorer
             {
                 .sortPublishedEntries()
             }
+
             .fill()
         }
 
@@ -4420,7 +4441,9 @@ impl IWnd for Explorer
             .listingMatchesRequest = true
             .listingRevision       += 1
             .publish(keepPreviews)
-            if .listing.isArchive and .folder.isEmpty() and .nativeArchivePath() == .listing.path and
+            if .listing.isArchive and
+               .folder.isEmpty() and
+               .nativeArchivePath() == .listing.path and
                (not .window.viewerRecentArchive.count or not Path.equals(.window.viewerRecentArchive, .listing.path))
             {
                 .window.viewerRecentArchive = .listing.path
@@ -4459,14 +4482,19 @@ impl IWnd for Explorer
                 .refreshPreviewTheme()
                 .refreshPreviewSettings()
                 .grid.invalidate()
-                let stalePalette = not preview.opening and preview.service.palette != .Neutral and
+                let stalePalette = not preview.opening and
+                                   preview.service.palette != .Neutral and
                                    preview.service.palette != .previewPalette and
                                    preview.themeSensitive
-                let current = preview.generation == .generation and not preview.task.isCancelled() and not stalePalette
+                let current = preview.generation == .generation and
+                              not preview.task.isCancelled() and
+                              not stalePalette
                 if not current
                 {
                     preview.clearTemporary()
-                    if stalePalette and preview.generation == .generation and preview.index < .entries.count
+                    if stalePalette and
+                       preview.generation == .generation and
+                       preview.index < .entries.count
                     {
                         .entries[preview.index].attempted = false
                     }
@@ -4577,10 +4605,10 @@ impl IWnd for Explorer
                             .app().renderer.removeTexture(ref .entries[preview.index].texture)
                         }
 
-                        .entries[preview.index].texture = uploaded
-                        .entries[preview.index].framing = preview.framing
+                        .entries[preview.index].texture       = uploaded
+                        .entries[preview.index].framing       = preview.framing
                         .entries[preview.index].previewReader = preview.readerKey
-                        .entries[preview.index].mosaic  = folderMosaic(ref preview.image)
+                        .entries[preview.index].mosaic        = folderMosaic(ref preview.image)
                         if .entries[preview.index].mosaic.held != Swag.U64.Max and .entries[preview.index].children == Swag.U64.Max
                         {
                             .entries[preview.index].children = .entries[preview.index].mosaic.held
@@ -5176,14 +5204,15 @@ impl ExplorerGrid
             return .Whole
         }
 
-        if entry.directory or entry.archiveLink or
+        if entry.directory or
+           entry.archiveLink or
            (entry.previewReader.isEmpty() and not .explorer.window.index.namePlugin(entry.viewerFileName(), ref index))
         {
             return .board == .Grid ? .Fill : .Whole
         }
 
         let kind = entry.previewReader.isEmpty() ? .explorer.window.index.plugins[index].key.toString() :
-                                                  entry.previewReader.toString()
+                   entry.previewReader.toString()
         if kind == "image" or kind == "video"
         {
             return .Cover
@@ -5196,18 +5225,14 @@ impl ExplorerGrid
 
         switch kind
         {
-        case "code", "text", "json", "xml", "ini", "toml":
-            return .Fill
-
-        case "archive", "binary", "hex", "subtitle":
-            return .Whole
+        case "code", "text", "json", "xml", "ini", "toml": return .Fill
+        case "archive", "binary", "hex", "subtitle":       return .Whole
 
         case "pdf", "docx", "odt", "rtf", "html", "markdown", "notebook", "epub", "comic",
              "xlsx", "ods", "table", "pptx", "odp", "odg", "sound", "font", "midi":
             return .Whole
 
-        default:
-            return .Fill
+        default: return .Fill
         }
     }
 
@@ -5452,6 +5477,7 @@ impl ExplorerGrid
         let packedWidth = header.itemWidthAt(1)
         let showMethod  = header.itemWidthAt(4) > 0
         let showMode    = header.itemWidthAt(5) > 0
+        let now         = Time.DateTime.now()
         painter.setAntialiased(true)
         for row in first until end
         {
@@ -5477,13 +5503,13 @@ impl ExplorerGrid
             painter.drawString(nameX, body.opticalLineTop(centerY), entry.name, body, colors.text)
             painter.popClippingRect()
 
-            let date = entry.when.year ? explorerFileTime(entry.when, Time.DateTime.now(), explorer.window.language) : String{}
+            let date = entry.when.year ? explorerFileTime(entry.when, now, explorer.window.language) : String{}
             .paintArchiveReading(painter, rect, 3, date, mono, colors.faintText, right: true)
 
             if entry.directory
             {
-                let children = explorer.listing.children(entry.path).count
-                let count    = children == 1 ? String.from(appStrings().explore_OneItem) : Format.toString(appStrings().explore_Count, children)
+                let items = entry.archiveItems
+                let count = items == 1 ? String.from(appStrings().explore_OneItem) : Format.toString(appStrings().explore_Count, items)
                 .paintArchiveReading(painter, rect, 2, count, mono, colors.faintText, right: true)
             }
             else
@@ -5796,7 +5822,7 @@ impl ExplorerGrid
                 explorer.selectedFiles.add(entry)
             }
 
-            explorer.selected = explorer.selectedFiles.isEmpty() ? Swag.U64.Max : explorer.selectedFiles.back()
+            explorer.selected = explorer.selectedFiles.isEmpty() ? Swag.U64.Max : explorer.selectedFiles.last()
             .selectionAnchor  = explorer.selected
         }
         else

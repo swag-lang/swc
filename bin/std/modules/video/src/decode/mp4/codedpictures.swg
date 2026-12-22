@@ -9,18 +9,29 @@ internal struct CodedPictures
     avc:                H264.AvcStream
     hevc:               Hevc.HevcStream
     mpeg2:              Mpeg2.Mpeg2Stream
-    kind:               u32     // One of the picture formats of `PictureStream`.
+    vp9:                Vp9.Stream
+    kind:               u32 = PictureAvc
     sampleAspectWidth:  u32 = 1
     sampleAspectHeight: u32 = 1
 }
 
 impl CodedPictures
 {
-    mtd open(kind: u32, config: [..] const u8, frames: #move Array!{SampleEntry}) fail
+    mtd open(track: *const Track, frames: #move Array!{SampleEntry}) fail
     {
-        .kind = kind
-        switch kind
+        .kind = track.pictureKind()
+        let config = track.videoConfig.toSlice()
+        switch .kind
         {
+        case PictureVp9:
+            var declared = try Vp9.readConfigurationRecord(config)
+            if track.colorDescription.kind != .None and track.colorDescription.matrix != Vp9.UnspecifiedMatrix
+            {
+                declared.matrixCoefficients = track.colorDescription.matrix
+            }
+
+            try .vp9.open(frames.toSlice(), [], declared, track.width, track.height)
+
         case PictureHevc:
             try .hevc.open(config, #move frames)
             .sampleAspectWidth  = .hevc.sampleAspectWidth
@@ -42,9 +53,10 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureHevc:  return .hevc.width
+        case PictureVp9:   return .vp9.width
         case PictureMpeg2: return .mpeg2.width
-        default: return .avc.width
+        case PictureHevc:  return .hevc.width
+        default:           return .avc.width
         }
     }
 
@@ -52,9 +64,10 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureHevc:  return .hevc.height
+        case PictureVp9:   return .vp9.height
         case PictureMpeg2: return .mpeg2.height
-        default: return .avc.height
+        case PictureHevc:  return .hevc.height
+        default:           return .avc.height
         }
     }
 
@@ -69,9 +82,10 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureHevc:  return .hevc.syncRankAt(rank)
+        case PictureVp9:   return .vp9.packets.syncRankAt(rank)
         case PictureMpeg2: return .mpeg2.syncRankAt(rank)
-        default: return .avc.syncRankAt(rank)
+        case PictureHevc:  return .hevc.syncRankAt(rank)
+        default:           return .avc.syncRankAt(rank)
         }
     }
 
@@ -79,9 +93,10 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureHevc:  return .hevc.sampleAtRank[rank]
+        case PictureVp9:   return cast(u32, .vp9.packets.displayed[rank])
         case PictureMpeg2: return .mpeg2.sampleAtRank[rank]
-        default: return .avc.sampleAtRank[rank]
+        case PictureHevc:  return .hevc.sampleAtRank[rank]
+        default:           return .avc.sampleAtRank[rank]
         }
     }
 
@@ -89,9 +104,10 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureHevc:  .hevc.seekTo(rank)
+        case PictureVp9:   .vp9.packets.seekTo(rank)
         case PictureMpeg2: .mpeg2.seekTo(rank)
-        default: .avc.seekTo(rank)
+        case PictureHevc:  .hevc.seekTo(rank)
+        default:           .avc.seekTo(rank)
         }
     }
 
@@ -99,9 +115,10 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureHevc:  try .hevc.decodeNext(source, target)
+        case PictureVp9:   try .vp9.decodeNext(source, target)
         case PictureMpeg2: try .mpeg2.decodeNext(source, target)
-        default: try .avc.decodeNext(source, target)
+        case PictureHevc:  try .hevc.decodeNext(source, target)
+        default:           try .avc.decodeNext(source, target)
         }
     }
 
@@ -109,9 +126,10 @@ impl CodedPictures
     {
         switch .kind
         {
-        case PictureHevc:  try .hevc.decodeNextPlanes(source, target)
+        case PictureVp9:   try .vp9.decodeNextPlanes(source, target)
         case PictureMpeg2: try .mpeg2.decodeNextPlanes(source, target)
-        default: try .avc.decodeNextPlanes(source, target)
+        case PictureHevc:  try .hevc.decodeNextPlanes(source, target)
+        default:           try .avc.decodeNextPlanes(source, target)
         }
     }
 }

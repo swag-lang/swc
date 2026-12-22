@@ -861,13 +861,6 @@ void MicroEmitPass::collectLoopHeaders(const MicroPassContext& context)
 
 namespace
 {
-    // Nothing executes the bytes right after this instruction.
-    bool endsFallThrough(const MicroInstr& inst, const MicroInstrOperand* ops)
-    {
-        return inst.op == MicroInstrOpcode::Ret || inst.op == MicroInstrOpcode::TailCall || inst.op == MicroInstrOpcode::TailCallIndirect || inst.op == MicroInstrOpcode::Trap ||
-               MicroInstrInfo::isUnconditionalJumpInstruction(inst, ops);
-    }
-
     struct HeaderWindow
     {
         uint32_t alignment = K_LOOP_HEADER_ALIGNMENT;
@@ -920,7 +913,7 @@ void MicroEmitPass::collectHeaderEntries(const MicroPassContext& context)
                 barrierRef   = it.current;
                 break;
             default:
-                fallsThrough = !endsFallThrough(inst, ops);
+                fallsThrough = !MicroInstrInfo::endsFallThrough(inst, ops);
                 if (!fallsThrough)
                     barrierRef = it.current;
                 break;

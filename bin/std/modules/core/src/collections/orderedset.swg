@@ -45,18 +45,10 @@ impl ReversedOrderedSet
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(K)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref .source.keys[keyIndex]),
-                            index = offset,
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            key = .source.keys[keyIndex],
+                            key = visitedValue(ref .source.keys[keyIndex]),
                             index = offset,
                             break = break to Up,
                             continue = break to Down)
@@ -239,7 +231,7 @@ impl OrderedSet
     //
     // Visiting by address binds each key through a constant pointer so the sort order is preserved.
     #[Macro]
-    mtd opVisit!{ptr: bool}(stmt: #code(key, index: u64))
+    mtd const opVisit!{ptr: bool}(stmt: #code(key, index: u64))
     {
         scope(Up)
         for keyIndex in .count
@@ -254,18 +246,10 @@ impl OrderedSet
                             break = break to Up,
                             continue = break to Down)
                 }
-                else if Reflection.isStruct(K)
-                {
-                    #inject(stmt,
-                            key = cast(*const K, ref .keys[keyIndex]),
-                            index = keyIndex,
-                            break = break to Up,
-                            continue = break to Down)
-                }
                 else
                 {
                     #inject(stmt,
-                            key = .keys[keyIndex],
+                            key = visitedValue(ref .keys[keyIndex]),
                             index = keyIndex,
                             break = break to Up,
                             continue = break to Down)

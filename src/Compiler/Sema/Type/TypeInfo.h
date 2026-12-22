@@ -585,6 +585,9 @@ private:
         return TypeInfoKindFlagsDetail::BY_KIND[static_cast<size_t>(kind_)].has(flag);
     }
 
+    template<typename OTHER>
+    void constructPayload(OTHER&& other);
+
     template<bool IncludeEnum>
     const TypeInfo* resolveAliasType(const TaskContext& ctx) const noexcept;
 

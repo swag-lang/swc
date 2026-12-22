@@ -41,8 +41,8 @@ func mirror(points: [..] const Point4)->f32
     for p in points
     {
         let turned = swapped(p)
-        acc        = add(acc, turned)
-        acc.x      += dot(p, turned)
+        acc   = add(acc, turned)
+        acc.x += dot(p, turned)
     }
 
     return acc.x + acc.y * 2 + acc.z * 4 + acc.w * 8

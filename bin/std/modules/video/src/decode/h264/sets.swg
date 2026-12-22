@@ -170,6 +170,7 @@ private func parseScalingList(bits: *BitReader, list: [..] u8)->bool
         if nextScale != 0
         {
             let delta = bits.se()
+
             // Only the low byte counts, and a damaged list can state any difference.
             nextScale = (lastScale + (delta & 0xFF)) & 0xFF
             if index == 0 and nextScale == 0

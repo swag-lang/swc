@@ -1,5 +1,5 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, or VP9 video and AAC-LC or MPEG Layer II or III audio, classic AAC-LC or MPEG Layer II or III audio-only files, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, H.264, H.265, or VP9 video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, classic AAC-LC or MPEG Layer II or III audio-only files, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits.
 //! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, movie fragments of pictures other than H.264, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/H.264/H.265/VP9, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
@@ -296,6 +296,10 @@ struct Track
     editList:          Box
 
     hasSyncSampleTable: bool     // Whether the classic sample table explicitly records sync samples.
+
+    properties: TrackProperties
+    textKind:   TimedTextKind
+    textDescriptionCount: u32     // Sample entries of a text track, all of the same kind.
 }
 
 private impl Track
@@ -320,6 +324,9 @@ internal struct Layout
 {
     track:            Track
     audioTracks:      Array!{Track}
+    textTracks:       Array!{Track}
+    textSampleCount:  u64             // Samples of every kept text track together.
+    chapterTrackIds:  Array!{u32}     // Text tracks that other tracks name as their chapters.
     fragments:        Array!{FragmentSample}
     audioFragments:   Array!{AudioFragmentSamples}
     hasMovie:         bool
@@ -733,6 +740,7 @@ impl Layout
             {
                 var candidate: Track
                 try candidate.parse(source, box.end)
+                .chapterTrackIds.add(candidate.properties.chapterTrackIds.toSlice())
                 if candidate.handler == VideoHandlerId or candidate.handler == PictureHandlerId
                 {
                     .hasVideo = true
@@ -754,6 +762,10 @@ impl Layout
                     .audioTracks.add(#move candidate)
                     var fragments: AudioFragmentSamples
                     .audioFragments.add(#move fragments)
+                }
+                else if candidate.textKind != .None
+                {
+                    .addTextTrack(ref candidate)
                 }
             }
             else if box.kind == MovieHeaderId
@@ -967,6 +979,7 @@ impl Track
         {
             let boxStart = source.position()
             let box      = readBox(source, end)
+            .properties.observe(source, box)
             switch box.kind
             {
             case TrackHeaderId:
@@ -1105,6 +1118,7 @@ impl Track
         while source.position() + BoxHeaderSize <= end
         {
             let box = try readBox(source, end)
+            try .properties.observe(source, box)
             switch box.kind
             {
             case MediaHeaderId:
@@ -1119,6 +1133,14 @@ impl Track
                    .handler == AudioHandlerId
                 {
                     try .parseMediaInfo(source, box.end)
+                }
+                else if .isTextHandler()
+                {
+                    // Text accompanies the pictures: one that cannot be indexed is not offered.
+                    catch .parseMediaInfo(source, box.end)
+                    {
+                        .textKind = .None
+                    }
                 }
             }
 
@@ -1228,6 +1250,12 @@ impl Track
         if not count
         {
             fail InvalidFormatError{"MP4 video track has no sample description"}
+        }
+
+        if .isTextHandler()
+        {
+            try .parseTextDescription(source, count, end)
+            return
         }
 
         let entry = try readBox(source, end)
@@ -1985,7 +2013,10 @@ impl Track
             }
 
             let mapping = .chunks[tableIndex]
-            if not mapping.samplesPerChunk or mapping.descriptionIndex != 1
+            let descriptionCount = Math.max(.textDescriptionCount, 1)
+            if not mapping.samplesPerChunk or
+               not mapping.descriptionIndex or
+               mapping.descriptionIndex > descriptionCount
             {
                 fail UnsupportedFormatError{"video decoder does not support this MP4 sample-to-chunk mapping"}
             }
@@ -1999,7 +2030,7 @@ impl Track
                 }
 
                 let size = cast(u64, .sizes[sampleIndex])
-                if not size
+                if not size and .textKind == .None
                 {
                     fail InvalidFormatError{"MP4 video sample has no payload"}
                 }
@@ -2118,6 +2149,8 @@ struct Decoder
         isCoded:               bool
         video:                 CodedPictures
         soundTracks:           Array!{SoundFile}
+        subtitleTracks:        Array!{Subtitle.Track}
+        skipsText:             bool     // The reader exposes no subtitle track, so none is read.
         presentationTimes:     Array!{s64}
         editedPictureRanks:    Array!{u32}
         presentationTimescale: u32
@@ -2144,9 +2177,15 @@ public func openReader(fileName: string, pictureOnly = false)->Reader fail
     result.format        = (result.decoder).format()
     result.planarDecoder = decoder
     result.timedDecoder  = decoder
-    if not pictureOnly
+    if pictureOnly
     {
-        result.audioDecoder = decoder
+        let pictures: IPictureOnlyDecoder = decoder
+        pictures.skipOtherTracks()
+    }
+    else
+    {
+        result.audioDecoder    = decoder
+        result.subtitleDecoder = decoder
     }
 
     result.info = try (result.decoder).open(ref result.source)
@@ -2242,6 +2281,11 @@ impl IDecoder for Decoder
 
             .hasMovieFrameDiagnostics = layout.track.handler == VideoHandlerId
             .presentationOrigin       = videoOrigin
+        }
+
+        if not .skipsText
+        {
+            try .openSubtitles(source, ref layout, videoOrigin)
         }
 
         let path = source.path()

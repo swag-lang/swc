@@ -1,8 +1,8 @@
 /*
 Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AVI, ISO-BMFF,
 Matroska, and MPEG program and transport stream readers also expose streamed sound tracks through
-[[Audio.SoundFile]], and Matroska readers expose timed text through [[Video.Subtitle.Track]]. Standalone subtitle documents use the same track
-and cue model.
+[[Audio.SoundFile]], and Matroska and ISO-BMFF readers expose timed text through [[Video.Subtitle.Track]].
+Standalone subtitle documents use the same track and cue model.
 
 Reading and writing are streamed: [[Video.Reader]] opens a stream by reading its
 metadata and decodes one frame at a time, and [[Video.Writer]] encodes one frame
@@ -88,7 +88,11 @@ The built-in formats cover these streams.
   write and rebuild that index using temporary disk storage. [[Video.Reader]] reads samples
   by scanning fragment headers and
   recovers complete fragments after an
-  interrupted final write. The classic reader expands compact sample tables into direct packet
+  interrupted final write. 3GPP timed text (`tx3g`) and WebVTT (`wvtt`) tracks with classic
+  sample tables are read at open into subtitle tracks on the picture timeline, following their
+  edit lists, with the default track first. A text track whose tables are malformed or whose
+  edits change its speed is left out of the list, and a damaged text sample counts as a
+  discarded cue; the pictures play either way. The classic reader expands compact sample tables into direct packet
   offsets while payloads remain in the file. Exact composition timestamps are retained for
   variable-rate playback and coded display reordering.
   [[Video.H264.AnnexBAccessUnit]] converts start-code-delimited H.264 encoder output into the

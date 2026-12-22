@@ -425,15 +425,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   placement fixture matches reference layout, and unavailable syntax has a source-linked diagnostic.
 - Related: app.scope.subtitle.002, app.scope.subtitle.005, app.scope.video.008
 
-### std.video.053 — Read embedded MP4 subtitles and bitmap subtitle tracks
+### std.video.053 — Read bitmap subtitle tracks and the remaining embedded text
 
-- Evidence: Matroska exposes SRT and ASS/SSA-family text. The MP4 reader exposes no subtitle
-  track, and bitmap subtitles cannot use `Subtitle.Track`'s string payload.
+- Evidence: Matroska exposes SRT and ASS/SSA-family text, and classic MP4 sample tables expose
+  `tx3g` and `wvtt`. Bitmap subtitles cannot use `Subtitle.Track`'s string payload. A movie
+  fragment that holds text fails the whole file, and Matroska `S_TEXT/WEBVTT` and MP4 `stpp`
+  tracks are left out. MP4 text is read sample by sample at open, which costs one round trip per
+  cue across a network share.
   [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: connect MP4 timed text (`tx3g` and `wvtt`) to the subtitle timeline. Specify an optional
-  bounded bitmap presentation and validate one Matroska PGS track before adding DVB subtitles.
-- Done when: independent text and bitmap fixtures expose the correct track, overlay content and
-  time range after linear playback and a random seek, without decoding unrelated attachments.
+- Next: specify an optional bounded bitmap presentation and validate one Matroska PGS track before
+  adding DVB subtitles. Then read `S_TEXT/WEBVTT` through the WebVTT cue path MP4 uses.
+- Done when: bitmap fixtures expose the correct track, overlay content and time range after linear
+  playback and a random seek, and a fragmented MP4 with text plays with its cues.
 - Related: std.video.051, std.video.052, app.scope.video.008
 
 ### std.video.054 — Open video from caller-owned byte streams

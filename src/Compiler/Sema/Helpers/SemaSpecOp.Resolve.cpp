@@ -1099,6 +1099,18 @@ Result SemaSpecOp::collectSetCandidates(Sema& sema, const SymbolStruct& ownerStr
     return collectSpecOpCandidates(sema, ownerStruct, opSetLiteralId, std::span{&genericArg, 1}, outCandidates);
 }
 
+namespace
+{
+    Result collectAssignCandidates(Sema& sema, const SymbolStruct& ownerStruct, const AstAssignStmt& node, TokenId opId, SmallVector<Symbol*>& outCandidates)
+    {
+        SWC_RESULT(sema.waitSemaCompleted(&ownerStruct, node.codeRef()));
+
+        if (opId == TokenId::SymEqual)
+            return SemaSpecOp::collectSetCandidates(sema, ownerStruct, node.codeRef(), node.nodeRightRef, outCandidates);
+        return collectAssignSpecOpCandidates(sema, ownerStruct, node.codeRef(), opId, false, outCandidates);
+    }
+}
+
 Result SemaSpecOp::resolveAssignLambdaBindingType(Sema& sema, const AstAssignStmt& node, const SemaNodeView& leftView, TypeRef& outBindingTypeRef)
 {
     outBindingTypeRef = TypeRef::invalid();
@@ -1113,13 +1125,8 @@ Result SemaSpecOp::resolveAssignLambdaBindingType(Sema& sema, const AstAssignStm
     if (!ownerStruct)
         return Result::Continue;
 
-    SWC_RESULT(sema.waitSemaCompleted(ownerStruct, node.codeRef()));
-
     SmallVector<Symbol*> candidates;
-    if (tok.id == TokenId::SymEqual)
-        SWC_RESULT(collectSetCandidates(sema, *ownerStruct, node.codeRef(), node.nodeRightRef, candidates));
-    else
-        SWC_RESULT(collectAssignSpecOpCandidates(sema, *ownerStruct, node.codeRef(), tok.id, false, candidates));
+    SWC_RESULT(collectAssignCandidates(sema, *ownerStruct, node, tok.id, candidates));
 
     TypeRef compareTypeRef = TypeRef::invalid();
     for (const Symbol* candidate : candidates)
@@ -1166,13 +1173,8 @@ Result SemaSpecOp::tryResolveAssign(Sema& sema, const AstAssignStmt& node, const
     if (!ownerStruct)
         return Result::Continue;
 
-    SWC_RESULT(sema.waitSemaCompleted(ownerStruct, node.codeRef()));
-
     SmallVector<Symbol*> candidates;
-    if (tok.id == TokenId::SymEqual)
-        SWC_RESULT(collectSetCandidates(sema, *ownerStruct, node.codeRef(), node.nodeRightRef, candidates));
-    else
-        SWC_RESULT(collectAssignSpecOpCandidates(sema, *ownerStruct, node.codeRef(), tok.id, false, candidates));
+    SWC_RESULT(collectAssignCandidates(sema, *ownerStruct, node, tok.id, candidates));
 
     if (candidates.empty())
         return Result::Continue;

@@ -528,21 +528,10 @@ namespace
         }
     }
 
-    // Split `nodeIndex` at even position `pos` (strictly inside it): the node
-    // keeps everything before, the child takes everything from `pos` on.
-    // The caller queues children that compete for a register; a spilled child
-    // stays out of the queue. Returns K_IV_INVALID when the split is impossible.
-    uint32_t splitNodeAt(WalkState& walk, const uint32_t nodeIndex, uint32_t pos)
+    // Moves everything `parent` holds from `pos` on into the empty `child`. Fails when either side
+    // is left without a range.
+    bool moveIntervalTail(MicroRegisterAllocationPass::LiveInterval& parent, MicroRegisterAllocationPass::LiveInterval& child, const uint32_t pos)
     {
-        auto& nodes = *walk.nodes;
-        pos &= ~1u; // even: instruction input boundary
-        if (pos <= nodes[nodeIndex].start() || pos >= nodes[nodeIndex].end())
-            return K_IV_INVALID;
-
-        MicroRegisterAllocationPass::LiveInterval child;
-        child.denseIndex = nodes[nodeIndex].denseIndex;
-
-        auto& parent = nodes[nodeIndex];
         for (size_t rangeIndex = 0; rangeIndex < parent.ranges.size(); ++rangeIndex)
         {
             auto& range = parent.ranges[rangeIndex];
@@ -565,11 +554,7 @@ namespace
             break;
         }
         if (child.ranges.empty() || parent.ranges.empty())
-        {
-            walk.failed     = true;
-            walk.failReason = "degenerate split";
-            return K_IV_INVALID;
-        }
+            return false;
 
         const auto moveTail = [pos](auto& fromList, auto& toList) {
             const auto keep = static_cast<size_t>(std::ranges::lower_bound(fromList, pos) - fromList.begin());
@@ -579,6 +564,30 @@ namespace
         };
         moveTail(parent.usePositions, child.usePositions);
         moveTail(parent.defPositions, child.defPositions);
+        return true;
+    }
+
+    // Split `nodeIndex` at even position `pos` (strictly inside it): the node
+    // keeps everything before, the child takes everything from `pos` on.
+    // The caller queues children that compete for a register; a spilled child
+    // stays out of the queue. Returns K_IV_INVALID when the split is impossible.
+    uint32_t splitNodeAt(WalkState& walk, const uint32_t nodeIndex, uint32_t pos)
+    {
+        auto& nodes = *walk.nodes;
+        pos &= ~1u; // even: instruction input boundary
+        if (pos <= nodes[nodeIndex].start() || pos >= nodes[nodeIndex].end())
+            return K_IV_INVALID;
+
+        MicroRegisterAllocationPass::LiveInterval child;
+        child.denseIndex = nodes[nodeIndex].denseIndex;
+
+        auto& parent = nodes[nodeIndex];
+        if (!moveIntervalTail(parent, child, pos))
+        {
+            walk.failed     = true;
+            walk.failReason = "degenerate split";
+            return K_IV_INVALID;
+        }
 
         // The child prefers the register its parent holds (or was itself
         // hinted to): winning it back erases the connector at the cut.
@@ -658,38 +667,8 @@ namespace
         child.hintPhys    = nodes[nodeIndex].assignedReg;
 
         auto& parent = nodes[nodeIndex];
-        for (size_t rangeIndex = 0; rangeIndex < parent.ranges.size(); ++rangeIndex)
-        {
-            auto& range = parent.ranges[rangeIndex];
-            if (range.to <= pos)
-                continue;
-            if (range.from >= pos)
-            {
-                child.ranges.append(parent.ranges.begin() + static_cast<ptrdiff_t>(rangeIndex),
-                                    static_cast<uint32_t>(parent.ranges.size() - rangeIndex));
-                parent.ranges.resize(rangeIndex);
-            }
-            else
-            {
-                child.ranges.push_back({pos, range.to});
-                child.ranges.append(parent.ranges.begin() + static_cast<ptrdiff_t>(rangeIndex) + 1,
-                                    static_cast<uint32_t>(parent.ranges.size() - rangeIndex - 1));
-                range.to = pos;
-                parent.ranges.resize(rangeIndex + 1);
-            }
-            break;
-        }
-        if (child.ranges.empty() || parent.ranges.empty())
+        if (!moveIntervalTail(parent, child, pos))
             return K_IV_INVALID;
-
-        const auto moveTail = [pos](auto& fromList, auto& toList) {
-            const auto keep = static_cast<size_t>(std::ranges::lower_bound(fromList, pos) - fromList.begin());
-            toList.append(fromList.begin() + static_cast<ptrdiff_t>(keep),
-                          static_cast<uint32_t>(fromList.size() - keep));
-            fromList.resize(keep);
-        };
-        moveTail(parent.usePositions, child.usePositions);
-        moveTail(parent.defPositions, child.defPositions);
 
         nodes.push_back(std::move(child));
         return static_cast<uint32_t>(nodes.size() - 1);

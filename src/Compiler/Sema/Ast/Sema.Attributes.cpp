@@ -344,86 +344,78 @@ namespace
         return true;
     }
 
-    Result collectBorrowSummaryFieldOrigins(Sema& sema, const ResolvedCallArgument& arg, std::vector<BorrowFieldOrigin>& fields)
+    // Hands each entry of a semicolon-separated borrow summary to `readEntry`, which answers whether
+    // it is well formed.
+    template<typename READ_ENTRY>
+    Result readBorrowSummaryEntries(Sema& sema, const ResolvedCallArgument& arg, READ_ENTRY readEntry)
     {
         const ConstantValue* encoded = nullptr;
         SWC_RESULT(collectResolvedConstantValue(sema, arg, encoded));
         SWC_ASSERT(encoded && encoded->isString());
 
-        const auto invalid = [&]() {
-            return SemaError::raise(sema, DiagnosticId::sema_err_borrow_summary_invalid_fields,
-                                    arg.argRef.isValid() ? arg.argRef : sema.curNodeRef());
-        };
-
         std::string_view remaining = encoded->getString();
         while (!remaining.empty())
         {
-            const size_t           end   = remaining.find(';');
-            const std::string_view entry = remaining.substr(0, end);
-            const size_t           colon = entry.find(':');
+            const size_t end   = remaining.find(';');
+            bool         valid = readEntry(remaining.substr(0, end));
+            if (valid && end == std::string_view::npos)
+                break;
+
+            if (valid)
+            {
+                remaining.remove_prefix(end + 1);
+                valid = !remaining.empty();
+            }
+
+            if (!valid)
+                return SemaError::raise(sema, DiagnosticId::sema_err_borrow_summary_invalid_fields, arg.argRef.isValid() ? arg.argRef : sema.curNodeRef());
+        }
+
+        return Result::Continue;
+    }
+
+    Result collectBorrowSummaryFieldOrigins(Sema& sema, const ResolvedCallArgument& arg, std::vector<BorrowFieldOrigin>& fields)
+    {
+        return readBorrowSummaryEntries(sema, arg, [&](const std::string_view entry) {
+            const size_t colon = entry.find(':');
             if (colon == std::string_view::npos || !colon || colon + 1 == entry.size() || (entry.size() - colon - 1) % 2)
-                return invalid();
+                return false;
 
             uint32_t paramIndex = 0;
             for (const char ch : entry.substr(0, colon))
             {
                 if (ch < '0' || ch > '9')
-                    return invalid();
+                    return false;
                 const auto digit = static_cast<uint32_t>(ch - '0');
                 if (paramIndex > (63 - digit) / 10)
-                    return invalid();
+                    return false;
                 paramIndex = paramIndex * 10 + digit;
             }
 
             std::string fieldName;
             if (!decodeHexText(fieldName, entry.substr(colon + 1)))
-                return invalid();
+                return false;
             BorrowFieldOrigin origin{static_cast<uint8_t>(paramIndex), std::move(fieldName)};
             if (std::ranges::find(fields, origin) == fields.end())
                 fields.push_back(std::move(origin));
-
-            if (end == std::string_view::npos)
-                break;
-            remaining.remove_prefix(end + 1);
-            if (remaining.empty())
-                return invalid();
-        }
-        return Result::Continue;
+            return true;
+        });
     }
 
     Result collectBorrowSummaryGlobalKeys(Sema& sema, const ResolvedCallArgument& arg, std::vector<std::string>& keys)
     {
-        const ConstantValue* encoded = nullptr;
-        SWC_RESULT(collectResolvedConstantValue(sema, arg, encoded));
-        SWC_ASSERT(encoded && encoded->isString());
-
-        const auto invalid = [&]() {
-            return SemaError::raise(sema, DiagnosticId::sema_err_borrow_summary_invalid_fields,
-                                    arg.argRef.isValid() ? arg.argRef : sema.curNodeRef());
-        };
-
-        std::string_view remaining = encoded->getString();
-        while (!remaining.empty())
-        {
-            const size_t           end   = remaining.find(';');
-            const std::string_view entry = remaining.substr(0, end);
+        return readBorrowSummaryEntries(sema, arg, [&](const std::string_view entry) {
             if (entry.empty() || entry.size() % 2)
-                return invalid();
+                return false;
 
             std::string key;
             if (!decodeHexText(key, entry))
-                return invalid();
+                return false;
             if (key.empty() || std::ranges::find(keys, key) != keys.end())
-                return invalid();
+                return false;
             keys.push_back(std::move(key));
-
-            if (end == std::string_view::npos)
-                break;
-            remaining.remove_prefix(end + 1);
-            if (remaining.empty())
-                return invalid();
-        }
-        return Result::Continue;
+            return true;
+        });
     }
 
     Result collectBorrowSummaryOptions(Sema& sema, std::span<const ResolvedCallArgument> args, AttributeList& outAttributes)

@@ -1164,6 +1164,21 @@ namespace
         return CodeGenCallHelpers::emitRuntimeCallWithDirectArgsToReg(codeGen, asFn, args, outResultReg);
     }
 
+    // `preferredReg` unless it is null, else `fallbackReg`.
+    MicroReg emitSelectNonNullAddress(CodeGen& codeGen, MicroReg preferredReg, MicroReg fallbackReg)
+    {
+        MicroBuilder&  builder   = codeGen.builder();
+        const MicroReg resultReg = codeGen.nextVirtualIntRegister();
+        builder.emitLoadRegReg(resultReg, fallbackReg, MicroOpBits::B64);
+
+        const MicroLabelRef keepFallbackLabel = builder.createLabel();
+        builder.emitCmpRegImm(preferredReg, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, keepFallbackLabel);
+        builder.emitLoadRegReg(resultReg, preferredReg, MicroOpBits::B64);
+        builder.placeLabel(keepFallbackLabel);
+        return resultReg;
+    }
+
     Result emitAnyReferenceCast(CodeGen& codeGen, const CodeGenNodePayload& srcPayload, const TypeInfo& dstType, TypeRef dstTypeRef, const CodeGenLoweringPayload* castPayload, bool hasDynCastSafety, MicroReg valueAddrReg)
     {
         MicroBuilder& builder           = codeGen.builder();
@@ -1189,14 +1204,7 @@ namespace
             }
             else
             {
-                finalValueAddrReg = codeGen.nextVirtualIntRegister();
-                builder.emitLoadRegReg(finalValueAddrReg, valueAddrReg, MicroOpBits::B64);
-
-                const MicroLabelRef keepOriginalLabel = builder.createLabel();
-                builder.emitCmpRegImm(asResultReg, ApInt(0, 64), MicroOpBits::B64);
-                builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, keepOriginalLabel);
-                builder.emitLoadRegReg(finalValueAddrReg, asResultReg, MicroOpBits::B64);
-                builder.placeLabel(keepOriginalLabel);
+                finalValueAddrReg = emitSelectNonNullAddress(codeGen, asResultReg, valueAddrReg);
             }
         }
 
@@ -1402,14 +1410,7 @@ namespace
             }
             else
             {
-                finalValueAddrReg = codeGen.nextVirtualIntRegister();
-                builder.emitLoadRegReg(finalValueAddrReg, valueAddrReg, MicroOpBits::B64);
-
-                const MicroLabelRef keepOriginalLabel = builder.createLabel();
-                builder.emitCmpRegImm(asResultReg, ApInt(0, 64), MicroOpBits::B64);
-                builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, keepOriginalLabel);
-                builder.emitLoadRegReg(finalValueAddrReg, asResultReg, MicroOpBits::B64);
-                builder.placeLabel(keepOriginalLabel);
+                finalValueAddrReg = emitSelectNonNullAddress(codeGen, asResultReg, valueAddrReg);
             }
         }
 

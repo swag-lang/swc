@@ -86,6 +86,36 @@ namespace
         }
     }
 
+    // The registers and limits of one block transfer.
+    struct MemTransfer
+    {
+        MicroReg dstReg;
+        MicroReg srcReg;
+        MicroReg tmpIntReg;
+        MicroReg tmpFloatReg;
+        bool     allow128    = false;
+        uint32_t unrollLimit = 0;
+    };
+
+    // Copies both addresses into cursors the transfer can advance.
+    MemTransfer beginMemTransfer(CodeGen& codeGen, MicroReg dstAddressReg, MicroReg srcAddressReg, uint32_t sizeInBytes)
+    {
+        MicroBuilder&                   builder  = codeGen.builder();
+        const Runtime::BuildCfgBackend& buildCfg = builder.backendBuildCfg();
+
+        MemTransfer result;
+        result.allow128    = buildCfg.optimizes() && sizeInBytes >= 16;
+        result.unrollLimit = getUnrollMemLimit(buildCfg);
+        result.dstReg      = codeGen.nextVirtualIntRegister();
+        result.srcReg      = codeGen.nextVirtualIntRegister();
+        result.tmpIntReg   = codeGen.nextVirtualIntRegister();
+        result.tmpFloatReg = result.allow128 ? codeGen.nextVirtualFloatRegister() : MicroReg::invalid();
+
+        builder.emitLoadRegReg(result.dstReg, dstAddressReg, MicroOpBits::B64);
+        builder.emitLoadRegReg(result.srcReg, srcAddressReg, MicroOpBits::B64);
+        return result;
+    }
+
     void emitMemCopyUnrolled(MicroBuilder& builder, MicroReg dstReg, MicroReg srcReg, uint32_t sizeInBytes, bool allow128, MicroReg tmpIntReg, MicroReg tmpFloatReg, const SourceCodeRef& sourceCodeRef = SourceCodeRef::invalid(), const SourceCodeRef& destinationCodeRef = SourceCodeRef::invalid(), uint64_t startOffset = 0, std::optional<const WarningPolicy*> sourcePolicy = std::nullopt)
     {
         uint64_t offset = startOffset;
@@ -971,18 +1001,8 @@ void CodeGenMemoryHelpers::emitMemCopy(CodeGen& codeGen, MicroReg dstReg, MicroR
     if (!sizeInBytes)
         return;
 
-    MicroBuilder&                   builder     = codeGen.builder();
-    const Runtime::BuildCfgBackend& buildCfg    = builder.backendBuildCfg();
-    const bool                      allow128    = buildCfg.optimizes() && sizeInBytes >= 16;
-    const uint32_t                  unrollLimit = getUnrollMemLimit(buildCfg);
-
-    const MicroReg dstRegTmp   = codeGen.nextVirtualIntRegister();
-    const MicroReg srcReg      = codeGen.nextVirtualIntRegister();
-    const MicroReg tmpIntReg   = codeGen.nextVirtualIntRegister();
-    const MicroReg tmpFloatReg = allow128 ? codeGen.nextVirtualFloatRegister() : MicroReg::invalid();
-
-    builder.emitLoadRegReg(dstRegTmp, dstReg, MicroOpBits::B64);
-    builder.emitLoadRegReg(srcReg, srcAddressReg, MicroOpBits::B64);
+    MicroBuilder& builder                                                         = codeGen.builder();
+    const auto [dstRegTmp, srcReg, tmpIntReg, tmpFloatReg, allow128, unrollLimit] = beginMemTransfer(codeGen, dstReg, srcAddressReg, sizeInBytes);
 
     if (sizeInBytes <= unrollLimit)
     {
@@ -1288,18 +1308,8 @@ void CodeGenMemoryHelpers::emitMemMove(CodeGen& codeGen, MicroReg dstReg, MicroR
     if (!sizeInBytes)
         return;
 
-    MicroBuilder&                   builder     = codeGen.builder();
-    const Runtime::BuildCfgBackend& buildCfg    = builder.backendBuildCfg();
-    const bool                      allow128    = buildCfg.optimizes() && sizeInBytes >= 16;
-    const uint32_t                  unrollLimit = getUnrollMemLimit(buildCfg);
-
-    const MicroReg dstRegTmp   = codeGen.nextVirtualIntRegister();
-    const MicroReg srcReg      = codeGen.nextVirtualIntRegister();
-    const MicroReg tmpIntReg   = codeGen.nextVirtualIntRegister();
-    const MicroReg tmpFloatReg = allow128 ? codeGen.nextVirtualFloatRegister() : MicroReg::invalid();
-
-    builder.emitLoadRegReg(dstRegTmp, dstReg, MicroOpBits::B64);
-    builder.emitLoadRegReg(srcReg, srcAddressReg, MicroOpBits::B64);
+    MicroBuilder& builder                                                         = codeGen.builder();
+    const auto [dstRegTmp, srcReg, tmpIntReg, tmpFloatReg, allow128, unrollLimit] = beginMemTransfer(codeGen, dstReg, srcAddressReg, sizeInBytes);
 
     const MicroLabelRef forwardLabel = builder.createLabel();
     const MicroLabelRef doneLabel    = builder.createLabel();

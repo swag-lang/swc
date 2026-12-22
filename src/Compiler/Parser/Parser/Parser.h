@@ -389,6 +389,7 @@ private:
     Diagnostic reportError(DiagnosticId id, AstNodeRef nodeRef);
 
     void raiseError(DiagnosticId id, TokenRef tknRef);
+    void reportRepeatedModifier(DiagnosticId id, TokenRef tknRef, TokenRef previousRef);
     void raiseExpected(DiagnosticId id, TokenRef tknRef, TokenId tknExpected);
     void tryEnhanceUnexpectedToken(Diagnostic& diag, TokenRef tknRef) const;
 

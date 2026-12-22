@@ -223,8 +223,8 @@ internal func aesGcmGhashBlockScalar(state: *[16] u8, hashKey: [16] u8, block: [
     var value = aesGcmPolynomialWords(load(ref (deref state)[0]) ^ load(block))
     var key   = aesGcmPolynomialWords(load(ref hashKey[0]))
     store(ref (deref state)[0], aesGcmPolynomialBytes(aesGcmGhashMultiplyScalar(value, key)))
-    Crypto.secureClear(Swag.makeSlice(ref key, 1))
-    Crypto.secureClear(Swag.makeSlice(ref value, 1))
+    Crypto.secureClear(ref key)
+    Crypto.secureClear(ref value)
 }
 
 private func aesGcmGhashBlock(state: *[16] u8, hashKey: [16] u8, block: [*] const u8)
@@ -456,8 +456,8 @@ private func aesGcmGhashData(state: *[16] u8, hashKey: [16] u8, data: [..] const
     }
 
     store(ref (deref state)[0], aesGcmPolynomialBytes(scalarAccumulator))
-    Crypto.secureClear(Swag.makeSlice(ref polynomialKey, 1))
-    Crypto.secureClear(Swag.makeSlice(ref scalarAccumulator, 1))
+    Crypto.secureClear(ref polynomialKey)
+    Crypto.secureClear(ref scalarAccumulator)
 }
 
 #[Swag.Inline]
@@ -905,7 +905,7 @@ func aesGcmEncrypt(key, nonce, associatedData, plaintext: [..] const u8, ciphert
     var aes    = try Aes.create(key)
     let prefix = aesGcmLoadNoncePrefix(nonce.buffer)
     var auth: AesGcmAuthenticator
-    defer Crypto.secureClear(Swag.makeSlice(ref auth, 1))
+    defer Crypto.secureClear(ref auth)
     try aesGcmDeriveMasks(ref aes, prefix, ref auth.hashKey, ref auth.tagMask)
     try aesGcmInitialHash(ref auth.hash, auth.hashKey, associatedData)
     if plaintext.count >= AesGcmSealTileThreshold and
@@ -959,7 +959,7 @@ func aesGcmDecrypt(key, nonce, associatedData, ciphertext: [..] const u8, tag: [
     var aes    = try Aes.create(key)
     let prefix = aesGcmLoadNoncePrefix(nonce.buffer)
     var auth: AesGcmAuthenticator
-    defer Crypto.secureClear(Swag.makeSlice(ref auth, 1))
+    defer Crypto.secureClear(ref auth)
     try aesGcmDeriveMasks(ref aes, prefix, ref auth.hashKey, ref auth.tagMask)
     try aesGcmInitialHash(ref auth.hash, auth.hashKey, associatedData)
     try aesGcmTag!{true}(ref auth.tagMask, associatedData, auth.hashKey, ref auth.hash, ciphertext)

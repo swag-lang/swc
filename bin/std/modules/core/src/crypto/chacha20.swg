@@ -308,7 +308,7 @@ internal func chacha20SealShort(key, nonce, plaintext: [..] const u8, ciphertext
         }
     }
 
-    secureClear(Swag.makeSlice(ref scratch, 1))
+    secureClear(ref scratch)
 }
 
 #[Swag.Inline]
@@ -352,7 +352,7 @@ private func chacha20XorTail(key, nonce, source: [*] const u8, destination: [*] 
         xorRows(ref .initial, ref .state, source, destination, length, ref .tail)
     }
 
-    secureClear(Swag.makeSlice(ref scratch, 1))
+    secureClear(ref scratch)
 }
 
 private func chacha20XorTailPairs(key, nonce, source: [*] const u8, destination: [*] u8, length: u64, counter: u32)
@@ -398,7 +398,7 @@ private func chacha20XorTailPairs(key, nonce, source: [*] const u8, destination:
         }
     }
 
-    secureClear(Swag.makeSlice(ref scratch, 1))
+    secureClear(ref scratch)
 }
 
 private alias ChaChaWide = #simd [8] u32
@@ -621,7 +621,7 @@ internal func chacha20XorWideBatches(key, nonce, source: [*] const u8, destinati
                                        source, destination, firstCounter, batches)
     }
 
-    secureClear(Swag.makeSlice(ref scratch, 1))
+    secureClear(ref scratch)
 }
 
 private func chacha20XorBatches!{Seal: bool}(key, nonce: [..] const u8, counter: u32, source: [*] const u8, destination: [*] u8, count: u64, payloadSize = 0_u64, authKey: maybe [*] u8 = null)

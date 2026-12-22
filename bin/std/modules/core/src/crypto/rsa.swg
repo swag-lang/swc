@@ -328,7 +328,7 @@ private func rsaPrivatePower(base: [64] u64, exponent: [..] const u8, context: *
         powers[digit] = rsaMontgomeryMultiply(powers[digit - 1], base, context)
     }
 
-    defer Crypto.secureClear(Swag.makeSlice(ref powers, 1))
+    defer Crypto.secureClear(ref powers)
 
     var result = context.one
     for step in context.byteCount * 2
@@ -642,7 +642,7 @@ private func rsa52PrivatePower(input: *const ([64] u64), exponent: [..] const u8
 {
     var context: Rsa52Context
     var scratch: Rsa52PrivateStorage
-    defer Crypto.secureClear(Swag.makeSlice(ref scratch, 1))
+    defer Crypto.secureClear(ref scratch)
     rsa52Initialize(ref context, source, ref scratch.temporary)
 
     scratch.powers[0] = context.one
@@ -705,17 +705,12 @@ private func rsaEncodeNumber(value: [64] u64, context: *RsaMontgomery)->[512] u8
     for index in fullWords
     {
         let offset = context.byteCount - (cast(u32, index + 1) * 8)
-        let word   = Swag.byteSwap(value[index])
-        Swag.memcpy(ref result[offset], ref word, 8)
+        Math.writeBigEndian!{u64}(ref result[offset], value[index])
     }
 
     if context.byteCount % 8
     {
-        let word = cast(u32, value[fullWords])
-        result[0] = Math.byteAt(word, 3)
-        result[1] = Math.byteAt(word, 2)
-        result[2] = Math.byteAt(word, 1)
-        result[3] = Math.byteAt(word, 0)
+        Math.writeBigEndian!{u32}(result.buffer, cast(u32, value[fullWords]))
     }
 
     return result

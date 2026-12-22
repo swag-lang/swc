@@ -80,7 +80,7 @@ impl HmacSha224
     // Clears all keyed state held by this value.
     mtd clear()
     {
-        secureClear(Swag.makeSlice(cast([*] u8, me), #sizeof(HmacSha224)))
+        secureClear(me)
     }
 
     // Clears keyed state when this value leaves scope.

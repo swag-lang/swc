@@ -36,8 +36,8 @@ The TIFF encoder writes every packed [[Pixel.PixelFormat]] at its own depth, wit
 metadata record. [[Pixel.Tiff.EncodeOptions]] selects no compression, PackBits, LZW or Deflate.
 
 The OpenEXR encoder keeps full-float samples and writes every other format as half floats.
-[[Pixel.Exr.EncodeOptions]] selects its compression, which is off by default. `Rle`, `Zips`, `Zip`
-and `Piz` are lossless. `Pxr24` rounds full floats to 24 bits, and `B44` and `B44A` store half
+[[Pixel.Exr.EncodeOptions]] selects its compression, which is off by default. `Rle`, `Zips`, `Zip`,
+`Piz` and `Zstd` are lossless. `Pxr24` rounds full floats to 24 bits, and `B44` and `B44A` store half
 floats at a fixed rate with a small loss.
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,

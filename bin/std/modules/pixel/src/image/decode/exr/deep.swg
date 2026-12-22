@@ -40,9 +40,15 @@ struct DeepScratch
 }
 
 // Unpacks a table or a set of samples. Deflate cannot expand its input by more than about 1032 times,
-// which bounds the memory a small file can claim.
+// which bounds the memory a small file can claim. Zstandard needs `scratch.runs`.
 private func unpackDeepBytes(packed: [..] const u8, expected: u64, compression: u8, scratch: *ScanlineScratch)->[..] const u8 fail
 {
+    if compression == ZstdCompression
+    {
+        try decodeZstdSamples(packed, expected, scratch.runs.toSlice(), ref scratch.reordered)
+        return scratch.reordered.toSlice()
+    }
+
     if not compression or expected / 1100 > packed.count
     {
         fail InvalidFormatError{"OpenEXR deep chunk has an invalid size"}
@@ -191,6 +197,12 @@ impl Part
         var table  = chunk.counts
         if table.count != chunk.storedCounts
         {
+            scratch.planes.runs.clear()
+            for row in chunk.rows
+            {
+                scratch.planes.runs.add({row * chunk.width * 4, chunk.width, 4})
+            }
+
             // libOpenEXR's two writers disagree about a compressed table as large as its content: one
             // of them stores the counts instead.
             var outcome: Swag.Error
@@ -245,6 +257,19 @@ impl Part
         if chunk.samples.count == chunk.expected
         {
             return chunk.samples
+        }
+
+        scratch.planes.runs.clear()
+        var offset: u64
+        for row in chunk.rows
+        {
+            let count = scratch.rowStarts[row + 1] - scratch.rowStarts[row]
+            for ref channel in .channels
+            {
+                let size = channel.pixelType == HalfSamples ? 2_u64 : 4_u64
+                scratch.planes.runs.add({offset, count, size})
+                offset += count * size
+            }
         }
 
         return try unpackDeepBytes(chunk.samples, chunk.expected, .compression, ref scratch.planes)

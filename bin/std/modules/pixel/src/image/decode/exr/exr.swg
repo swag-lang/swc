@@ -5,7 +5,7 @@
 //!            Luminance and subsampled chroma channels become RGB.
 //!            Retains both header windows and can project onto the display window.
 //!            Deep parts are flattened from the nearest sample to the farthest.
-//! Not supported: HTJ2K and Zstandard data.
+//! Not supported: HTJ2K data.
 //! Role: This file reconstructs high-dynamic-range channels into half/full-float Pixel images.
 //
 #global namespace Exr
@@ -892,6 +892,7 @@ struct ScanlineScratch
     piz:       PizScratch
     dwa:       DwaScratch
     planes:    Array!{ChunkPlane}
+    runs:      Array!{SampleRun}
     unpacked:  Array!{u8}
     reordered: Array!{u8}
     separated: Array!{u8}
@@ -1069,14 +1070,14 @@ impl Part
             fail InvalidFormatError{"OpenEXR scanline image has a tile description"}
         }
 
-        if result.compression > DwabCompression
+        if result.compression > DwabCompression and result.compression != ZstdCompression
         {
-            fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, PIZ, PXR24, B44, B44A, DWAA, or DWAB"}
+            fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, PIZ, PXR24, B44, B44A, DWAA, DWAB, or ZSTD"}
         }
 
-        if result.deep and result.compression > 3
+        if result.deep and result.compression > 3 and result.compression != ZstdCompression
         {
-            fail UnsupportedFormatError{"OpenEXR deep compression is not NONE, RLE, ZIPS, or ZIP"}
+            fail UnsupportedFormatError{"OpenEXR deep compression is not NONE, RLE, ZIPS, ZIP, or ZSTD"}
         }
 
         let width  = result.windows.data.width()
@@ -1408,9 +1409,18 @@ impl Part
                 return scratch.reordered.toSlice()
             }
 
-            // RLE and ZIP share the same byte-plane predictor.
-            try .unpackBytes(chunk, scratch)
-            undoZipPredictor(scratch.unpacked.toSlice(), ref scratch.reordered)
+            if .compression == ZstdCompression
+            {
+                listSampleRuns(planes, firstRow, rows, ref scratch.runs)
+                try decodeZstdSamples(pixels, chunk.expected, scratch.runs.toSlice(), ref scratch.reordered)
+            }
+            else
+            {
+                // RLE and ZIP share the same byte-plane predictor.
+                try .unpackBytes(chunk, scratch)
+                undoZipPredictor(scratch.unpacked.toSlice(), ref scratch.reordered)
+            }
+
             pixels = scratch.reordered.toSlice()
         }
 

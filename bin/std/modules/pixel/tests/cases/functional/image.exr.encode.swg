@@ -2,7 +2,7 @@
 
 using Swag, Core, Core.Errors
 
-const LosslessMethods: [5] Exr.Compression = [.Rle, .Zips, .Zip, .Piz, .Pxr24]
+const LosslessMethods: [6] Exr.Compression = [.Rle, .Zips, .Zip, .Piz, .Pxr24, .Zstd]
 
 // Fills every sample with a smooth surface, constant areas, or unrelated bits.
 func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image

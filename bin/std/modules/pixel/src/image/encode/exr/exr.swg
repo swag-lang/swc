@@ -1,6 +1,6 @@
 //! Format: OpenEXR scanline encoder.
 //! Supported: Single-part, Y, YA, RGB, and RGBA scanlines in half or full float, with every
-//!            compression up to B44A.
+//!            compression up to B44A and Zstandard.
 //! Not supported: DWAA, DWAB, HTJ2K, tiles, deep data, multipart files, auxiliary channels, or previews.
 //! Role: This file writes fast, lossless HDR interchange from every packed Pixel image.
 //

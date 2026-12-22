@@ -8,14 +8,15 @@ using Core, Core.Errors, Core.Math
 // Method applied to the samples of an OpenEXR file.
 public enum Compression
 {
-    None      // Store every sample as it is; the fastest choice.
-    Rle       // Lossless run-length encoding of each row, for flat images.
-    Zips      // Lossless Deflate encoding of each row.
-    Zip       // Lossless Deflate encoding of 16 rows together.
-    Piz       // Lossless wavelet encoding of 32 rows, well suited to photographic noise.
-    Pxr24     // Deflate encoding that rounds full floats to 24 bits and keeps half floats exact.
-    B44       // Fixed-rate encoding of half floats at 2.3 to 1, with a small loss. Full floats are stored.
-    B44A      // Like `B44`, with a shorter form for flat areas.
+    None          // Store every sample as it is; the fastest choice.
+    Rle           // Lossless run-length encoding of each row, for flat images.
+    Zips          // Lossless Deflate encoding of each row.
+    Zip           // Lossless Deflate encoding of 16 rows together.
+    Piz           // Lossless wavelet encoding of 32 rows, well suited to photographic noise.
+    Pxr24         // Deflate encoding that rounds full floats to 24 bits and keeps half floats exact.
+    B44           // Fixed-rate encoding of half floats at 2.3 to 1, with a small loss. Full floats are stored.
+    B44A          // Like `B44`, with a shorter form for flat areas.
+    Zstd = 13     // Lossless Zstandard encoding of each row. Readers need OpenEXR 3.5 or a later version.
 }
 
 // Configures how [[Pixel.Exr.encode]] compresses samples.
@@ -367,6 +368,9 @@ func compressBlock(scratch: *CompressScratch, planes: [..] const ChunkPlane, row
 
     case .B44, .B44A:
         encodeB44(source, planes, rows, options.compression == .B44A, ref scratch.bytes)
+
+    case .Zstd:
+        encodeZstdSamples(source, planes, rows, scratch)
     }
 
     return scratch.bytes.count < source.count ? scratch.bytes.toSlice() : source

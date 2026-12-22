@@ -50,6 +50,7 @@ impl Primvar
     mtd const isPresent()->bool => not .values.isEmpty()
 
     // Returns the numbers read by corner `corner` of the mesh, of face `face` at point `point`.
+    #[Swag.Inline]
     mtd const at(face, point, corner: u64)->[..] const f32
     {
         var item: u64
@@ -66,6 +67,7 @@ impl Primvar
     }
 
     // Returns the numbers of item `index` of the domain.
+    #[Swag.Inline]
     mtd const item(index: u64)->[..] const f32
     {
         let element = .indices.isEmpty() ? index : .indices[index]

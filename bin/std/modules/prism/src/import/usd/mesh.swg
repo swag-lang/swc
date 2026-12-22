@@ -101,14 +101,31 @@ impl Topology
     // the smooth surface that the mesh is the cage of.
     mtd const smoothNormals()->Primvar
     {
+        // The area vectors come first. The tasks then share the points, and each one adds in the order
+        // of the faces, so that the rounding is the same whatever their number.
+        var areas: Array!{Vector3}
+        areas.reserve(.faceCount())
+        areas.count = .faceCount()
+        let self = me
+        parallel for |ref areas, self| face in self.faceCount()
+        {
+            areas[face] = self.areaVector(face)
+        }
+
         var sums: Array!{Vector3}
         sums.resize(.points.count)
-        for face in .faceCount() where not .isHole[face]
+        let taskCount = .corners.count < RangeCorners * 2 ? 1_u64 :
+                        Math.min(.corners.count / RangeCorners, cast(u64, Swag.workerCount()) + 1)
+        let taskPoints = .points.count / taskCount + 1
+        parallel for |ref areas, ref sums, self, taskPoints| task in taskCount
         {
-            let area = .areaVector(face)
-            for point in .cornersOf(face)
+            let first = task * taskPoints
+            for face in self.faceCount() where not self.isHole[face]
             {
-                sums[point] += area
+                for point in self.cornersOf(face) where point - #wrap first < taskPoints
+                {
+                    sums[point] += areas[face]
+                }
             }
         }
 
@@ -317,34 +334,38 @@ private impl VertexAttributes
         return .hasColors() ? result + 4 : result
     }
 
-    // Replaces `row` with the attributes of corner `corner`, of face `face` at point `point`.
-    mtd const read(topology: *const Topology, face, point, corner: u64, row: *Array!{f32})
+    // Fills `row`, of `stride` numbers, with the attributes of corner `corner`, of face `face` at point
+    // `point`.
+    #[Swag.Safety(.BoundCheck | .Overflow, false)]
+    mtd const read(topology: *const Topology, face, point, corner: u64, row: [*] f32)
     {
-        row.clear()
+        var column = 0_u64
         if .normals.isPresent()
         {
             let normal = topology.normalAt(ref .normals, face, point, corner)
-            row.add(normal.x)
-            row.add(normal.y)
-            row.add(normal.z)
+            row[0] = normal.x
+            row[1] = normal.y
+            row[2] = normal.z
+            column = 3
         }
 
         // The origin of an image is its top left corner for Prism, its bottom one for USD.
-        for set in .texCoords where set.isPresent()
+        for ref set in .texCoords where set.isPresent()
         {
             let numbers = set.at(face, point, corner)
-            row.add(numbers[0])
-            row.add(1 - numbers[1])
+            row[column]     = numbers[0]
+            row[column + 1] = 1 - numbers[1]
+            column          += 2
         }
 
         if .hasColors()
         {
-            for channel in 3
+            for channel in 3_u64
             {
-                row.add(.colors.isPresent() ? .colors.at(face, point, corner)[channel] : 1)
+                row[column + channel] = .colors.isPresent() ? .colors.at(face, point, corner)[channel] : 1
             }
 
-            row.add(.opacities.isPresent() ? .opacities.at(face, point, corner)[0] : 1)
+            row[column + 3] = .opacities.isPresent() ? .opacities.at(face, point, corner)[0] : 1
         }
     }
 
@@ -544,10 +565,9 @@ func pointsOf(prim: *const Prim, path: string, code: f64)->Array!{Vector3} fail
     }
 
     let numbers = value.floats()
-    result.resize(numbers.count / 3)
+    result.add(Swag.makeSlice(cast([*] const Vector3, numbers.storage()), numbers.count / 3))
     for ref point, index in result
     {
-        deref point = {numbers[index * 3], numbers[index * 3 + 1], numbers[index * 3 + 2]}
         if not point.isFinite()
         {
             fail invalidError("USD prim % has a point % that is not finite", path, index)
@@ -930,6 +950,7 @@ impl SceneReader
             let welder = ref welders[range]
             deref welder = VertexWelder.create(attributes.stride())
             var row: Array!{f32}
+            row.resize(welder.stride)
             let topology   = drawn.topology
             let firstPoint = range * rangePoints
             for face, index in drawn.faces where drawn.isDrawn[index]
@@ -943,7 +964,7 @@ impl SceneReader
                 {
                     let corner = topology.faceStarts[face] + cast(u32, side)
                     let slot   = drawn.firstSlots[index] + cast(u32, side)
-                    attributes.read(topology, face, point, corner, ref row)
+                    attributes.read(topology, face, point, corner, row.storage())
                     vertices[slot] = welder.vertexOf(point, {face, corner}, slot, row.toSlice())
                 }
             }

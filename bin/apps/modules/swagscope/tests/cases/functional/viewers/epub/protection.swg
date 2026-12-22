@@ -42,7 +42,7 @@ div { height: 40px; background: url("../Images/tile.svg") }"""
 // publishing scheme. Every letter of the fixture is a solid block, so ink tells it apart.
 #test
 {
-    let plain             = expect File.readAllBytes(scopeTestFixturePath("ttf/html-blocks.ttf"))
+    let plain             = expect File.readAllBytes(scopeTestFixturePath("fonts/html-blocks.ttf"))
     let digest            = Hash.Sha1.compute(cast([..] const u8, MaskedBookIdentifier))
     var idpf:  Array!{u8} = plain
     var adobe: Array!{u8} = plain

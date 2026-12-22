@@ -29,9 +29,9 @@ using Core, Gui, Pixel
     Swag.require(not strip.painted[1].active and strip.painted[1].raised and strip.painted[1].close)
     Swag.require(strip.painted[2].active and strip.painted[2].close)
 
-    let active       = strip.painted[2].rect
-    let hover        = strip.painted[1].rect
-    let colors       = tabs.themeColors()
+    let active = strip.painted[2].rect
+    let hover  = strip.painted[1].rect
+    let colors = tabs.themeColors()
     Swag.require(strip.painted[1].glyph.color == colors.fileKind_Code)
     Swag.require(strip.painted[2].glyph.color == colors.fileKind_Image)
     let inset        = SceneTabs.Leading * 0.5

@@ -21,14 +21,14 @@ struct TracedReflectionSettings
     public
     {
         #[AppliesOnLoad, Gui.Properties.Description("Applies when a scene is next loaded.")]
-        enabled:         bool          // Whether frames trace them, where the device can; set by `High` and `UltraHigh`.
+        enabled:         bool            // Whether frames trace them, where the device can; set by `High` and `UltraHigh`.
         resolution:      ScreenSpaceResolution = .Half     // Resolution of the traced rays and of their resolve; the accumulation upsamples it.
-        maxRoughness:    f32 = 1       // Roughest perceptual roughness that traces rays; rougher surfaces keep the fallback.
-        screenRoughness: f32 = 0.4     // Roughest perceptual roughness whose reflections keep the screen-space hits.
-        distance:        f32 = 100     // Longest ray, in meters.
-        samples:         u32 = 6       // Maximum ray samples per texel in the spatial resolve, from 1 to 8.
-        minWeight:       f32           // Minimum neighbor weight as a fraction of the center ray's weight.
-        roughnessFade:   f32           // Perceptual roughness range below the cutoff that fades to probe reflections.
-        frontLayer:      bool = true   // Whether transparent surfaces trace their own reflections.
+        maxRoughness:    f32  = 1        // Roughest perceptual roughness that traces rays; rougher surfaces keep the fallback.
+        screenRoughness: f32  = 0.4      // Roughest perceptual roughness whose reflections keep the screen-space hits.
+        distance:        f32  = 100      // Longest ray, in meters.
+        samples:         u32  = 6        // Maximum ray samples per texel in the spatial resolve, from 1 to 8.
+        minWeight:       f32             // Minimum neighbor weight as a fraction of the center ray's weight.
+        roughnessFade:   f32             // Perceptual roughness range below the cutoff that fades to probe reflections.
+        frontLayer:      bool = true     // Whether transparent surfaces trace their own reflections.
     }
 }

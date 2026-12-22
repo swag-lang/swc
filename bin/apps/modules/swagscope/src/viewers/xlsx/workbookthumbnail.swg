@@ -6,8 +6,7 @@ using Core, Pixel, Gui
 private const ThumbnailPackageLimit = 16 * 1024 * 1024_u64
 
 // Paints the opening sheet with the actual grid, including its visible drawings and charts.
-func renderWorkbookThumbnail(fileName: string, side: u32, colors: maybe *const ThemeColors,
-                             load: func(string)->Workbook fail)->Image fail
+func renderWorkbookThumbnail(fileName: string, side: u32, colors: maybe *const ThemeColors, load: func(string)->Workbook fail)->Image fail
 {
     if not side or Swag.isCancelled() or (try File.info(fileName)).size > ThumbnailPackageLimit
     {
@@ -15,7 +14,7 @@ func renderWorkbookThumbnail(fileName: string, side: u32, colors: maybe *const T
     }
 
     var loaded = catch load(fileName) { return {} }
-    let book = Memory.new!{Workbook}()
+    let book   = Memory.new!{Workbook}()
     defer Memory.delete(book)
     deref book = #move loaded
     return try paintWorkbookThumbnail(book, side, colors)
@@ -44,7 +43,7 @@ func paintWorkbookThumbnail(book: *Workbook, side: u32, colors: maybe *const The
     let sheet = ref book.sheets[index]
     return try renderViewerThumbnail(side, colors orelse ref paper, func|book, sheet, index|(root)
     {
-        let inset = root.themeMetrics().floating_Inset
+        let inset        = root.themeMetrics().floating_Inset
         with let content = Wnd.create!{Wnd}(root)
         {
             .dockStyle = .Center
@@ -53,7 +52,7 @@ func paintWorkbookThumbnail(book: *Workbook, side: u32, colors: maybe *const The
 
         let grid = Grid.create(content, sheet, ref book.styles, ref book.formats, false, thumbnail: true)
         grid.validationSheets = book.sheets.toSlice()
-        grid.richText = book.sheetRichText(index)
+        grid.richText         = book.sheetRichText(index)
         root.applyLayout()
         grid.restoreSavedView(sheet.savedView)
     })

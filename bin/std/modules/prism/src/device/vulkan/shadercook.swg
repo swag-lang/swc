@@ -14,21 +14,21 @@ struct VulkanVariantFormat
 // builds it after the description that gave it is gone.
 struct VulkanPipelineState
 {
-    attributes:      Array!{VertexAttribute}
-    cullMode:        CullMode
-    frontFace:       FrontFace
-    depthTest:       bool
-    depthWrite:      bool
-    depthCompare:    CompareOp
-    colorWrite:      bool
-    alphaToCoverage: bool
-    blend:           BlendMode
-    depthBias:       f32
-    slopeBias:       f32
+    attributes:       Array!{VertexAttribute}
+    cullMode:         CullMode
+    frontFace:        FrontFace
+    depthTest:        bool
+    depthWrite:       bool
+    depthCompare:     CompareOp
+    colorWrite:       bool
+    alphaToCoverage:  bool
+    blend:            BlendMode
+    depthBias:        f32
+    slopeBias:        f32
     dynamicDepthBias: bool
     dynamicFrontFace: bool
-    variants:        Array!{VulkanVariantFormat}     // Formats compiled with the pipeline, off the frame.
-    name:            String     // Name of the shader modules, from `ShaderSources.name`.
+    variants:         Array!{VulkanVariantFormat}     // Formats compiled with the pipeline, off the frame.
+    name:             String     // Name of the shader modules, from `ShaderSources.name`.
 }
 
 // The shaders of a pipeline created from its fallback, cooking on the cook thread of the device,
@@ -38,24 +38,24 @@ struct VulkanPipelineState
 #[Swag.NoCopy]
 struct VulkanCookJob
 {
-    device:    maybe *VulkanDevice
-    pipeline:  u32        // Handle of the pipeline the result replaces.
-    task:      String
-    mesh:      String
-    vertex:    String     // The stages, as the device compiles them.
-    fragment:  String
-    fallback:  VulkanShaderText     // Baked stages for a program that cannot compile shaders.
-    state:     VulkanPipelineState
-    result:    VulkanPipeline     // The pipeline built from the cooked shaders.
-    built:     bool
-    error:     Swag.Error // Preserves the failure type and message across the cook thread.
-    stageError: bool     // Shader source or compilation failed before Vulkan pipeline creation.
-    cancelled: bool       // The pipeline was destroyed while its shaders cooked.
-    deferred:  bool       // The handle has no live pipeline before this job finishes.
-    essential: bool       // The draw cannot use a material fallback before this cook.
-    work:      Swag.Work  // Runs the base cook or dispatches the exact cook.
-    compile:   Swag.Work  // Exact cooks run on the pool after the dispatcher submits them.
-    queuedNs:  u64
+    device:     maybe *VulkanDevice
+    pipeline:   u32     // Handle of the pipeline the result replaces.
+    task:       String
+    mesh:       String
+    vertex:     String     // The stages, as the device compiles them.
+    fragment:   String
+    fallback:   VulkanShaderText     // Baked stages for a program that cannot compile shaders.
+    state:      VulkanPipelineState
+    result:     VulkanPipeline     // The pipeline built from the cooked shaders.
+    built:      bool
+    error:      Swag.Error     // Preserves the failure type and message across the cook thread.
+    stageError: bool           // Shader source or compilation failed before Vulkan pipeline creation.
+    cancelled:  bool           // The pipeline was destroyed while its shaders cooked.
+    deferred:   bool           // The handle has no live pipeline before this job finishes.
+    essential:  bool           // The draw cannot use a material fallback before this cook.
+    work:       Swag.Work      // Runs the base cook or dispatches the exact cook.
+    compile:    Swag.Work      // Exact cooks run on the pool after the dispatcher submits them.
+    queuedNs:   u64
 }
 
 struct VulkanShaderText
@@ -94,7 +94,7 @@ impl VulkanPreparedPipeline
         let device   = unwrap .device
         let activity = device.shaderCache.viewActivity
         device.profilePipelineQueue("Queue prepared pipeline", .state.name, .queuedNs)
-        let ticket   = beginViewPipeline(activity, .state.name)
+        let ticket = beginViewPipeline(activity, .state.name)
         defer endViewPipeline(activity, ticket, .built)
         defer
         {
@@ -157,7 +157,8 @@ impl VulkanCookJob
         {
             device.cookDispatched.signal()
             job.run()
-        }, .Background)
+        },
+                        .Background)
         device.cookDispatched.wait()
     }
 
@@ -166,9 +167,9 @@ impl VulkanCookJob
     {
         let device   = unwrap .device
         let activity = device.shaderCache.viewActivity
-        let queue = .essential ? "Queue base material pipeline" : "Queue exact material pipeline"
+        let queue    = .essential ? "Queue base material pipeline" : "Queue exact material pipeline"
         device.profilePipelineQueue(queue, .state.name, .queuedNs)
-        let ticket   = beginViewPipeline(activity, .state.name, queued: true)
+        let ticket = beginViewPipeline(activity, .state.name, queued: true)
         defer endViewPipeline(activity, ticket, .error.isEmpty())
         if not .built
         {
@@ -224,7 +225,7 @@ impl VulkanCookJob
                 stages.task = try device.loadStage(device.stageSource(.task, .Task, "task"), .state.name, blocking: false)
             }
 
-            stages.mesh = try device.loadStage(device.stageSource(.mesh, .Mesh, "mesh"), .state.name, blocking: false)
+            stages.mesh     = try device.loadStage(device.stageSource(.mesh, .Mesh, "mesh"), .state.name, blocking: false)
             stages.fragment = try device.loadStage(device.stageSource(.fragment, .Fragment, "fragment"), .state.name, blocking: false)
             return stages
         }
@@ -506,6 +507,7 @@ impl VulkanDevice
             defer driver.finish(asset: name)
             try check(.vkd.vkCreateComputePipelines(.device, .pipelineCache, 1, ref info, null, ref result.pipeline), "vkCreateComputePipelines")
         }
+
         .nameObject(.VK_OBJECT_TYPE_PIPELINE, cast(u64, result.pipeline), name)
         result.live = true
         return result
@@ -557,7 +559,7 @@ impl VulkanDevice
 
         for job in .preparedJobs where not job.started
         {
-            job.started = true
+            job.started     = true
             .preparedQueued = true
             job.work.submit(func|job|() { job.runOnPool() }, .Background)
             return
@@ -650,16 +652,16 @@ impl VulkanDevice
         result.attributes.add(desc.attributes)
         with ref result
         {
-            .cullMode        = desc.cullMode
-            .frontFace       = desc.frontFace
-            .depthTest       = desc.depthTest
-            .depthWrite      = desc.depthWrite
-            .depthCompare    = desc.depthCompare
-            .colorWrite      = desc.colorWrite
-            .alphaToCoverage = desc.alphaToCoverage
-            .blend           = desc.blend
-            .depthBias       = desc.depthBias
-            .slopeBias       = desc.slopeBias
+            .cullMode         = desc.cullMode
+            .frontFace        = desc.frontFace
+            .depthTest        = desc.depthTest
+            .depthWrite       = desc.depthWrite
+            .depthCompare     = desc.depthCompare
+            .colorWrite       = desc.colorWrite
+            .alphaToCoverage  = desc.alphaToCoverage
+            .blend            = desc.blend
+            .depthBias        = desc.depthBias
+            .slopeBias        = desc.slopeBias
             .dynamicDepthBias = desc.dynamicDepthBias
             .dynamicFrontFace = desc.dynamicFrontFace
         }
@@ -761,18 +763,18 @@ impl VulkanDevice
     {
         with pipeline
         {
-            .live            = true
-            .name            = state.name
-            .cullMode        = state.cullMode
-            .frontFace       = state.frontFace
-            .depthTest       = state.depthTest
-            .depthWrite      = state.depthWrite
-            .depthCompare    = state.depthCompare
-            .colorWrite      = state.colorWrite
-            .alphaToCoverage = state.alphaToCoverage
-            .blend           = state.blend
-            .depthBias       = state.depthBias
-            .slopeBias       = state.slopeBias
+            .live             = true
+            .name             = state.name
+            .cullMode         = state.cullMode
+            .frontFace        = state.frontFace
+            .depthTest        = state.depthTest
+            .depthWrite       = state.depthWrite
+            .depthCompare     = state.depthCompare
+            .colorWrite       = state.colorWrite
+            .alphaToCoverage  = state.alphaToCoverage
+            .blend            = state.blend
+            .depthBias        = state.depthBias
+            .slopeBias        = state.slopeBias
             .dynamicDepthBias = state.dynamicDepthBias
             .dynamicFrontFace = state.dynamicFrontFace
             .attributes.add(state.attributes.toSlice())
@@ -789,16 +791,16 @@ impl VulkanDevice
     mtd queueCook(pipeline: u32, state: #move VulkanPipelineState, vertex, fragment: string, deferred = false, fallback: VulkanShaderText = {}, task: string = "", mesh: string = "", essential = false)
     {
         let job = Memory.new!{VulkanCookJob}()
-        job.device   = me
-        job.pipeline = pipeline
-        job.task     = task
-        job.mesh     = mesh
-        job.vertex   = vertex
-        job.fragment = fragment
-        job.state    = #move state
-        job.deferred = deferred
+        job.device    = me
+        job.pipeline  = pipeline
+        job.task      = task
+        job.mesh      = mesh
+        job.vertex    = vertex
+        job.fragment  = fragment
+        job.state     = #move state
+        job.deferred  = deferred
         job.essential = essential
-        job.fallback = fallback
+        job.fallback  = fallback
         .cookJobs.add(job)
         .submitMaterialCook(job)
     }
@@ -930,7 +932,7 @@ impl VulkanDevice
                 }
 
                 if pipeline.cookError.value() is ResultError as native where
-                   native.result == .VK_ERROR_OUT_OF_HOST_MEMORY or native.result == .VK_ERROR_OUT_OF_DEVICE_MEMORY
+                    native.result == .VK_ERROR_OUT_OF_HOST_MEMORY or native.result == .VK_ERROR_OUT_OF_DEVICE_MEMORY
                 {
                     return false
                 }

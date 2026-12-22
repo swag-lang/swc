@@ -1461,6 +1461,7 @@ func averagingScene(slab: Prism.Material, patch: bool)->Prism.Scene
         share /= cast(f32, width * height)
         let behindSquare = (expect drawnFromFront(gpu, ref renderer, ref patched, width, height)).pixelColor(x, row).toLinear().x
         let behindWall   = (expect drawnFromFront(gpu, ref renderer, ref white, width, height)).pixelColor(x, row).toLinear().x
+
         // At the last (1 by 1) level the rest of the footprint sees the black sky.
         // Allow for the dielectric reflection and the output quantization.
         let coverage = (0.5 + (cast(f32, x) + 0.5) / size.x) * (0.5 + (cast(f32, row) + 0.5) / size.y)
@@ -1504,7 +1505,7 @@ func averagingScene(slab: Prism.Material, patch: bool)->Prism.Scene
         discard expect drawnFromFront(gpu, ref renderer, ref scene, 32, 32)
         let weights = accessOf(ref renderer, "alpha resolve", "alpha tail weights", .Sampled)
         Swag.require(weights != null)
-        let raw = expect gpu.readTexture({weights.texture})
+        let raw    = expect gpu.readTexture({weights.texture})
         let sample = texelAt(raw, 16, 16)
         Swag.require(sample.w > 0 and Math.abs(sample.x / sample.w - 59904) < 600)
     }

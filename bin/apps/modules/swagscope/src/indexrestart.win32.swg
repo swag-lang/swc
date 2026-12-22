@@ -28,23 +28,26 @@ impl ViewerWorkspace
         .indexRestart.launching = true
         defer .indexRestart.launching = false
 
-        let id = Guid128.random().toString()
+        let id        = Guid128.random().toString()
         let eventName = indexRestartEvent(id)
-        let ready = try CreateEventW(null, TRUE, FALSE, eventName.buffer)
+        let ready     = try CreateEventW(null, TRUE, FALSE, eventName.buffer)
         defer #fail CloseHandle(ready)
 
         try .primary.saveState()
         let snapshot = indexRestartPath(id)
-        var state = .captureIndexRestart(document)
+        var state    = .captureIndexRestart(document)
         try state.save(me, snapshot)
         var started = false
-        defer if not started { discard catch File.delete(snapshot) }
+        defer if not started
+        {
+            discard catch File.delete(snapshot)
+        }
 
         let executable = try Env.Process.currentExecutablePath()
-        let file = Utf16.toZeroTerminated(executable)
-        let directory = Utf16.toZeroTerminated(Path.directoryName(executable) orelse "")
-        let verb = Utf16.toZeroTerminated("runas")
-        var token = String.from(IndexRestartArgument)
+        let file       = Utf16.toZeroTerminated(executable)
+        let directory  = Utf16.toZeroTerminated(Path.directoryName(executable) orelse "")
+        let verb       = Utf16.toZeroTerminated("runas")
+        var token      = String.from(IndexRestartArgument)
         token.append(id)
         let parameter = Utf16.toZeroTerminated(token)
         var request: SHELLEXECUTEINFOW
@@ -68,14 +71,17 @@ impl ViewerWorkspace
                     return
                 }
             }
+
             fail error
         }
+
         // The shell returns an opaque process handle independent of the request strings.
         let processHandle = cast(ULONG_PTR, request.hProcess)
         if not processHandle
         {
             fail Swag.SystemError{"Windows did not return the restarted process"}
         }
+
         .indexRestart.child    = cast(HANDLE, processHandle)
         .indexRestart.ready    = ready
         .indexRestart.timer    = .addTimer(50_ms)
@@ -94,11 +100,15 @@ impl IndexRestart
         {
             return .Ready
         }
+
         let child = waitForSingleObjectStatus(cast(HANDLE, .child), 0)
-        if ready.result != WAIT_TIMEOUT or child.result != WAIT_TIMEOUT or Time.monotonicMicroseconds() >= .deadline
+        if ready.result != WAIT_TIMEOUT or
+           child.result != WAIT_TIMEOUT or
+           Time.monotonicMicroseconds() >= .deadline
         {
             return .Failed
         }
+
         return .Waiting
     }
 
@@ -109,11 +119,13 @@ impl IndexRestart
             CloseHandle(cast(HANDLE, .ready))
             .ready = null
         }
+
         if .child
         {
             CloseHandle(cast(HANDLE, .child))
             .child = null
         }
+
         if not .snapshot.isEmpty()
         {
             discard catch File.delete(.snapshot)
@@ -129,26 +141,29 @@ func runIndexRestart(index: #move ViewerPluginRegistry, id: string) fail
     {
         fail Errors.BadParameterError{"invalid administrator restart"}
     }
-    let canonical = parsed.toString()
-    let state = try IndexRestartSession.load(indexRestartPath(canonical))
+
+    let canonical      = parsed.toString()
+    let state          = try IndexRestartSession.load(indexRestartPath(canonical))
     let volume: String = state.volume
-    let workspace = try createScopeWorkspace(#move index, state.bounds)
+    let workspace      = try createScopeWorkspace(#move index, state.bounds)
     workspace.indexRestartSession = #move state
     workspace.surface!.show()
 
     scope
     {
         let eventName = indexRestartEvent(canonical)
-        let ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, eventName.buffer)
+        let ready     = OpenEventW(EVENT_MODIFY_STATE, FALSE, eventName.buffer)
         if not ready
         {
             let error = GetLastError()
             workspace.surface.hide()
             try failWinError(error)
         }
+
         defer CloseHandle(ready)
         try SetEvent(ready)
     }
+
     if not volume.isEmpty()
     {
         warmFileIndex(volume, searchFallback: true)

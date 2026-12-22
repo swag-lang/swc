@@ -16,8 +16,12 @@ impl Image
             let targetRow = target + row * targetStride
             #static switch PackedBytes
             {
-            case 3: PackedPixel.reverseBgr24Row(sourceRow, targetRow, width)
-            case 4: PackedPixel.reverseBgra32Row(sourceRow, targetRow, width)
+            case 3:
+                PackedPixel.reverseBgr24Row(sourceRow, targetRow, width)
+
+            case 4:
+                PackedPixel.reverseBgra32Row(sourceRow, targetRow, width)
+
             default:
                 for column in width
                 {
@@ -32,8 +36,8 @@ impl Image
     {
         switch .bytesPerPixel
         {
-        case 3: .mirrorRows!{3}(destination)
-        case 4: .mirrorRows!{4}(destination)
+        case 3:  .mirrorRows!{3}(destination)
+        case 4:  .mirrorRows!{4}(destination)
         default: .mirrorRows!{0}(destination)
         }
     }

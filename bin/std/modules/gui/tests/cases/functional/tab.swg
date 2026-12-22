@@ -14,7 +14,7 @@ var TabHeadlessSelChangedCount: u32
     const LongName = "The complete title of a very long document remains available even after its label is shortened"
     tab.addItem(LongName)
     host.pump()
-    let item = unwrap tab.items[1]
+    let item  = unwrap tab.items[1]
     let width = item.width
     Swag.require(width == tab.themeMetrics().tabItem_MaxLabelWidth + tab.itemPadding)
     tab.setSelectedIndex(1)

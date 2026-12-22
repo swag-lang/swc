@@ -15,9 +15,9 @@ func exportFormatOf(path: string)->ExportFormat
 {
     switch Path.lowercaseExtension(path).toString()
     {
-    case ".tsv", ".tab":              return .Tsv
+    case ".tsv", ".tab": return .Tsv
     case ".jsonl", ".ndjson", ".json": return .JsonLines
-    default:                          return .Csv
+    default: return .Csv
     }
 }
 
@@ -53,11 +53,21 @@ private func appendJsonText(result: *String, value: string)
     {
         switch c
         {
-        case '"':  deref result += "\\\""
-        case '\\': deref result += "\\\\"
-        case '\n': deref result += "\\n"
-        case '\r': deref result += "\\r"
-        case '\t': deref result += "\\t"
+        case '"':
+            deref result += "\\\""
+
+        case '\\':
+            deref result += "\\\\"
+
+        case '\n':
+            deref result += "\\n"
+
+        case '\r':
+            deref result += "\\r"
+
+        case '\t':
+            deref result += "\\t"
+
         default:
             if c < 0x20
             {
@@ -352,7 +362,7 @@ impl Panel
     {
         let cancelled = .exportLoad.task.isCancelled()
         var count: u64
-        let failure = .exportLoad.finishDiagnostic(ref count)
+        let failure   = .exportLoad.finishDiagnostic(ref count)
         .exportRequest = {}
         if failure.kind != .None
         {

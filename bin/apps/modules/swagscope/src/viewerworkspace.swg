@@ -54,9 +54,9 @@ impl SceneView
         }
 
         let explorer = document.explorer
+
         // The application saves the session after the window tree begins closing.
-        return explorer and (explorer.isLocallyVisible() or document.isLocationViewer() or
-                             explorer.isPendingDestroy and document.currentFile.isEmpty()) ? explorer : null
+        return explorer and (explorer.isLocallyVisible() or document.isLocationViewer() or explorer.isPendingDestroy and document.currentFile.isEmpty()) ? explorer : null
     }
 
     mtd const sessionShowsPlaces()->bool
@@ -193,14 +193,19 @@ impl ViewerScene
     mtd const hasFolderTreeLayout()->bool
     {
         let tree = .folderTreeIndex()
-        return .linked and .links.explorer and (.layout == .SideBySide or .layout == .Columns3) and
-               tree != Swag.U64.Max and .cellOf(tree) == 0
+        return .linked and
+               .links.explorer and
+               (.layout == .SideBySide or .layout == .Columns3) and
+               tree != Swag.U64.Max and
+               .cellOf(tree) == 0
     }
 
     // The Folder / File layout names its listing, even when the panes are swapped.
     mtd const explorerPaneIndex()->u64
     {
-        if not .linked or not .links.explorer or .compared or
+        if not .linked or
+           not .links.explorer or
+           .compared or
            (not .hasFolderTreeLayout() and (.layout != .SideBySide or .views.count > 2))
         {
             return Swag.U64.Max
@@ -248,7 +253,7 @@ impl ViewerScene
     {
         if .hasFolderTreeLayout()
         {
-            let removed = .cellOf(index) + 1
+            let removed  = .cellOf(index) + 1
             let leftPane = .views[index].leftPane
             for ref view, i in .views
             {
@@ -941,13 +946,14 @@ impl ViewerWorkspace
         if not closing and not keepViews
         {
             for ref view in scene.views where view.document and
-                                             (not view.document.committedMember.isEmpty() or
-                                              (view.sessionExplorer()?.listing.isContainer() orelse false))
+                                              (not view.document.committedMember.isEmpty() or
+                                               (view.sessionExplorer()?.listing.isContainer() orelse false))
             {
                 keepViews = true
                 break
             }
         }
+
         for ref view in scene.views
         {
             let document = view.document
@@ -1900,6 +1906,7 @@ impl IWnd for ViewerWorkspace
             .restoreIndexRestart()
             return
         }
+
         let files = #move .startupFiles
         if not .automation and not .primary.smokeRunning and .scenes.isEmpty()
         {
@@ -1948,6 +1955,7 @@ impl IWnd for ViewerWorkspace
             .pollIndexRestart()
             return
         }
+
         if evt.timer == .mediaTimer
         {
             .synchronizeMedia()

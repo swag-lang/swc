@@ -96,9 +96,7 @@ func thumbnailFailureLabel(reason: ThumbnailFailure)->string
     let strings = appStrings()
     switch #complete reason
     {
-    case .None, .Unavailable:
-        return ""
-
+    case .None, .Unavailable: return ""
     case .TooLarge: return strings.explore_PreviewTooLarge
     case .Limit:    return strings.explore_PreviewLimit
     case .Error:    return strings.explore_PreviewError
@@ -147,23 +145,24 @@ private func failedPreview(reason: ThumbnailFailure)->Image
 {
     var image = Image.create(1, 1, .RGBA8)
     var record: ImageMetadata
-    record.tag   = PreviewFailedTag
+    record.tag = PreviewFailedTag
     switch #complete reason
     {
-    case .Unavailable: record.value = "unavailable"
+    case .Unavailable:  record.value = "unavailable"
     case .TooLarge:     record.value = "too-large"
     case .Limit:        record.value = "limit"
     case .None, .Error: record.value = "error"
     }
+
     image.metadata.add(#move record)
     return image
 }
 
 // A folder's mosaic carries one line per slot it shows: `image`, `folder` or `file:` and the
 // item's name, after a first line with how many items the folder holds.
-const FolderMosaicTag         = "Folder"
-const FolderMosaicWholeTag    = "FolderWholePicture"
-const FolderMosaicSide        = 96_s32
+const FolderMosaicTag      = "Folder"
+const FolderMosaicWholeTag = "FolderWholePicture"
+const FolderMosaicSide     = 96_s32
 
 // What a folder's mosaic says of the folder, read back from the image beside its pixels.
 struct FolderMosaic
@@ -339,7 +338,7 @@ private func composeFolderMosaic(folder: string, inside: Array!{File.FileInfo}, 
         }
 
         pictureCount += 1
-        slots += "\nimage"
+        slots        += "\nimage"
     }
 
     if pictureCount == 1
@@ -387,10 +386,10 @@ struct ExplorerPreview
     index:           u64
     generation:      u64
     opening:         bool
-    openAction:      maybe WndId    // External launch to perform on the Explorer's thread.
-    recentFile:      bool     // Home already knows this path is a file.
-    cachedOnly:      bool     // Reads the last local preview without opening the source.
-    online:          bool     // Resolves final artwork before an eligible film is published.
+    openAction:      maybe WndId     // External launch to perform on the Explorer's thread.
+    recentFile:      bool            // Home already knows this path is a file.
+    cachedOnly:      bool            // Reads the last local preview without opening the source.
+    online:          bool            // Resolves final artwork before an eligible film is published.
     needsOnline:     bool
     durationHint:    u64      // Metadata-only movie classification, before any frame is decoded.
     folderMosaic:    bool     // A folder that is not an album is pictured by its first items.
@@ -407,10 +406,10 @@ impl ExplorerPreview
 {
     mtd start(owner: *Wnd, durationHint: u64 = 0, executor: maybe *Swag.Executor = null)
     {
-        .durationHint = durationHint
-        .image        = {}
-        .framing      = {}
-        .needsOnline  = false
+        .durationHint   = durationHint
+        .image          = {}
+        .framing        = {}
+        .needsOnline    = false
         .themeSensitive = false
         .preferredReader.clear()
         .readerKey.clear()
@@ -418,8 +417,8 @@ impl ExplorerPreview
         .archiveRange = {}
         .linkTarget.clear()
         .error.clear()
-        .failure = .None
-        .content = {}
+        .failure       = .None
+        .content       = {}
         .openedContent = false
         .clearTemporary()
         .archivePool    = null
@@ -428,12 +427,19 @@ impl ExplorerPreview
         if let window = maybeViewerWindowFor(owner)
         {
             .previewIndex = ref window.index
-            if not .opening and not .cachedOnly and not .folderMosaic and .mediaFile.isEmpty() and .archivePath.isEmpty()
+            if not .opening and
+               not .cachedOnly and
+               not .folderMosaic and
+               .mediaFile.isEmpty() and
+               .archivePath.isEmpty()
             {
                 .preferredReader = window.fileViewer(.path)
             }
 
-            .themeSensitive = not .opening and not .folderMosaic and not .musicArtwork and .mediaFile.isEmpty() and
+            .themeSensitive = not .opening and
+                              not .folderMosaic and
+                              not .musicArtwork and
+                              .mediaFile.isEmpty() and
                               thumbnailUsesTheme(ref window.index, .path)
             if not .archivePath.isEmpty()
             {
@@ -443,7 +449,9 @@ impl ExplorerPreview
             // Each model preview imports a scene and opens a Vulkan device. Share one worker
             // across the workspace, leaving the ordinary thumbnail pool available.
             var plugin: u64
-            let known = not .opening and not .cachedOnly and not .folderMosaic and
+            let known = not .opening and
+                        not .cachedOnly and
+                        not .folderMosaic and
                         window.index.namePlugin(.path, ref plugin)
             if known and window.index.plugins[plugin].key == "model"
             {
@@ -503,7 +511,7 @@ impl ExplorerPreview
     {
         if not .chunkId.isNull()
         {
-            .content = try readSccEntry(.archivePath, .chunkId, .archiveVersion)
+            .content       = try readSccEntry(.archivePath, .chunkId, .archiveVersion)
             .openedContent = true
             return
         }
@@ -561,14 +569,14 @@ impl ExplorerPreview
             }
         }
 
-        let directFile   = .archivePath.isEmpty() and .mediaFile.isEmpty()
-        let source       = .archivePath.isEmpty() ? .path.toString() : .archivePath.toString()
-        let media        = .mediaFile.isEmpty() ? .path.toString() : .mediaFile.toString()
-        let album        = (.musicArtwork or not .mediaFile.isEmpty()) and albumAudio(media)
-        var member       = String.from(.archivePath.isEmpty() ? "" : .path.toString())
+        let directFile = .archivePath.isEmpty() and .mediaFile.isEmpty()
+        let source     = .archivePath.isEmpty() ? .path.toString() : .archivePath.toString()
+        let media      = .mediaFile.isEmpty() ? .path.toString() : .mediaFile.toString()
+        let album      = (.musicArtwork or not .mediaFile.isEmpty()) and albumAudio(media)
+        var member     = String.from(.archivePath.isEmpty() ? "" : .path.toString())
         if not .opening and .archivePath.isEmpty() and .previewIndex
         {
-            .readerKey = .previewIndex.previewReader(media, media, .preferredReader)
+            .readerKey      = .previewIndex.previewReader(media, media, .preferredReader)
             .themeSensitive = directFile and not album and thumbnailKindUsesTheme(.readerKey)
             if not .preferredReader.isEmpty()
             {
@@ -610,7 +618,8 @@ impl ExplorerPreview
             if .image.isValid() and not .online
             {
                 let settings = try ThumbnailSettings.decode(.settings)
-                .needsOnline = (.readerKey != "sound" or album) and .archivePath.isEmpty() and
+                .needsOnline = (.readerKey != "sound" or album) and
+                               .archivePath.isEmpty() and
                                onlinePreviewWanted(media, ref settings, thumbnailDuration(ref .image)) and
                                not onlinePreviewStamped(ref .image)
                 return
@@ -623,7 +632,7 @@ impl ExplorerPreview
             if .openAction == ViewerCommands.OpenDefault or .openAction == ViewerCommands.OpenWith
             {
                 let extension = Path.extension(.path) orelse ".bin"
-                var name = Format.toString("scope-preview-%", Guid64.random())
+                var name      = Format.toString("scope-preview-%", Guid64.random())
                 name += extension
                 if extension.count > 24 or not Path.isValidFileName(name)
                 {
@@ -632,7 +641,7 @@ impl ExplorerPreview
 
                 let temporary = Path.combine(Env.getSpecialDirectory(.Temp), name)
                 .archiveBudget = try .archiveBudget.extractEntry(.archivePath, ref .entry, temporary, ref .archiveRange, .archivePool, .archiveVersion)
-                .temporary = temporary
+                .temporary     = temporary
             }
             else if let pool = .archivePool
             {
@@ -642,6 +651,7 @@ impl ExplorerPreview
             {
                 fail Errors.BadParameterError{}
             }
+
             file = .temporary
             if not .opening and .previewIndex
             {
@@ -678,7 +688,8 @@ impl ExplorerPreview
             if .archivePath.isEmpty() and
                settings.onlineMovies and
                not settings.localArtworkOnly and
-               settings.movieDetection.nameMatches(file) and .readerKey != "sound" and
+               settings.movieDetection.nameMatches(file) and
+               .readerKey != "sound" and
                not .durationHint
             {
                 catch
@@ -692,7 +703,8 @@ impl ExplorerPreview
             {
                 // A named release goes straight to its final artwork. Decode a local frame
                 // only if the catalog has no poster, so a successful lookup never pays for it.
-                .needsOnline = .archivePath.isEmpty() and (.readerKey != "sound" or album) and
+                .needsOnline = .archivePath.isEmpty() and
+                               (.readerKey != "sound" or album) and
                                onlinePreviewWanted(file, ref settings, .durationHint)
                 if .needsOnline and not album
                 {
@@ -731,7 +743,8 @@ impl ExplorerPreview
                         .failure = thumbnailFailure(failure.value())
                     }
 
-                    .needsOnline = .readerKey != "sound" and .archivePath.isEmpty() and
+                    .needsOnline = .readerKey != "sound" and
+                                   .archivePath.isEmpty() and
                                    onlinePreviewWanted(file, ref settings, thumbnailDuration(ref .image))
                 }
 
@@ -765,7 +778,8 @@ impl ExplorerPreview
 
             var providerFailed    = false
             var providerAttempted = false
-            if .readerKey != "sound" and settings.onlineMovies and
+            if .readerKey != "sound" and
+               settings.onlineMovies and
                not settings.localArtworkOnly and
                .archivePath.isEmpty() and
                settings.movieDetection.matches(file, localDuration)

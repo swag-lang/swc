@@ -23,9 +23,13 @@ using Core, Gui, Pixel
     Swag.require(window.runCommand(ViewerCommands.Places))
     let places = unwrap explorer.placesPage
     completeHomeFolders(ref host, places)
-    Swag.require(explorer.showingPlaces() and explorer.backButton.isEnabled() and not explorer.upButton.isEnabled())
+    Swag.require(explorer.showingPlaces() and
+                 explorer.backButton.isEnabled() and
+                 not explorer.upButton.isEnabled())
     Swag.require(not places.openButton.isVisible() and not explorer.modeMenu.isVisible())
-    Swag.require(places.places.count == 7 and places.places[0].group == .Pinned and places.places[2].group == .Folders)
+    Swag.require(places.places.count == 7 and
+                 places.places[0].group == .Pinned and
+                 places.places[2].group == .Folders)
 
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "explorer.places.paper")

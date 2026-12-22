@@ -72,7 +72,7 @@ struct ImagePlanGate
 
     var source: Prism.Streaming.MemorySource
     source.add("payload", "data")
-    var loader = Prism.Streaming.Loader.create({submitOnWorker: true})
+    var loader  = Prism.Streaming.Loader.create({submitOnWorker: true})
     let request = loader.request({source: ref source, resource: "payload", size: 4})
     loader.waitFor(request)
     let held = loader.retainReady(request)
@@ -92,7 +92,7 @@ struct ImagePlanGate
     var entered = Sync.Event.create()
     var release = Sync.Event.create()
     var worker: Swag.Work
-    let locks = ref loader
+    let locks   = ref loader
     worker.submit(func|locks, ref entered, ref release|()
     {
         let admitted = expect locks.tryBatch(func|ref entered, ref release|() fail
@@ -162,6 +162,7 @@ struct ImagePlanGate
 
     var clock: Time.Stopwatch
     clock.start()
+
     // A header finishing after an empty harvest must wake service even when
     // a publication step runs before the image worker can return its plan.
     let images = unwrap renderer.imageStreaming

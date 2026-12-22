@@ -49,7 +49,7 @@ internal func cameraLodDepth(projection: Matrix4x4)->Vector4
 
 internal func clusterLodDepth(projection: Matrix4x4)->Vector4
 {
-    let m = projection.m
+    let m       = projection.m
     let forward = Vector3{m[0, 3], m[1, 3], m[2, 3]}
     if forward.dot(forward) == 0
     {
@@ -58,12 +58,12 @@ internal func clusterLodDepth(projection: Matrix4x4)->Vector4
 
     // Only the visible part of a wide box contributes. Bound its angle
     // by the most oblique frustum corner, including an off-center lens.
-    let x = Vector3{m[0, 0], m[1, 0], m[2, 0]}
-    let y = Vector3{m[0, 1], m[1, 1], m[2, 1]}
+    let x  = Vector3{m[0, 0], m[1, 0], m[2, 0]}
+    let y  = Vector3{m[0, 1], m[1, 1], m[2, 1]}
     let dx = x.dot(forward)
     let dy = y.dot(forward)
-    let u = (1 + Math.abs(dx)) / Math.max((x - forward * dx).length(), 0.000001)
-    let v = (1 + Math.abs(dy)) / Math.max((y - forward * dy).length(), 0.000001)
+    let u  = (1 + Math.abs(dx)) / Math.max((x - forward * dx).length(), 0.000001)
+    let v  = (1 + Math.abs(dy)) / Math.max((y - forward * dy).length(), 0.000001)
     return {forward.x, forward.y, forward.z, 1 / Math.sqrt(1 + u * u + v * v)}
 }
 

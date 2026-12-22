@@ -953,7 +953,7 @@ namespace
         std::ranges::stable_sort(blocks, std::ranges::greater{}, &Block::uses);
 
         // Try every number of blocks below the locals that can still leave one of them near.
-        const uint64_t localsSize = homesOffset - localsOffset;
+        const uint64_t localsSize  = homesOffset - localsOffset;
         const auto     blockOffset = [&](const size_t index, const size_t below) {
             return localsOffset + index * blockSize + (index < below ? 0 : localsSize);
         };

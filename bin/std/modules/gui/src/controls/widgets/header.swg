@@ -64,13 +64,13 @@ struct Header
     {
         using wnd: Wnd     // Embedded window behavior and presentation.
 
-        form = HeaderForm.Flat                             // Background and border presentation.
-        itemPadding:      f32 = 5                          // Horizontal inset applied to each item label.
-        ruleInset:        f32                              // Inset of the rule under the header from each side, so it spans what the rows under it span.
-        sigLayoutChanged: SigArray!{func||(*Wnd)}          // Emitted after an effective column width changes.
-        sigColumnClicked: SigArray!{func||(*Wnd, u32)}     // Emitted after the user clicks a column.
-        sigColumnRightClicked: SigArray!{func||(*Wnd, u32)}     // Emitted after the user right-clicks a column.
-        sigColumnMoved:   SigArray!{func||(*Wnd, u32, u32)}     // Emitted after a column is dropped, with its logical identifier and the display index it asks for.
+        form = HeaderForm.Flat                                       // Background and border presentation.
+        itemPadding:           f32 = 5                               // Horizontal inset applied to each item label.
+        ruleInset:             f32                                   // Inset of the rule under the header from each side, so it spans what the rows under it span.
+        sigLayoutChanged:      SigArray!{func||(*Wnd)}               // Emitted after an effective column width changes.
+        sigColumnClicked:      SigArray!{func||(*Wnd, u32)}          // Emitted after the user clicks a column.
+        sigColumnRightClicked: SigArray!{func||(*Wnd, u32)}          // Emitted after the user right-clicks a column.
+        sigColumnMoved:        SigArray!{func||(*Wnd, u32, u32)}     // Emitted after a column is dropped, with its logical identifier and the display index it asks for.
 
         // The columns the header shows, and which one it sorts on. Add columns through the methods
         // so the layout and the owning list stay in step.
@@ -78,21 +78,21 @@ struct Header
         readonly
         {
             flags         = HeaderFlags.Clickable | .Separators     // Active interaction and separator options.
-            items: ArrayPtr!{HeaderItem}     // Columns in display order.
+            items:          ArrayPtr!{HeaderItem}         // Columns in display order.
             sortColumn    = Swag.U32.Max     // Logical column carrying the sort marker.
-            sortDirection = HeaderSortDirection.None     // Direction of the sort marker.
+            sortDirection = HeaderSortDirection.None      // Direction of the sort marker.
             frozenColumns:  u32     // Leading display columns asked to stay in place while the others scroll.
             clickModifiers: Input.KeyModifiers = None     // Modifiers held during the last column click.
         }
     }
 
     // Hover and drag state of one gesture over the header.
-    hotIdx = Swag.U32.Max     // Column under the mouse.
-    hotSeparator:  bool       // Whether the mouse is over a separator.
-    moving:        bool       // Whether a separator drag is in progress.
-    clicked:       bool       // Whether a click gesture started on a column.
-    correctMoving: f32        // Grab offset inside the separator, kept for the drag.
-    pressX:        f32        // Local position a column was pressed at.
+    hotIdx   = Swag.U32.Max     // Column under the mouse.
+    hotSeparator:  bool         // Whether the mouse is over a separator.
+    moving:        bool         // Whether a separator drag is in progress.
+    clicked:       bool         // Whether a click gesture started on a column.
+    correctMoving: f32          // Grab offset inside the separator, kept for the drag.
+    pressX:        f32          // Local position a column was pressed at.
     dropSlot = Swag.U32.Max     // Gap a dragged column would land in, or none while it is only pressed.
 }
 
@@ -309,7 +309,7 @@ impl IWnd for Header
             let clicked = .clicked and source < .items.count
             let slot    = .dropSlot
             .moving, .clicked = false
-            .dropSlot = Swag.U32.Max
+            .dropSlot         = Swag.U32.Max
             .releaseMouse()
             .invalidate()
 
@@ -409,7 +409,7 @@ impl IWnd for Header
             {
                 if .hotSeparator
                 {
-                    .moving = true
+                    .moving        = true
                     .correctMoving = .surfaceToLocal(evt.surfacePos).x - .itemViewPositionForColumn(.items[.hotIdx]!.column)
                     .correctMoving -= .itemWidthAt(.hotIdx)
                     .captureMouse()

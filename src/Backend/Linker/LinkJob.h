@@ -56,8 +56,8 @@ struct LinkJob
     std::vector<Utf8>              incrementalLibraries;
     // Where an ELF executable keeps the copy of its link objects for a later relink. The copy
     // is built once the image is written, so it never adds to the link's own working set.
-    fs::path                       relinkCachePath;
-    bool                           incrementalCachePublished = false;
+    fs::path relinkCachePath;
+    bool     incrementalCachePublished = false;
 
     // Outputs filled by executeLink. On failure, error carries a ready-to-report diagnostic built off
     // the foreground thread (Diagnostic::get/addArgument touch no compiler/logger state); finishLink

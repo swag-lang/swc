@@ -11,6 +11,12 @@ tests resolve paths relative to their own module test tree.
 - `badaccessor.gltf` and `shortbuffer.gltf` cover malformed documents.
 - `triangle.tri` is the input for the test importer registered in `importer.swg`.
 
+## USD layers
+
+- `usda/constructs.usda` and `usda/types.usda` cover the text grammar and every value type.
+- `usdc/alltypes.usdc` holds every value type of the binary encoding; `usdc/legacy.usdc` and
+  `usdc/compressed05.usdc` use the older layouts a reader must still accept.
+
 ## Skinning and compressed geometry
 
 - `skin-eight-influences.gltf` exercises two influence sets over an eight-joint skin.

@@ -300,7 +300,7 @@ for index in reader.info.frames.count
 | TIFF | Pages in the linked directory chain of classic TIFF and BigTIFF files |
 | ICO/CUR | Every PNG or supported DIB entry; the largest entry is the representative |
 | DDS/KTX2 | Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats |
-| OpenEXR | Scanline and tiled parts with RGB(A) or Y half/float channels, in every compression except HTJ2K |
+| OpenEXR | Each part's layers, views, remaining channels, and mipmap or ripmap levels, in every compression except HTJ2K |
 | PSD | The composite followed by nonempty raster layers; layer effects and masks are not rendered |
 | Other registered codecs | One representative image, without an additional interface requirement |
 
@@ -310,6 +310,23 @@ including zero for unspecified delays; clients choose their fallback duration.
 The loop count means total plays, with zero for unlimited playback. GIF repeat
 counts are converted to this convention. Forward reads reuse the canvas; backward
 seeks replay the necessary frames. Pixels are not cached by the reader.
+
+In an OpenEXR part, the unqualified channels come first, followed by each layer or view
+that holds colors, then every remaining channel, such as depth, as a gray image. The frame name joins
+the part and layer names. Luminance with subsampled chroma becomes RGB, and integer samples become
+full floats. Frames of a part with several levels carry their horizontal level number, and their
+dimensions tell ripmap levels apart.
+
+[[Pixel.Exr.ChannelReader]] reads the stored samples instead. It lists the parts, channels and levels, then
+returns any selection of channels in the original half, float or integer type. An optional region
+restricts the work to the blocks it touches.
+
+```swag
+let reader  = try Exr.ChannelReader.load("render.exr")
+let samples = try reader.read(0, ["Z", "id"])
+let depth   = samples[0].floats()
+let objects = samples[1].integers()
+```
 
 Use [[Pixel.Png.AnimationWriter]] to stream lossless 8- or 16-bit RGBA animation
 to an APNG file. Supply one canvas image and a rational duration per frame. The

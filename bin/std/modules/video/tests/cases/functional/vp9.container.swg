@@ -317,9 +317,7 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
         {version: 1_u8, profile: 0_u8, format: 0xA2_u8, matrix: 2_u8, extra: 0_u8, message: "MP4 VP9 configuration contradicts its profile"},
         {version: 1_u8, profile: 2_u8, format: 0xB2_u8, matrix: 2_u8, extra: 0_u8, message: "MP4 VP9 configuration contradicts its profile"},
         {version: 1_u8, profile: 0_u8, format: 0x82_u8, matrix: 0_u8, extra: 0_u8, message: "MP4 VP9 configuration declares RGB with subsampled chroma"},
-        {version: 1_u8, profile: 0_u8, format: 0x82_u8, matrix: 2_u8, extra: 1_u8, message: "MP4 VP9 configuration has unexpected initialization data"},
-        {version: 1_u8, profile: 1_u8, format: 0x86_u8, matrix: 0_u8, extra: 0_u8, message: "video decoder does not support VP9 RGB pictures"},
-        {version: 1_u8, profile: 3_u8, format: 0xC6_u8, matrix: 0_u8, extra: 0_u8, message: "video decoder does not support VP9 RGB pictures"}]
+        {version: 1_u8, profile: 0_u8, format: 0x82_u8, matrix: 2_u8, extra: 1_u8, message: "MP4 VP9 configuration has unexpected initialization data"}]
 
     for test in cases
     {
@@ -333,10 +331,14 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
         Swag.require(openError("configuration.mp4", bytes, test.message))
     }
 
-    // Every other profile opens.
-    for record in [{profile: 1_u8, format: 0x86_u8, depth: 8_u8}, {profile: 2_u8, format: 0xA2_u8, depth: 10_u8}, {profile: 3_u8, format: 0xC4_u8, depth: 12_u8}]
+    // Every other profile opens, RGB included.
+    for record in [{profile: 1_u8, format: 0x86_u8, depth: 8_u8, matrix: 2_u8},
+                   {profile: 2_u8, format: 0xA2_u8, depth: 10_u8, matrix: 2_u8},
+                   {profile: 3_u8, format: 0xC4_u8, depth: 12_u8, matrix: 2_u8},
+                   {profile: 1_u8, format: 0x86_u8, depth: 8_u8, matrix: 0_u8},
+                   {profile: 3_u8, format: 0xC6_u8, depth: 12_u8, matrix: 0_u8}]
     {
-        let bytes    = [1_u8, 0_u8, 0_u8, 0_u8, record.profile, 0_u8, record.format, 2_u8, 2_u8, 2_u8, 0_u8, 0_u8]
+        let bytes    = [1_u8, 0_u8, 0_u8, 0_u8, record.profile, 0_u8, record.format, 2_u8, 2_u8, record.matrix, 0_u8, 0_u8]
         let declared = expect Vp9.readConfigurationRecord(bytes)
         Swag.require(declared.profile == record.profile and declared.bitDepth == record.depth)
         expect declared.checkSupported()

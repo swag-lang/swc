@@ -207,7 +207,7 @@ func checkNativeAndPlanarFixture(stem: string, width, height: u32, frameCount, b
     var saved: Hevc.CabacState
     for initType in [1_u32, 2]
     {
-        first.initContexts(initType, 22, explicitRdpcm: true)
+        first.initContexts(initType, 22, extended: true)
         for index in 4_u32
         {
             let context = Hevc.CtxExplicitRdpcmFlag + index
@@ -217,7 +217,7 @@ func checkNativeAndPlanarFixture(stem: string, width, height: u32, frameCount, b
 
         first.save(ref saved)
         Swag.require(saved.valid)
-        resumed.initContexts(initType, 38, explicitRdpcm: true)
+        resumed.initContexts(initType, 38, extended: true)
         for index in 4_u32
         {
             Swag.require(resumed.contexts[Hevc.CtxExplicitRdpcmFlag + index] == 6)

@@ -108,8 +108,8 @@ impl ConcatBuffer
             return false
         }
 
-        var left                    = .firstBucket
-        var right                   = other.firstBucket
+        var left  = .firstBucket
+        var right = other.firstBucket
         var leftOffset, rightOffset = 0_u64
         while remain
         {

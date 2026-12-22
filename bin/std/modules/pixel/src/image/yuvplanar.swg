@@ -5,9 +5,10 @@ using Core, Core.Math
 // Selects the matrix that converts luma and chroma samples to RGB.
 enum YuvMatrix
 {
-    Bt601      // ITU-R BT.601, used by standard-definition video.
-    Bt709      // ITU-R BT.709, used by high-definition SDR video.
-    Bt2020     // ITU-R BT.2020 non-constant-luminance conversion.
+    Bt601        // ITU-R BT.601, used by standard-definition video.
+    Bt709        // ITU-R BT.709, used by high-definition SDR video.
+    Bt2020       // ITU-R BT.2020 non-constant-luminance conversion.
+    Identity     // No conversion: the planes hold green, blue and red, all at full resolution.
 }
 
 // Borrows one picture in planar YUV from whatever produced it.
@@ -65,6 +66,11 @@ impl YuvPlanarView
     public mtd const isValidLayout()->bool
     {
         if .width <= 0 or .height <= 0 or (.chromaShift != 0 and .chromaShift != 1)
+        {
+            return false
+        }
+
+        if .matrix == .Identity and .chromaShift
         {
             return false
         }
@@ -157,7 +163,12 @@ impl YuvPlanarView
         {
             var destination = target.pixels.storage() + cast(u64, (.height - y - 1)) * cast(u64, target.rowStride)
             let luma        = .luma + cast(u64, y) * .lumaStride
-            if .chromaShift == 0
+            if .matrix == .Identity
+            {
+                let chromaRow = cast(u64, y) * .chromaStride
+                convertRowRgb(destination, luma, .chromaB + chromaRow, .chromaR + chromaRow, .width, .studioRange)
+            }
+            else if .chromaShift == 0
             {
                 let chromaRow = cast(u64, y) * .chromaStride
                 convertRowFullChroma(destination, luma, .chromaB + chromaRow, .chromaR + chromaRow, .width, ref factors)
@@ -178,6 +189,35 @@ impl YuvPlanarView
     // Returns the fixed-point factors shared by the scalar, SIMD, CPU-renderer, and shader paths.
     internal mtd const conversionFactors()->YuvConversionFactors
         => yuvConversionFactors(.matrix, .studioRange)
+}
+
+// Expands one studio-range sample to the full range, as the luma term of a matrix does.
+#[Swag.Inline]
+private func expandStudio(sample: u8)->u8
+    => clampYuvChannel((Math.max(cast(s32, sample) - 16, 0) * 298 + 128) >> 8)
+
+// Interleaves one row of a picture whose planes already are green, blue and red.
+private func convertRowRgb(destination: [*] u8, green, blue, red: [*] const u8, width: s32, studioRange: bool)
+{
+    let count = cast(u64, width)
+    var at    = 0_u64
+    if not studioRange
+    {
+        while count - at >= 16
+        {
+            storeYuvRgb48(destination + at * 3, Simd.load(red + at), Simd.load(green + at), Simd.load(blue + at))
+            at += 16
+        }
+    }
+
+    while at < count
+    {
+        let out = destination + at * 3
+        out[0] = studioRange ? expandStudio(red[at]) : red[at]
+        out[1] = studioRange ? expandStudio(green[at]) : green[at]
+        out[2] = studioRange ? expandStudio(blue[at]) : blue[at]
+        at     += 1
+    }
 }
 
 // Converts one row whose chroma planes carry a sample per pixel.
@@ -369,6 +409,8 @@ internal struct YuvConversionFactors
     greenCb:    s32
     greenCr:    s32
     blueCb:     s32
+    sideLuma:   s32 = 1       // Whether red and blue take the luma term as well.
+    sideBias:   s32 = 128     // Added to red and blue: the rounding, and the center chroma was taken from.
 }
 
 // Returns the fixed-point factors shared by conversion, CPU sampling and the GPU shader.
@@ -378,9 +420,18 @@ internal func yuvConversionFactors(matrix: YuvMatrix, studioRange: bool)->YuvCon
     let lumaOffset = studioRange ? 16 : 0
     switch #complete matrix
     {
-    case .Bt601:  return studioRange ? YuvConversionFactors{lumaScale, lumaOffset, 409, -100, -208, 516} : YuvConversionFactors{lumaScale, lumaOffset, 359, -88, -183, 454}
-    case .Bt709:  return studioRange ? YuvConversionFactors{lumaScale, lumaOffset, 459, -55, -136, 541} : YuvConversionFactors{lumaScale, lumaOffset, 403, -48, -120, 475}
-    case .Bt2020: return studioRange ? YuvConversionFactors{lumaScale, lumaOffset, 430, -48, -167, 548} : YuvConversionFactors{lumaScale, lumaOffset, 377, -42, -146, 483}
+    case .Bt601:
+        return studioRange ? YuvConversionFactors{lumaScale, lumaOffset, 409, -100, -208, 516} : YuvConversionFactors{lumaScale, lumaOffset, 359, -88, -183, 454}
+
+    case .Bt709:
+        return studioRange ? YuvConversionFactors{lumaScale, lumaOffset, 459, -55, -136, 541} : YuvConversionFactors{lumaScale, lumaOffset, 403, -48, -120, 475}
+
+    case .Bt2020:
+        return studioRange ? YuvConversionFactors{lumaScale, lumaOffset, 430, -48, -167, 548} : YuvConversionFactors{lumaScale, lumaOffset, 377, -42, -146, 483}
+
+    case .Identity:
+        let center = (128 - lumaOffset) * lumaScale + 128
+        return YuvConversionFactors{lumaScale, lumaOffset, redCr: lumaScale, greenCb: 0, greenCr: 0, blueCb: lumaScale, sideLuma: 0, sideBias: center}
     }
 }
 

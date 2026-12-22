@@ -193,6 +193,46 @@ float priorRadianceLength(ScreenView view, vec3 position)
     return total >= 0.25 ? samples / total : 0.0;
 }
 
+// Blend normalized distributions, so a bright coarse receiver cannot
+// overwhelm a darker fine one. This guides rays, never the displayed color.
+float worldGatherGuide(GatherPoint point, out vec4 lower, out vec4 upper)
+{
+    lower = vec4(0.0);
+    upper = vec4(0.0);
+    if (WORLD_CACHE == 0u)
+        return 0.0;
+
+    float lod = worldGatherLod(point.footprint);
+    float blend = smoothstep(0.25, 0.75, fract(lod));
+    float support = 0.0;
+    for (int i = 0; i < 2; ++i)
+    {
+        float share = i == 0 ? 1.0 - blend : blend;
+        if (share <= 0.0)
+            continue;
+
+        uint entry;
+        float weight = share * worldGatherPrior(point.position, point.normal, int(floor(lod)) + i, entry);
+        if (weight <= 0.0)
+            continue;
+
+        vec4 a, b;
+        for (uint j = 0u; j < 4u; ++j)
+        {
+            a[j] = max(0.0, traceLuminance(worldGatherEntry(entry).radiance[j].rgb));
+            b[j] = max(0.0, traceLuminance(worldGatherEntry(entry).radiance[j + 4u].rgb));
+        }
+        float energy = dot(a + b, vec4(1.0));
+        if (energy > 1e-5)
+        {
+            lower += a * (weight / energy);
+            upper += b * (weight / energy);
+            support += weight;
+        }
+    }
+    return support;
+}
+
 // A nearby atlas match only describes geometry. Let the cached direction fade
 // once the depth-tested screen history has accumulated enough lighting samples.
 bool guideProbabilities(ScreenView view, GatherPoint point, uint slot, out vec4 lower, out vec4 upper)
@@ -206,21 +246,8 @@ bool guideProbabilities(ScreenView view, GatherPoint point, uint slot, out vec4 
     if (transition <= 0.0)
         return false;
 
-    uint entry;
-    float support = WORLD_CACHE != 0u ? worldGatherPrior(point.position, point.normal, entry) : 0.0;
     vec4 a, b;
-    float energy = 0.0;
-    if (support > 0.03)
-    {
-        for (uint i = 0u; i < 4u; ++i)
-        {
-            a[i] = max(0.0, traceLuminance(worldGatherEntry(entry).radiance[i].rgb));
-            b[i] = max(0.0, traceLuminance(worldGatherEntry(entry).radiance[i + 4u].rgb));
-        }
-        energy = dot(a + b, vec4(1.0));
-        if (energy <= 1e-5)
-            support = 0.0;
-    }
+    float support = worldGatherGuide(point, a, b);
     bool available = support > 0.03;
     if (!weakMatch && !available)
         return false;
@@ -248,8 +275,8 @@ bool guideProbabilities(ScreenView view, GatherPoint point, uint slot, out vec4 
     if (available)
     {
         float trust = smoothstep(0.03, 0.45, support);
-        lower = mix(lower, a / energy, trust);
-        upper = mix(upper, b / energy, trust);
+        lower = mix(lower, a / support, trust);
+        upper = mix(upper, b / support, trust);
     }
     // Fade back toward an even allocation as the depth-matched history matures.
     float guidedMass = 0.68 * transition;

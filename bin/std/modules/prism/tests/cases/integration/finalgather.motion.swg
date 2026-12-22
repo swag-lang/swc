@@ -94,6 +94,7 @@ func arcadeWallLuminance(color: Color)->f32
     let total      = cast(f32, settling.count * Width * WallRows)
     let darkRate   = 100.0 * cast(f32, dark) / total
     let brightRate = 100.0 * cast(f32, bright) / total
+    Console.printf("arcade wall after turn: dark % percent, bright % percent\n", darkRate, brightRate)
     Swag.check(darkRate < 1.7, Format.toString("dark patches cover % percent of the measured wall pixels after the turn", darkRate))
     Swag.check(brightRate < 8, Format.toString("bright patches cover % percent of the measured wall pixels after the turn", brightRate))
 }

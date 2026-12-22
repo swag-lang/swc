@@ -1,8 +1,8 @@
 // Temporal anti-aliasing (Karis 2014, with the variance clipping of Salvi 2016): resolves the
 // sub-pixel jitter of the projection over frames, after lighting and before post-processing.
 //
-// Each texel uses its own surface motion and reads the history there with a Catmull-Rom
-// filter of five bilinear taps, which keeps it sharp under resampling. The history is clipped
+// Each texel uses its own surface motion and reads the history there with a cubic
+// filter of five bilinear taps. The history is clipped
 // toward the mean of the current neighborhood, in YCoCg and coverage, within `clipGamma`
 // deviations and its bounding box, so that what the scene no longer shows cannot ghost; then the
 // current raster samples accumulate in their pixel at rest to preserve subpixel detail, with luminance
@@ -90,19 +90,21 @@ void main()
     // The current neighborhood: its moments in YCoCg and coverage, and its bounds.
     ivec2 last    = ivec2(size) - 1;
     vec2  uv      = texelCenter(p, size);
-    // Gather the current color at the unjittered output position. Without this shift,
-    // a texture edge moves with the jitter even while geometry and history are still.
-    vec4  current = sampleTexture(pc.color, view.samplers.y, uv + view.jitter.xy * 0.5, 0.0);
+    vec4 current = vec4(0.0);
     bool masked = (pc.flags & Reactive) != 0u;
     bool cut = (pc.flags & CutTested) != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
     bool valid = (pc.flags & HistoryValid) != 0u && !cut;
     // Without history the jitter-corrected sample is final. Transparent
     // draws still need to publish their mask for the next frame.
-    if (!valid && !masked)
+    if (!valid)
     {
-        imageStore(IMAGE_RGBA16F(pc.destination), p, current);
-        imageStore(IMAGE_RGBA16F(pc.samplesOut), p, vec4(1.0, 0.0, 0.0, 0.0));
-        return;
+        current = sampleTexture(pc.color, view.samplers.y, uv + view.jitter.xy * 0.5, 0.0);
+        if (!masked)
+        {
+            imageStore(IMAGE_RGBA16F(pc.destination), p, current);
+            imageStore(IMAGE_RGBA16F(pc.samplesOut), p, vec4(1.0, 0.0, 0.0, 0.0));
+            return;
+        }
     }
 
     vec4  m1      = vec4(0.0);
@@ -119,6 +121,8 @@ void main()
         {
             ivec2 q     = clamp(p + ivec2(x, y), ivec2(0), last);
             vec4  color = fetchTexel(pc.color, q, 0);
+            if (x == 0 && y == 0 && valid)
+                current = color;
             vec4  value = toYCoCg(color);
             if (masked)
             {
@@ -176,15 +180,25 @@ void main()
     // At rest every raster sample already lies inside this pixel's footprint. Reconstructing
     // it at the center would also mix in the adjacent pixels before the temporal average.
     float moving = smoothstep(0.0, 1.0, length(motion * size));
+    // Both the jitter correction and the reprojected history resample a moving
+    // edge. Steepen the cubic only where opposite neighbors agree on a slope.
+    // Isolated highlights, flat neighborhoods and still pixels keep Catmull-Rom.
+    vec2 gradient = vec2(lumas[5] - lumas[3], lumas[7] - lumas[1]);
+    vec2 diagonal = vec2(lumas[8] - lumas[0], lumas[6] - lumas[2]);
+    vec2 across = vec2(diagonal.x - diagonal.y, diagonal.x + diagonal.y);
+    // A contrast floor relative to the local illumination keeps noise in
+    // nearly uniform shadow from looking like a well-defined edge.
+    float span = lumaHigh - lumaLow;
+    float contrast = smoothstep(0.08, 0.28, span / max(lumaHigh, 1e-5));
+    float detail = moving * contrast * clamp(dot(gradient, across) / max(span * span, 1e-10), 0.0, 1.0);
     if (valid)
     {
-        // In motion the current color is read at the unjittered center with a Catmull-Rom filter,
+        // In motion the current color is read at the unjittered center with a cubic filter,
         // bounded by the neighborhood so that its lobes do not ring: a bilinear read would average
         // up to four texels and soften every frame the history then keeps.
-        current = fetchTexel(pc.color, p, 0);
         if (moving > 0.0)
         {
-            vec4 sharp = sampleCatmullRom(pc.color, view.samplers.y, uv + view.jitter.xy * 0.5, size);
+            vec4 sharp = sampleCubicHistory(pc.color, view.samplers.y, uv + view.jitter.xy * 0.5, size, 0.5 + 0.45 * detail);
             sharp = max(fromYCoCg(clamp(toYCoCg(sharp), low, high)), vec4(0.0));
             current = mix(current, sharp, moving);
         }
@@ -227,7 +241,7 @@ void main()
         ivec2 previousSize = textureExtent(pc.history, 0);
         bool sameTexel = all(equal(motion, vec2(0.0))) && all(equal(previousSize, ivec2(size)));
         vec4 history   = sameTexel ? fetchTexel(pc.history, p, 0) :
-                         sampleCatmullRom(pc.history, view.samplers.y, previous, vec2(previousSize));
+                         sampleCubicHistory(pc.history, view.samplers.y, previous, vec2(previousSize), 0.5 + 0.25 * detail * visible);
         history = max(history, vec4(0.0));
         history.rgb   *= view.exposure.z;
 
@@ -329,7 +343,9 @@ void main()
         // frame resamples a moving history, which blurs it: it keeps less as the motion grows, as
         // the temporal upscaler does, so that a moving texture stays sharp.
         float travelled     = length(motion * size);
-        float motionBlend   = min(pc.blend * (1.0 + 0.125 * travelled), 0.5);
+        // A flat patch has no edge to catch up with. Keep more of its valid
+        // history while moving, without slowing disocclusions or reactive draws.
+        float motionBlend   = min(pc.blend * (1.0 + 0.125 * travelled * contrast), 0.5);
         float steady        = max(1.0 / samples, mix(1.0 / RestSamples, motionBlend, settling));
         float blend         = mix(steady, 1.0, shown);
         samples = min(samples, 1.0 / blend);

@@ -47,10 +47,10 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
         let lighting = Viewers.Model.renderSettings(view.prism.render, ref view.settings, view.hasSceneLights, .None, sunlight: view.sunlight)
         Swag.check(view.hasSceneLights and lighting.autoExposure.enabled,
                    Format.toString("%: the authored light rig lost its automatic exposure", name))
-        Swag.check(lighting.toneMapper == .Aces and
+        Swag.check(lighting.toneMapper == Prism.HighQualitySettings.toneMapper and
                    not lighting.solarSky.enabled and
                    lighting.environmentIntensity >= 0.35,
-                   Format.toString("%: the opening view needs filmic tone mapping and HDR fill over the authored lights", name))
+                   Format.toString("%: the opening view needs Prism's default tone mapping and HDR fill over the authored lights", name))
     }
 
     discard host.render(window)

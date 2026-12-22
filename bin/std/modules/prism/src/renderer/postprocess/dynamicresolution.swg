@@ -2,22 +2,22 @@
 
 using Core, Core.Math
 
-// Chooses the render scale of the frames to come from the time the last ones took, so that
-// frames stay within [[Prism.ResolutionSettings.targetMs]] (std.prism.034).
+// Chooses a bounded render scale from recent frame times.
 //
 // The cost of the scene passes grows with the pixels they shade, the square of the scale: a frame
 // that took `t` milliseconds at scale `s` would take the target time at about
-// `s * sqrt(target / t)`. The controller smooths the times it is given, then lowers the scale at
-// once, to the step under that estimate, when frames take longer than the target; it raises the
-// scale one step at a time, and only after [[Prism.DynamicResolution.RaiseFrames]] frames have had
-// room for it with a margin, so that a scale near the budget does not oscillate. It ignores the
+// `s * sqrt(target / t)`. The controller lowers the scale only after consecutive frames exceed
+// [[Prism.ResolutionSettings.targetMs]]. The renderer allows a longer transient during fast
+// camera motion to preserve detail while temporal reconstruction has less usable history.
+// The scale rises one step at a time when the next step fits with a margin. It ignores the
 // times of its first [[Prism.DynamicResolution.SettleFrames]] frames, and as many after a change,
 // which were measured before the change reached the GPU.
 //
 // The scale moves by [[Prism.DynamicResolution.Step]] down from the settings' largest scale, and
 // stays within their bounds, so that the render size changes only when a step is crossed. A [[Prism.Renderer]] with
-// [[Prism.ResolutionSettings.dynamic]] feeds its own controller; a program that measures its frames
-// another way can run one and give its scale to [[Prism.Renderer.setRenderScale]].
+// [[Prism.ResolutionSettings.dynamic]] feeds its own controller from GPU timings. Without
+// GPU timings a program can supply its own measurements to [[Prism.DynamicResolution.update]]
+// and give the scale to [[Prism.Renderer.setRenderScale]].
 struct DynamicResolution
 {
     public readonly
@@ -25,11 +25,17 @@ struct DynamicResolution
         scale: f32 = 1     // Render scale of the frames to come.
     }
 
-    averageMs:    f32     // Smoothed frame time at the current scale, or zero before sampling.
-    settle:       u32 = DynamicResolution.SettleFrames     // Frames whose time is ignored.
-    roomy:        u32     // Consecutive frames that had room for a larger scale.
-    outputPixels: f64     // Area of the last output used by the renderer.
-    resizePixels: f64     // Scene pixel budget carried through consecutive resizes until timings settle.
+    averageMs:     f32     // Smoothed frame time during recovery.
+    settle:        u32 = DynamicResolution.SettleFrames     // Frames whose time is ignored.
+    roomy:         u32     // Consecutive frames that had room for a larger scale.
+    overBudget:    u32
+    fastestOverMs: f32
+    motionFrames:  u32
+    previousEye:   Vector3
+    previousBack:  Vector3
+    previousFov:   f32
+    outputPixels:  f64     // Area of the last output used by the renderer.
+    resizePixels:  f64     // Scene pixel budget carried through consecutive resizes until timings settle.
 }
 
 impl DynamicResolution
@@ -40,11 +46,11 @@ impl DynamicResolution
     // Frames whose time is ignored after a change: those already in flight when it was made.
     const SettleFrames = 4_u32
 
-    // Consecutive frames with room for a larger scale before the scale rises one step.
-    const RaiseFrames = 30_u32
+    // Consecutive frames with room for a larger scale. A large margin halves this wait.
+    const RaiseFrames = 12_u32
 
     // Share of the target time a raised scale must still fit in, so that it does not fall back.
-    const Headroom = 0.85_f32
+    const Headroom = 0.93_f32
 
     // Weight of a new frame time in the smoothed one.
     const Smoothing = 0.25_f32
@@ -70,14 +76,17 @@ impl DynamicResolution
     {
         .setScale(snapped(scale, settings))
         .outputPixels = 0
+        .previousFov  = 0
+        .motionFrames = 0
     }
 
-    // Takes the time `frameMs` of a frame rendered at the current scale and moves the scale toward
-    // the one that fits the target of `settings`; returns whether the scale changed.
+    // Updates the scale from one measurement in milliseconds and returns whether it changed.
     //
-    // A scale outside the bounds or the steps of `settings`, as after they or the target's size
-    // changed, is brought to them first. Without [[Prism.ResolutionSettings.dynamic]], or for a time that is not positive, the
-    // scale stays.
+    // The controller first enforces the bounds and steps of `settings`. It ignores nonpositive
+    // measurements and holds the scale when [[Prism.ResolutionSettings.dynamic]] is off.
+    // Three consecutive overruns confirm a drop. During fast camera motion the renderer
+    // requires eight and limits the drop to one step. The recovery wait halves when the
+    // estimated time at the next step fits within 75% of the budget.
     mtd update(frameMs: f32, settings: ResolutionSettings)->bool
     {
         let bounded = snapped(.scale, settings)
@@ -99,14 +108,27 @@ impl DynamicResolution
         }
 
         .resizePixels = 0
-        .averageMs    = .averageMs > 0 ? Math.lerp(.averageMs, frameMs, Smoothing) : frameMs
-
-        // Over the budget: down at once to the step that fits.
         let target = settings.targetMs
-        if .averageMs > target
+        if frameMs > target
         {
-            .roomy = 0
-            let lower = stepAtMost(.scale * Math.sqrt(target / .averageMs), settings)
+            // Even the fastest frame in the run must justify the drop. A single
+            // upload or pipeline stall cannot determine the size of the next grid.
+            .roomy         = 0
+            .averageMs     = 0
+            .fastestOverMs = .overBudget ? Math.min(.fastestOverMs, frameMs) : frameMs
+            .overBudget += 1
+            if .overBudget < (.motionFrames ? 8 : 3)
+            {
+                return false
+            }
+
+            .overBudget = 0
+            var lower = stepAtMost(.scale * Math.sqrt(target / .fastestOverMs), settings)
+            if .motionFrames
+            {
+                lower = Math.max(lower, snapped(.scale - Step, settings))
+            }
+
             if lower >= .scale
             {
                 return false
@@ -116,17 +138,20 @@ impl DynamicResolution
             return true
         }
 
-        // Within it: up one step, once frames have had room for it for a while.
+        .overBudget = 0
+        .averageMs  = .averageMs > 0 ? Math.lerp(.averageMs, frameMs, Smoothing) : frameMs
         let higher = snapped(.scale + Step, settings)
-        let fits   = .scale * Math.sqrt(target * Headroom / .averageMs) >= higher
-        if higher <= .scale or not fits
+        let ratio  = higher / .scale
+        let nextMs = .averageMs * ratio * ratio
+        if higher <= .scale or nextMs > target * Headroom
         {
             .roomy = 0
             return false
         }
 
         .roomy += 1
-        if .roomy < RaiseFrames
+        let waitFrames = nextMs <= target * 0.75 ? RaiseFrames / 2 : RaiseFrames
+        if .roomy < waitFrames
         {
             return false
         }
@@ -150,12 +175,41 @@ private impl DynamicResolution
         .averageMs    = 0
         .settle       = SettleFrames
         .roomy        = 0
+        .overBudget   = 0
         .resizePixels = 0
     }
 }
 
 internal impl DynamicResolution
 {
+    // Estimate motion as a share of the vertical field of view, using the
+    // target distance for translation. Keep the guard for timings in flight.
+    mtd observeCamera(camera: OrbitCamera)
+    {
+        let back = camera.axes().back
+        let eye  = camera.target + back * camera.distance
+        let fov  = camera.verticalFov.radians
+        if .previousFov > 0
+        {
+            let angle = fov * 0.025
+            let step  = angle * camera.distance
+            if (back - .previousBack).lengthSquared() > angle * angle or
+               (eye - .previousEye).lengthSquared() > step * step or
+               Math.abs(fov - .previousFov) > angle
+            {
+                .motionFrames = SettleFrames + 1
+            }
+            else if .motionFrames
+            {
+                .motionFrames -= 1
+            }
+        }
+
+        .previousEye  = eye
+        .previousBack = back
+        .previousFov  = fov
+    }
+
     // Carries the scene pixel budget to a new output size and waits for fresh GPU timings.
     mtd resize(width, height: u32, settings: ResolutionSettings)->bool
     {

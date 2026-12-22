@@ -70,6 +70,7 @@ func arcadeGiDistance(a, b: *const ArcadeGiReading)->f32
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {quality: .High})
     renderer.settings.resolution.targetMs   = 0     // Force each scale without following the clock.
+    renderer.settings.resolution.minScale   = 0.5
     renderer.settings.autoExposure.enabled  = false
     renderer.settings.screenSpace.debugView = .IndirectDiffuse
     expect renderer.upload(ref scene)
@@ -176,6 +177,7 @@ func accumulatedScreenShare(gpu: IDevice, graph: *const RenderGraph, name: strin
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {quality: .High})
     renderer.settings.resolution.targetMs  = 0     // Force each scale through the dynamic renderer without following the clock.
+    renderer.settings.resolution.minScale  = 0.5
     renderer.settings.autoExposure.enabled = false
     expect renderer.upload(ref scene)
     let target = expect gpu.createTarget({width: 193, height: 145})
@@ -187,8 +189,10 @@ func accumulatedScreenShare(gpu: IDevice, graph: *const RenderGraph, name: strin
         expect renderer.render(ref world, camera, target, {})
     }
 
-    let histories = ["gather history length", "ambient occlusion history length", "reflection history length", "traced reflections history length", "upscale weights"]
-    var warm: [5] f32
+    // The unified trace owns a single reflection history. The screen-only
+    // path is checked separately below, after switching off scene traversal.
+    let histories = ["gather history length", "ambient occlusion history length", "traced reflections history length", "upscale weights"]
+    var warm: [4] f32
     for name, index in histories
     {
         warm[index] = accumulatedScreenShare(gpu, ref renderer.graph, name)
@@ -207,6 +211,21 @@ func accumulatedScreenShare(gpu: IDevice, graph: *const RenderGraph, name: strin
             let accumulated = accumulatedScreenShare(gpu, ref renderer.graph, name)
             Swag.check(accumulated > warm[index] * 0.5, Format.toString("% at scale % retains a share of % (was %)", name, scale, accumulated, warm[index]))
         }
+    }
+
+    renderer.settings.tracedReflections.enabled = false
+    for 12
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let screen = accumulatedScreenShare(gpu, ref renderer.graph, "reflection history length")
+    Swag.require(screen > 0, "screen-only reflection history")
+    for scale in [0.5_f32, 1, 0.85]
+    {
+        renderer.setRenderScale(scale)
+        expect renderer.render(ref world, camera, target, {})
+        Swag.check(accumulatedScreenShare(gpu, ref renderer.graph, "reflection history length") > screen * 0.5)
     }
 
     // With spatial upscaling, temporal AA still accumulates on the changing render grid.

@@ -106,14 +106,17 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
   `g-buffer` 9.5–12.0 ms, `adaptive final gather` 8.3–9.8 ms and `traced reflection trace`
   8.3–9.2 ms. The `forward` timing includes the visibility-buffer resolve, opaque draws and the
   background when enabled. The G-buffer averaged 10.2 ms in both 739×384 captures.
-- Evidence: every level but `Reference` now turns dynamic resolution on (`setQuality`). The
-  controller follows the GPU time of the frame, or its critical path when the frame is not timed
-  (`FrameMeasure.of`), not the interval between presents. It ignores its first 4 frames, so a
-  test of a few frames keeps its size. `Reference`, the render benchmark (`applyQuality` in
-  `prismbench.swg`) and `probecourtyard.swg`, which renders 124 frames at High, keep a fixed size.
-  A device that holds `targetMs` (16.6 ms) stays at the largest size.
+- Evidence: `FrameMeasure.of` takes GPU timings only. After four settling frames the controller
+  requires three consecutive overruns, or eight with a one-step limit during rapid motion.
+  Recovery takes six or twelve measurements per step. Low and Medium target 60 fps with
+  floors of 50% and 60% per axis. High and UltraHigh target 30 fps with floors of 75% and 85%.
+  Reference stays fixed. Each floor is relative to the preset's largest allowed render size.
+- Evidence: two 51-second Bistro camera 2 runs in Scope Release at 1347 × 699, High,
+  sampled every 250 ms, reached native size on 50 of 205 samples before the change and
+  103 of 205 after. The minimum rose from 559 to 594 lines. GPU time sampled every 500 ms
+  rose from a median 27.1 ms to 28.6 ms. These runs used the discrete GPU.
 - Next: measure the Bistro exterior at High on the Arc, at rest and in motion, with the scale the
-  controller settles on. It should stop at the preset's `minScale` (0.5).
+  controller settles on. Measure the frame time at the preset's floor of 0.75 if it saturates.
 - Next: a crossed step changes the render size, and the histories at that size start over
   (`RenderGraph.isHistoryValid`): the final gather, the emissive lighting, the reflections and the
   fog converge again from one frame. Reproject them across a change of scale, or keep the

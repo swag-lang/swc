@@ -38,16 +38,29 @@ vec3 reflectedIndirectLight(TraceSurface s, vec3 wo)
     vec3 metal      = iblGgxReflectance(nv, s.roughness, fab, s.baseColor, 1.0);
     vec3 albedo     = (1.0 - dielectric) * s.baseColor * (1.0 - s.metallic);
     vec3  mirror    = reflect(-wo, s.normal);
-    vec3  irradiance = traceEnvironmentRadiance(s.normal) * TracePi;
-    vec3  radiance   = traceEnvironmentRadiance(mirror);
+    vec4 probes = vec4(0.0);
+    vec3 reflected = vec3(0.0);
+    vec4 sky = vec4(0.0);
     if (passParams.z != 0u)
     {
-        // Both directions use the same receiver, visibility and cascade weights.
-        vec3 reflected;
-        vec4 probes = sampleProbeLobes(s.position, s.normal, s.normal, mirror, true, true, reflected);
-        irradiance = mix(irradiance, probes.rgb, probes.a);
-        radiance   = mix(radiance, reflected / ProbePi, probes.a);
+        // Bias visibility along the geometric normal, as for the screen hit.
+        probes = sampleProbeTransport(s.position, s.geometric, s.normal, mirror, true, true, reflected, sky);
     }
 
-    return s.emission + albedo * irradiance / TracePi + mix(dielectric, metal, s.metallic) * radiance;
+    vec3 diffuse = probes.rgb / ProbePi;
+    vec3 radiance = (reflected + sky.rgb) / ProbePi;
+    if (probes.a < 1.0)
+    {
+        // A partially covered hit can already see a blocked sky. Match the
+        // raster fallback so switching between screen and world rays does
+        // not alternately light and shadow the same surface.
+        float confidence = smoothstep(0.0, 0.02, probes.a);
+        vec3 environment = traceEnvironmentRadiance(s.normal);
+        vec3 fallback = mix(environment, min(environment, diffuse), confidence);
+        diffuse = mix(fallback, diffuse, probes.a);
+        float visibility = mix(1.0, clamp(sky.a, 0.0, 1.0), confidence);
+        radiance = mix(traceEnvironmentRadiance(mirror) * visibility, radiance, probes.a);
+    }
+
+    return s.emission + albedo * diffuse + mix(dielectric, metal, s.metallic) * radiance;
 }

@@ -67,8 +67,9 @@ PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANC
 #define materialTexture(map, uv) texture(map, uv, viewport.w)
 #endif
 
-// Filter the normal distribution over the actual shading footprint. A negative
-// upscaling bias here aliases the BRDF before temporal reconstruction sees it.
+// Filter scalar lobe parameters over the shading footprint. Keep normal
+// maps (including their separate Z plane) at the detail of the base color.
+// filteredRoughness accounts for their unresolved slopes and derivatives.
 #ifdef PASS_VISIBILITY_RESOLVE
 #define lobeTexture(map, uv) textureGrad(map, uv, resolveUvDx, resolveUvDy)
 #else
@@ -263,7 +264,7 @@ vec3 decodeNormalMap(vec3 mapped, vec2 uv, int slot)
     uint normalZ = uint(matTextures[slot * 2 + 1].w);
     if (normalZ != 0u && (uint(matEmissive.w) & (1u << uint(slot))) == 0u)
     {
-        mapped.b = lobeTexture(prismTexture2D(none, normalZ, MATERIAL_RECORD.maps[slot].y), uv).r;
+        mapped.b = materialTexture(prismTexture2D(none, normalZ, MATERIAL_RECORD.maps[slot].y), uv).r;
     }
 
     // A two-channel normal map has zero blue, including in cooked packs whose source
@@ -299,7 +300,7 @@ vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng, out float slo
 // Build the neighboring frame from the same triangle as the center,
 // even where another primitive occupies the neighboring pixel.
 #define resolveMapNormal(map, uv, offset, slot, scale, ng, tangent) \
-    resolveTiltedNormal(decodeNormalMap(lobeTexture(map, (uv) + (offset)).rgb, (uv) + (offset), slot), scale, ng, tangent)
+    resolveTiltedNormal(decodeNormalMap(materialTexture(map, (uv) + (offset)).rgb, (uv) + (offset), slot), scale, ng, tangent)
 vec3 resolveTiltedNormal(vec3 mapped, float scale, vec3 ng, vec4 tangent)
 {
     vec3 t = tangent.xyz - ng * dot(ng, tangent.xyz);
@@ -391,7 +392,7 @@ MaterialInfo evaluateMaterial(Surface s)
     if (hasFrame)
     {
         vec2 uv = materialTexCoord(s, SlotNormal);
-        vec3 mapped = decodeNormalMap(lobeTexture(normalMap, uv).rgb, uv, SlotNormal);
+        vec3 mapped = decodeNormalMap(materialTexture(normalMap, uv).rgb, uv, SlotNormal);
         m.n = tiltNormal(mapped, matSurface.z, m.t, m.b, m.ng, normalVariance);
 #ifdef PASS_VISIBILITY_RESOLVE
         resolveNormalDx = resolveQuadStep.x * (resolveMapNormal(normalMap, uv, resolveQuadStep.x * resolveUvDx, SlotNormal, matSurface.z, nx, resolveTangentX) - m.n);
@@ -483,7 +484,7 @@ MaterialInfo evaluateMaterial(Surface s)
     if (hasFrame)
     {
         vec2 uv = materialTexCoord(s, SlotClearcoatNormal);
-        vec3 mapped = decodeNormalMap(lobeTexture(clearcoatNormalMap, uv).rgb, uv, SlotClearcoatNormal);
+        vec3 mapped = decodeNormalMap(materialTexture(clearcoatNormalMap, uv).rgb, uv, SlotClearcoatNormal);
         m.clearcoatNormal = tiltNormal(mapped, matClearcoat.z, m.t, m.b, m.ng, coatVariance);
 #ifdef PASS_VISIBILITY_RESOLVE
         resolveNormalDx = resolveQuadStep.x * (resolveMapNormal(clearcoatNormalMap, uv, resolveQuadStep.x * resolveUvDx, SlotClearcoatNormal, matClearcoat.z, nx, resolveTangentX) - m.clearcoatNormal);
@@ -939,7 +940,14 @@ vec3 probeSpecularLight(vec3 direction, float roughness, vec3 localIrradiance, v
     // reopen a blocked environment channel, even on a polished conductor.
     float visible = clamp(sky.a, 0.0, 1.0);
     vec3 local = localIrradiance / Pi * (1.0 - nearEmissiveCoverage);
-    vec3 filtered = mix(environment * visible, sky.rgb / Pi, smoothstep(0.5, 1.0, roughness));
+    float roughBlend = smoothstep(0.5, 1.0, roughness);
+    vec3 filtered = mix(environment * visible, sky.rgb / Pi, roughBlend);
+#ifdef PASS_OPAQUE
+    // At broad lobes the probe also averages local light across nearby
+    // blockers. Apply the receiver's contact visibility to that share.
+    // A polished reflection keeps the directional local light intact.
+    local *= mix(1.0, nearVisibility, roughBlend);
+#endif
     fallback *= mix(1.0, visible, probeSkyConfidence(coverage));
     return mix(fallback, local + filtered * nearVisibility, coverage);
 }
@@ -1233,9 +1241,11 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
             vec4 state = texelFetch(prismTextures2D[nonuniformEXT(contactShadows.w)], ivec2(gl_FragCoord.xy), 0);
             float shortHistory = 1.0 - smoothstep(2.0, 10.0, state.x);
             float recentMotion = smoothstep(0.05, 0.6, state.w);
-            // Reprojection can keep a long history even when the new rays repeatedly see less light.
+            // A long history can survive a turn while its directions are
+            // still settling. Support a large deficit during that interval
+            // and give the probes more weight if the loss persists.
             float losingLight = smoothstep(0.1, 0.55, -state.z);
-            float uncertain = max(0.55 * shortHistory, recentMotion * mix(0.12, 0.45, losingLight));
+            float uncertain = max(0.55 * shortHistory, recentMotion * mix(0.24, 0.45, losingLight));
             if (uncertain > 0.0)
             {
                 const vec3 luma = vec3(0.2126, 0.7152, 0.0722);

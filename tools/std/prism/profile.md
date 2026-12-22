@@ -138,3 +138,80 @@ absolute path to the trace. `scope.model.openProfileTimeline` opens it in Scope.
 target, `scope.trace.setRange` accepts `--start-us` and `--end-us` measured from the beginning
 of the trace. A different Prism host can register the capture commands with `Prism.ViewCommands`.
 The host decides when to render, so a stopped, hidden, or idle view can produce zero frames.
+
+## Check reflection changes in motion
+
+Run the Vulkan image tests alongside the pass timings. A graph test can verify that the
+renderer schedules one trace and one history while missing changes to the light they carry.
+
+```sh
+python tools/tool.py std test prism -bc release --test-tag integration.renderer.vulkan --test-file cases/integration/tracedreflections.swg --test-file cases/integration/forgereflections.swg --test-file cases/integration/screenspace.swg
+python tools/tool.py std test prism -bc release --test-tag integration.renderer.vulkan --test-file cases/integration/finalgather.motion.swg --test-file cases/integration/finalgather.scale.swg --test-file cases/integration/upscaling.swg
+```
+
+The rotating floor tests use the High reflection settings. One follows a polished strip
+between matte neighbors. The other follows the same floor points under thin emitters
+through a turn and a forward move. It checks brightness and mean absolute change
+separately for each motion. The forge
+checks sky leakage under a roof. The screen-space tests include a rough metal corner
+and an open floor. The gather tests check how a wall settles after a turn and a translation
+and how each active history survives render scale changes. High uses one shared reflection
+history. Disable traced reflections to exercise the separate screen-only history.
+
+For a scene comparison, record the revision, camera, preset, output **and** internal sizes.
+Wait for `prism.view.cookStats` to report no queued or active work and check for failures.
+Keep cold loading separate. Capture a still interval, a turn about a fixed eye, then a
+translation and a stop. Compare the same projected surface points on each frame. Record
+the mean brightness alongside the variation so a missing reflection cannot pass for a
+stable one. A fixed screen rectangle during a turn measures different parts of the scene.
+
+For Bistro Exterior in Swag Scope, check the names with `scope.model.camera.get`.
+Start with Scooter at rest. Select the authored 51-second streaming route with
+`scope.model.camera.select --camera=2` and let it run continuously. Watch the shaded
+paving as the camera advances at 9.5–12.35 seconds, the pause at 16–17.4 seconds
+and the rapid turn at 18–20.8 seconds. Stepping the camera with individual commands
+can leave several still frames between poses and hide instability. For each segment
+record the frame count and motion in pixels. Check detail on the railings as well as
+flicker in the shadows. A smoother image can also mean lost detail.
+
+For the shaded paving by the door at 10.8–12.25 seconds, repeat the route
+with at least two starting frame numbers. Match those numbers across builds.
+The GGX directions depend on the frame even at identical camera poses.
+Measure both the change between consecutive views after compensating for
+ground motion and the difference between repeated runs at the same pose.
+Check mean brightness and the contrast of persistent joints separately.
+Clamping a rare bright hit can hide noise by darkening the whole reflection.
+Keep the narrow reflections in the Arcade turn and the moving glossy floor
+in the Vulkan checks when changing ray reuse.
+
+For a reproducible material comparison, check streaming at the first pose
+and during capture. Discard a run if visible textures are missing or still
+using coarse mips. Record the actual panorama set by the viewer, the sun,
+the exposure and the internal and output resolutions. A camera match alone
+is insufficient. In the Bistro Exterior GLB, the large cobbles by the green
+door use a metallic factor of 0.4 and roughness of about 0.302, inherited
+from the Phong conversion. Keep both values and the normal map in the
+reference renderer.
+
+Isolate the environment on world misses separately from lighting on hits
+and screen reuse. Compare the same ground points in each run. For Cycles,
+multiply the sum of direct and indirect glossy passes by glossy color,
+and do the same for diffuse. Compare the share of linear luminance before
+tone mapping. For sharpness, compare signed gradients at the strongest
+reference edges. A bright reflection that reverses the contrast of a
+joint can increase gradient magnitude while destroying the relief.
+
+For an uneven turn, check the camera before changing a temporal filter. Sample
+`get_camera` through the rotation. Match each `displayedRevision` to the yaw read
+at that `cameraRevision`, unwrap angles across 180 degrees and compare angular
+steps between consecutive painted frames. The current yaw can be several requests
+ahead of the image. Report missing observations separately. A `displayedRequest`
+increment greater than the `frame` increment means some requests never reached
+the screen. On the CPU readback path, two reserved copies and one pending pose
+fill the pipeline. Submitting another pose can replace the pending one.
+
+Time a separate run without image readbacks. Compare median and p95 frame intervals and
+the GPU span from first start to last finish per frame. Overlapping queues make the sum
+of pass times misleading. Record GPU clocks, power limits and other workloads. When
+unrelated passes slow together, rerun the previous revision under the same conditions
+before attributing the frame time change to a shader.

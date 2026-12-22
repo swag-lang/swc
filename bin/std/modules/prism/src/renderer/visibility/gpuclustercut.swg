@@ -3330,6 +3330,23 @@ impl Renderer
             {
                 streamed.scale = Math.max(streamed.scale, cast #bit (f32, feedback[3]))
                 streamed.seen  = true
+
+                // Even when the gate chose the classic draw, it still needs the
+                // root to make the same choice next frame. Otherwise expiration
+                // switches a visible instance back to CPU LOD selection. Refresh
+                // only resident pages, leaving their eviction priority unchanged.
+                let dag = ref streamed.clusters
+                if not dag.isEmpty()
+                {
+                    let root = dag.groups[dag.root()]
+                    for child in root.firstChild until root.firstChild + root.childCount
+                    {
+                        if dag.clusters[child].resident
+                        {
+                            dag.clusters[child].needed = streaming.plans
+                        }
+                    }
+                }
             }
             else
             {

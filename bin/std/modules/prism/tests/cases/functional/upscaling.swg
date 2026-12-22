@@ -57,9 +57,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     return {maxScale: 1, minScale: 0.25, dynamic: true, targetMs: targetMs}
 }
 
-// The controller starts at the largest scale, ignores the frames in flight after a change, drops
-// at once to the step that fits a frame over budget, and climbs back one step at a time once
-// frames have room for it.
+// One stall cannot set the scale, even when followed by a real overload.
 #test
 {
     let settings = dynamicSettings(10)
@@ -72,6 +70,10 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
         Swag.require(not control.update(20, settings))
     }
 
+    Swag.require(not control.update(100, settings))
+    Swag.require(not control.update(8, settings) and control.scale == 1)
+    Swag.require(not control.update(100, settings))
+    Swag.require(not control.update(20, settings))
     Swag.require(control.update(20, settings))
     Swag.require(control.scale == 0.7, "the scale fits the pixels of the budget, on its steps")
 
@@ -82,7 +84,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     }
 
     // Frames well within the budget raise the scale one step, after a while.
-    for DynamicResolution.RaiseFrames - 1
+    for DynamicResolution.RaiseFrames / 2 - 1
     {
         Swag.require(not control.update(4, settings))
     }
@@ -103,6 +105,58 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     Swag.require(Math.isEqualEpsilon(control.scale, 0.75, 1e-5))
 }
 
+// A small margin allows a return to native after a longer confirmation.
+#test
+{
+    let settings = dynamicSettings(10)
+    var control: DynamicResolution
+    control.reset(0.95, settings)
+    for DynamicResolution.SettleFrames + DynamicResolution.RaiseFrames - 1
+    {
+        Swag.require(not control.update(8, settings))
+    }
+
+    Swag.require(control.update(8, settings) and control.scale == 1)
+}
+
+// Moving quickly needs more confirmation and limits the loss to a step.
+// A sustained overload still reaches the preset floor, never below it.
+#test
+{
+    var preset: RenderSettings
+    preset.setQuality(.High)
+    let settings = preset.resolution
+    for turn in [false, true]
+    {
+        var control: DynamicResolution
+        var camera = OrbitCamera{distance: 4, verticalFov: Angle.fromDegrees(45)}
+        for frame in DynamicResolution.SettleFrames + 8
+        {
+            if turn
+            {
+                camera.yaw += Angle.fromDegrees(3)
+            }
+            else
+            {
+                camera.target.z -= 0.2
+            }
+
+            control.observeCamera(camera)
+            let changed = control.update(80, settings)
+            Swag.require(changed == (frame == DynamicResolution.SettleFrames + 7))
+        }
+
+        Swag.require(Math.isEqualEpsilon(control.scale, 0.95, 1e-5))
+        for 40
+        {
+            control.observeCamera(camera)
+            discard control.update(80, settings)
+        }
+
+        Swag.require(control.scale == 0.75)
+    }
+}
+
 // The scale stays within the bounds of the settings, its steps counting down from the largest
 // scale, and does not move without dynamic resolution.
 #test
@@ -121,6 +175,8 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
         discard control.update(100, settings)
     }
 
+    Swag.require(not control.update(100, settings))
+    Swag.require(not control.update(100, settings))
     Swag.require(control.update(100, settings) and control.scale == 0.5)
 
     settings.dynamic = false
@@ -177,7 +233,7 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
 
     // A request below the settings' bounds stops at them; zero follows the settings again.
     renderer.setRenderScale(0.1)
-    Swag.require(renderer.renderScale() == 0.5)
+    Swag.require(renderer.renderScale() == 0.6)
     renderer.setRenderScale(0)
     renderScreenSpace(ref device, ref renderer, 1, 64, 48)
     Swag.require(renderer.renderScale() == 1)
@@ -210,9 +266,9 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
     }
 
     renderScreenSpace(ref device, ref renderer, 1, 120, 90)
-    Swag.require(renderer.temporal.width == 60 and renderer.temporal.height == 45)
+    Swag.require(renderer.temporal.width == 72 and renderer.temporal.height == 54, "Medium keeps at least 60 percent of each dimension")
     renderScreenSpace(ref device, ref renderer, 1, 160, 120)
-    Swag.require(renderer.temporal.width == 80 and renderer.temporal.height == 60, "the configured floor still applies")
+    Swag.require(renderer.temporal.width == 96 and renderer.temporal.height == 72, "the configured floor still applies")
 
     renderScreenSpace(ref device, ref renderer, 1, 80, 60)
     Swag.require(renderer.temporal.width == 60 and renderer.temporal.height == 45)
@@ -230,6 +286,8 @@ func dynamicSettings(targetMs: f32)->ResolutionSettings
         Swag.require(not control.update(40, settings))
     }
 
+    Swag.require(not control.update(40, settings))
+    Swag.require(not control.update(40, settings))
     Swag.require(control.update(40, settings) and control.scale == 0.25)
     Swag.require(control.resize(80, 60, settings) and control.scale == 0.5, "the resize follows the new pixel budget")
 }

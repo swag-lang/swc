@@ -463,7 +463,10 @@ void main()
     // motion for coverage changes as hits enter or leave the screen.
     vec2 rotation = uv - 0.5 * view.jitter.xy - previousBackgroundCoordinates(view, uv);
     float parallax = length((motion.xy - rotation) * size);
-    float reflectionWidth = 2.0 * lobePixels;
+    // lobePixels projects the GGX half-vector radius. A tilt of that
+    // vector turns the reflected ray through twice the angle. Compare
+    // parallax to the full diameter of the outgoing directions.
+    float reflectionWidth = 4.0 * lobePixels;
     clipWeight = max(clipWeight, smoothstep(0.5, 3.0 + reflectionWidth, parallax));
 #endif
     vec2  previous = previousRasterUV(view, uv, motion.xy, pc.previousDepth);
@@ -589,6 +592,14 @@ void main()
             historyLength = min(historyLength, max(GatherEditLength, float(min(pc.editAge, 65535u)) + 1.0));
 #endif
             float moving = smoothstep(0.0, 1.0, speed);
+#ifdef REFLECTIONS
+            // A pixel of parallax can move a mirror image completely, but
+            // scarcely changes a broad lobe. Use the same projected width
+            // as the clipping and travel tests instead of restarting the
+            // moving blend at one pixel on every advancing frame.
+            moving = mix(moving, smoothstep(0.0, max(1.0, 0.25 * reflectionWidth), parallax), broadLobe);
+            confidence = mix(confidence, 1.0, broadLobe);
+#endif
 #ifdef SURFACE_GATHER
             float steady = mix(1.0 / MaxHistoryLength, 0.65 * pc.blend, moving);
 #else

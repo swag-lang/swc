@@ -9,10 +9,10 @@
 // Fdez-Aguera multiple scattering with a shared table sample.
 vec3 iblGgxReflectance(float nv, float perceptualRoughness, vec2 fab, vec3 f0, float specularWeight)
 {
-    // Roughness-dependent Fresnel.
-    vec3 fr      = max(vec3(1.0 - perceptualRoughness), f0) - f0;
-    vec3 kS      = f0 + fr * pow(1.0 - nv, 5.0);
-    vec3 fssEss  = specularWeight * (kS * fab.x + fab.y);
+    // brdf.frag already integrates Schlick's (1 - V.H)^5 at this view
+    // angle and roughness. Feeding another grazing Fresnel into the scale
+    // term amplifies both the reflection and the loss of diffuse light.
+    vec3 fssEss = specularWeight * (f0 * fab.x + fab.y);
 
     // Energy lost to single scattering, returned by multiple scattering.
     float ems    = 1.0 - (fab.x + fab.y);

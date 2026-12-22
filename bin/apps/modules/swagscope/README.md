@@ -106,8 +106,8 @@ registry. Image, Video, Comic, PDF, Sound and 3D models supply decoded content p
 Model thumbnails use the reader's initial framing and Prism's studio lighting and material shading.
 
 The 3D viewer opens with the scene lights and a photographic HDR sky for ambient light and
-reflections. ACES is the default tone mapper. The model's renderer options expose the tone
-mapper and local exposure strength, which starts at zero while global metering stays on.
+reflections. New views start with Prism's High preset. The model's renderer options expose
+the tone mapper and local exposure strength. Resetting a view restores Prism's defaults.
 In **Light**, choose **Load HDR Sky...** to use an equirectangular Radiance HDR, RGBE or OpenEXR
 panorama for the open view. Switch off **Environment Background** to use it for lighting only.
 The bundled [Overcast Soil (Pure Sky)](https://polyhaven.com/a/overcast_soil_puresky) panorama is

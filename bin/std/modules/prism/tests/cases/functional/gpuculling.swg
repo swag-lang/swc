@@ -552,6 +552,41 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
     Swag.require(after.count == 2 and after[1] == mixed.slot)
 }
 
+// A visible classic draw still uses the cluster root for the GPU decision.
+// Refresh neither its finer children nor roots evicted since the report.
+#test
+{
+    var device:    RecordingDevice
+    let gpu:       IDevice = ref device
+    var streaming: MeshStreaming
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}})
+    renderer.primitives.add({levelCount: 1})
+    renderer.meshStreaming = ref streaming
+    defer renderer.meshStreaming = null
+    streaming.byPrimitive.add(0)
+    streaming.meshes.resize(1)
+    let dag = ref streaming.meshes[0].clusters
+    dag.groups.add({childCount: 1})
+    dag.groups.add({firstChild: 1, childCount: 2})
+    dag.clusters.add({resident: true})
+    dag.clusters.add({resident: true, priority: 2})
+    dag.clusters.add({})
+
+    var frame: ClusterCutFrame
+    frame.casters.add({primitive: 0, room: 3, camera: true})
+    var header: [GpuClusterCut.HeaderWords] u32
+    var report: [ClusterSeedPrimitive.FeedbackWords] u32 = [1, 0, 0, 0, 1, 0, 0]
+    streaming.plans = MeshStreaming.RetainedPlans + 1
+    renderer.readSeedFeedback(ref frame, header, report)
+    Swag.require(dag.clusters[0].needed == 0 and dag.clusters[2].needed == 0)
+    Swag.require(dag.clusters[1].needed == streaming.plans and dag.clusters[1].priority == 2)
+
+    report[0] = 0
+    streaming.plans += 1
+    renderer.readSeedFeedback(ref frame, header, report)
+    Swag.require(dag.clusters[1].needed == streaming.plans - 1)
+}
+
 // A late report of missing detail must repair the affected levels even if the
 // upload was already published. A camera cut never marks a shadow level.
 #test

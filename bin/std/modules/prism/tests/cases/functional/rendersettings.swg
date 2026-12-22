@@ -13,6 +13,7 @@
         Swag.require(settings.screenSpace.diffuse.finalGather == (advanced ? FinalGatherMode.Adaptive : .Off))
         Swag.require(settings.screenSpace.occlusion.enabled == (quality != .Low))
         Swag.require(settings.bloom.intensity == 0.025 and settings.autoExposure.enabled)
+        Swag.require(settings.toneMapper == .PbrNeutral and settings.autoExposure.localStrength == 0.125)
         Swag.require(settings.contactShadows.enabled == (quality != .Low))
         Swag.require(settings.volumetricFog.enabled)
     }
@@ -79,6 +80,7 @@
         settings.setQuality(previous)
         settings.setQuality(.Reference)
         requireReferenceSettings(settings)
+        Swag.require(settings.resolution.minScale == 1 and settings.resolution.maxScale == 1)
 
         var fresh: RenderSettings
         fresh.setQuality(.Reference)
@@ -127,6 +129,7 @@
 {
     let presets        = [RenderQuality.Low, .Medium, .High, .UltraHigh]
     let widths         = [960_u32, 1280, 1920, 2560]
+    let floors         = [0.5_f32, 0.6, 0.75, 0.85]
     let fogTiles       = [16_u32, 16, 16, 8]
     let fogSlices      = [32_u32, 48, 64, 128]
     let fogLights      = [0_u32, 4, 8, 16]
@@ -144,8 +147,10 @@
             let screen  = settings.screenSpace
             let samples = 1_u32 << cast(u32, index)
             Swag.require(settings.resolution.dynamic, "every level turns dynamic resolution on, whatever the level before")
-            let budget = index >= 2 ? 1000.0_f32 / 30 : 16.6_f32
+            let budget = 1000.0_f32 / (index >= 2 ? 30 : 60)
             Swag.require(Core.Math.isEqualEpsilon(settings.resolution.targetMs, budget, 1e-4))
+            Swag.require(Core.Math.isEqualEpsilon(settings.resolution.minScale, floors[index], 1e-5) and settings.resolution.maxScale == 1,
+                         Core.Format.toString("preset % has scale bounds % to %", quality, settings.resolution.minScale, settings.resolution.maxScale))
             Swag.require(settings.resolution.maxPixels == widths[index] * widths[index] / 16 * 9)
             Swag.require(settings.samples == msaa[index] and screen.diffuse.samples == samples)
             let gi = settings.globalIllumination

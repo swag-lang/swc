@@ -174,6 +174,7 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     Swag.require(profiler.hasFrameStats())
     let first = profiler.frameStats()
     Swag.require(first.frameIndex == 0 and first.frameMs == 0 and not first.gpuTimed)
+    Swag.require(not FrameMeasure.of(ref profiler).valid, "CPU work cannot lower dynamic resolution")
     Swag.require(first.jobs.count == 6 and first.passes.count == 0 and first.droppedJobs == 0)
     Swag.require(first.jobs[2].name == "depth" and first.jobs[2].parent == 2 and first.jobs[2].startMs == 2)
     Swag.require(first.jobs[3].name == "forward" and first.jobs[3].cpuMs == 3 and first.jobs[3].endMs == 6)
@@ -254,6 +255,8 @@ func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const S
     // The recording device completes every submission: the frame is published at its end.
     let stats = profiler.frameStats()
     Swag.require(stats.gpuTimed and stats.passes.count == 2)
+    let measure = FrameMeasure.of(ref profiler)
+    Swag.require(measure.valid and measure.frameMs == cast(f32, stats.gpuMs))
     Swag.require(stats.passes[0].name == "draw" and stats.passes[1].name == "present")
     var sum: f64 = 0
     for pass, index in stats.passes

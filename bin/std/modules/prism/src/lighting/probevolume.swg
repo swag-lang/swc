@@ -147,8 +147,12 @@ internal struct ProbeVolume
     pendingLevel:         u32
     outerLevel:           u32     // Doublings of the last grid to cover distant visible surfaces.
     pendingOuter:         u32
+    outerAnchor:          Vector3     // Last focus that needed the current outer spacing.
+    outerDepth:           f32         // A dolly can leave the focus fixed on the same surface.
+    outerRescaled:        bool        // Old cell coordinates no longer represent the same world positions.
     wideGrid:             bool     // Widen the middle grid to reach the sides of an open scene.
     stableFrames:         u32
+    stableOuterFrames:    u32
     origins:              [4] [3] s32     // World grid coordinate of the first probe of each cascade.
     frame:                u32             // Frames since the layout was set.
     placed:               bool            // Whether the cascade origins are already set.
@@ -211,20 +215,24 @@ internal impl ProbeVolume
             .storageCounts[2] *= 2
         }
 
-        .cascadeCount = wanted.cascades
-        .raysPerProbe = wanted.raysPerProbe
-        .rayBudget    = wanted.rayBudget
-        .frame        = 0
-        .placed       = false
-        .focus        = {}
-        .automatic    = automatic
-        .baseSpacing  = wanted.probeSpacing
-        .level        = 0
-        .pendingLevel = 0
-        .outerLevel   = 0
-        .pendingOuter = 0
-        .wideGrid     = false
-        .stableFrames = 0
+        .cascadeCount      = wanted.cascades
+        .raysPerProbe      = wanted.raysPerProbe
+        .rayBudget         = wanted.rayBudget
+        .frame             = 0
+        .placed            = false
+        .focus             = {}
+        .automatic         = automatic
+        .baseSpacing       = wanted.probeSpacing
+        .level             = 0
+        .pendingLevel      = 0
+        .outerLevel        = 0
+        .pendingOuter      = 0
+        .outerAnchor       = {}
+        .outerDepth        = 0
+        .outerRescaled     = false
+        .wideGrid          = false
+        .stableFrames      = 0
+        .stableOuterFrames = 0
         for cascade in MaxCascades
         {
             .spacing[cascade] = wanted.probeSpacing * cast(f32, 1 << cascade)
@@ -298,7 +306,8 @@ internal impl ProbeVolume
     {
         if focus.width <= 0 or .counts[0] <= 4
         {
-            .stableFrames = 0
+            .stableFrames      = 0
+            .stableOuterFrames = 0
             return
         }
 
@@ -322,14 +331,23 @@ internal impl ProbeVolume
             pitch *= 2
         }
 
-        var outer = .outerLevel
-        let last  = .cascadeCount - 1
+        // A fluctuating far hit must not postpone refinement of the near grid.
+        if .settled(level, ref .pendingLevel, ref .stableFrames)
+        {
+            .level      = level
+            .spacing[0] = Math.max(0.01, .baseSpacing / cast(f32, 1 << level))
+        }
+
         if .cascadeCount >= 3 and .counts[2] > 4
         {
-            // Reserve interpolation cells at both ends. Include depth for narrow views
-            // down a hall where the center can lie well beyond the camera grid.
-            let span     = Math.max(focus.width, focus.depth) / cast(f32, Math.min(.counts[0], .counts[2]) - 4)
+            // A narrow street can put the median on a nearby wall. Reserve the
+            // measured reach beyond it even when the near grid tightens.
+            let last     = .cascadeCount - 1
+            let cells    = cast(f32, Math.min(.counts[0], .counts[2]) - 4)
+            let depth    = focus.depth + focus.farOffset.length()
+            let span     = Math.max(focus.width, depth) / cells
             let required = Math.max(span, vertical)
+            var outer    = .outerLevel
             var coarse   = .spacing[last]
             while outer < 16 and required > coarse
             {
@@ -342,28 +360,47 @@ internal impl ProbeVolume
                 outer  -= 1
                 coarse *= 0.5
             }
+
+            // Hold one step of reach through turns while the last wide view
+            // remains within half a grid. Never hold a distant landscape's
+            // spacing through a multi-step move into a small room.
+            if outer + 1 == .outerLevel
+            {
+                let radius = .spacing[last] * cells * 0.5
+                if Math.abs(focus.depth - .outerDepth) < radius and
+                   (focus.center - .outerAnchor).lengthSquared() < radius * radius
+                {
+                    .stableOuterFrames = 0
+                    return
+                }
+            }
+
+            if .settled(outer, ref .pendingOuter, ref .stableOuterFrames)
+            {
+                .outerRescaled = .outerRescaled or outer != .outerLevel
+                .outerAnchor   = focus.center
+                .outerDepth    = focus.depth
+                .outerLevel    = outer
+                .spacing[last] = .baseSpacing * cast(f32, 1 << (last + outer))
+            }
+        }
+    }
+
+    private mtd settled(level: u32, pending, frames: *u32)->bool
+    {
+        if level != deref pending
+        {
+            deref pending = level
+            deref frames  = 0
         }
 
-        if level != .pendingLevel or outer != .pendingOuter
+        if .placed and deref frames < 5
         {
-            .pendingLevel = level
-            .pendingOuter = outer
-            .stableFrames = 0
+            deref frames += 1
+            return false
         }
 
-        if .placed and .stableFrames < 5
-        {
-            .stableFrames += 1
-            return
-        }
-
-        .level      = level
-        .spacing[0] = Math.max(0.01, .baseSpacing / cast(f32, 1 << level))
-        if .cascadeCount >= 3
-        {
-            .outerLevel    = outer
-            .spacing[last] = .baseSpacing * cast(f32, 1 << (last + outer))
-        }
+        return true
     }
 
     // Pins each axis that can cover `bounds` with a full interpolation cell on both ends.
@@ -381,10 +418,11 @@ internal impl ProbeVolume
         for cascade in .cascadeCount
         {
             let spacing = .spacing[cascade]
+            let outer   = .cascadeCount >= 3 and cascade + 1 == .cascadeCount and (.automatic or .focus.width > 0)
             var target  = .focus.width > 0 and cascade == 0 ? .focus.center : eye
-            if .outerLevel and cascade + 1 == .cascadeCount and .focus.width > 0
+            if outer and .focus.width > 0
             {
-                target = (eye + .focus.center) * 0.5
+                target = (eye + far) * 0.5
             }
 
             let point: [3] f32 = [target.x, target.y, target.z]
@@ -413,6 +451,27 @@ internal impl ProbeVolume
                     origin = Math.clamp(previous, Math.floorS32(center - 0.25) - half, Math.floorS32(center + 0.25) - half)
                 }
 
+                // Slide only when the eye or the distant receivers approach
+                // the edge. A turn must not drag the grid with the view.
+                if outer and axis != 1 and .counts[axis] > 4
+                {
+                    let camera = axis == 0 ? eye.x : eye.z
+                    let end    = .focus.width > 0 ? farReceiver[axis] : camera
+                    let cells  = cast(s32, .counts[axis]) - 1
+                    let upper  = Math.ceilS32(Math.max(camera, end) / spacing - 0.00001)
+                    let lower  = Math.floorS32(Math.min(camera, end) / spacing + 0.00001)
+                    // Reserve the same two cells per side as the spacing fit.
+                    let margin = Math.clamp((cells - (upper - lower)) / 2, 0, 2)
+                    let first  = upper - cells + margin
+                    let last   = lower - margin
+                    if first <= last
+                    {
+                        // Keep space behind the camera for the next turn.
+                        let initial = Math.floorS32(camera / spacing + 0.00001) - half
+                        origin = Math.clamp(.placed and not .outerRescaled ? previous : initial, first, last)
+                    }
+                }
+
                 if bounded
                 {
                     let first = Math.ceilS32(high[axis] / spacing) - cast(s32, .counts[axis]) + 2
@@ -428,7 +487,8 @@ internal impl ProbeVolume
             }
         }
 
-        .placed = true
+        .placed        = true
+        .outerRescaled = false
         return result
     }
 

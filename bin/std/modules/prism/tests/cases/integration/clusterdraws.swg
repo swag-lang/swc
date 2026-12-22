@@ -160,8 +160,8 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
     Swag.require(device.stats().validationMessages == 0)
 }
 
-// Hold publication of a paged depth pipeline while the classic level is drawable.
-// The adjacent mirrored placement has a separate ready pipeline and keeps drawing pages.
+// Both windings share a Vulkan pipeline. Holding its publication must keep
+// a classic draw for each placement, then restore both paged draws together.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -222,6 +222,8 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         }
 
         let handle = renderer.pipelines.handle(paged)
+        let reflected = expect renderer.pipelineFor(primitive, .Depth, true, false, paged: true)
+        Swag.require(reflected != paged and renderer.pipelines.canonicalIndex(reflected) == paged)
         scope
         {
             let pipeline = expect device.pipeline(handle)
@@ -234,27 +236,23 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
             expect renderer.render(ref world, camera, target, clear)
             let fallback = expect gpu.readTarget(target)
             let frame = ref renderer.frameSlots[renderer.frameSlot]
-            var classic = 0_u32
+            var classic: [2] u32
             for key in frame.keys
             {
                 let row   = key & Renderer.DrawIndexMask
                 let level = frame.pipelines[row].level
-                if level == NoLevel or not renderer.meshLevels[level].packed
-                {
-                    Swag.require(not world.mirrored[frame.items[row].instance], "the ready mirrored draw stopped drawing pages")
-                    classic += 1
-                }
+                Swag.require(level == NoLevel or not renderer.meshLevels[level].packed)
+                classic[world.mirrored[frame.items[row].instance] ? 1 : 0] += 1
             }
 
-            Swag.require(classic == 1, "the pending paged pipeline removed the classic draw")
+            Swag.require(classic[0] == 1 and classic[1] == 1)
             if onGpu
             {
-                Swag.require(renderer.viewState.gpuCulling.seeded == (route == 1))
-                Swag.require(cameraCutDraws(gpu, ref renderer).clusters > 0, "the ready mirrored GPU draw stopped drawing pages")
+                Swag.require(cameraCutDraws(gpu, ref renderer).clusters == 0)
             }
             else
             {
-                Swag.require(renderer.meshStreamingStats().drawnRegions > 0)
+                Swag.require(renderer.meshStreamingStats().drawnRegions == 0)
             }
 
             Swag.require(coveredPixels(fallback) == covered, "the pending paged pipeline changed coverage")

@@ -2,6 +2,28 @@
 
 using Core, Core.Math, Gui, Pixel
 
+// Completion can land on either side of a UI tick. An authored pan should
+// advance evenly through those ticks and stay on the clip's timeline.
+#test
+{
+    var cadence: Viewers.Model.CameraCadence
+    var time = cadence.advance(0.048)
+    for 40
+    {
+        let shortStep = cadence.advance(0.032)
+        let longStep  = cadence.advance(0.064)
+        Swag.require(shortStep > 0 and longStep > 0)
+        Swag.require(Math.abs(longStep - shortStep) < 0.008)
+        time += shortStep + longStep
+    }
+
+    Swag.require(Math.abs(time - 81 * 0.048) < 0.016)
+    time += cadence.advance(0.5)
+    Swag.require(Math.abs(time - (81 * 0.048 + 0.5)) < 0.0001)
+    let resumed = cadence.advance(0.033)
+    Swag.require(resumed == 0.033)
+}
+
 // Paints the window, which must ask the render thread for a frame, then waits for that frame
 // and shows it. The view asks for frames without end, and the first one back may have been on
 // its way before the paint: the second one back was asked for after it.

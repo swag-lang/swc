@@ -474,6 +474,11 @@ impl ScreenSpaceLighting
     private const GatherFilterSource  = #include("shaders/gatherfilter.comp")
     private const GatherSource        = #include("shaders/finalgather.comp")
 
+    // All world-space levels share one table. Each WorldGatherEntry holds
+    // three header vectors followed by eight directional radiance vectors.
+    const WorldGatherCapacity = 32768
+    const WorldGatherBytes    = WorldGatherCapacity * 11 * 16_u64
+
     // Cells of the gather a frame may refresh, as `gathersurface.glsl` counts them.
     private const GatherClaims         = 32768
     private const VerifySource         = #include("shaders/probeverify.comp")
@@ -879,7 +884,6 @@ impl ScreenSpaceLighting
 
                 if not .worldGatherCache.isValid()
                 {
-                    const WorldGatherBytes = 32768 * 11 * 16_u64
                     var zeros: Array!{u8}
                     zeros.resize(WorldGatherBytes)
                     .worldGatherCache = try device.createBuffer({size: WorldGatherBytes, usage: .Storage}, zeros.toSlice())

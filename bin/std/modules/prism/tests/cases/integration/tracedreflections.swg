@@ -199,6 +199,159 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     return expect gpu.readTarget(target)
 }
 
+// A pan moves a narrow polished strip through the phases of the half-resolution trace.
+// The same ceiling fills its lobe throughout. Adjacent untraced pixels must not count
+// as misses and dilute the reflection as the sampling grid crosses the strip.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.29})
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.42})
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, emissive: {1, 0, 0}, emissiveStrength: 1})
+    addTracedBox(ref scene, {-0.05, -0.2, -6}, {0.05, 0, 6}, 0)
+    addTracedBox(ref scene, {-6, -0.2, -6}, {-0.05, 0, 6}, 1)
+    addTracedBox(ref scene, {0.05, -0.2, -6}, {6, 0, 6}, 1)
+    addTracedBox(ref scene, {-20, 3.5, -20}, {20, 4, 20}, 2)
+
+    var high: Prism.RenderSettings
+    high.setQuality(.High)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.screenSpace.enabled  = true
+    renderer.settings.tracedReflections    = high.tracedReflections
+    renderer.settings.environmentIntensity = 0
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 128, height: 96})
+    defer gpu.destroyTarget(target)
+
+    var camera  = glossyFloorCamera()
+    let eye     = camera.position()
+    let point   = camera.target
+    var lowRed  = 255
+    var highRed = 0
+    for frame in 24
+    {
+        camera.yaw    = Angle.fromDegrees(cast(f32, frame) * 0.35)
+        camera.target = eye - camera.axes().back * camera.distance
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        let image = expect gpu.readTarget(target)
+        let at    = tracedPixelOf(camera, point, 128, 96)
+        let red   = cast(s32, image.pixelColor(at.x, at.y).r)
+        lowRed  = Math.min(lowRed, red)
+        highRed = Math.max(highRed, red)
+    }
+
+    Console.printf("traced strip during rotation: red % to %\n", lowRed, highRed)
+    Swag.require(lowRed > 200 and highRed - lowRed < 15, "untraced neighbors preserve the polished strip during rotation")
+}
+
+// Thin off-screen emitters give a dark glossy floor a noisy incident signal.
+// Track the same floor points through a turn and then an advance along the
+// emitters. The half-resolution grid moves across them in both cases.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {1, 1, 1, 1}, metallic: 1, roughness: 0.29})
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, emissive: {1, 0, 0}, emissiveStrength: 0.2})
+    addTracedBox(ref scene, {-6, -0.2, -6}, {6, 0, 6}, 0)
+    for i in 41
+    {
+        let x = (cast(f32, i) - 20) * 0.3
+        addTracedBox(ref scene, {x, 3.5, -12}, {x + 0.03, 3.51, 6}, 1)
+    }
+
+    var high: Prism.RenderSettings
+    high.setQuality(.High)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.screenSpace.enabled  = true
+    renderer.settings.screenSpace.temporal = high.screenSpace.temporal
+    renderer.settings.tracedReflections    = high.tracedReflections
+    renderer.settings.environmentIntensity = 0
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 160, height: 128})
+    defer gpu.destroyTarget(target)
+
+    var camera = glossyFloorCamera()
+    let eye    = camera.position()
+    for 64
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    var previous: [9] f32
+    const TurnFrames = 40
+    const AdvanceFrames = 24
+    var turn, advance, turnLight, advanceLight: f32
+    for frame in TurnFrames + AdvanceFrames + 1
+    {
+        if frame <= TurnFrames
+        {
+            camera.yaw    = Angle.fromDegrees(cast(f32, frame) * 0.45)
+            camera.target = eye - camera.axes().back * camera.distance
+        }
+        else
+        {
+            camera.target.z -= 0.035
+        }
+        expect renderer.render(ref world, camera, target, {})
+        let image = expect gpu.readTarget(target)
+        for i in 9
+        {
+            let point = Vector3{(cast(f32, i) - 4) * 0.25, 0, 0.5}
+            let at    = tracedPixelOf(camera, point, 160, 128)
+
+            // Average a small patch so that crossing a pixel boundary does
+            // not measure the display dither as a lighting change.
+            let red = tracedMeanColor(image, at).x
+            if frame > TurnFrames
+            {
+                advance      += Math.abs(red - previous[i])
+                advanceLight += red
+            }
+            else
+            {
+                turnLight += red
+                if frame != 0
+                {
+                    turn += Math.abs(red - previous[i])
+                }
+            }
+
+            previous[i] = red
+        }
+    }
+
+    turn         /= TurnFrames * 9
+    turnLight    /= (TurnFrames + 1) * 9
+    advance      /= AdvanceFrames * 9
+    advanceLight /= AdvanceFrames * 9
+    Console.printf("glossy floor during rotation: red %, mean change %\n", turnLight, turn)
+    Console.printf("glossy floor during advance: red %, mean change %\n", advanceLight, advance)
+    Swag.require(turnLight > 40 and turn < 0.4, "a pure turn keeps a noisy reflection stable without losing its light")
+    Swag.require(advanceLight > 40 and advance < 0.68, "a broad reflection stays stable as the eye advances")
+}
+
 // A glossy floor reflects a red emissive slab that the screen does not show: the screen-space
 // reflections cannot find it and the environment lights the floor, while the traced reflections
 // bring its red light where its reflection is seen, and little of it on the floor away from it.
@@ -468,7 +621,10 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     }
 
     Console.printf("grazing reflectance of a rough sheet, direct % through mirror %\n", radiance[0], radiance[1])
-    Swag.require(radiance[0] > 0.02 and Math.abs(radiance[0] - radiance[1]) < 0.08,
+    // At this roughness the integrated dielectric response is small. An
+    // absolute tolerance of 0.08 would accept a completely black mirror.
+    // Check both views against the signal above the 8-bit readback floor.
+    Swag.require(radiance[0] > 0.01 and Math.abs(radiance[0] - radiance[1]) < 0.4 * radiance[0],
                  "traced reflections integrate the rough surface's specular lobe")
 }
 

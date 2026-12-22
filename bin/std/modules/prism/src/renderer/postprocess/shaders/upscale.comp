@@ -343,20 +343,26 @@ void main()
     float lockedAt = mid.y;
     bool moving = any(greaterThan(abs(motion * renderSize), vec2(0.25)));
     vec2 previous = uv - motion;
-    // During a pan all stationary surfaces follow the same projection,
-    // independent of depth. Reproject each output center directly instead
-    // of repeating the nearest render texel's velocity across a thin line.
+    // Test the motion at the render sample that supplied it. During a
+    // fast turn the output center can have a different velocity even on
+    // the same surface. A world-space eye tolerance also depends on how
+    // far the camera has travelled from the origin.
     bool rotating = false;
+    float stationary = 0.0;
     if (moving)
     {
+        vec2 sampleUV = texelCenter(centerTexel, renderSize);
+        vec2 infinity = previousBackgroundCoordinates(view, sampleUV);
         vec4 eye = view.previousViewProjection * vec4(view.camera.xyz, 1.0);
-        if (max(max(abs(eye.x), abs(eye.y)), abs(eye.w)) < 1e-5)
+        vec2 baseline = 0.5 * eye.xy - (infinity - 0.5) * eye.w;
+        vec2 parallax = baseline / max(expectedDepth, 1e-5);
+        vec2 residual = (infinity + parallax - (sampleUV - 0.5 * view.jitter.xy - motion)) * renderSize;
+        stationary = 1.0 - smoothstep(0.0625, 0.5625, dot(residual, residual));
+        if (stationary == 1.0 && abs(eye.w) < 1e-4 * expectedDepth &&
+            all(lessThan(abs(parallax * outSize), vec2(0.125))))
         {
-            vec2 projected = previousBackgroundCoordinates(view, jittered);
-            vec2 error = (projected - previous) * outSize;
-            rotating = dot(error, error) < 0.25;
-            if (rotating)
-                previous = projected;
+            rotating = true;
+            previous = previousBackgroundCoordinates(view, jittered) + parallax;
         }
     }
     vec2  previousDepthUV = previousRasterUV(view, texelCenter(centerTexel, renderSize), motion, pc.previousDepth);
@@ -423,10 +429,13 @@ void main()
         if (moving)
             lock = holds ? smoothstep(0.12, 0.55, lifetime) : 0.0;
 
-        // A slightly steeper cubic preserves fine lines transported over
-        // many frames. At zero motion the center texel is exact.
+        float speed = length(motion * outSize);
+        float fast = smoothstep(4.0, 16.0, speed);
+        // A slightly steeper cubic preserves fine lines. In a fast turn the
+        // same samples survive many more resamplings, so use less overshoot
+        // to avoid amplifying grain. At zero motion the center texel is exact.
         history = all(equal(motion, vec2(0.0))) ? fetchTexel(pc.history, p, 0) :
-                  sampleCubicHistory(pc.history, view.samplers.y, previous, outSize, 0.61);
+                  sampleCubicHistory(pc.history, view.samplers.y, previous, outSize, rotating ? mix(0.61, 0.565, fast) : 0.61);
         history = max(history, vec4(0.0));
         history.a = min(history.a, 1.0);
         history.rgb   *= view.exposure.z;
@@ -443,12 +452,14 @@ void main()
         // Clip toward the mean, within the deviations and the bounds of the neighborhood; a
         // history far outside them shows what the scene no longer does, and loses its weight. A
         // locked texel keeps its history as it was.
-        float speed   = length(motion * outSize);
         float travel  = smoothstep(0.0, 1.0, renderSpeed);
         // In motion the jittered sample may miss the output center by a
         // whole pixel. Give the reconstructed color a minimum weight so
         // the next centered sample cannot replace a stale history at once.
         confidence = mix(confidence, max(confidence, 0.15), travel);
+        // Release the extra history as the camera slows. The indirect
+        // light of newly revealed surfaces is still settling at that point.
+        float stableSurface = stationary * keep * support * fast * fast;
         // For a turn in place a stationary receiver keeps its viewing
         // direction. Allow the newly visible lighting to converge over
         // the first few samples without clipping it to each noisy phase.
@@ -480,6 +491,11 @@ void main()
             // Fine silhouettes alternate between two sets of taps. Keep
             // some of their contrast across phases on a visible surface.
             slack += travel * keep * min(0.12 * deviation.x, 0.06 * max(mean.x, 0.0));
+            // A whole patch can share one noisy lighting estimate. Its
+            // spatial spread then understates the variation between frames.
+            // Allow that change on a tracked receiver, fading out at edges.
+            stableSurface *= 1.0 - smoothstep(0.10, 0.40, deviation.x / max(mean.x, 1e-4));
+            slack += stableSurface * (0.075 * max(mean.x, 0.0) + 0.25 * deviation.x);
             slack += entering * (0.27 * max(mean.x, 0.0) + 0.38 * deviation.x);
             vec3 margin = vec3(slack, vec2(0.5 * slack));
             boxLow.xyz -= margin;
@@ -507,7 +523,11 @@ void main()
         // Translating silhouettes accumulate parallax error on each resample.
         // Count their history in the same fractional samples as confidence.
         float decay = rotating ? 0.125 : 2.5;
-        float capacity = max(pc.maxWeight / (1.0 + speed * decay), rotating ? 4.0 : 0.5 + lock);
+        // A depth-validated static surface still has usable samples when
+        // the eye advances. A departing silhouette or an animated object
+        // must not inherit this extra weight.
+        float tracked = rotating ? keep : max(lock, stationary * keep * support * fast);
+        float capacity = max(pc.maxWeight / (1.0 + speed * decay), rotating ? 4.0 : 0.5 + tracked);
         accumulated = previousLock.x;
         accumulated = min(accumulated / (1.0 + max(worst - 1.0, 0.0)), capacity);
 
@@ -519,8 +539,10 @@ void main()
         // A centered jitter phase can outweigh the preceding six phases.
         // Preserve the centered sample but limit its contribution during
         // pans and on thin features whose luminance still matches.
-        float tracked = rotating ? keep : lock;
-        confidence = mix(confidence, min(confidence, 0.42), tracked * smoothstep(4.0, 16.0, speed));
+        confidence = mix(confidence, min(confidence, 0.42), tracked * fast);
+        // A well-centered sample still carries that same lighting noise.
+        // Discount it only after reconstructing the current detail.
+        confidence *= 1.0 - 0.62 * stableSurface;
         weight = min(keep * accumulated + confidence, capacity);
     }
 

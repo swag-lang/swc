@@ -1306,9 +1306,9 @@ func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
     return Math.sqrt(Math.max(squares / count - mean * mean, 0))
 }
 
-// The sharpness of temporal anti-aliasing: the contrast of white bars six pixels apart, still and
-// moving by a third of a pixel per frame, against one and four samples per pixel. The Catmull-Rom
-// fetch of the history keeps the moving bars about as sharp as the still ones.
+// Compare the contrast of bars six pixels apart at rest, moving slowly, and
+// crossing a pixel and a half per frame. The half-pixel phase is where
+// successive reconstructions of the history lose the most contrast.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
@@ -1337,8 +1337,9 @@ func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
     // One sample, four samples, anti-aliasing still, then moving: 64 pixels span 3.31 meters at
     // the bars' distance.
     const Frames = 24
-    var contrast: [4] f32
-    for variant in 4
+    const Cycle  = 8
+    var contrast: [5] f32
+    for variant in 5
     {
         var renderer = antiAliasingRenderer(gpu, ref scene, variant >= 2, variant == 1 ? 4 : 1)
         var world: Prism.RenderWorld
@@ -1348,17 +1349,34 @@ func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
         defer gpu.destroyTarget(target)
         for frame in Frames
         {
-            let x = variant == 3 ? cast(f32, frame) * (3.31 / 64 / 3) : 0
+            var x = variant == 3 ? cast(f32, frame) * (3.31 / 64 / 3) : 0
+            if variant == 4
+            {
+                x = (cast(f32, frame) - 12) * (3.31 / 64 * 1.5)
+            }
             world.setTransform(moving, Matrix4x4.createTranslation({x, 0, 0}))
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+            // At 1.5 pixels per frame the last sample alone selects one
+            // particular half-pixel phase. Check every phase and the mean.
+            if variant == 4 and frame >= Frames - Cycle
+            {
+                let sample = expect gpu.readTarget(target)
+                let value  = linearContrast(sample, {16, 16}, {80, 48})
+                Swag.require(value >= contrast[2] * 0.75, "no jitter phase loses a quarter of the contrast")
+                contrast[variant] += value / Cycle
+            }
         }
 
-        let image = expect gpu.readTarget(target)
-        contrast[variant] = linearContrast(image, {16, 16}, {80, 48})
+        if variant != 4
+        {
+            let image = expect gpu.readTarget(target)
+            contrast[variant] = linearContrast(image, {16, 16}, {80, 48})
+        }
     }
 
-    Console.printf("anti-aliasing sharpness: bar contrast % with one sample, % with four, % resolved still, % moving\n", contrast[0], contrast[1], contrast[2], contrast[3])
+    Console.printf("anti-aliasing bar contrast % with one sample, % with four, % resolved still, % moving slowly, % moving quickly\n", contrast[0], contrast[1], contrast[2], contrast[3], contrast[4])
     Swag.require(contrast[3] >= contrast[2] * 0.8, "the moving bars keep most of their contrast")
+    Swag.require(contrast[4] >= contrast[2] * 0.8, "fast motion preserves bar contrast over a jitter cycle")
     if device.supportedSamples(4) == 4
     {
         Swag.require(contrast[2] >= contrast[1] * 0.97, "the stationary resolve keeps the contrast of multisampling")

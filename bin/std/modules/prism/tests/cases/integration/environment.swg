@@ -32,6 +32,8 @@ const ProbeFragment = """
             value = iblGgxFresnel(n, v, 0.6, vec3(1.0), 1.0);
         else if (column == 3)
             value = iblMetallicRoughness(n, v, vec3(1.0), 0.0, 0.6, vec3(0.04), 1.0);
+        else if (column == 7)
+            value = iblGgxFresnel(vec3(0, 1, 0), vec3(sqrt(0.9375), 0.25, 0), 0.0, vec3(0.04), 1.0);
         else
         {
             n = vec3(0.0, 1.0, 0.0);
@@ -251,7 +253,7 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
                                               depthTest: false,
                                               pushConstantBytes: cast(u32, #sizeof(EnvironmentRecord))})
     defer gpu.destroyPipeline(pipeline)
-    let output = expect gpu.createTexture({width: 7, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    let output = expect gpu.createTexture({width: 8, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
     defer gpu.destroyTexture(output)
 
     var commands: CommandList
@@ -276,6 +278,10 @@ func referenceSheenAlbedo(nv, roughness: f64)->f64
     requireTexel(lit, 4, 0, {-1, 0, 0, 1}, 0.001)
     requireTexel(lit, 5, 0, {0, 1, 0, 1}, 0.001)
     requireTexel(lit, 6, 0, {-1, 0, 0, 1}, 0.001)
+
+    // For a smooth dielectric V.H equals N.V. The table must apply Schlick once.
+    let grazing = 0.04 + 0.96 * 0.75 * 0.75 * 0.75 * 0.75 * 0.75
+    requireTexel(lit, 7, 0, {grazing, grazing, grazing, 1}, 0.005)
 }
 
 // The image maps to the cube as the glTF Sample Viewer maps it: the top row to +Y, the center

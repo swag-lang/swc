@@ -2,21 +2,10 @@
 
 using Core, Core.Math
 
-// A close-up and a wide shot of the same floor share their GPU resources.
-// The wide view needs the outer grid to span the 20 m drop to the floor.
-#[Swag.TestTag("integration.renderer.vulkan")]
-#test
+func probeFloor(half: f32)->Scene
 {
-    let device = openTestDevice()
-    defer closeTestDevice(device)
-    let gpu: IDevice = device
-    if not GlobalIllumination.isSupported(gpu)
-    {
-        return
-    }
-
     var floor: Primitive
-    for point in [Vector3{-30, 0, -30}, Vector3{-30, 0, 30}, Vector3{30, 0, 30}, Vector3{30, 0, -30}]
+    for point in [Vector3{-half, 0, -half}, Vector3{-half, 0, half}, Vector3{half, 0, half}, Vector3{half, 0, -half}]
     {
         floor.positions.add(point)
         floor.normals.add(Vector3{0, 1, 0})
@@ -30,6 +19,67 @@ using Core, Core.Math
     scene.meshes.add(#move mesh)
     scene.nodes.add(Node{mesh: 0})
     scene.roots.add(0)
+    return scene
+}
+
+// A 20 cm model and a 100 square kilometer world share the same probe budget.
+// In the large world, moving to the opposite edge must keep the focus local.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    for half in [0.1_f32, 5000_f32]
+    {
+        let scene = probeFloor(half)
+        var world: RenderWorld
+        world.extract(ref scene)
+        var renderer = expect Renderer.create(gpu, {quality: .High})
+        expect renderer.upload(ref scene)
+        var camera: OrbitCamera
+        camera.pitch       = Angle.fromDegrees(89)
+        camera.sceneRadius = scene.bounds().radius()
+        camera.distance    = half < 1 ? 0.1 : 30
+        for side in [-1_f32, 1_f32]
+        {
+            camera.target.x = side * half * 0.9
+            for 8
+            {
+                expect renderer.render(ref world, camera, target, {})
+            }
+
+            let volume = ref renderer.globalIllumination.volume
+            Swag.require(volume.focus.width > 0 and volume.rayBudget == 131072)
+            Swag.require(volume.spacing[0] <= (half < 1 ? 0.02 : 1))
+            Swag.require(volume.spacing[2] == 4 * volume.baseSpacing)
+            let first = cast(f32, volume.origins[0][0]) * volume.spacing[0]
+            Swag.require(first < camera.target.x and first + 15 * volume.spacing[0] > camera.target.x)
+        }
+    }
+}
+
+// A close-up and a wide shot of the same floor share their GPU resources.
+// The wide view needs the outer grid to span the 20 m drop to the floor.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let scene = probeFloor(30)
     var world: RenderWorld
     world.extract(ref scene)
 

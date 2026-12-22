@@ -35,6 +35,8 @@ func rendererRow(grid: *PropertiesCtrl, data: *void)->*PropertiesItem
 
     let options = ref Viewers.Model.g_RendererDefaults
     Swag.require(options.quality == .High)
+    Swag.require(options.toneMapper == Prism.HighQualitySettings.toneMapper)
+    Swag.require(options.autoExposure.localStrength == Prism.HighQualitySettings.autoExposure.localStrength)
     Swag.require(options.globalIllumination.probeSpacing == 0)
     Swag.require(rendererRow(grid, ref options.toneMapper).line.isVisible())
     Swag.require(rendererRow(grid, ref options.autoExposure.localStrength).line.isVisible())
@@ -54,8 +56,8 @@ func rendererRow(grid: *PropertiesCtrl, data: *void)->*PropertiesItem
     var settings: Viewers.Model.ViewerSettings
     let frame = Viewers.Model.renderSettings(options.render, ref settings, false, .None)
     Swag.require(frame.samples == 1 and not frame.shadows.enabled)
-    Swag.require(frame.toneMapper == .Aces and not frame.solarSky.enabled)
-    Swag.require(frame.autoExposure.enabled and frame.autoExposure.localStrength == 0)
+    Swag.require(frame.toneMapper == defaults.toneMapper and not frame.solarSky.enabled)
+    Swag.require(frame.autoExposure.enabled and frame.autoExposure.localStrength == defaults.autoExposure.localStrength)
     Swag.require(frame.autoExposure.lowPercentile == options.autoExposure.lowPercentile and
                  frame.autoExposure.highPercentile == options.autoExposure.highPercentile)
 

@@ -50,25 +50,10 @@ struct ViewerSettings
     renderDebugView:       Prism.ProbeDebugView
 }
 
-// Scope's factory renderer settings, used to initialize the profile and reset an open view.
-private const DefaultRenderOptions: Prism.RenderOptions = #run
-{
-    var options: Prism.RenderOptions
-    useFilmDefaults(ref options)
-    return options
-}
-
-// The renderer settings new views start with: the factory ones when Scope starts, which the
+// The renderer settings new views start with: Prism's defaults when Scope starts, which the
 // general options may change until it quits. Scope saves no render state between two runs, so
 // every run renders as its tests do. Each new view starts with its own copy.
-var g_RendererDefaults: Prism.ViewOptions = {options: DefaultRenderOptions}
-
-// Sets the two display settings Scope chooses for the reader.
-private func useFilmDefaults(options: *Prism.RenderOptions)
-{
-    options.render.toneMapper = .Aces
-    options.render.autoExposure.localStrength = 0
-}
+var g_RendererDefaults: Prism.ViewOptions
 
 private var g_RendererDefaultsReady: bool
 
@@ -591,6 +576,43 @@ private impl LoadedModel
     mtd opDrop() => Memory.delete(.debug)
 }
 
+// The UI sees render completions on its own ticks. Sampling the camera with
+// those raw intervals turns a steady pan into alternating short and long steps.
+// Track the render interval and pay back the timing error over subsequent frames.
+struct CameraCadence
+{
+    interval: f32
+    lag:      f32
+}
+
+impl CameraCadence
+{
+    mtd advance(elapsed: f32)->f32
+    {
+        // After a stall, catch up once and measure the new cadence from scratch.
+        if elapsed > 0.2
+        {
+            let step = elapsed + .lag
+            .interval = 0
+            .lag      = 0
+            return Math.max(step, 0)
+        }
+
+        if .interval == 0
+        {
+            .interval = elapsed
+            return elapsed
+        }
+
+        const Gain = 0.125_f32
+        .interval += (elapsed - .interval) * Gain
+        .lag      += elapsed - .interval
+        let correction = Math.clamp(.lag * Gain, -0.5 * .interval, 0.5 * .interval)
+        .lag -= correction
+        return .interval + correction
+    }
+}
+
 /*
 A 3D scene shown as its own picture, after `scope.model`.
 
@@ -660,7 +682,7 @@ struct ModelView
     frameHeight:     u32
     hudDensity:      f32  = 1     // Physical pixels per logical pixel of the last HUD settings.
     cameraRevision:  u64
-    frameCameras:    [4] u64     // Camera revision for each outstanding request, indexed by its serial.
+    frameCameras:    [3] u64     // Two CPU readbacks and the one pending request, indexed by serial.
     requestedCamera: u64
     collectedCamera: u64
     displayedCamera: u64
@@ -687,6 +709,7 @@ struct ModelView
     clipDurations:      Array!{f32}
     player:             Prism.AnimationPlayer
     animationClock:     Time.Stopwatch
+    cameraCadence:      CameraCadence
     automationLighting: string = ""
 }
 
@@ -969,8 +992,8 @@ impl ModelView
         .inFlight        = true
     }
 
-    // Keep a playback request ready while the worker records a frame, the
-    // GPU renders another and the viewer reads back the previous image.
+    // Prism reserves a readback slot before recording. With both slots
+    // occupied only one more request fits. A fourth replaces its pose.
     // Limit manual navigation to two requests for lower input latency.
     // Match by serial because the worker can skip a superseded request.
     mtd tickFrame()
@@ -1467,7 +1490,7 @@ impl ModelView
     // Restores Scope's factory rendering and inspection options for this view.
     mtd resetOptions()
     {
-        .prism.options = DefaultRenderOptions
+        .prism.options = Prism.RenderOptions{}
         .resetRendering(remember: false)
         .prism.apply()
 
@@ -2445,6 +2468,7 @@ impl ModelView
     // Hands the player to the render thread, and keeps a clock running while it plays.
     mtd applyAnimation()
     {
+        .cameraCadence = {}
         .sampleSceneCamera()
         .stale = true
         .invalidate()
@@ -2472,7 +2496,9 @@ impl ModelView
         let elapsed = cast(f32, .animationClock.elapsedMicroseconds()) / 1000000
         .animationClock.restart()
         let duration = .clipDurations[.player.clip]
-        .player.advance(elapsed, duration)
+        let cameraClip = .selectedCamera != 0 and Slice.contains(.summary.cameras.items[.selectedCamera - 1].clips.toSlice(), .player.clip)
+        let step = cameraClip ? .cameraCadence.advance(elapsed) : elapsed
+        .player.advance(step, duration)
         if .selectedCamera != 0 and
            not .player.looping and
            ((.player.speed > 0 and .player.time >= duration) or (.player.speed < 0 and .player.time <= 0))
@@ -2483,7 +2509,7 @@ impl ModelView
 
         let players: [1] Prism.AnimationPlayer = [.player]
         .view!.setAnimation(players)
-        if .selectedCamera != 0 and Slice.contains(.summary.cameras.items[.selectedCamera - 1].clips.toSlice(), .player.clip)
+        if cameraClip
         {
             .sampleSceneCamera()
         }

@@ -1,5 +1,83 @@
 #global private
 
+using Core.Math
+
+// With a 90 degree field of view and 128 rows, a tile spans a quarter
+// of the distance to a front-facing plane. Move through the overlap
+// between two scales and back, keeping both histories in one buffer.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    var wall = primitiveOf(0)
+    addQuad(ref wall, {-5, -5, 0}, {10, 0, 0}, {0, 10, 0})
+    var mesh: Mesh
+    mesh.primitives.add(#move wall)
+    var scene: Scene
+    scene.meshes.add(#move mesh)
+    scene.materials.add(lambertian({0.7, 0.7, 0.7}))
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var renderer = expect Renderer.create(gpu, {quality: .High})
+    renderer.settings.resolution.dynamic = false
+    renderer.settings.solarSky.enabled   = false
+    expect renderer.setEnvironment(giSky(), GiSkyOptions)
+    expect renderer.upload(ref scene)
+    let target = expect gpu.createTarget({width: 128, height: 128})
+    defer gpu.destroyTarget(target)
+
+    Swag.require(ScreenSpaceLighting.WorldGatherBytes == 5767168)
+    var cache: BufferHandle
+    var camera = OrbitCamera{sceneRadius: 8, verticalFov: Angle.fromDegrees(90)}
+    for distance, step in [0.96_f32, 2.71529_f32, 3.84_f32, 0.24_f32, 0.96_f32]
+    {
+        camera.distance = distance
+        for 6
+        {
+            expect renderer.render(ref world, camera, target, {})
+        }
+
+        discard expect gpu.readTarget(target)
+        let screen = ref renderer.viewState.screenSpace
+        Swag.require(screen.worldGatherCache.isValid())
+        Swag.require(not cache.isValid() or cache == screen.worldGatherCache)
+        cache = screen.worldGatherCache
+
+        // Empty and locked reserve tags 0 and 1. Level -10 starts at 2.
+        // Inspect only fresh publications from the last two phases.
+        let words = readFloats(gpu, cache, 0, ScreenSpaceLighting.WorldGatherBytes / 4)
+        var levels: u32
+        for i in ScreenSpaceLighting.WorldGatherCapacity
+        {
+            let base = i * 44
+            let tag  = cast #bit (u32, words[base + 3])
+            if not tag
+            {
+                continue
+            }
+
+            Swag.require(tag >= 2 and tag <= 24)
+            let frame = cast #bit (u32, words[base + 11])
+            if frame + 1 >= screen.probes.gather
+            {
+                levels |= 1_u32 << tag
+            }
+        }
+
+        let expected: [5] u32 = [1 << 12, (1 << 12) | (1 << 13), 1 << 13, 1 << 11, 1 << 12]
+        Swag.require(levels == expected[step])
+    }
+}
+
 // Keep one renderer and one target while switching between the two diffuse estimators
 // and the diagnostic images. The odd viewport leaves partial tiles on both axes.
 #[Swag.TestTag("integration.renderer.vulkan")]

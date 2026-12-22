@@ -251,8 +251,8 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
     Swag.check(view.prism.quality == .High and
                view.prism.globalIllumination.probeSpacing == 0 and
-               view.prism.toneMapper == .Aces and
-               view.prism.autoExposure.localStrength == 0)
+               view.prism.toneMapper == Prism.HighQualitySettings.toneMapper and
+               view.prism.autoExposure.localStrength == Prism.HighQualitySettings.autoExposure.localStrength)
     Swag.check(view.camera.position() == position and view.player.paused)
     let initial = Viewers.Model.ViewerSettings{}
     Swag.check(not view.settings.solarSky and

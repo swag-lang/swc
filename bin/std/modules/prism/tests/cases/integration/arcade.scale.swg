@@ -50,7 +50,9 @@ func accumulatedEmissivePixels(gpu: IDevice, history: *const EmissiveHistory)->u
     var world: RenderWorld
     world.extract(ref scene)
     var renderer = expect Renderer.create(gpu, {quality: .High})
+    renderer.settings.emissiveLights       = true     // Exercise the filtered emissive history explicitly.
     renderer.settings.resolution.dynamic   = false
+    renderer.settings.resolution.minScale  = 0.7
     renderer.settings.resolution.maxPixels = 0
     renderer.settings.autoExposure.enabled = false
     renderer.settings.background           = .Color

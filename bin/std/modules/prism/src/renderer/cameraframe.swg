@@ -12,8 +12,8 @@ struct FrameMeasure
 
 impl FrameMeasure
 {
-    // Returns the last frame `profiler` published: its GPU time when timed, its critical path
-    // otherwise.
+    // Only a timed GPU frame can establish a pixel budget. CPU compilation
+    // and streaming stalls do not get shorter when the renderer shades less.
     func of(profiler: *const FrameProfiler)->FrameMeasure
     {
         if not profiler.hasFrameStats()
@@ -22,7 +22,7 @@ impl FrameMeasure
         }
 
         let stats = profiler.frameStats()
-        return {true, stats.frameIndex, cast(f32, stats.gpuTimed ? stats.gpuMs : stats.criticalPathMs)}
+        return {stats.gpuTimed, stats.frameIndex, cast(f32, stats.gpuMs)}
     }
 }
 
@@ -87,6 +87,11 @@ impl CameraFrame
     mtd prepare(camera: OrbitCamera, settings: *const RenderSettings, features: DeviceFeatures, lighting: bool)
     {
         let resolution = settings.resolution.forTarget(.outputWidth, .outputHeight)
+        if resolution.dynamic and resolution.targetMs > 0
+        {
+            .resolution.observeCamera(camera)
+        }
+
         .updateScale(resolution)
         let size = renderSize(.outputWidth, .outputHeight, resolution.clampScale(.resolution.scale), Upscaler.supports(features))
         .width            = size.width

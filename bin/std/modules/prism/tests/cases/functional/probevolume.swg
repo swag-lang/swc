@@ -280,6 +280,118 @@ using Core, Core.Math
     Swag.require(volume.spacing[2] == 4 and not volume.needsLayout({}))
 }
 
+// The median stays on a nearby wall while the cross street opens behind it.
+// The distant receivers need the outer grid without changing the near grids.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({}, automatic: true)
+    let street = Bounds{min: {-5000, -8, -5000}, max: {5000, 44, 5000}}
+    let wall   = ProbeFocus{{0, 2, -9}, 13, 4, 9}
+    let eye    = Vector3{0, 1, 0}
+    volume.adapt(wall, false, street)
+    volume.follow(eye, street)
+    let count  = volume.storageCount()
+    let budget = volume.rayBudget
+    Swag.require(volume.spacing[2] == 4)
+
+    var far = wall
+    far.farOffset.z = -60
+    for 6
+    {
+        volume.adapt(far, false, street)
+        volume.follow(eye, street)
+    }
+
+    let spacing = volume.spacing
+    let origin  = volume.origins[2]
+    Swag.require(spacing[0] == 1 and spacing[1] == 1.5 and spacing[2] == 8)
+    Swag.require(cast(f32, origin[2] + 2) * spacing[2] <= -69)
+    Swag.require(cast(f32, origin[2] + 13) * spacing[2] >= eye.z)
+    for 24
+    {
+        volume.adapt(wall, false, street)
+        volume.follow(eye, street)
+        Swag.require(volume.spacing == spacing and volume.origins[2] == origin)
+    }
+
+    Swag.require(volume.rayBudget == budget and volume.storageCount() == count)
+
+    // Leave the previous view behind. At the far edge of the world a
+    // compact view gets its original spacing and covers the new location.
+    var there = wall
+    there.center.x = 4900
+    for 6
+    {
+        volume.adapt(there, false, street)
+        volume.follow({4900, 1, 0}, street)
+    }
+
+    Swag.require(volume.spacing[2] == 4)
+    let first = cast(f32, volume.origins[2][0]) * volume.spacing[2]
+    Swag.require(first < 4900 and first + 15 * volume.spacing[2] > 4900)
+}
+
+// The same close-up refines independently of a distant view through a gap.
+// Moving from a landscape to a miniature must not retain kilometer spacing.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({}, automatic: true)
+    let landscape = ProbeFocus{{0, 0, -1800}, 2000, 150, 1800}
+    let detail    = ProbeFocus{{0, 0, -0.15}, 0.2, 0.06, 0.15}
+    volume.adapt(landscape)
+    volume.follow({})
+    Swag.require(volume.spacing[2] >= 1800.0 / 12)
+    for 6
+    {
+        volume.adapt(detail)
+        volume.follow({})
+    }
+
+    Swag.require(volume.spacing[0] <= 0.02 and volume.spacing[2] == 4)
+    volume.setLayout({}, automatic: true)
+    volume.adapt({{0, 0, -6}, 12, 4, 6})
+    volume.follow({})
+    for i in 6
+    {
+        var view = detail
+        if i % 2 == 0
+        {
+            view.farOffset.x = 100
+        }
+
+        volume.adapt(view)
+        volume.follow({})
+    }
+
+    Swag.require(volume.spacing[0] <= 0.02 and volume.spacing[2] == 4)
+}
+
+// A measured far receiver alone can widen the grid even without scene bounds.
+// A brief glimpse must not invalidate the current layout.
+#test
+{
+    var volume: ProbeVolume
+    volume.setLayout({}, automatic: true)
+    let wall = ProbeFocus{{0, 0, -8}, 10, 4, 8}
+    var view = wall
+    view.farOffset.z = -64
+    volume.adapt(wall)
+    volume.follow({})
+    volume.adapt(view)
+    volume.adapt(wall)
+    Swag.require(volume.spacing[2] == 4)
+    for 6
+    {
+        volume.adapt(view)
+        volume.follow({})
+    }
+
+    Swag.require(volume.spacing[2] == 8)
+    Swag.require(cast(f32, volume.origins[2][2]) * volume.spacing[2] < -72)
+}
+
 // Probe updates use the software BVH when ray queries are unavailable, but still need compute
 // shaders, storage buffers and storage textures.
 #test

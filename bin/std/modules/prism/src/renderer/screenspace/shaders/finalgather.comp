@@ -434,12 +434,16 @@ void main()
         vec2 current = texelCenter(point.pixel, view.viewport.xy) * 2.0 - 1.0 - view.jitter.xy;
         vec2 travel = (previous.xy - current * previous.w) * (0.5 * view.viewport.xy);
         bool moving = length(travel) > max(previous.w, 0.0);
-        float recent = passParams.w != 0u ? sampleTexture(passParams.w, view.samplers.x, texelCenter(point.pixel, view.viewport.xy), 0.0).w : 0.0;
-        packets = moving || recent > 0.25 ? 3u : 2u;
+        vec4 state = passParams.w != 0u ? sampleTexture(passParams.w, view.samplers.x, texelCenter(point.pixel, view.viewport.xy), 0.0) : vec4(0.0);
         prior = fetchTexel(passParams.x, base + ivec2(0, 3), 0);
+        // The first packet still observes all eight sectors. Save the extra
+        // samples only on a matched receiver with long, settled history.
+        // Keep the full budget through motion, edits and disocclusions.
+        bool settled = prior.z >= 0.75 && state.x >= 48.0 && abs(state.z) < 0.2 && state.w < 0.05;
+        packets = moving || state.w > 0.25 ? 3u : (settled ? 1u : 2u);
         vec4 lower = vec4(0.0);
         vec4 upper = vec4(0.0);
-        if (prior.w > 0.0 && packet != 0u)
+        if (prior.w > 0.0 && packet != 0u && packet < packets)
         {
             lower = fetchTexel(passParams.x, base + ivec2(0, 8), 0);
             upper = fetchTexel(passParams.x, base + ivec2(0, 9), 0);

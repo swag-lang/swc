@@ -15,7 +15,7 @@
 // ones keep theirs. Only an isolated ray far above white is bounded, and the mean of what the
 // display shows is kept, where weights that favor dark rays (Karis) darken every lobe that mixes
 // sunlit and shaded hits. The output is RGB radiance, with A set to 1 where rays were found,
-// 0 elsewhere and -1 where the probes give the reflection.
+// 0 for an uncovered screen lobe and -1 for a receiver without an observation.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -73,7 +73,7 @@ void main()
     bool skipped = fetchTexel(pc.rays, cell, 0).w < -1.5;
     if (surface.depth <= 0.0 || surface.roughness > max(parameters.maxRoughness, parameters.screenRoughness) || skipped)
     {
-        imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(0.0, 0.0, 0.0, skipped ? -1.0 : 0.0));
+        imageStore(IMAGE_RGBA16F(pc.destination), cell, vec4(0.0, 0.0, 0.0, -1.0));
         imageStore(IMAGE_R32F(pc.hitDistance), cell, vec4(0.0));
         return;
     }
@@ -89,6 +89,7 @@ void main()
     vec3       n      = surface.normal;
     float      nv     = max(dot(n, v), 1e-4);
     float      alpha  = max(surface.roughness * surface.roughness, TracedMinAlpha);
+    float      broad  = smoothstep(0.10, 0.25, surface.roughness);
     uint       count  = parameters.samples;
 
     float angle   = interleavedGradientNoise(vec2(cell), frame) * 2.0 * Pi;
@@ -105,6 +106,7 @@ void main()
     float second    = 0.0;
     float sum       = 0.0;
     float centerWeight = 0.0;
+    float reactiveWeight = 0.0;
     for (uint k = 0u; k < count; ++k)
     {
         // Repeating a border ray would let a lone firefly count as two bright hits.
@@ -145,18 +147,32 @@ void main()
         float sourceNh    = max(dot(source.normal, normalize(sourceV + sourceL)), 0.0);
         float density     = max(visibleNormalDensity(sourceNv, sourceNh, sourceAlpha), 1e-4);
         float nh          = max(dot(n, normalize(v + l)), 0.0);
-        float value       = ggxDistribution(nh, alpha) * smithVisibility(nl, nv, alpha) * nl;
+        float distribution = ggxDistribution(nh, alpha);
+        float value       = distribution * smithVisibility(nl, nv, alpha) * nl;
         // A ray borrowed from a differently tilted lobe can have arbitrarily
         // small source density. Limit its weight to two local GGX samples.
         density = max(density, 0.5 * value);
 
-        float weight = similarity * value / density;
+        // The preset's floor stabilizes sampling within a lobe. Keep the
+        // geometric rejection even when the floor equals the center weight.
+        float weight = value / density;
         if (k == 0u)
             centerWeight = weight;
         else
             weight = max(weight, parameters.minWeight * centerWeight);
-        vec3 light = fetchTexel(pc.radiance, other, 0).rgb;
-        WeightedRay sampleRay = WeightedRay(light, weight, hit ? length(ray.xyz - position) : parameters.distance);
+
+        // A miss in the tail of a broad lobe can see bright sky behind a
+        // nearby occluder. The PDF division and the reuse floor give it as
+        // much say as a local hit. Bias these misses by D(N.H) / D(1) after
+        // the floor. Normalization preserves a uniform sky and the fade
+        // keeps polished reflections at their original weights.
+        if (!hit)
+            weight *= mix(1.0, min(distribution * (Pi * alpha * alpha), 1.0), broad);
+
+        vec4 radiance = fetchTexel(pc.radiance, other, 0);
+        vec3 light = radiance.rgb;
+        WeightedRay sampleRay = WeightedRay(light, similarity * weight, hit ? length(ray.xyz - position) : parameters.distance);
+        reactiveWeight += (1.0 - radiance.a) * sampleRay.weight;
         float luminance = dot(light, vec3(0.2126, 0.7152, 0.0722));
         if (luminance > brightest)
         {
@@ -183,12 +199,17 @@ void main()
 
     accumulateRay(allRays, peak);
 
-    vec4 result = vec4(0.0);
+    // A world ray reaching the environment still has radiance. No usable
+    // direction here means no sample, whereas a screen-only miss is real.
+    vec4 result = vec4(0.0, 0.0, 0.0, surface.roughness <= parameters.maxRoughness ? -1.0 : 0.0);
     float resultDistance = 0.0;
     if (allRays.weight > 0.0)
     {
         result = vec4(allRays.light / allRays.weight, 1.0);
         resultDistance = allRays.distance / allRays.weight;
+        // The shared reflection filter reads the sign as hit reactivity.
+        if (reactiveWeight > 0.2 * allRays.weight)
+            resultDistance = -resultDistance;
     }
 
     imageStore(IMAGE_RGBA16F(pc.destination), cell, result);

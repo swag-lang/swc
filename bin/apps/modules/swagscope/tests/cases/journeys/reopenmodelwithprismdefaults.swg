@@ -54,15 +54,15 @@ func waitForModel(app: *Application, workspace: *ViewerWorkspace)->*ModelView
         let upload = view.view!.uploadedSettings()
         Swag.check(upload.valid and
                    upload.settings.globalIllumination.probeSpacing == 0 and
-                   view.prism.toneMapper == .Aces,
+                   view.prism.toneMapper == Prism.HighQualitySettings.toneMapper,
                    "the first frame needs the factory renderer settings")
 
         expect view.runViewCommand("prism.view.render.set", ["--render.globalIllumination.probeSpacing=2"])
         view.sendCommandEvent(ModelCommands.Reset)
-        Swag.require(view.prism.globalIllumination.probeSpacing == 0 and view.prism.toneMapper == .Aces)
+        Swag.require(view.prism.globalIllumination.probeSpacing == 0 and view.prism.toneMapper == Prism.HighQualitySettings.toneMapper)
         Swag.require(workspace.activeDocument().runCommand(ViewerCommands.Reload))
         let reloaded = waitForModel(ref app, workspace)
-        Swag.check(reloaded.prism.globalIllumination.probeSpacing == 0 and reloaded.prism.toneMapper == .Aces,
+        Swag.check(reloaded.prism.globalIllumination.probeSpacing == 0 and reloaded.prism.toneMapper == Prism.HighQualitySettings.toneMapper,
                    "the reloaded model needs the factory renderer settings")
         g_RendererDefaults.globalIllumination.probeSpacing = 2
         g_RendererDefaults.toneMapper = .Clamp
@@ -76,7 +76,7 @@ func waitForModel(app: *Application, workspace: *ViewerWorkspace)->*ModelView
     defer workspace.surface!.destroy()
     let restored = waitForModel(ref app, workspace)
     let upload   = restored.view!.uploadedSettings()
-    Swag.check(restored.prism.toneMapper == .Aces and
+    Swag.check(restored.prism.toneMapper == Prism.HighQualitySettings.toneMapper and
                upload.valid and
                upload.settings.globalIllumination.probeSpacing == 0,
                "the restarted application needs the factory renderer settings")

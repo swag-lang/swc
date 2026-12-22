@@ -152,7 +152,7 @@ struct AutoExposure
         minEv100:        f32 = -4       // Darkest exposure value: scenes darker than it render darker.
         maxEv100:        f32 = 16       // Brightest exposure value: scenes brighter than it render brighter.
         compensation:    f32            // Stops added to the metered exposure; positive brightens.
-        localStrength:   f32 = 0.25     // Share of the local/global exposure difference applied before tone mapping, from 0 (off) to 1 (full).
+        localStrength:   f32 = 0.125    // Share of the local/global exposure difference applied before tone mapping, from 0 (off) to 1 (full).
         lowPercentile:   f32 = 0.1      // Share of the darkest pixels left out of the average.
         highPercentile:  f32 = 0.9      // Share of pixels, from the darkest, beyond which the brightest are left out.
         adaptationSpeed: f32 = 2        // Rate at which the exposure follows a change, per second; zero adapts at once.
@@ -181,8 +181,9 @@ enum Upscaling
 // overlays of a HUD and the debug views, work at the target's size. A scale of one renders at the
 // target's size, as without upscaling.
 //
-// With `dynamic`, the render scale follows the frame time between the largest render size and
-// `minScale` times it ([[Prism.DynamicResolution]]) to stay within `targetMs`. On an output resize,
+// With `dynamic`, the render scale follows GPU timings between the largest render size and
+// `minScale` times it ([[Prism.DynamicResolution]]). The lower bound takes priority over
+// `targetMs` when the GPU cannot meet both. On an output resize,
 // the renderer carries the previous scene pixel budget into the new bounds before using fresh
 // timings. In fixed mode, [[Prism.Renderer.setRenderScale]] selects the scale, the largest by default.
 // The scale moves by steps of [[Prism.DynamicResolution.Step]]. Across those steps the temporal
@@ -342,11 +343,11 @@ impl RenderSettings
 {
     // Sets the rendering and post-processing budgets of `quality` while preserving exposure and background.
     //
-    // The preset sets the largest render size, in pixels, the share of it dynamic resolution may
-    // lower it to, and the sharpening of the upscaled frame. A target smaller than the largest
-    // render size renders at its own size. Every level but `Reference` turns dynamic resolution on:
-    // a device that holds the frame time renders at the largest size, and a slower one lowers it
-    // ([[Prism.DynamicResolution]]).
+    // The preset sets a pixel budget, a minimum scale and the sharpening of the upscaled frame.
+    // [[Prism.DynamicResolution]] starts at the largest size the target and budget allow.
+    // The minimum on each axis is 50% of that size for `Low`, 60% for `Medium`, 75% for
+    // `High` and 85% for `UltraHigh`. The first two aim for 60 frames per second, the next
+    // two for 30. `Reference` stays at the largest size.
     //
     // Every level but `Reference` enables every technique that a scene or a device can make free
     // when it has no use for it: probe and screen-space diffuse global illumination, subtle bloom
@@ -386,8 +387,7 @@ impl RenderSettings
         let ultra    = quality == .UltraHigh
 
         .resolution.maxScale  = 1
-        .resolution.minScale  = 0.5
-        .resolution.targetMs  = advanced ? 1000.0 / 30.0 : 16.6
+        .resolution.targetMs  = 1000.0 / (advanced ? 30.0 : 60.0)
         .resolution.dynamic   = true
         .resolution.sharpness = 0.25
         .bloom.intensity      = 0.025
@@ -461,6 +461,7 @@ impl RenderSettings
         {
         case .Low, .Medium:
             .resolution.maxPixels               = low ? 960 * 540 : 1280 * 720
+            .resolution.minScale                = low ? 0.5 : 0.6
             .samples = low ? 1 : 2
             .globalIllumination.rayBudget       = low ? 16384 : 32768
             .screenSpace.diffuse.samples        = low ? 1 : 2
@@ -478,6 +479,7 @@ impl RenderSettings
 
         case .High:
             .resolution.maxPixels               = 1920 * 1080
+            .resolution.minScale                = 0.75
             .samples = 1
             .globalIllumination.rayBudget       = 131072
             .screenSpace.diffuse.samples        = 4
@@ -495,6 +497,7 @@ impl RenderSettings
 
         case .UltraHigh:
             .resolution.maxPixels               = 2560 * 1440
+            .resolution.minScale                = 0.85
             .samples = 1
             .globalIllumination.rayBudget       = 262144
             .screenSpace.diffuse.samples        = 8
@@ -524,7 +527,7 @@ impl RenderSettings
         .samples              = base.samples
         .resolution.maxPixels = base.resolution.maxPixels
         .resolution.maxScale  = base.resolution.maxScale
-        .resolution.minScale  = base.resolution.minScale
+        .resolution.minScale  = 1
         .resolution.sharpness = 0
         .resolution.targetMs  = base.resolution.targetMs
         .resolution.dynamic   = false

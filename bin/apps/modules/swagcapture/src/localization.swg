@@ -184,6 +184,7 @@ struct AppStrings
     msg_FailedSaveMetadata:       string = "Cannot save capture metadata"
     msg_FailedExportCaptures:     string = "Cannot export the selected captures"
     msg_ExportingCaptures:        string = "Exporting selected captures…"
+    msg_RecordingEdited:          string = "The file was not replaced: the recording was edited meanwhile"
     msg_CopyingRecording:         string = "Preparing the recording to copy…"
     msg_ExportedCaptures:         string = "Selected captures exported"
     msg_FailedMoveCaptures:       string = "Some captures could not be moved. They are still where they were."

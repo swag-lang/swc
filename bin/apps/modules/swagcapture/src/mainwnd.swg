@@ -414,7 +414,7 @@ impl IWnd for MainWnd
 
         if let export = .mediaExportJob where evt.task == ref export.task
         {
-            .finishMediaExport(export)
+            .landMediaExport(export)
             return
         }
 
@@ -461,16 +461,7 @@ impl IWnd for MainWnd
 
         if evt.timer == .mediaExportTimer
         {
-            if .mediaExportJob
-            {
-                .timeline?.layoutTrimControls()
-                .mediaExportTimer = .addTimer(100_ms)
-            }
-            else
-            {
-                .stopTimer(ref .mediaExportTimer)
-            }
-
+            .superviseMediaExport()
             return
         }
 
@@ -1649,7 +1640,7 @@ impl MainWnd
         }
     }
 
-    private mtd refreshPrivacyIndicator(capture: maybe *Capture)
+    internal mtd refreshPrivacyIndicator(capture: maybe *Capture)
     {
         let privateMode = capture and capture.isPrivate()
         if .privacyIndicator

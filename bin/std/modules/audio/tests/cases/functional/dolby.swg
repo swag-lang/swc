@@ -590,7 +590,8 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
         energy += difference * difference
     }
 
-    // The reference decoder uses a different zero-mantissa dither sequence.
+    // The reference decoder uses a different zero-mantissa dither sequence, which an
+    // attack at a low rate makes audible: 3.0 and quad open on one.
     Swag.require(Math.sqrt(energy / cast(f64, samples.count)) < tolerance * 32_768.0)
 }
 
@@ -599,8 +600,8 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 {
     let ac3  = decodeDolbyFixture("ac3-5.0-48000.ac3", .Ac3, 48_000, 5)
     let eac3 = decodeDolbyFixture("eac3-5.0-48000.eac3", .Eac3, 48_000, 5)
-    requireDolbyPcmRms(ac3.toSlice(), "ac3-5.0-48000.pcm", 0.03)
-    requireDolbyPcmRms(eac3.toSlice(), "eac3-5.0-48000.pcm", 0.03)
+    requireDolbyPcmRms(ac3.toSlice(), "ac3-5.0-48000.pcm", 0.0002)
+    requireDolbyPcmRms(eac3.toSlice(), "eac3-5.0-48000.pcm", 0.0001)
 
     const Frequencies: [5] f64 = [167, 199, 241, 313, 337]
     for channel in 5
@@ -635,9 +636,9 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
     let three    = decodeDolbyFixture("ac3-3.0-48000.ac3", .Ac3, 48_000, 3)
     let quad     = decodeDolbyFixture("ac3-quad-48000.ac3", .Ac3, 48_000, 4)
     let threeOne = decodeDolbyFixture("ac3-3.1-48000.ac3", .Ac3, 48_000, 4)
-    requireDolbyPcmRms(three.toSlice(), "ac3-3.0-48000.pcm", 0.03)
-    requireDolbyPcmRms(quad.toSlice(), "ac3-quad-48000.pcm", 0.03)
-    requireDolbyPcmRms(threeOne.toSlice(), "ac3-3.1-48000.pcm", 0.03)
+    requireDolbyPcmRms(three.toSlice(), "ac3-3.0-48000.pcm", 0.005)
+    requireDolbyPcmRms(quad.toSlice(), "ac3-quad-48000.pcm", 0.01)
+    requireDolbyPcmRms(threeOne.toSlice(), "ac3-3.1-48000.pcm", 0.0001)
 
     const ThreeFrequencies: [3] f64 = [167, 199, 241]     // FL, FR, FC.
     for channel in ThreeFrequencies.count
@@ -685,7 +686,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
         let stream    = Format.toString("%.ac3", fixture.toString())
         let reference = Format.toString("%.pcm", fixture.toString())
         let samples   = decodeDolbyFixture(stream.toString(), .Ac3, rate, channels, 4)
-        requireDolbyPcmRms(samples.toSlice(), reference.toString(), 0.018)
+        requireDolbyPcmRms(samples.toSlice(), reference.toString(), 0.0003)
     }
 }
 
@@ -693,7 +694,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 #test
 {
     let samples = decodeDolbyFixture("eac3-mono-32000.eac3", .Eac3, 32_000, 1)
-    requireDolbyPcmRms(samples.toSlice(), "eac3-mono-32000.pcm", 0.012)
+    requireDolbyPcmRms(samples.toSlice(), "eac3-mono-32000.pcm", 0.0001)
 }
 
 // E-AC-3 sync frames may carry one, two, three, or six audio blocks. Exercise every
@@ -724,7 +725,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
         return true
     })
     Swag.require(decoded.count == expectedFrames)
-    requireDolbyPcmRms(decoded.toSlice(), "eac3-mixed-blocks-48000.pcm", 0.02)
+    requireDolbyPcmRms(decoded.toSlice(), "eac3-mixed-blocks-48000.pcm", 0.0001)
 
     // Check neighborhoods on both sides of each duration change against the continuous
     // FFmpeg decode; a frame-count-only check would miss a lost or stale IMDCT overlap.

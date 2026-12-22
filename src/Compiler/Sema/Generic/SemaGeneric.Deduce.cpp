@@ -1445,13 +1445,17 @@ namespace
         GenericCallArgMapping                              mapping;
     };
 
-    bool buildGenericCallShape(Sema& sema, GenericCallShape& outShape, const SymbolFunction& root, const AstFunctionDecl& decl, std::span<AstNodeRef> args, AstNodeRef ufcsArg)
+    bool buildGenericCallShape(Sema& sema, GenericCallShape& outShape, const SymbolFunction& root, std::span<AstNodeRef> args, AstNodeRef ufcsArg)
     {
+        const auto* decl = root.declAs<AstFunctionDecl>();
+        if (!decl)
+            return false;
+
         outShape.declSema = SemaDeclHelpers::tryCreateForSymbol(sema, root, outShape.declSemaHolder);
         if (!outShape.declSema)
             outShape.declSema = &sema;
 
-        collectFunctionParamDescsImpl(*outShape.declSema, root, decl, outShape.params);
+        collectFunctionParamDescsImpl(*outShape.declSema, root, *decl, outShape.params);
 
         const bool prependUfcsArg = ufcsArg.isValid() && (!root.isMethod() || genericFunctionParamsExposeReceiver(sema, outShape.params.span()));
         return buildGenericCallArgMapping(sema, outShape.params.span(), args, ufcsArg, prependUfcsArg, outShape.mapping);
@@ -1494,12 +1498,8 @@ namespace SemaGeneric
         if (outFailureArgIndex)
             *outFailureArgIndex = UINT32_MAX;
 
-        const auto* decl = root.declAs<AstFunctionDecl>();
-        if (!decl)
-            return Result::Continue;
-
         GenericCallShape shape;
-        if (!buildGenericCallShape(sema, shape, root, *decl, args, ufcsArg))
+        if (!buildGenericCallShape(sema, shape, root, args, ufcsArg))
             return Result::Continue;
 
         Sema*       declSema = shape.declSema;
@@ -1641,12 +1641,8 @@ namespace SemaGeneric
         if (std::ranges::none_of(genericParams, [](const GenericParamDesc& param) { return param.isErased(); }))
             return Result::Continue;
 
-        const auto* decl = root.declAs<AstFunctionDecl>();
-        if (!decl)
-            return Result::Continue;
-
         GenericCallShape shape;
-        if (!buildGenericCallShape(sema, shape, root, *decl, args, ufcsArg))
+        if (!buildGenericCallShape(sema, shape, root, args, ufcsArg))
             return Result::Continue;
 
         Sema*       declSema = shape.declSema;
@@ -1706,7 +1702,7 @@ namespace SemaGeneric
             return Result::Continue;
 
         GenericCallShape shape;
-        if (!buildGenericCallShape(sema, shape, function, *decl, args, ufcsArg))
+        if (!buildGenericCallShape(sema, shape, function, args, ufcsArg))
             return Result::Continue;
 
         Sema*       declSema = shape.declSema;

@@ -436,10 +436,8 @@ namespace PostRaPeephole
     // around the clobber; keep the store for any later reader of that slot.
     bool tryMoveSpillReloadBeforeSourceOverwrite(Context& ctx, const MicroInstrRef storeRef, const MicroInstr& storeInst)
     {
-        if (ctx.isClaimed(storeRef))
-            return false;
-        const MicroInstrOperand* store = storeInst.ops(*ctx.operands);
-        if (!store || !ctx.isPrivateFrameBase(store[0].reg) || store[2].opBits != MicroOpBits::B64)
+        const MicroInstrOperand* store = privateFrameStoreOperands(ctx, storeRef, storeInst);
+        if (!store || store[2].opBits != MicroOpBits::B64)
             return false;
         const MicroReg source = store[1].reg;
         if (source == store[0].reg || (!source.isFloat() && !source.isInt()))

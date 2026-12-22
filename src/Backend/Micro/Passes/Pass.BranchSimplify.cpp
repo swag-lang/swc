@@ -38,6 +38,14 @@ SWC_BEGIN_NAMESPACE();
 namespace
 {
     using MicroLabelHelpers::tryGetJumpTargetLabelId;
+
+    // The operands of a jump taken on a condition to a known label, null for any other instruction.
+    template<typename INSTR, typename OPERANDS>
+    auto* labelledConditionalJumpOperands(uint32_t& outLabelId, INSTR& inst, OPERANDS& operands)
+    {
+        auto* const ops = MicroPassHelpers::conditionalJumpOperands(inst, operands);
+        return ops && tryGetJumpTargetLabelId(outLabelId, inst, ops) ? ops : nullptr;
+    }
     using MicroLabelHelpers::tryGetLabelId;
 
     // A register value known at compile time, and the WIDTH it is known at: a narrower
@@ -3492,9 +3500,9 @@ namespace
         {
             const uint32_t           p        = jumpOrdinal - 1;
             const MicroInstr*        jumpInst = storage.ptr(layout.order[p]);
-            const MicroInstrOperand* jumpOps  = jumpInst ? MicroPassHelpers::conditionalJumpOperands(*jumpInst, operands) : nullptr;
             uint32_t                 labelId  = 0;
-            if (!jumpOps || !tryGetJumpTargetLabelId(labelId, *jumpInst, jumpOps))
+            const MicroInstrOperand* jumpOps  = jumpInst ? labelledConditionalJumpOperands(labelId, *jumpInst, operands) : nullptr;
+            if (!jumpOps)
                 continue;
             const auto* labelIt = layout.labelOrdinalById.find(labelId);
             if (!labelIt || *labelIt <= p)
@@ -3713,13 +3721,11 @@ namespace
         SmallVector<std::pair<MicroInstrRef, uint32_t>, 8> jumps;
         for (size_t ordinal = 0; ordinal < layout.order.size(); ++ordinal)
         {
-            const MicroInstrRef jumpRef  = layout.order[ordinal];
-            MicroInstr*         jumpInst = storage.ptr(jumpRef);
-            MicroInstrOperand*  jumpOps  = jumpInst ? MicroPassHelpers::conditionalJumpOperands(*jumpInst, operands) : nullptr;
+            const MicroInstrRef jumpRef     = layout.order[ordinal];
+            MicroInstr*         jumpInst    = storage.ptr(jumpRef);
+            uint32_t            joinLabelId = 0;
+            MicroInstrOperand*  jumpOps     = jumpInst ? labelledConditionalJumpOperands(joinLabelId, *jumpInst, operands) : nullptr;
             if (!jumpOps)
-                continue;
-            uint32_t joinLabelId = 0;
-            if (!tryGetJumpTargetLabelId(joinLabelId, *jumpInst, jumpOps))
                 continue;
 
             // The copies right before the jump back to their setcc; the last
@@ -3956,9 +3962,9 @@ namespace
         for (size_t ordinal = 0; ordinal + 5 < layout.order.size(); ++ordinal)
         {
             MicroInstr*        branch    = storage.ptr(layout.order[ordinal]);
-            MicroInstrOperand* branchOps = branch ? MicroPassHelpers::conditionalJumpOperands(*branch, operands) : nullptr;
             uint32_t           elseLabel = 0;
-            if (!branchOps || !tryGetJumpTargetLabelId(elseLabel, *branch, branchOps))
+            MicroInstrOperand* branchOps = branch ? labelledConditionalJumpOperands(elseLabel, *branch, operands) : nullptr;
+            if (!branchOps)
                 continue;
 
             const MicroInstr* thenInst = storage.ptr(layout.order[ordinal + 1]);
@@ -4068,13 +4074,11 @@ namespace
         bool retargeted = false;
         for (size_t ordinal = 0; ordinal < layout.order.size(); ++ordinal)
         {
-            const MicroInstrRef jumpRef  = layout.order[ordinal];
-            MicroInstr*         jumpInst = storage.ptr(jumpRef);
-            MicroInstrOperand*  jumpOps  = jumpInst ? MicroPassHelpers::conditionalJumpOperands(*jumpInst, operands) : nullptr;
+            const MicroInstrRef jumpRef     = layout.order[ordinal];
+            MicroInstr*         jumpInst    = storage.ptr(jumpRef);
+            uint32_t            joinLabelId = 0;
+            MicroInstrOperand*  jumpOps     = jumpInst ? labelledConditionalJumpOperands(joinLabelId, *jumpInst, operands) : nullptr;
             if (!jumpOps)
-                continue;
-            uint32_t joinLabelId = 0;
-            if (!tryGetJumpTargetLabelId(joinLabelId, *jumpInst, jumpOps))
                 continue;
 
             // Walk the boolean chain immediately preceding the jump back to
@@ -6150,9 +6154,9 @@ namespace
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
         {
             const MicroInstrRef      jumpRef = it.current;
-            const MicroInstrOperand* jumpOps = MicroPassHelpers::conditionalJumpOperands(*it, operands);
             uint32_t                 joinId  = 0;
-            if (!jumpOps || !tryGetJumpTargetLabelId(joinId, *it, jumpOps))
+            const MicroInstrOperand* jumpOps = labelledConditionalJumpOperands(joinId, *it, operands);
+            if (!jumpOps)
                 continue;
 
             // Before the jump: the copy of A into B, then the setcc of the
@@ -6492,9 +6496,9 @@ namespace
 
         for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
         {
-            const MicroInstrOperand* branchOps  = MicroPassHelpers::conditionalJumpOperands(*it, operands);
             uint32_t                 armLabelId = 0;
-            if (!branchOps || !tryGetJumpTargetLabelId(armLabelId, *it, branchOps))
+            const MicroInstrOperand* branchOps  = labelledConditionalJumpOperands(armLabelId, *it, operands);
+            if (!branchOps)
                 continue;
 
             auto fallCopyIt = it;

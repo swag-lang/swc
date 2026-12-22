@@ -1014,23 +1014,14 @@ void ApInt::shrink(uint32_t newBitWidth)
 
 void ApInt::resize(uint32_t newBitWidth)
 {
-    SWC_ASSERT(newBitWidth > 0);
-
-    if (newBitWidth == bitWidth_)
-        return;
-
-    const uint32_t oldBitWidth = bitWidth_;
-    const uint32_t oldNumWords = numWords_;
-    const uint32_t newNumWords = computeNumWords(newBitWidth);
-
-    if (newBitWidth < oldBitWidth)
+    if (newBitWidth <= bitWidth_)
     {
         shrink(newBitWidth);
         return;
     }
 
-    if (newNumWords > oldNumWords)
-        std::fill(words_ + oldNumWords, words_ + newNumWords, ZERO);
+    const uint32_t newNumWords = computeNumWords(newBitWidth);
+    std::fill(words_ + numWords_, words_ + newNumWords, ZERO);
 
     bitWidth_ = newBitWidth;
     numWords_ = newNumWords;
@@ -1038,42 +1029,18 @@ void ApInt::resize(uint32_t newBitWidth)
 
 void ApInt::resizeSigned(uint32_t newBitWidth)
 {
-    SWC_ASSERT(newBitWidth > 0);
-
-    if (newBitWidth == bitWidth_)
+    if (newBitWidth <= bitWidth_ || !isSignBitSet())
+    {
+        resize(newBitWidth);
         return;
+    }
 
-    const uint32_t oldBitWidth = bitWidth_;
-    const uint32_t oldNumWords = numWords_;
+    const uint32_t usedBitsInLastWord = bitWidth_ % WORD_BITS;
+    if (usedBitsInLastWord != 0)
+        words_[numWords_ - 1] |= ~((ONE << usedBitsInLastWord) - 1);
+
     const uint32_t newNumWords = computeNumWords(newBitWidth);
-
-    if (newBitWidth < oldBitWidth)
-    {
-        shrink(newBitWidth);
-        return;
-    }
-
-    const bool sign = isSignBitSet();
-
-    if (!sign)
-    {
-        if (newNumWords > oldNumWords)
-            std::fill(words_ + oldNumWords, words_ + newNumWords, ZERO);
-    }
-    else
-    {
-        const uint32_t usedBitsInLastWord = oldBitWidth % WORD_BITS;
-        const uint32_t lastWordIndex      = oldNumWords - 1;
-
-        if (usedBitsInLastWord != 0)
-        {
-            const uint64_t mask = ~((ONE << usedBitsInLastWord) - 1);
-            words_[lastWordIndex] |= mask;
-        }
-
-        for (uint32_t i = oldNumWords; i < newNumWords; ++i)
-            words_[i] = ~0ull;
-    }
+    std::fill(words_ + numWords_, words_ + newNumWords, ~ZERO);
 
     bitWidth_ = newBitWidth;
     numWords_ = newNumWords;

@@ -2450,6 +2450,70 @@ private impl HtmlLayout
         return result
     }
 
+    // How far the baseline of a box stands above its bottom border edge: the one of its last line, or 0 for a box
+    // without a line of its own to align.
+    mtd const lastBaseline(box: u32)->f32
+    {
+        let index = .boxes[box].style
+        let style = ref .styles[index]
+        if .boxes[box].kind != .Block or style.overflowX != .Visible or style.overflowY != .Visible
+        {
+            return 0
+        }
+
+        let bottom = .boxes[box].rect.y + .boxes[box].rect.height
+        for back in .boxes[box].lines.count
+        {
+            let line = .boxes[box].lines[.boxes[box].lines.count - 1 - back]
+            for at in line.first until line.last
+            {
+                let item = ref .boxes[box].items[at]
+                if not item.visible or .styles[item.style].verticalAlign != .Baseline
+                {
+                    continue
+                }
+
+                if item.kind == .Text
+                {
+                    return bottom - item.y - item.ascent
+                }
+
+                if item.kind == .Atomic and item.box != HtmlNoNode
+                {
+                    let inner = .boxes[item.box].rect
+                    let below = .atomicDescent(item.box)
+                    return bottom - inner.y - inner.height + (below ? below : -.atomicMargins(box, item.box).bottom)
+                }
+            }
+        }
+
+        let children = ref .boxes[box].children
+        for back in children.count
+        {
+            let child = children[children.count - 1 - back]
+            if .styles[.boxes[child].style].isOutOfFlow()
+            {
+                continue
+            }
+
+            let inner  = .lastBaseline(child)
+            let bounds = .boxes[child].rect
+            if inner != 0
+            {
+                return bottom - bounds.y - bounds.height + inner
+            }
+        }
+
+        return 0
+    }
+
+    // How far an atomic inline reaches below the baseline of its line, apart from its margin. An inline block stands
+    // on the baseline of its last line, and any other atomic inline on its bottom edge.
+    mtd const atomicDescent(child: u32)->f32
+    {
+        return .styles[.boxes[child].style].display == .InlineBlock ? .lastBaseline(child) : 0
+    }
+
     // Returns how far above and below its baseline one item reaches, leading included.
     mtd const itemExtent(box: u32, index: u64)->{ ascent: f32, descent: f32 }
     {
@@ -2457,9 +2521,10 @@ private impl HtmlLayout
         let item = ref .boxes[box].items[index]
         if item.kind == .Atomic and item.box != HtmlNoNode
         {
-            // An atomic inline sits on the baseline by its bottom margin edge.
             let margins = .atomicMargins(box, item.box)
-            result.ascent = .boxes[item.box].rect.height + margins.top + margins.bottom
+            let below   = .atomicDescent(item.box)
+            result.ascent  = .boxes[item.box].rect.height + margins.top + (below ? -below : margins.bottom)
+            result.descent = below ? below + margins.bottom : 0
             return result
         }
 
@@ -2561,7 +2626,8 @@ private impl HtmlLayout
             if item.kind == .Atomic and item.box != HtmlNoNode
             {
                 let margins = .atomicMargins(box, item.box)
-                item.y = baseline - margins.bottom - .boxes[item.box].rect.height
+                let below   = .atomicDescent(item.box)
+                item.y = baseline - .boxes[item.box].rect.height + (below ? below : -margins.bottom)
             }
 
             // An atomic inline occupies its margin box, which the item's own metrics do not hold.

@@ -108,3 +108,15 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
 - Done when: later body content and unrelated images do not delay first content, and navigation,
   search, print and cancellation preserve the opened revision.
 - Related: app.scope.odt.001, app.scope.docx.011, app.scope.viewers.009
+
+### app.scope.odt.007 — Place long list labels and picture bullets as Writer does
+
+- Evidence: list labels and heading numbers follow their list styles (`odt/lists.odt`). A label wider
+  than its hanging indent is followed by a 3 pt gap, where LibreOffice 24.2 moves the text to the next
+  default tab stop, as `2.b.1.` and `Article IV :` show in that fixture. A
+  `text:list-level-style-image` level shows a plain bullet instead of its picture.
+- Next: advance a wide label to the next tab stop of its paragraph, and project the picture of an
+  image level within the document's picture budget.
+- Done when: the text after every label of `odt/lists.odt` starts where Writer places it, and picture
+  bullets show their picture.
+- Related: app.scope.odt.004

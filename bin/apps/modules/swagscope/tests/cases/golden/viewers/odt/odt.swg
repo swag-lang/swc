@@ -77,3 +77,10 @@ using Core, Gui, Viewers
 {
     picturedViewer(scopeTestFixturePath("odt/review.odt"), true, "viewer.odt.review.paper", 800, 1100)
 }
+
+// Numbered, lettered, nested and continued lists, bullets, and headings that the outline numbers, on Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("odt/lists.odt"), false, "viewer.odt.lists.encre", 700, 900)
+}

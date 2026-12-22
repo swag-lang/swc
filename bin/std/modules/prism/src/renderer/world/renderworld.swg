@@ -283,6 +283,8 @@ struct RenderWorld
     nodeReached:      Array!{bool}
     deformedNodes:    Array!{u32}      // Nodes whose instance is deformed.
     nodeShown:        Array!{bool}     // Whether the node and its ancestors are visible.
+    nodeRefreshes:    Array!{u64}      // Value of `refreshes` when each node was last placed.
+    refreshes:        u64              // Refreshes since the extraction.
 
     lights:           WorldLights         // Lights placed by nodes or added, see `lights.swg`.
     fogVolumes:       WorldFogVolumes     // Fog volumes added, see `fogvolumes.swg`.
@@ -330,6 +332,7 @@ impl RenderWorld
         .nodeWorlds.resize(nodeCount)
         .nodeReached.resize(nodeCount)
         .nodeShown.resize(nodeCount)
+        .nodeRefreshes.resize(nodeCount)
         .lights.nodeLights.resize(nodeCount)
         for ref parent in .nodeParents
         {
@@ -370,13 +373,15 @@ impl RenderWorld
     //
     // Only those instances are touched, so the cost follows the number of moved nodes, not the
     // size of the scene. A change of hierarchy, mesh or node count needs a new
-    // [[Prism.RenderWorld.extract]]. Returns the number of instances updated.
+    // [[Prism.RenderWorld.extract]]. Skins follow the refreshed joints wherever their node is, and
+    // changed morph weights apply to any node. Returns the number of instances updated.
     #[Swag.Discardable]
     mtd refresh(scene: *const Scene, nodes: [..] const u32)->u64
     {
         Swag.assert(scene.nodes.count == .nodeWorlds.count, "the scene is not the one extracted")
         var result:  u64
         var pending: Array!{u32}
+        .refreshes += 1
         for node in nodes where .nodeReached[node]
         {
             pending.add(node)
@@ -600,6 +605,8 @@ impl RenderWorld
         .nodeWorlds.clear()
         .nodeReached.clear()
         .nodeShown.clear()
+        .nodeRefreshes.clear()
+        .refreshes = 0
         .lights.clear()
         .fogVolumes.records.clear()
         .fogVolumes.generations.clear()
@@ -1010,8 +1017,9 @@ private impl RenderWorld
         let local  = node.localTransform()
         let world  = parent == NoNode ? local : local.multiplied(.nodeWorlds[parent])
         let shown  = node.visible and (parent == NoNode or .nodeShown[parent])
-        .nodeWorlds[index] = world
-        .nodeShown[index]  = shown
+        .nodeWorlds[index]    = world
+        .nodeShown[index]     = shown
+        .nodeRefreshes[index] = .refreshes
         .placeNodeLight(scene, index, world, shown)
         if node.mesh == NoMesh or node.mesh >= .meshBoxes.count
         {

@@ -6,7 +6,7 @@ resources
   display target 64x64 Rgba8 s1, imported
   instance culling input buffer 4096 bytes Storage, imported
   culled instances buffer 4096 bytes Storage | Indirect | CopySource, imported
-  instance visibility buffer 4096 bytes Storage, imported
+  instance visibility buffer 6148 bytes Storage, imported
   occlusion depth pyramid texture 32x32 Rg32Float levels 6 storage, transient
 passes
   pass 0 "instance culling" Compute, queue Graphics

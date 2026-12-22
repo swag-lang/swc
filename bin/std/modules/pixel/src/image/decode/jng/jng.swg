@@ -49,8 +49,6 @@ struct Datastream
 
 internal struct Decoder {}
 
-func read32(source: [*] const u8)->u32 => Math.bigEndianToNative(cast([*] const u32, source)[0])
-
 func readChunk(bytes: [..] const u8, offset: u64)->Chunk fail
 {
     if bytes.count - offset < 12
@@ -59,19 +57,19 @@ func readChunk(bytes: [..] const u8, offset: u64)->Chunk fail
     }
 
     let source = bytes.buffer + offset
-    let length = cast(u64, read32(source))
+    let length = cast(u64, Math.readBigEndian!{u32}(source))
     if length > bytes.count - offset - 12 or length > Swag.S32.Max
     {
         fail InvalidFormatError{"JNG chunk size is invalid"}
     }
 
     let crc = offset + length + 8
-    if Hash.Crc32.compute(bytes[offset + 4 until crc]) != read32(bytes.buffer + crc)
+    if Hash.Crc32.compute(bytes[offset + 4 until crc]) != Math.readBigEndian!{u32}(bytes.buffer + crc)
     {
         fail InvalidFormatError{"JNG chunk checksum is invalid"}
     }
 
-    return {read32(source + 4), bytes[offset + 8 until crc], crc + 4}
+    return {Math.readBigEndian!{u32}(source + 4), bytes[offset + 8 until crc], crc + 4}
 }
 
 func readHeader(data: [..] const u8)->Header fail
@@ -81,8 +79,8 @@ func readHeader(data: [..] const u8)->Header fail
         fail InvalidFormatError{"JNG header size is not 16 bytes"}
     }
 
-    let width  = read32(data.buffer)
-    let height = read32(data.buffer + 4)
+    let width  = Math.readBigEndian!{u32}(data.buffer)
+    let height = Math.readBigEndian!{u32}(data.buffer + 4)
     if not width or not height or width > Swag.U16.Max or height > Swag.U16.Max
     {
         fail InvalidFormatError{"JNG dimensions are invalid"}

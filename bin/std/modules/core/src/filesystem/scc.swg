@@ -806,31 +806,6 @@ struct Reader
     }
 }
 
-private func writeU16(buffer: *Array!{u8}, value: u16)
-{
-    buffer.add(Math.byteAt(value, 0))
-    buffer.add(Math.byteAt(value, 1))
-}
-
-private func writeU32(buffer: *Array!{u8}, value: u32)
-{
-    for i in 4
-    {
-        buffer.add(Math.byteAt(value, i))
-    }
-}
-
-private func readU32(buffer: [..] const u8, offset: u64)->u32
-{
-    var result: u32
-    for i in 4
-    {
-        result |= cast(u32, buffer[offset + cast(u64, i)]) << (i * 8)
-    }
-
-    return result
-}
-
 private func alignUp(value: u64, alignment: u32)->u64 fail
 {
     let effective = alignment ? cast(u64, alignment) : 1
@@ -1463,14 +1438,6 @@ impl Writer
     // Fails if the container identity is null or its generation is zero.
     mtd saveAtomic(fileName: string) fail
     {
-        func writeU64(buffer: *Array!{u8}, value: u64)
-        {
-            for i in 8
-            {
-                buffer.add(Math.byteAt(value, i))
-            }
-        }
-
         if .header.containerId.isNull() or not .header.generation
         {
             fail BadParameterError{"SCC container identity and generation must be non-null"}
@@ -1581,7 +1548,7 @@ impl Writer
 
         var prefix: Array!{u8}
         prefix.add(cast([..] const u8, Magic))
-        writeU16(ref prefix, FormatMajor)
+        appendLittleEndian!{u16}(ref prefix, FormatMajor)
         var requiredMinor = 0_u16
         for chunk in .chunks where chunk.info.flags.has(.Mutable)
         {
@@ -1589,11 +1556,11 @@ impl Writer
             break
         }
 
-        writeU16(ref prefix, requiredMinor)
-        writeU32(ref prefix, 0)
-        writeU64(ref prefix, headerSize)
-        writeU32(ref prefix, checksum.value())
-        writeU32(ref prefix, 0)
+        appendLittleEndian!{u16}(ref prefix, requiredMinor)
+        appendLittleEndian!{u32}(ref prefix, 0)
+        appendLittleEndian!{u64}(ref prefix, headerSize)
+        appendLittleEndian!{u32}(ref prefix, checksum.value())
+        appendLittleEndian!{u32}(ref prefix, 0)
         Swag.assert(prefix.count == PrefixSize)
 
         let temporary     = Format.toString("%.scc-tmp-%", fileName, Guid64.random())
@@ -1731,19 +1698,6 @@ impl Reader
     // A failed initialization leaves the previous file and metadata available.
     mtd initialize(fileName: string, limits: ReadLimits = {}) fail
     {
-        func readU16(buffer: [..] const u8, offset: u64)->u16 => Math.make16(buffer[offset + 1], buffer[offset])
-
-        func readU64(buffer: [..] const u8, offset: u64)->u64
-        {
-            var result: u64
-            for i in 8
-            {
-                result |= cast(u64, buffer[offset + cast(u64, i)]) << (i * 8)
-            }
-
-            return result
-        }
-
         var stream = try File.openRead(fileName)
 
         var prefix: [PrefixSize] u8
@@ -1757,24 +1711,24 @@ impl Reader
             fail InvalidFormatError{"file does not contain an SCC signature"}
         }
 
-        if readU32(prefix, 12) or readU32(prefix, 28)
+        if Math.readLittleEndian!{u32}(prefix.buffer + 12) or Math.readLittleEndian!{u32}(prefix.buffer + 28)
         {
             fail UnsupportedFormatError{"SCC prefix contains unsupported flags"}
         }
 
-        let major = readU16(prefix, 8)
+        let major = Math.readLittleEndian!{u16}(prefix.buffer + 8)
         if major != FormatMajor
         {
             fail InvalidVersion{wantedVersion: FormatMajor, foundVersion: major}
         }
 
-        let minor = readU16(prefix, 10)
+        let minor = Math.readLittleEndian!{u16}(prefix.buffer + 10)
         if minor > FormatMinor
         {
             fail InvalidVersion{wantedVersion: FormatMinor, foundVersion: minor}
         }
 
-        let headerSize = readU64(prefix, 16)
+        let headerSize = Math.readLittleEndian!{u64}(prefix.buffer + 16)
         if headerSize > limits.maxHeaderSize
         {
             fail OverflowError{"SCC header exceeds the configured size limit"}
@@ -1793,7 +1747,7 @@ impl Reader
             fail InvalidFormatError{"SCC header is truncated"}
         }
 
-        if Hash.Crc32.compute(headerBytes.toSlice()) != readU32(prefix, 24)
+        if Hash.Crc32.compute(headerBytes.toSlice()) != Math.readLittleEndian!{u32}(prefix.buffer + 24)
         {
             fail InvalidFormatError{"SCC header checksum does not match its bytes"}
         }

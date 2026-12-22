@@ -65,7 +65,7 @@ func compose(root: Layer, source: IAssetSource, limits: ReadLimits = {})->Compos
     // The composed prims are already where relocates move them.
     for ref field in root.metadata where field.name != "layerRelocates"
     {
-        composer.stage.metadata.add(Field{field.name, try composer.resolveValue(field.value, Opinion{})})
+        composer.stage.metadata.add(Field{field.name, try composer.resolveValue(field.value, Opinion{variables: layers.stacks[stack].variables})})
     }
 
     let index = composer.indexer.rootIndex(stack)
@@ -102,11 +102,12 @@ func compose(root: Layer, source: IAssetSource, limits: ReadLimits = {})->Compos
 // The specification of a prim in one layer, seen from the stage.
 private struct Opinion
 {
-    layer:    u32     // Index in `LayerSet`.
-    prim:     u32
-    rootMap:  u32     // Index in `Indexer.maps`.
-    offset:   LayerOffset
-    isDirect: bool     // Whether it comes from a class that the prim itself inherits, and not a prim around it.
+    layer:     u32     // Index in `LayerSet`.
+    prim:      u32
+    rootMap:   u32     // Index in `Indexer.maps`.
+    variables: u32     // Index in `LayerSet.variableSets`.
+    offset:    LayerOffset
+    isDirect:  bool     // Whether it comes from a class that the prim itself inherits, and not a prim around it.
 }
 
 // Every specification of one property, chained from the strongest to the weakest.
@@ -162,6 +163,7 @@ private impl Composer
                 result.add(Opinion{layer: source.layer,
                                    prim: spec.prim,
                                    rootMap: node.rootMap,
+                                   variables: stack.variables,
                                    offset: composeOffsets(node.offset, source.offset),
                                    isDirect: isDirect})
             }
@@ -481,10 +483,9 @@ private impl Composer
         switch value.type
         {
         case .AssetPath:
-            let anchor = .layers.layer(opinion.layer).identifier
             for ref path in result.strings
             {
-                deref path = anchorAsset(anchor, deref path)
+                deref path = .layers.assetPath((deref path).toString(), opinion.variables, opinion.layer)
             }
 
         case .TimeCode:

@@ -21,22 +21,6 @@ private
     {
         return (accumulator ^ xxHash64Round(0, value)) * XxHash64Prime1 + XxHash64Prime4
     }
-
-    #[Inline, Safety(.Overflow, false)]
-    func readXxHash64Word(bytes: [*] const u8)->u64
-    {
-        var value: u64
-        Memory.copy(cast([*] void, ref value), cast([*] const void, bytes), #sizeof(value))
-        return Math.littleEndianToNative(value)
-    }
-
-    #[Inline, Safety(.Overflow, false)]
-    func readXxHash64Dword(bytes: [*] const u8)->u32
-    {
-        var value: u32
-        Memory.copy(cast([*] void, ref value), cast([*] const void, bytes), #sizeof(value))
-        return Math.littleEndianToNative(value)
-    }
 }
 
 // Computes the standard XXH64 hash of `buffer` with the optional seed.
@@ -61,10 +45,10 @@ public func xxHash64(buffer: [..] const u8, seed: u64 = 0)->u64
 
         while end - cursor >= 32
         {
-            v1     = xxHash64Round(v1, readXxHash64Word(cursor))
-            v2     = xxHash64Round(v2, readXxHash64Word(cursor + 8))
-            v3     = xxHash64Round(v3, readXxHash64Word(cursor + 16))
-            v4     = xxHash64Round(v4, readXxHash64Word(cursor + 24))
+            v1     = xxHash64Round(v1, Math.readLittleEndian!{u64}(cursor))
+            v2     = xxHash64Round(v2, Math.readLittleEndian!{u64}(cursor + 8))
+            v3     = xxHash64Round(v3, Math.readLittleEndian!{u64}(cursor + 16))
+            v4     = xxHash64Round(v4, Math.readLittleEndian!{u64}(cursor + 24))
             cursor += 32
         }
 
@@ -82,14 +66,14 @@ public func xxHash64(buffer: [..] const u8, seed: u64 = 0)->u64
     result += length
     while end - cursor >= 8
     {
-        let lane = xxHash64Round(0, readXxHash64Word(cursor))
+        let lane = xxHash64Round(0, Math.readLittleEndian!{u64}(cursor))
         result = Swag.rol(result ^ lane, 27) * XxHash64Prime1 + XxHash64Prime4
         cursor += 8
     }
 
     if end - cursor >= 4
     {
-        let lane = cast(u64, readXxHash64Dword(cursor)) * XxHash64Prime1
+        let lane = cast(u64, Math.readLittleEndian!{u32}(cursor)) * XxHash64Prime1
         result = Swag.rol(result ^ lane, 23) * XxHash64Prime2 + XxHash64Prime3
         cursor += 4
     }

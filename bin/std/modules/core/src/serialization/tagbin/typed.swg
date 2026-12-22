@@ -839,7 +839,7 @@ private func encodeTypedFast(plan: *const FastRecord, data: *const void, documen
 //
 // The struct must declare a nonzero [[Core.Serialization.TagBinTypeId]] and each serialized
 // field must declare a unique nonzero [[Core.Serialization.TagBinFieldId]]. Borrowed strings,
-// including nullable `string?`, are copied into the encoded value. Unsupported field types,
+// including nullable `maybe string`, are copied into the encoded value. Unsupported field types,
 // invalid schemas, and values beyond TagBin limits fail with
 // [[Core.Errors.SerializationError]].
 public func encodeTyped(data: *const void, type: *const Swag.TypeInfoStruct)->Array!{u8} fail
@@ -868,7 +868,7 @@ public func encodeTyped(data: *const void, type: *const Swag.TypeInfoStruct)->Ar
 //
 // Missing fields retain their current values. Unknown fields are retained in a field marked
 // [[Core.Serialization.TagBinUnknownFields]] when present. `String` fields own their decoded
-// text; borrowed `string` and nullable `string?` fields require that sidecar to keep their text
+// text; borrowed `string` and nullable `maybe string` fields require that sidecar to keep their text
 // storage alive. A nullable field can decode `null` without an owner. The input slice is borrowed
 // only for the call. Malformed documents, schema mismatches, and unsupported values fail with
 // [[Core.Errors.SerializationError]].

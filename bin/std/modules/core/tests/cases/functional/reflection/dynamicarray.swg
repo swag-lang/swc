@@ -87,3 +87,39 @@ struct ReflectionDynamicArrayWideElement
         arrays[index] = {}
     }
 }
+
+// Holds its own address, as a value with inline storage does.
+struct ReflectionDynamicArraySelfReference
+{
+    self: maybe *ReflectionDynamicArraySelfReference
+}
+
+impl ReflectionDynamicArraySelfReference
+{
+    mtd opPostMove()
+    {
+        .self = me
+    }
+}
+
+// Reserving storage relocates the elements like any other growth, and fixes up the addresses they hold.
+#test
+{
+    var values: Array!{ReflectionDynamicArraySelfReference}
+    for 3
+    {
+        let value = cast(*ReflectionDynamicArraySelfReference,
+                         Reflection.appendDynamicArrayElement(ref values, #typeof(ReflectionDynamicArraySelfReference)))
+        value.self = value
+    }
+
+    for capacity in [100_u64, 10_000, 1_000_000]
+    {
+        Reflection.reserveDynamicArray(ref values, #typeof(ReflectionDynamicArraySelfReference), capacity)
+        Swag.require(values.capacity >= capacity)
+        for ref value in values
+        {
+            Swag.require(value.self == value)
+        }
+    }
+}

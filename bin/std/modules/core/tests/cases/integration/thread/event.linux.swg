@@ -51,6 +51,31 @@ internal impl Sync.Event
     }
 }
 
+internal impl Sync.Event
+{
+    // Presents one signal reserved for a blocked waiter, and one that anyone can take.
+    mtd presentReservedAndSharedSignals()
+    {
+        let state = unwrap .state
+        state.waiters  = 1
+        state.permits  = 1
+        state.signaled = true
+    }
+
+    mtd hasReservedSignal()->bool => (unwrap .state).permits == 1
+}
+
+// A bounded wait that arrives late takes the shared signal, never the one reserved for a waiter
+// that is already blocked: a reset would then leave that waiter without a signal.
+#[Swag.TestTag("integration.thread")]
+#test
+{
+    var event = Sync.Event.create()
+    event.presentReservedAndSharedSignals()
+    Swag.require(expect event.waitFor(0_ms))
+    Swag.require(event.hasReservedSignal())
+}
+
 func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)->bool
 {
     var watch: Time.Stopwatch

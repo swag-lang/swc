@@ -62,17 +62,14 @@ public impl NumberFormatInfo
     internal mtd const appendUnsigned(result: *String, value: u64, grouped: bool)
     {
         var digits: [20] u8
-        var count   = 0_u64
-        var current = value
-        while true
+        var count   = 1_u64
+        var current = value / 10
+        digits[0] = cast(u8, '0'_u8 + value % 10)
+        while current
         {
-            digits[count] = cast(u8, ('0'_u8 + current % 10))
+            digits[count] = cast(u8, '0'_u8 + current % 10)
             count         += 1
             current       /= 10
-            if not current
-            {
-                break
-            }
         }
 
         for i in count
@@ -145,9 +142,7 @@ public impl NumberFormatInfo
         Swag.assert(absolute <= cast(f64, Swag.U64.Max) / cast(f64, scale), "numeric value is too large at the requested precision")
         let rounded = Math.round(absolute * cast(f64, scale))
         Swag.assert(rounded < cast(f64, Swag.U64.Max), "numeric value is too large at the requested precision")
-        let scaled   = cast(u64, rounded)
-        let whole    = decimals ? scaled / scale : scaled
-        let fraction = decimals ? scaled % scale : 0
+        let scaled = cast(u64, rounded)
 
         // A value that rounds to zero prints without a sign: '-0.00' is not a number anyone wrote.
         var result: #returntype
@@ -156,14 +151,14 @@ public impl NumberFormatInfo
             result.append(.negativeSign)
         }
 
-        .appendUnsigned(ref result, whole, grouped)
+        .appendUnsigned(ref result, scaled / scale, grouped)
         if decimals
         {
             result.append(.decimalSeparator)
             var divisor = scale / 10
             for decimals
             {
-                result.append(cast(u8, ('0'_u8 + (fraction / divisor) % 10)))
+                result.append(cast(u8, ('0'_u8 + (scaled / divisor) % 10)))
                 divisor /= 10
             }
         }

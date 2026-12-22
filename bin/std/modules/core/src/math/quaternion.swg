@@ -10,6 +10,31 @@ struct Quaternion
     public x, y, z, w: f32     // Vector part (x, y, z) and scalar part (w).
 }
 
+// Returns the largest component magnitude, or zero when a component is not finite.
+private func finiteScale(value: Quaternion)->f32
+{
+    if not Math.isFinite(value.x) or
+       not Math.isFinite(value.y) or
+       not Math.isFinite(value.z) or
+       not Math.isFinite(value.w)
+    {
+        return 0
+    }
+
+    return largestMagnitude(value)
+}
+
+private func largestMagnitude(value: Quaternion)->f32
+{
+    return Math.max(Math.max(Math.abs(value.x), Math.abs(value.y)), Math.max(Math.abs(value.z), Math.abs(value.w)))
+}
+
+// Divides every component by `scale`, so squaring them can neither overflow nor vanish.
+private func rescaled(value: Quaternion, scale: f32)->Quaternion
+{
+    return Quaternion{value.x / scale, value.y / scale, value.z / scale, value.w / scale}
+}
+
 impl Quaternion
 {
     const Identity = Quaternion{0, 0, 0, 1}     // Rotation that leaves vectors unchanged
@@ -28,7 +53,7 @@ impl Quaternion
             return Swag.F32.NaN
         }
 
-        let scale = Math.max(Math.max(Math.abs(.x), Math.abs(.y)), Math.max(Math.abs(.z), Math.abs(.w)))
+        let scale = largestMagnitude(me)
         if scale == 0
         {
             return 0
@@ -39,36 +64,21 @@ impl Quaternion
             return Swag.F32.Inf
         }
 
-        let x = .x / scale
-        let y = .y / scale
-        let z = .z / scale
-        let w = .w / scale
-        return scale * sqrt(x * x + y * y + z * z + w * w)
+        return scale * sqrt(rescaled(me, scale).lengthSquared())
     }
 
     // Returns a unit quaternion, or identity for zero or non-finite components.
     mtd const normalized()->Quaternion
     {
-        if not Math.isFinite(.x) or
-           not Math.isFinite(.y) or
-           not Math.isFinite(.z) or
-           not Math.isFinite(.w)
+        let scale = finiteScale(me)
+        if scale == 0
         {
             return Identity
         }
 
-        let scale = Math.max(Math.max(Math.abs(.x), Math.abs(.y)), Math.max(Math.abs(.z), Math.abs(.w)))
-        if scale == 0 or not Math.isFinite(scale)
-        {
-            return Identity
-        }
-
-        let x = .x / scale
-        let y = .y / scale
-        let z = .z / scale
-        let w = .w / scale
-        let inverseLength = 1 / sqrt(x * x + y * y + z * z + w * w)
-        return Quaternion{x * inverseLength, y * inverseLength, z * inverseLength, w * inverseLength}
+        let unit = rescaled(me, scale)
+        let inverseLength = 1 / sqrt(unit.lengthSquared())
+        return Quaternion{unit.x * inverseLength, unit.y * inverseLength, unit.z * inverseLength, unit.w * inverseLength}
     }
 
     // Returns the conjugate, which negates the vector part.
@@ -85,26 +95,15 @@ impl Quaternion
     // Returns the multiplicative inverse, or identity for zero or non-finite components.
     mtd const inverse()->Quaternion
     {
-        if not Math.isFinite(.x) or
-           not Math.isFinite(.y) or
-           not Math.isFinite(.z) or
-           not Math.isFinite(.w)
+        let scale = finiteScale(me)
+        if scale == 0
         {
             return Identity
         }
 
-        let scale = Math.max(Math.max(Math.abs(.x), Math.abs(.y)), Math.max(Math.abs(.z), Math.abs(.w)))
-        if scale == 0 or not Math.isFinite(scale)
-        {
-            return Identity
-        }
-
-        let x    = .x / scale
-        let y    = .y / scale
-        let z    = .z / scale
-        let w    = .w / scale
-        let norm = (x * x + y * y + z * z + w * w) * scale
-        return Quaternion{-x / norm, -y / norm, -z / norm, w / norm}
+        let unit = rescaled(me, scale)
+        let norm = unit.lengthSquared() * scale
+        return Quaternion{-unit.x / norm, -unit.y / norm, -unit.z / norm, unit.w / norm}
     }
 
     // Returns the Hamilton product; for unit quaternions this composes rotations.

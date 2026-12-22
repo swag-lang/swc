@@ -28,7 +28,7 @@ impl Voice
         }
 
         defer context.allocator = previousAllocator
-        var source = try ByteSource.openFile(file.path, share)
+        var source = try file.openSource(share)
         if versioned
         {
             try .verifySource(ref source)

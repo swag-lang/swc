@@ -74,18 +74,10 @@ impl Keyboard
                     .pressedAtMs[key] = now
                 }
 
-                // First repetition
-                if not .isRepeating[key]
+                let delay = .isRepeating[key] ? .repeatIntervalMs : .initialRepeatDelayMs
+                if now - .pressedAtMs[key] >= delay
                 {
-                    if now - .pressedAtMs[key] >= .initialRepeatDelayMs
-                    {
-                        .isRepeating[key] = true
-                        .pressedAtMs[key] = now
-                        .previousState.setPressed(key, false)
-                    }
-                }
-                else if now - .pressedAtMs[key] >= .repeatIntervalMs
-                {
+                    .isRepeating[key] = true
                     .pressedAtMs[key] = now
                     .previousState.setPressed(key, false)
                 }

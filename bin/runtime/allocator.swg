@@ -438,6 +438,40 @@ private func setCurrentAllocatorThreadHeap(heap: maybe *AllocatorThreadHeap)
 
 private func currentThreadId()->u64 => __hostCurrentThreadId()
 
+// Reports whether an alignment is one a request may carry: zero for the default, or a power of two.
+#[Swag.Inline]
+func isAllocatorAlignment(alignment: u32)->bool => alignment == 0 or (alignment & (alignment - 1)) == 0
+
+// Returns the index of the cached block that fits 'size' best, or the entry count when none fits.
+//
+// A block up to twice the request is accepted: it is already committed and touched,
+// while a miss costs a reservation, a commit, and a page fault per page.
+#[Swag.Inline, Swag.Safety(.Overflow, false)]
+private func bestCachedBlock(entries: [..] const AllocatorCachedBlock, size: u64)->u64
+{
+    let limit = size > Swag.U64.Max / 2_u64 ? Swag.U64.Max : size * 2_u64
+    var best  = entries.count
+
+    // An undersized block wraps past the allowed slack. One comparison therefore
+    // rejects it, enforces the reuse limit, and keeps the closest fit.
+    var bestSlack = limit - size + 1_u64
+    for i in entries.count
+    {
+        let slack = entries[i].reserved - size
+        if slack < bestSlack
+        {
+            best      = i
+            bestSlack = slack
+            if slack == 0
+            {
+                break
+            }
+        }
+    }
+
+    return best
+}
+
 // Queues a page that a remote free found on its owner's full list.
 //
 // The page is pushed once until a drain takes it; the queue belongs to the allocator, never to a heap, because
@@ -752,6 +786,15 @@ impl Allocator
         return .installThreadHeap(heap)
     }
 
+    // Returns the calling thread's live heap when it belongs to this allocator, and never installs one.
+    #[Swag.Inline]
+    mtd ownThreadHeap()->maybe *AllocatorThreadHeap
+    {
+        // 'retired' is only ever set from the owning thread, so reading it needs no barrier here.
+        let heap = currentAllocatorThreadHeap()
+        return heap and heap.allocator == me and heap.retired == 0 ? heap : null
+    }
+
     // Gives the calling thread a heap of this allocator, the first time it allocates or after the slot was handed to another allocator.
     mtd installThreadHeap(heap: maybe *AllocatorThreadHeap)->maybe *AllocatorThreadHeap
     {
@@ -892,30 +935,13 @@ impl Allocator
     mtd unlinkPage(heap: *AllocatorThreadHeap, page: *AllocatorPage)
     {
         let cls = ref heap.classes[page.classIndex]
-        if page.inFull
-        {
-            if page.prevPage
-            {
-                page.prevPage.nextPage = page.nextPage
-            }
-            else
-            {
-                cls.full = page.nextPage
-            }
-
-            if page.nextPage
-            {
-                page.nextPage.prevPage = page.prevPage
-            }
-
-            page.prevPage = null
-            page.nextPage = null
-            return
-        }
-
         if page.prevPage
         {
             page.prevPage.nextPage = page.nextPage
+        }
+        else if page.inFull
+        {
+            cls.full = page.nextPage
         }
         else
         {
@@ -926,7 +952,7 @@ impl Allocator
         {
             page.nextPage.prevPage = page.prevPage
         }
-        else
+        else if not page.inFull
         {
             cls.last = page.prevPage
         }
@@ -1108,8 +1134,7 @@ impl Allocator
 
         // An armed deadline is the common case while idle memory exists; only arming it reads the
         // counters other threads keep writing.
-        let heap     = currentAllocatorThreadHeap()
-        let own      = heap and heap.allocator == me and heap.retired == 0 ? heap : null
+        let own      = .ownThreadHeap()
         let deadline = atomicGet(ref .purgeDeadline)
         if deadline == 0
         {
@@ -1167,11 +1192,11 @@ impl Allocator
         }
     }
 
-    // Finds or acquires a page when the current page has no free block.
+    // Serves a block when the class's current page has none left.
     //
-    // Runs when the current page has nothing left: takes back full pages that other threads freed into, then
-    // looks through the pages that may still give a block, parking the exhausted ones on the full list so that
-    // a growing live set is not rescanned page after page, then asks for a new one.
+    // Takes back full pages that other threads freed into, then looks through the pages that may still give a
+    // block, parking the exhausted ones on the full list so that a growing live set is not rescanned page after
+    // page, then asks for a new one.
     mtd acquireBlockSlow(heap: *AllocatorThreadHeap, classIndex: u32)->u64
     {
         let cls = ref heap.classes[classIndex]
@@ -1422,14 +1447,9 @@ impl Allocator
     {
         #static if AllocatorHasDiagnostics
         {
-            let slack    = cast([*] u8, (header.userAddr + header.userSize))
-            var slackEnd = cast(u64, header.allocAddr) + header.allocSize
-            if header.isElectric
-            {
-                slackEnd -= AllocatorCommitGranularity
-            }
-
-            let count = slackEnd - header.userAddr - header.userSize
+            let slack = cast([*] u8, (header.userAddr + header.userSize))
+            let guard = cast(u64, header.allocAddr) + header.allocSize - AllocatorCommitGranularity
+            let count = guard - header.userAddr - header.userSize
             for i in count
             {
                 if slack[i] != SlackByte
@@ -1580,10 +1600,7 @@ impl Allocator
 
     // Returns the cached block that fits 'size' best, or null when none fits.
     //
-    // A block up to twice the request is accepted: it is already committed and touched,
-    // while a miss costs a reservation, a commit, and a page fault per page. Also returns
-    // the reserved and committed sizes of the selected block.
-    #[Swag.Safety(.Overflow, false)]
+    // Also returns the reserved and committed sizes of the selected block.
     mtd popCachedBlock(size: u64, blockSize: *u64, commitSize: *u64)->maybe [*] u8
     {
         if atomicGet(ref .cachedBlockCount) == 0
@@ -1600,26 +1617,7 @@ impl Allocator
             return null
         }
 
-        let limit = size > Swag.U64.Max / 2_u64 ? Swag.U64.Max : size * 2_u64
-        var best  = count
-
-        // An undersized block wraps past the allowed slack. One comparison therefore
-        // rejects it, enforces the reuse limit, and keeps the closest fit.
-        var bestSlack = limit - size + 1_u64
-        for i in count
-        {
-            let slack = .cachedBlocks[i].reserved - size
-            if slack < bestSlack
-            {
-                best      = i
-                bestSlack = slack
-                if slack == 0
-                {
-                    break
-                }
-            }
-        }
-
+        let best = bestCachedBlock(Swag.makeSlice(ref .cachedBlocks[0], count), size)
         if best == count
         {
             return null
@@ -1666,11 +1664,8 @@ impl Allocator
         // independent of the live-byte counter shared by all allocating threads.
         if committed <= AllocatorBlockFrontMaxBytes
         {
-            let heap = currentAllocatorThreadHeap()
-            if heap and
-               heap.allocator == me and
-               heap.retired == 0 and
-               heap.frontCount < AllocatorBlockFrontCount
+            let heap = .ownThreadHeap()
+            if heap and heap.frontCount < AllocatorBlockFrontCount
             {
                 let entry = ref heap.front[heap.frontCount]
                 entry.address   = cast(u64, address)
@@ -1728,27 +1723,10 @@ impl Allocator
         .mutex.unlock()
     }
 
-    // Serves the block of the thread's front that fits 'size' best, by the cache's fit rule, or null.
-    #[Swag.Safety(.Overflow, false)]
+    // Serves the block of the thread's front that fits 'size' best, or null.
     mtd popFrontBlock(heap: *AllocatorThreadHeap, size: u64, blockSize: *u64, commitSize: *u64)->maybe [*] u8
     {
-        let limit     = size > Swag.U64.Max / 2_u64 ? Swag.U64.Max : size * 2_u64
-        var best      = heap.frontCount
-        var bestSlack = limit - size + 1_u64
-        for i in heap.frontCount
-        {
-            let slack = heap.front[i].reserved - size
-            if slack < bestSlack
-            {
-                best      = i
-                bestSlack = slack
-                if slack == 0
-                {
-                    break
-                }
-            }
-        }
-
+        let best = bestCachedBlock(Swag.makeSlice(ref heap.front[0], heap.frontCount), size)
         if best == heap.frontCount
         {
             return null
@@ -1845,8 +1823,8 @@ impl Allocator
             {
                 let needed = allocSize
                 allocSize = largeBlockSize(needed)
-                let heap = currentAllocatorThreadHeap()
-                if heap and heap.allocator == me and heap.retired == 0
+                let heap = .ownThreadHeap()
+                if heap
                 {
                     base = .popFrontBlock(heap, allocSize, ref allocSize, ref commitSize)
                 }
@@ -1953,7 +1931,7 @@ impl Allocator
 
         // Outside the diagnostic modes the whole committed block past the header is usable, so
         // a later reallocation that still fits only moves the footer.
-        if not .diagnosticMode() and not (AllocatorHasDiagnostics and .electricMode)
+        if not .diagnosticMode()
         {
             header.blockSize = cast(u64, base) + commitSize - AllocatorFooterSize - userAddr
         }
@@ -2066,10 +2044,9 @@ impl Allocator
     // Public operations
     // ###################################################################################
 
-    // Allocates a block already available on the calling thread's current page, with a size and alignment the
-    // page path can serve.
+    // Serves the common allocation, or returns zero.
     //
-    // The common allocation: a default alignment, a size a page class carries, and a block ready on the
+    // The common allocation has a default alignment, a size a page class carries, and a block ready on the
     // calling thread's current page for that class. Returns zero whenever anything else has to happen; the
     // general path then repeats every check and handles it. Diagnostic and memory-filling modes also return
     // zero so the general path can record or initialize the block. A zero size wraps to the largest value, so one
@@ -2126,10 +2103,10 @@ impl Allocator
         return page.acquireBlock()
     }
 
-    // Returns a page block to its owner's free list or, when called from another thread, to its remote list.
+    // Serves the common free and reports whether it did.
     //
-    // The common free: a page block, which goes back on the page's own list when the calling thread owns the
-    // page and on its remote list otherwise. Returns false, having changed nothing, for a header-path block, a
+    // A page block goes back on the page's own list when the calling thread owns the page, and on its remote
+    // list otherwise. Returns false, having changed nothing, for a header-path block, a
     // null address, or a page without an owner. Under memory safety, a bogus block address or an apparent
     // double free also returns false. The general path then handles or diagnoses the rejected request.
     #[Swag.Inline]
@@ -2156,10 +2133,7 @@ impl Allocator
             {
                 return false
             }
-        }
 
-        #static if AllocatorHasSafety
-        {
             let location = #curlocation
             __valueBorrowWrite(cast(*void, address), page.blockSize, ref location)
         }
@@ -2220,7 +2194,7 @@ impl Allocator
 
     mtd allocate(request: *AllocatorRequest)
     {
-        if request.alignment != 0 and (request.alignment & (request.alignment - 1)) != 0
+        if not isAllocatorAlignment(request.alignment)
         {
             request.address = null
             return
@@ -2281,7 +2255,7 @@ impl Allocator
 
     mtd reallocate(request: *AllocatorRequest)
     {
-        if request.alignment != 0 and (request.alignment & (request.alignment - 1)) != 0
+        if not isAllocatorAlignment(request.alignment)
         {
             request.address = null
             return
@@ -2405,10 +2379,10 @@ impl Allocator
         request.address = allocReq.address
     }
 
-    // Rejects an address that does not start a live block of the page.
+    // Rejects an address that starts no block of a live page.
     //
-    // Rejects an address that no live block of the page starts, which covers a stale pointer, an interior
-    // pointer, and a pointer into a page that has already gone back to its segment.
+    // It covers an interior pointer and a pointer into a page that has already gone back to its segment.
+    // A freed block of a live page passes: only the free lists tell it from a live one.
     #[Swag.Inline]
     mtd checkPageAddress(page: *AllocatorPage, address: u64, callerLoc: SourceCodeLocation)
     {
@@ -2456,10 +2430,7 @@ impl Allocator
             {
                 Swag.panic("memory block is freed twice", request.callerLoc)
             }
-        }
 
-        #static if AllocatorHasSafety
-        {
             __valueBorrowWrite(cast(*void, address), page.blockSize, ref request.callerLoc)
         }
 
@@ -2606,10 +2577,10 @@ impl Allocator
         return result
     }
 
-    // Decommits idle pages and releases empty segments, keeping the calling heap's current page in each size class.
+    // Gives idle memory back to the system.
     //
-    // Gives idle memory back: empty pages of the calling heap, except its current page in each size class, and
-    // empty abandoned pages are decommitted. Segments with no page are released.
+    // Empty pages of the calling heap, except its current page in each size class, and empty abandoned pages
+    // are decommitted. Segments left without a page and cached large blocks are released.
     mtd trim()
     {
         let heap = currentAllocatorThreadHeap()
@@ -2815,7 +2786,7 @@ impl Allocator
             .hasElectricBlocks = false
         }
 
-        // The callers hold the mutex.
+        // Every other user has stopped by contract, so the cache needs no lock whatever the caller holds.
         .drainBlockCache()
 
         atomicSubU64(ref .headerBytes, atomicGet(ref .headerBytes))

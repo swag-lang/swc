@@ -86,9 +86,11 @@ interface IEncoder
 Encodes reflected Swag values through a format backend such as [[Core.Serialization.Write.TagBin]] or [[Core.Serialization.Write.Json]].
 
 ```swag
+using Core.Serialization
+
 var buf:     ConcatBuffer
 var encoder: Encoder!{Write.TagBin}
-try encoder.writeAll(&buf, myStruct)
+try encoder.writeAll(ref buf, myStruct)
 try File.writeAllBytes(file, buf)
 ```
 

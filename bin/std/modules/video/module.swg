@@ -114,10 +114,11 @@ The built-in formats cover these streams.
   samples. A Matroska file with sound and no picture track (`.mka`) opens with its sound tracks
   and no pictures. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
   from the preceding key picture, including the undisplayed references on the way. VP9 is read the
-  same way here and from the classic sample tables of ISO-BMFF: Profile 0 pictures, 8-bit 4:2:0,
-  whose displayed size is the size their track declares. Packets and superframes may hold
-  undisplayed pictures or show a stored picture again; only displayed pictures are counted. A
-  picture that names no color matrix takes the one its container declares. The reader
+  same way here and from the classic sample tables of ISO-BMFF: 4:2:0, 4:2:2, 4:4:0, and 4:4:4
+  pictures of 8, 10, or 12 bits, but not RGB, whose displayed size is the size their track declares.
+  Deeper samples are rounded to eight bits, and 4:4:0 chroma is interpolated to 4:4:4. Packets and
+  superframes may hold undisplayed pictures or show a stored picture again; only displayed pictures
+  are counted. A picture that names no color matrix takes the one its container declares. The reader
   exposes every AAC-LC, AC-3,
   independent E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, and Opus audio track with up to eight
   channels that its decoder supports. A picture

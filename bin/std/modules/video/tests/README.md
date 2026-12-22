@@ -1134,8 +1134,8 @@ The following lossless one-frame 96×64 VP9 IVF files use the same test pattern
 and FFmpeg 7.1.5/libvpx-vp9 settings as the Profile 0 fixture, selecting the
 listed pixel format and codec profile. FFprobe confirms each reported profile,
 depth, and chroma layout; YUV fixtures signal studio range, while `gbrp` RGB
-fixtures signal full range. These fixtures also check only uncompressed
-keyframe headers, not picture decoding.
+fixtures signal full range. The YUV pictures are compared with the native samples that
+libvpx 1.14.0 decodes; the RGB ones check headers and their refusal.
 
 - `vp9-profile1-422.ivf`: 3,648 bytes, `yuv422p`, SHA-256
   `46427dd4c2b922a7b20d6777232ebcd9b1f95e91aa379c096a10eef93a2c8c18`.
@@ -1357,6 +1357,40 @@ expected samples, of which the test keeps one MD5 of all displayed pictures.
 | `inter-multitile` | 6 of 520×200 | `-crf 50 -tile-columns 1 -tile-rows 1 -aq-mode 1` | `4c17ed397435adb747b8b0cbb3311e84f903646c9b4c7dcf74d9b21b27f777cf` |
 | `inter-segmented` | 21 of 96×64 | `-deadline realtime -cpu-used 6 -b:v 60k -aq-mode 3`; predicted segment maps | `4e9c686830bcda2e9877912b61f4cf2534afda4c9380a7c8d65f0a0bd2097f1a` |
 | `inter-resize` | 20 | one key and four size changes without another, 175×143, 96×80, 161×97, 88×72 and 128×96, through the libvpx encoder interface on a procedural texture | `a351511f21ad12b73a8676dc32aa583fa5ce523db5fe7babdcd9824927ef2f62` |
+
+The other profiles have clips of eight 98×74 pictures. FFmpeg 6.1.1 with libvpx 1.14.0 encodes each
+from `testsrc2=s=99x75:r=25:d=0.32,rotate=0.03*n,noise=alls=5:allf=t:all_seed=7` with
+`-threads 1 -deadline good -cpu-used 1 -b:v 0` and bit-exact flags. Libvpx decodes the expected native
+samples, and FFmpeg's own decoder agrees.
+
+| Fixture | Format and quality | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `vp9-profile1-inter-422.ivf` | `yuv422p`, `-crf 40` | 6,747 | `35b05be4d382e9f2bbcf236e864ecb9dd08ba3aabc7ebed26becbb546c0abc13` |
+| `vp9-profile1-inter-440.ivf` | `yuv440p`, `-crf 40` | 6,680 | `d552b18dc4742c69b62998f9d1646e731351f713ebeaf7a6f959d216572ff1af` |
+| `vp9-profile1-inter-444.ivf` | `yuv444p`, `-crf 40` | 7,978 | `5fee7d6df93c753e00be70a0d6228f310f4115a2b968b2fdfec01819361dd719` |
+| `vp9-profile2-inter-10.ivf` | `yuv420p10le`, `-crf 30` | 10,399 | `496f26b93e5e1c5ebd696174023dd1bfd9f9aa2a04ccadc110e54af7df91cf06` |
+| `vp9-profile2-inter-12.ivf` | `yuv420p12le`, `-crf 12` | 27,275 | `68535e1f0c5d7a47e75cd9d617a8f1d0ce89ddc5504ebe47e99a1de8fc8eac8e` |
+| `vp9-profile3-inter-422-10.ivf` | `yuv422p10le`, `-crf 40` | 6,662 | `13b0d5191c92013f00199c36602ff0a3c1eb83b8ba37713869f8f7fbc4f84a34` |
+| `vp9-profile3-inter-440-10.ivf` | `yuv440p10le`, `-crf 40` | 6,725 | `7201fcd58a4b7f26e763b83897afbf8f80653067e652b59ec370d50f87bd948c` |
+| `vp9-profile3-inter-444-12.ivf` | `yuv444p12le`, `-crf 40` | 8,049 | `a75421b4dd51d2c3fb74764be80d8780d4351a91f3f4387f0f131281dc4c7509` |
+
+`vp9-deep.webm` (10,736 bytes, SHA-256
+`65caf728bfd661ea92904d3419d8e507a4e48e49b47b8dc844fcddfc03289f73`) holds the packets of
+`vp9-profile2-inter-10.ivf`, and `vp9-422.mp4` (7,419 bytes, SHA-256
+`864c3d46a07900fa8a8e2d9695a19438801f6296bab93676e1c1c035972a02d6`) those of
+`vp9-profile1-inter-422.ivf`. FFmpeg 6.1.1 copied both with `-c copy -fflags +bitexact`.
+
+`vp9-profile3-inter-resize.ivf` resizes 10-bit 4:2:2 pictures like `vp9-profile0-inter-resize.ivf`,
+with two pictures per size at 220 kbit/s. Libvpx decodes the expected samples; FFmpeg's own decoder
+differs from it on scaled references. Its 26,253 bytes have SHA-256
+`42cefff14814b4e27ab11cb3f468c6e6230c68ee7556443a462cf0914df24562`.
+
+`vp9-profile0-lossless-segmented.ivf` is `vp9-profile0.ivf` with a header that adds one segment whose
+absolute quantizer index is 30 to its lossless base, which keeps the lossless transform but scales its
+coefficients. Libvpx and FFmpeg agree on the picture. Its 2,554 bytes have SHA-256
+`af5f51fbec7e5705f0c8f073da6d880887f2238764e058fbe25aa1eb49620e57`.
+
+These files and their procedural sources use the repository's licence.
 
 `vp9-profile0-key-multitile-lossless.ivf` is a 512×193 lossless key with two
 tile columns and two tile rows. Its source is FFmpeg's

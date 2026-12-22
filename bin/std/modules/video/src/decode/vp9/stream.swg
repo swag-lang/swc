@@ -1,6 +1,6 @@
 //! Format: VP9 picture track of a container.
-//! Supported: Single and superframe packets, packets that show no picture, repeated pictures, seeks from key packets, `vpcC` records and WebM codec features.
-//! Not supported: Displayed pictures whose coded size differs from their track, and packets that decode a hidden picture after the displayed one.
+//! Supported: Every profile, single and superframe packets, packets that show no picture, repeated pictures, seeks from key packets, `vpcC` records and WebM codec features.
+//! Not supported: RGB, displayed pictures whose coded size differs from their track, and packets that decode a hidden picture after the displayed one.
 //! Role: This file joins stored packets to the VP9 decoder and presents its pictures by display rank.
 //
 #global namespace Vp9
@@ -26,9 +26,16 @@ impl Configuration
     // Without a declaration the first picture carries the same answer in its header.
     mtd const checkSupported() fail
     {
-        if .profile != 0
+        const RgbMatrix = 0_u16
+        if .profile > 3
         {
-            fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support VP9 profile % with %-bit samples", .profile, .bitDepth))}
+            fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support VP9 profile %", .profile))}
+        }
+
+        // The even profiles cannot code RGB, so their pictures correct a container that claims it.
+        if .matrixCoefficients == RgbMatrix and (.profile & 1) != 0
+        {
+            fail UnsupportedFormatError{"video decoder does not support VP9 RGB pictures"}
         }
     }
 }
@@ -177,7 +184,8 @@ struct Stream
     width:              s32
     height:             s32
     matrixCoefficients: u16 = UnspecifiedMatrix
-    inferMatrix:        bool     // The current key picture leaves its matrix unspecified.
+    converted:          PlanarFrame     // Holds the pictures whose samples are not 8-bit planar YUV.
+    inferMatrix:        bool            // The current key picture leaves its matrix unspecified.
 }
 
 impl Stream
@@ -230,7 +238,7 @@ impl Stream
         return picture
     }
 
-    private mtd decodePicture(source: *ByteSource)->YuvPlanarView fail
+    private mtd decodePicture(source: *ByteSource)->*const Surface fail
     {
         let range = try .packets.nextPackets()
         defer #fail .packets.forgetHistory()
@@ -247,25 +255,25 @@ impl Stream
             fail InvalidFormatError{"VP9 packet shows no picture at its presentation time"}
         }
 
-        var view: #returntype = picture.frame().view()
-        if view.width != .width or view.height != .height
+        let surface = picture.frame()
+        if surface.width != .width or surface.height != .height
         {
             fail UnsupportedFormatError{"VP9 pictures with a coded size other than their track's are not supported"}
         }
 
-        if .inferMatrix
-        {
-            view.matrix = .containerMatrix()
-        }
-
         .packets.advance()
-        return view
+        return surface
     }
 
-    // Returns the matrix of pictures that name none: the one the container declares, or the
-    // usual one for their size.
-    private mtd const containerMatrix()->YuvMatrix
+    // Returns the matrix of a picture. One that names none takes the matrix its container declares, or the
+    // usual one for its size.
+    private mtd const matrix(surface: *const Surface)->YuvMatrix
     {
+        if not .inferMatrix
+        {
+            return surface.format.matrix
+        }
+
         switch .matrixCoefficients
         {
         case 1:     return .Bt709
@@ -277,13 +285,16 @@ impl Stream
 
     mtd decodeNext(source: *ByteSource, target: *Image) fail
     {
-        let view = try .decodePicture(source)
+        let surface = try .decodePicture(source)
+        var view    = surface.view(ref .converted)
+        view.matrix = .matrix(surface)
         view.convertToRgb(target)
     }
 
     mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
-        let view = try .decodePicture(source)
-        target.copyView(ref view)
+        let surface = try .decodePicture(source)
+        surface.copyTo(target)
+        target.matrix = .matrix(surface)
     }
 }

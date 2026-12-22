@@ -173,14 +173,54 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
     Swag.require(reader.frameCount() == 4)
 }
 
-// The optional WebM codec features reject a profile before its first picture is read.
+// Pictures of other profiles keep their layout, and samples above eight bits are rounded. The CRC-32
+// values cover the Y, Cb and Cr planes that libvpx decodes, rounded the same way.
+#test
+{
+    const DeepPictures = [
+        [0x2163D7A5_u32, 0xA5860700, 0x8D103293], [0x1EA9B949, 0x149E3010, 0x95DA75A2],
+        [0x3ACC6597, 0x6E601F1F, 0x8E8D6E26], [0x6FC84F11, 0x06C9FBE4, 0x06F71DA6],
+        [0xD6E63284, 0x9048DC98, 0xC97943B1], [0x199E7BD6, 0x978C01CB, 0x239ADCBB],
+        [0xB96E08AC, 0x539299DE, 0x1811F34B], [0x21DE9FE1, 0x958BA157, 0x4D1723A5]]
+    const WidePictures = [
+        [0xBD08389F_u32, 0x6A32AFB7, 0x1473F107], [0x15427FB8, 0xD63E417E, 0xEE7018DA],
+        [0xD55F0A39, 0x689B32B5, 0xFBCF63EE], [0x71AC9512, 0xFFB774ED, 0x8A7C7B3C],
+        [0x9D00DF4F, 0x1A58AD8B, 0x4F3C455C], [0x07D2DC5D, 0xF90B726A, 0x0E610522],
+        [0x9385A750, 0x55364CE9, 0xA636EFF6], [0xAB5AE241, 0x1A8E77D4, 0x1769F937]]
+
+    func check(name: string, pictures: [8] [3] u32, chromaHeight: s32)
+    {
+        var reader = expect Reader.open(videoFixturePath(name), pictureOnly: true)
+        Swag.require(reader.hasPlanarFrames())
+        var picture: PlanarFrame
+        for rank in [7_u64, 0, 1, 2, 5, 3, 4, 6]
+        {
+            expect reader.decodeFramePlanesInto(ref picture, rank)
+            Swag.require(picture.isValid() and picture.width == 98 and picture.height == 74)
+            Swag.require(picture.strideChroma == 49 and picture.chromaHeight() == chromaHeight)
+            Swag.require(Hash.Crc32.compute(picture.luma.toSlice()) == pictures[rank][0])
+            Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == pictures[rank][1])
+            Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == pictures[rank][2])
+        }
+
+        var expected: Image
+        picture.view().convertToRgb(ref expected)
+        let packed = expect reader.decodeFrame(6)
+        Swag.require(reader.frameCount() == pictures.count)
+        Swag.require(Slice.equals(packed.pixels.toSlice(), expected.pixels.toSlice()))
+    }
+
+    check("vp9-deep.webm", DeepPictures, 37)
+    check("vp9-422.mp4", WidePictures, 74)
+}
+
+// The optional WebM codec features reject an unknown profile before the first picture is read.
 #test
 {
     var bytes    = readFixture("vp9-hidden.webm")
     let features = findBytes(bytes.toSlice(), [1_u8, 1, 0, 2, 1, 10, 3, 1, 8])
-    bytes[features + 2] = 2
-    bytes[features + 8] = 10
-    Swag.require(openError("deep.webm", bytes, "video decoder does not support VP9 profile 2 with 10-bit samples"))
+    bytes[features + 2] = 4
+    Swag.require(openError("reserved.webm", bytes, "video decoder does not support VP9 profile 4"))
 
     // A list that ends inside a feature or names unknown ones declares nothing.
     let nothing: [..] const u8 = []
@@ -278,9 +318,8 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
         {version: 1_u8, profile: 2_u8, format: 0xB2_u8, matrix: 2_u8, extra: 0_u8, message: "MP4 VP9 configuration contradicts its profile"},
         {version: 1_u8, profile: 0_u8, format: 0x82_u8, matrix: 0_u8, extra: 0_u8, message: "MP4 VP9 configuration declares RGB with subsampled chroma"},
         {version: 1_u8, profile: 0_u8, format: 0x82_u8, matrix: 2_u8, extra: 1_u8, message: "MP4 VP9 configuration has unexpected initialization data"},
-        {version: 1_u8, profile: 1_u8, format: 0x86_u8, matrix: 2_u8, extra: 0_u8, message: "video decoder does not support VP9 profile 1 with 8-bit samples"},
-        {version: 1_u8, profile: 2_u8, format: 0xA2_u8, matrix: 9_u8, extra: 0_u8, message: "video decoder does not support VP9 profile 2 with 10-bit samples"},
-        {version: 1_u8, profile: 3_u8, format: 0xC6_u8, matrix: 0_u8, extra: 0_u8, message: "video decoder does not support VP9 profile 3 with 12-bit samples"}]
+        {version: 1_u8, profile: 1_u8, format: 0x86_u8, matrix: 0_u8, extra: 0_u8, message: "video decoder does not support VP9 RGB pictures"},
+        {version: 1_u8, profile: 3_u8, format: 0xC6_u8, matrix: 0_u8, extra: 0_u8, message: "video decoder does not support VP9 RGB pictures"}]
 
     for test in cases
     {
@@ -292,6 +331,15 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
         bytes[record + 9]  = test.matrix
         bytes[record + 11] = test.extra
         Swag.require(openError("configuration.mp4", bytes, test.message))
+    }
+
+    // Every other profile opens.
+    for record in [{profile: 1_u8, format: 0x86_u8, depth: 8_u8}, {profile: 2_u8, format: 0xA2_u8, depth: 10_u8}, {profile: 3_u8, format: 0xC4_u8, depth: 12_u8}]
+    {
+        let bytes    = [1_u8, 0_u8, 0_u8, 0_u8, record.profile, 0_u8, record.format, 2_u8, 2_u8, 2_u8, 0_u8, 0_u8]
+        let declared = expect Vp9.readConfigurationRecord(bytes)
+        Swag.require(declared.profile == record.profile and declared.bitDepth == record.depth)
+        expect declared.checkSupported()
     }
 
     var missing: Array!{u8}

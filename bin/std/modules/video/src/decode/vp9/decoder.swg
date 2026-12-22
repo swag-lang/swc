@@ -1,4 +1,6 @@
-//! Format: VP9 Profile 0.
+//! Format: VP9 coded frames.
+//! Supported: Profile 0 through 3: 4:2:0, 4:2:2, 4:4:0 and 4:4:4 samples of 8, 10 or 12 bits.
+//! Not supported: RGB, SMPTE 240M and reserved color spaces.
 //! Role: Decodes frames in coded order and owns the surfaces and the state they hand to each other.
 //
 #global namespace Vp9
@@ -9,12 +11,12 @@ using Core, Core.Errors, Core.Math, Pixel
 struct DecodedPicture
 {
     info:    ReferencePicture
-    surface: maybe *const PlanarFrame
+    surface: maybe *const Surface
 }
 
 impl DecodedPicture
 {
-    mtd const frame()->*const PlanarFrame => unwrap .surface
+    mtd const frame()->*const Surface => unwrap .surface
 }
 
 // What the frame before the current one leaves behind, apart from its samples.
@@ -38,11 +40,10 @@ struct Decoder
         segmentMaps:  [2] Array!{u8}     // The map in force and the one being decoded, by `currentMap`.
         current:      u32
         currentMap:   u32
-        frames:       [9] PlanarFrame     // Eight references plus one slot for publication.
+        frames:       [9] Surface     // Eight references plus one slot for publication.
         presentation: DecodedPicture
         nextIndex:    u64
-        matrix:       YuvMatrix = .Bt601
-        studioRange:  bool      = true
+        format:       SurfaceFormat
     }
 }
 
@@ -62,7 +63,7 @@ impl Decoder
 
         for ref frame in .frames
         {
-            deref frame = PlanarFrame{}
+            deref frame = Surface{}
         }
     }
 
@@ -79,12 +80,7 @@ impl Decoder
         const MaxSamples = 8192_u64 * 8192
         var bits   = BitReader{bytes: bytes}
         let header = try readFrameHeader(ref bits)
-        if header.profile != 0
-        {
-            fail UnsupportedFormatError{"VP9 decoding only supports profile 0, 8-bit 4:2:0"}
-        }
-
-        var info = try .references.resolve(ref header, .nextIndex)
+        var info   = try .references.resolve(ref header, .nextIndex)
         if header.kind == .ShowExisting
         {
             return .present(ref info)
@@ -95,9 +91,16 @@ impl Decoder
             fail UnsupportedFormatError{"VP9 decoding supports up to 67108864 luma samples per frame"}
         }
 
-        if header.kind != .Inter and (header.colorSpace == 4 or header.colorSpace == 6)
+        let format = header.kind == .Inter ? .format : try surfaceFormat(ref header)
+        if header.kind == .Inter
         {
-            fail UnsupportedFormatError{"VP9 decoding does not support this color space"}
+            for slot in [header.lastReference, header.goldenReference, header.altReference]
+            {
+                if not .frames[.references.pictures[slot].surface].format.sharesSamples(format)
+                {
+                    fail InvalidFormatError{"VP9 inter picture refers to a picture with other chroma sampling or depth"}
+                }
+            }
         }
 
         // Frames that decode on their own start from the state a reset leaves.
@@ -108,19 +111,9 @@ impl Decoder
                           (try readIntraFrameLayout(ref bits, ref header, inherited))
         info.surface = .freeSurface()
         let frame = ref .frames[info.surface]
-        if header.kind == .Inter
-        {
-            frame.matrix      = .matrix
-            frame.studioRange = .studioRange
-        }
-        else
-        {
-            frame.matrix      = header.colorSpace == 2 ? .Bt709 : (header.colorSpace == 5 ? .Bt2020 : .Bt601)
-            frame.studioRange = not header.fullRange
-        }
 
         // Blocks may reach beyond the frame, up to the end of their superblock.
-        frame.resize(cast(s32, (info.width + 63) / 64 * 64), cast(s32, (info.height + 63) / 64 * 64))
+        frame.resize(cast(s32, (info.width + 63) / 64 * 64), cast(s32, (info.height + 63) / 64 * 64), format)
         frame.width  = cast(s32, info.width)
         frame.height = cast(s32, info.height)
 
@@ -137,6 +130,8 @@ impl Decoder
         var state = FrameState{
             layout: ref layout,
             frame: frame,
+            planes: framePlanes(frame),
+            bitDepth: format.bitDepth,
             grid: grid,
             segments: segments.storage(),
             context: defaults ? ProbabilityContext{} : .contexts[slot],
@@ -169,11 +164,10 @@ impl Decoder
             .contexts[slot] = state.context
         }
 
-        .inherited   = {loopFilter: layout.loopFilter, segmentation: layout.segmentation}
-        .preceding   = {width: info.width, height: info.height, kind: header.kind, shown: header.showFrame}
-        .current     = 1 - .current
-        .matrix      = frame.matrix
-        .studioRange = frame.studioRange
+        .inherited = {loopFilter: layout.loopFilter, segmentation: layout.segmentation}
+        .preceding = {width: info.width, height: info.height, kind: header.kind, shown: header.showFrame}
+        .current   = 1 - .current
+        .format    = format
         .references.refresh(header.refreshFrameFlags, ref info)
         .nextIndex += 1
         return header.showFrame ? .present(ref info) : null
@@ -244,6 +238,24 @@ impl Decoder
 
         unreachable
     }
+}
+
+private func surfaceFormat(header: *const ParsedFrameHeader)->SurfaceFormat fail
+{
+    var result = SurfaceFormat{bitDepth: header.bitDepth,
+                               shiftX: cast(u32, header.subsamplingX),
+                               shiftY: cast(u32, header.subsamplingY),
+                               studioRange: not header.fullRange}
+    switch header.colorSpace
+    {
+    case 0, 1, 3: result.matrix = .Bt601
+    case 2:       result.matrix = .Bt709
+    case 5:       result.matrix = .Bt2020
+    case 7:       fail UnsupportedFormatError{"VP9 decoding does not support RGB pictures"}
+    default:      fail UnsupportedFormatError{"VP9 decoding does not support this color space"}
+    }
+
+    return result
 }
 
 // Decodes every tile. Tile columns are independent, and each worker takes whole columns.

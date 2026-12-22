@@ -243,6 +243,11 @@ private func readColorConfig(bits: *BitReader, header: *ParsedFrameHeader) fail
         {
             header.subsamplingX = try bits.read(1) != 0
             header.subsamplingY = try bits.read(1) != 0
+            if header.subsamplingX and header.subsamplingY
+            {
+                fail InvalidFormatError{"VP9 profile excludes 4:2:0 samples"}
+            }
+
             if try bits.read(1) != 0
             {
                 fail InvalidFormatError{"invalid VP9 color configuration marker"}

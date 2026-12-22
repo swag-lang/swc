@@ -817,9 +817,10 @@ the screen to its work.
   choices to the viewer on the right. The same action closes the Explorer.
   **Left Pane** opens a linked Explorer on the left in tree mode. **Tree View** toggles the
   active Explorer between the Places tree and its flat presentation, keeping the cell in
-  the scene. The tree starts with drives and pinned folders from Places. Choosing a folder
-  opens it in the next linked Explorer when there is one, and that Explorer's navigation
-  updates the tree selection. The file viewer can stay linked on the right.
+  the scene. The tree uses the same Places sections as the flat page, including special folders
+  and recent folders. Section labels stay in place as folder branches expand or collapse.
+  Choosing a folder opens it in the next linked Explorer when there is one, and that Explorer's
+  navigation updates the tree selection. The file viewer can stay linked on the right.
 - A vacant cell of a tiled scene invites instead of showing the home: one faint sentence above
   two stacked actions, **Open File…** and **Explore Folder**, centred in the cell. The sentence
   is the first to give way when the cell is small, and the cell keeps neither history nor

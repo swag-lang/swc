@@ -10,8 +10,11 @@ using Core, Gui, Pixel
     let library = Path.combine(root, "Library")
     let project = Path.combine(library, "Projects")
     let reports = Path.combine(project, "Reports")
+    let media   = Path.combine(library, "Media")
+    let papers  = Path.combine(root, "Papers")
     expect Directory.create(reports, recurse: true)
-    expect Directory.create(Path.combine(library, "Media"))
+    expect Directory.create(media)
+    expect Directory.create(papers)
     expect Directory.create(Path.combine(project, "Notes"))
     defer catch Directory.delete(root, recurse: true)
     expect File.writeAllText(Path.combine(reports, "April.txt"), "April")
@@ -21,6 +24,13 @@ using Core, Gui, Pixel
     let workspace = testWorkspace(ref host, width: 900, height: 490)
     defer host.shutdown()
     let window = workspace.primary
+    window.home.useSystemPlaces = true
+    for kind in ViewerHomeFolders.SystemPlaceKinds
+    {
+        window.systemPlaces.add(kind == .UserDocuments ? papers : String{})
+    }
+
+    window.rememberExplored(media, listed: true)
     window.openExplorer(reports)
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)

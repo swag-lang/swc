@@ -57,6 +57,24 @@ struct ViewerHomePlace
     available:        bool = true     // Stays true until a probe reports failure.
 }
 
+impl ViewerHomePlace
+{
+    func systemLabel(kind: Env.SpecialDirectory)->string
+    {
+        let labels = Gui.strings()
+        switch kind
+        {
+        case .Desktop:       return labels.browser_Desktop
+        case .UserPictures:  return labels.browser_Pictures
+        case .UserVideos:    return labels.browser_Videos
+        case .UserMusic:     return labels.browser_Music
+        case .UserDocuments: return labels.browser_Documents
+        case .Downloads:     return labels.browser_Downloads
+        default:             return ""
+        }
+    }
+}
+
 // Probes an immutable history snapshot away from the GUI thread, including when the shared
 // worker pool is busy. An unavailable network location must not delay the first frame.
 struct ViewerHomeFolders
@@ -68,6 +86,7 @@ struct ViewerHomeFolders
     system:           Array!{String}
     drives:           Array!{String}     // Last enumerated roots, kept while discovery runs again.
     discoveredDrives: Array!{String}
+    discoveredSystem: Array!{String}
     found:            Array!{ViewerHomePlace}     // Candidates in display order, owned by the GUI thread.
     generation:       u64
     discovering:      bool
@@ -104,6 +123,8 @@ impl ViewerHomeFolders
     mtd startDiscovery(owner: *Wnd)
     {
         .collectPlaces()
+        .discoveredDrives.clear()
+        .discoveredSystem.clear()
         .discovering = true
         .nextProbe   = 0
         if not .executor.isStarted()
@@ -111,27 +132,38 @@ impl ViewerHomeFolders
             .executor.start(.Background)
         }
 
-        let load = me
-        .submit(func|load|() { load.discover() }, owner, executor: ref .executor)
+        let load           = me
+        let discoverDrives = .useDrives
+        let discoverSystem = .useSystemPlaces and .system.isEmpty()
+        .submit(func|load, discoverDrives, discoverSystem|() { load.discover(discoverDrives, discoverSystem) }, owner, executor: ref .executor)
     }
 
     mtd finishDiscovery()
     {
         .discovering = false
         .drives      = #move .discoveredDrives
+        if .system.isEmpty()
+        {
+            .system = #move .discoveredSystem
+        }
+        else
+        {
+            .discoveredSystem.clear()
+        }
+
         .collectPlaces()
     }
 
-    private mtd discover()
+    private mtd discover(drives, system: bool)
     {
-        if .useDrives
+        if drives
         {
             .discoveredDrives = catch Directory.drives() orelse {}
         }
 
         // Known folders can be redirected to an offline share, so resolve them here rather than
         // in the window constructor.
-        if .useSystemPlaces and .system.isEmpty()
+        if system
         {
             for kind in SystemPlaceKinds
             {
@@ -140,7 +172,7 @@ impl ViewerHomeFolders
                     return
                 }
 
-                .system.add(Env.getSpecialDirectory(kind))
+                .discoveredSystem.add(Env.getSpecialDirectory(kind))
             }
         }
     }
@@ -1100,17 +1132,11 @@ impl ViewerHome
     // and path names for the other folders.
     mtd placeName(index: u64)->string
     {
-        let place  = ref .places[index]
-        let labels = Gui.strings()
-        switch place.specialDirectory
+        let place = ref .places[index]
+        let label = ViewerHomePlace.systemLabel(place.specialDirectory)
+        if label.count
         {
-        case .Desktop:       return labels.browser_Desktop
-        case .UserPictures:  return labels.browser_Pictures
-        case .UserVideos:    return labels.browser_Videos
-        case .UserMusic:     return labels.browser_Music
-        case .UserDocuments: return labels.browser_Documents
-        case .Downloads:     return labels.browser_Downloads
-        default:             break
+            return label
         }
 
         let folder = place.folder.toString()

@@ -168,18 +168,10 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     Swag.require(window.runCommand(ViewerCommands.FolderTree))
     let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
     completeTreeSelection(ref host, tree, name)
-    var driveShown: bool
-    for row in tree.list.lineCount()
-    {
-        let line = unwrap tree.list.lineAt(cast(u32, row))
-        if let parent = line.parent where parent.itemAt(0).name.text == appStrings().home_Drives and
-                                           Path.equals(line.itemAt(0).name.text, root)
-        {
-            driveShown = true
-        }
-    }
-
-    Swag.require(driveShown)
+    let driveHeading = treeRow(tree, appStrings().home_Drives)
+    let driveRow     = treeRow(tree, root)
+    let drive        = unwrap tree.list.lineAt(driveRow)
+    Swag.require(driveHeading < driveRow and not drive.parent and drive.canExpand())
     window.unpinFolder(missing)
     window.unpinFolder(directory)
     completeTreeSelection(ref host, tree, name)
@@ -193,6 +185,76 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     explorer.goBack()
     completeExplorer(ref host, explorer)
     completeTreeSelection(ref host, tree, name)
+}
+
+// Opening the left pane at a drive root still offers the system and recent folders.
+#test
+{
+    let base   = Testing.tempFilePath("scope-places-from-drive-", "")
+    let papers = Path.combine(base, "Papers")
+    let recent = Path.combine(base, "Recent Visit")
+    let pinned = Path.combine(base, "Favorite")
+    expect Directory.create(papers, recurse: true)
+    expect Directory.create(recent)
+    expect Directory.create(pinned)
+    defer catch Directory.delete(base, recurse: true)
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    let window = workspace.primary
+    let drive  = unwrap Path.rootName(expect Path.absolute(base))
+    window.home.useSystemPlaces = true
+    for kind in ViewerHomeFolders.SystemPlaceKinds
+    {
+        window.systemPlaces.add(kind == .UserDocuments ? papers : String{})
+    }
+
+    window.rememberExplored(recent, listed: true)
+    window.togglePinnedFolder(pinned)
+    window.openExplorer(drive)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+
+    host.clickWnd(explorer.leftPaneButton)
+    let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
+    Swag.require(tree.isVisible() and Path.equals(explorer.listing.path, drive))
+    Swag.require(treeRow(tree, appStrings().home_Pinned) < treeRow(tree, appStrings().home_Folders))
+    Swag.require(treeRow(tree, appStrings().home_Folders) < treeRow(tree, appStrings().home_Drives))
+    Swag.require(treeRow(tree, appStrings().home_Drives) < treeRow(tree, appStrings().home_RecentFolders))
+
+    let folders   = appStrings().home_Folders
+    let documents = Gui.strings().browser_Documents
+    let heading   = treeRow(tree, folders)
+    let visible   = tree.list.lineCount()
+    let selected  = tree.list.selectedLine()
+    Swag.require(not tree.list.lineAt(heading)!.canExpand())
+    host.click(treeRowPoint(ref host, tree, folders))
+    Swag.require(tree.list.lineCount() == visible and tree.list.selectedLine() == selected)
+    Swag.require(Path.equals(explorer.listing.path, drive))
+
+    tree.list.setFocus()
+    tree.list.setFocusedIndex(treeRow(tree, "Favorite"))
+    tree.list.setFocusedIndex(heading)
+    Swag.require(tree.list.focusedLine()!.itemAt(0).name.text == "Favorite")
+    host.keyPress(.Down)
+    Swag.require(tree.list.focusedLine()!.itemAt(0).name.text == documents)
+
+    host.click(treeRowPoint(ref host, tree, documents))
+    completeExplorer(ref host, explorer)
+    Swag.require(Path.equals(explorer.listing.path, papers))
+
+    host.click(treeRowPoint(ref host, tree, "Recent Visit"))
+    completeExplorer(ref host, explorer)
+    Swag.require(Path.equals(explorer.listing.path, recent))
+    window.clearRecent()
+    for row in tree.list.lineCount()
+    {
+        let line = unwrap tree.list.lineAt(cast(u32, row))
+        Swag.require(line.itemAt(0).name.text != appStrings().home_RecentFolders)
+    }
+
+    Swag.require(treeRow(tree, Gui.strings().browser_Documents) < treeRow(tree, appStrings().home_Drives))
 }
 
 // A linked reader can open and close independently of the tree and its listing.

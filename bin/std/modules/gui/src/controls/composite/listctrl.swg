@@ -87,6 +87,8 @@ struct ListLine
         level:    u32                     // Zero-based hierarchy depth.
         expanded: bool                    // Whether direct child rows are visible.
     }
+
+    private sectionHeading: bool
 }
 
 // Displays selectable flat, multi-column, hierarchical, or virtual rows.
@@ -188,7 +190,9 @@ impl ListLine
 
     // Returns whether the row shows an expansion mark: it has child rows or forces the mark.
     #[Swag.Inline]
-    mtd canExpand()->bool => .forceExpandMark or not .lines.isEmpty()
+    mtd canExpand()->bool => not .sectionHeading and (.forceExpandMark or not .lines.isEmpty())
+
+    private mtd const acceptsSelection()->bool => not .separator and not .sectionHeading
 
     // Returns the cell assigned to `column`.
     mtd itemAt(column: u32)->*ListItem
@@ -361,10 +365,13 @@ impl IWnd for ListView
 
         case .A where ctrl and .list.selectionMode != .Single:
             .keyRangeAnchor  = Swag.U32.Max
-            .list.focusIndex = 0
+            .list.focusIndex = .list.skipSectionHeadings(0, forward: true)
             .list.selModel.clear()
             .list.selectLines(0, lineCount - 1)
-            .list.ensureVisibleLine(0)
+            if .list.focusIndex != Swag.U32.Max
+            {
+                .list.ensureVisibleLine(.list.focusIndex)
+            }
             evt.accepted = true
             return
 
@@ -412,6 +419,19 @@ impl IWnd for ListView
         if selChanged
         {
             evt.accepted = true
+            let forward = evt.key != .Up and evt.key != .End and evt.key != .PageUp
+            var target  = .list.skipSectionHeadings(endSelIdx, forward)
+            if target == Swag.U32.Max and (evt.key == .PageUp or evt.key == .PageDown)
+            {
+                target = .list.skipSectionHeadings(endSelIdx, not forward)
+            }
+
+            if target == Swag.U32.Max
+            {
+                return
+            }
+
+            endSelIdx = target
             var first = endSelIdx
             if shift and .list.selectionMode == .Multi
             {
@@ -443,13 +463,15 @@ impl IWnd for ListView
             return
         }
 
-        let idx = .hitTest(evt.surfacePos)
+        let row     = .hitTest(evt.surfacePos, includeSectionHeadings: true)
+        let heading = row != Swag.U32.Max and not .list.isVirtual and .list.lines[row]!.sectionHeading
+        let idx     = heading ? Swag.U32.Max : row
         if idx != .list.hotIndex and .list.listFlags.has(.HotTrack)
         {
             .list.moveHot(idx)
         }
 
-        if evt.kind != .Pressed and evt.kind != .Released and evt.kind != .DoubleClick
+        if heading or (evt.kind != .Pressed and evt.kind != .Released and evt.kind != .DoubleClick)
         {
             evt.accepted = false
             return
@@ -621,7 +643,7 @@ impl IWnd for ListView
                 let startIdx = .list.focusIndex == Swag.U32.Max ? 0 : .list.focusIndex
                 let idx0     = Math.min(startIdx, idx)
                 let idx1     = Math.max(startIdx, idx)
-                for i in idx0 to idx1
+                for i in idx0 to idx1 where .list.isVirtual or not .list.lines[i]!.sectionHeading
                 {
                     let idxLine = .list.isVirtual ? i : .list.lines[i]!.index
                     .list.selModel.select(idxLine)
@@ -931,6 +953,14 @@ private impl ListView
         let metrics = .themeMetrics()
         let rects   = .themeRects()
 
+        if line.sectionHeading
+        {
+            var label = rect
+            label.moveLeft(metrics.list_Padding)
+            SectionLabel.paint(me, painter, label, line.itemAt(0).name.text)
+            return
+        }
+
         // Selection box
         let isSelected  = .list.isLineSelected(idx)
         let canHotTrack = .list.isVirtual or not line.separator
@@ -1110,7 +1140,7 @@ private impl ListView
         }
     }
 
-    mtd hitTest(surfacePos: Math.Point)->u32
+    mtd hitTest(surfacePos: Math.Point, includeSectionHeadings = false)->u32
     {
         let lc  = .list.lineCount()
         var res = .surfaceToLocal(surfacePos)
@@ -1126,9 +1156,13 @@ private impl ListView
             return Swag.U32.Max
         }
 
-        if not .list.isVirtual and .list.lines[idx]!.separator
+        if not .list.isVirtual
         {
-            return Swag.U32.Max
+            let line = unwrap .list.lines[idx]
+            if line.separator or (line.sectionHeading and not includeSectionHeadings)
+            {
+                return Swag.U32.Max
+            }
         }
 
         return idx
@@ -1174,7 +1208,7 @@ impl ListCtrl
 
     // Returns the row under `surfacePos`, in surface coordinates, or `Swag.U32.Max` if there is no row there.
     //
-    // Only the visible row viewport is hit. Headers, separators, and the space below the last row return no row.
+    // Only the visible row viewport is hit. Column headers, section labels, separators, and the space below the last row return no row.
     mtd rowAt(surfacePos: Math.Point)->u32
     {
         if not .listView.surfaceRect().contains(surfacePos)
@@ -1510,7 +1544,7 @@ impl ListCtrl
         }
 
         let line = unwrap .lines[idx]
-        return not line.separator and .selModel.isSelected(line.index)
+        return line.acceptsSelection() and .selModel.isSelected(line.index)
     }
 
     // Selects or unselects one row and emits [[Gui.ListCtrl.sigSelectionChanged]] when needed.
@@ -1524,7 +1558,7 @@ impl ListCtrl
             return
         }
 
-        if not .isVirtual and .lines[idx]!.separator
+        if not .isVirtual and not .lines[idx]!.acceptsSelection()
         {
             return
         }
@@ -1578,7 +1612,7 @@ impl ListCtrl
         var changed = false
         for i in idx0 to idx1
         {
-            if not .isVirtual and .lines[i]!.separator
+            if not .isVirtual and not .lines[i]!.acceptsSelection()
             {
                 continue
             }
@@ -1793,6 +1827,7 @@ impl ListCtrl
 
         if parentLine
         {
+            Swag.assert(not parentLine.sectionHeading, "create section items as sibling rows")
             let line = parentLine.lines.allocate()
             line.parent    = parentLine
             line.level     = parentLine.level + 1
@@ -1817,6 +1852,15 @@ impl ListCtrl
     {
         let line = .createLine(parentLine)
         line.setItem(0, name, icon)
+        return line
+    }
+
+    // Adds a non-selectable section label spanning the list. Add the section's items as sibling rows after it.
+    #[Swag.Discardable]
+    mtd createSectionHeading(text: string)->*ListLine
+    {
+        let line = .createLine(text)
+        line.sectionHeading = true
         return line
     }
 
@@ -2018,7 +2062,7 @@ impl ListCtrl
     mtd setFocusedIndex(index: u32, ensureVisible = true)
     {
         Swag.assert(index < .lineCount(), "list row index is out of range")
-        if not .isVirtual and .lines[index]!.separator
+        if not .isVirtual and not .lines[index]!.acceptsSelection()
         {
             return
         }
@@ -2422,6 +2466,27 @@ impl ListCtrl
 
 private impl ListCtrl
 {
+    mtd const skipSectionHeadings(index: u32, forward: bool)->u32
+    {
+        if .isVirtual
+        {
+            return index
+        }
+
+        var row = cast(s64, index)
+        while row >= 0 and row < cast(s64, .lines.count)
+        {
+            if not .lines[row]!.sectionHeading
+            {
+                return cast(u32, row)
+            }
+
+            row += forward ? 1 : -1
+        }
+
+        return Swag.U32.Max
+    }
+
     // Moves the hot row to `idx`: its ground comes in while the one of the row it leaves goes out.
     mtd moveHot(idx: u32)
     {

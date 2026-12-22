@@ -1362,6 +1362,11 @@ impl ViewerWindow
     // Lays the home out again for the history or theme in force.
     private mtd refreshHome()
     {
+        if .isWorkspacePrimary()
+        {
+            .refreshFolderTrees()
+        }
+
         if .home.isVisible()
         {
             .home.refresh()

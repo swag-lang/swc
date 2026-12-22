@@ -4,9 +4,18 @@ using Core, Gui, Pixel
 
 private struct FolderTreeEntry
 {
-    path:   String
-    loaded: bool
+    path:             String
+    loaded:           bool
+    specialDirectory: Env.SpecialDirectory
 }
+
+private struct FolderTreeSection
+{
+    heading: maybe *ListLine
+    places:  Array!{maybe *ListLine}
+}
+
+private const FolderTreePlaceGroups = [ViewerHomePlaceGroup.Pinned, .Folders, .Drives, .Recent]
 
 // The tree presentation of an Explorer uses the shared list for its row hierarchy
 // and loads the children of expanded branches on demand.
@@ -18,8 +27,7 @@ struct ExplorerFolderTree
 
     private roots:        ViewerHomeFolders
     private entries:      Array!{FolderTreeEntry}
-    private favorites:    maybe *ListLine
-    private drives:       maybe *ListLine
+    private sections:     [FolderTreePlaceGroups.count] FolderTreeSection
     private current:      String
     private confirmed:    bool
     private manualFold:   bool
@@ -97,10 +105,18 @@ impl ExplorerFolderTree
             return
         }
 
-        .roots.allPlaces = true
-        .roots.useDrives = .explorer.window.historyWindow().home.useDrives
-        .roots.pinned    = .explorer.window.historyWindow().pinnedFolders
-        if .roots.useDrives and not .roots.started
+        let history = .explorer.window.historyWindow()
+        .roots.allPlaces       = true
+        .roots.useDrives        = history.home.useDrives
+        .roots.useSystemPlaces  = history.home.useSystemPlaces
+        .roots.pinned           = history.pinnedFolders
+        .roots.recent           = history.exploredFolders
+        if not history.systemPlaces.isEmpty()
+        {
+            .roots.system = history.systemPlaces
+        }
+
+        if not .roots.started and (.roots.useDrives or (.roots.useSystemPlaces and .roots.system.isEmpty()))
         {
             .roots.startDiscovery(me)
         }
@@ -112,28 +128,42 @@ impl ExplorerFolderTree
         .buildRoots()
     }
 
-    mtd refreshPins()
+    mtd refreshPlaces()
     {
         if .retiring
         {
             return
         }
 
-        let pins = ref .explorer.window.historyWindow().pinnedFolders
-        if Slice.equals(pins.toSlice(), .roots.pinned.toSlice())
+        let history = .explorer.window.historyWindow()
+        if Slice.equals(history.pinnedFolders.toSlice(), .roots.pinned.toSlice()) and
+           Slice.equals(history.exploredFolders.toSlice(), .roots.recent.toSlice())
         {
             return
         }
 
-        .roots.pinned = deref pins
+        .roots.pinned = history.pinnedFolders
+        .roots.recent = history.exploredFolders
         .roots.collectPlaces()
         .buildRoots()
     }
 
     mtd retranslate()
     {
-        .favorites?.setItem(0, appStrings().home_Pinned)
-        .drives?.setItem(0, appStrings().home_Drives)
+        for kind, index in FolderTreePlaceGroups
+        {
+            .sections[index].heading?.setItem(0, ViewerHome.groupName(kind))
+        }
+
+        for line in .sections[cast(u32, ViewerHomePlaceGroup.Folders)].places where line
+        {
+            let label = ViewerHomePlace.systemLabel(.entries[line.index].specialDirectory)
+            if label.count
+            {
+                line.setItem(0, label, .theme().icon(.Folder, .list.iconSize))
+            }
+        }
+
         .list.invalidate()
     }
 
@@ -170,7 +200,7 @@ impl ExplorerFolderTree
         .scan.task.cancel()
     }
 
-    mtd hasPendingWork()->bool => (.roots.started and not .roots.isDone()) or (.scan.started and not .scan.isDone())
+    mtd hasPendingWork()->bool => .roots.isPending() or .scan.isPending()
 
     private func folderTreePath(path: string)->String
     {
@@ -187,15 +217,37 @@ impl ExplorerFolderTree
         return result
     }
 
-    private mtd addLine(name: string, parent: maybe *ListLine = null, path: string = "", icon: Icon = {})->*ListLine
+    private mtd addLine(name: string, parent: maybe *ListLine = null, path: string = "", icon: Icon = {},
+                        specialDirectory = Env.SpecialDirectory.Temp, shortcut = false)->*ListLine
     {
-        let line = .list.createLine(name, icon, parent)
-        .entries.add({path: path, loaded: path.count == 0})
-        line.forceExpandMark = path.count != 0
+        let line    = .list.createLine(name, icon, parent)
+        let expands = path.count != 0 and not shortcut
+        .entries.add({path: path, loaded: not expands, specialDirectory: specialDirectory})
+        line.forceExpandMark = expands
         return line
     }
 
-    private mtd buildRoots()
+    private mtd addPlace(kind: ViewerHomePlaceGroup, name, path: string, icon: Icon,
+                         specialDirectory = Env.SpecialDirectory.Temp)->*ListLine
+    {
+        let section = ref .sections[cast(u32, kind)]
+        if not section.heading
+        {
+            section.heading = .list.createSectionHeading(ViewerHome.groupName(kind))
+            .entries.add({loaded: true})
+        }
+
+        let line = .addLine(name, path: path, icon: icon, specialDirectory: specialDirectory, shortcut: kind == .Recent)
+        section.places.add(line)
+        return line
+    }
+
+    private mtd addDriveRoot(path: string)->*ListLine
+    {
+        return .addPlace(.Drives, path, path, .theme().icon(.Folder, .list.iconSize))
+    }
+
+    private mtd buildRoots(fallbackDrive: string = "")
     {
         .pending = null
         .pressed = null
@@ -203,35 +255,35 @@ impl ExplorerFolderTree
         .scan.task.cancel()
         .list.clear()
         .entries.clear()
-        .favorites = null
-        if not .roots.pinned.isEmpty()
+        for ref section in .sections
         {
-            .favorites = .addLine(appStrings().home_Pinned)
+            section.heading = null
+            section.places.clear()
         }
 
-        .drives = null
-        for ref place in .roots.found where place.group == .Pinned or place.group == .Drives
+        var recentCount: u64
+        for ref place in .roots.found
         {
-            if place.group == .Drives and not .drives
+            if place.group == .Recent
             {
-                .drives = .addLine(appStrings().home_Drives)
+                if recentCount == 0 and fallbackDrive.count
+                {
+                    discard .addDriveRoot(fallbackDrive)
+                }
+
+                if recentCount == ViewerHomeFolders.MaxRecent
+                {
+                    break
+                }
+
+                recentCount += 1
             }
 
-            let path   = folderTreePath(place.folder)
-            let name   = Path.fileName(path) orelse path.toString()
-            let parent = place.group == .Pinned ? .favorites : .drives
-            let icon   = .theme().icon(place.group == .Pinned ? .StarFilled : .Folder, .list.iconSize)
-            discard .addLine(name, parent, path, icon)
-        }
-
-        if .favorites
-        {
-            .list.expand(.favorites)
-        }
-
-        if .drives
-        {
-            .list.expand(.drives)
+            let path  = folderTreePath(place.folder)
+            let label = ViewerHomePlace.systemLabel(place.specialDirectory)
+            let name  = label.count ? label : (Path.fileName(path) orelse path.toString())
+            let icon  = .theme().icon(place.pinned ? .StarFilled : .Folder, .list.iconSize)
+            discard .addPlace(place.group, name, path, icon, place.specialDirectory)
         }
 
         .list.computeLayout()
@@ -240,14 +292,11 @@ impl ExplorerFolderTree
         .reveal()
     }
 
-    private mtd childAtPath(parent: maybe *ListLine, path: string)->maybe *ListLine
+    private mtd rowAtPath(rows: [..] const maybe *ListLine, path: string)->maybe *ListLine
     {
-        if parent
+        for row in rows where Path.equals(.entries[row!.index].path, path)
         {
-            for child in parent.lines where Path.equals(.entries[child!.index].path, path)
-            {
-                return child
-            }
+            return row
         }
 
         return null
@@ -275,15 +324,21 @@ impl ExplorerFolderTree
             path = Path.directoryName(path) orelse ""
         }
 
-        // Prefer the nearest pinned folder, then the matching drive. A share reached
-        // directly may have a root that the system's drive enumeration never returns.
+        // Find the closest navigable root. Recent folders are shortcuts into these branches.
         var line: maybe *ListLine
         var depth: u64
         for ref ancestor, index in ancestors
         {
-            let favorite = .childAtPath(.favorites, deref ancestor)
-            let drive    = .childAtPath(.drives, deref ancestor)
-            line = favorite orelse drive
+            for kind in [ViewerHomePlaceGroup.Pinned, .Folders, .Drives]
+            {
+                let places = ref .sections[cast(u32, kind)].places
+                line = .rowAtPath(places.toSlice(), deref ancestor)
+                if line
+                {
+                    break
+                }
+            }
+
             if line
             {
                 depth = index
@@ -293,27 +348,24 @@ impl ExplorerFolderTree
 
         if not line
         {
-            if not .drives
+            let root = ancestors.back()
+            if .sections[cast(u32, ViewerHomePlaceGroup.Recent)].heading
             {
-                .drives = .addLine(appStrings().home_Drives)
+                // Insert a directly opened volume above Recent when enumeration did not supply it.
+                .buildRoots(root)
+                return
             }
 
-            let root  = ancestors.back()
-            let group = .drives
-            .updatingRows = true
-            .list.collapse(group)
-            line  = .addLine(root, group, root, .theme().icon(.Folder, .list.iconSize))
+            line  = .addDriveRoot(root)
             depth = ancestors.count - 1
-            .updatingRows = false
         }
 
         var selected: *ListLine = line
-        .list.expand(unwrap selected.parent)
         while depth
         {
             .list.expand(selected)
             let childPath = ancestors[depth - 1].toString()
-            var child = .childAtPath(selected, childPath)
+            var child = .rowAtPath(selected.lines.toSlice(), childPath)
             if not child and .confirmed and .entries[selected.index].loaded
             {
                 // The Explorer may have opened a folder created after this branch was read.
@@ -508,6 +560,12 @@ impl IWnd for ExplorerFolderTree
             .roots.finishDiscovery()
             if not .retiring
             {
+                let history = .explorer.window.historyWindow()
+                if history.systemPlaces.isEmpty()
+                {
+                    history.systemPlaces = .roots.system
+                }
+
                 .buildRoots()
             }
         }

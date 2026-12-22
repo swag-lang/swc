@@ -188,7 +188,7 @@ acting on an entry that proposes a boundary change.
     without one); batching the decodes of small ranges into one task would remove most of it.
   - Large cached reads are copied on the ring thread alone (std.prism.streaming.001, Measured); a second
     ring per source, or `IOSQE_ASYNC` above a size measured on a real NVMe device, spreads them.
-  - Platform sources (DirectStorage, Velocity, PS5) when those targets exist.
+  - GPU-targeted platform sources are tracked in std.assets.013.
 - Next: the Windows I/O ring on a Windows host, run through the same `functional/streaming`
   tests on both backends; then measure direct reads and fixed buffers on a real NVMe device.
 - Done when: every desktop target reads through a batched kernel queue, and direct reads are on
@@ -319,3 +319,20 @@ acting on an entry that proposes a boundary change.
 - Done when: the recently read file survives bounded handle
   pressure and stale or replaced files are still reopened.
 - Related: std.prism.streaming.047
+
+### std.assets.013 — Deliver cooked pack ranges into GPU buffers
+
+- Next: use a fake batch source to exercise reads into an opaque GPU buffer and byte offset.
+  Extend the loader and pack source to forward the destination, stored file range, codec and
+  output size, and to report completion without returning a CPU byte slice. Make source and
+  destination capabilities explicit so callers can select the existing host upload path
+  when a range or codec cannot be delivered to the GPU.
+- Define how the pack writer and cook keys select platform codecs and chunk alignment
+  while retaining a readable fallback. Preserve pack integrity checks and define where
+  verification occurs for payloads that land in device memory.
+- Done when: tests cover batched delivery to reserved ranges, unsupported codecs, failed
+  reads and cancellation in flight, with one completion and no early release of a destination.
+  The same asset remains loadable through the host path.
+- Evidence: `Streaming.Read` already defines a device target, but the loader and pack
+  source currently assemble reads around host byte slices and unpack chunks on the CPU.
+- Related: std.assets.002, std.prism.streaming.154

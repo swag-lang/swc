@@ -1,0 +1,316 @@
+//! Format: PVRTC block reconstruction.
+//! Supported: First-generation PVRTC at 2 and 4 bits per pixel, with or without alpha.
+//! Not supported: Second-generation PVRTC, or dimensions that are not powers of two.
+//! Role: This file upscales the two low-resolution images of a PVRTC texture and mixes them.
+//
+#global namespace TextureBlocks
+
+using Core, Core.Errors, Core.Math
+
+// Marks a texel that mixes both colors and is transparent.
+private const PvrtcTransparent = 0x80_u8
+
+// How the texels of a 2-bit block that store no weight get theirs.
+private enum PvrtcFill: u8
+{
+    None
+    Both
+    Horizontal
+    Vertical
+}
+
+// Colors and weights of a texture, whose edges wrap around.
+private struct PvrtcTexture
+{
+    colors:        Array!{Simd.U16x8}     // Two RGBA colors of each block, with five bits for color and four for alpha.
+    fills:         Array!{PvrtcFill}
+    weights:       Array!{u8}     // Weight of the second color of each texel, in eighths.
+    width, height: u64
+    blockWidth:    u64
+    topDown:       bool
+    opaque:        bool
+}
+
+func isPvrtc(format: Format)->bool
+{
+    switch format
+    {
+    case .PVRTC2RGB, .PVRTC2RGBA, .PVRTC4RGB, .PVRTC4RGBA: return true
+    default: return false
+    }
+}
+
+func pvrtcBlockWidth(format: Format)->u32 => format == .PVRTC2RGB or format == .PVRTC2RGBA ? 8 : 4
+
+// Every image holds at least two blocks in each direction.
+func pvrtcEncodedBytes(format: Format, width, height: u32)->u64
+{
+    let blockWidth = cast(u64, pvrtcBlockWidth(format))
+    let columns    = Math.max((cast(u64, width) + blockWidth - 1) / blockWidth, 2_u64)
+    let rows       = Math.max((cast(u64, height) + 3) / 4, 2_u64)
+    return columns * rows * 8
+}
+
+// Blocks follow a Morton curve over the largest square, then the longer side.
+private func pvrtcBlockIndex(column, row, columns, rows: u64)->u64
+{
+    let side  = Math.min(columns, rows)
+    var result: u64
+    var bit   = 1_u64
+    var shift = 0_u32
+    while bit < side
+    {
+        result |= ((row & bit) << shift) | ((column & bit) << (shift + 1))
+        shift  += 1
+        bit    <<= 1
+    }
+
+    let rest = (columns > rows ? column : row) >> shift
+    return result | (rest << (2 * shift))
+}
+
+private func pvrtcColors(word: u32)->Simd.U16x8
+{
+    #[Swag.Inline]
+    func wide(value: u32)->u16 => cast(u16, (value << 1) | (value >> 3))
+
+    var lanes: [8] u16
+    if word & 0x8000
+    {
+        lanes[0] = cast(u16, (word >> 10) & 31)
+        lanes[1] = cast(u16, (word >> 5) & 31)
+        lanes[2] = wide((word >> 1) & 15)
+        lanes[3] = 15
+    }
+    else
+    {
+        let blue = (word >> 1) & 7
+        lanes[0] = wide((word >> 8) & 15)
+        lanes[1] = wide((word >> 4) & 15)
+        lanes[2] = cast(u16, (blue << 2) | (blue >> 1))
+        lanes[3] = cast(u16, ((word >> 12) & 7) << 1)
+    }
+
+    let second = word >> 16
+    if second & 0x8000
+    {
+        lanes[4] = cast(u16, (second >> 10) & 31)
+        lanes[5] = cast(u16, (second >> 5) & 31)
+        lanes[6] = cast(u16, second & 31)
+        lanes[7] = 15
+    }
+    else
+    {
+        lanes[4] = wide((second >> 8) & 15)
+        lanes[5] = wide((second >> 4) & 15)
+        lanes[6] = wide(second & 15)
+        lanes[7] = cast(u16, ((second >> 12) & 7) << 1)
+    }
+
+    return cast(Simd.U16x8, lanes)
+}
+
+private impl PvrtcTexture
+{
+    // Reads the colors and the stored weights of one row of blocks.
+    mtd readBlockRow(source: [*] const u8, row: u64)
+    {
+        const Weights: [4] u8 = [0, 3, 5, 8]
+        let columns = .width / .blockWidth
+        for column in columns
+        {
+            let block      = source + pvrtcBlockIndex(column, row, columns, .height / 4) * 8
+            var modulation = readBlockWord(block)
+            let color      = readBlockWord(block + 4)
+            let texels     = .weights.storage() + row * 4 * .width + column * .blockWidth
+            let special    = (color & 1) != 0
+            var fill       = PvrtcFill.None
+            .colors.storage()[row * columns + column] = pvrtcColors(color)
+            if .blockWidth == 4
+            {
+                const Punched: [4] u8 = [0, 4, 4 | PvrtcTransparent, 8]
+                for index in 16_u64
+                {
+                    let weight = special ? Punched[modulation & 3] : Weights[modulation & 3]
+                    texels[(index / 4) * .width + index % 4] = weight
+                    modulation >>= 2
+                }
+
+                continue
+            }
+
+            if not special
+            {
+                for index in 32_u64
+                {
+                    texels[(index / 8) * .width + index % 8] = modulation & 1 ? 8 : 0
+                    modulation >>= 1
+                }
+
+                .fills.storage()[row * columns + column] = fill
+                continue
+            }
+
+            // Alternate texels store two bits. The low bits of the first and central ones select
+            // the interpolation of the others, and these texels repeat their high bit instead.
+            fill = .Both
+            if modulation & 1
+            {
+                fill       = modulation & (1 << 20) ? .Vertical : .Horizontal
+                modulation = (modulation & ~(1_u32 << 20)) | ((modulation >> 1) & (1 << 20))
+            }
+
+            modulation = (modulation & ~1_u32) | ((modulation >> 1) & 1)
+            for index in 16_u64
+            {
+                let y = index / 4
+                texels[y * .width + (index % 4) * 2 + (y & 1)] = Weights[modulation & 3]
+                modulation >>= 2
+            }
+
+            .fills.storage()[row * columns + column] = fill
+        }
+    }
+
+    // Computes the weights that a row of 2-bit blocks does not store, from stored neighbors.
+    mtd fillWeights(y: u64)
+    {
+        let line    = .weights.storage() + y * .width
+        let above   = .weights.storage() + ((y + .height - 1) % .height) * .width
+        let below   = .weights.storage() + ((y + 1) % .height) * .width
+        let columns = .width / 8
+        for column in columns
+        {
+            let fill = .fills[(y / 4) * columns + column]
+            if fill == .None
+            {
+                continue
+            }
+
+            for step in 4_u64
+            {
+                let x        = column * 8 + step * 2 + 1 - (y & 1)
+                let sides    = cast(u32, line[(x + .width - 1) % .width]) + line[(x + 1) % .width]
+                let vertical = cast(u32, above[x]) + below[x]
+                switch #complete fill
+                {
+                case .None:       unreachable
+                case .Both:       line[x] = cast(u8, (sides + vertical + 2) / 4)
+                case .Horizontal: line[x] = cast(u8, (sides + 1) / 2)
+                case .Vertical:   line[x] = cast(u8, (vertical + 1) / 2)
+                }
+            }
+        }
+    }
+
+    mtd const writeRows(image: *Image, first, end: u64)
+    {
+        for y in first until end
+        {
+            let line = .topDown ? cast(u64, image.height) - 1 - y : y
+            .writeRow(cast([*] u32, image.pixels.storage() + line * cast(u64, image.rowStride)), y, cast(u64, image.width))
+        }
+    }
+
+    // Writes one row of texels. Each color sits at the center of its block.
+    mtd const writeRow(target: [*] u32, y, count: u64)
+    {
+        const ColorLanes = cast(Simd.U16x8, [0xFFFF_u16, 0xFFFF, 0xFFFF, 0, 0xFFFF, 0xFFFF, 0xFFFF, 0])
+        const AlphaLanes = cast(Simd.U16x8, [0_u16, 0, 0, 0xFFFF, 0, 0, 0, 0xFFFF])
+        const Swapped    = cast(Simd.U64x2, [1_u64, 0])
+        let columns = .width / .blockWidth
+        let rows    = .height / 4
+        let half    = .blockWidth / 2
+        let top     = (y + .height - 2) % .height
+        let across  = cast(u16, top % 4)
+        let upper   = .colors.storage() + (top / 4) * columns
+        let lower   = .colors.storage() + ((top / 4 + 1) % rows) * columns
+        let line    = .weights.storage() + y * .width
+        let wide    = .blockWidth == 8
+        let forced  = .opaque ? 0xFF00_0000_u32 : 0
+        var x       = 0_u64
+        while x < count
+        {
+            let left   = (x + .width - half) % .width
+            let next   = (left / .blockWidth + 1) % columns
+            let start  = upper[left / .blockWidth] * (4 - across) + lower[left / .blockWidth] * across
+            let finish = upper[next] * (4 - across) + lower[next] * across
+            let first  = left % .blockWidth
+            let run    = Math.min(.blockWidth - first, count - x)
+            var color  = start * cast(u16, .blockWidth - first) + finish * cast(u16, first)
+            for i in run
+            {
+                // Widen the interpolated five- and four-bit channels to bytes.
+                let bytes = wide
+                            ? (((color >> 2) + (color >> 7)) & ColorLanes) | (((color >> 1) + (color >> 5)) & AlphaLanes)
+                            : (((color >> 1) + (color >> 6)) & ColorLanes) | ((color + (color >> 4)) & AlphaLanes)
+                let weight = cast(u16, line[x + i] & 15)
+                let other  = 8 - weight
+                let mixed  = bytes * cast(Simd.U16x8, [other, other, other, other, weight, weight, weight, weight])
+                let folded = (mixed + cast #bit(Simd.U16x8, Simd.permute(cast #bit(Simd.U64x2, mixed), Swapped))) >> 3
+                let texels = cast #bit(Simd.S16x8, folded)
+                let pixel  = cast #bit(Simd.U32x4, Simd.packUnsigned(texels, texels))[0]
+                target[x + i] = (line[x + i] & PvrtcTransparent ? pixel & 0x00FF_FFFF : pixel) | forced
+                color         = color + finish - start
+            }
+
+            x += run
+        }
+    }
+}
+
+func decodePvrtc(image: *Image, source: [..] const u8, format: Format, sourceTopDown: bool) fail
+{
+    let width  = cast(u64, image.width)
+    let height = cast(u64, image.height)
+    if Math.countOnes(width) != 1 or Math.countOnes(height) != 1
+    {
+        fail UnsupportedFormatError{"PVRTC dimensions must be powers of two"}
+    }
+
+    if source.count < pvrtcEncodedBytes(format, cast(u32, width), cast(u32, height))
+    {
+        fail InvalidFormatError{"block-compressed texture data is truncated"}
+    }
+
+    var texture: PvrtcTexture
+    texture.blockWidth = pvrtcBlockWidth(format)
+    texture.width      = Math.max(width, texture.blockWidth * 2)
+    texture.height     = Math.max(height, 8_u64)
+
+    let columns = texture.width / texture.blockWidth
+    let rows    = texture.height / 4
+    texture.colors.resize(columns * rows)
+    texture.fills.resize(columns * rows)
+    texture.weights.resize(texture.width * texture.height)
+    let shared = ref texture
+    texture.topDown = sourceTopDown
+    texture.opaque  = format == .PVRTC2RGB or format == .PVRTC4RGB
+
+    // Reading and filling the weights take less time than mixing the colors.
+    for row in rows
+    {
+        shared.readBlockRow(source.buffer, row)
+    }
+
+    if texture.blockWidth == 8
+    {
+        for y in texture.height
+        {
+            shared.fillWeights(y)
+        }
+    }
+
+    const MinParallelPixels = 128 * 128
+    const RowsPerBatch      = 16_u64
+    if width * height < MinParallelPixels or Swag.workerCount() <= 1
+    {
+        shared.writeRows(image, 0, height)
+        return
+    }
+
+    parallel for |image, shared, height| batch in (height + RowsPerBatch - 1) / RowsPerBatch
+    {
+        shared.writeRows(image, batch * RowsPerBatch, Math.min((batch + 1) * RowsPerBatch, height))
+    }
+}

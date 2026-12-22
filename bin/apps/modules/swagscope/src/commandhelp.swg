@@ -309,6 +309,8 @@ func commandHelp(id: string)->string
     case "scope.odt.nextChange":                    return appStrings().help_DocxNextChange
     case "scope.odt.previousChange":                return appStrings().help_DocxPreviousChange
     case "scope.odt.goToChange":                    return appStrings().help_DocxGoToChange
+    case "scope.shortcut.openTarget":               return appStrings().help_ShortcutOpenTarget
+    case "scope.shortcut.copyTarget":               return appStrings().help_ShortcutCopyTarget
     case "scope.explore.up":                        return appStrings().help_ExploreUp
     case ViewerCommands.SearchFolder:               return appStrings().help_SearchFolder
     case ViewerCommands.SearchBelow:                return appStrings().help_SearchBelow

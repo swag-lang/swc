@@ -1,5 +1,5 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, VP8 version 0 through 3 and VP9 picture tracks, the last two with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
+//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3 and VP9 picture tracks, the last two with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; and UTF-8 or ASS/SSA subtitle tracks, with cues, codec delay, and discard padding.
 //! Not supported: Other picture codecs, laced video without declared timing, bitmap subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
@@ -26,6 +26,7 @@ private const Mpeg4CodecId        = "V_MPEG4/ISO/ASP"
 private const Mpeg2CodecId        = "V_MPEG2"
 private const Mpeg1CodecId        = "V_MPEG1"
 private const RealVideoCodecId    = "V_REAL/RV40"
+private const ProResCodecId       = "V_PRORES"
 private const Vp8CodecId          = "V_VP8"
 private const Vp9CodecId          = "V_VP9"
 private const VfwCodecId          = "V_MS/VFW/FOURCC"
@@ -306,13 +307,25 @@ private impl Track
             return not .codecPrivate.isEmpty()
         }
 
-        return .hasUndisplayedPackets() or .isMpeg2() or .isVfwMpeg4()
+        return .hasUndisplayedPackets() or .isMpeg2() or .isVfwMpeg4() or .proResName() != null
     }
 
     mtd const isHevcVideo()->bool => .codecId == HevcCodecId
 
     // Whether the track names MPEG-2 video, or MPEG-1, which the same decoder reads.
     mtd const isMpeg2()->bool => .codecId == Mpeg2CodecId or .codecId == Mpeg1CodecId
+
+    // The profile of a ProRes track, which its private data names as QuickTime does. Null for any
+    // other track, ProRes RAW included.
+    mtd const proResName()->maybe string
+    {
+        if .codecId != ProResCodecId or .codecPrivate.count < 4
+        {
+            return null
+        }
+
+        return ProRes.codecName(Math.make32(.codecPrivate[0], .codecPrivate[1], .codecPrivate[2], .codecPrivate[3]))
+    }
 
     mtd const isPlayableSubtitle()->bool => .isEnabled and
                                             not .hasEncodings and
@@ -353,7 +366,8 @@ private impl Track
 
     // Whether the setup headers have to be taken from the first sample.
     mtd const needsInlineSetup()->bool => (.codecId == VfwCodecId and .codecPrivate.count <= Video.BitmapInfoHeaderSize) or
-                                          (.isMpeg2() and .codecPrivate.isEmpty())
+                                          (.isMpeg2() and .codecPrivate.isEmpty()) or
+                                          .codecId == ProResCodecId
 
     // Which coded picture format this track names.
     mtd const pictureKind()->u32
@@ -381,6 +395,11 @@ private impl Track
         if .isMpeg2()
         {
             return PictureMpeg2
+        }
+
+        if .codecId == ProResCodecId
+        {
+            return PictureProRes
         }
 
         if .codecId == Mpeg4CodecId or .codecId == VfwCodecId
@@ -2363,6 +2382,11 @@ private impl Layout
                         track.setup.add(stored)
                         track.setup.resize(Mpeg2.setupHeaders(track.setup.toSlice()).count)
                     }
+                    else if track.codecId == ProResCodecId
+                    {
+                        track.setup.add(track.headerStrip.toSlice())
+                        track.setup.add(stored[until Math.min(stored.count, ProRes.MaxSetupSize)])
+                    }
                     else
                     {
                         track.setup.add(Video.inlineSetupHeaders(stored))
@@ -2821,6 +2845,14 @@ private impl Decoder
             let aspect = probe.sequence.sampleAspect()
             aspectWidth  = aspect.width
             aspectHeight = aspect.height
+        }
+        else if let name = video.proResName()
+        {
+            var header: ProRes.FrameHeader
+            discard try header.read(ProRes.frameContent(video.videoConfiguration()))
+            .info.codecName = name
+            .info.width     = cast(s32, header.width)
+            .info.height    = cast(s32, header.height)
         }
         else if video.pictureKind() == PictureMpeg4
         {

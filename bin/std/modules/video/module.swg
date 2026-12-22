@@ -62,7 +62,7 @@ The built-in formats cover these streams.
   MPEG-4 Part 2 seeks to a preceding sync picture and reconstructs prediction dependencies
   through the requested frame.
 - ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
-  H.264, H.265, and VP9 pictures, writes
+  H.264, H.265, VP9, and ProRes pictures, writes
   Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer III audio from classic sample tables.
   Motion JPEG output can write a pixel aspect ratio. [[Video.Mp4.FragmentedWriter]] separately
   writes already encoded H.264 packets as bounded fragments, optionally interleaved with up to four
@@ -109,7 +109,7 @@ The built-in formats cover these streams.
   [[Video.FramePacer]] assigns monotonic capture timestamps to exact constant-rate video slots
   and reports skipped frames without retaining pictures.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
-  MPEG-4 Part 2, RealVideo 4, VP9, and
+  MPEG-4 Part 2, RealVideo 4, ProRes, VP9, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0
   samples. A Matroska file with sound and no picture track (`.mka`) opens with its sound tracks
   and no pictures. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
@@ -154,6 +154,12 @@ The built-in formats cover these streams.
   as frames or as pairs of fields. Both fields of an interlaced picture share one frame, on
   alternate lines. A picture that is damaged, incomplete, or whose reference is missing fails
   instead of being concealed, and so does a change of the picture dimensions.
+
+- Apple ProRes video decodes every 422 and 4444 profile, progressive or interlaced. Both fields of
+  an interlaced picture share one frame, on alternate lines. Every picture is a seek point. Planes
+  are reduced to 8 bits, in 4:2:2 or 4:4:4. A 4444 picture that carries alpha gives an RGBA image
+  with straight alpha; planes leave alpha out. ProRes RAW is refused, and so are a damaged or
+  incomplete picture and a change of the picture dimensions.
 
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
   MPEG-1, or MPEG-2 pictures and expose its ADTS AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer III sound tracks.

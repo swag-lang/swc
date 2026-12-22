@@ -330,15 +330,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.046 — Preserve decoded precision and HDR color information
 
 - Evidence: `PlanarFrame` stores 8-bit samples with a range and matrix. H.265 decodes higher
-  precision internally and narrows it for the public frame. The HEIF path rejects PQ and HLG
-  transfer characteristics on color items. The ISO-BMFF AVC reader exposes the initially declared
-  range, primaries, transfer and matrix from the AVC sequence parameter set. FFmpeg publishes
-  pixel format, primaries, transfer, matrix, range and coded side data in decoded frames.
+  precision internally and narrows it for the public frame. ProRes does the same with its 10 bits in
+  4:2:2 and 12 bits in 4:4:4. `PlanarFrame` has no alpha plane either: the alpha of ProRes 4444
+  reaches `Reader.decodeFrame` as 8-bit RGBA, and a player that draws planes shows the picture opaque.
+  The HEIF path rejects PQ and HLG transfer characteristics on color items. The ISO-BMFF AVC reader
+  exposes the initially declared range, primaries, transfer and matrix from the AVC sequence
+  parameter set. FFmpeg publishes pixel format, primaries, transfer, matrix, range and coded side
+  data in decoded frames.
   [FFmpeg frame contract](https://github.com/FFmpeg/FFmpeg/blob/master/libavutil/frame.h)
-- Next: add a high-depth planar output alongside existing 8-bit decoded frames. Extend color
-  declarations to each decoded frame and other codec/configuration sources. Carry chroma location,
-  mastering and content-light metadata through MP4, Matroska and Annex B and define the conversion
-  boundary with Pixel.
+- Next: add a high-depth planar output with optional alpha alongside existing 8-bit decoded frames.
+  Extend color declarations to each decoded frame and other codec/configuration sources. Carry
+  chroma location, mastering and content-light metadata through MP4, Matroska and Annex B and define
+  the conversion boundary with Pixel.
 - Done when: 10-bit PQ and HLG clips retain reference samples and declared color metadata, and
   an SDR conversion matches a reference chart with documented defaults for unspecified values.
 - Related: std.video.009, std.pixel.001, std.pixel.003, app.scope.video.007
@@ -384,16 +387,16 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   linear PCM sound plays in sync and shows its first picture without a full read.
 - Related: std.video.048, std.video.006
 
-### std.video.050 — Decode ProRes picture tracks in QuickTime files
+### std.video.050 — Check ProRes decoding against Apple-encoded material
 
-- Evidence: the ISO BMFF reader advertises `.mov`. It handles JPEG, AVC and HEVC descriptions
-  and has no ProRes picture decoder. FFmpeg recognizes ProRes FourCCs and decodes the picture
-  precision and optional alpha.
-  [FFmpeg ProRes decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/proresdec.c)
-- Next: decode one independently encoded 10-bit ProRes 422 track, retaining frame boundaries
-  and full precision. Add 4:4:4 and optional alpha once the plane representation can carry them.
-- Done when: ProRes 422 and 4444 fixtures open and seek in `.mov` with matching planes and alpha
-  when present, and unsupported ProRes variants report a codec limitation.
+- Evidence: the 422 and 4444 profiles decode from QuickTime and Matroska, checked bit for bit
+  against FFmpeg on streams its own encoders and a random bitstream writer produced. No stream of an
+  Apple encoder or camera has been decoded. A field picture takes its macroblock rows from the rounded
+  up half height, as FFmpeg does; for a bottom field that is one row too many when the height is one
+  more than a multiple of 32, if an encoder counts the lines of that field alone.
+- Next: decode redistributable Apple-encoded clips, progressive and interlaced, 4444 with alpha
+  included. Read the field height rule in SMPTE RDD 36 before changing the row count.
+- Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
 - Related: std.video.046, std.video.047
 
 ### std.video.051 — Expose chapters, track dispositions and container attachments

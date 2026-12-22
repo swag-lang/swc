@@ -89,3 +89,50 @@ private func withFillByte(bytes: [..] const u8)->Array!{u8}
         Swag.require(errorOutcome.value() is InvalidFormatError)
     }
 }
+
+// Pillow 13.0.0 ended each of the seventeen MCU rows with a restart marker. The checksum comes
+// from the serial decoder.
+#test
+{
+    let bytes = expect File.readAllBytes(getTestFixturePath("restart-rows.jpg"))
+    let image = expect Image.decode("restart-rows.jpg", bytes.toSlice())
+    Swag.require(image.width == 1031 and image.height == 263 and image.pixelFormat == .BGR8)
+    Swag.require(Hash.Crc32.compute(image.pixels.toSlice()) == 381990289)
+
+    var markers: Array!{u64}
+    for i in bytes.count - 1 where bytes[i] == 0xFF and bytes[i + 1] >= 0xD0 and bytes[i + 1] <= 0xD7
+    {
+        markers.add(i)
+    }
+
+    Swag.require(markers.count == 16)
+
+    // Two segments, which different workers read, fail for different reasons. The first segment of
+    // the file decides the error on every attempt.
+    for longSegment in [8_u64, 14]
+    {
+        let codeSegment = 22 - longSegment
+        var damaged     = bytes
+        for i in markers[codeSegment] + 2 until markers[codeSegment + 1]
+        {
+            damaged[i] = 0x5A
+        }
+
+        var data: Array!{u8}
+        data.add(damaged.toSlice()[until markers[longSegment + 1]])
+        for 3000
+        {
+            data.add(0_u8)
+        }
+
+        data.add(damaged.toSlice()[markers[longSegment + 1] to])
+        let expected = longSegment < codeSegment ? "bad restart marker" : "decode error"
+        for 20
+        {
+            var errorOutcome: Swag.Error
+            catch { discard try Image.decode("damaged.jpg", data.toSlice()) } into errorOutcome
+            let failure = expect cast(*const Errors.InvalidFormatError, unwrap errorOutcome.value())
+            Swag.require(failure.message == expected)
+        }
+    }
+}

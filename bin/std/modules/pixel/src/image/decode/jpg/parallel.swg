@@ -96,24 +96,37 @@ impl Decoder
 
     private mtd decodeRestartChunks!{Rgb: bool}(pixels: [*] u8, keepGray: bool, plan: [..] const RestartChunk) fail
     {
+        // The first damaged chunk of the file decides the error, whichever worker fails first.
+        var errors: [ScanLanes] Swag.Error
         let source: *const Decoder = me
+        let shared = ref errors
         var group:  Swag.TaskGroup
-        for chunk in plan[1 to]
+        for chunk, index in plan where index
         {
-            group.spawn(func|source, pixels, keepGray, chunk|() fail
+            group.spawn(func|source, pixels, keepGray, chunk, shared, index|()
             {
-                var decoder: Decoder
-                try decoder.borrow(source)
-                decoder.streamSeek     = chunk.entropyOffset
-                decoder.nextRestartNum = chunk.nextMarker
-                decoder.prepareInBuffer()
-                decoder.primeEntropyBits()
-                try decoder.decodeRestartChunk!{Rgb}(pixels, keepGray, deref chunk)
+                catch
+                {
+                    var decoder: Decoder
+                    try decoder.borrow(source)
+                    decoder.streamSeek     = chunk.entropyOffset
+                    decoder.nextRestartNum = chunk.nextMarker
+                    decoder.prepareInBuffer()
+                    decoder.primeEntropyBits()
+                    try decoder.decodeRestartChunk!{Rgb}(pixels, keepGray, deref chunk)
+                } as e
+                {
+                    cast([*] Swag.Error, shared)[index].capture(e)
+                }
             })
         }
 
         try .decodeRestartChunk!{Rgb}(pixels, keepGray, plan[0])
-        try group.join()
+        group.wait()
+        for ref error in errors
+        {
+            try error.raise()
+        }
     }
 
     // Finished coefficients render in any order. `joined` holds them for a sequential scan.

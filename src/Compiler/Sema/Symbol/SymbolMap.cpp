@@ -442,8 +442,8 @@ void SymbolMap::forEachPublishedHead(const F& fn) const
     }
 }
 
-template<SymbolKind KIND, typename OUT>
-void SymbolMap::getAllSorted(OUT& out, bool includeIgnored) const
+template<SymbolKind KIND, typename CONTAINER>
+void SymbolMap::getAllSorted(CONTAINER& out, bool includeIgnored) const
 {
     SmallVector<SymbolSortEntry, 4> ordered;
     const uint32_t                  symbolCount = count();

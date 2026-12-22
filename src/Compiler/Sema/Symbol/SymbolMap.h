@@ -178,8 +178,8 @@ private:
     void forEachPublishedHead(const F& fn) const;
 
     // The visible symbols of one kind, or of every kind for 'Invalid', in declaration order.
-    template<SymbolKind KIND, typename OUT>
-    void getAllSorted(OUT& out, bool includeIgnored) const;
+    template<SymbolKind KIND, typename CONTAINER>
+    void getAllSorted(CONTAINER& out, bool includeIgnored) const;
 
     static void notifyInserted(TaskContext& ctx, IdentifierRef idRef);
     Symbol*     tableInsert(TaskContext& ctx, std::atomic<HeadTable*>& published, IdentifierRef idRef, uint32_t hash, Symbol* symbol, bool acceptHomonyms);

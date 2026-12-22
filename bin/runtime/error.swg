@@ -1155,6 +1155,18 @@ private func __clipPanicText(text: maybe string, maxCount: u64)->string
     return Swag.makeString(text.buffer, count)
 }
 
+// The text of a failure raised without a message of its own.
+func __defaultPanicText(kind: ExceptionKind)->string
+{
+    switch kind
+    {
+    case .Assert: return "assertion does not hold"
+    case .Safety: return "runtime safety contract does not hold"
+    case .Check:  return "check does not hold"
+    default:      return "runtime error"
+    }
+}
+
 #[Swag.Safety(.All, false)]
 private func __appendPanicText(cursor: [*] u8, text: string)->[*] u8
 {

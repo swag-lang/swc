@@ -329,21 +329,17 @@ ships; history lives in Git, not here.
   samples without implicitly mixing groups or clamping values for display.
 - Related: std.pixel.001, std.pixel.image.050
 
-### std.pixel.image.070 — Decode remaining production OpenEXR compression methods
+### std.pixel.image.070 — Decode OpenEXR HTJ2K chunks
 
-- Evidence: the OpenEXR decoder accepts raw, RLE, ZIP and PIZ for flat parts, PXR24 for
-  unit-sampled HALF/FLOAT, and B44/B44A for unit-sampled HALF without `pLinear` and
-  stored FLOAT planes. ILM's published `Cannon.exr` (B44) and `Spirals.exr` (PXR24)
-  match libOpenEXR's decoded color samples. `Spirals.exr` includes edge tiles, a FLOAT
-  depth plane, and different data and display windows. B44/B44A with `pLinear` HALF
-  channels, DWA and HTJ2K remain unsupported.
-  [ILM B44 original](https://raw.githubusercontent.com/AcademySoftwareFoundation/openexr-images/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/ScanLines/Cannon.exr)
-  [ILM PXR24 original](https://raw.githubusercontent.com/AcademySoftwareFoundation/openexr-images/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/Tiles/Spirals.exr)
+- Evidence: the OpenEXR decoder reads every lossless and lossy method up to DWAB for flat parts with
+  unit-sampled HALF and FLOAT channels, in scanlines and tiles. OpenEXR 3.4 added HTJ2K256 and
+  HTJ2K32, which store each chunk as a high-throughput JPEG 2000 codestream. The Pixel JPEG 2000
+  decoder reads Part 1 code blocks and has no high-throughput block decoder.
   [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
-- Next: cover the B44 linear lookup and survey production artwork for DWA files
-  that can isolate reconstruction from image layout.
-- Done when: the selected encodings match reference output within codec tolerance for
-  scanline and tiled parts, and unsupported encodings remain explicit.
+- Next: add the Part 15 block decoder to the JPEG 2000 codec, then map EXR chunks and their
+  channel order onto it.
+- Done when: HTJ2K scanline and tiled parts match libOpenEXR's samples exactly, and `.jph` files
+  decode through the same block decoder.
 - Related: std.pixel.image.036, std.pixel.image.050, std.pixel.image.069
 
 ### std.pixel.image.071 — Develop Fujifilm X-Trans RAF sensor data

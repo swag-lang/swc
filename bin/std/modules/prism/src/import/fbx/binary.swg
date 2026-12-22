@@ -3,22 +3,22 @@
 using Core, Core.Math
 
 // A binary file starts with this text, a zero, 0x1A, a byte-order mark, then the version.
-private const Signature     = "Kaydara FBX Binary  "
-private const HeaderBytes   = 27_u64
-private const WideVersion   = 7500_u32     // First version whose records hold 64-bit offsets.
-private const NarrowRecord  = 13_u64
-private const WideRecord    = 25_u64
-const FirstSupportedVersion = 7000_u32
-private const LastVersion   = 7999_u32
+private const Signature    = "Kaydara FBX Binary  "
+private const HeaderBytes  = 27_u64
+private const WideVersion  = 7500_u32     // First version whose records hold 64-bit offsets.
+private const NarrowRecord = 13_u64
+private const WideRecord   = 25_u64
+private const FirstVersion = 6000_u32
+private const LastVersion  = 7999_u32
 
 func isBinary(head: [..] const u8)->bool
     => head.count > Signature.count and Utf8.startsWith(head, Signature) and head[Signature.count] == 0
 
 func checkVersion(version: u32) fail
 {
-    if version < FirstSupportedVersion or version > LastVersion
+    if version < FirstVersion or version > LastVersion
     {
-        fail unsupportedError("FBX version % is not supported: only versions 7.x are read", version)
+        fail unsupportedError("FBX version % is not supported: only versions 6.x and 7.x are read", version)
     }
 }
 
@@ -28,6 +28,7 @@ private struct BinaryReader
     offset:   u64
     document: *Document
     wide:     bool
+    swapped:  bool     // Whether the file stores the high byte of its numbers first.
 }
 
 func parseBinary(bytes: [..] const u8, document: *Document) fail
@@ -37,14 +38,10 @@ func parseBinary(bytes: [..] const u8, document: *Document) fail
         fail invalidError("FBX header is truncated")
     }
 
-    if bytes[Signature.count + 2]
-    {
-        fail unsupportedError("big-endian FBX files are not supported")
-    }
-
-    document.version = readU32(bytes, HeaderBytes - 4)
+    document.swapped = bytes[Signature.count + 2] != 0
+    document.version = readU32(bytes, HeaderBytes - 4, document.swapped)
     try checkVersion(document.version)
-    var reader = BinaryReader{bytes, HeaderBytes, document, document.version >= WideVersion}
+    var reader = BinaryReader{bytes, HeaderBytes, document, document.version >= WideVersion, document.swapped}
     discard try document.addElement(Missing, Missing, "")
     try reader.readChildren(0, bytes.count, 0)
 }
@@ -69,9 +66,9 @@ private impl BinaryReader
                 fail invalidError("FBX record at byte % is truncated", start)
             }
 
-            let next       = .wide ? readU64(.bytes, start) : readU32(.bytes, start)
-            let valueCount = .wide ? readU64(.bytes, start + 8) : readU32(.bytes, start + 4)
-            let valueBytes = .wide ? readU64(.bytes, start + 16) : readU32(.bytes, start + 8)
+            let next       = .headerNumber(start, 0)
+            let valueCount = .headerNumber(start, 1)
+            let valueBytes = .headerNumber(start, 2)
             let nameBytes  = cast(u64, .bytes[start + recordBytes - 1])
             .offset = start + recordBytes
             if not next
@@ -108,6 +105,10 @@ private impl BinaryReader
         }
     }
 
+    // Returns number `index` of the record header at `start`.
+    mtd const headerNumber(start, index: u64)->u64
+        => .wide ? readU64(.bytes, start + index * 8, .swapped) : readU32(.bytes, start + index * 4, .swapped)
+
     // Moves past `size` bytes, which must end before `end`, and returns where they start.
     mtd take(size, end: u64)->u64 fail
     {
@@ -128,35 +129,35 @@ private impl BinaryReader
         switch letter
         {
         case 'Y':
-            value.integer = cast #bit(s16, readU16(.bytes, try .take(2, end)))
+            value.integer = cast #bit(s16, readU16(.bytes, try .take(2, end), .swapped))
 
         case 'B', 'C', 'Z':
             value.integer = cast #bit(s8, .bytes[try .take(1, end)])
 
         case 'I':
-            value.integer = cast #bit(s32, readU32(.bytes, try .take(4, end)))
+            value.integer = cast #bit(s32, readU32(.bytes, try .take(4, end), .swapped))
 
         case 'L':
-            value.integer = cast #bit(s64, readU64(.bytes, try .take(8, end)))
+            value.integer = cast #bit(s64, readU64(.bytes, try .take(8, end), .swapped))
 
         case 'F':
             value.kind = .Real
-            value.real = readF32(.bytes, try .take(4, end))
+            value.real = readF32(.bytes, try .take(4, end), .swapped)
 
         case 'D':
             value.kind = .Real
-            value.real = readF64(.bytes, try .take(8, end))
+            value.real = readF64(.bytes, try .take(8, end), .swapped)
 
         case 'S', 'R':
-            let size  = cast(u64, readU32(.bytes, try .take(4, end)))
+            let size  = cast(u64, readU32(.bytes, try .take(4, end), .swapped))
             let start = try .take(size, end)
             value.kind = letter == 'S' ? .Text : .Bytes
             value.data = .bytes[start until start + size]
 
         case 'f', 'd', 'l', 'i', 'b', 'c':
             let header   = try .take(12, end)
-            let encoding = readU32(.bytes, header + 4)
-            let size     = cast(u64, readU32(.bytes, header + 8))
+            let encoding = readU32(.bytes, header + 4, .swapped)
+            let size     = cast(u64, readU32(.bytes, header + 8, .swapped))
             if encoding > 1
             {
                 fail unsupportedError("FBX array at byte % has the unknown encoding %", header, encoding)
@@ -165,7 +166,7 @@ private impl BinaryReader
             value.kind    = .Array
             value.element = letter
             value.packed  = encoding == 1
-            value.count   = readU32(.bytes, header)
+            value.count   = readU32(.bytes, header, .swapped)
 
             // The stored size of a plain array is not always filled in.
             let stored = value.packed ? size : value.count * elementSize(letter)

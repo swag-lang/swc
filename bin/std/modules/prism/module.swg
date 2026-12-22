@@ -113,12 +113,14 @@ with their caps and balls, or as their representation mesh; their clipping mesh 
 and is listed in [[Prism.Scene.ignoredExtensions]]. Objects of type `other` are hidden. A package
 that requires another extension is refused; an optional one is skipped and listed there too.
 
-FBX imports binary and ASCII files of versions 7.0 to 7.7: the model hierarchy with its pivots,
-polygon meshes, Lambert, Phong and common physically based materials, embedded or neighboring
-textures, skins, blend shapes, animation stacks, cameras and lights. NURBS and patches are not
-read.
+FBX imports binary files of either byte order and ASCII files, of versions 6.0 to 7.7: the model
+hierarchy with its pivots, polygon meshes with their smoothing groups and tangents, Lambert, Phong
+and common physically based materials, embedded or neighboring textures, skins, blend shapes with
+their shapes in between, animation stacks with their layers and repeated curves, cameras and
+lights. Of the levels of detail of a group, those the file shows stay visible, or the first one.
+NURBS surfaces, patches and area lights are not read.
 
-A scene draws triangles only. The point and line primitives of glTF and OBJ files are left out and
+A scene draws triangles only. The point and line primitives of glTF, OBJ and FBX files are left out and
 counted in [[Prism.Scene.skippedPrimitives]].
 
 ## Show the settings of a view

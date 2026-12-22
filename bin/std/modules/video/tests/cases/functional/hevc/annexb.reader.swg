@@ -183,11 +183,12 @@ func requireReferenceDigest(picture: *const PlanarFrame, digests: [..] const u8,
     }
 }
 
-// The compatible replacement before a B slice leaves the FFmpeg output unchanged but is
-// outside this reader's IDR boundary. The last slice does not use weighted P prediction.
+// A picture parameter set renewed before a B slice, with identical fields as far as that slice is
+// concerned, leaves the pictures of the group unchanged.
 #test
 {
-    let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"))
+    let bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.hevc"))
+    let hashes = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-renewed-pps.sha256"))
     const LastFirstGopSlice = 6226_u64
     const FirstGopEnd       = 7089_u64
     var midGop: Array!{u8}
@@ -195,10 +196,14 @@ func requireReferenceDigest(picture: *const PlanarFrame, digests: [..] const u8,
     midGop.add(bytes.toSlice()[7168 until 7178])
     midGop.add(bytes.toSlice()[LastFirstGopSlice until FirstGopEnd])
 
-    var rejected: Swag.Error
-    discard catch Reader.openMemory("mid-gop-pps.hevc", midGop.toSlice()) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
-    Swag.require(Core.Errors.message(rejected.value()) == "H.265 Annex B stream changes its parameter sets")
+    var reader = expect Reader.openMemory("mid-gop-pps.hevc", midGop.toSlice())
+    Swag.require(reader.frameCount() == 6)
+    var picture: PlanarFrame
+    for index in [0_u64, 1, 2, 3, 4, 5, 2, 0]
+    {
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        requireReferenceDigest(ref picture, hashes.toSlice(), index)
+    }
 }
 
 // The internal CRAs retain their RASLs, including the groups on both sides of the POC wrap.
@@ -402,7 +407,7 @@ func requireReferenceDigest(picture: *const PlanarFrame, digests: [..] const u8,
     }
 }
 
-// A new SPS changes both nominal timing and sample depth in this stream.
+// A trailing SPS with another depth and rate names no picture, so it changes none of them.
 #test
 {
     var bytes     = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-main10.hevc"))
@@ -420,10 +425,17 @@ func requireReferenceDigest(picture: *const PlanarFrame, digests: [..] const u8,
         }
     }
 
-    var rejected: Swag.Error
-    discard catch Reader.openMemory("changing.hevc", bytes.toSlice()) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
-    Swag.require(Core.Errors.message(rejected.value()) == "H.265 Annex B stream changes its parameter sets")
+    let clean  = expect File.readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-main10.hevc"))
+    var alone  = expect Reader.openMemory("clean.hevc", clean.toSlice())
+    var reader = expect Reader.openMemory("trailing-sps.hevc", bytes.toSlice())
+    Swag.require(reader.frameCount() == alone.frameCount() and reader.frameRate() == alone.frameRate())
+    var actual, expected: PlanarFrame
+    for index in reader.frameCount()
+    {
+        expect reader.decodeFramePlanesInto(ref actual, index)
+        expect alone.decodeFramePlanesInto(ref expected, index)
+        Swag.require(actual.luma.toSlice() == expected.luma.toSlice())
+    }
 }
 
 func expectNativePicture(picture: *Hevc.Frame, reference: [..] const u8, rank: u64)

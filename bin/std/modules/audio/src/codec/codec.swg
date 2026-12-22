@@ -61,7 +61,10 @@ public func isPacketEncoding(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2, .AdpcmMs, .AdpcmIma, .Vorbis, .Opus, .PcmDvd: return true
+    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts, .Flac, .Mp3,
+         .Mp2, .AdpcmMs, .AdpcmIma, .Vorbis, .Opus, .PcmDvd:
+        return true
+
     default: return false
     }
 }
@@ -75,7 +78,7 @@ public func packetEncodingNeedsConfig(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .Flac, .Vorbis, .Opus, .PcmDvd: return true
+    case .AacLc, .AacLatm, .Flac, .Vorbis, .Opus, .PcmDvd: return true
     default: return false
     }
 }
@@ -107,19 +110,20 @@ public struct ElementaryFrame
         byteSize:     u32     // Size of the whole frame in the stream, in bytes.
         headerSize:   u32     // Leading bytes that belong to the stream and not to the packet a decoder takes.
         sampleFrames: u32     // Decoded sample frames, or zero for a frame that only extends the one before it.
-        sampleRate:   u32     // Sample frames per second, in hertz.
-        channels:     u32     // Number of interleaved channels.
+        sampleRate:   u32     // Sample frames per second, in hertz, or zero when an earlier frame states it.
+        channels:     u32     // Number of interleaved channels, or zero when an earlier frame states it.
         speakerMask:  u32     // WAVE speaker mask, or zero when the channel count alone decides it.
     }
 }
 
 // Number of leading bytes that describe any frame [[Audio.elementaryFrame]] reads.
-public const ElementaryFrameHeaderBytes = 18_u64
+public const ElementaryFrameHeaderBytes = 32_u64
 
 // Reads the frame at the start of `bytes`, taken from an elementary stream of `encoding`.
 //
 // A transport or program stream carries sound as such a stream, without a packet table. AAC must
-// be framed by ADTS headers; AC-3, E-AC-3, DTS, and MPEG Layers II and III frame themselves.
+// be framed by ADTS headers, or by the synchronized elements of LATM for
+// [[Audio.SoundFileEncoding.AacLatm]]; AC-3, E-AC-3, DTS, and MPEG Layers II and III frame themselves.
 // [[Audio.ElementaryFrameHeaderBytes]] bytes are enough and fewer can fail, except at the end of
 // the stream. Fails when no supported frame starts there, and for every other encoding.
 public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->ElementaryFrame fail
@@ -128,6 +132,9 @@ public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->
     {
     case .AacLc:
         return try Aac.elementaryFrame(bytes)
+
+    case .AacLatm:
+        return try Aac.latmElementaryFrame(bytes)
 
     case .Mp3:
         let frame = try mp3FrameInfo(bytes)
@@ -161,12 +168,18 @@ public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->
 // Returns the decoder configuration of the elementary stream whose frame starts `bytes`.
 //
 // The result is what [[Audio.SoundFile.openPacketStream]] takes. It is empty for an encoding
-// whose packets describe themselves, which [[Audio.packetEncodingNeedsConfig]] reports.
+// whose packets describe themselves, which [[Audio.packetEncodingNeedsConfig]] reports. A LATM
+// element whose [[Audio.ElementaryFrame.sampleRate]] is zero has no configuration to return, and fails.
 public func elementaryDecoderConfig(encoding: SoundFileEncoding, bytes: [..] const u8)->Array!{u8} fail
 {
     if encoding == .AacLc
     {
         return try Aac.elementaryConfig(bytes)
+    }
+
+    if encoding == .AacLatm
+    {
+        return try Aac.latmElementaryConfig(bytes)
     }
 
     return {}
@@ -183,7 +196,7 @@ public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)
 {
     switch encoding
     {
-    case .AacLc:
+    case .AacLc, .AacLatm:
         return 1024
 
     case .Ac3:

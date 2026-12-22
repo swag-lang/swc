@@ -8,25 +8,86 @@
 
 using Core, Core.Errors, Pixel, Audio
 
-// Reads a program stream, or the bare video stream some files of the same extensions hold.
+// How far before the end of a file to look for the time of its last pictures.
+private const TailSearchBytes = 4 * 1024 * 1024_u64
+
+// How often the pass over a file looks whether it is still wanted.
+private const CancelCheckPackets = 4096_u32
+
+// A program stream or a bare video stream, or the beginning of one.
 //
-// Neither form has an index. Opening walks the start codes of the whole file once and keeps the
+// Neither form has an index. Building this one walks the start codes once and keeps the
 // position and the time of every picture and sound frame; payloads stay in the file.
-#[Swag.NoCopy, Swag.ReflectPublic]
-struct Decoder
+#[Swag.NoCopy]
+struct StreamIndex
 {
-    stream:      Mpeg2.Mpeg2Stream
-    layouts:     Array!{StreamLayout}     // One for each elementary stream, in order of appearance.
-    pictures:    ByteSource     // Presents the video stream of a program.
-    sounds:      Array!{SoundFile}
-    isProgram:   bool
-    pictureOnly: bool
-    start:       s64     // Presentation time of the first picture, in nanoseconds.
-    end:         s64     // When the last picture leaves the screen.
+    video:     Mpeg2.Mpeg2Stream
+    layouts:   Array!{StreamLayout}     // One for each elementary stream, in order of appearance.
+    pictures:  ByteSource     // Presents the video stream of a program.
+    sounds:    Array!{SoundFile}
+    isProgram: bool
+    start:     s64     // Presentation time of the first picture, in nanoseconds.
+    end:       s64     // When the last picture leaves the screen.
+    info:      StreamInfo
 }
 
-impl Decoder
+impl StreamIndex
 {
+    mtd build(source: *ByteSource, isPrefix: bool, options: IndexOptions, cancel: maybe *u32) fail
+    {
+        .isProgram = try .beginsWithPack(source)
+        var marks: [..] const Mpeg2.TimeMark = []
+        if .isProgram
+        {
+            try .readProgram(source, cancel)
+            let video = .videoLayout()
+            if not video
+            {
+                fail UnsupportedFormatError{"MPEG program stream has no video stream"}
+            }
+
+            video.cancel = cancel
+            .pictures    = try source.openLayout(video, .ReadWrite | .Delete)
+            marks        = video.marks.toSlice()
+        }
+
+        var index: Mpeg2.PictureIndex
+        try index.read(.pictureSource(source))
+        if isPrefix and not index.keepWholeGroups()
+        {
+            fail InvalidFormatError{"MPEG video stream prefix holds no whole group of pictures"}
+        }
+
+        index.schedule(marks)
+        .start = index.start
+        .end   = index.end
+        let rate = index.averageRate()
+        try .video.open(index.setup.toSlice(), #move index.frames)
+
+        // A sound track reopens the file by its path, which a stream in memory does not have.
+        if .isProgram and not options.pictureOnly and source.path().count
+        {
+            .openSounds(source, index.shifts.toSlice())
+        }
+
+        for ref layout in .layouts
+        {
+            layout.cancel = null
+        }
+
+        let display = pictureDisplaySize(.video.width, .video.height, .video.sampleAspectWidth, .video.sampleAspectHeight)
+        .info = {
+            width: .video.width,
+            height: .video.height,
+            displayWidth: display.width,
+            displayHeight: display.height,
+            sampleAspectWidth: .video.sampleAspectWidth,
+            sampleAspectHeight: .video.sampleAspectHeight,
+            codecName: Mpeg2.codecName(index.sequence.isMpeg1),
+            frameRate: rate,
+            frameCount: .video.frames.count}
+    }
+
     // Whether the first start code opens a pack.
     private mtd beginsWithPack(source: *ByteSource)->bool fail
     {
@@ -38,13 +99,20 @@ impl Decoder
     }
 
     // Sorts the packets of the program into its streams.
-    private mtd readProgram(source: *ByteSource) fail
+    private mtd readProgram(source: *ByteSource, cancel: maybe *u32) fail
     {
         var slots:  [256] u32
         var reader: PacketReader
         var packet: Packet
+        var count = 0_u32
         while try reader.next(source, ref packet)
         {
+            count += 1
+            if count % CancelCheckPackets == 0
+            {
+                try checkCancelled(cancel)
+            }
+
             let slot = ref slots[packet.streamId]
             if not deref slot
             {
@@ -88,92 +156,42 @@ impl Decoder
         }
     }
 
-    private mtd pictureSource(source: *ByteSource)->*ByteSource => .isProgram ? ref .pictures : source
-}
+    // Returns what the pictures are read from, given the stored bytes.
+    mtd pictureSource(source: *ByteSource)->*ByteSource => .isProgram ? ref .pictures : source
 
-impl IDecoder for Decoder
-{
-    mtd impl format()->StreamFormat => {"MPEG-1/2 program or video stream", ".mpg;.mpeg;.vob;.m2p;.m2v;.m1v;.mpv"}
-
-    mtd impl open(source: *ByteSource)->StreamInfo fail
+    // Returns when the last pictures of `source` end, from the last time a program states for
+    // them, or zero for a bare stream, which states none.
+    mtd estimateEnd(source: *ByteSource)->f64 fail
     {
-        .isProgram = try .beginsWithPack(source)
-        var marks: [..] const Mpeg2.TimeMark = []
-        if .isProgram
+        let video = .videoLayout()
+        if not .isProgram or not video
         {
-            try .readProgram(source)
-            let video = .videoLayout()
-            if not video
+            return 0
+        }
+
+        try source.seek(source.size() - Math.min(source.size(), TailSearchBytes))
+        var reader: PacketReader
+        var packet: Packet
+        var last = 0_s64
+        while try reader.next(source, ref packet)
+        {
+            if packet.streamId == video.streamId and packet.hasTime
             {
-                fail UnsupportedFormatError{"MPEG program stream has no video stream"}
+                last = packet.time
             }
-
-            .pictures = try source.openLayout(video, .ReadWrite | .Delete)
-            marks     = video.marks.toSlice()
         }
 
-        var index: Mpeg2.PictureIndex
-        try index.read(.pictureSource(source))
-        index.schedule(marks)
-        .start = index.start
-        .end   = index.end
-        let rate = index.averageRate()
-        try .stream.open(index.setup.toSlice(), #move index.frames)
-
-        // A sound track reopens the file by its path, which a stream in memory does not have.
-        if .isProgram and not .pictureOnly and source.path().count
-        {
-            .openSounds(source, index.shifts.toSlice())
-        }
-
-        let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)
-        return {
-            width: .stream.width,
-            height: .stream.height,
-            displayWidth: display.width,
-            displayHeight: display.height,
-            sampleAspectWidth: .stream.sampleAspectWidth,
-            sampleAspectHeight: .stream.sampleAspectHeight,
-            codecName: Mpeg2.codecName(index.sequence.isMpeg1),
-            frameRate: rate,
-            frameCount: .stream.frames.count}
+        let period = 1 / .info.frameRate.framesPerSecond()
+        return cast(f64, last) / cast(f64, ClockRate) - cast(f64, .start) / cast(f64, Mpeg2.TimesPerSecond) + period
     }
 
-    mtd impl seekFrame(_: *ByteSource, index: u64) fail
+    mtd const endInSeconds()->f64            => cast(f64, .end - .start) / cast(f64, Mpeg2.TimesPerSecond)
+    mtd const syncRankAt(rank: u64)->u64     => .video.syncRankAt(rank)
+    mtd const frameTimestamp(rank: u64)->f64 => cast(f64, .video.presentationTimeAtRank(rank) - .start) / cast(f64, Mpeg2.TimesPerSecond)
+
+    mtd const frameAtTime(seconds: f64)->u64
     {
-        if index >= .stream.frames.count
-        {
-            fail BadParameterError{"MPEG video frame index exceeds the frame count"}
-        }
-
-        .stream.seekTo(index)
-    }
-
-    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .stream.decodeNext(.pictureSource(source), target)
-
-    mtd impl syncFrameAt(index: u64)->u64 => .stream.syncRankAt(index)
-}
-
-impl IPlanarDecoder for Decoder
-{
-    mtd impl hasPlanarFrames()->bool => true
-
-    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
-    {
-        try .stream.decodeNextPlanes(.pictureSource(source), target)
-    }
-}
-
-impl ITimedDecoder for Decoder
-{
-    mtd impl frameTimestamp(index: u64)->f64
-    {
-        return cast(f64, .stream.presentationTimeAtRank(index) - .start) / cast(f64, Mpeg2.TimesPerSecond)
-    }
-
-    mtd impl frameAtTime(seconds: f64)->u64
-    {
-        let count = .stream.frames.count
+        let count = .video.frames.count
         let time  = seconds * cast(f64, Mpeg2.TimesPerSecond) + cast(f64, .start)
         if not (seconds >= 0)
         {
@@ -190,7 +208,7 @@ impl ITimedDecoder for Decoder
         while low < high
         {
             let middle = low + (high - low) / 2
-            if cast(f64, .stream.presentationTimeAtRank(middle)) <= time
+            if cast(f64, .video.presentationTimeAtRank(middle)) <= time
             {
                 low = middle + 1
             }
@@ -204,16 +222,79 @@ impl ITimedDecoder for Decoder
     }
 }
 
+// Reads a program stream, or the bare video stream some files of the same extensions hold. The
+// pictures of a long file are available before all of it has been read.
+#[Swag.NoCopy, Swag.ReflectPublic]
+struct Decoder
+{
+    options: IndexOptions
+    index:   ProgressiveIndex!{StreamIndex}
+}
+
+impl IDecoder for Decoder
+{
+    mtd impl format()->StreamFormat => {"MPEG-1/2 program or video stream", ".mpg;.mpeg;.vob;.m2p;.m2v;.m1v;.mpv"}
+
+    mtd impl open(source: *ByteSource)->StreamInfo fail
+    {
+        try .index.open(source, .options)
+        return .index.streamInfo()
+    }
+
+    mtd impl seekFrame(_: *ByteSource, index: u64) fail
+    {
+        let stream = try .index.select(index)
+        stream.video.seekTo(index)
+    }
+
+    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail
+    {
+        let stream = .index.decoding()
+        try stream.video.decodeNext(stream.pictureSource(source), target)
+    }
+
+    mtd impl syncFrameAt(index: u64)->u64 => .index.syncRankAt(index)
+}
+
+impl IDeferredDecoder for Decoder
+{
+    mtd impl frameCount()->u64        => .index.frameCount()
+    mtd impl frameRate()->FrameRate   => .index.frameRate()
+    mtd impl durationInSeconds()->f64 => .index.durationInSeconds()
+    mtd impl requestCancel() { .index.requestCancel() }
+}
+
+impl IPlanarDecoder for Decoder
+{
+    mtd impl hasPlanarFrames()->bool => true
+
+    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
+    {
+        let stream = .index.decoding()
+        try stream.video.decodeNextPlanes(stream.pictureSource(source), target)
+    }
+}
+
+impl ITimedDecoder for Decoder
+{
+    mtd impl frameTimestamp(index: u64)->f64 => .index.frameTimestamp(index)
+    mtd impl frameAtTime(seconds: f64)->u64  => .index.frameAtTime(seconds)
+}
+
 impl IAudioDecoder for Decoder
 {
-    mtd impl audioTrackCount()->u32 => cast(u32, .sounds.count)
+    mtd impl audioTrackCount()->u32 => cast(u32, .index.latest().sounds.count)
 
-    mtd impl audioTrack(index: u32)->maybe *const SoundFile => index < .sounds.count ? ref .sounds[index] : null
+    mtd impl audioTrack(index: u32)->maybe *const SoundFile
+    {
+        let stream = .index.latest()
+        return index < stream.sounds.count ? ref stream.sounds[index] : null
+    }
 }
 
 impl IPictureOnlyDecoder for Decoder
 {
-    mtd impl skipOtherTracks() { .pictureOnly = true }
+    mtd impl skipOtherTracks() { .options.pictureOnly = true }
 }
 
 impl IVideoSignatureProbe for Decoder

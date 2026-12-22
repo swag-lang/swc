@@ -1,6 +1,6 @@
 //! Format: MPEG-4 Part 2 (Simple and Advanced Simple Profile) decoder component.
-//! Supported: Rectangular 8-bit 4:2:0 video object layers: I, P and B video object planes, half-sample motion, four motion vectors a macroblock, unrestricted vectors, intra AC/DC prediction, both the H.263 and MPEG quantisers, and packed bitstreams.
-//! Not supported: Quarter-sample motion, global motion compensation, interlacing, data partitioning, reversible codes, sprites, and arbitrary object shapes.
+//! Supported: Rectangular 8-bit 4:2:0 video object layers: I, P, B and GMC planes, half- and quarter-sample motion, four motion vectors a macroblock, unrestricted vectors, interlaced pictures, intra AC/DC prediction, data partitioning with reversible codes, and both the H.263 and MPEG quantisers.
+//! Not supported: Static sprites, sprite brightness, scalability, reduced resolution, new prediction, complexity estimation, and arbitrary object shapes.
 //! Role: This file owns an indexed track: display order, seeking, and decoding on demand.
 //
 #global namespace Mpeg4

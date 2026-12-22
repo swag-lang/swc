@@ -152,7 +152,10 @@ namespace
     Result emitRuntimeDiagnosticCall(CodeGen& codeGen, const Runtime::SafetyWhat what, SymbolFunction& runtimeFunction, const AstNode& node, const DiagnosticId diagId)
     {
         SWC_ASSERT(diagId != DiagnosticId::None);
-        return emitRuntimePanicCall(codeGen, what, runtimeFunction, node, Diagnostic::diagIdMessage(diagId));
+        // The panic call carries fixed text. The last variant of a message needs no argument.
+        const std::string_view message = Diagnostic::diagIdMessages(diagId).back();
+        SWC_ASSERT(message.find('{') == std::string_view::npos);
+        return emitRuntimePanicCall(codeGen, what, runtimeFunction, node, message);
     }
 
     MicroReg materializeIndexBoundReg(CodeGen& codeGen, const TypeInfo& indexedType, const CodeGenNodePayload& indexedPayload)

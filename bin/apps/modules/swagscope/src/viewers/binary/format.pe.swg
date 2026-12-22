@@ -1235,7 +1235,7 @@ private func collectPeResources(image: *BinaryImage, layout: *PeLayout, base, at
         let child  = image.u32At(entryAt + 4)
         let named  = (nameId & 0x80000000) != 0
         let number = named ? 0_u32 : nameId
-        var name:   String
+        var name: String
         if named and depth < 2
         {
             let stringAt = base + cast(u64, nameId & 0x7FFFFFFF)

@@ -159,8 +159,16 @@ impl ExplorerEntry
         return result
     }
 
-    // Keeps folders first, then orders by the current field with a natural-name tiebreaker.
-    mtd const compareForSort(other: *const ExplorerEntry, column: u32, descending: bool)->s32
+    // Returns the member of `archive` this entry lists, or null for a folder it does not record.
+    mtd const archiveMember(archive: *const Viewers.Archive.Zip)->maybe *const Viewers.Archive.ZipEntry =>
+        .archiveIndex < archive.entries.count ? ref archive.entries[.archiveIndex] : null
+
+    // Keeps folders first, then orders by the current field with a natural-name tiebreaker. The
+    // columns of an archive read the members of `archive`; without it they order by name.
+    mtd const compareForSort(other: *const ExplorerEntry,
+                             column: u32,
+                             descending: bool,
+                             archive: maybe *const Viewers.Archive.Zip = null)->s32
     {
         if .directory != other.directory
         {
@@ -197,6 +205,14 @@ impl ExplorerEntry
 
         case 9:
             order = .lines == other.lines ? 0 : (.lines < other.lines ? -1 : 1)
+
+        case 10, 11, 12:
+            if archive
+            {
+                order = Viewers.Archive.compareMembers(.archiveMember(archive),
+                                                       other.archiveMember(archive),
+                                                       SortColumnValues[column])
+            }
         }
 
         if order == 0

@@ -333,6 +333,8 @@ struct AppStrings
     ui_Viewer:                          string = "Viewer"                                      // Tooltip of the viewer selector.
     ui_SameKind:                        string = "Only Files of the Same Kind"                 // Tooltip of the folder-navigation filter toggle.
     ui_Options:                         string = "Options"                                     // Tooltip of the button opening the options of a viewer.
+    ui_TipMute:                         string = "Mute or Unmute (M)"                          // Tooltip of the mute button of a player.
+    ui_Volume:                          string = "Volume"                                      // Tooltip of the volume slider of a player, and its row among the options.
     ui_PlayMode:                        string = "Play Mode"                                   // Tooltip of the play-mode button, and its row among the options.
     ui_PlayOnce:                        string = "Stop at the End"                             // Play-mode entry leaving a played file where it ended.
     ui_PlayRepeat:                      string = "Repeat the File"                             // Play-mode entry replaying the same file.

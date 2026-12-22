@@ -339,6 +339,12 @@ impl ViewerReadingState
             .muted               = view.muted
             .playbackRate        = view.playbackRate
 
+        case Viewers.Midi.Panel as view:
+            .seconds = view.playback.position()
+            .playing = view.playback.isPlaying
+            .volume  = view.playback.volume
+            .muted   = view.playback.isMuted
+
         case Viewers.Film.Panel as view:
             if view.hasFrame
             {
@@ -614,6 +620,21 @@ impl ViewerReadingState
             }
 
             if view.playing != .playing
+            {
+                view.togglePlayback()
+            }
+
+        case Viewers.Midi.Panel as view:
+
+            // An edited score keeps the place and the level it is being heard at.
+            view.setVolume(.volume)
+            view.setMuted(.muted)
+            if .seconds > 0
+            {
+                view.jumpTo(.seconds)
+            }
+
+            if view.playback.isPlaying != .playing
             {
                 view.togglePlayback()
             }

@@ -8,6 +8,8 @@ ui_CloseFile    Fermer le fichier
 ui_Viewer       Visionneuse
 ui_SameKind     Seulement les fichiers du même type
 ui_Options      Options
+ui_TipMute      Couper ou rétablir le son (M)
+ui_Volume       Volume
 ui_PlayMode     Mode de lecture
 ui_PlayOnce     S'arrêter à la fin
 ui_PlayRepeat   Répéter le fichier

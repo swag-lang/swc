@@ -3,7 +3,7 @@
 
 using Core, Pixel, Gui
 
-private
+internal
 {
     const HeaderHeight  = 76.0
     const AxisHeight    = 28.0
@@ -26,6 +26,7 @@ private
     const AxisTop     = 40.0      // Distance from the strip to the line of bar numbers.
     const PlotTop     = 60.0      // Distance from the strip to the top of the lanes.
     const PlotBottom  = 168.0     // Room kept under the lanes for the transport and the readings.
+    const TransportRoom = 72.0    // Room kept under the key rows for the transport.
     const LanePadding = 12.0      // Air at the top and the bottom of a lane.
     const NoteHeight  = 7.0       // Height of the rule of a note.
     const BarStride   = 4_u64     // Bars between two numbered bar lines.
@@ -84,7 +85,11 @@ struct RollView
     pixelsPerTick:  f32
     timelineWidth:  f32
     tempoRuler:     TempoRuler
+    playhead:       Playhead
+    mix:            TrackMix
+    canScrub:       bool     // Whether a press on the time moves the play head: the score can be played.
     sigZoomChanged: SigArray!{func||(*Wnd)}
+    sigScrubbed:    SigArray!{func||(*Wnd)}     // Emitted when the pointer lets go of the play head.
 }
 
 // Names a key in scientific pitch notation, where middle C, key 60, is C4.
@@ -283,6 +288,9 @@ impl RollView
     // Returns the left edge of the notes: after the keyboard, or after the names of the tracks.
     mtd plotLeft()->f32 => .showsTrackLanes() ? LaneColumn + ContentInset : .keyboardWidth + ContentInset
 
+    // Returns the room kept under the key rows, which clears the transport of a playable score.
+    mtd rowsBottom()->f32 => .canScrub ? TransportRoom : ContentInset
+
     mtd showsTrackLanes()->bool => .mode == .Tracks and not .document.notes.isEmpty()
 
     mtd trackLaneTop()->f32 => .scroll.stripInset() + PlotTop + .tempoRuler.height(me)
@@ -384,7 +392,7 @@ impl RollView
         .lowKey  = cast(u8, Math.max(cast(s32, low) - 2, 0))
         .highKey = cast(u8, Math.min(cast(s32, high) + 2, 127))
         .plotTop = HeaderHeight + AxisHeight + .tempoRuler.height(me)
-        let fittedRowHeight = Math.max((client.height - .plotTop - ContentInset) / cast(f32, .keyCount()), 3)
+        let fittedRowHeight = Math.max((client.height - .plotTop - .rowsBottom()) / cast(f32, .keyCount()), 3)
         .rowHeight = Math.max(fittedRowHeight * .pitchZoom, 3)
 
         .beatTicks = documentBeatTicks(ref .document)
@@ -406,7 +414,7 @@ impl RollView
         }
         else
         {
-            .scroll.setScrollSize(.plotLeft() + ContentInset + .timelineWidth, .plotTop + cast(f32, .keyCount()) * .rowHeight + ContentInset)
+            .scroll.setScrollSize(.plotLeft() + ContentInset + .timelineWidth, .plotTop + cast(f32, .keyCount()) * .rowHeight + .rowsBottom())
         }
 
         .invalidate()
@@ -541,6 +549,31 @@ impl RollView
         painter.drawLine(left, top + HeaderHeight - 1, .scrollPos.x + .clientRect().width - ContentInset, top + HeaderHeight - 1, colors.line, 1)
     }
 
+    mtd trackName(track: u32)->String
+    {
+        let name = ref .document.tracks[track].name
+        return name.isEmpty() ? Format.toString(texts().ui_TrackName, track + 1) : String.from(name.toString())
+    }
+
+    // Reports whether a track recedes: another one is chosen, or this one is not heard.
+    mtd isTrackFaint(track: u32)->bool => (.selectedTrack != Swag.U32.Max and .selectedTrack != track) or not .mix.isAudible(track)
+
+    // Writes under the name of a lane that it is muted or soloed, or else the channel it plays on.
+    mtd laneCaption(lane: *const RollLane)->String
+    {
+        if .mix.isMuted(lane.track)
+        {
+            return texts().ui_Muted
+        }
+
+        if .mix.isSoloed(lane.track)
+        {
+            return texts().ui_Solo
+        }
+
+        return Format.toString(texts().ui_Channel, cast(u32, lane.channel) + 1)
+    }
+
     // Paints the tracks presentation: the numbered bar lines across the lanes, the notes of each
     // track in its hue, spread by pitch in the lane's own range, and the names of the tracks pinned
     // at the left. A chosen track keeps its hue and the others recede.
@@ -623,7 +656,7 @@ impl RollView
             let range  = Math.max(cast(f32, lane.highKey - lane.lowKey), 1)
             let spread = Math.max(spacing - 2 * padding - noteHeight, 0)
             var color  = colors.series[index % colors.series.count]
-            if .selectedTrack != Swag.U32.Max and .selectedTrack != lane.track
+            if .isTrackFaint(lane.track)
             {
                 color = Color.lerp(colors.ground, color, 0.35)
             }
@@ -639,27 +672,25 @@ impl RollView
         {
             let laneTop = top + cast(f32, index) * spacing
             let x       = visible.x + (compact ? 12 : ContentInset + 20)
-            let muted = .selectedTrack != Swag.U32.Max and .selectedTrack != lane.track
+            let isFaint = .isTrackFaint(lane.track)
             var color = colors.series[index % colors.series.count]
-            if muted
+            if isFaint
             {
                 color = Color.lerp(colors.ground, color, 0.35)
             }
 
             let nameY = laneTop + (compact ? Math.min(padding + names.height * 0.5, spacing * 0.5) : padding + names.height * 0.5)
             painter.fillCircle(x, nameY, compact ? Math.min(DotSize * 0.5, spacing * 0.32) : DotSize * 0.5, color)
-            let track = ref .document.tracks[lane.track]
-            let name  = track.name.isEmpty() ? Format.toString(texts().ui_TrackName, lane.track + 1) : String.from(track.name)
+            let name = .trackName(lane.track)
             if not compact or spacing >= names.height + padding
             {
                 let label = compact ? Painter.elideString(name, names, left - x - 18, 1) : name
-                painter.drawString(x + 14, names.opticalLineTop(nameY), label, names, muted ? colors.faintText : colors.text)
+                painter.drawString(x + 14, names.opticalLineTop(nameY), label, names, isFaint ? colors.faintText : colors.text)
             }
 
             if not compact or spacing >= names.height + mono.height + padding + 6
             {
-                let channel = Format.toString(texts().ui_Channel, cast(u32, lane.channel) + 1)
-                painter.drawString(x + 14, nameY + names.height * 0.5 + 6, channel, mono, colors.faintText)
+                painter.drawString(x + 14, nameY + names.height * 0.5 + 6, .laneCaption(lane), mono, colors.faintText)
             }
         }
     }
@@ -861,6 +892,7 @@ impl RollView
         let colors    = .themeColors()
         let plotLeft  = .keyboardWidth + ContentInset
         let alternate = .theme().palette.alternate.mark
+        let silent    = Color.lerp(colors.view_Bk, alternate, 0.35)
         let height    = Math.max(.rowHeight - 2, 1)
         let leftEdge  = .scrollPos.x + .keyboardWidth
 
@@ -883,7 +915,7 @@ impl RollView
                 continue
             }
 
-            paintRollNote(painter, bounds, note.track, colors.view_Bk, alternate)
+            paintRollNote(painter, bounds, note.track, colors.view_Bk, .mix.isAudible(note.track) ? alternate : silent)
         }
 
         // Paint a selected unison above its coincident neighbours.
@@ -999,6 +1031,13 @@ impl IWnd for RollView
             return
         }
 
+        let transport = transportCommand(evt)
+        if transport.count
+        {
+            .sendCommandEvent(transport)
+            return
+        }
+
         if evt.modifiers == (.Control | .Shift)
         {
             switch evt.key
@@ -1090,6 +1129,32 @@ impl IWnd for RollView
             }
         }
 
+        if .playhead.isScrubbing and .mouseCapture() != me
+        {
+            .playhead.isScrubbing = false
+        }
+
+        if .playhead.isScrubbing
+        {
+            let position = .surfaceToLocal(evt.surfacePos)
+            if evt.kind == .Released and evt.button == .Left
+            {
+                .endScrub(position)
+                return
+            }
+
+            if evt.kind == .Move
+            {
+                .scrubTo(position)
+                return
+            }
+        }
+
+        if evt.kind == .Pressed and evt.button == .Left and .beginScrub(.surfaceToLocal(evt.surfacePos))
+        {
+            return
+        }
+
         if evt.kind == .Wheel and evt.modifiers == .Control
         {
             if evt.delta.y > 0
@@ -1129,6 +1194,7 @@ impl IWnd for RollView
         {
             .paintTracks(painter)
             .tempoRuler.paint(me, painter)
+            .paintPlayhead(painter)
             return
         }
 
@@ -1147,6 +1213,7 @@ impl IWnd for RollView
         .paintAxis(painter)
         .paintHeader(painter)
         .tempoRuler.paint(me, painter)
+        .paintPlayhead(painter)
     }
 }
 
@@ -1169,6 +1236,7 @@ impl RollView
             .focusPolicy     = .Tab
             .wndFlags        |= .NoFocusRing
             .collectLanes()
+            .mix.resize(result.document.tracks.count)
             .refreshFonts()
             .refreshLayout()
         }

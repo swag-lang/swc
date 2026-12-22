@@ -41,6 +41,12 @@ public func tagBinTypeId(type: *const Swag.TypeInfoStruct)->Guid128 fail
     return result
 }
 
+// Returns whether a record field travels on the wire under its own ID.
+internal func isTagBinField(field: *const Swag.TypeField)->bool
+{
+    return not Reflection.hasAttribute(field, TagBinUnknownFields) and not isExcludedField(field)
+}
+
 // Checks the explicit stable field IDs of one reflected struct.
 //
 // Fields excluded with Serialization.NoSerialize do not participate in the wire schema.
@@ -63,8 +69,7 @@ public func validateTagBinFieldIds(type: *const Swag.TypeInfoStruct) fail
             continue
         }
 
-        if Reflection.hasAttribute(field, Serialization.NoSerialize) or
-           Reflection.hasAttribute(field.pointedType(), Serialization.NoSerialize)
+        if isExcludedField(field)
         {
             continue
         }
@@ -81,12 +86,9 @@ public func validateTagBinFieldIds(type: *const Swag.TypeInfoStruct) fail
             fail SerializationError{"TagBin field ID cannot be zero", field: field.toValue()}
         }
 
-        for existing in ids
+        if ids.contains(id)
         {
-            if existing == id
-            {
-                fail SerializationError{"TagBin field IDs must be unique within a struct", field: field.toValue()}
-            }
+            fail SerializationError{"TagBin field IDs must be unique within a struct", field: field.toValue()}
         }
 
         ids.add(id)
@@ -121,12 +123,9 @@ public func validateTagBinTypeSet(types: [..] const (*const Swag.TypeInfoStruct)
     for type in types
     {
         let id = try validateTagBinSchema(type)
-        for existing in ids
+        if ids.contains(id)
         {
-            if existing == id
-            {
-                fail SerializationError{"TagBin type IDs must be unique"}
-            }
+            fail SerializationError{"TagBin type IDs must be unique"}
         }
 
         ids.add(id)

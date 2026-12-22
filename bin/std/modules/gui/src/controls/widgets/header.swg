@@ -277,7 +277,10 @@ impl IWnd for Header
 
             // The rules between heads are a resize affordance, not a frame: they show while the
             // pointer is over the header, the way the work shows nothing it does not need.
-            if .flags.has(.Separators) and (.hotIdx != Swag.U32.Max or .hotSeparator or .moving)
+            // A column that cannot be resized has none.
+            if .flags.has(.Separators) and
+               item.isResizable and
+               (.hotIdx != Swag.U32.Max or .hotSeparator or .moving)
             {
                 x += metrics.header_Separator * 0.5
                 bc.painter.drawLine(x, bounds.y, x, bounds.bottom(), .themeColors().headerItem_Separator, metrics.separator_HairlineSize)

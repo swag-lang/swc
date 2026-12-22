@@ -108,6 +108,9 @@ struct LibraryItem
     filtered: bool
     loaded:   bool
     sortName: String     // The name a sort by name compares, taken once per sort.
+
+    // The place of the item when the library is ordered by similarity, `U64.Max` until it has one.
+    similarRank: u64 = Swag.U64.Max
 }
 
 impl LibraryItem
@@ -475,7 +478,6 @@ impl IWnd for LibraryView
         if g_DirtyList and .takeListRefresh()
         {
             .filter()
-            .sort()
             .libWnd.refreshAutomaticFilters()
         }
 
@@ -673,10 +675,12 @@ impl LibraryView
             .priorityItems.add(item)
         }
 
+        // What an item looks like is known once loaded, and so is its place by similarity.
         var hasPending: bool
         for it in .allItems where not it!.loaded
         {
-            hasPending = true
+            hasPending     = true
+            it.similarRank = Swag.U64.Max
         }
 
         if not hasPending
@@ -829,7 +833,7 @@ impl LibraryView
     // find a capture by any of the names it is known under.
     mtd const matchSearch(it: *LibraryItem, capture: maybe *Capture, search: string, matcher: *Text.NameMatcher)->bool
     {
-        if not search.count or matcher.isMatch(it.fi.fullName.toString())
+        if not search.count or matcher.isMatch(Path.fileName(it.fi.fullName) orelse "")
         {
             return true
         }
@@ -899,33 +903,45 @@ impl LibraryView
         }
     }
 
-    // Drops the cell of `file`, which left the library. The selection and the focus stay on the
-    // files they were on, since every cell after the removed one moves back by one; the focus of
-    // the removed cell passes to the cell taking its place, so the keys go on from there. The
-    // caller filters the grid again and resumes the loader.
-    mtd removeFile(file: string)
+    // Drops the cells of `files`, which left the library. The selection and the focus stay on the
+    // files they were on, wherever their cells move back to; when none of them is left, the focus
+    // passes to the cell taking the place of the last one removed, so the keys go on from there.
+    // The caller filters the grid again and resumes the loader.
+    mtd removeFiles(files: [..] const String)
     {
         // The loader walks its own list of the items. Join it before one of them is deleted.
         .stopLoading()
 
-        let selection = .rememberSelection()
-        var removedAt = Swag.U64.Max
-        for item, i in .items where item.fi.fullName == file
+        var removed: HashSet!{String}
+        for file in files
         {
-            removedAt = i
-            .items.removeAtOrdered(i)
-            break
+            removed.add(file)
         }
 
-        for item, i in .allItems where item!.fi.fullName == file
+        let selection = .rememberSelection()
+        var kept:      Array!{*LibraryItem}
+        var removedAt: u64
+        for item in .items
+        {
+            if removed.contains(item.fi.fullName)
+            {
+                removedAt = kept.count
+            }
+            else
+            {
+                kept.add(item)
+            }
+        }
+
+        .items = #move kept
+        for i in reversed(.allItems.count) where removed.contains(.allItems[i]!.fi.fullName)
         {
             .allItems.deleteAt(i)
-            break
         }
 
         .hotItem = Swag.U32.Max
         .restoreSelection(selection)
-        if selection.focused == file and .focusItem == Swag.U32.Max and not .items.isEmpty()
+        if removed.contains(selection.focused) and .focusItem == Swag.U32.Max and not .items.isEmpty()
         {
             .focusItem = cast(u32, Math.min(removedAt, .items.count - 1))
         }
@@ -1032,7 +1048,8 @@ impl LibraryView
         return .matchSearch(it, capture, search, matcher)
     }
 
-    // Rebuilds the shown items from every item the filters accept, keeping the selection.
+    // Rebuilds the shown items from every item the filters accept, in the order the library is
+    // sorted by, keeping the selection.
     mtd filter()
     {
         let selection = .rememberSelection()
@@ -1060,6 +1077,7 @@ impl LibraryView
             }
         }
 
+        .orderItems()
         .restoreSelection(selection)
         .libWnd.updateEmptyState()
         .publishScrollExtent()
@@ -1170,62 +1188,59 @@ impl LibraryView
 
     // Orders the items so each one is followed by the most similar of those left, comparing their
     // preview features.
+    //
+    // Every item is compared with all those left, so the whole library is ranked once, and the
+    // items a search or a filter shows follow those ranks. An item loaded or added since has no
+    // rank, which is when the library is ranked again.
     mtd sortSimilar()
     {
-        if .items.isEmpty()
+        for it in .allItems where it!.similarRank == Swag.U64.Max
         {
-            return
+            .rankBySimilarity()
+            break
         }
 
-        // The items keep their order in `remaining`, so a capture with nothing to compare
+        .items.sort(func(a, b) => a.similarRank <=> b.similarRank)
+    }
+
+    // Gives every item of the library its place in the order of similarity.
+    mtd rankBySimilarity()
+    {
+        // The shown items keep their order in `remaining`, so a capture with nothing to compare
         // stays where the previous order put it.
         var remaining = .items
-        var nitems: Array!{*LibraryItem}
+        remaining.reserve(.allItems.count)
+        for it in .allItems where it!.filtered
+        {
+            remaining.add(it)
+        }
 
+        var rank:      u64
         var toCompare: maybe *LibraryItem
         while not remaining.isEmpty()
         {
             // A capture with no Haar features (no preview) can't anchor a similarity
-            // comparison; pass it straight through so it never reaches the compare below.
-            if not toCompare or toCompare.filtered or toCompare.haar.size == 0
-            {
-                toCompare = remaining.front()
-                remaining.removeAtOrdered(0)
-                nitems.add(toCompare)
-                continue
-            }
-
+            // comparison; the item after it stands where the previous order put it.
             var best:  f32
             var bestI: u64
-            var foundMatch = false
-            for it, index in remaining where toCompare.haar.size == it.haar.size
+            if toCompare and toCompare.haar.size != 0
             {
-                let similarity = ImageStatistics.quickCompareHaarCoefficients(toCompare.haar, it.haar)
-                if similarity > best
+                for it, index in remaining where toCompare.haar.size == it.haar.size
                 {
-                    best       = similarity
-                    bestI      = index
-                    foundMatch = true
+                    let similarity = ImageStatistics.quickCompareHaarCoefficients(toCompare.haar, it.haar)
+                    if similarity > best
+                    {
+                        best  = similarity
+                        bestI = index
+                    }
                 }
             }
 
-            if foundMatch
-            {
-                toCompare = remaining[bestI]
-                nitems.add(toCompare)
-                remaining.removeAtOrdered(bestI)
-            }
-            else
-            {
-                toCompare = remaining.front()
-                remaining.removeAtOrdered(0)
-                nitems.add(toCompare)
-            }
-        }
-
-        for it, i in nitems
-        {
-            .items[i] = it
+            let next = remaining[bestI]
+            next.similarRank = rank
+            rank             += 1
+            toCompare        = next
+            remaining.removeAtOrdered(bestI)
         }
     }
 
@@ -1304,12 +1319,22 @@ impl LibraryView
     }
 
     // Sorts the shown items by the selected criterion, keeping the selection.
+    mtd sort()
+    {
+        let selection = .rememberSelection()
+        .orderItems()
+        .restoreSelection(selection)
+        .invalidate()
+    }
+
+    // Puts the shown items in the order of the selected criterion. The selection counts cells, so
+    // the caller remembers it before and restores it after.
     //
     // Similarity compares every remaining item with the last one placed, and needs the previews
     // the loader is still decoding: while it runs, that quadratic pass would be repeated at each
     // refresh of the list, holding the lock the loader needs, for an order the next preview
     // changes. The refresh that follows the last preview sorts once.
-    mtd sort()
+    private mtd orderItems()
     {
         if .items.isEmpty()
         {
@@ -1320,8 +1345,6 @@ impl LibraryView
         {
             return
         }
-
-        let selection = .rememberSelection()
 
         .mutexLoaded.lock()
         defer .mutexLoaded.unlock()
@@ -1334,9 +1357,6 @@ impl LibraryView
         {
             .sortFiles()
         }
-
-        .restoreSelection(selection)
-        .invalidate()
     }
 
     // Lists the items of the folder the page shows, applies the filters, and starts loading
@@ -1377,7 +1397,6 @@ impl LibraryView
         }
 
         .filter()
-        .sort()
 
         // The previews are read on a worker thread.
         try .startLoading()

@@ -620,20 +620,6 @@ impl Capture
         try rewriteFileMetadata(file, file, title, tags, favorite, rating, false, unlink)
     }
 
-    // Copies the frame and video files that stand beside the capture `source` to the names they
-    // take beside `target`.
-    private func duplicateMediaFiles(source: String, target: String) fail
-    {
-        for kind in [CaptureMedia.Animation, CaptureMedia.Video]
-        {
-            let media = mediaPathOf(source, kind)
-            if File.exists(media)
-            {
-                try File.duplicate(mediaPathOf(target, kind), media)
-            }
-        }
-    }
-
     // Duplicates a document with a fresh container identity, keeping encoded images and media
     // bytes while removing the copy's link to an external image.
     func duplicateDocument(source: String, target: String) fail
@@ -644,7 +630,7 @@ impl Capture
         }
 
         defer #fail discard catch deleteFiles(target)
-        try duplicateMediaFiles(source, target)
+        try duplicateCompanions(target, source)
         try rewriteFileMetadata(source, target, null, null, null, null, true, true)
     }
 
@@ -658,7 +644,7 @@ impl Capture
         }
 
         defer #fail discard catch deleteFiles(target)
-        try duplicateMediaFiles(source, target)
+        try duplicateCompanions(target, source)
         try writeScc(snapshot)
     }
 

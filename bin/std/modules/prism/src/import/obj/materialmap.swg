@@ -21,6 +21,7 @@ struct MaterialMap
     normalScale: f32 = 1
     height:      bool
     channel:     MapChannel
+    metalness:   bool     // Whether a map of the metallic-roughness slot holds the metalness.
 }
 
 impl MaterialMap
@@ -33,6 +34,8 @@ impl MaterialMap
         case "map_Ks": return .SpecularColor
         case "map_Ke": return .Emissive
         case "map_d":  return .Opacity
+        case "map_Ps": return .SheenColor
+        case "map_Pr", "map_Pm": return .MetallicRoughness
         default:       return .Normal
         }
     }
@@ -40,7 +43,8 @@ impl MaterialMap
     func parse(directive, line: string, offset: u64, relativeDirectory: string)->MaterialMap
     {
         var result = MaterialMap{slot: slotFor(directive)}
-        result.height = directive == "bump" or directive == "map_bump" or directive == "map_Bump"
+        result.height    = directive == "bump" or directive == "map_bump" or directive == "map_Bump"
+        result.metalness = directive == "map_Pm"
         var cursor = offset
         while true
         {
@@ -199,7 +203,8 @@ private func relativeMapPath(directory, name: string)->String
     return result
 }
 
-private func scalarChannel(color: Pixel.Color, channel: MapChannel)->u8
+// Returns `channel` of a pixel, its luminance included.
+func scalarChannel(color: Pixel.Color, channel: MapChannel)->u8
 {
     switch #complete channel
     {
@@ -291,12 +296,44 @@ func normalImage(height: *const Pixel.Image, map: *const MaterialMap)->Pixel.Ima
     return normal
 }
 
+// Stores the linear values of a gray image as sRGB, the encoding color slots are read with.
+private func encodeSrgb(image: *Pixel.Image)
+{
+    var levels: [256] u8
+    for ref level, value in levels
+    {
+        let light = cast(f32, value) / 255
+        deref level = Pixel.Color.fromLinear({light, light, light, 1}).r
+    }
+
+    for ref pixel in image.pixels
+    {
+        deref pixel = levels[deref pixel]
+    }
+}
+
+// A texture of the metallic-roughness slot, and which of its two channels an image filled.
+struct MetallicRoughnessMap
+{
+    reference:    TextureRef
+    hasMetalness: bool
+    hasRoughness: bool
+}
+
+private struct PackedImage
+{
+    image:        u32 = NoImage
+    hasMetalness: bool
+    hasRoughness: bool
+}
+
 // Reuses images with the same source and channel interpretation across materials and samplers.
 struct MapImages
 {
     options:      ImportOptions
     loadedBytes:  u64
     indices:      HashTable!{String, u32}
+    packed:       HashTable!{String, PackedImage}     // Combined image of each pair of maps.
     clampSampler: u32 = NoSampler
 }
 
@@ -321,6 +358,10 @@ impl MapImages
         {
             key = Format.toString("opacity %\n%", cast(u32, map.channel), path)
         }
+        else if map.slot == .SheenColor
+        {
+            key = Format.toString("sheen %\n%", cast(u32, map.channel), path)
+        }
 
         let found = .indices.tryFind(key)
         var image: u32
@@ -334,6 +375,78 @@ impl MapImages
             .indices.add(key, image)
         }
 
+        return .reference(scene, image, map)
+    }
+
+    // Returns the texture of a metalness map and a roughness map, one of which can be null.
+    //
+    // Their images are packed in one, unless they name the channels glTF reads of a single file.
+    // One texture has one placement: the metalness map is left out when its scale, offset or
+    // clamping differs from that of the roughness map.
+    mtd loadMetallicRoughness(scene: *Scene, baseDirectory: string, metalness, roughness: maybe *const MaterialMap)->MetallicRoughnessMap
+    {
+        var metal = metalness
+        if metal and
+           roughness and
+           (metal.clamp != roughness.clamp or metal.transform != roughness.transform)
+        {
+            metal = null
+        }
+
+        let map = roughness orelse metal
+        if not map
+        {
+            return {}
+        }
+
+        if metal and
+           roughness and
+           metal.path == roughness.path and
+           metal.channel == .Blue and
+           roughness.channel == .Green
+        {
+            let stored = .load(scene, baseDirectory, map)
+            return {stored, stored.isPresent(), stored.isPresent()}
+        }
+
+        func keyOf(map: maybe *const MaterialMap)->String
+            => map ? Format.toString("% %", cast(u32, map.channel), map.path) : String{}
+
+        let key    = Format.toString("%\n%", keyOf(metal), keyOf(roughness))
+        let found  = .packed.tryFind(key)
+        var result = found ? found.value : .pack(scene, baseDirectory, metal, roughness)
+        if not found
+        {
+            .packed.add(key, result)
+        }
+
+        return {.reference(scene, result.image, map), result.hasMetalness, result.hasRoughness}
+    }
+
+    private mtd pack(scene: *Scene, baseDirectory: string, metalness, roughness: maybe *const MaterialMap)->PackedImage
+    {
+        func sourceImage(images: *MapImages, baseDirectory: string, map: maybe *const MaterialMap)->Pixel.Image
+        {
+            var bytes: Array!{u8}
+            return map ? images.readImage(Path.combine(baseDirectory, map.path), ref bytes) : Pixel.Image{}
+        }
+
+        let metal = sourceImage(me, baseDirectory, metalness)
+        let rough = sourceImage(me, baseDirectory, roughness)
+        var image = packMetallicRoughness({image: ref metal, channel: metalness ? metalness.channel : .Luminance},
+                                          {image: ref rough, channel: roughness ? roughness.channel : .Luminance},
+                                          .decodeOptions())
+        if not image.isValid()
+        {
+            return {}
+        }
+
+        return {.addImage(scene, #move image, []), metal.isValid(), rough.isValid()}
+    }
+
+    // Returns a reference to `image`, or an absent one, with the wrapping and placement of `map`.
+    private mtd reference(scene: *Scene, image: u32, map: *const MaterialMap)->TextureRef
+    {
         if image == NoImage
         {
             return {}
@@ -358,8 +471,7 @@ impl MapImages
 
     private mtd loadImage(scene: *Scene, path: string, map: *const MaterialMap)->u32
     {
-        let index  = cast(u32, scene.images.count)
-        let derive = map.height or map.slot == .Opacity
+        let derive = map.height or map.slot == .Opacity or map.slot == .SheenColor
         if .options.deferImageFiles and not derive
         {
             let info = catch File.info(path) { return NoImage }
@@ -370,37 +482,67 @@ impl MapImages
 
             scene.images.add({})
             scene.imageFiles.add({path: String.from(path), size: info.size, modified: info.lastWriteTime})
-            return index
+            return cast(u32, scene.images.count - 1)
         }
 
-        let remaining = .options.maxInputBytes - .loadedBytes
-        if not remaining
+        var bytes: Array!{u8}
+        var image = .readImage(path, ref bytes)
+        if not image.isValid()
         {
             return NoImage
         }
 
-        let bytes = catch File.readAllBytes(path, remaining) { return NoImage }
-        .loadedBytes += bytes.count
-        let imageOptions = Pixel.DecodeOptions{maxInputBytes: remaining,
-                                               maxPixels: .options.maxImagePixels,
-                                               maxDecodedBytes: .options.maxImageBytes}
-        var image = catch Pixel.Image.decode(path, bytes.toSlice(), imageOptions) { return NoImage }
         if derive
         {
             let format = map.height ? Pixel.PixelFormat.RGB8 : Pixel.PixelFormat.Gray8
-            catch imageOptions.checkImage(image.width, image.height, format) { return NoImage }
+            let limits = .decodeOptions()
+            catch limits.checkImage(image.width, image.height, format) { return NoImage }
             image = scalarImage(ref image, map.channel)
             if map.height and image.isValid()
             {
                 image = normalImage(ref image, map)
+            }
+            else if map.slot == .SheenColor
+            {
+                encodeSrgb(ref image)
             }
 
             if not image.isValid()
             {
                 return NoImage
             }
+
+            bytes = {}
         }
 
+        return .addImage(scene, #move image, bytes.toSlice())
+    }
+
+    private mtd const decodeOptions()->Pixel.DecodeOptions
+    {
+        return {maxInputBytes: .options.maxInputBytes,
+                maxPixels: .options.maxImagePixels,
+                maxDecodedBytes: .options.maxImageBytes}
+    }
+
+    // Decodes the file `path` within the bytes left to the import, and gives its content in `bytes`.
+    // The image is not valid when the file cannot be read.
+    private mtd readImage(path: string, bytes: *Array!{u8})->Pixel.Image
+    {
+        let remaining = .options.maxInputBytes - .loadedBytes
+        if not remaining
+        {
+            return {}
+        }
+
+        deref bytes  = catch File.readAllBytes(path, remaining) { return {} }
+        .loadedBytes += bytes.count
+        return catch Pixel.Image.decode(path, bytes.toSlice(), .decodeOptions()) { return {} }
+    }
+
+    // Adds a decoded image. `bytes` holds the file it comes from, and is empty when it was computed.
+    private mtd addImage(scene: *Scene, image: #move Pixel.Image, bytes: [..] const u8)->u32
+    {
         scene.images.add(#move image)
         if .options.deferImageFiles
         {
@@ -408,9 +550,9 @@ impl MapImages
         }
         else if .options.textureCompression != .None
         {
-            scene.compressedImages.add(derive ? {} : Gltf.blockImage(bytes.toSlice(), .options.textureCompression, imageOptions))
+            scene.compressedImages.add(bytes.count ? Gltf.blockImage(bytes, .options.textureCompression, .decodeOptions()) : {})
         }
 
-        return index
+        return cast(u32, scene.images.count - 1)
     }
 }

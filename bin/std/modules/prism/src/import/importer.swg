@@ -80,7 +80,7 @@ public struct ImportOptions
         // [[Prism.Scene.imageFiles]] and their entry of [[Prism.Scene.images]] left empty, so that
         // [[Prism.Renderer.upload]] streams them. This includes plain image buffer views in GLB
         // files opened by path. Data URIs and images needing a registered decoder are still
-        // decoded at import, as are MTL maps that need channel extraction
+        // decoded at import, as are MTL maps that need channel extraction, packing
         // or conversion from height to normals.
         deferImageFiles: bool
 

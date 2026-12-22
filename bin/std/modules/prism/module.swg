@@ -68,10 +68,11 @@ because a scene holds triangles only.
 
 3MF imports the build of a package: objects, nested components that share their meshes, and the
 parts of the production extension. Each facet keeps its own normal. Base materials, color groups,
-composite materials, textures and multiproperties of the materials extension are read; its
-metallic, specular and translucent display properties are not. Objects of type `other` are
-hidden. A package that requires another extension, such as beam lattices, is refused; an optional
-one is skipped and listed in [[Prism.Scene.ignoredExtensions]].
+composite materials, textures and multiproperties of the materials extension are read, with their
+metallic, specular and translucent display properties. Beam lattices are drawn as closed cones
+with their caps and balls, or as their representation mesh; their clipping mesh is not applied,
+and is listed in [[Prism.Scene.ignoredExtensions]]. Objects of type `other` are hidden. A package
+that requires another extension is refused; an optional one is skipped and listed there too.
 
 FBX imports binary and ASCII files of versions 7.0 to 7.7: the model hierarchy with its pivots,
 polygon meshes, Lambert, Phong and common physically based materials, embedded or neighboring
@@ -82,12 +83,19 @@ OBJ imports polygon geometry, normals, texture coordinates, and MTL materials. P
 texture coordinates to its top-origin convention. MTL supports diffuse (`map_Kd`), specular color
 (`map_Ks`), emissive (`map_Ke`), opacity (`map_d`), tangent-space normal (`norm` or `map_Kn`),
 and height (`bump` or `map_bump`) maps. Each map can set scale (`-s`), offset (`-o`), and
-wrapping (`-clamp`). Opacity multiplies the material's dissolve and the diffuse texture's alpha
-in raster passes. Opacity and height read luminance by default, or a channel selected by
+wrapping (`-clamp`). The physically based statements `Pr`, `Pm`, `Ps`, `Pc`, `Pcr`, `aniso` and
+`anisor` set roughness, metalness, sheen, clearcoat, its roughness, and the strength and direction
+of anisotropy. Their maps `map_Pr`, `map_Pm` and `map_Ps` are read; the first two are packed in one
+texture, so a metalness map placed otherwise than the roughness map is left out. A map multiplies
+its factor, and a factor of zero counts as absent. Opacity multiplies the material's dissolve and the diffuse texture's alpha
+in raster passes. Opacity, height, roughness, metalness and sheen read luminance by default, or a channel selected by
 `-imfchan` (`r`, `g`, `b`, `m` for alpha, or `l` for luminance). A height map is converted to
 tangent-space normals when there is no available normal map. Both accept strength (`-bm`).
 Texture paths are relative to the MTL library and stay within the model directory. Missing or
 unreadable maps leave the material's color and scalar factors available.
+
+A scene draws triangles only. The point and line primitives of glTF and OBJ files are left out and
+counted in [[Prism.Scene.skippedPrimitives]].
 
 ## Show the settings of a view
 

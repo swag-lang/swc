@@ -1185,25 +1185,16 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   visible interaction lag.
 - Related: std.prism.027, std.prism.058
 
-### std.prism.190 — Report the points and lines that glTF import skips
+### std.prism.191 — Finish the 3MF materials and beam lattices
 
-- Evidence: a scene draws triangles only, so the glTF importer skips primitives of modes 0 to 3
-  without a trace. `Scene.ignoredExtensions` holds extension names and cannot carry them.
-- Next: decide on a public count of skipped primitives in `Prism.Scene`, and show it in Swag Scope
-  beside the ignored extensions.
-- Done when: a glTF file that loses points or lines at import says so.
-- Related: std.prism.006, app.scope.model.003
-
-### std.prism.191 — Read the rest of the 3MF materials and extensions
-
-- Evidence: `Prism.ThreeMf.Importer` refuses packages that require beam lattices, which three
-  official 3MF Consortium samples do. It skips metallic, specular and translucent display
-  properties, and texture layers mixed through their transparency.
-- Evidence: the official MUSTPASS samples `Chapter3.4.2` and `Chapter3.4.3a` are refused because
-  a multiproperties list names a `texture2d` where the importer expects a property group.
-- Next: render a textured package and check its orientation, tiling and mirrored faces. Then
-  compare the two refused samples with the materials specification, and tessellate beam lattices.
-- Done when: every official MUSTPASS sample opens and the display properties reach the material.
+- Evidence: texture layers mixed through their transparency are left out and recorded, as is the
+  clipping mesh of a beam lattice, which the official sample `variable_voronoi` uses.
+- Evidence: the official MUSTPASS samples `Chapter3.4.2` and `Chapter3.4.3a` are refused on purpose:
+  their multiproperties list names a `texture2d`, which the materials specification does not allow
+  and lib3mf rejects, and they name base materials that do not exist.
+- Next: render a textured package and check its orientation, tiling and mirrored faces. Then blend
+  transparent texture layers, and clip beams.
+- Done when: a layered transparent texture and a clipped lattice draw as their file describes.
 - Related: std.prism.006, app.scope.model.005
 
 ### std.prism.192 — Make the mesh streaming tests pass on Linux in Release

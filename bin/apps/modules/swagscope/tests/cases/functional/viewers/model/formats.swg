@@ -17,3 +17,12 @@ using Core, Gui, Viewers
         Swag.require(scene.meshes[0].primitives[0].normals.count > 0 or name == "ply/tetrahedron.ply")
     }
 }
+
+// The line about a file says how many of its points and lines the view leaves out, if any.
+#test
+{
+    var view = Viewers.Model.ModelView{triangleCount: 4, meshCount: 1, nodeCount: 2}
+    Swag.require(view.identity() == "4 triangles, 1 meshes, 2 nodes")
+    view.skippedCount = 3
+    Swag.require(view.identity() == "4 triangles, 1 meshes, 2 nodes, 3 point and line primitives not shown")
+}

@@ -7,7 +7,8 @@ using Core, Gui
 struct Texts
 {
     ui_Name:                       string = "3D model"
-    ui_Identity:                   string = "% triangles, % meshes, % nodes"     // Size of the scene: triangle, mesh and node counts.
+    ui_Identity:                   string = "% triangles, % meshes, % nodes"            // Size of the scene: triangle, mesh and node counts.
+    ui_SkippedPrimitives:          string = "% point and line primitives not shown"     // What the file holds that the view cannot draw: their count.
     ui_Grid:                       string = "Grid"
     cmd_ShowGrid:                  string = "Show Grid"
     cmd_HideGrid:                  string = "Hide Grid"

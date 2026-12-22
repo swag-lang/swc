@@ -19,10 +19,11 @@ private struct Triangle
 
 private struct MaterialEntry
 {
-    name:  String
-    index: u32
-    maps:  Array!{MaterialMap}
+    name:             String
+    index:            u32
+    maps:             Array!{MaterialMap}
     hasEmissiveColor: bool
+    hasRoughness:     bool     // Whether `Pr` gives the roughness, over the one a shininess implies.
 }
 
 private struct Builder
@@ -46,13 +47,26 @@ private impl MaterialEntry
 {
     mtd setMap(map: #move MaterialMap)
     {
-        for ref current in .maps where current.slot == map.slot and current.height == map.height
+        for ref current in .maps where current.slot == map.slot and
+                                       current.height == map.height and
+                                       current.metalness == map.metalness
         {
             deref current = #move map
             return
         }
 
         .maps.add(#move map)
+    }
+
+    // Returns the metalness map or the roughness map, or null.
+    mtd const scalarMap(metalness: bool)->maybe *const MaterialMap
+    {
+        for map in .maps where map.slot == .MetallicRoughness and map.metalness == metalness
+        {
+            return map
+        }
+
+        return null
     }
 }
 
@@ -91,7 +105,7 @@ private impl Builder
             }
 
             var material = .scene.materials[index]
-            for map in entry.maps where not map.height
+            for map in entry.maps where not map.height and map.slot != .MetallicRoughness
             {
                 let texture = images.load(ref .scene, baseDirectory, map)
                 if texture.isPresent()
@@ -109,6 +123,26 @@ private impl Builder
                     {
                         material.emissive = {1, 1, 1}
                     }
+                    else if map.slot == .SheenColor and material.sheen.color == Vector3{}
+                    {
+                        material.sheen = {{1, 1, 1}, DefaultSheenRoughness}
+                    }
+                }
+            }
+
+            // A map multiplies its factor. A factor of zero would silence it, so it counts as absent.
+            let packed = images.loadMetallicRoughness(ref .scene, baseDirectory, entry.scalarMap(true), entry.scalarMap(false))
+            if packed.reference.isPresent()
+            {
+                material.setTexture(.MetallicRoughness, packed.reference)
+                if packed.hasMetalness and material.metallic == 0
+                {
+                    material.metallic = 1
+                }
+
+                if packed.hasRoughness and (not entry.hasRoughness or material.roughness == 0)
+                {
+                    material.roughness = 1
                 }
             }
 
@@ -152,6 +186,9 @@ private impl Builder
 private const MaxFaceVertices      = 256_u64
 private const MaxMaterials         = 4096_u64
 private const MaxMaterialNameBytes = 4096_u64
+
+// MTL gives the strength of a sheen and no roughness for it.
+private const DefaultSheenRoughness = 0.5_f32
 
 private func invalidError(format: string, values: ...)->Errors.InvalidFormatError
     => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
@@ -709,7 +746,10 @@ private func parseMaterialLibrary(builder: *Builder, bytes: [..] const u8, path,
                     fail invalidError("MTL file \"%\" line % has a negative shininess", path, lineNumber)
                 }
 
-                material.roughness = Math.sqrt(2 / (value + 2))
+                if not builder.materials[currentMaterial].hasRoughness
+                {
+                    material.roughness = Math.sqrt(2 / (value + 2))
+                }
 
             case "Ni":
                 if value <= 0
@@ -734,8 +774,43 @@ private func parseMaterialLibrary(builder: *Builder, bytes: [..] const u8, path,
                 }
             }
 
-        case "map_Kd", "map_Ks", "map_Ke", "map_d", "norm",
-             "map_Kn", "bump", "map_bump", "map_Bump":
+        case "Pr", "Pm", "Ps", "Pc", "Pcr", "aniso", "anisor":
+            if currentMaterial == Swag.U32.Max
+            {
+                fail invalidError("MTL file \"%\" line % defines a value before newmtl", path, lineNumber)
+            }
+
+            let value    = try readFloat(line, ref cursor, lineNumber, directive.value)
+            let share    = Math.clamp(value, 0, 1)
+            let material = ref builder.scene.materials[currentMaterial]
+            switch directive.value
+            {
+            case "Pr":
+                material.roughness = share
+                builder.materials[currentMaterial].hasRoughness = true
+
+            case "Pm":
+                material.metallic = share
+
+            case "Ps":
+                material.sheen = {{share, share, share}, share > 0 ? DefaultSheenRoughness : 0}
+
+            case "Pc":
+                material.clearcoat.factor = share
+
+            case "Pcr":
+                material.clearcoat.roughness = share
+
+            case "aniso":
+                material.anisotropy.strength = share
+
+            // The direction turns once from 0 to 1.
+            default:
+                material.anisotropy.rotation = Angle.fromDegrees(value * 360)
+            }
+
+        case "map_Kd", "map_Ks", "map_Ke", "map_d", "map_Pr", "map_Pm",
+             "map_Ps", "norm", "map_Kn", "bump", "map_bump", "map_Bump":
             if currentMaterial != Swag.U32.Max
             {
                 var map = MaterialMap.parse(directive.value, line, cursor, relativeDirectory)
@@ -949,6 +1024,11 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
             flushPrimitive(ref builder)
             builder.currentMaterial = try selectMaterial(ref builder, name)
 
+        case "p", "l":
+
+            // A scene draws triangles: points and lines are skipped.
+            builder.scene.skippedPrimitives += 1
+
         default:
 
             // Object/group names, smoothing groups, and other display-only directives do not
@@ -996,7 +1076,14 @@ private func parse(bytes: [..] const u8, baseDirectory: maybe string, options: I
     builder.scene.meshes.add(#move builder.mesh)
     builder.scene.nodes.add(Node{mesh: 0})
     builder.scene.roots.add(0)
-    if not builder.scene.textures.isEmpty()
+    var readsTangents = not builder.scene.textures.isEmpty()
+    for material in builder.scene.materials where material.readsTangentFrame()
+    {
+        readsTangents = true
+        break
+    }
+
+    if readsTangents
     {
         builder.scene.generateTangents()
         var vertices = 0_u64

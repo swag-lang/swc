@@ -673,66 +673,7 @@ func decodeLossy(container: Container, options: DecodeOptions, previewFactor: u3
         vp8PreferOutputHugePages(ref result)
     }
 
-    // Reconstruct before filtering the row above, which still supplies unfiltered prediction
-    // samples. Once that filter runs, the preceding row cannot change and can be written out.
-    const WindowRows = 8
-    vp8AllocatePlanes(ref decoder, Math.min(decoder.mbHeight, WindowRows))
-    let yRowBytes = cast(u64, decoder.yStride) * 16
-    let cRowBytes = cast(u64, decoder.cStride) * 8
-    var storageY  = 0
-    for mbY in decoder.mbHeight
-    {
-        if storageY == WindowRows
-        {
-            // Keep the previous two rows contiguous for the next horizontal boundary filter.
-            Memory.copy(decoder.y.storage(), decoder.y.storage() + yRowBytes * (WindowRows - 2), yRowBytes * 2)
-            Memory.copy(decoder.cb.storage(), decoder.cb.storage() + cRowBytes * (WindowRows - 2), cRowBytes * 2)
-            Memory.copy(decoder.cr.storage(), decoder.cr.storage() + cRowBytes * (WindowRows - 2), cRowBytes * 2)
-            let params = decoder.perMbFilterParams.storage()
-            Memory.copy(params + decoder.mbWidth, params + (WindowRows - 1) * decoder.mbWidth, cast(u64, decoder.mbWidth) * #sizeof(Vp8FilterParam))
-            storageY = 2
-        }
-
-        vp8DecodeMacroblockRow!{false}(ref decoder, mbY, storageY)
-
-        if mbY >= 1
-        {
-            vp8ApplyFilter(ref decoder, storageY - 1)
-        }
-
-        if mbY >= 2
-        {
-            if previewFactor == 1
-            {
-                vp8WriteRgbaRow(ref decoder, alpha, ref result, mbY - 2, storageY - 2)
-            }
-            else
-            {
-                vp8WriteReducedRgbaRow(ref decoder, alpha, ref result, mbY - 2, storageY - 2, factor)
-            }
-        }
-
-        storageY += 1
-    }
-
-    try vp8CheckPartitions(ref decoder)
-
-    vp8ApplyFilter(ref decoder, storageY - 1)
-    let remaining = Math.min(decoder.mbHeight, 2)
-    for index in remaining
-    {
-        let row        = decoder.mbHeight - remaining + index
-        let rowStorage = storageY - remaining + index
-        if previewFactor == 1
-        {
-            vp8WriteRgbaRow(ref decoder, alpha, ref result, row, rowStorage)
-        }
-        else
-        {
-            vp8WriteReducedRgbaRow(ref decoder, alpha, ref result, row, rowStorage, factor)
-        }
-    }
-
+    try vp8DecodeRows(ref decoder, alpha, ref result, factor)
     return #move result
 }
 

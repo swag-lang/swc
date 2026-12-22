@@ -623,11 +623,11 @@ func vp8StoreMacroblock(decoder: *Vp8Decoder, mbX, storedRow: s32)
     }
 }
 
-func vp8Reconstruct(decoder: *Vp8Decoder, mbX, mbY, storedRow: s32)->bool
+// Reads the modes and the residual of a macroblock. Returns whether it has no residual.
+func vp8ParseMacroblock(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
 {
     vp8ReadSegment(decoder)
     let skip = decoder.useSkipProb and decoder.firstPart.readBit(decoder.skipProb)
-    vp8PrepareYbr(decoder, mbX, storedRow)
     decoder.usePredY16 = decoder.firstPart.readBit(145)
     if decoder.usePredY16
     {
@@ -639,10 +639,24 @@ func vp8Reconstruct(decoder: *Vp8Decoder, mbX, mbY, storedRow: s32)->bool
     }
 
     vp8ParsePredC8(decoder)
-    let noResidual = vp8DecodeMacroblockResidual(decoder, mbX, mbY, skip)
+    return vp8DecodeMacroblockResidual(decoder, mbX, mbY, skip)
+}
+
+// Predicts a parsed macroblock, adds its residual, and stores it.
+func vp8RenderMacroblock(decoder: *Vp8Decoder, mbX, mbY, storedRow: s32)
+{
+    vp8PrepareYbr(decoder, mbX, storedRow)
     vp8ReconstructMacroblock(decoder, mbX, mbY)
     vp8StoreMacroblock(decoder, mbX, storedRow)
-    return noResidual
+}
+
+// Records the strength of the delayed loop filter for a parsed macroblock.
+#[Swag.Inline]
+func vp8RecordFilter(decoder: *Vp8Decoder, mbX, storedRow: s32, noResidual: bool)
+{
+    var parameter = decoder.filterParams[decoder.segment][decoder.usePredY16 ? 0 : 1]
+    parameter.inner = parameter.inner or not noResidual
+    decoder.perMbFilterParams[decoder.mbWidth * storedRow + mbX] = parameter
 }
 
 // Reconstructs a macroblock row and records the strengths for its delayed loop filter.
@@ -651,14 +665,13 @@ func vp8DecodeMacroblockRow!{SAVE_SEGMENTS: bool}(decoder: *Vp8Decoder, row, sto
     decoder.leftMb = {}
     for column in decoder.mbWidth
     {
-        let skip = vp8Reconstruct(decoder, column, row, storageRow)
+        let noResidual = vp8ParseMacroblock(decoder, column, row)
+        vp8RenderMacroblock(decoder, column, row, storageRow)
         #static if SAVE_SEGMENTS
         {
             (unwrap segments)[column] = cast(u8, decoder.segment)
         }
 
-        var parameter = decoder.filterParams[decoder.segment][decoder.usePredY16 ? 0 : 1]
-        parameter.inner = parameter.inner or not skip
-        decoder.perMbFilterParams[decoder.mbWidth * storageRow + column] = parameter
+        vp8RecordFilter(decoder, column, storageRow, noResidual)
     }
 }

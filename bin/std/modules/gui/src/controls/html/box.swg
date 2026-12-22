@@ -57,9 +57,19 @@ struct HtmlInlineItem
     // A `<wbr>` followed this item in the source: a line may break after it.
     breakAfter: bool
 
+    // The transform that produced the drawn text changed the length of a letter, so an offset in it
+    // is not an offset in the source.
+    remapped: bool
+
     // The tail of a run the line breaker split mid-word. A later, wider layout merges it back
     // into its head first, so every layout starts from the same items.
     continuation: bool
+}
+
+impl HtmlInlineItem
+{
+    // Reports whether each byte of the drawn text stands for one byte of its source range.
+    mtd const mapsSource()->bool => not .remapped and .textCount != 0 and .sourceEnd - .sourceStart == .textCount
 }
 
 // One laid-out line of an inline formatting context.

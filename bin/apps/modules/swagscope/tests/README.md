@@ -581,6 +581,10 @@ font-viewer path as TrueType outlines.
   License: SIL Open Font License 1.1, reproduced in `txt/emoji-font-license.txt`.
   Original provenance is recorded in `bin/std/modules/gui/tests/README.md`.
 
+- `fonts/html-blocks.ttf`: unchanged copy of Gui's repository-authored font of solid letter blocks. The
+  EPUB protection tests package it plain and mangled. Provenance is recorded in
+  `bin/std/modules/gui/tests/README.md`.
+
 ## Khronos glTF sample models
 
 `glb/avocado.glb` is the unmodified `glTF-Binary` variant of the *Avocado* sample model from

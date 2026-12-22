@@ -1714,7 +1714,7 @@ internal impl HtmlView
             return false
         }
 
-        var fileName = htmlLocalResourcePath(.images.basePath.toString(), path, .localResourceRoot.toString())
+        var fileName = htmlLocalResourceFile(.images.basePath.toString(), path, .localResourceRoot.toString())
         if fileName.isEmpty()
         {
             return false

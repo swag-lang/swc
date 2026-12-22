@@ -130,6 +130,72 @@ internal func htmlLocalResourcePath(basePath, source: string, resourceRoot: stri
     return fileName
 }
 
+// Returns the file a local reference names, or an empty path when it is not a local one.
+//
+// A reference is a URL: its query and fragment name no file, and `%20` spells a space. A name that
+// exists exactly as authored still wins, because pages written by hand often skip the escaping.
+internal func htmlLocalResourceFile(basePath, source: string, resourceRoot: string = "")->String
+{
+    let literal = htmlLocalResourcePath(basePath, source, resourceRoot)
+    let special = Utf8.indexOfAny(source, cast([..] const u8, "%?#"))
+    if special == Swag.U64.Max or (not literal.isEmpty() and File.exists(literal.toString()))
+    {
+        return literal
+    }
+
+    let query    = Utf8.indexOf(source, '?'_rune)
+    let fragment = Utf8.indexOf(source, '#'_rune)
+    let end      = Math.min(source.count, Math.min(query, fragment))
+    if not end
+    {
+        return {}
+    }
+
+    // The escapes are read before the path is resolved, so an encoded `..` or separator is held
+    // inside the resource root like any other.
+    let path = htmlDecodePercent(source[until end])
+    return Utf8.isValid(path.toSlice()) ? htmlLocalResourcePath(basePath, path.toString(), resourceRoot) : {}
+}
+
+// Points every relative `url()` of a linked sheet's declaration at the sheet's own folder.
+internal func htmlResolveCssUrls(value: string, origin: HtmlStyleSource)->String
+{
+    var result: #returntype
+    var index:  u64
+    while index < value.count
+    {
+        let start = Utf8.indexOf(value, "url(", index, .Latin1NoCase)
+        if start == Swag.U64.Max
+        {
+            break
+        }
+
+        var scan = start + 3
+        discard htmlReadBalanced(value, ref scan)
+        let url  = htmlCssUrl(value[start until scan])
+        let path = url.count and url[0] != '#' ? htmlLocalResourceFile(origin.directory, url, origin.root) : {}
+        result += value[index until start]
+        if path.isEmpty() or Utf8.contains(path, '"'_rune)
+        {
+            result += value[start until scan]
+        }
+        else
+        {
+            // Inside a publication a rooted reference starts at its root, not at the file system's.
+            var root = String.from(origin.root)
+            Path.normalize(ref root)
+            result += "url(\""
+            result += root.isEmpty() ? path.toString() : path.toString()[root.count to]
+            result += "\")"
+        }
+
+        index = scan
+    }
+
+    result += value[index to]
+    return result
+}
+
 // Resolves an authored local base URL to the directory for relative resources.
 internal func htmlLocalBaseDirectory(documentDirectory, href, resourceRoot: string)->String
 {
@@ -142,7 +208,8 @@ internal func htmlLocalBaseDirectory(documentDirectory, href, resourceRoot: stri
         return {}
     }
 
-    let path = url[until end]
+    let decoded = htmlDecodePercent(url[until end])
+    let path    = decoded.toString()
     if not Path.isValidPathName(path)
     {
         return {}
@@ -183,17 +250,23 @@ internal func htmlSvgDataUriText(uri: string)->String
         return String.from(cast(string, bytes.toSlice()))
     }
 
+    return htmlDecodePercent(payload)
+}
+
+// Replaces the `%XX` escapes of a URL by the bytes they spell. A malformed escape stays as it is.
+internal func htmlDecodePercent(text: string)->String
+{
     var bytes: Array!{u8}
     var index = 0_u64
-    while index < payload.count
+    while index < text.count
     {
-        let value = payload[index]
+        let value = text[index]
         if value == '%' and
-           index + 2 < payload.count + 0 and
-           Latin1.isHexDigit(payload[index + 1]) and
-           Latin1.isHexDigit(payload[index + 2])
+           index + 2 < text.count and
+           Latin1.isHexDigit(text[index + 1]) and
+           Latin1.isHexDigit(text[index + 2])
         {
-            let hex = catch StrConv.toU32(Format.toString("0x%", payload[index + 1 until index + 3]).toString()) orelse 0_u32
+            let hex = catch StrConv.toU32(Format.toString("0x%", text[index + 1 until index + 3]).toString()) orelse 0_u32
             bytes.add(cast(u8, hex))
             index += 3
             continue
@@ -360,16 +433,11 @@ impl HtmlImageCache
         return true
     }
 
-    // A raster's logical tile is its intrinsic size. One texture brush repeats the tile even
-    // for a one-pixel strip, and the paint origin stays fixed when visibility clips the fill.
-    mtd paintRepeatedRaster(painter: *Painter, entry: *HtmlImageEntry, frame: Math.Rectangle, origin: Math.Point, tint: Color)
+    // Fills `frame` with copies of a picture, one of them standing at `tile`. One texture brush
+    // repeats it even for a one-pixel strip, and the tile stays fixed when visibility clips the fill.
+    mtd paintRepeated(painter: *Painter, entry: *HtmlImageEntry, frame, tile: Math.Rectangle, density: f32, tint: Color)
     {
-        if frame.isEmpty()
-        {
-            return
-        }
-
-        let texture = .textureEntry(painter.renderer(), entry, entry.naturalSize.x, entry.naturalSize.y)
+        let texture = .textureEntry(painter.renderer(), entry, tile.width * density, tile.height * density)
         if not texture or not texture.isValid()
         {
             return
@@ -377,7 +445,7 @@ impl HtmlImageCache
 
         var brush = Brush.createTiled(deref texture)
         brush.color = tint
-        brush.mapOver({origin.x, origin.y, entry.naturalSize.x, entry.naturalSize.y})
+        brush.mapOver(tile)
 
         let interpolation = painter.interpolationMode()
         painter.setInterpolationMode(.Linear)
@@ -554,7 +622,7 @@ impl HtmlImageCache
             return ref .entries[slot]
         }
 
-        let fileName = htmlLocalResourcePath(.basePath.toString(), source, .resourceRoot.toString())
+        let fileName = htmlLocalResourceFile(.basePath.toString(), source, .resourceRoot.toString())
         if fileName.isEmpty()
         {
             return null
@@ -600,7 +668,7 @@ impl HtmlImageCache
     private mtd const loadPackagedSvgImage(href: string)->Image fail
     {
         let root = .resourceRoot.toString()
-        let path = htmlLocalResourcePath(.basePath.toString(), href, root)
+        let path = htmlLocalResourceFile(.basePath.toString(), href, root)
         if root.count == 0 or
            path.isEmpty() or
            Path.isRooted(href) or

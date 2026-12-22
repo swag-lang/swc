@@ -374,7 +374,13 @@ impl Book
             fail Errors.OverflowError{texts().err_TooLarge}
         }
 
-        var index = try readBookPackage(fileName, ref archive)
+        var index      = try readBookPackage(fileName, ref archive)
+        let protection = try Protection.load(fileName, ref archive, index.identity)
+        for chapter in index.chapters where protection.isLocked(chapter.path.toString())
+        {
+            fail Errors.UnsupportedFormatError{texts().err_Protected}
+        }
+
         result.chapters                 = #move index.chapters
         result.metadata                 = #move index.metadata
         result.renditionLayout          = index.renditionLayout
@@ -465,6 +471,7 @@ impl Book
             }
 
             var bytes = try Archive.Zip.loadEntry(fileName, entry, expectedVersion: result.sourceVersion)
+            protection.restore(safe.toString(), bytes.toSlice())
             try result.resources.add(safe, #move bytes)
             completed += entry.uncompressedSize
             if report
@@ -685,6 +692,7 @@ private struct PackageIndex
     ncxPath:                  String
     coverPath:                String     // Picture the package names as its cover, or empty.
     metadata:                 BookMetadata
+    identity:                 PublicationIdentity
     renditionLayout:          RenditionLayout          = .Reflowable
     pageProgressionDirection: PageProgressionDirection = .Default
     renditionSpread:          RenditionSpread          = .Auto
@@ -855,6 +863,9 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
 
     // The Dublin Core element whose text is being read, and that text.
     var metadata:      BookMetadata
+    var identity:      PublicationIdentity
+    var electedId:     String
+    var elected:       bool
     var field:         String
     var text:          String
     var renditionText: String
@@ -901,6 +912,9 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
                 let value = Latin1.trim(text.toString())
                 switch field.toString()
                 {
+                case "identifier":
+                    identity.add(value, elected)
+
                 case "title":
                     if metadata.title.isEmpty()
                     {
@@ -951,14 +965,19 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
 
         if not token.empty and Utf8.startsWith(token.name.toString(), "dc:")
         {
-            for name in ["title", "creator", "language", "publisher", "date"] where token.isElement(name)
+            for name in ["title", "creator", "language", "publisher", "date", "identifier"] where token.isElement(name)
             {
-                field = name
+                field   = name
+                elected = not electedId.isEmpty() and (token.attribute("id") orelse "") == electedId
                 text.clear()
             }
         }
 
-        if token.isElement("item")
+        if token.isElement("package")
+        {
+            electedId = token.attribute("unique-identifier") orelse ""
+        }
+        else if token.isElement("item")
         {
             let id        = try requiredAttribute(ref token, "id")
             let href      = try requiredAttribute(ref token, "href")
@@ -1014,6 +1033,7 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
 
     var result: #returntype
     result.metadata                 = #move metadata
+    result.identity                 = #move identity
     result.renditionLayout          = packageLayout
     result.pageProgressionDirection = progression
     result.renditionSpread          = packageSpread

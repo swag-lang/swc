@@ -3,6 +3,10 @@
 
 using Swag
 
+// Returns whether a reflected name is present and not empty.
+#[ConstExpr]
+private func isNamed(name: maybe string)->bool => name != null and name != ""
+
 // Returns whether two reflected attribute types identify the same declaration.
 #[ConstExpr]
 private func sameAttributeType(left: maybe typeinfo, right: maybe typeinfo)->bool
@@ -12,20 +16,12 @@ private func sameAttributeType(left: maybe typeinfo, right: maybe typeinfo)->boo
         return false
     }
 
-    if left.fullname != null and
-       right.fullname != null and
-       left.fullname != "" and
-       right.fullname != ""
+    if isNamed(left.fullname) and isNamed(right.fullname)
     {
         return left.fullname == right.fullname
     }
 
-    if left.name != null and right.name != null and left.name != "" and right.name != ""
-    {
-        return left.name == right.name
-    }
-
-    return false
+    return isNamed(left.name) and left.name == right.name
 }
 
 // Returns the parameter named `value` of the `attribute` attached to a reflected field or value, or null.
@@ -34,13 +30,7 @@ private func sameAttributeType(left: maybe typeinfo, right: maybe typeinfo)->boo
 #[ConstExpr]
 func attributeValue(type: maybe *const Swag.TypeValue, attribute: maybe typeinfo, value: maybe string)->maybe any
 {
-    let attrib = Reflection.attribute(type, attribute)
-    if not attrib
-    {
-        return null
-    }
-
-    return attributeValue(attrib, value)
+    return attributeValue(Reflection.attribute(type, attribute), value)
 }
 
 // Returns the parameter named `value` of the `attribute` attached to a reflected field or value, or `defaultValue`.
@@ -49,32 +39,15 @@ func attributeValue(type: maybe *const Swag.TypeValue, attribute: maybe typeinfo
 #[ConstExpr]
 func attributeValue!{T}(type: maybe *const Swag.TypeValue, attribute: maybe typeinfo, value: maybe string, defaultValue: T)->T
 {
-    let attrib = Reflection.attribute(type, attribute)
-    if not attrib
-    {
-        return defaultValue
-    }
-
-    let attribVal = attributeValue(attrib, value)
-    if attribVal == null
-    {
-        return defaultValue
-    }
-
-    return assume cast (T, attribVal)
+    let found = attributeValue(type, attribute, value)
+    return found == null ? defaultValue : assume cast(T, found)
 }
 
 // Returns the parameter named `value` of the `attribute` attached to a function, struct, or enum type, or null.
 #[ConstExpr]
 func attributeValue(type: maybe typeinfo, attribute: maybe typeinfo, value: maybe string)->maybe any
 {
-    let attrib = Reflection.attribute(type, attribute)
-    if not attrib
-    {
-        return null
-    }
-
-    return attributeValue(attrib, value)
+    return attributeValue(Reflection.attribute(type, attribute), value)
 }
 
 // Returns the parameter named `value` of a reflected attribute, or null.
@@ -155,13 +128,7 @@ func attribute(field: maybe *const Swag.TypeField, attribute: maybe typeinfo)->m
         return null
     }
 
-    let attributes = field.attributes()
-    if not attributes.count
-    {
-        return null
-    }
-
-    return attributeFromSlice(attributes, attribute)
+    return attributeFromSlice(field.attributes(), attribute)
 }
 
 // Returns the first matching attribute in the supplied slice, or null.
@@ -192,13 +159,8 @@ func attributeValue(field: maybe *const Swag.TypeField, attribute: maybe typeinf
 #[ConstExpr]
 func attributeValue!{T}(field: maybe *const Swag.TypeField, attribute: maybe typeinfo, name: maybe string, defaultValue: T)->T
 {
-    let value = attributeValue(field, attribute, name)
-    if value == null
-    {
-        return defaultValue
-    }
-
-    return assume cast(T, value)
+    let found = attributeValue(field, attribute, name)
+    return found == null ? defaultValue : assume cast(T, found)
 }
 
 // Returns every instance of `attribute` attached to `type`.
@@ -207,40 +169,7 @@ func attributeValue!{T}(field: maybe *const Swag.TypeField, attribute: maybe typ
 #[ConstExpr]
 func attributes(type: maybe typeinfo, attribute: maybe typeinfo)->Array!{*const Swag.Attribute}
 {
-    var result: #returntype
-    if not type
-    {
-        return result
-    }
-
-    switch type.kind
-    {
-    case .Func:
-        let typeFunc = assume cast(*const TypeInfoFunc, type)
-        for ref it in typeFunc.attributes where sameAttributeType(attribute, it.type)
-        {
-            result.add(it)
-        }
-
-    case .Struct:
-        let typeStruct = assume cast(*const TypeInfoStruct, type)
-        for ref it in typeStruct.attributes where sameAttributeType(attribute, it.type)
-        {
-            result.add(it)
-        }
-
-    case .Enum:
-        let typeEnum = assume cast(*const TypeInfoEnum, type)
-        for ref it in typeEnum.attributes where sameAttributeType(attribute, it.type)
-        {
-            result.add(it)
-        }
-
-    default:
-        break
-    }
-
-    return result
+    return attributesFromSlice(typeAttributes(type), attribute)
 }
 
 // Returns the first instance of `attribute` attached to `type`, or null.
@@ -248,6 +177,13 @@ func attributes(type: maybe typeinfo, attribute: maybe typeinfo)->Array!{*const 
 // Only function, struct, and enum types carry attributes; any other type returns null.
 #[ConstExpr]
 func attribute(type: maybe typeinfo, attribute: maybe typeinfo)->maybe *const Swag.Attribute
+{
+    return attributeFromSlice(typeAttributes(type), attribute)
+}
+
+// Borrows the attributes attached to `type`, or returns null when its kind carries none.
+#[ConstExpr]
+private func typeAttributes(type: maybe typeinfo)->maybe [..] const Swag.Attribute
 {
     if not type
     {
@@ -258,30 +194,19 @@ func attribute(type: maybe typeinfo, attribute: maybe typeinfo)->maybe *const Sw
     {
     case .Func:
         let typeFunc = assume cast(*const TypeInfoFunc, type)
-        for ref it in typeFunc.attributes where sameAttributeType(attribute, it.type)
-        {
-            return it
-        }
+        return typeFunc.attributes
 
     case .Struct:
         let typeStruct = assume cast(*const TypeInfoStruct, type)
-        for ref it in typeStruct.attributes where sameAttributeType(attribute, it.type)
-        {
-            return it
-        }
+        return typeStruct.attributes
 
     case .Enum:
         let typeEnum = assume cast(*const TypeInfoEnum, type)
-        for ref it in typeEnum.attributes where sameAttributeType(attribute, it.type)
-        {
-            return it
-        }
+        return typeEnum.attributes
 
     default:
-        break
+        return null
     }
-
-    return null
 }
 
 // Returns whether `type` carries `attribute`.

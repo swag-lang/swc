@@ -65,13 +65,8 @@ impl Timer
             fail Errors.BadParameterError{"timer delay must be positive and finite"}
         }
 
-        if delay.seconds >= cast(f64, Swag.U32.Max) / 1000
-        {
-            fail Errors.OverflowError{"timer delay must be between 1 and 4294967294 milliseconds"}
-        }
-
-        let delayMs = delay.millisecondsCeiling()
-        if not delayMs or delayMs >= Swag.U32.Max
+        // The greatest value is the infinite wait of the platform.
+        if delay.seconds * 1000 > cast(f64, Swag.U32.Max - 1)
         {
             fail Errors.OverflowError{"timer delay must be between 1 and 4294967294 milliseconds"}
         }
@@ -92,7 +87,7 @@ impl Timer
             .errorAllocator.setCapacity(errorCapacity, allocator)
         }
 
-        .handle = try createTimerWorker(me, cast(u32, delayMs), periodic)
+        .handle = try createTimerWorker(me, cast(u32, delay.millisecondsCeiling()), periodic)
     }
 
     // Stops the timer and joins its worker, waiting for any active callback before returning.

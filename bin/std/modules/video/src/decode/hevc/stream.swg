@@ -105,12 +105,7 @@ private struct ThreadedHevcSample
 }
 
 // A PPS that becomes effective at a new Annex B sequence, in decode order.
-struct AnnexBPictureSet
-{
-    offset: u64
-    sample: u32
-    size:   u16
-}
+alias AnnexBPictureSet = AnnexPictureSet
 
 private struct DecodedHevcSample
 {
@@ -339,7 +334,7 @@ impl HevcStream
         .syncFlags.resize(count)
         for index in count where .frames[index].isSync
         {
-            .syncFlags[index] = 1
+            .syncFlags[index] = .frames[index].startsSequence ? HevcCraRestart : 1_u8
         }
 
         if count

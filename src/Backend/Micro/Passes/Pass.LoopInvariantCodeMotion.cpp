@@ -232,22 +232,7 @@ namespace
                 if (label < n && loop->inBody[label])
                     return true;
 
-            uint32_t externalPredCount = 0;
-            for (const uint32_t p : cfg.predecessors(header))
-                if (p < n && !loop->inBody[p])
-                    ++externalPredCount;
-            if (externalPredCount != 1)
-                return true;
-
-            const MicroInstrRef prevRef = storage.findPreviousInstructionRef(instrRefs[header]);
-            if (prevRef.isInvalid() || instrRefs[header - 1] != prevRef || loop->inBody[header - 1])
-                return true;
-            const MicroInstr* prevInst = storage.ptr(prevRef);
-            if (!prevInst)
-                return true;
-            const MicroInstrFlags prevFlags = MicroInstr::info(prevInst->op).flags;
-            return (prevFlags.has(MicroInstrFlagsE::JumpInstruction) || prevFlags.has(MicroInstrFlagsE::TerminatorInstruction)) &&
-                   !prevFlags.has(MicroInstrFlagsE::ConditionalJump);
+            return !MicroPassHelpers::findLoopPreheader(storage, cfg, *loop, instrRefs).isValid();
         });
         if (loops.empty())
             return false;
@@ -527,7 +512,7 @@ namespace
                 if (!instOps)
                     continue;
                 const uint64_t scale = instOps[outerLayout.mulIdx].valueU64;
-                if (scale != 1 && scale != 2 && scale != 4 && scale != 8)
+                if (!isAmcScale(scale))
                     continue;
 
                 const MicroReg nestedReg = instOps[outerLayout.indexIdx].reg;
@@ -868,9 +853,7 @@ namespace
                         // Both a full definition such as an integer clear and
                         // a continuation may write flags. Floating arithmetic
                         // and XMM clears preserve them despite sharing opcodes.
-                        if (MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::DefinesCpuFlags) &&
-                            MicroPassHelpers::instructionActuallyDefinesCpuFlags(
-                                *inst, MicroPassHelpers::instructionCpuFlagsDependOnOperands(*inst) ? inst->ops(operands) : nullptr) &&
+                        if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(*inst, operands) &&
                             (!preheaderFlagsDead || !flagsDeadAfterSlot(i)))
                             continue;
 

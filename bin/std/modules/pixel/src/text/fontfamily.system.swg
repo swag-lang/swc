@@ -86,8 +86,10 @@ public impl FontFamily
     // [[Pixel.FontFamily.hasSystemFontAccess]] the array is empty.
     //
     // ```swag
-    // for name in Pixel.FontFamily.enumerateSystemFontNames() { }
+    // for name in Pixel.FontFamily.enumerateSystemFontNames()
+    // {
     //     Swag.print(name.toString(), "\n")
+    // }
     // ```
     func enumerateSystemFontNames()->Array!{String}
     {

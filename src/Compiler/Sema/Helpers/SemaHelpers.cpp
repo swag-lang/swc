@@ -2,7 +2,6 @@
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Parser/Ast/AstNodes.h"
 #include "Compiler/Sema/Ast/Sema.Switch.h"
-#include "Compiler/Sema/Constant/ConstantExtract.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
 #include "Compiler/Sema/Core/CodeGenLoweringPayload.h"
 #include "Compiler/Sema/Core/Sema.h"
@@ -55,6 +54,15 @@ bool SemaHelpers::isVariadicTypeRefOrAlias(Sema& sema, TypeRef typeRef)
         return false;
 
     return sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), typeRef).isAnyVariadic();
+}
+
+const Ast* SemaHelpers::owningAst(Sema& sema, const AstNode& node)
+{
+    if (sema.ast().tryFindNodeRef(&node).isValid())
+        return &sema.ast();
+
+    const SourceFile* sourceFile = sema.srcView(node.srcViewRef()).file();
+    return sourceFile ? &sourceFile->ast() : nullptr;
 }
 
 bool SemaHelpers::isVariadicTypeNode(Sema& sema, AstNodeRef typeNodeRef)

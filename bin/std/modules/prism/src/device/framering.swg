@@ -12,7 +12,7 @@ using Core
 //
 // ```swag
 // var frames = Prism.FrameRing.create(2)
-// loop
+// for
 // {
 //     let slot = try frames.begin(device)
 //     // Write the per-frame resources of `slot`, record, then submit.

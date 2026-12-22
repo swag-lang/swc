@@ -97,7 +97,7 @@ impl Panel
         page.addHeading(texts().ui_ColumnFrequencies)
         for name, column in .document.columns
         {
-            page.addLink(frequencyLabel(name.toString()), "", func|view = me, column|(report)
+            page.addLink(cellLabel(name.toString()), "", func|view = me, column|(report)
             {
                 view.describeFrequencies(report, column)
             })
@@ -133,25 +133,22 @@ impl Panel
             let count   = groupThousands(cast(f64, value.count), false)
             let portion = groupThousands(100.0 * cast(f64, value.count) / cast(f64, counts.analyzedRows), true)
             let detail  = Format.toString(strings.ui_FrequencyCountShare, count, portion, "%")
-            let label   = value.text.count ? frequencyLabel(value.text) : String.from(strings.ui_FrequencyEmpty)
+            let label   = value.text.count ? cellLabel(value.text) : String.from(strings.ui_FrequencyEmpty)
             let line    = .lineOfRow(value.firstRow)
             page.addChoice(label,
                            .list.focusIndex == line,
                            func|view = me, row = value.firstRow|()
                            {
-                               if row < view.document.rowCount()
-                               {
-                                   let position = view.lineOfRow(row) + 1
-                                   view.sendCommandEvent("scope.table.goToRow", [Format.toString("--position=%", position).toString()])
-                               }
+                               view.sendCommandEvent("scope.table.goToSourceRow", [Format.toString("--position=%", row + 1).toString()])
                            },
-                           detail: detail)
+                           detail: detail,
+                           disabled: line == Swag.U32.Max)
         }
     }
 }
 
 // Makes a multiline cell visible on a single chooser row, without changing its counted value.
-private func frequencyLabel(value: string)->String
+func cellLabel(value: string)->String
 {
     let range  = cellPreviewRange(value)
     var result = String.from(value[range.start until range.end])

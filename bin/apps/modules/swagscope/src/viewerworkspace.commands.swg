@@ -257,7 +257,7 @@ impl ViewerWindow
         case SceneCommands.CompareSelection:
             icon   = .scopeIcon(.Compare)
             name   = text.scene_Compare
-            hidden = not .isExploring() or .explorer!.selectionPaths().count != 2
+            hidden = not .isExploring() or .explorer!.selectedEntries().count != 2
 
         case SceneCommands.CompareWith:
             icon     = .scopeIcon(.Compare)

@@ -68,7 +68,7 @@ func requireSameGeometry(deferred: Prism.Primitive, expected: Prism.Primitive)
 
 // Loads `path` with and without deferred mesh buffers, requires the same scene geometry, and
 // returns the number of primitives left in their files.
-func requireDeferredLoad(path: string)->u64
+internal func requireDeferredLoad(path: string)->u64
 {
     let plain    = expect Prism.Scene.load(path)
     let deferred = expect Prism.Scene.load(path, {deferMeshBuffers: true})

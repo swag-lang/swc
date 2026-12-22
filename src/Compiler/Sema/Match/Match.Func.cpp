@@ -2541,6 +2541,27 @@ namespace
         return Result::Continue;
     }
 
+    // Collect the function candidates of a call and evaluate their match quality.
+    Result collectCallCandidates(Sema& sema, CandidateAttempts& outCandidates, const SemaNodeView& nodeCallee, std::span<Symbol* const> symbols, std::span<AstNodeRef> args, AstNodeRef ufcsArg, Match::ResolveCallMode mode)
+    {
+        SmallVector<Symbol*> filteredStorage;
+        const auto           filteredSymbols = callableSymbolsForMode(symbols, mode, filteredStorage);
+
+        SmallVector<Symbol*>     runtimeStorage;
+        std::span<Symbol* const> runtimeSymbols;
+        SWC_RESULT(SemaRuntime::filterRuntimeAccessibleSymbols(sema, nodeCallee.nodeRef(), filteredSymbols, runtimeSymbols, runtimeStorage));
+        runtimeSymbols = SemaSymbolLookup::filterEmptyFunctionDeclarations(runtimeSymbols, runtimeStorage);
+
+        if (mode == Match::ResolveCallMode::AttributeOnly && !symbols.empty() && filteredSymbols.empty())
+            return SemaError::raise(sema, DiagnosticId::sema_err_not_attribute, nodeCallee.nodeRef());
+
+        SmallVector<AstNodeRef> explicitGenericArgNodes;
+        SemaGeneric::appendExplicitGenericArgs(*nodeCallee.node(), sema.ast(), explicitGenericArgNodes);
+        SWC_RESULT(collectCandidateAttempts(sema, outCandidates, runtimeSymbols, args, ufcsArg, explicitGenericArgNodes.span(), mode));
+        SWC_RESULT(maybeReplaceWithBetterCallFallback(sema, nodeCallee, outCandidates, args, ufcsArg, mode));
+        return Result::Continue;
+    }
+
     uint32_t numCommonParamsForFinalize(const TypeInfo& fnType, uint32_t numParams)
     {
         if (!fnType.isAnyVariadic())
@@ -3311,22 +3332,8 @@ Result Match::probeFunctionCandidates(Sema& sema, const SemaNodeView& nodeCallee
 {
     outProbe = {};
 
-    SmallVector<Symbol*> filteredStorage;
-    const auto           filteredSymbols = callableSymbolsForMode(symbols, mode, filteredStorage);
-
-    SmallVector<Symbol*>     runtimeStorage;
-    std::span<Symbol* const> runtimeSymbols;
-    SWC_RESULT(SemaRuntime::filterRuntimeAccessibleSymbols(sema, nodeCallee.nodeRef(), filteredSymbols, runtimeSymbols, runtimeStorage));
-    runtimeSymbols = SemaSymbolLookup::filterEmptyFunctionDeclarations(runtimeSymbols, runtimeStorage);
-
-    if (mode == ResolveCallMode::AttributeOnly && !symbols.empty() && filteredSymbols.empty())
-        return SemaError::raise(sema, DiagnosticId::sema_err_not_attribute, nodeCallee.nodeRef());
-
-    CandidateAttempts       candidates;
-    SmallVector<AstNodeRef> explicitGenericArgNodes;
-    SemaGeneric::appendExplicitGenericArgs(*nodeCallee.node(), sema.ast(), explicitGenericArgNodes);
-    SWC_RESULT(collectCandidateAttempts(sema, candidates, runtimeSymbols, args, ufcsArg, explicitGenericArgNodes.span(), mode));
-    SWC_RESULT(maybeReplaceWithBetterCallFallback(sema, nodeCallee, candidates, args, ufcsArg, mode));
+    CandidateAttempts candidates;
+    SWC_RESULT(collectCallCandidates(sema, candidates, nodeCallee, symbols, args, ufcsArg, mode));
 
     if (candidates.viable.empty())
     {
@@ -3344,23 +3351,8 @@ Result Match::probeFunctionCandidates(Sema& sema, const SemaNodeView& nodeCallee
 
 Result Match::resolveFunctionCandidates(Sema& sema, const SemaNodeView& nodeCallee, std::span<Symbol* const> symbols, std::span<AstNodeRef> args, AstNodeRef ufcsArg, SmallVector<ResolvedCallArgument>* outResolvedArgs, ResolveCallMode mode)
 {
-    SmallVector<Symbol*> filteredStorage;
-    const auto           filteredSymbols = callableSymbolsForMode(symbols, mode, filteredStorage);
-
-    SmallVector<Symbol*>     runtimeStorage;
-    std::span<Symbol* const> runtimeSymbols;
-    SWC_RESULT(SemaRuntime::filterRuntimeAccessibleSymbols(sema, nodeCallee.nodeRef(), filteredSymbols, runtimeSymbols, runtimeStorage));
-    runtimeSymbols = SemaSymbolLookup::filterEmptyFunctionDeclarations(runtimeSymbols, runtimeStorage);
-
-    if (mode == ResolveCallMode::AttributeOnly && !symbols.empty() && filteredSymbols.empty())
-        return SemaError::raise(sema, DiagnosticId::sema_err_not_attribute, nodeCallee.nodeRef());
-
-    // Collect all function candidates and evaluate their match quality
-    CandidateAttempts       candidates;
-    SmallVector<AstNodeRef> explicitGenericArgNodes;
-    SemaGeneric::appendExplicitGenericArgs(*nodeCallee.node(), sema.ast(), explicitGenericArgNodes);
-    SWC_RESULT(collectCandidateAttempts(sema, candidates, runtimeSymbols, args, ufcsArg, explicitGenericArgNodes.span(), mode));
-    SWC_RESULT(maybeReplaceWithBetterCallFallback(sema, nodeCallee, candidates, args, ufcsArg, mode));
+    CandidateAttempts candidates;
+    SWC_RESULT(collectCallCandidates(sema, candidates, nodeCallee, symbols, args, ufcsArg, mode));
 
     // From the viable ones, find the single best candidate.
     // This will raise an error if there are no viable candidates or if the best choice is ambiguous.

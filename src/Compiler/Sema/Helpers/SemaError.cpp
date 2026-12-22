@@ -357,6 +357,12 @@ void SemaError::addSpan(Sema& sema, DiagnosticElement& element, AstNodeRef atNod
     element.addSpan(codeRange, message, severity);
 }
 
+void SemaError::addSpan(Sema& sema, DiagnosticElement& element, AstNodeRef atNodeRef, DiagnosticId messageId, DiagnosticSeverity severity)
+{
+    const SourceCodeRange codeRange = sema.node(atNodeRef).codeRangeWithChildren(sema.ctx(), sema.ast());
+    element.addSpan(codeRange, messageId, severity);
+}
+
 Diagnostic SemaError::build(Sema& sema, DiagnosticId id, const SourceCodeRef& atCodeRef)
 {
     SourceCodeRange codeRange;

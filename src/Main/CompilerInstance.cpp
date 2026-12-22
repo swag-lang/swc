@@ -496,19 +496,7 @@ const JITExecManager& CompilerInstance::jitExecMgr() const
 
 std::byte* CompilerInstance::dataSegmentAddress(const DataSegmentKind kind, const uint32_t offset)
 {
-    switch (kind)
-    {
-        case DataSegmentKind::GlobalZero:
-            return globalZeroSegment_.ptr<std::byte>(offset);
-        case DataSegmentKind::GlobalInit:
-            return globalInitSegment_.ptr<std::byte>(offset);
-        case DataSegmentKind::Compiler:
-            return compilerSegment_.ptr<std::byte>(offset);
-        case DataSegmentKind::Zero:
-            return constantSegment_.ptr<std::byte>(offset);
-    }
-
-    SWC_UNREACHABLE();
+    return const_cast<std::byte*>(std::as_const(*this).dataSegmentAddress(kind, offset));
 }
 
 const std::byte* CompilerInstance::dataSegmentAddress(const DataSegmentKind kind, const uint32_t offset) const

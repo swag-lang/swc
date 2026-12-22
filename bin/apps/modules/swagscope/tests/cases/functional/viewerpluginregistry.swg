@@ -86,6 +86,86 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
     Swag.require(compressed[0].key == "archive" and compressed[0].selector == ".zst" and binary)
 }
 
+// The glyph of a row comes from the first plugin, in the order they were registered, with a
+// selector that names the file, and from the first wildcard when none does.
+#test
+{
+    var registry: ViewerPluginRegistry
+    var index:    u64
+    Swag.require(not registry.namePlugin("file.plug", ref index))
+
+    var fallback = testPlugin("fallback", "*")
+    fallback.addSelectors(".late")
+    expect registry.register(#move fallback)
+    expect registry.register(testPlugin("first", ".plug"))
+    expect registry.register(testPlugin("second", ".plug"))
+    expect registry.register(testPlugin("whole", "makefile"))
+    expect registry.register(testPlugin("compound", ".tar.plug"))
+    expect registry.register(testPlugin("dotted", ".profile"))
+
+    func keyOf(registry: *const ViewerPluginRegistry, name: string)->String
+    {
+        var index: u64
+        return registry.namePlugin(name, ref index) ? registry.plugins[index].key : String{}
+    }
+
+    Swag.require(keyOf(ref registry, "folder/File.PLUG") == "first")
+    Swag.require(keyOf(ref registry, "folder/Makefile") == "whole")
+    Swag.require(keyOf(ref registry, "makefile.other") == "fallback")
+    Swag.require(keyOf(ref registry, "other.late") == "fallback")
+
+    // A plugin registered earlier keeps a name a compound selector ends too, and a name that is
+    // nothing but the selector has no such extension.
+    Swag.require(keyOf(ref registry, "file.tar.plug") == "first")
+    Swag.require(keyOf(ref registry, ".tar.plug") == "first")
+    Swag.require(keyOf(ref registry, "tar.plug.gone") == "fallback")
+    Swag.require(keyOf(ref registry, ".profile") == "dotted")
+    Swag.require(keyOf(ref registry, "") == "fallback")
+}
+
+// Looking a name up finds the plugin a scan of the registry finds first, for every selector it
+// holds, alone and behind another extension.
+#test
+{
+    func namesFile(selector, name: string)->bool
+    {
+        // A name that is only `.tar.gz` has the extension `.gz` and no compound one.
+        if selector == name
+        {
+            return selector[0] != '.' or not Utf8.contains(selector[1 to], ".")
+        }
+
+        return selector[0] == '.' and Utf8.endsWith(name, selector)
+    }
+
+    let registry = createViewerPluginRegistry()
+    for plugin in registry.plugins
+    {
+        for selector in plugin.selectors where deref selector != "*"
+        {
+            let dotted = (deref selector)[0] == '.'
+            for stem in ["", "name", "name.tar", "NAME.Old"]
+            {
+                var name = String.from(dotted ? stem : "")
+                name += deref selector
+
+                let lowered  = name.toLower()
+                var expected = Swag.U64.Max
+                for other, position in registry.plugins where expected == Swag.U64.Max
+                {
+                    for candidate in other.selectors where namesFile(candidate.toString(), lowered)
+                    {
+                        expected = position
+                    }
+                }
+
+                var found: u64
+                Swag.require(registry.namePlugin(name, ref found) and found == expected, name.toString())
+            }
+        }
+    }
+}
+
 // Every descriptor carries one extension-qualified fixture path, and that file discovers the descriptor
 // through the same generic selector and probe phases used by the application.
 #test
@@ -338,7 +418,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
 // adding a choice kind, editing the window, or learning any host implementation type.
 #test
 {
-    var registry = createViewerPluginRegistry()
+    var registry     = createViewerPluginRegistry()
     let builtInCount = registry.plugins.count
     expect registry.register(testPlugin())
     let choices = registry.choices("sample.plug")

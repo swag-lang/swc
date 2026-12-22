@@ -138,45 +138,18 @@ impl Array
         where Reflection.canCopy(T)
     {
         // Preserve an aliased source before clearing the destination.
-        let sourceCount = arr.count
-        if sourceCount and .buffer
+        if .holds(arr)
         {
-            let sourceData = arr.buffer
-            if sourceData >= .buffer and sourceData < .buffer + .count
-            {
-                var copy: Array!{T}
-                copy.add(arr)
-                .opSet(copy.toSlice())
-                return
-            }
-        }
-
-        // Grow before clearing so an allocation failure leaves the old elements intact.
-        .grow(sourceCount)
-        .clear()
-        if not sourceCount
-        {
+            var copy: Array!{T}
+            copy.add(arr)
+            .opSet(copy.toSlice())
             return
         }
 
-        let sourceData = arr.buffer
-
-        #static if Reflection.hasPostCopy(T) or Reflection.hasDynamicStorage(T)
-        {
-            .initNewSlots(0, sourceCount)
-            let buffer = unwrap .buffer
-            let srcPtr = unwrap sourceData
-            for i in sourceCount
-            {
-                buffer[i] = #nodrop srcPtr[i]
-            }
-        }
-        else
-        {
-            Memory.copy(unwrap .buffer, sourceData, #sizeof(T) * sourceCount)
-        }
-
-        .count += sourceCount
+        // Grow before clearing so an allocation failure leaves the old elements intact.
+        .grow(arr.count)
+        .clear()
+        .add(arr)
     }
 
     // Visits every element in order, binding `item` to the element and `index` to its position.
@@ -595,7 +568,7 @@ impl Array
 
         // Growing and shifting both rewrite the storage `value` may live in, so take it out first.
         var staged: T = #fwd value
-        deref .insertSlot(index) = #relocate staged
+        .openGap(index, 1)[0] = #relocate staged
     }
 
     // Inserts a copy of a borrowed value, which may be an element of this array.
@@ -611,29 +584,42 @@ impl Array
         }
 
         var staged = deref value
-        deref .insertSlot(index) = #relocate staged
+        .openGap(index, 1)[0] = #relocate staged
     }
 
-    private mtd insertSlot(index: u64)->*T
+    // Shifts the elements from `index` to the right and returns the `num` slots opened before them.
+    private mtd openGap(index, num: u64)->[*] T
     {
-        .grow(.count + 1)
-        .count += 1
-        .initNewSlots(.count - 1, 1)
-        let buffer = unwrap .buffer
+        let shiftCount = .count - index
+        .grow(.count + num)
+        .initNewSlots(.count, num)
+        .count += num
+        let gap = unwrap .buffer + index
 
         #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
         {
-            for var idx = .count - 1; idx > index; idx -= 1
+            for offset in reversed(shiftCount)
             {
-                buffer[idx] = #relocate buffer[idx - 1]
+                gap[num + offset] = #relocate gap[offset]
             }
         }
         else
         {
-            Memory.copyOverlapping(buffer + index + 1, buffer + index, #sizeof(T) * (.count - 1 - index))
+            Memory.copyOverlapping(gap + num, gap, #sizeof(T) * shiftCount)
         }
 
-        return ref buffer[index]
+        return gap
+    }
+
+    // Returns whether `values` borrows from this array, whose storage any insertion can rewrite.
+    private mtd const holds(values: maybe [..] const T)->bool
+    {
+        if not .buffer or not values.count
+        {
+            return false
+        }
+
+        return values.buffer >= .buffer and values.buffer < .buffer + .count
     }
 
     // Inserts copies of the elements of `values` at `index`, shifting the following elements to the right.
@@ -648,47 +634,26 @@ impl Array
             return
         }
 
-        if .buffer
+        if .holds(values)
         {
-            let sourceData = values.buffer
-            if sourceData >= .buffer and sourceData < .buffer + .count
-            {
-                var copy: Array!{T}
-                copy.add(values)
-                return .insertAt(index, copy.toSlice())
-            }
+            var copy: Array!{T}
+            copy.add(values)
+            return .insertAt(index, copy.toSlice())
         }
 
         Debug.safetyBoundCheck(index <= .count, "index out of range")
-        .grow(.count + sourceCount)
-        .count += sourceCount
-        .initNewSlots(.count - sourceCount, sourceCount)
-        let buffer = unwrap .buffer
-
-        #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
-        {
-            for var idx = .count - 1; idx >= index + sourceCount; idx -= 1
-            {
-                buffer[idx] = #relocate buffer[idx - sourceCount]
-            }
-        }
-        else
-        {
-            Memory.copyOverlapping(buffer + index + sourceCount,
-                                   buffer + index,
-                                   #sizeof(T) * (.count - sourceCount - index))
-        }
+        let destination = .openGap(index, sourceCount)
 
         #static if Reflection.hasPostCopy(T) or Reflection.hasDynamicStorage(T)
         {
-            for var idx = 0_u64; idx < sourceCount; idx += 1_u64
+            for idx in sourceCount
             {
-                buffer[index + idx] = #nodrop values[idx]
+                destination[idx] = #nodrop values[idx]
             }
         }
         else
         {
-            Memory.copy(buffer + index, values.buffer, #sizeof(T) * sourceCount)
+            Memory.copy(destination, values.buffer, #sizeof(T) * sourceCount)
         }
     }
 
@@ -702,47 +667,26 @@ impl Array
             return
         }
 
-        if .buffer
+        if .holds(values)
         {
-            let sourceData = values.buffer
-            if sourceData >= .buffer and sourceData < .buffer + .count
-            {
-                var copy: Array!{T}
-                copy.add(values)
-                return .emplaceAt(index, copy.toSlice())
-            }
+            var copy: Array!{T}
+            copy.add(values)
+            return .emplaceAt(index, copy.toSlice())
         }
 
         Debug.safetyBoundCheck(index <= .count, "index out of range")
-        .grow(.count + sourceCount)
-        .count += sourceCount
-        .initNewSlots(.count - sourceCount, sourceCount)
-        let buffer = unwrap .buffer
+        let destination = .openGap(index, sourceCount)
 
         #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
         {
-            for var idx = .count - 1; idx >= index + sourceCount; idx -= 1
+            for idx in sourceCount
             {
-                buffer[idx] = #relocate buffer[idx - sourceCount]
+                destination[idx] = #nodrop #move values[idx]
             }
         }
         else
         {
-            Memory.copyOverlapping(buffer + index + sourceCount,
-                                   buffer + index,
-                                   #sizeof(T) * (.count - sourceCount - index))
-        }
-
-        #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
-        {
-            for var idx = 0_u64; idx < sourceCount; idx += 1_u64
-            {
-                buffer[index + idx] = #nodrop #move values[idx]
-            }
-        }
-        else
-        {
-            Memory.copy(buffer + index, values.buffer, #sizeof(T) * sourceCount)
+            Memory.copy(destination, values.buffer, #sizeof(T) * sourceCount)
 
             // A bitwise move leaves the source holding the same resources: reset it so that its
             // own drop releases nothing.
@@ -765,15 +709,11 @@ impl Array
             return
         }
 
-        if .buffer
+        if .holds(values)
         {
-            let sourceData = values.buffer
-            if sourceData >= .buffer and sourceData < .buffer + .count
-            {
-                var copy: Array!{T}
-                copy.add(values)
-                return .add(copy.toSlice())
-            }
+            var copy: Array!{T}
+            copy.add(values)
+            return .add(copy.toSlice())
         }
 
         .grow(.count + sourceCount)
@@ -814,36 +754,10 @@ impl Array
     // Removes `num` elements starting at `index`, shifting the following elements to the left.
     //
     // The order of the remaining elements is preserved.
+    #[Inline]
     mtd remove(index, num: u64)
     {
-        if not num
-        {
-            return
-        }
-
-        Debug.safetyBoundCheck(isRangeInBounds(.count, index, num), "index out of range")
-        let shiftCount = .count - (index + num)
-
-        #static if not (Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)) and not Reflection.hasDrop(T)
-        {
-            Memory.copyOverlapping(unwrap .buffer + index, .buffer + index + num, shiftCount * #sizeof(T))
-        }
-        else
-        {
-            // Drop the removed elements, then relocate the survivors into the freed slots.
-            #static if Reflection.hasDrop(T)
-            {
-                Swag.drop(.buffer + index, num)
-            }
-
-            let buffer = unwrap .buffer
-            for i in shiftCount
-            {
-                buffer[index + i] = #relocate buffer[index + num + i]
-            }
-        }
-
-        .count -= num
+        .removeAtOrdered(index, num)
     }
 
     // Removes the first element equal to `value` by moving the last element into its place.
@@ -894,10 +808,7 @@ impl Array
 
         #static if Reflection.hasDrop(T)
         {
-            for idx in numValues
-            {
-                Swag.drop(.buffer + index + idx)
-            }
+            Swag.drop(.buffer + index, numValues)
         }
 
         if index >= .count
@@ -908,11 +819,9 @@ impl Array
         #static if Reflection.hasPostMove(T) or Reflection.hasDynamicStorage(T)
         {
             let buffer = unwrap .buffer
-            var idx    = index
-            for .count - index
+            for idx in index until .count
             {
                 buffer[idx] = #relocate buffer[idx + numValues]
-                idx         += 1
             }
         }
         else

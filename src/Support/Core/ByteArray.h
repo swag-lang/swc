@@ -88,6 +88,9 @@ struct ByteArray
     void appendAligned(uint32_t& outOffset, const ByteArray& bytes, uint32_t alignment);
     void appendCString(std::string_view text);
 
+    // Appends a NUL-terminated string-table entry and returns the offset it starts at.
+    uint32_t appendStringEntry(std::string_view text);
+
     void appendLe16(uint16_t value);
     void appendLe32(uint32_t value);
     void appendLe64(uint64_t value);

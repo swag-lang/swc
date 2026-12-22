@@ -48,7 +48,8 @@ impl Decoder
 
     private mtd readNalUnitMode(payload: [..] const u8, deferPicture: bool)->bool fail
     {
-        if payload.count < 3
+        // The end-of-sequence and end-of-bitstream units are a header and nothing else.
+        if payload.count < 2
         {
             fail InvalidFormatError{"HEVC network abstraction layer unit is truncated"}
         }

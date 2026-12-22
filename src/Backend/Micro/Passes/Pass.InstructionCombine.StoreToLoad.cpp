@@ -64,22 +64,6 @@ namespace InstructionCombine
             cache.resize(static_cast<size_t>(end - cache.begin()));
         }
 
-        // Byte-range overlap test. Only meaningful when the two accesses
-        // share the same base register — different bases are handled by
-        // the caller as "may alias" since we have no pointer-provenance
-        // information.
-        // A displacement is signed. An access that ends at the base, such as
-        // the eight bytes at `[b - 8]`, would wrap its unsigned end to zero and
-        // read as disjoint from everything, itself included.
-        bool rangesOverlap(uint64_t offA, MicroOpBits bitsA, uint64_t offB, MicroOpBits bitsB)
-        {
-            const int64_t startA = static_cast<int64_t>(offA);
-            const int64_t startB = static_cast<int64_t>(offB);
-            const int64_t endA   = startA + static_cast<int64_t>(getNumBytes(bitsA));
-            const int64_t endB   = startB + static_cast<int64_t>(getNumBytes(bitsB));
-            return !(endA <= startB || endB <= startA);
-        }
-
         // The slot a load or a store names: `[base + off]`, or
         // `[base + index * scale + off]` for an indexed access.
         struct MemoryAccess
@@ -133,7 +117,7 @@ namespace InstructionCombine
                 const MicroOpBits bits     = store.bits;
                 const uint64_t    off      = store.off;
                 const bool        sameBase = entry.base == store.base && entry.index == store.index && entry.scale == store.scale;
-                const bool        disjoint = sameBase && !rangesOverlap(entry.off, entry.bits, off, bits);
+                const bool        disjoint = sameBase && !rangesOverlap(entry.off, getNumBytes(entry.bits), off, getNumBytes(bits));
                 return !sameBase || !disjoint;
             });
             cache.resize(static_cast<size_t>(end - cache.begin()));
@@ -276,7 +260,7 @@ namespace InstructionCombine
                 return false;
 
             const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(value, storeRef);
-            if (!def.valid() || def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegMem || ctx.isRelocated(def.instRef) || ctx.isClaimed(def.instRef))
+            if (!def.isInstruction(MicroInstrOpcode::LoadRegMem) || ctx.isRelocated(def.instRef) || ctx.isClaimed(def.instRef))
                 return false;
             const MicroInstrOperand* loadOps = def.inst->ops(*ctx.operands);
             if (!loadOps || loadOps[0].reg != value || loadOps[2].opBits != wideBits || loadOps[1].reg.isInstructionPointer())
@@ -327,7 +311,7 @@ namespace InstructionCombine
             --it;
             for (uint32_t step = 0; it.current.isValid() && it.current != def.instRef; ++step, --it)
             {
-                if (step >= K_MAX_WINDOW || isControlOrCall(*it) || writesMemory(*it))
+                if (step >= K_MAX_WINDOW || MicroPassHelpers::endsStraightLine(*it) || writesMemory(*it))
                     return false;
             }
             if (it.current != def.instRef)
@@ -560,7 +544,7 @@ namespace InstructionCombine
             // through it still holds everything cached, and a label ends the run where another
             // path can join.
             const bool fallsThrough = MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::ConditionalJump);
-            if (!fallsThrough && (isControlOrCall(inst) || writesMemory(inst)))
+            if (!fallsThrough && (MicroPassHelpers::endsStraightLine(inst) || writesMemory(inst)))
             {
                 cache.clear();
                 continue;
@@ -728,7 +712,7 @@ namespace InstructionCombine
             return false;
 
         const MicroSsaState::ReachingDef def = ctx.ssa->reachingDef(value, storeRef);
-        if (!def.valid() || def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegMem || ctx.isRelocated(def.instRef))
+        if (!def.isInstruction(MicroInstrOpcode::LoadRegMem) || ctx.isRelocated(def.instRef))
             return false;
         const MicroInstrOperand* loadOps = def.inst->ops(*ctx.operands);
         if (!loadOps || loadOps[0].reg != value || loadOps[1].reg != base || loadOps[2].opBits != storeOps[2].opBits ||
@@ -743,7 +727,7 @@ namespace InstructionCombine
         for (uint32_t step = 0; it.current.isValid() && it.current != def.instRef; ++step, --it)
         {
             const MicroInstr* inst = &*it;
-            if (step >= K_MAX_WINDOW || isControlOrCall(*inst) || writesMemory(*inst))
+            if (step >= K_MAX_WINDOW || MicroPassHelpers::endsStraightLine(*inst) || writesMemory(*inst))
                 return false;
         }
         if (it.current != def.instRef)
@@ -784,7 +768,7 @@ namespace InstructionCombine
         // The lane: the reload itself, or the reload's copy shifted down 32 bits.
         uint64_t                   lane = 0;
         MicroSsaState::ReachingDef load = ctx.ssa->reachingDef(ops[1].reg, ref);
-        if (!load.valid() || load.isPhi || !load.inst)
+        if (!load.isInstruction())
             return false;
         if (load.inst->op == MicroInstrOpcode::OpBinaryRegImm)
         {
@@ -793,13 +777,13 @@ namespace InstructionCombine
             if (!shiftOps || shiftOps[1].opBits != MicroOpBits::B64 || shiftOps[2].microOp != MicroOp::ShiftRight || shiftOps[3].valueU64 != 32)
                 return false;
             const MicroSsaState::ReachingDef copy = ctx.ssa->reachingDef(shiftOps[0].reg, load.instRef);
-            if (!copy.valid() || copy.isPhi || !copy.inst || copy.inst->op != MicroInstrOpcode::LoadRegReg)
+            if (!copy.isInstruction(MicroInstrOpcode::LoadRegReg))
                 return false;
             const MicroInstrOperand* copyOps = copy.inst->ops(*ctx.operands);
             if (!copyOps || copyOps[2].opBits != MicroOpBits::B64 || !copyOps[1].reg.isVirtualInt())
                 return false;
             load = ctx.ssa->reachingDef(copyOps[1].reg, copy.instRef);
-            if (!load.valid() || load.isPhi || !load.inst)
+            if (!load.isInstruction())
                 return false;
             lane = 1;
         }
@@ -823,7 +807,7 @@ namespace InstructionCombine
             if (!it.current.isValid() || step >= K_MAX_WINDOW)
                 return false;
             const MicroInstr& scan = *it;
-            if (isControlOrCall(scan))
+            if (MicroPassHelpers::endsStraightLine(scan))
                 return false;
             if (!writesMemory(scan))
                 continue;

@@ -100,9 +100,6 @@ impl ExplorerChip
 
 impl Explorer
 {
-    // Keeps the path, the chips, the filename field and the tools on the one line of the header.
-    mtd fitHeader() => .layoutTools()
-
     mtd layoutTools()
     {
         if .layingHeader or .grid == null
@@ -406,7 +403,9 @@ impl Explorer
     // cell already uses. `i` belongs to the information sheet, and `p` plays an album or a cover.
     mtd typesQuery(evt: *KeyEvent)->bool
     {
-        if not .isLocallyVisible() or .treeMode or .showingPlaces() or
+        if not .isLocallyVisible() or
+           .treeMode or
+           .showingPlaces() or
            .address.edit.isVisible() or
            .window.searchBox.hasFocus() or
            evt.modifiers.has(.Control) or
@@ -592,7 +591,7 @@ impl Explorer
         .footLabel.setText(line)
         .footLabel.toolTip = line
         .refreshFreeSpace()
-        let several = .window.workspace != null and .listingMatchesRequest and .selectionPaths().count > 1
+        let several = .window.workspace != null and .listingMatchesRequest and .selectedEntries().count > 1
         .openLink.setQuietText(text.cmd_OpenChosen)
         .compareLink.setQuietText(text.scene_Compare)
         .openLink.show(several)

@@ -26,6 +26,13 @@ namespace MicroInstrInfo
         return true;
     }
 
+    // Nothing executes the bytes right after this instruction.
+    inline bool endsFallThrough(const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        return inst.op == MicroInstrOpcode::Ret || inst.op == MicroInstrOpcode::TailCall || inst.op == MicroInstrOpcode::TailCallIndirect || inst.op == MicroInstrOpcode::Trap ||
+               isUnconditionalJumpInstruction(inst, ops);
+    }
+
     inline bool hasObservableSideEffect(const MicroInstr& inst, const MicroOperandStorage& operands)
     {
         const MicroInstrDef& info = MicroInstr::info(inst.op);

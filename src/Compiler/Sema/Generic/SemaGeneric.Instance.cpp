@@ -48,7 +48,7 @@ namespace SemaGeneric
         using Internal::loadStructInstanceGenericArgs;
         using Internal::ResolvedGenericBindingSource;
         using Internal::runGenericInstanceNode;
-        using Internal::tryCreateSemaForGenericDecl;
+        using Internal::semaForGenericDecl;
         using Internal::validateGenericStructWhereConstraints;
 
         SpanRef genericParamSpan(const Symbol& root)
@@ -727,15 +727,13 @@ namespace SemaGeneric
                 return Result::Continue;
 
             std::unique_ptr<Sema> sourceSemaHolder;
-            Sema*                 sourceSema = tryCreateSemaForGenericDecl(sema, genericRoot, sourceSemaHolder);
-            if (!sourceSema)
-                sourceSema = &sema;
+            Sema&                 sourceSema = semaForGenericDecl(sema, genericRoot, sourceSemaHolder);
 
             SmallVector<GenericParamDesc> params;
             if (genericRoot.decl())
-                appendGenericParams(*sourceSema, *genericRoot.decl(), spanRef, params);
+                appendGenericParams(sourceSema, *genericRoot.decl(), spanRef, params);
             else
-                appendGenericParams(*sourceSema, spanRef, params);
+                appendGenericParams(sourceSema, spanRef, params);
 
             if (genericArgNodes.size() > params.size())
             {
@@ -758,7 +756,7 @@ namespace SemaGeneric
                     resolveStructArgsFromContext(sema, *genericStruct, params.span(), resolvedArgs.span());
             }
 
-            SWC_RESULT(materializeGenericArgs(*sourceSema, sema, genericRoot, params.span(), resolvedArgs.span(), genericArgNodes, errorNodeRef));
+            SWC_RESULT(materializeGenericArgs(sourceSema, sema, genericRoot, params.span(), resolvedArgs.span(), genericArgNodes, errorNodeRef));
 
             if (hasMissingGenericArgs(resolvedArgs.span()))
             {
@@ -771,11 +769,11 @@ namespace SemaGeneric
             if (const auto* function = genericRoot.safeCast<SymbolFunction>(); function && hasFunctionWhereConstraints(*function))
             {
                 FunctionWhereInputs whereInputs;
-                buildFunctionWhereInputs(*sourceSema, *function, source, whereInputs);
+                buildFunctionWhereInputs(sourceSema, *function, source, whereInputs);
 
                 bool                satisfied    = true;
                 const SourceCodeRef errorCodeRef = errorNodeRef.isValid() ? sema.node(errorNodeRef).codeRef() : SourceCodeRef::invalid();
-                SWC_RESULT(checkFunctionWhereConstraints(*sourceSema, satisfied, *function, whereInputs.bindings.span(), whereInputs.bindingText, outWhereFailure, errorCodeRef));
+                SWC_RESULT(checkFunctionWhereConstraints(sourceSema, satisfied, *function, whereInputs.bindings.span(), whereInputs.bindingText, outWhereFailure, errorCodeRef));
 
                 if (!satisfied)
                     return outWhereFailure ? Result::Continue : Result::Error;
@@ -784,10 +782,10 @@ namespace SemaGeneric
             if (auto* function = genericRoot.safeCast<SymbolFunction>())
             {
                 bool erased = true;
-                SWC_RESULT(eraseGenericArgs(sema, *sourceSema, *function, params.span(), resolvedArgs.span(), errorNodeRef, nullptr, erased));
+                SWC_RESULT(eraseGenericArgs(sema, sourceSema, *function, params.span(), resolvedArgs.span(), errorNodeRef, nullptr, erased));
             }
 
-            return createGenericInstance(*sourceSema, genericRoot, params.span(), resolvedArgs.span(), outInstance, genericInstanceOrigin(sema), callerCodeRef(sema, errorNodeRef));
+            return createGenericInstance(sourceSema, genericRoot, params.span(), resolvedArgs.span(), outInstance, genericInstanceOrigin(sema), callerCodeRef(sema, errorNodeRef));
         }
 
         void resolveArgsFromGenericContext(std::span<const GenericParamDesc> contextParams, std::span<const GenericInstanceKey> contextArgs, std::span<const GenericParamDesc> targetParams, std::span<GenericResolvedArg> resolvedArgs, bool allowKindFallback)
@@ -1046,12 +1044,10 @@ namespace SemaGeneric
             return Result::Continue;
 
         std::unique_ptr<Sema> sourceSemaHolder;
-        Sema*                 sourceSema = tryCreateSemaForGenericDecl(sema, genericRoot, sourceSemaHolder);
-        if (!sourceSema)
-            sourceSema = &sema;
+        Sema&                 sourceSema = semaForGenericDecl(sema, genericRoot, sourceSemaHolder);
 
         SmallVector<GenericParamDesc> params;
-        appendGenericParams(*sourceSema, *decl, decl->spanGenericParamsRef, params);
+        appendGenericParams(sourceSema, *decl, decl->spanGenericParamsRef, params);
         if (params.empty())
             return Result::Continue;
 
@@ -1070,7 +1066,7 @@ namespace SemaGeneric
         if (hasMissingGenericArgs(resolvedArgs.span()))
             resolveArgsFromAmbientFunctions(sema, params.span(), resolvedArgs.span(), false);
 
-        SWC_RESULT(materializeGenericArgs(*sourceSema, sema, genericRoot, params.span(), resolvedArgs.span(), {}, errorNodeRef));
+        SWC_RESULT(materializeGenericArgs(sourceSema, sema, genericRoot, params.span(), resolvedArgs.span(), {}, errorNodeRef));
         if (hasMissingGenericArgs(resolvedArgs.span()))
         {
             if (outFailure)
@@ -1096,13 +1092,13 @@ namespace SemaGeneric
         if (decl->spanConstraintsRef.isValid())
         {
             FunctionWhereInputs whereInputs;
-            buildFunctionWhereInputs(*sourceSema, genericRoot, source, whereInputs);
+            buildFunctionWhereInputs(sourceSema, genericRoot, source, whereInputs);
 
             CastFailure  localFailure;
             CastFailure* whereFailure = outFailure ? outFailure : &localFailure;
             // The call belongs to this AST; sourceSema may own a different AST for an imported generic.
             const SourceCodeRef errorCodeRef = errorNodeRef.isValid() ? sema.node(errorNodeRef).codeRef() : SourceCodeRef::invalid();
-            SWC_RESULT(Internal::checkFunctionWhereConstraints(*sourceSema, whereSatisfied, genericRoot, whereInputs.bindings.span(), whereInputs.bindingText, whereFailure, errorCodeRef));
+            SWC_RESULT(Internal::checkFunctionWhereConstraints(sourceSema, whereSatisfied, genericRoot, whereInputs.bindings.span(), whereInputs.bindingText, whereFailure, errorCodeRef));
 
             if (!whereSatisfied)
                 return Result::Continue;
@@ -1114,12 +1110,12 @@ namespace SemaGeneric
             return Result::Continue;
 
         bool erased = true;
-        SWC_RESULT(eraseGenericArgs(sema, *sourceSema, genericRoot, params.span(), resolvedArgs.span(), errorNodeRef, outFailure, erased));
+        SWC_RESULT(eraseGenericArgs(sema, sourceSema, genericRoot, params.span(), resolvedArgs.span(), errorNodeRef, outFailure, erased));
         if (!erased)
             return Result::Continue;
 
         Symbol* instance = nullptr;
-        SWC_RESULT(createGenericInstance(*sourceSema, genericRoot, params.span(), resolvedArgs.span(), instance, genericInstanceOrigin(sema), callerCodeRef(sema, errorNodeRef)));
+        SWC_RESULT(createGenericInstance(sourceSema, genericRoot, params.span(), resolvedArgs.span(), instance, genericInstanceOrigin(sema), callerCodeRef(sema, errorNodeRef)));
 
         outInstance = instance ? &instance->cast<SymbolFunction>() : nullptr;
         return Result::Continue;
@@ -1135,28 +1131,26 @@ namespace SemaGeneric
             return Result::Continue;
 
         std::unique_ptr<Sema> sourceSemaHolder;
-        Sema*                 sourceSema = tryCreateSemaForGenericDecl(sema, genericRoot, sourceSemaHolder);
-        if (!sourceSema)
-            sourceSema = &sema;
+        Sema&                 sourceSema = semaForGenericDecl(sema, genericRoot, sourceSemaHolder);
 
         SmallVector<GenericParamDesc> params;
-        appendGenericParams(*sourceSema, *decl, decl->spanGenericParamsRef, params);
+        appendGenericParams(sourceSema, *decl, decl->spanGenericParamsRef, params);
 
         // Every call ends in this instance, so it is built with the declaration, as a plain
         // function body would be, and checked even when nothing in the module calls it.
         SmallVector<GenericResolvedArg> resolvedArgs(params.size());
         for (size_t i = 0; i < params.size(); ++i)
         {
-            SWC_RESULT(resolveErasedParamBound(*sourceSema, genericRoot, params.span(), resolvedArgs.span(), i, resolvedArgs[i].typeRef));
+            SWC_RESULT(resolveErasedParamBound(sourceSema, genericRoot, params.span(), resolvedArgs.span(), i, resolvedArgs[i].typeRef));
             resolvedArgs[i].present = true;
         }
 
         const AstNodeRef errorNodeRef = sema.curNodeRef();
         bool             erased       = true;
-        SWC_RESULT(eraseGenericArgs(sema, *sourceSema, genericRoot, params.span(), resolvedArgs.span(), errorNodeRef, nullptr, erased));
+        SWC_RESULT(eraseGenericArgs(sema, sourceSema, genericRoot, params.span(), resolvedArgs.span(), errorNodeRef, nullptr, erased));
 
         Symbol*      instance = nullptr;
-        const Result result   = createGenericInstance(*sourceSema, genericRoot, params.span(), resolvedArgs.span(), instance, genericInstanceOrigin(sema), callerCodeRef(sema, errorNodeRef));
+        const Result result   = createGenericInstance(sourceSema, genericRoot, params.span(), resolvedArgs.span(), instance, genericInstanceOrigin(sema), callerCodeRef(sema, errorNodeRef));
         if (instance)
             genericRoot.setErasedInstance(sema.ctx(), &instance->cast<SymbolFunction>());
         return result;
@@ -1176,9 +1170,7 @@ namespace SemaGeneric
         outInstance = nullptr;
 
         std::unique_ptr<Sema> targetSemaHolder;
-        Sema*                 targetSema = tryCreateSemaForGenericDecl(sema, genericRoot, targetSemaHolder);
-        if (!targetSema)
-            targetSema = &sema;
+        Sema&                 targetSema = semaForGenericDecl(sema, genericRoot, targetSemaHolder);
 
         if (!hasGenericParams(genericRoot))
             return Result::Continue;
@@ -1189,17 +1181,17 @@ namespace SemaGeneric
             return Result::Continue;
 
         SmallVector<GenericParamDesc> targetParams;
-        appendGenericParams(*targetSema, *targetDecl, spanGenericParamsRef, targetParams);
+        appendGenericParams(targetSema, *targetDecl, spanGenericParamsRef, targetParams);
 
         SmallVector<GenericResolvedArg> resolvedArgs(targetParams.size());
         resolveStructArgsFromContext(sema, genericRoot, targetParams.span(), resolvedArgs.span());
 
-        SWC_RESULT(materializeGenericArgs(*targetSema, *targetSema, genericRoot, targetParams.span(), resolvedArgs.span(), {}, genericDeclNodeRef(genericRoot)));
+        SWC_RESULT(materializeGenericArgs(targetSema, targetSema, genericRoot, targetParams.span(), resolvedArgs.span(), {}, genericDeclNodeRef(genericRoot)));
         if (hasMissingGenericArgs(resolvedArgs.span()))
             return Result::Continue;
 
         Symbol* instance = nullptr;
-        SWC_RESULT(createGenericInstance(*targetSema, genericRoot, targetParams.span(), resolvedArgs.span(), instance, genericInstanceOrigin(sema), callerCodeRef(sema, sema.curNodeRef())));
+        SWC_RESULT(createGenericInstance(targetSema, genericRoot, targetParams.span(), resolvedArgs.span(), instance, genericInstanceOrigin(sema), callerCodeRef(sema, sema.curNodeRef())));
 
         outInstance = instance ? &instance->cast<SymbolStruct>() : nullptr;
         return Result::Continue;

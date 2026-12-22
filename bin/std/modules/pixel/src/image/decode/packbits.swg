@@ -3,7 +3,7 @@
 using Core, Core.Errors
 
 // Expands one byte-oriented PackBits row into the caller’s preallocated storage.
-func decodePackBits!{ALLOW_TRAILING_NOOP: bool}(destination: [*] u8, expected: u64, source: [..] const u8) fail
+func decodePackBits(destination: [*] u8, expected: u64, source: [..] const u8) fail
 {
     var input  = 0_u64
     var output = 0_u64
@@ -37,12 +37,10 @@ func decodePackBits!{ALLOW_TRAILING_NOOP: bool}(destination: [*] u8, expected: u
         }
     }
 
-    #static if ALLOW_TRAILING_NOOP
+    // The no-op control can also follow the last pixel, where some encoders write it to end a row.
+    while input < source.count and source[input] == 0x80
     {
-        while input < source.count and source[input] == 0x80
-        {
-            input += 1
-        }
+        input += 1
     }
 
     if output != expected or input != source.count

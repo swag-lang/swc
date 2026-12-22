@@ -46,6 +46,7 @@ impl Matrix4x4
     {
         Swag.assert(verticalFov > 0 and verticalFov < ConstF32.Pi)
         Swag.assert(aspect > 0 and nearPlane > 0 and farPlane > nearPlane)
+
         // The single-precision tangent can round differently across C libraries.
         let halfTangent = cast(f32, tan(cast(f64, verticalFov) * 0.5))
         let focal       = 1 / halfTangent
@@ -202,18 +203,10 @@ impl Matrix4x4
         let a32 = .m[3, 2]
         let a33 = .m[3, 3]
 
-        let minor0 = a11 * (a22 * a33 - a23 * a32) -
-                     a12 * (a21 * a33 - a23 * a31) +
-                     a13 * (a21 * a32 - a22 * a31)
-        let minor1 = a10 * (a22 * a33 - a23 * a32) -
-                     a12 * (a20 * a33 - a23 * a30) +
-                     a13 * (a20 * a32 - a22 * a30)
-        let minor2 = a10 * (a21 * a33 - a23 * a31) -
-                     a11 * (a20 * a33 - a23 * a30) +
-                     a13 * (a20 * a31 - a21 * a30)
-        let minor3 = a10 * (a21 * a32 - a22 * a31) -
-                     a11 * (a20 * a32 - a22 * a30) +
-                     a12 * (a20 * a31 - a21 * a30)
+        let minor0 = determinant3x3(a11, a12, a13, a21, a22, a23, a31, a32, a33)
+        let minor1 = determinant3x3(a10, a12, a13, a20, a22, a23, a30, a32, a33)
+        let minor2 = determinant3x3(a10, a11, a13, a20, a21, a23, a30, a31, a33)
+        let minor3 = determinant3x3(a10, a11, a12, a20, a21, a22, a30, a31, a32)
         return a00 * minor0 - a01 * minor1 + a02 * minor2 - a03 * minor3
     }
 

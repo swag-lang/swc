@@ -678,6 +678,13 @@ namespace MicroOptimizationLimits
         // commuting the copy toward the operand that dies there.
         inline constexpr uint32_t K_COMMUTE_COPY_DISTANCE = 4;
 
+        // [search-window] Instructions scanned on each side of a copy for the definition and the last read of
+        // its source, when the source can be computed in the copy's destination.
+        inline constexpr uint32_t K_COPY_DESTINATION_DISTANCE = 32;
+
+        // [analysis-budget] Bound the rounds of that rewrite, which each rebuild allocation analyses.
+        inline constexpr uint32_t K_MAX_COPY_DESTINATION_ROUNDS = 4;
+
         // [profitability-policy] Estimate repeated call-crossing spill cost inside a loop.
         inline constexpr uint8_t K_LOOP_CALL_WEIGHT = 10u;
 

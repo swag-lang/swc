@@ -158,8 +158,8 @@ The built-in formats cover these streams.
 - MPEG program streams (`.mpg`, `.mpeg`, `.vob`, and `.m2p`) read the first MPEG-1 or MPEG-2 video
   stream and expose its DVD linear PCM, AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC-LC sound tracks. Bare video
   streams (`.m2v`, `.m1v`, and `.mpv`) read the same way, and both forms are recognized from their
-  content. Opening reads the file once and keeps a compact index; the media stays in the file.
-  Pictures keep the times the program states, and otherwise follow from the frame rate and the
+  content. Reading the file once builds a compact index, in the background when the file is longer
+  than 32 MiB; the media stays in the file. Pictures keep the times the program states, and otherwise follow from the frame rate and the
   repeated fields, so film stored in a broadcast rate plays at its own. Programs joined end to end
   continue on one timeline. MPEG Layer I and II sound and the linear PCM of DVD video have no
   decoder and are left out of the track list.
@@ -179,8 +179,9 @@ The built-in formats cover these streams.
   MPEG-1, or MPEG-2 pictures and expose its ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
   Packets of 188, 192, and 204 bytes are recognized from their content.
   [[Video.Reader.programCount]] and [[Video.Reader.program]] list the programs, and
-  [[Video.Reader.open]] takes the number of the one to read. Opening reads the file once and keeps
-  a compact index of pictures and sound packets; the media stays in the file. Random access
+  [[Video.Reader.open]] takes the number of the one to read. Reading the file once
+  builds a compact index of pictures and sound packets, and a file longer than 32 MiB opens from its
+  beginning while a background thread indexes the rest. Random access
   starts at IDR, BLA, and CRA pictures and at H.264 recovery points. The 33-bit clock may wrap,
   and a stream that restarts its clock, such as joined recordings, continues on one timeline.
   Pictures damaged by lost packets are left out up to the next random access picture, and lost

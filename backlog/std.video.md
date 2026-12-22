@@ -352,28 +352,30 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   track leaves supported sound playable with a clear reason for the picture limitation.
 - Related: std.audio.025, app.scope.video.020
 
-### std.video.048 — Open long MPEG transport streams without a full read
+### std.video.048 — Complete MPEG transport stream tracks and seeks in long captures
 
-- Evidence: the reader indexes one program in a single pass at open, which costs the reading time
-  of the whole file before the first picture. HE-AAC sound plays its AAC-LC core when the
-  stream signals the extension implicitly, and is left out when it does so explicitly. TrueHD tracks that interleave AC-3, AAC
-  that FFmpeg stores as private data in `.m2ts`, and DVB or PGS subtitles are not offered. A
-  program that changes its sequence parameters or picture track fails to open.
-- Next: decode the first pictures from a bounded prefix and finish the index in the background, as
-  the Matroska reader does.
-- Done when: a capture of several gigabytes shows its first picture without a full read.
+- Evidence: a long capture shows its first picture from its first 8 MiB, and a background pass indexes
+  the rest. A seek past the part already read waits for that pass, which on a network share costs
+  the reading time of everything before the target. HE-AAC sound plays its AAC-LC core when the
+  stream signals the extension implicitly, and is left out when it does so explicitly. TrueHD tracks
+  that interleave AC-3, AAC that FFmpeg stores as private data in `.m2ts`, and DVB or PGS subtitles
+  are not offered. A program that changes its sequence parameters or picture track plays up to the
+  change in a long file, and fails to open in a short one.
+- Next: decode a picture near a wanted time from the clock references around it, before its rank is
+  known. Then start a new decoder where the sequence parameters change.
+- Done when: a capture of several gigabytes shows a picture near its end without a full read, and a
+  recording that changes its sequence parameters plays through.
 - Related: std.video.038, std.video.049, std.video.053, std.audio.022
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
   streams, Matroska and ISO-BMFF, checked against FFmpeg on generated streams only: no ISO/IEC 13818-4 conformance
-  stream has been decoded. Opening reads the whole file before the first
-  picture. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture
+  stream has been decoded. AVI does not accept its MPEG-2 FourCCs, and a stream that changes its picture
   dimensions fails. The interlaced frames state no field order to a consumer.
-- Next: run the conformance streams, then publish the field order with the frame, and finish the index in the background.
-- Done when: the conformance streams match their references, and a DVD title
-  shows its first picture without a full read.
+- Next: run the conformance streams, then publish the field order with the frame.
+- Done when: the conformance streams match their references, and a consumer
+  weaves or separates the fields of an interlaced frame in the stated order.
 - Related: std.video.048
 
 ### std.video.050 — Check ProRes decoding against Apple-encoded material

@@ -3129,6 +3129,9 @@ ffmpeg -f lavfi -i testsrc2=s=96x64:r=25:d=2 \
 | `fate-ts-latm-stereo-to-5.1.ts` | 52,828 | `68aa68a6b53649c2c4e759b87bb3630e6be463071d4b6a77ef4c3551572c5bf3` |
 | `fate-ts-latm-stereo-to-5.1.pcm` | 8,192 | `9f1dcbc35c350d6027f98be0f5c8b43b42ca52b7604459c0c42be3aa88913d47` |
 
+`progressive.swg` makes files longer than 32 MiB by repeating `ffmpeg-ts-avc-open-gop-wrap.ts`,
+`ffmpeg-mpeg2-ac3.vob` and `generated-mpeg2-frames.m2v` in the temporary directory.
+
 ### MP4 fragments with several tracks
 
 FFmpeg 6.1.1 encoded 40 pictures of `testsrc2=size=96x64:rate=25:duration=1.6` beside the mono

@@ -454,7 +454,12 @@ impl Reader
     // caller that wants a few frames, such as a thumbnail, then pays for those frames rather
     // than for walking the sound of a whole film.
     //
-    // An MPEG transport stream is read once at open to index one program. Pictures damaged by
+    // MPEG transport, program, and bare video streams have no index. One of up to 32 MiB is read whole
+    // at open. A longer one opens from its beginning while a background thread reads the rest:
+    // [[Video.Reader.frameCount]] is zero and the duration an estimate until it is done, and decoding
+    // a picture past the part read so far waits for it. A stream in memory is always read whole.
+    //
+    // One program of a transport stream is indexed. Pictures damaged by
     // lost packets are left out, with those up to the next clean decode point, and the frame
     // times keep the gap. `program` selects a program by its number, as
     // [[Video.Reader.program]] lists them; zero selects the first one with decodable pictures.

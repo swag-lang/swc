@@ -1,7 +1,7 @@
 //! Format: MPEG-2 transport stream reader, ISO/IEC 13818-1.
 //! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, clock breaks, and lost packets.
 //! Not supported: VC-1 video, scrambled programs, HE-AAC and MPEG Layer I sound, subtitles, and programs whose pictures change their sequence parameters or their packet identifier.
-//! Role: This file indexes one program in a single pass over the file and drives the picture and sound decoders.
+//! Role: This file indexes one program in a single pass over the file, or over its beginning, and drives the picture and sound decoders.
 //
 #global namespace MpegTs
 #global internal
@@ -17,35 +17,46 @@ private const FramingSearchBytes = 64 * 1024_u64
 // The most sound tracks one program exposes.
 private const MaxSoundTracks = 64_u64
 
-#[Swag.NoCopy, Swag.ReflectPublic]
-struct Decoder
+// How far before the end of a file to look for the time of its last pictures.
+private const TailSearchBytes = 4 * 1024 * 1024_u64
+
+// How often the pass over a file looks whether it is still wanted.
+private const CancelCheckPackets = 4096_u32
+
+// One program, indexed by a single pass over a file or over its beginning.
+#[Swag.NoCopy]
+struct StreamIndex
 {
-    framing:     Framing
-    table:       ProgramTable
-    wanted:      u32     // Program number to open, or zero for the first suitable one.
-    pictureOnly: bool
+    framing:  Framing
+    table:    ProgramTable
+    options:  IndexOptions
+    isPrefix: bool     // More of the file follows, which is not indexed.
+    cancel:   maybe *u32
+    shift:    s64     // Distance from the first clock of the program to the timeline.
 
     layout:     ElementaryLayout     // Bytes of the picture track, which `pictures` presents.
     pictures:   ByteSource
     video:      PictureStream
-    shownCount: u64
     duration:   s64     // End of the last picture on the timeline.
     sounds:     Array!{SoundIndex}     // Sound files borrow the layouts: not resized once they are open.
     soundFiles: Array!{SoundFile}
     info:       StreamInfo
 }
 
-impl Decoder
+impl StreamIndex
 {
-    private mtd openStream(source: *ByteSource) fail
+    mtd build(source: *ByteSource, isPrefix: bool, options: IndexOptions, cancel: maybe *u32) fail
     {
+        .options  = options
+        .isPrefix = isPrefix
+        .cancel   = cancel
         try .findPackets(source)
         try .readTables(source)
         let program = try .selectProgram()
         let track   = program.pictureTrack()
         if not track
         {
-            if .pictureOnly
+            if .options.pictureOnly
             {
                 fail UnsupportedFormatError{"MPEG transport stream program has no picture track"}
             }
@@ -105,9 +116,9 @@ impl Decoder
 
     private mtd const selectProgram()->*const Program fail
     {
-        if .wanted
+        if .options.program
         {
-            for ref program in .table.programs where program.number == .wanted and program.hasMap
+            for ref program in .table.programs where program.number == .options.program and program.hasMap
             {
                 return program
             }
@@ -152,7 +163,7 @@ impl Decoder
             var sound: SoundIndex
             sound.encoding       = track.encoding
             sound.language       = track.language
-            sound.skipsFrames    = .pictureOnly
+            sound.skipsFrames    = .options.pictureOnly
             sound.drivesClock    = not pictures and .sounds.isEmpty()
             sound.layout.pid     = track.pid
             sound.layout.framing = .framing
@@ -171,8 +182,15 @@ impl Decoder
         var packet:  Packet
         var span:    PayloadSpan
         var epoch   = 0_u32
+        var scanned = 0_u32
         while try packets.next(source, ref packet)
         {
+            scanned += 1
+            if scanned % CancelCheckPackets == 0
+            {
+                try checkCancelled(.cancel)
+            }
+
             if packet.hasClock and packet.pid == clockPid and not packet.hasError
             {
                 clock.observe(packet.clock, packet.discontinuity)
@@ -271,25 +289,32 @@ impl Decoder
         var index: PictureIndex
         index.parser = parser
         try .scan(source, program, pid, ref index, ref clock)
+        if .isPrefix and not index.keepWholeGroups()
+        {
+            fail InvalidFormatError{"MPEG transport stream prefix holds no whole group of pictures"}
+        }
+
         try index.settleTimes(ref clock)
         clock.close()
         index.resolveTimes(ref clock)
 
-        var first = Swag.S64.Max
-        var last  = Swag.S64.Min
+        var shownCount = 0_u64
+        var first      = Swag.S64.Max
+        var last       = Swag.S64.Min
         for ref frame in index.frames where frame.presentationTime != NoDisplaySampleTime
         {
-            first       = Math.min(first, frame.presentationTime)
-            last        = Math.max(last, frame.presentationTime)
-            .shownCount += 1
+            first      = Math.min(first, frame.presentationTime)
+            last       = Math.max(last, frame.presentationTime)
+            shownCount += 1
         }
 
-        if not .shownCount
+        if not shownCount
         {
             fail InvalidFormatError{"MPEG transport stream program shows no picture"}
         }
 
-        let rate = try frameRateOf(.shownCount, last - first, parser.frameRate())
+        let rate = try frameRateOf(shownCount, last - first, parser.frameRate())
+        .shift    = clock.epochs[0].shift
         .duration = last + cast(s64, Math.round(cast(f64, ClockRate) / rate.framesPerSecond()))
         .pictures = try source.openLayout(ref .layout, .ReadWrite | .Delete)
         try parser.openStream(ref .video, #move index.frames)
@@ -302,7 +327,7 @@ impl Decoder
         .info.displayWidth  = display.width
         .info.displayHeight = display.height
         .info.frameRate     = rate
-        .info.frameCount    = .shownCount
+        .info.frameCount    = shownCount
         try .openSounds(source, ref clock)
     }
 
@@ -344,6 +369,68 @@ impl Decoder
             sound.anchors.free()
             sound.held.free()
         }
+    }
+
+    // Returns when the last pictures of `source` end, from the last time their track states.
+    mtd estimateEnd(source: *ByteSource)->f64 fail
+    {
+        let tail    = Math.min(source.size() - .framing.start, TailSearchBytes)
+        var packets = .packetReader(source)
+        var payload: PayloadReader
+        var packet:  Packet
+        var span:    PayloadSpan
+        var last    = Swag.S64.Min
+        packets.position += (source.size() - .framing.start - tail) / .framing.stride * .framing.stride
+        while try packets.next(source, ref packet)
+        {
+            if packet.pid != .layout.pid or not payload.accept(ref packet, packets.resyncs, ref span)
+            {
+                continue
+            }
+
+            if span.startsUnit and span.hasTime
+            {
+                // The timeline starts at zero, whatever the clock said there.
+                let time = (cast(s64, span.time) + .shift) & (ClockModulo - 1)
+                last = Math.max(last, time)
+            }
+        }
+
+        return last < 0 ? 0 : cast(f64, last) / cast(f64, ClockRate) + 1 / .info.frameRate.framesPerSecond()
+    }
+
+    mtd const endInSeconds()->f64        => cast(f64, .duration) / cast(f64, ClockRate)
+    mtd const syncRankAt(rank: u64)->u64 => rank >= .info.frameCount ? .info.frameCount : Math.min(.video.syncRankAt(rank), .info.frameCount)
+
+    mtd const frameTimestamp(rank: u64)->f64
+    {
+        return rank < .info.frameCount ? cast(f64, .video.presentationTimeAtRank(rank)) / cast(f64, ClockRate) : .endInSeconds()
+    }
+
+    mtd const frameAtTime(seconds: f64)->u64
+    {
+        let target = seconds * cast(f64, ClockRate)
+        if not .info.frameCount or target >= cast(f64, .duration)
+        {
+            return .info.frameCount
+        }
+
+        var low  = 0_u64
+        var high = .info.frameCount
+        while low < high
+        {
+            let middle = low + (high - low) / 2
+            if cast(f64, .video.presentationTimeAtRank(middle)) <= target
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return low ? low - 1 : 0
     }
 }
 
@@ -387,28 +474,46 @@ private func frameRateOf(count: u64, span: s64, declared: FrameRate)->FrameRate 
     return try FrameRate.create(cast(u32, numerator), Math.max(cast(u32, denominator), 1))
 }
 
+// Reads one program of a transport stream. The pictures of a long file are available before all of
+// it has been read.
+#[Swag.NoCopy, Swag.ReflectPublic]
+struct Decoder
+{
+    options: IndexOptions
+    index:   ProgressiveIndex!{StreamIndex}
+}
+
 impl IDecoder for Decoder
 {
     mtd impl format()->StreamFormat => {"MPEG transport stream", ".ts;.m2ts;.mts;.m2t"}
 
     mtd impl open(source: *ByteSource)->StreamInfo fail
     {
-        try .openStream(source)
-        return .info
+        try .index.open(source, .options)
+        return .index.streamInfo()
     }
 
     mtd impl seekFrame(_: *ByteSource, index: u64) fail
     {
-        if index >= .shownCount
-        {
-            fail BadParameterError{"MPEG transport stream frame index exceeds the frame count"}
-        }
-
-        .video.seekTo(index)
+        let stream = try .index.select(index)
+        stream.video.seekTo(index)
     }
 
-    mtd impl decodeFrame(_: *ByteSource, target: *Image) fail => try .video.decodeNext(ref .pictures, target)
-    mtd impl syncFrameAt(index: u64)->u64 => index >= .shownCount ? .shownCount : Math.min(.video.syncRankAt(index), .shownCount)
+    mtd impl decodeFrame(_: *ByteSource, target: *Image) fail
+    {
+        let stream = .index.decoding()
+        try stream.video.decodeNext(ref stream.pictures, target)
+    }
+
+    mtd impl syncFrameAt(index: u64)->u64 => .index.syncRankAt(index)
+}
+
+impl IDeferredDecoder for Decoder
+{
+    mtd impl frameCount()->u64        => .index.frameCount()
+    mtd impl frameRate()->FrameRate   => .index.frameRate()
+    mtd impl durationInSeconds()->f64 => .index.durationInSeconds()
+    mtd impl requestCancel() { .index.requestCancel() }
 }
 
 impl IVideoSignatureProbe for Decoder
@@ -418,61 +523,45 @@ impl IVideoSignatureProbe for Decoder
 
 impl IPlanarDecoder for Decoder
 {
-    mtd impl hasPlanarFrames()->bool => .shownCount != 0
-    mtd impl decodeFramePlanes(_: *ByteSource, target: *PlanarFrame) fail => try .video.decodeNextPlanes(ref .pictures, target)
+    mtd impl hasPlanarFrames()->bool => .index.latest().info.frameCount != 0
+
+    mtd impl decodeFramePlanes(_: *ByteSource, target: *PlanarFrame) fail
+    {
+        let stream = .index.decoding()
+        try stream.video.decodeNextPlanes(ref stream.pictures, target)
+    }
 }
 
 impl IAudioDecoder for Decoder
 {
-    mtd impl audioTrackCount()->u32 => cast(u32, .soundFiles.count)
-    mtd impl audioTrack(index: u32)->maybe *const SoundFile => index < .soundFiles.count ? ref .soundFiles[index] : null
+    mtd impl audioTrackCount()->u32 => cast(u32, .index.latest().soundFiles.count)
+
+    mtd impl audioTrack(index: u32)->maybe *const SoundFile
+    {
+        let stream = .index.latest()
+        return index < stream.soundFiles.count ? ref stream.soundFiles[index] : null
+    }
 }
 
 impl IPictureOnlyDecoder for Decoder
 {
-    mtd impl skipOtherTracks() { .pictureOnly = true }
+    mtd impl skipOtherTracks() { .options.pictureOnly = true }
 }
 
 impl ITimedDecoder for Decoder
 {
-    mtd impl frameTimestamp(index: u64)->f64 =>
-        index < .shownCount ? cast(f64, .video.presentationTimeAtRank(index)) / cast(f64, ClockRate) : cast(f64, .duration) / cast(f64, ClockRate)
-
-    mtd impl frameAtTime(seconds: f64)->u64
-    {
-        let target = seconds * cast(f64, ClockRate)
-        if not .shownCount or target >= cast(f64, .duration)
-        {
-            return .shownCount
-        }
-
-        var low  = 0_u64
-        var high = .shownCount
-        while low < high
-        {
-            let middle = low + (high - low) / 2
-            if cast(f64, .video.presentationTimeAtRank(middle)) <= target
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
-
-        return low ? low - 1 : 0
-    }
+    mtd impl frameTimestamp(index: u64)->f64 => .index.frameTimestamp(index)
+    mtd impl frameAtTime(seconds: f64)->u64  => .index.frameAtTime(seconds)
 }
 
 impl IProgramDecoder for Decoder
 {
-    mtd impl selectProgram(number: u32) { .wanted = number }
-    mtd const impl programCount()->u32 => cast(u32, .table.programs.count)
+    mtd impl selectProgram(number: u32) { .options.program = number }
+    mtd const impl programCount()->u32 => cast(u32, .index.latest().table.programs.count)
 
     mtd const impl program(index: u32)->ProgramInfo
     {
-        let program = ref .table.programs[index]
+        let program = ref .index.latest().table.programs[index]
         with var result: #returntype
         {
             .number      = program.number

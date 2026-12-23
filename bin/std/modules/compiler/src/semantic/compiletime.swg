@@ -604,7 +604,7 @@ private func optimizeImage(program: *Program, image: *Image, options: *Interpret
 
         if let place = known.places.tryFind(source)
         {
-            known.functions[place.value] = #move function
+            deref ref known.functions[place.value] = #move function
             known.versions[place.value]  = image.versions[i]
             continue
         }

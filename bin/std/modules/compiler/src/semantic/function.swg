@@ -310,7 +310,7 @@ func lowerFunction(program: *Program, index: u32)
         body.builder.target.isStrictFloat = true
     }
 
-    program.module.functions[target] = #move body.builder.target
+    deref ref program.module.functions[target] = #move body.builder.target
     keepMarks(program, target, ref body.builder.marks)
 
     // One that only uses what was refused elsewhere has no code and no error of its own.
@@ -326,7 +326,7 @@ private func keepMarks(program: *Program, target: u32, marks: *FunctionMarks)
         program.marks.resize(program.module.functions.count)
     }
 
-    program.marks[target] = #move deref marks
+    deref ref program.marks[target] = #move deref marks
 }
 
 // Writes the code of a function, which can be done again with other variables in memory.

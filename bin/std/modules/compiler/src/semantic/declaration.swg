@@ -2323,7 +2323,7 @@ private func describeHost(program: *Program, index: u32)
         }
     }
 
-    program.module.hosts[info.target] = #move host
+    deref ref program.module.hosts[info.target] = #move host
 }
 
 // Returns whether a function was made by giving values to the parameters of a generic one.

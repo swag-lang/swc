@@ -47,7 +47,7 @@ enum IrOp: u8
     AddF               // d = a + b, float
     SubF               // d = a - b, float
     MulF               // d = a * b, float
-    DivF               // d = a / b, float
+    DivF               // d = a / b, float; [[Compiler.RoundedFloat]] in `imm` forbids to compute any of the four with another one
     NegF               // d = -a, float
     SqrtF              // d = square root of a
     MulAddF            // d = a * b + value `imm`, float, rounded once
@@ -124,6 +124,10 @@ enum IrTrap: u8
 
 // Refers to a value of a function, a register that can be written several times.
 alias IrValue = u32
+
+// Tells, in the `imm` of a sum, a difference, a product or a quotient of floats, that its result is rounded, and
+// that its operands are, even where the options of the backend allow a product and a sum to be rounded once.
+const RoundedFloat = 1_u64
 
 // Stands for a value that is absent, such as the result of a call to a function without one.
 const NoValue = Swag.U32.Max

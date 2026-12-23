@@ -732,8 +732,10 @@ private impl ValueNumbering
             return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), .numberOf(cast(u32, inst.imm)))
 
         default:
-            let b = traits & .ReadsB ? .numberOf(inst.b) : 0
-            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), b)
+            // A float that must be rounded is not the same as one that the backend can leave exact.
+            let b       = traits & .ReadsB ? .numberOf(inst.b) : 0
+            let rounded = isRounded(inst) ? RoundedFloat : 0
+            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), b, rounded)
         }
     }
 

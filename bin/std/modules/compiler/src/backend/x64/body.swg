@@ -1179,7 +1179,7 @@ private impl Body
             {
                 .foldFactor(inst)
             }
-            else if not .contractFloats or not .contract(inst)
+            else if not .contractFloats or inst.imm == RoundedFloat or not .contract(inst)
             {
                 .foldLoads(inst)
             }
@@ -1773,6 +1773,7 @@ private impl Body
 
             if not def or
                def.op != .MulF or
+               def.imm == RoundedFloat or
                info.uses != 1 or
                info.lastDef <= .first or
                not .isStable(def.a, info.lastDef)

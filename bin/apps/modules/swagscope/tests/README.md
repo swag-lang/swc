@@ -1044,6 +1044,8 @@ artwork or image data; these generated fixtures are covered by this repository's
   `cfe6197524baa6adb1b22e1b936e9181f63e9f3b95ab7ebb37d2ff8942a95217`
 - `psd/imageset-layers-0.psd` SHA-256
   `d76ff457b41cfe93cfd3e565758c7c3c1fbc4148d9b7cd27eb47672c3f9628cc`
+- `psd/layers-masks.psd` (procedural layers with masks, copied from the Pixel corpus) SHA-256
+  `ac5e514a296da6bc4ab91551f95f916dca460e06067d90930977ff2086c0c8e4`
 - `exr/imageset-parts.exr` SHA-256
   `d0c74f53fa0e890be2c3e44ae97c6fcd723dee9d1f3af8b4c10ad6c28096ebf7`
 
@@ -1082,6 +1084,7 @@ fixture. All files are covered by this repository's licence.
 | `gif/imageset-animation.gif` | 3-frame GIF, finite loop | `ed479475b49a2818b30a4a576acf79d6668835ce329d8549e5f796dc07e60d72` |
 | `webp/imageset-animation.webp` | 3-frame lossless animated WebP, finite loop | `b1538f8713ebd4a3012619c7f1a4312db6a027593a82e5f926e83479e88f78e3` |
 | `ico/imageset-icons.ico` | ICO with 16×16, 32×32 and 48×48 images | `6cf63dcc6c5741436a6368bed1ca6cf6e93a647abbbf311edc1e0aa02b2c9ac5` |
+| `icns/generated-icons.icns` | ICNS with eleven icons from 16×16 to 128×128, the Pixel fixture of the same name | `ad04fa648a00f16c2edca63871eeda33c1157998fec81f5bc600300e6ad67a40` |
 | `tiff/imageset-pages-raw.tiff` | 3 raw RGB pages with varying dimensions | `91bce2e96af18248cf379e4bf8c3ba3535a9576a908192655cfe70ae2b768bf8` |
 
 Audio and video `viewer.*` files likewise copy the corresponding fixtures in the standard Audio
@@ -1320,6 +1323,8 @@ retains the LLVM project licence.
 | `opus/hybrid.opus` | `audio/opus/opus-stereo-hybrid.opus` | `46a38b2e33b943ad20f313d2cdc331c6026da67f49da537d90495c9a1c183cf1` |
 | `pdf/jpeg.pdf` | `gui/pdf/pdfbox-jpeg-rgb.pdf` | `e4777c29ec90646d4e3c98f260926050badba2d19dc26f9cff565e47927f2565` |
 | `mp4/glint-aac-mjpeg.mp4`, `viewer.m4v`, `viewer.mov` | `video/mp4/glint-aac-mjpeg.mp4` | `3414695932df3598a24212796c46183a3cce46d7c81dba7b60eef6886047ab63` |
+| `mkv/pgs/generated-pgs.mkv` | `video/mkv/generated-pgs.mkv` | `e2003cf0de3b49da41ef455f8ad1398bd2ddbd2e27cd0378f5740dc28971f231` |
+| `h264/ffmpeg-h264-annexb-resized.h264` | `video/h264/ffmpeg-h264-annexb-resized.h264` | `14daacb7d7ef5936572ecaa7254c788f693985a2c9a560763633d3387e0b19f6` |
 | `mkv/ffmpeg-h264-two-aac.mkv`, `viewer.mkv` | `video/mkv/ffmpeg-h264-two-aac.mkv` | `36c7ad0fdee8156478589265ad51a3025d8c7822904fd504c82e7dd50bfd2c5d` |
 | `mp3/sample.mp3` | `audio/mp3/mp3-mono-16000.mp3` | `a834631631d8e8cbeb9a548fe33651ac52f0f5b0febb96c3463fecf13a6510bf` |
 | `pdf/object-stream.pdf` | `gui/pdf/pdfbox-object-stream.pdf` | `7fdc2c96c17d94cd12ee8372d1693c194cfb7f8e9aead0eed761c2e646234624` |

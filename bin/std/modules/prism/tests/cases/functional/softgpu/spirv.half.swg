@@ -118,13 +118,7 @@ using Swag, Core
     let out = binds.addZeroBuffer(0, 1, 0, 34)
     binds.setPush(push)
     discard runCompute(ref binds, "half-storage.spv", [2, 1, 1])
-    var got: Array!{u32}
-    for i in 34_u32
-    {
-        got.add(binds.word(out, i))
-    }
-
-    requireWords(got.toSlice(), expected)
+    requireWords(binds.words(out, 34).toSlice(), expected)
 }
 
 // Every 16-bit float converts to 32 bits and back unchanged, and rounding matches the midpoints
@@ -153,17 +147,10 @@ using Swag, Core
     }
 }
 
-// Runs case `which` of `half-faults.comp` on `x`, and returns the message of its only fault, or an
-// empty text.
+// Runs case `which` of `half-faults.comp` on `x`, see [[faultOf]].
 func halfFault(which: u32, x: f32, loc: Swag.SourceCodeLocation = #callerlocation)->String
 {
-    var module = loadCheckedModule("half-faults.spv", loc)
-    var binds  = TestBindings{}
-    discard binds.addZeroBuffer(0, 1, 0, 1)
-    binds.setPush([which, cast #bit (u32, x)])
-    module.runCompute(unwrap module.entry("main"), ref binds, [1, 1, 1])
-    Swag.require(module.faults().count <= 1)
-    return module.faults().count == 0 ? String.from("") : module.faults()[0].message()
+    return faultOf("half-faults.spv", 1, [which, bits(x)], loc: loc)
 }
 
 // A checked module reports what is undefined on 16-bit floats, and nothing else.
@@ -185,11 +172,7 @@ func halfFault(which: u32, x: f32, loc: Swag.SourceCodeLocation = #callerlocatio
 #test
 {
     var words = loadWords("half.spv")
-    var at    = 5_u32
-    while (words[at] & 0xFFFF) != 16
-    {
-        at += words[at] >> 16
-    }
+    var at    = findOp(words.toSlice(), 16)
 
     // The size of the workgroup becomes `RoundingModeRTZ 16`, whose last word is not read.
     let mode = words[at + 2]
@@ -213,8 +196,6 @@ func halfFault(which: u32, x: f32, loc: Swag.SourceCodeLocation = #callerlocatio
 // A conversion that rounds towards zero, and an image of 16-bit texels.
 #test
 {
-    let rounding = loadWords("half-rounding.spv")
-    Swag.require(parseFailure(rounding.toSlice()).contains("unsupported rounding mode of a conversion"))
-    let image = loadWords("half-image.spv")
-    Swag.require(parseFailure(image.toSlice()).contains("unsupported image whose texels are not 32-bit wide"))
+    Swag.require(parseFailure(loadWords("half-rounding.spv").toSlice()).contains("unsupported rounding mode of a conversion"))
+    Swag.require(parseFailure(loadWords("half-image.spv").toSlice()).contains("unsupported image whose texels are not 32-bit wide"))
 }

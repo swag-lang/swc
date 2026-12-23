@@ -1,6 +1,6 @@
 /*
 Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AVI, ISO-BMFF,
-Matroska, and MPEG program and transport stream readers also expose streamed sound tracks through
+Matroska, FLV, MXF, and MPEG program and transport stream readers also expose streamed sound tracks through
 [[Audio.SoundFile]], and Matroska and ISO-BMFF readers expose timed text through [[Video.Subtitle.Track]].
 Standalone subtitle documents use the same track and cue model. Subtitles stored as pictures come
 from Matroska and transport stream readers through [[Video.Subtitle.PictureTrack]].
@@ -65,7 +65,7 @@ The built-in formats cover these streams.
   It covers the rectangular 8-bit tools of the Simple, Advanced Simple and Core profiles: quarter-sample
   and global motion, fields, data partitions and reversible codes.
 - ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
-  MPEG-4 Part 2, H.264, H.265, VP9, AV1, and ProRes pictures, writes
+  MPEG-4 Part 2, H.264, H.265, VP9, AV1, ProRes, and DNxHD pictures, writes
   Motion JPEG, and exposes AAC-LC, AC-3, and MPEG Layer II and III audio. Classic sample
   tables and movie fragments, with any number of tracks in each fragment, carry the same codecs.
   Motion JPEG output can write a pixel aspect ratio. [[Video.Mp4.FragmentedWriter]] separately
@@ -134,6 +134,16 @@ The built-in formats cover these streams.
 - IVF (`.ivf`) reads the VP8, VP9, and AV1 streams the reference encoders write, with their
   timestamps. Pictures stored only as references are decoded and not counted. A last picture the
   file cuts short is left out.
+- Bare AV1 streams (`.obu`, `.av1`, or any other extension when their content tells) are read in the low
+  overhead form and in the form of Annex B. They play at the rate the stream states, or at 25 pictures a
+  second, because they carry no timestamps.
+- Flash Video (`.flv`) reads H.264, and the H.265, VP8, VP9, and AV1 pictures of Enhanced RTMP, with their AAC,
+  MP3, PCM, G.711, AC-3, E-AC-3, Opus, and FLAC sound tracks. A damaged tag costs what it holds, and joined
+  recordings continue on one timeline. An encrypted file is refused.
+- Material Exchange Format (`.mxf`) reads the first picture track of an OP1a or OP-Atom file that holds MPEG-1,
+  MPEG-2, H.264, ProRes, or DNxHD, wrapped by frame, by field, or by clip, and exposes every PCM and A-law sound track. Pictures before
+  the start of the track are decoded for the ones that need them, and not shown. A file without its footer
+  plays as far as it goes. The first opening of these two containers reads the headers of all their packets.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
   MPEG-4 Part 2, RealVideo 4, ProRes, VP9, AV1, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0
@@ -191,6 +201,9 @@ The built-in formats cover these streams.
   are reduced to 8 bits, in 4:2:2 or 4:4:4. A 4444 picture that carries alpha gives an RGBA image
   with straight alpha; planes leave alpha out. ProRes RAW is refused, and so are a damaged or
   incomplete picture and a change of the picture dimensions.
+- Avid DNxHD and DNxHR (VC-3) video decodes every compression identifier of SMPTE ST 2019-1, progressive or
+  interlaced, in 4:2:0, 4:2:2, 4:4:4, and RGB of 8, 10, or 12 bits. Every picture is a seek point. Planes are
+  reduced to 8 bits. Alpha is left out.
 
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
   MPEG-1, or MPEG-2 pictures and expose its ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.

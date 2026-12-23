@@ -116,3 +116,11 @@ const MultiTrimAfterContinuation = """\
                                      string
                                      """
 #assert(MultiTrimAfterContinuation == #stringof("this is", Eol, "a", Eol, "string", Eol))
+
+// An escaped backslash at the end of a line does not join it to the next one.
+const MultiEscapedBackslash = """a \\
+                                 b \
+                                 c \\\
+                                 d
+                                 """
+#assert(MultiEscapedBackslash == #stringof("a \\", Eol, "b c \\d", Eol))

@@ -22,6 +22,8 @@ private enum SoundFileLoader
     Dts
     Ogg
     Matroska
+    WavPack
+    Ape
 }
 
 private impl SoundFileLoader
@@ -43,6 +45,8 @@ private impl SoundFileLoader
         case .Dts:      return Audio.Dts.matchesFileHeader(bytes)
         case .Ogg:      return Audio.Ogg.matchesFileHeader(bytes)
         case .Matroska: return Audio.Matroska.matchesFileHeader(bytes)
+        case .WavPack:  return Audio.WavPack.matchesFileHeader(bytes)
+        case .Ape:      return Audio.Ape.matchesFileHeader(bytes)
         }
     }
 }
@@ -53,7 +57,7 @@ private struct SoundFileFormatSpec
     loader:     SoundFileLoader
 }
 
-private const SoundFileFormats: [13] SoundFileFormatSpec = [
+private const SoundFileFormats: [15] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".wav"], .Wav},
     SoundFileFormatSpec{[".aiff", ".aif", ".aifc"], .Aiff},
     SoundFileFormatSpec{[".caf"], .Caf},
@@ -66,7 +70,9 @@ private const SoundFileFormats: [13] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".eac3", ".ec3"], .Eac3},
     SoundFileFormatSpec{[".dts", ".dtshd"], .Dts},
     SoundFileFormatSpec{[".ogg", ".oga", ".opus"], .Ogg},
-    SoundFileFormatSpec{[".mka"], .Matroska}]
+    SoundFileFormatSpec{[".mka"], .Matroska},
+    SoundFileFormatSpec{[".wv"], .WavPack},
+    SoundFileFormatSpec{[".ape"], .Ape}]
 
 private const SoundFileProbeBytes = 4 * 1024_u64
 
@@ -139,11 +145,11 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
 {
     switch encoding
     {
-    case .AacLc, .AacLatm, .Ac3:                       return 6
-    case .Dts:                                         return 7
-    case .Eac3, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd: return 8
-    case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2: return 2
-    default:                                           return 0
+    case .Ac3: return 6
+    case .Dts: return 7
+    case .AacLc, .AacLatm, .Eac3, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack: return 8
+    case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2, .Ape: return 2
+    default:   return 0
     }
 }
 
@@ -196,6 +202,8 @@ enum SoundFileEncoding
     Float64Be      // IEEE 64-bit floating-point samples in big-endian order.
     AdpcmImaQt     // IMA ADPCM packets of a QuickTime file: 64 samples a channel in 34 bytes.
     Alac           // Apple Lossless Audio Codec packets.
+    WavPack        // WavPack blocks, one packet holding those of every channel.
+    Ape            // Monkey's Audio frames, cut into pieces that follow each other.
 }
 
 // Configures an indexed compressed sound stream.
@@ -478,6 +486,19 @@ impl SoundFile
     internal mtd const prerollPacket(index: u64)->u64
     {
         const MaxReplicationPreroll = 64_u64
+
+        // Only the first piece of a Monkey's Audio frame says where the frame is.
+        if .encoding == .Ape
+        {
+            var first = index
+            while first and .packets[first].byteSize <= Ape.LastPieceMarkerBytes
+            {
+                first -= 1
+            }
+
+            return first
+        }
+
         let nearest = .packetBefore(index)
         if not .usesBandReplication
         {
@@ -710,6 +731,8 @@ impl SoundFile
         case .Dts:        return Dts.openElementaryStream(path)
         case .Ogg:        return Ogg.openFile(path)
         case .Matroska:   return Matroska.openFile(path)
+        case .WavPack:    return WavPack.openFile(path)
+        case .Ape:        return Ape.openFile(path)
         case .Wav:        return Wav.openFile(path, preloadData)
         case .Aiff:       return Aiff.openFile(path, preloadData)
         case .Caf:        return Caf.openFile(path, preloadData)
@@ -766,8 +789,8 @@ impl SoundFile
     // `options` become those of the decoded sound. [[Audio.aacFormat]] tells them beforehand.
     //
     // `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
-    // voice seeking and playback positions remain local to this sound. AAC and AC-3
-    // support up to six channels; DTS supports up to seven; MP3, MP2, and ADPCM support up to two; E-AC-3, FLAC, ALAC, Vorbis, Opus,
+    // voice seeking and playback positions remain local to this sound. AC-3
+    // supports up to six channels; DTS supports up to seven; MP3, MP2, and ADPCM support up to two; AAC, E-AC-3, FLAC, ALAC, Vorbis, Opus,
     // and DVD linear PCM support up to eight.
     //
     // The packets of an E-AC-3 stream can hold dependent substreams after the frame that `channels`

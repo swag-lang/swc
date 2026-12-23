@@ -4,12 +4,20 @@ using Core, Pixel, Gui, Viewers
 
 func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt")
 
+// Opens a subtitle file and waits for the worker that reads it.
+func openCaptions(host: *Testing.HeadlessHost, fileName: string, commandParent: maybe *Wnd = null, infoParent: maybe *Wnd = null)->ViewerSession
+{
+    let result = openTestViewer(Captions.viewerPlugin(), ref host.root, fileName, commandParent: commandParent, infoParent: infoParent)
+    completeViewerBackgroundLoad(host, ref (assume cast(*Captions.Panel, result.view)).load)
+    return result
+}
+
 // A minimum duration hides short rows, navigation skips them, and explicit reveals restore them.
 #test
 {
     var host: Testing.HeadlessHost
     host.setup(820, 520)
-    var result = openTestViewer(Captions.viewerPlugin(), ref host.root, subtitleViewerFixturePath(), commandParent: ref host.root)
+    var result = openCaptions(ref host, subtitleViewerFixturePath(), commandParent: ref host.root)
     Swag.require(result.collectMatches != null and result.revealMatch != null)
     let view = assume cast(*Captions.Panel, result.view)
     view.dockStyle = .Center
@@ -131,13 +139,11 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
     let fileName = scopeTestFixturePath("vtt/field-notes.vtt")
     var host: Testing.HeadlessHost
     host.setup(820, 520)
-    var result = openTestViewer(Captions.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, infoParent: ref host.root)
-    Swag.require(result.details == "12 cues · WebVTT")
-
-    let view = assume cast(*Captions.Panel, result.view)
+    var result = openCaptions(ref host, fileName, commandParent: ref host.root, infoParent: ref host.root)
+    let view   = assume cast(*Captions.Panel, result.view)
     view.dockStyle = .Center
     host.root.applyLayout()
-    Swag.require(view.identity().contains("WebVTT") and view.track!.cueCount() == 12)
+    Swag.require(view.identity() == "12 cues · WebVTT" and view.track!.cueCount() == 12)
     Swag.require(view.track!.cueContent(0) == "Good morning from North Basin; the boardwalk is clear today.")
     Swag.require(view.track.cueContent(9) == "Labels match the field sheet. Thanks; mark this station complete.")
     Swag.require(Utf8.contains(view.track.cueContent(11), "field office café"))
@@ -179,7 +185,7 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
     var host: Testing.HeadlessHost
     host.setup(820, 520)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
-    var result = openTestViewer(Captions.viewerPlugin(), ref host.root, fileName)
+    var result = openCaptions(ref host, fileName)
     let view   = assume cast(*Captions.Panel, result.view)
     view.setCurrentCue(0)
     view.sheet.setFocus()
@@ -242,7 +248,7 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
     var host: Testing.HeadlessHost
     host.setup(820, 520)
     defer discard catch host.app.setLanguage(ReferenceLanguage)
-    var result     = openTestViewer(Captions.viewerPlugin(), ref host.root, fileName)
+    var result     = openCaptions(ref host, fileName)
     let view       = assume cast(*Captions.Panel, result.view)
     let normalized = "1\n00:00:01,000 --> 00:00:02,500\nCafé & report\nÇa va 👋?\n\n"
     Swag.require(view.sheet.voiceText(0) == "Narrator")
@@ -310,19 +316,18 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
     defer discard catch host.app.setLanguage(ReferenceLanguage)
 
     let fileName = subtitleViewerFixturePath()
-    var result   = openTestViewer(Captions.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, infoParent: ref host.root)
+    var result   = openCaptions(ref host, fileName, commandParent: ref host.root, infoParent: ref host.root)
     Swag.require(result.view != null and result.commands == null and result.info != null)
     Swag.require(result.collectMatches != null and
                  result.revealMatch != null and
                  result.searchBounds != null and
                  result.clearSearch != null)
-    Swag.require(result.details == "2 cues · SubRip")
 
     let view = assume cast(*Captions.Panel, result.view)
     view.dockStyle = .Center
     host.root.applyLayout()
     Swag.require(view.track!.cueCount() == 2 and view.currentCue == Swag.U64.Max)
-    Swag.require(view.identity().contains("SubRip") and view.timeButton.text() == "0:06")
+    Swag.require(view.identity() == "2 cues · SubRip" and view.timeButton.text() == "0:06")
 
     view.sheet.setFocus()
     host.keyPress(.PageDown, .Control)
@@ -436,17 +441,17 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
 
     var host: Testing.HeadlessHost
     host.setup(820, 520)
-    var result = openTestViewer(Captions.viewerPlugin(), ref host.root, fileName)
+    var result = openCaptions(ref host, fileName)
     let view   = assume cast(*Captions.Panel, result.view)
-    Swag.require(view.overlapGroups.count == 2)
-    Swag.require(view.overlapGroups[0].firstCue == 0 and
-                 view.overlapGroups[0].endCue == 3 and
-                 view.overlapGroups[0].start == 1 and
-                 view.overlapGroups[0].end == 5)
-    Swag.require(view.overlapGroups[1].firstCue == 4 and
-                 view.overlapGroups[1].endCue == 6 and
-                 view.overlapGroups[1].start == 8 and
-                 view.overlapGroups[1].end == 11)
+    Swag.require(view.loaded.overlapGroups.count == 2)
+    Swag.require(view.loaded.overlapGroups[0].firstCue == 0 and
+                 view.loaded.overlapGroups[0].endCue == 3 and
+                 view.loaded.overlapGroups[0].start == 1 and
+                 view.loaded.overlapGroups[0].end == 5)
+    Swag.require(view.loaded.overlapGroups[1].firstCue == 4 and
+                 view.loaded.overlapGroups[1].endCue == 6 and
+                 view.loaded.overlapGroups[1].start == 8 and
+                 view.loaded.overlapGroups[1].end == 11)
     Swag.require(view.rhythm.toolTip == Captions.texts().ui_OverlapMarkerHint)
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
@@ -463,7 +468,7 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
 
     var host: Testing.HeadlessHost
     host.setup(560, 400)
-    var result = openTestViewer(Captions.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, infoParent: ref host.root)
+    var result = openCaptions(ref host, fileName, commandParent: ref host.root, infoParent: ref host.root)
     let view   = assume cast(*Captions.Panel, result.view)
     view.dockStyle = .Center
     host.root.applyLayout()
@@ -510,7 +515,7 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
 
     var host: Testing.HeadlessHost
     host.setup(820, 520)
-    var result = openTestViewer(Captions.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, infoParent: ref host.root)
+    var result = openCaptions(ref host, fileName, commandParent: ref host.root, infoParent: ref host.root)
     let view   = assume cast(*Captions.Panel, result.view)
     view.dockStyle = .Center
     host.root.applyLayout()
@@ -610,7 +615,7 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
     discard expect File.writeAllText(path, source)
     var host: Testing.HeadlessHost
     host.setup(820, 520)
-    let result = openTestViewer(Captions.viewerPlugin(), ref host.root, path, commandParent: ref host.root)
+    let result = openCaptions(ref host, path, commandParent: ref host.root)
     let sheet  = (assume cast(*Captions.Panel, result.view)).sheet
     let track  = unwrap sheet.panel.track
     Swag.require(track.cueCount() == cues.count)

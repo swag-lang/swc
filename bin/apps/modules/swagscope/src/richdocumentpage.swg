@@ -12,6 +12,7 @@ struct RichDocumentPage!{T}
     services:  Viewer.HostServices
     view:      maybe *HtmlView
     outline:   maybe *DocumentOutline
+    search:    Viewers.Html.PageSearch
     openLinks: bool
 
     // The reader's own commands: a prefix naming them, and the callback that lists them for the lens.
@@ -72,6 +73,7 @@ impl IWnd for RichDocumentPage
         // A long document opens on its beginning; its end tells the host the reading is complete.
         .view.sigDocumentChanged += func|page = me|(_) { page.services.loadingChanged(page) }
 
+        .search.view = .view
         .outline?.bindHtml(.view)
         .status.hide()
         .applyLayout()
@@ -136,6 +138,8 @@ impl RichDocumentPage
 
         result.applyLayout()
         result.load.start(host.fileName(), ref T.load, result)
+
+        host.setSearch(result.search.api())
 
         var lifecycle = Viewer.loadLifecycle(result)
         lifecycle.isLoading = func|page = result|()->bool => page.load.isPending() or (page.view != null and page.view.isLoading())

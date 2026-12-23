@@ -129,8 +129,8 @@ enum ThemeIcons
 // Extensions read as each kind of file, compared without case.
 private const ImageExtensions    = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tga", ".webp", ".svg", ".ico", ".tif", ".tiff", ".psd", ".qoi"]
 private const CodeExtensions     = [".swg", ".swgs", ".c", ".cpp", ".h", ".hpp", ".cs", ".js", ".ts", ".py", ".rs", ".go", ".java", ".json", ".xml", ".html", ".css", ".sh", ".bat", ".ps1", ".lua", ".toml", ".yaml", ".yml"]
-private const AudioExtensions    = [".wav", ".mp3", ".flac", ".ogg", ".aac", ".m4a", ".mka", ".opus", ".mid", ".midi"]
-private const VideoExtensions    = [".mp4", ".mkv", ".avi", ".mov", ".webm", ".wmv", ".m4v"]
+private const AudioExtensions    = [".wav", ".mp3", ".flac", ".ogg", ".aac", ".m4a", ".mka", ".opus", ".wv", ".ape", ".mid", ".midi"]
+private const VideoExtensions    = [".mp4", ".mkv", ".avi", ".mov", ".webm", ".wmv", ".m4v", ".flv", ".mxf"]
 private const ArchiveExtensions  = [".zip", ".7z", ".rar", ".tar", ".gz", ".bz2", ".xz"]
 private const DocumentExtensions = [".pdf", ".epub", ".djvu", ".xps"]
 

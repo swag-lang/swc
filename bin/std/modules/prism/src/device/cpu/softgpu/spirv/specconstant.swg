@@ -54,10 +54,7 @@ impl Decoder
         let opcode = .word(at, 3)
         if not isConstantOp(cast(SpvOp, opcode))
         {
-            var message = String.from("unsupported SPIR-V opcode ")
-            message += spvOpName(opcode)
-            message += " in OpSpecConstantOp"
-            fail rejection(message)
+            fail rejection(Format.toString("unsupported SPIR-V opcode % in OpSpecConstantOp", spvOpName(opcode)))
         }
 
         // The same instruction as a function holds it: its opcode moves to the first word.
@@ -138,8 +135,7 @@ impl Decoder
     // They are declared later, so [[Prism.SoftGpu.Spirv.Decoder.localSizeOf]] reads them at the end.
     mtd declareLocalSizeId(at: u32)
     {
-        const LocalSizeId = 38
-        if .word(at, 2) != LocalSizeId
+        if cast(SpvMode, .word(at, 2)) != SpvMode.LocalSizeId
         {
             return
         }

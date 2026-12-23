@@ -107,6 +107,7 @@ func polygonClipPath(pointsText, viewBoxText: string)->String
 private struct Reader
 {
     fileName:          string = ""
+    tooLarge:          string = ""     // What the reader of this format says of a page beyond its limits.
     archive:           maybe *const Archive.Zip
     late styles:       *const Styles
     width:             f32    = 960
@@ -270,7 +271,7 @@ private impl Reader
         }
         else if target.count and .archive and not .textPreview
         {
-            let parts = Package.PartReader{.fileName, .archive, texts().err_Invalid, texts().err_TooLarge}
+            let parts = Package.PartReader{.fileName, .archive, texts().err_Invalid, .tooLarge}
             var chart = Ods.readChartObject(ref parts, target.toString())
             if chart.series.isEmpty()
             {
@@ -305,7 +306,7 @@ private impl Reader
         .textBytes     += shape.html.count + shape.readingTextHtml.count
         if .textBytes > 32 * 1024 * 1024
         {
-            fail Errors.OverflowError{texts().err_TooLarge}
+            fail Errors.OverflowError{.tooLarge}
         }
 
         return true
@@ -841,7 +842,7 @@ private impl Reader
                     inlineData.add(String{})
                     if paths.count > 8
                     {
-                        fail Errors.OverflowError{texts().err_TooLarge}
+                        fail Errors.OverflowError{.tooLarge}
                     }
                 }
 
@@ -886,7 +887,7 @@ private impl Reader
                     binaryData.append(byte)
                     if binaryData.count > 4 * 1024 * 1024
                     {
-                        fail Errors.OverflowError{texts().err_TooLarge}
+                        fail Errors.OverflowError{.tooLarge}
                     }
                 }
             }
@@ -908,7 +909,7 @@ private impl Reader
 
             if description.count > 1024
             {
-                fail Errors.OverflowError{texts().err_TooLarge}
+                fail Errors.OverflowError{.tooLarge}
             }
         }
 
@@ -991,7 +992,7 @@ private impl Reader
         .textBytes += result.html.count + result.readingTextHtml.count
         if .textBytes > 32 * 1024 * 1024
         {
-            fail Errors.OverflowError{texts().err_TooLarge}
+            fail Errors.OverflowError{.tooLarge}
         }
 
         return result
@@ -1437,7 +1438,7 @@ private impl Reader
         .textBytes += page.backgroundHtml.count
         if .textBytes > 32 * 1024 * 1024
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.UnsupportedFormatError{.tooLarge}
         }
     }
 
@@ -1571,7 +1572,7 @@ private impl Reader
                         .textBytes       += result.notesHtml.count
                         if .textBytes > 32 * 1024 * 1024
                         {
-                            fail Errors.OverflowError{texts().err_TooLarge}
+                            fail Errors.OverflowError{.tooLarge}
                         }
 
                         notesAt = Swag.U64.Max
@@ -1589,7 +1590,7 @@ private impl Reader
                         result.omittedImages += shape.omittedImages
                         if result.shapes.count > 2048
                         {
-                            fail Errors.OverflowError{texts().err_TooLarge}
+                            fail Errors.OverflowError{.tooLarge}
                         }
                     }
 
@@ -1610,198 +1611,334 @@ private impl Reader
     }
 }
 
+// Where one page starts and ends in the document, and what its opening tag says of it.
+private struct PageRange
+{
+    first:            u64
+    end:              u64
+    name:             String
+    master:           String
+    style:            String
+    hidden:           bool
+    decimalNumbering: bool = true
+    geometryLimited:  bool     // The page has another size than the first one.
+}
+
+// The indexed pages of an Impress or Draw document, decoded one at a time. It never changes once
+// the document is open, so the reading view and the printer share it across threads.
+struct DrawingPages
+{
+    fileName:           String
+    sourceVersion:      File.Version
+    private archive:    Archive.Zip
+    private packaged:   bool     // Pictures are members of `archive`; a flat document has none.
+    private graphics:   bool     // Draw pages; otherwise Impress slides.
+    private content:    String
+    private styles:     Styles
+    private pages:      Array!{PageRange}
+    private size:       Math.Point = {960, 720}
+    private properties: Package.DocumentProperties
+}
+
+private impl DrawingPages
+{
+    // Finds every page without decoding any. A preview stops at the first one.
+    mtd index(body, invalid, tooLarge: string, firstOnly: bool) fail
+    {
+        var scan          = Package.Scanner.create(.content)
+        var token: Package.Token
+        var depth         = 0_u64
+        var bodyDepth     = Swag.U64.Max
+        var pageDepth     = Swag.U64.Max
+        var metadataStart = Swag.U64.Max
+        var page:  PageRange
+        while not Swag.isCancelled()
+        {
+            let at = scan.offset
+            if not scan.next(ref token)
+            {
+                break
+            }
+
+            if token.kind == .Start
+            {
+                depth += 1
+                if token.isElement(body)
+                {
+                    bodyDepth = depth
+                }
+                else if not .packaged and depth == 2 and token.isElement("meta") and not token.empty
+                {
+                    metadataStart = scan.offset
+                }
+                else if bodyDepth != Swag.U64.Max and depth == bodyDepth + 1 and token.isElement("page")
+                {
+                    pageDepth = depth
+                    page      = {first: at,
+                                 name: token.attribute("name") orelse "",
+                                 master: token.attribute("master-page-name") orelse "",
+                                 style: token.attribute("style-name") orelse "",
+                                 hidden: token.attribute("visibility") == "hidden"}
+                    .measure(ref page)
+                }
+            }
+
+            if token.kind == .End or token.empty
+            {
+                if depth == pageDepth
+                {
+                    page.end  = scan.offset
+                    pageDepth = Swag.U64.Max
+                    .pages.add(#move page)
+                    if firstOnly
+                    {
+                        return
+                    }
+
+                    if .pages.count > Pptx.DeclaredSlidesLimit
+                    {
+                        fail Errors.OverflowError{tooLarge}
+                    }
+                }
+
+                if depth == 2 and metadataStart != Swag.U64.Max and token.isElement("meta")
+                {
+                    .properties   = Package.DocumentProperties.readOpenDocument(.content[metadataStart until at])
+                    metadataStart = Swag.U64.Max
+                }
+
+                if bodyDepth == depth
+                {
+                    bodyDepth = Swag.U64.Max
+                }
+
+                depth -= 1
+            }
+        }
+
+        if not Swag.isCancelled() and (scan.damaged or .pages.isEmpty())
+        {
+            fail Errors.InvalidFormatError{invalid}
+        }
+    }
+
+    // The first page decides the size of the canvas.
+    mtd measure(page: *PageRange)
+    {
+        let master = .styles.masters.tryFind(page.master)
+        if not master
+        {
+            return
+        }
+
+        let layout = .styles.layouts.tryFind(master.value.layout)
+        if not layout
+        {
+            return
+        }
+
+        page.decimalNumbering = layout.value.decimalNumbering
+        if .pages.isEmpty()
+        {
+            .size = layout.value.size
+        }
+        else
+        {
+            page.geometryLimited = Math.abs(layout.value.size.x - .size.x) > 0.01 or Math.abs(layout.value.size.y - .size.y) > 0.01
+        }
+    }
+
+    mtd const tooLarge()->string => .graphics ? Odg.texts().err_TooLarge : texts().err_TooLarge
+
+    mtd const decodePage(index: u64, textPreview: bool)->Pptx.SlidePage fail
+    {
+        let range = ref .pages[index]
+        var reader: Reader
+        reader.fileName         = .fileName
+        reader.tooLarge         = .tooLarge()
+        reader.archive          = .packaged ? ref .archive : null
+        reader.styles           = ref .styles
+        reader.textPreview      = textPreview
+        reader.width            = .size.x
+        reader.height           = .size.y
+        reader.slideNumber      = index + 1
+        reader.decimalNumbering = range.decimalNumbering
+
+        var background: Paint
+        let paint  = .styles.paint(range.style, "drawing-page")
+        let master = .styles.masters.tryFind(range.master)
+        if master
+        {
+            background = .styles.paint(master.value.style, "drawing-page")
+        }
+
+        background.overlay(ref paint)
+        var page = try reader.page(.content[range.first until range.end], backdrop: ref background)
+        if master and paint.showMaster != .Off
+        {
+            let inherited = try reader.page(master.value.source, true, showPageNumber: not .graphics and background.showPageNumber == .On)
+            page.shapes.insertAt(0, inherited.shapes.toSlice())
+            page.simplified    = page.simplified or inherited.simplified
+            page.omittedImages += inherited.omittedImages
+        }
+
+        let layout = master ? .styles.layouts.tryFind(master.value.layout) : null
+        page.simplified = page.simplified or
+                          paint.limited or
+                          paint.roundedJoin == .On or
+                          (not range.master.isEmpty() and not master)
+        if .graphics
+        {
+            let knownPageSize = not range.geometryLimited and (range.master.isEmpty() or layout != null)
+            page.simplified = page.simplified or range.geometryLimited or (master and master.value.limited)
+            reader.preserveFittedCanvas(ref page, knownPageSize, positionedDrawing: layout != null)
+            .nameDrawingPage(ref page, range, index)
+        }
+        else
+        {
+            var knownPageSize = range.master.isEmpty()
+            if layout
+            {
+                knownPageSize   = Math.abs(layout.value.size.x - reader.width) <= 0.1 and Math.abs(layout.value.size.y - reader.height) <= 0.1
+                page.simplified = page.simplified or not knownPageSize
+            }
+
+            page.simplified = page.simplified or (not range.master.isEmpty() and not layout)
+            reader.preserveFittedCanvas(ref page, knownPageSize, positionedDrawing: true)
+            .nameSlide(ref page, range)
+        }
+
+        if page.shapes.count > 2048 or page.title.count > 4096
+        {
+            fail Errors.OverflowError{.tooLarge()}
+        }
+
+        return page
+    }
+
+    mtd const nameDrawingPage(page: *Pptx.SlidePage, range: *const PageRange, index: u64)
+    {
+        page.title = range.name.isEmpty() ? Format.toString(Pptx.texts().ui_Page, index + 1) : range.name
+        for shape in page.shapes where not shape.plainText.isEmpty() and shape.isTitle()
+        {
+            page.title = shape.plainText
+            page.title.trim()
+            break
+        }
+    }
+
+    mtd const nameSlide(page: *Pptx.SlidePage, range: *const PageRange)
+    {
+        page.title = range.name
+        for shape in page.shapes where not shape.plainText.isEmpty() and shape.placeholderKind != "page-number"
+        {
+            if shape.isTitle() or page.title.isEmpty()
+            {
+                page.title = shape.plainText
+                page.title.trim()
+                break
+            }
+        }
+
+        if range.hidden
+        {
+            page.title = Format.toString(texts().ui_Hidden, page.title)
+        }
+    }
+
+    // Decodes the opening pages and leaves the rest of a long document to `decode`.
+    func open(pages: #move DrawingPages, textPreview, firstOnly: bool)->Pptx.Presentation fail
+    {
+        var result: #returntype
+        result.width      = pages.size.x
+        result.height     = pages.size.y
+        result.properties = pages.properties
+        var decodedBytes = 0_u64
+        var deferred     = false
+        for index in 0 until pages.pages.count
+        {
+            if Swag.isCancelled()
+            {
+                return {}
+            }
+
+            deferred = deferred or index >= Pptx.OpeningSlides or decodedBytes > Pptx.DecodedSlidesBytes
+            var page = try pages.decodePage(index, textPreview or deferred)
+            if deferred
+            {
+                page = page.outline()
+            }
+            else
+            {
+                decodedBytes += page.contentBytes()
+            }
+
+            result.omittedImages += page.omittedImages
+            result.slides.add(#move page)
+        }
+
+        if pages.packaged and not firstOnly
+        {
+            result.properties = Package.DocumentProperties.read(pages.fileName, ref pages.archive)
+        }
+
+        if deferred
+        {
+            result.drawing = #move Shared!{DrawingPages}.create(#move pages)
+        }
+
+        return result
+    }
+}
+
+impl DrawingPages
+{
+    mtd const decode(index: u64)->Pptx.SlidePage fail => try .decodePage(index, textPreview: false)
+}
+
+// The markup of one document fits a share of the memory that is free when it opens.
+private func contentLimit(preview: bool)->u64 => preview ? Pptx.ThumbnailXmlLimit : Package.documentMarkupLimit()
+
+private func previewTooLarge(fileName: string, preview: bool)->bool fail
+{
+    return Swag.isCancelled() or (preview and (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
+}
+
+private func openPackagedPages(archive: #move Archive.Zip, fileName, invalid, tooLarge: string, graphics, textPreview, firstPage: bool)->Pptx.Presentation fail
+{
+    let preview = textPreview or firstPage
+    var pages: DrawingPages
+    pages.fileName      = fileName
+    pages.sourceVersion = archive.sourceVersion
+    pages.archive       = #move archive
+    pages.packaged      = true
+    pages.graphics      = graphics
+
+    // OpenDocument stores the markup of every page in this one member.
+    let parts = Package.PartReader{fileName, ref pages.archive, invalid, tooLarge}
+    pages.content = try parts.text("content.xml", limit: contentLimit(preview))
+    let shared = try parts.text("styles.xml", required: false, limit: contentLimit(preview))
+    if shared.count
+    {
+        try pages.styles.read(shared)
+    }
+
+    try pages.styles.read(pages.content)
+    pages.styles.typography.finish()
+    try pages.index(graphics ? "drawing" : "presentation", invalid, tooLarge, firstOnly: preview)
+    return try DrawingPages.open(#move pages, textPreview, preview)
+}
+
 // Draw pages adapt to the same fitted canvas and text-reading controls as Impress and PowerPoint.
 func loadGraphics(fileName, invalid, tooLarge, encrypted: string, textPreview = false, firstPage = false)->Pptx.Presentation fail
 {
-    if Swag.isCancelled() or ((textPreview or firstPage) and (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
+    if try previewTooLarge(fileName, textPreview or firstPage)
     {
         return {}
     }
 
-    let archive     = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.graphics", invalid, tooLarge, encrypted)
-    let parts       = Package.PartReader{fileName, ref archive, invalid, tooLarge}
-    let content     = try parts.text("content.xml", limit: textPreview or firstPage ? Pptx.ThumbnailXmlLimit : 16 * 1024 * 1024_u64)
-    let styleSource = try parts.text("styles.xml", required: false, limit: textPreview or firstPage ? Pptx.ThumbnailXmlLimit : 8 * 1024 * 1024_u64)
-    return try loadGraphicsSource(fileName, content, styleSource, ref archive, invalid, tooLarge, textPreview, firstPage)
-}
-
-private func loadGraphicsSource(fileName, content, styleSource: string, archive: maybe *const Archive.Zip, invalid, tooLarge: string, textPreview: bool, firstPage = false)->Pptx.Presentation fail
-{
-    var styles: Styles
-    if styleSource.count
-    {
-        try styles.read(styleSource)
-    }
-
-    try styles.read(content)
-    styles.typography.finish()
-
-    var reader: Reader
-    reader.fileName    = fileName
-    reader.archive     = archive
-    reader.styles      = ref styles
-    reader.textPreview = textPreview
-    var result:     Pptx.Presentation
-    var scan                = Package.Scanner.create(content)
-    var token:      Package.Token
-    var depth               = 0_u64
-    var drawing             = Swag.U64.Max
-    var pageAt              = Swag.U64.Max
-    var pageDepth           = Swag.U64.Max
-    var metadataStart       = Swag.U64.Max
-    var pageStyle:  String
-    var masterName: String
-    var pageTitle:  String
-    var pageGeometryLimited = false
-    while true
-    {
-        if Swag.isCancelled()
-        {
-            return {}
-        }
-
-        let at = scan.offset
-        if not scan.next(ref token)
-        {
-            break
-        }
-
-        if token.kind == .Start
-        {
-            depth += 1
-            if token.isElement("drawing")
-            {
-                drawing = depth
-            }
-            else if not textPreview and
-                    not archive and
-                    depth == 2 and
-                    token.isElement("meta") and
-                    not token.empty
-            {
-                metadataStart = scan.offset
-            }
-            else if drawing != Swag.U64.Max and depth == drawing + 1 and token.isElement("page")
-            {
-                pageAt     = at
-                pageDepth  = depth
-                pageStyle  = token.attribute("style-name") orelse ""
-                masterName = token.attribute("master-page-name") orelse ""
-                pageTitle  = token.attribute("name") orelse ""
-                pageGeometryLimited = false
-                if let master = styles.masters.tryFind(masterName)
-                {
-                    if let layout = styles.layouts.tryFind(master.value.layout)
-                    {
-                        if result.slides.isEmpty()
-                        {
-                            reader.width  = layout.value.size.x
-                            reader.height = layout.value.size.y
-                            result.width  = reader.width
-                            result.height = reader.height
-                        }
-                        else if Math.abs(layout.value.size.x - reader.width) > 0.01 or Math.abs(layout.value.size.y - reader.height) > 0.01
-                        {
-                            pageGeometryLimited = true
-                        }
-                    }
-                }
-            }
-        }
-
-        if token.kind == .End or token.empty
-        {
-            if depth == pageDepth
-            {
-                var background: Paint
-                let paint  = styles.paint(pageStyle, "drawing-page")
-                let master = styles.masters.tryFind(masterName)
-                if master
-                {
-                    background = styles.paint(master.value.style, "drawing-page")
-                }
-
-                background.overlay(ref paint)
-                var page = try reader.page(content[pageAt until scan.offset], backdrop: ref background)
-                if master
-                {
-                    if paint.showMaster != .Off
-                    {
-                        let inherited = try reader.page(master.value.source, true)
-                        page.shapes.insertAt(0, inherited.shapes.toSlice())
-                        page.simplified    = page.simplified or inherited.simplified
-                        page.omittedImages += inherited.omittedImages
-                    }
-
-                    page.simplified = page.simplified or master.value.limited
-                }
-
-                let knownPageSize = not pageGeometryLimited and (not masterName.count or (master and styles.layouts.tryFind(master.value.layout)))
-                reader.preserveFittedCanvas(ref page, knownPageSize, positionedDrawing: master and styles.layouts.tryFind(master.value.layout))
-                page.simplified = page.simplified or
-                                  pageGeometryLimited or
-                                  paint.limited or
-                                  paint.roundedJoin == .On or
-                                  (masterName.count > 0 and not master)
-
-                page.title = pageTitle.isEmpty() ? Format.toString(Pptx.texts().ui_Page, result.slides.count + 1) : pageTitle
-                for shape in page.shapes where not shape.plainText.isEmpty()
-                {
-                    if shape.isTitle()
-                    {
-                        page.title = shape.plainText
-                        page.title.trim()
-                        break
-                    }
-                }
-
-                if page.shapes.count > 2048 or page.title.count > 4096
-                {
-                    fail Errors.OverflowError{tooLarge}
-                }
-
-                result.omittedImages += page.omittedImages
-                result.slides.add(page)
-                if textPreview or firstPage
-                {
-                    return result
-                }
-
-                if result.slides.count > 200
-                {
-                    fail Errors.OverflowError{tooLarge}
-                }
-
-                pageAt    = Swag.U64.Max
-                pageDepth = Swag.U64.Max
-            }
-
-            if depth == 2 and metadataStart != Swag.U64.Max and token.isElement("meta")
-            {
-                result.properties = Package.DocumentProperties.readOpenDocument(content[metadataStart until at])
-                metadataStart     = Swag.U64.Max
-            }
-
-            if drawing == depth
-            {
-                drawing = Swag.U64.Max
-            }
-
-            depth -= 1
-        }
-    }
-
-    if scan.damaged or result.slides.isEmpty()
-    {
-        fail Errors.InvalidFormatError{invalid}
-    }
-
-    if let package = archive
-    {
-        result.properties = Package.DocumentProperties.read(fileName, package)
-    }
-
-    return result
+    var archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.graphics", invalid, tooLarge, encrypted)
+    return try openPackagedPages(#move archive, fileName, invalid, tooLarge, true, textPreview, firstPage)
 }
 
 // Flat OpenDocument Graphics stores its page tree and styles in one bounded XML document.
@@ -1812,7 +1949,7 @@ func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false, 
         return {}
     }
 
-    const FlatLimit = 16 * 1024 * 1024_u64
+    let version = catch File.version(fileName) orelse {}
     var content: String
     if textPreview
     {
@@ -1840,7 +1977,7 @@ func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false, 
     else
     {
         let info = try File.info(fileName)
-        if info.size > FlatLimit
+        if info.size > Package.documentMarkupLimit()
         {
             fail Errors.OverflowError{tooLarge}
         }
@@ -1878,7 +2015,15 @@ func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false, 
         fail Errors.InvalidFormatError{invalid}
     }
 
-    return try loadGraphicsSource(fileName, content, String{}, null, invalid, tooLarge, textPreview, firstPage)
+    var pages: DrawingPages
+    pages.fileName      = fileName
+    pages.sourceVersion = version
+    pages.graphics      = true
+    pages.content       = #move content
+    try pages.styles.read(pages.content)
+    pages.styles.typography.finish()
+    try pages.index("drawing", invalid, tooLarge, firstOnly: textPreview or firstPage)
+    return try DrawingPages.open(#move pages, textPreview, textPreview or firstPage)
 }
 
 // Impress pages adapt to the same fitted slide and text-reading controls as PowerPoint.
@@ -1889,182 +2034,11 @@ func load(fileName: string)->Pptx.Presentation fail
 
 func loadPresentation(fileName: string, textPreview: bool, firstPage = false)->Pptx.Presentation fail
 {
-    if Swag.isCancelled() or ((textPreview or firstPage) and (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
+    if try previewTooLarge(fileName, textPreview or firstPage)
     {
         return {}
     }
 
-    let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.presentation", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
-    let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
-
-    // ODP stores all slide markup in this one member. The preview scans only a bounded member
-    // and stops building the presentation after its first page.
-    let content = try parts.text("content.xml", limit: textPreview or firstPage ? Pptx.ThumbnailXmlLimit : 16 * 1024 * 1024_u64)
-    var styles: Styles
-    try styles.read(try parts.text("styles.xml", required: false, limit: textPreview or firstPage ? Pptx.ThumbnailXmlLimit : 8 * 1024 * 1024_u64))
-    try styles.read(content)
-    styles.typography.finish()
-    var reader: Reader
-    reader.fileName    = fileName
-    reader.archive     = ref archive
-    reader.styles      = ref styles
-    reader.textPreview = textPreview
-    var result:     Pptx.Presentation
-    var scan         = Package.Scanner.create(content)
-    var token:      Package.Token
-    var depth        = 0_u64
-    var presentation = Swag.U64.Max
-    var pageAt       = Swag.U64.Max
-    var pageDepth    = Swag.U64.Max
-    var title:      String
-    var hidden       = false
-    var masterName: String
-    var pageStyle:  String
-    while true
-    {
-        if Swag.isCancelled()
-        {
-            return {}
-        }
-
-        let at = scan.offset
-        if not scan.next(ref token)
-        {
-            break
-        }
-
-        if token.kind == .Start
-        {
-            depth += 1
-            if token.isElement("presentation")
-            {
-                presentation = depth
-            }
-            else if presentation != Swag.U64.Max and depth == presentation + 1 and token.isElement("page")
-            {
-                pageAt     = at
-                pageDepth  = depth
-                title      = token.attribute("name") orelse ""
-                hidden     = token.attribute("visibility") == "hidden"
-                masterName = token.attribute("master-page-name") orelse ""
-                pageStyle  = token.attribute("style-name") orelse ""
-                reader.decimalNumbering = true
-                if let master = styles.masters.tryFind(masterName)
-                {
-                    if let layout = styles.layouts.tryFind(master.value.layout)
-                    {
-                        reader.decimalNumbering = layout.value.decimalNumbering
-                        if result.slides.isEmpty()
-                        {
-                            reader.width  = layout.value.size.x
-                            reader.height = layout.value.size.y
-                            result.width  = reader.width
-                            result.height = reader.height
-                        }
-                    }
-                }
-            }
-        }
-
-        if token.kind == .End or token.empty
-        {
-            if depth == pageDepth
-            {
-                var background: Paint
-                var knownPageSize = not masterName.count
-                let paint         = styles.paint(pageStyle, "drawing-page")
-                let master        = styles.masters.tryFind(masterName)
-                if master
-                {
-                    background = styles.paint(master.value.style, "drawing-page")
-                }
-
-                background.overlay(ref paint)
-                reader.slideNumber = result.slides.count + 1
-                var page = try reader.page(content[pageAt until scan.offset], backdrop: ref background)
-                if master
-                {
-                    if paint.showMaster != .Off
-                    {
-                        let inherited = try reader.page(master.value.source, true, showPageNumber: background.showPageNumber == .On)
-                        page.shapes.insertAt(0, inherited.shapes.toSlice())
-                        page.simplified    = page.simplified or inherited.simplified
-                        page.omittedImages += inherited.omittedImages
-                    }
-
-                    if let layout = styles.layouts.tryFind(master.value.layout)
-                    {
-                        knownPageSize   = Math.abs(layout.value.size.x - reader.width) <= 0.1 and Math.abs(layout.value.size.y - reader.height) <= 0.1
-                        page.simplified = page.simplified or not knownPageSize
-                    }
-                }
-
-                reader.preserveFittedCanvas(ref page, knownPageSize, positionedDrawing: true)
-                page.simplified = page.simplified or paint.limited or paint.roundedJoin == .On
-                if not masterName.isEmpty()
-                {
-                    let master = styles.masters.tryFind(masterName)
-                    if not master
-                    {
-                        page.simplified = true
-                    }
-                    else if not styles.layouts.tryFind(master.value.layout)
-                    {
-                        page.simplified = true
-                    }
-                }
-
-                page.title = title
-                for shape in page.shapes where not shape.plainText.isEmpty() and shape.placeholderKind != "page-number"
-                {
-                    if shape.isTitle() or page.title.isEmpty()
-                    {
-                        page.title = shape.plainText
-                        page.title.trim()
-                        break
-                    }
-                }
-
-                if hidden
-                {
-                    page.title = Format.toString(texts().ui_Hidden, page.title)
-                }
-
-                if page.shapes.count > 2048 or page.title.count > 4096
-                {
-                    fail Errors.OverflowError{texts().err_TooLarge}
-                }
-
-                result.omittedImages += page.omittedImages
-                result.slides.add(page)
-                if textPreview or firstPage
-                {
-                    return result
-                }
-
-                if result.slides.count > 200
-                {
-                    fail Errors.OverflowError{texts().err_TooLarge}
-                }
-
-                pageAt    = Swag.U64.Max
-                pageDepth = Swag.U64.Max
-            }
-
-            if presentation == depth
-            {
-                presentation = Swag.U64.Max
-            }
-
-            depth -= 1
-        }
-    }
-
-    if scan.damaged or result.slides.isEmpty()
-    {
-        fail Errors.InvalidFormatError{texts().err_Invalid}
-    }
-
-    result.properties = Package.DocumentProperties.read(fileName, ref archive)
-    return result
+    var archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.presentation", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
+    return try openPackagedPages(#move archive, fileName, texts().err_Invalid, texts().err_TooLarge, false, textPreview, firstPage)
 }

@@ -3,11 +3,13 @@
 
 using Core, Gui, Pixel
 
-// Copies the visible slides or drawing pages so the print worker owns a stable document.
+// Copies the visible slides or drawing pages so the print worker owns a stable document. The worker
+// decodes a deferred slide while it prints it, and keeps none of them.
 struct PrintPages
 {
-    slides:   Array!{SlidePage}
+    deck:     Presentation
     viewport: Math.Point
+    cache:    SlideCache
 }
 
 impl PrintPages
@@ -18,18 +20,20 @@ impl PrintPages
     {
         var result: #returntype
         result.viewport = {presentation.width, presentation.height}
-        result.slides.add(presentation.slides.toSlice())
+        result.deck.slides.add(presentation.slides.toSlice())
+        result.deck.package = presentation.package
+        result.deck.drawing = presentation.drawing
         return result
     }
 }
 
 impl Gui.Print.IPageSource for PrintPages
 {
-    mtd impl pageCount()->u64 => .slides.count
+    mtd impl pageCount()->u64 => .deck.slides.count
 
     mtd impl pageSize(index: u64)->Math.Point fail
     {
-        if index >= .slides.count
+        if index >= .deck.slides.count
         {
             fail Errors.BadParameterError{}
         }
@@ -45,7 +49,17 @@ impl Gui.Print.IPageSource for PrintPages
             return {}
         }
 
-        let html = .slides[index].canvasHtml(.viewport.x, .viewport.y)
+        var html: String
+        if .deck.slides[index].deferred
+        {
+            let page = try .deck.decodeSlide(index, ref .cache)
+            html = page.canvasHtml(.viewport.x, .viewport.y)
+        }
+        else
+        {
+            html = .deck.slides[index].canvasHtml(.viewport.x, .viewport.y)
+        }
+
         let tile = Math.Rectangle{region.x / PointsPerCssPixel, region.y / PointsPerCssPixel,
                                   region.width / PointsPerCssPixel, region.height / PointsPerCssPixel}
         return try HtmlView.renderFixedImage(html, .viewport, tile, scale * PointsPerCssPixel)

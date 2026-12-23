@@ -52,13 +52,8 @@ impl Decoder
             fail reject("unsupported OpImageTexelPointer to a texel that is not a 32-bit integer")
         }
 
-        .op(.TexelPtr)
-        .emit(.slotOf(.word(at, 2)))
-        .emit(.slotOf(.word(at, 3)))
-        .emit(.slotOf(.word(at, 4)))
-        .emit(.wordsOfValue(.word(at, 4)))
-        .emit(.slotOf(.word(at, 5)))
-        .emit(image)
+        .emitIns(.TexelPtr, [.operand(at, 2), .operand(at, 3), .operand(at, 4), .operandWords(at, 4), .operand(at, 5),
+                             image])
     }
 }
 

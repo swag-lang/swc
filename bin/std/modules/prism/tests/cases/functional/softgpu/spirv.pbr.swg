@@ -2,8 +2,6 @@
 
 using Swag, Core
 
-func bits(value: f32)->u32 => cast #bit (u32, value)
-
 // Binds the push constants and the light list of pbr.frag.
 func bindPbr(binds: *TestBindings)
 {
@@ -96,24 +94,9 @@ func bindPbr(binds: *TestBindings)
 {
     var words = loadWords("outp.spv")
 
-    // Header words are 5; patch the first OpFMul, a four word instruction, into OpImageSparseRead.
-    var i       = 5_u64
-    var patched = false
-    while i < words.count
-    {
-        let length = words[i] >> 16
-        let opcode = words[i] & 0xFFFF
-        if opcode == 133
-        {
-            words[i] = (length << 16) | 320
-            patched  = true
-            break
-        }
-
-        i += cast(u64, length)
-    }
-
-    Swag.require(patched)
+    // The first OpFMul, a four word instruction, becomes an OpImageSparseRead.
+    let at = findOp(words.toSlice(), 133)
+    words[at] = (words[at] & 0xFFFF_0000) | 320
     let message = parseFailure(words.toSlice())
     Console.println(message)
     Swag.require(message.contains("ImageSparseRead"))

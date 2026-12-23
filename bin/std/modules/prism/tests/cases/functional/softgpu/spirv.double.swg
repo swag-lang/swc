@@ -163,13 +163,7 @@ using Swag, Core
     discard binds.addBuffer(0, 2, 0, uniforms)
     let out = binds.addZeroBuffer(0, 1, 0, 92)
     discard runCompute(ref binds, "double-storage.spv", [1, 1, 1])
-    var got: Array!{u32}
-    for i in 92_u32
-    {
-        got.add(binds.word(out, i))
-    }
-
-    requireWords(got.toSlice(), expected)
+    requireWords(binds.words(out, 92).toSlice(), expected)
 }
 
 // The second result of Modf and Frexp through a pointer, for a value of 64 bits then two of 16.
@@ -207,17 +201,10 @@ using Swag, Core
     }
 }
 
-// Runs case `which` of `double-faults.comp` on `x`, and returns the message of its only fault, or an
-// empty text.
+// Runs case `which` of `double-faults.comp` on `x`, see [[faultOf]].
 func doubleFault(which: u32, x: f32, loc: Swag.SourceCodeLocation = #callerlocation)->String
 {
-    var module = loadCheckedModule("double-faults.spv", loc)
-    var binds  = TestBindings{}
-    discard binds.addZeroBuffer(0, 1, 0, 2)
-    binds.setPush([which, cast #bit (u32, x)])
-    module.runCompute(unwrap module.entry("main"), ref binds, [1, 1, 1])
-    Swag.require(module.faults().count <= 1)
-    return module.faults().count == 0 ? String.from("") : module.faults()[0].message()
+    return faultOf("double-faults.spv", 2, [which, bits(x)], loc: loc)
 }
 
 // A checked module reports what is undefined on 64-bit floats, and nothing else.
@@ -240,6 +227,5 @@ func doubleFault(which: u32, x: f32, loc: Swag.SourceCodeLocation = #callerlocat
 // A function that GLSL.std.450 does not define on 64 bits is refused when the module is parsed.
 #test
 {
-    let refused = loadWords("double-refused.spv")
-    Swag.require(parseFailure(refused.toSlice()).contains("unsupported GLSL.std.450 instruction Sin on 64-bit floats"))
+    Swag.require(parseFailure(loadWords("double-refused.spv").toSlice()).contains("unsupported GLSL.std.450 instruction Sin on 64-bit floats"))
 }

@@ -107,9 +107,9 @@ public impl EntryPoint
 impl Decoder
 {
     // Returns whether a variable is an output of a mesh shader.
-    mtd isMeshOutput(id, storage: u32)->bool
+    mtd isMeshOutput(id: u32, storage: SpvStorage)->bool
     {
-        if storage != cast(u32, SpvStorage.Output)
+        if storage != .Output
         {
             return false
         }
@@ -127,16 +127,16 @@ impl Decoder
 
     // Returns the storage class whose memory holds a variable: the one of the workgroup for a payload
     // and for an output of a mesh shader, which every invocation of the group can write.
-    mtd variableStorage(id, storage, len: u32)->SpvStorage fail
+    mtd variableStorage(id: u32, storage: SpvStorage, len: u32)->SpvStorage fail
     {
-        if storage == cast(u32, SpvStorage.TaskPayloadWorkgroupEXT)
+        if storage == .TaskPayloadWorkgroupEXT
         {
             return .Workgroup
         }
 
         if not .isMeshOutput(id, storage)
         {
-            return cast(SpvStorage, storage)
+            return storage
         }
 
         if len > 4
@@ -145,28 +145,6 @@ impl Decoder
         }
 
         return .Workgroup
-    }
-
-    // Records an execution mode of a task or mesh entry point.
-    mtd meshMode(modes: *MeshModes, at: u32)
-    {
-        switch .word(at, 2)
-        {
-        case 26:   modes.maxVertices = .word(at, 3)
-        case 5270: modes.maxPrimitives = .word(at, 3)
-        case 27:   modes.topology = .Points
-        case 5269: modes.topology = .Lines
-        case 5298: modes.topology = .Triangles
-        default:   break
-        }
-    }
-
-    // Gives an entry point its execution modes.
-    mtd applyMeshModes(entry: *EntryPoint, modes: MeshModes)
-    {
-        entry.meshTopology  = modes.topology
-        entry.maxVertices   = modes.maxVertices
-        entry.maxPrimitives = modes.maxPrimitives
     }
 
     // Returns whether an interface variable holds a value for each primitive, not for each vertex.
@@ -273,13 +251,13 @@ impl Decoder
         let variable = .ids[id]
         let storage  = .typeOf(variable.type).storage
         let pointee  = .typeOf(variable.type).elem
-        if storage == cast(u32, SpvStorage.TaskPayloadWorkgroupEXT)
+        if storage == .TaskPayloadWorkgroupEXT
         {
             entry.payload = {variable.ptrW1, .typeOf(pointee).words}
             return true
         }
 
-        if entry.stage != .Mesh or storage != cast(u32, SpvStorage.Output)
+        if entry.stage != .Mesh or storage != .Output
         {
             return false
         }
@@ -287,16 +265,15 @@ impl Decoder
         let array = .typeOf(pointee)
         if array.kind != .Array
         {
-            fail reject("a mesh shader output is not an array")
+            fail reject("invalid SPIR-V: a mesh shader output is not an array")
         }
 
         let element = .typeOf(array.elem)
-        var range   = MeshRange{variable.ptrW1, array.words, element.words, .isPerPrimitive(id)}
+        let range   = MeshRange{variable.ptrW1, array.words, element.words, .isPerPrimitive(id)}
         .mod.meshRanges.add(range)
 
-        let first   = entry.leaves.count
-        let builtIn = .decoValue(id, .BuiltIn, NoValue)
-        .addLeaves(entry, array.elem, variable.ptrW1, true, .decoValue(id, .Location, 0), .decoValue(id, .Component), builtIn, .hasDeco(id, .Flat), .hasDeco(id, .NoPerspective), .hasDeco(id, .Centroid), .hasDeco(id, .Sample))
+        let first = entry.leaves.count
+        .addLeaves(entry, array.elem, .interfaceLeaf(id, range.first, output: true))
         let written = element.kind == .Struct ? .writtenMembers(id) : Swag.U64.Max
         for i in first until entry.leaves.count
         {
@@ -334,17 +311,11 @@ impl Decoder
     {
         if opcode == SpvOp.SetMeshOutputsEXT
         {
-            .op(.MeshOutputs)
-            .emit(.slotOf(.word(at, 1)))
-            .emit(.slotOf(.word(at, 2)))
+            .emitIns(.MeshOutputs, [.operand(at, 1), .operand(at, 2)])
             return
         }
 
-        .op(.MeshTasks)
-        .emit(.slotOf(.word(at, 1)))
-        .emit(.slotOf(.word(at, 2)))
-        .emit(.slotOf(.word(at, 3)))
-        .emit(len > 4 ? 1 : 0)
+        .emitIns(.MeshTasks, [.operand(at, 1), .operand(at, 2), .operand(at, 3), len > 4 ? 1 : 0])
         .op(.Terminate)
     }
 }
@@ -596,6 +567,62 @@ private impl Module
     {
         Memory.copy(target, .machine.shared.storage() + leaf.slot + element * leaf.stride, cast(u64, count) * 4)
     }
+
+    // Reads an output of vertex `index` of the workgroup that ran last.
+    mtd readVertexLeaf(leaf: *const InterfaceLeaf, index: u32, vertex: *VertexOutputs)
+    {
+        switch leaf.builtIn
+        {
+        case NoValue:
+            if leaf.location < MaxLocations
+            {
+                .readLeaf(leaf, index, leaf.words, vertex.varyings.buffer + leaf.location * 4 + leaf.component)
+            }
+
+        case cast(u32, SpvBuiltIn.Position):
+            .readLeaf(leaf, index, 4, cast([*] u32, cast(*void, vertex.position.buffer)))
+
+        case cast(u32, SpvBuiltIn.PointSize):
+            .readLeaf(leaf, index, 1, cast([*] u32, cast(*void, ref vertex.pointSize)))
+
+        case cast(u32, SpvBuiltIn.ClipDistance):
+            .readLeaf(leaf, index, Math.min(leaf.words, 8), cast([*] u32, cast(*void, vertex.clipDistance.buffer)))
+
+        default:
+            break
+        }
+    }
+
+    // Reads an output of primitive `index` of the workgroup that ran last.
+    mtd readPrimitiveLeaf(leaf: *const InterfaceLeaf, index: u32, primitive: *MeshPrimitive)
+    {
+        if leaf.builtIn == NoValue
+        {
+            if leaf.location < MaxLocations
+            {
+                .readLeaf(leaf, index, leaf.words, primitive.varyings.buffer + leaf.location * 4 + leaf.component)
+            }
+
+            return
+        }
+
+        if isPrimitiveIndices(leaf.builtIn)
+        {
+            .readLeaf(leaf, index, leaf.words, primitive.vertices.buffer)
+            return
+        }
+
+        var value: [1] u32
+        .readLeaf(leaf, index, 1, value.buffer)
+        switch cast(SpvBuiltIn, leaf.builtIn)
+        {
+        case SpvBuiltIn.CullPrimitiveEXT: primitive.culled = value[0] != 0
+        case SpvBuiltIn.PrimitiveId:      primitive.primitiveId = value[0]
+        case SpvBuiltIn.Layer:            primitive.layer = value[0]
+        case SpvBuiltIn.ViewportIndex:    primitive.viewportIndex = value[0]
+        default: break
+        }
+    }
 }
 
 public impl Module
@@ -696,65 +723,6 @@ public impl Module
             {
                 primitive.culled = primitive.culled or primitive.vertices[i] >= vertices
             }
-        }
-    }
-}
-
-private impl Module
-{
-    // Reads an output of vertex `index` of the workgroup that ran last.
-    mtd readVertexLeaf(leaf: *const InterfaceLeaf, index: u32, vertex: *VertexOutputs)
-    {
-        switch leaf.builtIn
-        {
-        case NoValue:
-            if leaf.location < MaxLocations
-            {
-                .readLeaf(leaf, index, leaf.words, vertex.varyings.buffer + leaf.location * 4 + leaf.component)
-            }
-
-        case cast(u32, SpvBuiltIn.Position):
-            .readLeaf(leaf, index, 4, cast([*] u32, cast(*void, vertex.position.buffer)))
-
-        case cast(u32, SpvBuiltIn.PointSize):
-            .readLeaf(leaf, index, 1, cast([*] u32, cast(*void, ref vertex.pointSize)))
-
-        case cast(u32, SpvBuiltIn.ClipDistance):
-            .readLeaf(leaf, index, Math.min(leaf.words, 8), cast([*] u32, cast(*void, vertex.clipDistance.buffer)))
-
-        default:
-            break
-        }
-    }
-
-    // Reads an output of primitive `index` of the workgroup that ran last.
-    mtd readPrimitiveLeaf(leaf: *const InterfaceLeaf, index: u32, primitive: *MeshPrimitive)
-    {
-        if leaf.builtIn == NoValue
-        {
-            if leaf.location < MaxLocations
-            {
-                .readLeaf(leaf, index, leaf.words, primitive.varyings.buffer + leaf.location * 4 + leaf.component)
-            }
-
-            return
-        }
-
-        if isPrimitiveIndices(leaf.builtIn)
-        {
-            .readLeaf(leaf, index, leaf.words, primitive.vertices.buffer)
-            return
-        }
-
-        var value: [1] u32
-        .readLeaf(leaf, index, 1, value.buffer)
-        switch cast(SpvBuiltIn, leaf.builtIn)
-        {
-        case SpvBuiltIn.CullPrimitiveEXT: primitive.culled = value[0] != 0
-        case SpvBuiltIn.PrimitiveId:      primitive.primitiveId = value[0]
-        case SpvBuiltIn.Layer:            primitive.layer = value[0]
-        case SpvBuiltIn.ViewportIndex:    primitive.viewportIndex = value[0]
-        default: break
         }
     }
 }

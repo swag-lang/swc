@@ -42,7 +42,7 @@ private func createFails(desc: TextureDesc)->bool
     // A new texture is zero.
     let zero  = makeTexture2D(.Rgba32Float, 2, 2)
     let first = zero.fetchFloat(1, 1, 0, 0, 0, 0)
-    Swag.require(bitsOf(first.x) == 0 and bitsOf(first.w) == 0)
+    Swag.require(bits(first.x) == 0 and bits(first.w) == 0)
 }
 
 #test
@@ -59,8 +59,8 @@ private func createFails(desc: TextureDesc)->bool
     requireBytes(texture.readBytes(0, 0), bytes)
     let texel = texture.fetchFloat(2, 1, 0, 0, 0, 0)
     let at    = (1 * 4 + 2) * 4
-    Swag.require(bitsOf(texel.x) == bitsOf(cast(f32, bytes[at]) / 255))
-    Swag.require(bitsOf(texel.w) == bitsOf(cast(f32, bytes[at + 3]) / 255))
+    Swag.require(bits(texel.x) == bits(cast(f32, bytes[at]) / 255))
+    Swag.require(bits(texel.w) == bits(cast(f32, bytes[at + 3]) / 255))
 
     // A wrong size, level or layer is refused and changes nothing.
     var refused = false
@@ -191,7 +191,7 @@ private func createFails(desc: TextureDesc)->bool
     // Clear sets every texel and sample, and stores outside the image are ignored.
     var texture = expect Texture.create({format: .Rgba8, width: 3, height: 2, samples: 2})
     texture.clear(0, 0, {1, 0, 0, 1})
-    Swag.require(bitsOf(texture.fetchFloat(2, 1, 0, 0, 0, 1).x) == bitsOf(1))
+    Swag.require(bits(texture.fetchFloat(2, 1, 0, 0, 0, 1).x) == bits(1))
     texture.storeFloat(3, 0, 0, 0, 0, 0, {0, 1, 0, 1})
     texture.storeFloat(-1, 0, 0, 0, 0, 0, {0, 1, 0, 1})
     for y in 2_s32

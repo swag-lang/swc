@@ -26,12 +26,13 @@ enum TokenKind
     Text
 }
 
-// A bounded XML token. Empty elements have no separate end token.
+// A bounded XML token. Empty elements have no separate end token. Names borrow the scanner's source.
 struct Token
 {
     kind:      TokenKind
-    name:      String
-    nameStart: u64     // Source byte offset for the name of an opening or closing tag.
+    name:      string = ""
+    localName: string = ""     // `name` without its namespace prefix.
+    nameStart: u64             // Source byte offset for the name of an opening or closing tag.
     text:      String
     empty:     bool
 
@@ -42,8 +43,9 @@ impl Token
 {
     private mtd clear()
     {
-        .kind = .Start
-        .name.clear()
+        .kind      = .Start
+        .name      = ""
+        .localName = ""
         .nameStart = 0
         .text.clear()
         .empty = false
@@ -51,17 +53,8 @@ impl Token
     }
 
     // Matches a qualified element name by its local part.
-    mtd const isElement(name: string)->bool
-    {
-        let source = .name.toSlice()
-        var start  = 0_u64
-        for value, index in source where value == ':'_u8
-        {
-            start = index + 1
-        }
-
-        return cast(string, source[start to ]) == name
-    }
+    #[Swag.Inline]
+    mtd const isElement(name: string)->bool => .localName == name
 
     // Returns one attribute by its qualified or local name. The view borrows the token or
     // its scanner's source.
@@ -101,6 +94,17 @@ struct Scanner
     offset:  u64
     damaged: bool
     allowDocumentType: bool     // Skips one DOCTYPE without an internal subset; external identifiers are never read.
+}
+
+private func localNameOf(name: string)->string
+{
+    var start = 0_u64
+    for value, index in cast([..] const u8, name) where value == ':'_u8
+    {
+        start = index + 1
+    }
+
+    return start < name.count ? name[start to] : ""
 }
 
 private impl Scanner
@@ -405,6 +409,7 @@ impl Scanner
             }
 
             token.name      = .source[start until end]
+            token.localName = localNameOf(token.name)
             token.nameStart = start
 
             while .offset < .source.count

@@ -129,6 +129,44 @@ func requireFile(name: string, format: Subtitle.PictureFormat, language: string,
         Expected{7.0140, 8.6751, 720, 480, 0xFB03D361}])
 }
 
+// The same units in MP4, whose descriptor stores the palette in another color space.
+#test
+{
+    let reader = expect Reader.open(videoFixturePath("fate-vobsub.mp4"))
+    var other  = expect Reader.open(videoFixturePath("fate-vobsub-zlib.mkv"))
+    for 10_000 where not other.pictureSubtitleTrackCount()
+    {
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(reader.pictureSubtitleTrackCount() == 1 and reader.subtitleTrackCount() == 0)
+    let info = unwrap reader.pictureSubtitleTrackInfo(0)
+    Swag.require(info.isPlayable and info.kind == .Subtitle)
+    let track    = unwrap reader.pictureSubtitleTrack(0)
+    let expected = unwrap other.pictureSubtitleTrack(0)
+    Swag.require(track.sourceFormat() == .VobSub and track.cueCount() == 5)
+    for index in track.cueCount()
+    {
+        let cue  = unwrap track.cue(index)
+        let same = unwrap expected.cue(index)
+        Swag.require(Math.abs(cue.startSeconds - same.startSeconds) < 0.002)
+        Swag.require(Math.abs(cue.endSeconds - same.endSeconds) < 0.002)
+
+        let picture = expect track.decode(index)
+        let model   = expect expected.decode(index)
+        Swag.require(picture.canvasWidth == 720 and picture.canvasHeight == 480)
+        Swag.require(picture.parts.count == 1 and model.parts.count == 1)
+        Swag.require(picture.parts[0].x == model.parts[0].x and picture.parts[0].y == model.parts[0].y)
+        let pixels = picture.parts[0].image.pixels.toSlice()
+        let wanted = model.parts[0].image.pixels.toSlice()
+        Swag.require(pixels.count == wanted.count)
+        for value, at in pixels
+        {
+            Swag.require(Math.abs(cast(s32, value) - cast(s32, wanted[at])) <= (at & 3 == 3 ? 0 : 6))
+        }
+    }
+}
+
 // Live subtitles of a broadcast, whose pages build on the ones before them.
 #test
 {

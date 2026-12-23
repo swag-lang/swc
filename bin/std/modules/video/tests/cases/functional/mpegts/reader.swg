@@ -546,16 +546,18 @@ func moveTrack(bytes: *Array!{u8}, source, target: u32)
                   {first: HevcName, second: "ffmpeg-ts-hevc-main10", moves: false},
                   {first: "ffmpeg-ts-hevc-main10", second: HevcName, moves: true}]
     {
-        var bytes  = fixtureBytes(entry.first)
+        let first  = fixtureBytes(entry.first)
         var second = fixtureBytes(entry.second)
-        var before = expect Reader.openMemory("first.ts", bytes.toSlice())
-        var after  = expect Reader.openMemory("second.ts", second.toSlice())
+        let still  = second
+        var before = expect Reader.openMemory("first.ts", first.toSlice())
+        var after  = expect Reader.openMemory("second.ts", still.toSlice())
         let cut    = before.frameCount()
         if entry.moves
         {
             moveTrack(ref second, PicturePid, 0x105)
         }
 
+        var bytes = first
         bytes.add(second.toSlice())
         var reader = expect Reader.openMemory("joined.ts", bytes.toSlice())
         let count  = reader.frameCount()

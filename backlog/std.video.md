@@ -344,7 +344,9 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.051 — Play the ordered editions of Matroska files
 
 - Evidence: `ChapterInfo.isOrdered` marks the chapters of an ordered edition, which a reader lists and
-  does not play. A chapter that names another segment is left out, and nothing says so.
+  does not play. A chapter that names another segment is left out, and nothing says so. Chapters
+  stored behind the media without a seek table are not found in a file with neither sound nor text,
+  since nothing walks it in the background.
   [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
 - Decision: whether `Reader` maps such an edition onto one timeline of its own, or a player jumps from
   chapter to chapter.

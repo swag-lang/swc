@@ -815,7 +815,7 @@ impl Reader
     // Returns the number of chapters the container declares, nested ones included.
     //
     // A Matroska file can store its chapters and attachments behind its media without saying so. They
-    // are then listed once the background index of its sound has read the whole file.
+    // are then listed once the background index of its sound and text has read the whole file, and never when it has neither.
     mtd const chapterCount()->u32
     {
         let lists = .containerLists()

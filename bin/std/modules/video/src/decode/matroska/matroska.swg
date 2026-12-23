@@ -1643,6 +1643,7 @@ private impl Layout
 
             let offset  = cursor.position
             let element = try .readSegmentElement(cursor, segment)
+            .noteList(element)
             switch element.id
             {
             case InfoId:

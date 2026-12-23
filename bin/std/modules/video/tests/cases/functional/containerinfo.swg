@@ -143,7 +143,7 @@ const NestedChapters = [
 // The chapters of an ordered edition say so.
 #test
 {
-    const DefaultFlag = [0x45_u8, 0xDB, 0x81, 1]
+    const DefaultFlag = [0x45_u8, 0xDB, 0x10, 0x00, 0x00, 0x01, 1]
     var bytes = expect File.readAllBytes(videoFixturePath("h264-chapters-attachments.mkv").toString())
     let flag  = Utf8.indexOf(bytes.toSlice(), cast(string, DefaultFlag), 0)
     Swag.require(flag != Swag.U64.Max)

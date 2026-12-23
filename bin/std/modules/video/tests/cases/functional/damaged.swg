@@ -73,7 +73,9 @@ func samePlanes(a, b: *const PlanarFrame)->bool
 
 func readPictures(name: string)->Array!{PlanarFrame}
 {
-    var reader = expect Reader.open(videoFixturePath(name))
+    // A Matroska file states its frame count only when it is indexed whole, as in memory.
+    let bytes  = expect File.readAllBytes(videoFixturePath(name))
+    var reader = expect Reader.openMemory(name, bytes.toSlice())
     var pictures: Array!{PlanarFrame}
     pictures.resize(reader.frameCount())
     for index in pictures.count

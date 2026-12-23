@@ -2277,13 +2277,14 @@ func refreshPictureSubtitle(view: *Film.Panel)
                   {index: 17, width: 84, height: 64},
                   {index: 21, width: 96, height: 64}]
     {
-        view.seekFrame(entry.index)
+        let index = cast(u64, entry.index)
+        view.seekFrame(index)
         waitForVideoFrame(view)
-        Swag.require(view.frameIndex == entry.index)
+        Swag.require(view.frameIndex == index)
         let shape = view.imageView.contentRect()
         Swag.require(Math.isEqualEpsilon(shape.width / shape.height, cast(f32, entry.width) / cast(f32, entry.height), 0.001))
 
-        let exported = expect Film.decodeShownFrame(path, entry.index)
+        let exported = expect Film.decodeShownFrame(path, index)
         Swag.require(exported.width == entry.width and exported.height == entry.height)
     }
 

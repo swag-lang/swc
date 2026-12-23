@@ -4,7 +4,7 @@
 using Core
 
 // Holds one argument of a call.
-private struct CallArgument
+struct CallArgument
 {
     node:        NodeId      // Its value in the source, or zero for the receiver
     name:        NameId      // Parameter it names, or zero
@@ -16,14 +16,14 @@ private struct CallArgument
 }
 
 // Tells why a function that is generic or has constraints cannot take a call.
-private struct Rejection
+struct Rejection
 {
     function: u32     // The function
     reason:   DiagnosticId     // Error that calling it alone would report
 }
 
 // Holds the pieces of a call while the function it reaches is chosen.
-private struct CallSite
+struct CallSite
 {
     node:        NodeId                   // The whole call
     calleeNode:  NodeId                   // What is called
@@ -32,6 +32,8 @@ private struct CallSite
     destination: Operand                  // Where the result can be built
     explicit:    maybe [..] const u32     // Generic arguments between braces, or null
     rejected:    Array!{Rejection}        // Generic functions that refused the call
+    given:       Operand                  // Generic argument that an operator gives
+    isCommuted:  bool                     // The receiver is written after the other operand
 }
 
 func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
@@ -169,7 +171,7 @@ private func findCallee(body: *Body, site: *CallSite, node: NodeId)->Operand
     }
 
     let isOptional = tree.node(node).flags & NodeFlag.MemberOptional != 0
-    let left       = isOptional ? requirePresent(body, node) : evaluate(body, tree.child(node, Slot.MemberAccessExpr.Left))
+    let left       = isOptional ? requirePresent(body, node) : evaluatePlace(body, tree.child(node, Slot.MemberAccessExpr.Left))
     if left.kind == .Scope and
        body.qualified.isValue() and
        body.program.symbols[left.first].kind == .Implementation
@@ -234,7 +236,7 @@ private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected
     return body.reject(.SemaErrCannotComputeAutoScope, name, {"value", program.names.get(id)})
 }
 
-private func hasCallee(body: *Body, type: TypeId, name: NameId)->bool
+func hasCallee(body: *Body, type: TypeId, name: NameId)->bool
 {
     let record = body.typeOf(type)
     let target = TypeTable.isAddress(record.kind) ? record.element : type
@@ -330,7 +332,7 @@ private func findMethod(body: *Body, site: *CallSite, subject: Operand, node: No
 }
 
 // Returns the `using` field whose type has a function of this name, or `Nothing`.
-private func lender(body: *Body, subject: Operand, name: NameId)->Operand
+func lender(body: *Body, subject: Operand, name: NameId)->Operand
 {
     let program = body.program
     let kind    = body.kindOf(subject.type)
@@ -357,7 +359,7 @@ private func lender(body: *Body, subject: Operand, name: NameId)->Operand
 // Overloads
 
 // Returns the parameter each argument is for in `order`, or tells why the function cannot take them.
-private func matchArguments(body: *Body, site: *const CallSite, function: u32, order: *Array!{u32}, problem: maybe *bool = null)->bool
+func matchArguments(body: *Body, site: *const CallSite, function: u32, order: *Array!{u32}, problem: maybe *bool = null)->bool
 {
     let params = body.program.paramsOf(function)
     order.clear()
@@ -671,7 +673,7 @@ private func narrowFitting(body: *Body, site: *CallSite, fitting: *Array!{u32})-
 // Returns the function that a call reaches in `function`, which is another one when it is generic.
 //
 // Returns `NoValue` after an error. One that takes another number of arguments is returned as it is.
-private func specializeFor(body: *Body, function: u32, site: *CallSite)->u32
+func specializeFor(body: *Body, function: u32, site: *CallSite)->u32
 {
     let program = body.program
     let info    = deref program.function(function)
@@ -694,12 +696,13 @@ private func specializeFor(body: *Body, function: u32, site: *CallSite)->u32
     }
 
     request.explicit = site.explicit
+    request.given    = site.given
     request.order    = #move order
     return specialize(body, function, ref request)
 }
 
 // Evaluates the arguments that have a type of their own, and returns whether they are all right.
-private func evaluateArguments(body: *Body, site: *CallSite)->bool
+func evaluateArguments(body: *Body, site: *CallSite)->bool
 {
     var isRight = true
     for ref argument in site.arguments where argument.node != 0
@@ -768,7 +771,7 @@ private func takesReceiver(program: *Program, function: u32, site: *const CallSi
     return known.receiver == Native.Invalid or known.paramCount != 0 and program.params[known.firstParam].isMe
 }
 
-private func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool
+func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool
 {
     var order: Array!{u32}
     discard matchArguments(body, site, function, ref order)
@@ -807,6 +810,11 @@ private func isForwarded(site: *const CallSite, first: u32, param: Parameter)->b
 private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, type: TypeId, isOpen: bool)->bool
 {
     let argument = ref site.arguments[index]
+    if argument.value.kind == .Code
+    {
+        return body.kindOf(type) == .Code
+    }
+
     if body.kindOf(type) == .Code or isCodeNode(body.tree(), argument.node)
     {
         return body.kindOf(type) == .Code and not argument.isEvaluated
@@ -846,7 +854,7 @@ private func switchContextual(body: *Body, node: NodeId, kind: TypeKind)->bool
 //
 // The first argument that converts more directly decides, then the parameters that keep their
 // default value, then being generic, and the receiver last.
-private func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
+func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
 {
     let program = body.program
     let start   = site.hasReceiver ? 1_u64 : 0_u64
@@ -937,7 +945,7 @@ private func fitOf(body: *Body, argument: *const CallArgument, param: Parameter)
     return isAsked ? isSame ? 3 : 2 : isSame ? 1 : 0
 }
 
-private func isExact(body: *Body, value: Operand, type: TypeId)->bool
+func isExact(body: *Body, value: Operand, type: TypeId)->bool
 {
     if value.type == type
     {
@@ -952,7 +960,7 @@ private func isExact(body: *Body, value: Operand, type: TypeId)->bool
 }
 
 // Tells why each candidate cannot take the arguments: first those that a type stops, then the others.
-private func noteCandidates(body: *Body, site: *const CallSite, candidates: [..] const u32)
+func noteCandidates(body: *Body, site: *const CallSite, candidates: [..] const u32)
 {
     let program = body.program
     var others: Array!{u32}
@@ -1110,8 +1118,41 @@ private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
     return accepts(body.program, value, type, {})
 }
 
-// Converts the value written before the dot to the first parameter, taking its address if needed.
-private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: NodeId, callee: NameId)->Operand
+// Returns whether the code of a method has an assignment to a field of its receiver.
+private func writesReceiver(program: *Program, function: u32)->bool
+{
+    let info = deref program.function(function)
+    let tree = program.treeOf(info.unit)
+    var nodes: Array!{u32}
+    nodes.add(info.node)
+    while not nodes.isEmpty()
+    {
+        let node = nodes.back()
+        nodes.removeBack()
+        if tree.kindOf(node) == .AssignStmt
+        {
+            var root = tree.child(node, Slot.AssignStmt.Left)
+            while tree.kindOf(root) == .MemberAccessExpr or tree.kindOf(root) == .IndexExpr
+            {
+                root = tree.slot(root, 0)
+            }
+
+            let isMe = tree.kindOf(root) == .Identifier and program.tokenText(info.unit, tree.node(root).token) == "me"
+            if isMe or tree.kindOf(root) == .AutoMemberAccessExpr
+            {
+                return true
+            }
+        }
+
+        tree.children(node, ref nodes)
+    }
+
+    return false
+}
+
+// Converts the value written before the dot to the first parameter of a function, taking its address
+// if needed.
+private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: NodeId, function: u32)->Operand
 {
     let program = body.program
     let record  = deref body.typeOf(type)
@@ -1120,15 +1161,18 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
         return Operand.value(type, body.pair(value).first)
     }
 
+    let callee  = program.symbols[program.function(function).symbol].name
     if record.kind != .Pointer or record.element != value.type
     {
         return convert(body, value, type, node, {role: .Argument, name: program.names.intern("me"), callee: callee, index: 1})
     }
 
-    // Nothing else sees what a method does to a temporary value.
-    if not (record.flags & .Const) and not (value.flags & (OperandFlags.Mutable | .Temporary))
+    // What a method does to a temporary value would be lost, unless the value has an end of its own.
+    let isLost = value.flags & .Temporary and value.kind != .Data
+    let isKept = isLost and (lifetimeOf(program, value.type) != .Zero or not writesReceiver(program, function))
+    if not (record.flags & .Const) and not (value.flags & .Mutable) and not isKept
     {
-        let source = program.typeName(program.types.pointerTo(value.type, .Const))
+        let source = program.typeName(isLost ? value.type : program.types.pointerTo(value.type, .Const))
         let name   = program.names.get(callee)
         return body.reject(.SemaErrCannotCastConst, node, {"type", source}, {"requested-type", program.typeName(type)}, {"receiver-fn", name})
     }
@@ -1149,7 +1193,7 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
     return Operand.value(type, body.addressOf(copy))
 }
 
-private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
+func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 {
     let program = body.program
     let index   = specializeFor(body, function, site)
@@ -1239,7 +1283,7 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
         if i == 0 and site.hasReceiver
         {
-            value = convertReceiver(body, value, param.type, site.calleeNode, symbol.name)
+            value = convertReceiver(body, value, param.type, site.calleeNode, index)
         }
         else
         {
@@ -1428,7 +1472,9 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
         let param = deref ref program.params[info.firstParam + place]
         if body.kindOf(param.type) == .Code
         {
-            values[place] = captureCode(body, argument.node, ref param)
+            values[place] = argument.value.kind == .Code
+                            ? typeCode(body, argument.value, ref param)
+                            : captureCode(body, argument.node, ref param)
             isWrong       = isWrong or values[place].isError()
             continue
         }
@@ -1441,7 +1487,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
         var value = argument.isEvaluated ? argument.value : evaluateGiven(body, argument.node, param.type)
         if i == 0 and site.hasReceiver
         {
-            value = convertReceiver(body, value, param.type, site.calleeNode, symbol.name)
+            value = convertReceiver(body, value, param.type, site.calleeNode, index)
         }
         else
         {

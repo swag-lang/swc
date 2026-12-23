@@ -316,12 +316,20 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         first = next
     }
 
+    // The passes that follow the values of a program are not written yet, nor the notes they add.
+    var isPartial = false
+    for ref item in expected.items where not item.isMet
+    {
+        isPartial = isPartial or Utf8.contains(cast([..] const u8, item.text), "sanity_")
+    }
+
     // The semantic layer leaves out a source whose `#global if` needs the program to be known.
     for ref item in expected.items where not item.isMet and not unit.tokens.skipped
     {
-        // The passes that follow the values of a program are not written yet.
-        let cause = Format.toString("expected '%' did not come", item.text)
-        if isMissingId(item.text) or Utf8.contains(cast([..] const u8, item.text), "sanity_")
+        let text   = cast([..] const u8, item.text)
+        let isLate = Utf8.contains(text, "sanity_") or (isPartial and Utf8.contains(text, "_note_"))
+        let cause  = Format.toString("expected '%' did not come", item.text)
+        if isMissingId(item.text) or isLate
         {
             return {.Refused, placed(ref file, item.start, item.length, cause), "a message that this compiler does not have", 0}
         }

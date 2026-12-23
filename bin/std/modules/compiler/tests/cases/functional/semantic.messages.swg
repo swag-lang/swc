@@ -107,7 +107,7 @@
 {
     let source =
         """struct S { x: s32 }
-           impl S { mtd const opCount()->u64 => 3 }
+           impl S { mtd opSet(value: s32) {} }
            #main
            {
                let s = S{1}
@@ -119,7 +119,7 @@
                Swag.print(s.count)
            }"""
     let expected =
-        """2:20 sema_err_not_supported: the special function 'opCount' is not supported yet by this compiler"""
+        """2:14 sema_err_not_supported: the special function 'opSet' is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 

@@ -19,6 +19,7 @@ struct CodeSite
 struct CodeValue
 {
     node:      NodeId       // Block or expression
+    condition: NodeId       // Condition that a loop puts before it, or zero
     binders:   u32          // List of the names the caller gives to its parameters, or zero
     signature: NodeId       // `#code` type of the parameter that holds it, in the source of its macro
     result:    TypeId       // Type of its value, or `Void`
@@ -218,6 +219,15 @@ func captureCode(body: *Body, node: NodeId, param: *const Parameter)->Operand
     return {kind: .Code, type: param.type, first: cast(u32, body.codes.count - 1)}
 }
 
+// Gives the code that an operator passes the type that a parameter asks for.
+func typeCode(body: *Body, code: Operand, param: *const Parameter)->Operand
+{
+    let known = ref body.codes[code.first]
+    known.signature = param.typeNode
+    known.result    = body.typeOf(param.type).element
+    return {kind: .Code, type: param.type, first: code.first}
+}
+
 // Returns the names of the caller, or of the macro, for the parameters of a code.
 private func paramsOfCode(body: *Body, code: *const CodeValue)->[..] const u32
 {
@@ -354,7 +364,19 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
     body.view       = view
     body.scopeStart = start
     var result = Operand.nothing()
-    if code.result == Native.Void
+    if code.condition != 0
+    {
+        let chosen = body.builder.addBlock()
+        let after  = body.builder.addBlock()
+        discard lowerCondition(body, code.condition, chosen, after)
+        let facts = saveFacts(body)
+        body.builder.begin(chosen)
+        applyFacts(body, code.condition, true)
+        lowerStatement(body, code.node)
+        restoreFacts(body, ref facts)
+        beginAfter(body.builder, after)
+    }
+    else if code.result == Native.Void
     {
         lowerStatement(body, code.node)
     }
@@ -404,7 +426,7 @@ func lowerReplaced(body: *Body, index: u64, isContinue: bool)
 // Expansion
 
 // Remembers the function around, which the code given to a macro goes back to.
-private func startExpansions(body: *Body)
+func startExpansions(body: *Body)
 {
     if not body.expansions.isEmpty()
     {

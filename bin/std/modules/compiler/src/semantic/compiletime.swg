@@ -19,6 +19,7 @@ private struct Image
     sources:  Array!{u32}     // Function of the program each one comes from
     places:   HashTable!{u32, u32}     // The opposite
     dataSize: u64             // Bytes of the module data that belong to the program
+    isPlain:  bool            // The result holds no address of a function
 }
 
 // Reads the result of an evaluation from the memory of the interpreter.
@@ -215,6 +216,8 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     image.sources.add(NoValue)
     image.module.functions.add(#move body.builder.target)
     body.builder.start("", .Void)
+    let kind = program.types.storageKind(value.type)
+    image.isPlain = TypeTable.isNumeric(kind) or kind == .Bool or kind == .Rune or kind == .String or kind == .Enum
     if not gather(body, ref image, node)
     {
         return Operand.error()
@@ -232,7 +235,8 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     let check = interpreter.load(ref image.module)
     if not check.isValid()
     {
-        return body.unsupported(node, "this compile-time evaluation")
+        // The code that uses a declaration already reported is not complete.
+        return program.errors != 0 ? Operand.error() : body.unsupported(node, "this compile-time evaluation")
     }
 
     for i in program.module.hosts.count
@@ -268,13 +272,23 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
 {
     let program = body.program
     var i       = 0_u64
+    var needed  = Swag.U64.Max
+    var isPlain = image.isPlain
     while i < image.module.functions.count
     {
         for j in image.module.functions[i].code.count
         {
             let inst = image.module.functions[i].code[j]
+            isPlain = isPlain and inst.op != .CallIndirect
             if inst.op == .Call or inst.op == .FuncAddress
             {
+                // What only the data refers to is not expected to run.
+                if i >= needed and not isIncludable(program, inst.a)
+                {
+                    disable(ref image.module.functions[i])
+                    break
+                }
+
                 let place = include(body, image, inst.a, node)
                 if place == NoValue
                 {
@@ -286,7 +300,7 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
         }
 
         i += 1
-        if i == image.module.functions.count
+        if i == image.module.functions.count and not isPlain
         {
             if not updateLate(body, image, node)
             {
@@ -294,6 +308,7 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
             }
 
             // Data can hold the address of any function.
+            needed = Math.min(needed, i)
             for j in program.module.relocations.count
             {
                 let relocation = program.module.relocations[j]
@@ -350,10 +365,36 @@ private func updateLate(body: *Body, image: *Image, node: NodeId)->bool
     return true
 }
 
-// Returns whether the address of a function can be in the data without a cycle.
+// Replaces the code of a function that cannot be called by a trap.
+private func disable(function: *IrFunction)
+{
+    let first = function.code[0]
+    function.code.clear()
+    function.blocks.clear()
+    function.arguments.clear()
+    let block = function.addBlock()
+    function.beginBlock(block)
+    function.emit(block, {
+        op: .Trap,
+        dst: NoValue,
+        a: NoValue,
+        b: NoValue,
+        position: first.position,
+        imm: trapNumber(.Unreachable)})
+}
+
+// Returns whether a function whose address is in the data can be called: it needs no value being
+// computed, and has no error.
 private func isIncludable(program: *Program, target: u32)->bool
 {
-    return program.function(program.owners[target]).bodyState != .Running
+    let index = program.owners[target]
+    if program.function(index).bodyState == .Running
+    {
+        return false
+    }
+
+    writeFunction(program, index)
+    return program.function(index).bodyState != .Failed
 }
 
 // Returns the place of a function of the program in an image, or `NoValue` after an error.

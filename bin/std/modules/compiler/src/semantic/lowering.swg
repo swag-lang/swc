@@ -101,6 +101,20 @@ namespace Swag
         NaN = 0x0040, Unreachable = 0x0080, Null = 0x0100, Memory = 0x0200, Expect = 0x0400, Lifecycle = 0x0800
         Assert = 0x1000, Assume = 0x2000, ValueBorrow = 0x4000, None = 0x0000, All = 0xFFFF
     }
+    enum Operator
+    {
+        Add, Sub, Mul, Div, Mod, BitAnd, BitOr, BitXor, Shl, Shr, Not, Pos, Neg, BitNot, AddAssign, SubAssign
+        MulAssign, DivAssign, ModAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign
+    }
+    impl Operator
+    {
+        mtd symbol()->string
+        {
+            const Symbols = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "not", "+", "-", "~",
+                             "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="]
+            return Symbols[cast(u32, deref me)]
+        }
+    }
     struct BaseError { message: maybe string }
     struct SystemError
     {

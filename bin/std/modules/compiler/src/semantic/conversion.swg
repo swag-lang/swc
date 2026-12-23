@@ -25,6 +25,7 @@ struct CastContext
     name:    NameId       // Declaration the value is for
     callee:  NameId       // Function or struct that holds this declaration
     index:   u32          // Argument number, from one
+    isAlone: bool         // The functions of the structs take no part
 }
 
 // Names how a value is converted.
@@ -52,13 +53,16 @@ enum CastStep: u8
     Single             // Value to a struct that holds it in its only field
     ToInterface        // Struct or its address to an interface it implements
     FromInterface      // Interface to the address of what starts its object
+    Set                // Value to a struct whose `opSet` takes it
+    Cast               // Struct to what its `opCast` gives
 }
 
 // Holds the decision taken for a conversion.
 struct CastPlan
 {
-    step:    CastStep         // What to do
-    problem: DiagnosticId     // Why it fails, when it does
+    step:     CastStep         // What to do
+    problem:  DiagnosticId     // Why it fails, when it does
+    function: u32              // Function that does it, for `Set` and `Cast`
 }
 
 private func plan(step: CastStep)->CastPlan => {step, .SemaErrCannotCast}

@@ -523,16 +523,16 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     // These would run by themselves or give a meaning to an operator, and nothing calls them yet.
     let name      = program.tokenText(item.unit, tree.slot(item.node, 0))
     let place     = program.symbols[item.parent].kind
-    let isSpecial = name.count > 2 and name[0 to 1] == "op" and name[2] >= 'A' and name[2] <= 'Z'
+    let isSpecial = isSpecialName(name)
     if isSpecial and (place == .Namespace or place == .Block)
     {
         program.reportToken(item.unit, .SemaErrSpecOpOutsideImpl, tree.slot(item.node, 0), {"tok", name})
         return
     }
 
-    if isSpecial and (place == .Interface or place == .Implementation)
+    if isSpecial and (place == .Interface or place == .Implementation or place == .Enum)
     {
-        let id: DiagnosticId = place == .Interface ? .SemaErrSpecOpOutsideImpl : .SemaErrSpecOpInImplFor
+        let id: DiagnosticId = place == .Implementation ? .SemaErrSpecOpInImplFor : .SemaErrSpecOpOutsideImpl
         program.reportToken(item.unit, id, tree.slot(item.node, 0), {"tok", name})
         return
     }
@@ -543,7 +543,14 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         return
     }
 
-    if isSpecial and not isLifetimeName(name) and (place == .Struct or place == .Enum)
+    if isSpecial and not isLifetimeName(name) and not isReserved(name)
+    {
+        program.reportToken(item.unit, .SemaErrSpecOpUnknown, tree.slot(item.node, 0), {"tok", name})
+        program.reportToken(item.unit, .SemaNoteSpecOpReserved, tree.slot(item.node, 0))
+        return
+    }
+
+    if isSpecial and not isLifetimeName(name) and not isKnownSpecial(name) and place == .Struct
     {
         let what = Format.toString("the special function '%'", name)
         program.reportToken(item.unit, .SemaErrNotSupported, tree.slot(item.node, 0), {"what", what})
@@ -1546,6 +1553,7 @@ func resolveSignature(program: *Program, index: u32)
 
     checkLifetimeFunction(program, index)
     checkImplMethod(program, index)
+    checkSpecialFunction(program, index)
 }
 
 private func receiverType(program: *Program, type: TypeId, isConst: bool)->TypeId

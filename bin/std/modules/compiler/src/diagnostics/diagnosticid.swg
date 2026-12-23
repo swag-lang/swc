@@ -362,6 +362,9 @@ enum DiagnosticId: u16
     SemaErrNoreturnReachesEnd
     SemaErrNoreturnReturn
     SemaErrNoreturnReturnType
+    SemaErrRangeEmptyOpSlice
+    SemaErrSpecOpUnknown
+    SemaNoteSpecOpReserved
 }
 
 // Holds the English text of one message.
@@ -817,4 +820,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrNoreturnReachesEnd,                   "sema_err_noreturn_reaches_end",                     .Error,   "the function is marked '#[Swag.NoReturn]', but can reach its end; [help] call a terminating function on the path shown, or remove '#[Swag.NoReturn]' if the function can return"},
     {.SemaErrNoreturnReturn,                       "sema_err_noreturn_return",                          .Error,   "'return' cannot leave function '{sym}', because it is marked '#[Swag.NoReturn]'; [help] call a terminating function here, or remove '#[Swag.NoReturn]' if callers can receive control again"},
     {.SemaErrNoreturnReturn,                       "sema_err_noreturn_return",                          .Error,   "'return' cannot leave a function marked '#[Swag.NoReturn]'; [help] call a terminating function here, or remove '#[Swag.NoReturn]' if callers can receive control again"},
-    {.SemaErrNoreturnReturnType,                   "sema_err_noreturn_return_type",                     .Error,   "'#[Swag.NoReturn]' needs a function without a return type, found '{type}'; [help] remove the return type, since no caller ever receives a result"}]
+    {.SemaErrNoreturnReturnType,                   "sema_err_noreturn_return_type",                     .Error,   "'#[Swag.NoReturn]' needs a function without a return type, found '{type}'; [help] remove the return type, since no caller ever receives a result"},
+    {.SemaErrRangeEmptyOpSlice, "sema_err_range_empty_op_slice", .Error, "'opSlice' receives an inclusive upper bound and cannot represent the empty range {left} until {right}; [help] guard the empty case before slicing"},
+    {.SemaErrSpecOpUnknown, "sema_err_spec_op_unknown", .Error, "unknown operator overload '{tok}'"},
+    {.SemaNoteSpecOpReserved, "sema_note_spec_op_reserved", .Note, "function names starting with 'op' followed by an uppercase letter are reserved for operator overloading"}]

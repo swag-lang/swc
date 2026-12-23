@@ -880,6 +880,7 @@ struct GenericRequest
     nodes:    Array!{NodeId}           // Their expressions, or zero for the receiver
     order:    Array!{u32}              // Argument of each parameter, or `NoValue`
     hasMe:    bool                     // The first argument is written before the dot
+    given:    Operand                  // The only argument when an operator gives it
 }
 
 // Returns the function that a call reaches in `index`, which is another one when it is generic.
@@ -896,6 +897,11 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
 
     let place   = info.generic - 1
     var binding = openBinding(program, place)
+    if request.given.isValue() and binding.values.count == 1
+    {
+        binding.values[0] = request.given
+    }
+
     if not bindExplicit(body, place, ref binding, request.explicit orelse [], request.node) or
        not deduceAll(body, index, ref binding, request)
     {

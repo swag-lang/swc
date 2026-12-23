@@ -96,6 +96,7 @@ struct Body
     jumps:          Array!{JumpScope}       // Statements that can be left
     defers:         Array!{Deferred}        // Statements to run when their block is left
     addressed:      Array!{NameId}          // Names whose address is taken
+    asksPlace:      bool                    // The next element is needed where it is rather than as a value
     onAbsent:       u32                     // Block to go to when the value before `?.` is null
     boxed:          Array!{NameId}          // Names in registers that an `any` refers to, which need an address
     qualified:      Operand                 // Value before the `.Interface` just read, or nothing

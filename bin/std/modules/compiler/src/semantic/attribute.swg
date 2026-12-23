@@ -52,6 +52,8 @@ enum AttributeFlags: u32
     CalleeReturn = 0x8000      // `Swag.CalleeReturn`
     Native       = 0x10000     // `Swag.CallingConvention(.C)`, which the declarations inside inherit
     NoReturn     = 0x20000     // `Swag.NoReturn`
+    Implicit     = 0x40000     // `Swag.Implicit`
+    Commutative  = 0x80000     // `Swag.Commutative`
 }
 
 // Names a calling convention.
@@ -79,6 +81,7 @@ struct Attributes
     align:    u32                // Least alignment, or zero
     pack:     u32                // Largest alignment of the fields, or zero
     shares:   NameId             // Field whose place a field takes, or zero
+    commutes: u32                // Operators of `Swag.Commutative`, one bit each, or zero for all
     warnings: WarningLevels      // Levels of the warnings, which the declarations inside inherit
     foreign:  u32                // Place of the origin in [[Compiler.Semantic.Program.origins]] plus one, or zero
 }
@@ -116,6 +119,7 @@ private enum AttributeEffect: u8
     Offset          // Places a field over another one
     Warning         // Changes the level of a warning
     Export          // Adds to the description of a type
+    Commutes        // Tells which operators accept their operands in the other order
     Convention      // Chooses how the machine code is called
     Foreign         // Tells where a function without a body comes from
     Unsupported     // Has a meaning that this compiler does not implement
@@ -144,8 +148,8 @@ private const KnownAttributes: [?] KnownAttribute =
         {"NoInline", .Function, .Flag, .NoInline},
         {"ConstExpr", .Function | .Struct, .None},
         {"ReadOnly", .Function, .None},
-        {"Implicit", .Function, .None},
-        {"Commutative", .Function, .None},
+        {"Implicit", .Function, .Flag, .Implicit},
+        {"Commutative", .Function, .Commutes, .Commutative},
         {"FullInit", .Function, .None},
         {"TestTag", .Function, .None},
         {"Incomplete", .Enum | .File, .Flag, .Open},
@@ -349,6 +353,16 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
 
     case .Foreign:
         isRead = readForeign(program, unit, list, result)
+
+    case .Commutes:
+        result.flags |= known.flag
+        for argument in list
+        {
+            let word   = program.tokenText(unit, lastToken(program, unit, argument))
+            let number = operatorNamed(word)
+            isRead          = isRead and number != NoValue
+            result.commutes |= number != NoValue ? 1_u32 << number : 0_u32
+        }
 
     case .Align, .Pack:
         let value = list.count == 1 ? readNumber(program, unit, list[0]) : 0_u32

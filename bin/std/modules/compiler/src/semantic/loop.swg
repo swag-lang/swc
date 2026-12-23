@@ -137,11 +137,28 @@ func lowerFor(body: *Body, node: NodeId)
         return
     }
 
+    if visitSpecial(body, node, value)
+    {
+        return
+    }
+
     let kind = body.kindOf(value.type)
     if kind == .Array or kind == .Slice or kind == .String or kind == .Variadic
     {
         // A value that is null has no element.
         lowerElements(body, node, names, value)
+        return
+    }
+
+    let told = names.count == 0 ? tellSpecial(body, value, "opCount", what) : Operand.nothing()
+    if told.isError()
+    {
+        return
+    }
+
+    if told.isValue()
+    {
+        lowerCounter(body, node, names, Operand.constant(Native.U64, 0), told, false)
         return
     }
 

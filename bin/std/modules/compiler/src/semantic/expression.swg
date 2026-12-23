@@ -95,11 +95,8 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     case .CastExpr:
         return evaluateCast(body, node)
 
-    case .IndexExpr:
+    case .IndexExpr, .IndexListExpr:
         return evaluateIndex(body, node)
-
-    case .IndexListExpr:
-        return evaluateIndexList(body, node)
 
     case .CountOfExpr:
         let value = evaluate(body, tree.child(node, Slot.CountOfExpr.Value))
@@ -146,6 +143,20 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     default:
         return body.unsupported(node, "this expression")
     }
+}
+
+// Checks an expression whose place matters more than its value, as before a dot.
+func evaluatePlace(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
+{
+    let tree = body.tree()
+    var item = node
+    while tree.kindOf(item) == .ParenExpr
+    {
+        item = tree.slot(item, 0)
+    }
+
+    body.asksPlace = tree.kindOf(item) == .IndexExpr or tree.kindOf(item) == .IndexListExpr
+    return evaluate(body, node, expected)
 }
 
 // Checks an expression whose value is needed.
@@ -408,7 +419,7 @@ private func evaluateMember(body: *Body, node: NodeId)->Operand
         return requireAssigned(body, local, body.nameOf(name), node) ? value : Operand.error()
     }
 
-    let left = evaluate(body, subject)
+    let left = evaluatePlace(body, subject)
     if left.isError()
     {
         return left
@@ -587,6 +598,17 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         if kind == .Array or TypeTable.isPair(kind) and not TypeTable.isDynamic(kind)
         {
             return countOf(body, left, node)
+        }
+    }
+
+    if (text == "count" or text == "buffer") and
+       specialOwner(program, left) != Native.Invalid and
+       not hasMember(body, left, name)
+    {
+        let told = tellSpecial(body, left, text == "count" ? "opCount" : "opData", node)
+        if told.kind != .Nothing
+        {
+            return told
         }
     }
 
@@ -992,6 +1014,12 @@ func countOf(body: *Body, value: Operand, node: NodeId)->Operand
         return convert(body, value, Native.U64, node)
     }
 
+    let told = tellSpecial(body, value, "opCount", node)
+    if told.kind != .Nothing
+    {
+        return told
+    }
+
     return body.reject(.SemaErrInvalidCountofType, node, {"type", body.program.typeName(value.type)})
 }
 
@@ -1029,27 +1057,59 @@ private func bufferOf(body: *Body, value: Operand, node: NodeId)->Operand
 
 private func evaluateIndex(body: *Body, node: NodeId)->Operand
 {
-    let tree  = body.tree()
-    let value = evaluateValue(body, tree.child(node, Slot.IndexExpr.Value))
-    let index = tree.child(node, Slot.IndexExpr.Index)
-    if value.isError()
-    {
-        return value
-    }
-
-    if tree.kindOf(index) == .RangeExpr
-    {
-        return slice(body, value, index, node)
-    }
-
-    return elementOf(body, value, index, node)
+    let isPlace = body.asksPlace
+    let value   = evaluateIndexed(body, node)
+    return value.isError() ? value : indexOf(body, value, node, isPlace)
 }
 
-private func evaluateIndexList(body: *Body, node: NodeId)->Operand
+// Evaluates the value whose element an expression gives.
+func evaluateIndexed(body: *Body, node: NodeId)->Operand
+{
+    let subject = body.tree().slot(node, 0)
+    body.asksPlace = false
+    let value = evaluatePlace(body, subject)
+    body.asksPlace = false
+    return value.isValue() or value.isError() ? value : rejectNonValue(body, value, subject)
+}
+
+// Returns the element, or the part, of a value that an expression names.
+func indexOf(body: *Body, value: Operand, node: NodeId, isPlace: bool)->Operand
+{
+    let tree = body.tree()
+    if tree.kindOf(node) == .IndexListExpr
+    {
+        return indexList(body, value, node, isPlace)
+    }
+
+    let index      = tree.child(node, Slot.IndexExpr.Index)
+    let isStructed = specialOwner(body.program, value) != Native.Invalid
+    let isRange    = tree.kindOf(index) == .RangeExpr
+    if isStructed
+    {
+        let found = isRange ? sliceSpecial(body, value, index, node) : indexSpecial(body, value, [index], node, isPlace)
+        if found.kind != .Nothing
+        {
+            return found
+        }
+    }
+
+    return isRange ? slice(body, value, index, node) : elementOf(body, value, index, node)
+}
+
+private func indexList(body: *Body, value: Operand, node: NodeId, isPlace: bool)->Operand
 {
     let tree = body.tree()
     let list = tree.childList(node, Slot.IndexListExpr.Indices)
-    var item = evaluateValue(body, tree.child(node, Slot.IndexListExpr.Value))
+    var item = value
+    if specialOwner(body.program, value) != Native.Invalid
+    {
+        let found = indexSpecial(body, value, list, node, isPlace)
+        if found.kind != .Nothing
+        {
+            return found
+        }
+    }
+
     for index, i in list
     {
         if item.isError()
@@ -1109,8 +1169,13 @@ private func elementOf(body: *Body, value: Operand, indexNode, node: NodeId)->Op
     switch record.kind
     {
     case .Array, .Slice, .String, .BlockPointer, .Variadic: break
+    case .Pointer where record.flags & .Maybe and body.kindOf(record.element) == .Struct and not (value.flags & .Checked):
+        break
+
     case .Pointer: return body.reject(.SemaErrPointerArithmeticValuePtr, node, {"type", program.typeName(value.type)})
-    default:       return body.reject(.SemaErrTypeNotIndexable, node, {"type", program.typeName(value.type)})
+    default:
+        let place = record.kind == .Struct ? body.tree().slot(node, 0) : node
+        return body.reject(.SemaErrTypeNotIndexable, place, {"type", program.typeName(value.type)})
     }
 
     if record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
@@ -1212,7 +1277,7 @@ private func elementOf(body: *Body, value: Operand, indexNode, node: NodeId)->Op
 }
 
 // Returns an index as a 64-bit number, reporting a constant below zero.
-private func indexValue(body: *Body, value: Operand, node: NodeId)->Operand
+func indexValue(body: *Body, value: Operand, node: NodeId)->Operand
 {
     let kind = body.kindOf(value.type)
     if not TypeTable.isInteger(kind) and kind != .IntegerLiteral

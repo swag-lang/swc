@@ -63,7 +63,7 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
 {
     let program = body.program
     let types   = ref program.types
-    let value   = evaluate(body, operand)
+    let value   = evaluatePlace(body, operand)
     if value.isError()
     {
         return value

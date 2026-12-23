@@ -514,7 +514,37 @@ func lowerAssignment(body: *Body, node: NodeId)
         return
     }
 
-    let target = targetOf(body, left, isPlain)
+    var target = Operand.nothing()
+    let isPart = tree.kindOf(left) == .IndexListExpr or
+                 tree.kindOf(left) == .IndexExpr and tree.kindOf(tree.slot(left, 1)) != .RangeExpr
+    if isPart
+    {
+        let value = evaluateIndexed(body, left)
+        if value.isError()
+        {
+            discard evaluateValue(body, right)
+            return
+        }
+
+        if value.flags & .Temporary and body.kindOf(value.type) == .Struct
+        {
+            body.report(.SemaErrAssignToTemporary, left)
+            discard evaluateQuietly(body, right)
+            return
+        }
+
+        if modifiers == 0 and assignSpecial(body, value, node, isPlain ? .Invalid : plainOperator(operator))
+        {
+            return
+        }
+
+        target = checkTarget(body, indexOf(body, value, left, true), left)
+    }
+    else
+    {
+        target = targetOf(body, left, isPlain)
+    }
+
     if target.isError()
     {
         discard evaluateValue(body, right)
@@ -605,7 +635,7 @@ private func proveTarget(body: *Body, node: NodeId, target, value: Operand)
     }
 }
 
-private func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropped = true)
+func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropped = true)
 {
     let result = convert(body, value, target.type, valueNode)
     if target.kind == .Place and not result.isError() and lifetimeOf(body.program, target.type) != .Zero
@@ -633,7 +663,7 @@ func evaluateTarget(body: *Body, node: NodeId)->Operand
     let local = tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0_u32
     if local == 0 or not body.locals[local - 1].isUnset
     {
-        return evaluate(body, node)
+        return evaluatePlace(body, node)
     }
 
     let value = useLocal(body, local)
@@ -643,7 +673,7 @@ func evaluateTarget(body: *Body, node: NodeId)->Operand
 // Returns the place an expression names, or reports that nothing can be assigned to it.
 private func targetOf(body: *Body, node: NodeId, isPlain = true)->Operand
 {
-    return checkTarget(body, isPlain ? evaluateTarget(body, node) : evaluate(body, node), node)
+    return checkTarget(body, isPlain ? evaluateTarget(body, node) : evaluatePlace(body, node), node)
 }
 
 // Checks that a value can be written, and tells why it cannot.

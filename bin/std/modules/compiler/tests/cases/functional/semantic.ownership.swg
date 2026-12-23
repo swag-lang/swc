@@ -457,7 +457,8 @@
             mtd opPostMove() {} }
            #main { }"""
     let expected =
-        """5:7 sema_err_not_supported: the special function 'opPostZorg' is not supported yet by this compiler
+        """5:7 sema_err_spec_op_unknown: unknown operator overload 'opPostZorg'
+           5:7 sema_note_spec_op_reserved: function names starting with 'op' followed by an uppercase letter are reserved for operator overloading
            2:14 sema_err_spec_op_signature: signature of operator overload 'opDrop' does not match its contract
            2:14 sema_note_expected_signature: expected signature: 'mtd opDrop()'
            3:6 sema_err_spec_op_signature: signature of operator overload 'opPostCopy' does not match its contract

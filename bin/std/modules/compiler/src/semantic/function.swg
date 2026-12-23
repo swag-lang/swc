@@ -207,6 +207,7 @@ func lowerFunction(program: *Program, index: u32)
 
         program.function(index).returnType = body.returnType
         checkLifetimeFunction(program, index)
+        checkSpecialFunction(program, index)
         body.locals.resize(body.captured)
         body.defers.clear()
     }

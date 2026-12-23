@@ -246,7 +246,7 @@ internal impl Optimizer
             // The numbering before can have left blocks that nothing reaches.
             discard .cfg.run(function)
             .numberValues(module, function)
-            if not .inliner.runAgain(module, index, ref .plan!.calls, ref .plan.links)
+            if not .inliner.runAgain(module, index, ref .plan.calls, ref .plan.links)
             {
                 return
             }

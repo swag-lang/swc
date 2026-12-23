@@ -90,6 +90,8 @@ struct Allocator
     locals:     Array!{LocalPlace}
     transfers:  Array!{Transfer}
     transferOf: Array!{u32}     // First transfer of each block, or `NoValue`, when there are transfers
+    exits:      Array!{ExitStore}
+    exitOf:     Array!{u32}     // First of the exits of each block, the same way
 
     private
     {

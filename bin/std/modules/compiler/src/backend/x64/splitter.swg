@@ -29,6 +29,15 @@ struct Transfer
     next:   u32     // Next one of the same block
 }
 
+// Moves a value back to its stack slot on the way from a block to `target`, which other paths reach too.
+struct ExitStore
+{
+    value:  u32
+    reg:    Reg
+    target: u32
+    next:   u32     // Next one of the same block
+}
+
 // Names a spilled value that a loop uses.
 private struct LoopUse
 {
@@ -51,6 +60,7 @@ impl Allocator
         .regions.clear()
         .locals.clear()
         .transfers.clear()
+        .exits.clear()
         if .spilled.isEmpty() or body.tables.count
         {
             return
@@ -79,6 +89,9 @@ impl Allocator
         .transferOf.clear()
         .transferOf.resize(body.blocks.count)
         .transferOf.fill(NoValue)
+        .exitOf.clear()
+        .exitOf.resize(body.blocks.count)
+        .exitOf.fill(NoValue)
         for block, i in body.blocks
         {
             let last = ref body.insts[block.end - 1]
@@ -268,7 +281,8 @@ impl Allocator
             {
                 if (target < first or target > last) and
                    .isInUse(use.value, body.blocks[target].first * 4) and
-                   not .comesOnlyFrom(target, first, last)
+                   not .comesOnlyFrom(target, first, last) and
+                   not canStoreOnExit(end, i, first, last)
                 {
                     return false
                 }
@@ -276,6 +290,21 @@ impl Allocator
         }
 
         return true
+    }
+
+    // Returns whether block `at` can write values back after its last jump that stays in the loop. The other
+    // blocks would jump over these moves at each turn.
+    private func canStoreOnExit(end: *const Inst, at, first, last: u32)->bool
+    {
+        if end.op == .Jump
+        {
+            return true
+        }
+
+        let isInner = end.a >= first and end.a <= last
+        let inside  = isInner ? end.a : end.b
+        let outside = isInner ? end.b : end.a
+        return inside >= first and inside <= last and (outside < first or outside > last) and inside != at + 1
     }
 
     // Returns whether `value` is in use at `position`.
@@ -346,10 +375,35 @@ impl Allocator
             {
                 if (target < first or target > last) and .isInUse(use.value, body.blocks[target].first * 4)
                 {
-                    .addTransfer(target, use.value, reg, false)
+                    if .comesOnlyFrom(target, first, last)
+                    {
+                        .addTransfer(target, use.value, reg, false)
+                    }
+                    else if end.op == .Branch or target == end.a
+                    {
+                        .addExit(i, target, use.value, reg)
+                    }
                 }
             }
         }
+    }
+
+    private mtd addExit(block, target, value: u32, reg: Reg)
+    {
+        // A jump lists its target twice.
+        var at = .exitOf[block]
+        while at != NoValue
+        {
+            if .exits[at].value == value
+            {
+                return
+            }
+
+            at = .exits[at].next
+        }
+
+        .exits.add(ExitStore{value, reg, target, .exitOf[block]})
+        .exitOf[block] = cast(u32, .exits.count - 1)
     }
 
     private mtd addTransfer(block, value: u32, reg: Reg, isLoad: bool)

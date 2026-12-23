@@ -129,6 +129,7 @@ struct Emitter
         slots:      Array!{s32}     // Offset of each stack slot
         function:   u32
         block:      u32      // Block being written
+        codeBlock:  u32      // The one that the instructions come from
         longJumps:  bool     // Write every forward jump with a 32-bit displacement
         jumpsFit:   bool
         reach:      Array!{u32}     // Bytes that the code before each instruction should take
@@ -482,7 +483,8 @@ private impl Emitter
         for i in .body.blocks.count
         {
             let block = .body.blocks[i]
-            .block = cast(u32, i)
+            .block     = cast(u32, i)
+            .codeBlock = cast(u32, i)
             if block.isLoop
             {
                 .asm.alignLoop()
@@ -556,6 +558,41 @@ private impl Emitter
             let local = .allocator.locals[region.firstLocal + i]
             .regionSlots.add(.allocator.places[local.value])
             .allocator.places[local.value] = local.reg
+        }
+    }
+
+    // Tells whether the block has values to write back on its way to `target`.
+    mtd const hasExits(target: u32)->bool
+    {
+        if .allocator.exits.isEmpty()
+        {
+            return false
+        }
+
+        let first = .allocator.exitOf[.codeBlock]
+        return first != NoValue and .allocator.exits[first].target == target
+    }
+
+    // Writes back the values that change in the loop, on the way to `target`.
+    mtd storeExits(target: u32)
+    {
+        if not .hasExits(target)
+        {
+            return
+        }
+
+        var at = .allocator.exitOf[.codeBlock]
+        while at != NoValue
+        {
+            let exit = .allocator.exits[at]
+            at = exit.next
+            for i in .regionSlots.count where .allocator.locals[.regionLocal + i].value == exit.value
+            {
+                .asm.need(MaxInstruction)
+                .allocator.places[exit.value] = .regionSlots[i]
+                .storePlace(exit.value, exit.reg)
+                .allocator.places[exit.value] = exit.reg
+            }
         }
     }
 
@@ -1617,6 +1654,7 @@ private impl Emitter
             }
             else
             {
+                .storeExits(inst.a)
                 .emitJump(inst.a, at)
             }
 
@@ -2639,6 +2677,7 @@ private impl Emitter
         if limit and not .isCopying and .codeCount(ref block, limit) <= limit
         {
             .isCopying = true
+            .codeBlock = target
             .enterRegion(target)
             .moveLocals(target, false)
             for i in block.first until block.end
@@ -2652,6 +2691,7 @@ private impl Emitter
             }
 
             .enterRegion(.block)
+            .codeBlock = .block
             .isCopying = false
             return
         }
@@ -2805,6 +2845,7 @@ private impl Emitter
     {
         if inst.a == inst.b
         {
+            .storeExits(inst.a)
             .emitJump(inst.a, at)
             return
         }
@@ -2815,7 +2856,8 @@ private impl Emitter
         let next = .block + #wrap 1
 
         // Fall into the next block, or else take a single jump to go around a loop.
-        if yes == next or no != next and .isReturn(yes)
+        let hasExits = .hasExits(yes) or .hasExits(no)
+        if hasExits ? .hasExits(yes) : yes == next or no != next and .isReturn(yes)
         {
             test = invertTest(test)
             yes  = inst.b
@@ -2832,10 +2874,20 @@ private impl Emitter
             .jumpIf(.Parity, yes, at)
 
         case .AndClear:
-            .jumpIf(.Parity, no, at)
-            .jumpIf(test.cond, yes, at)
+            if hasExits
+            {
+                let nan = .asm.skipIf(.Parity)
+                .jumpIf(test.cond, yes, at)
+                .asm.bind(nan)
+            }
+            else
+            {
+                .jumpIf(.Parity, no, at)
+                .jumpIf(test.cond, yes, at)
+            }
         }
 
+        .storeExits(no)
         if no != next
         {
             .jumpTo(no, at)

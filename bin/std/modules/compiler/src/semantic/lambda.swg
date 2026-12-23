@@ -239,6 +239,12 @@ private func readCapture(body: *Body, node: NodeId, isName: bool, item: *Closure
 
         // What holds the address can change the place without being seen.
         forgetPath(body, value.path)
+        let path = value.path != 0 ? value.path : pathOf(body, node)
+        if path != 0
+        {
+            body.locals[rootOf(body, path) - 1].isShared = true
+        }
+
         if value.kind == .Value and value.local != 0
         {
             // The function is written again with this name in memory.

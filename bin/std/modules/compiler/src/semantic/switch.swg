@@ -13,8 +13,6 @@ private struct SwitchState
     known:    Array!{Operand}     // Constants already met, without condition
     places:   Array!{NodeId}      // Where each of them is written
     facts:    Array!{u32}         // What is known before the statement
-    merged:   Array!{u32}         // What every section that ends normally agrees on
-    isMerged: bool                // `merged` is set
     isStatic: bool                // The choice is made at compile time
     tagged:   TypeId              // Tagged union whose case is compared, or `Invalid`
     path:     u32                 // Its path, or zero
@@ -91,6 +89,15 @@ func lowerSwitch(body: *Body, node: NodeId)
         closeScope(body, mark)
         beginAfter(builder, next)
         restoreFacts(body, ref state.facts)
+
+        // The next sections run after the tests of this one.
+        forgetChanged(body, tree.child(child, Slot.SwitchCaseStmt.Where))
+        for label in tree.childList(child, Slot.SwitchCaseStmt.Values)
+        {
+            forgetChanged(body, label)
+        }
+
+        state.facts = saveFacts(body)
     }
 
     if other != NoValue
@@ -110,13 +117,14 @@ func lowerSwitch(body: *Body, node: NodeId)
     }
     else
     {
-        mergeSection(body, ref state)
+        mergeSection(body, body.jumps.count - 1)
         builder.jump(state.after)
     }
 
+    let ends = body.jumps.back()
     body.jumps.removeBack()
     beginAfter(builder, state.after)
-    restoreFacts(body, state.isMerged ? ref state.merged : ref state.facts)
+    restoreFacts(body, ends.isMerged ? ref ends.merged : ref state.facts)
 }
 
 // Compares the tag of a tagged union, which tells what each section can read.
@@ -150,21 +158,22 @@ private func isSwitchable(body: *Body, type: TypeId)->bool
            TypeTable.isAddress(kind)
 }
 
-// Keeps what is known at the end of a section, when the code after the statement is reached.
-private func mergeSection(body: *Body, state: *SwitchState)
+// Keeps what is known where a `switch` ends, when the code after the statement is reached from there.
+func mergeSection(body: *Body, index: u64)
 {
     if body.builder.isDead
     {
         return
     }
 
-    if state.isMerged
+    let ends = ref body.jumps[index]
+    if ends.isMerged
     {
-        mergeFacts(body, ref state.merged)
+        mergeFacts(body, ref ends.merged)
     }
 
-    state.merged   = saveFacts(body)
-    state.isMerged = true
+    ends.merged   = saveFacts(body)
+    ends.isMerged = true
 }
 
 // Returns whether a section ends with `fallthrough`.
@@ -192,10 +201,18 @@ private func lowerSection(body: *Body, state: *SwitchState, cases: [..] const u3
         body.report(.SemaErrFallthroughInLastCase, children[children.count - 1])
     }
 
+    // The sections before this one can go on in it.
+    var before = index
+    while before != 0 and fallsThrough(body, cases[before - 1])
+    {
+        before -= 1
+        forgetChanged(body, tree.child(cases[before], Slot.SwitchCaseStmt.Body))
+    }
+
     beginAfter(builder, state.entries[index])
     body.jumps.backPtr().onNext = isLast ? NoValue : state.entries[index + 1]
     lowerBlock(body, isLast and falls ? children[0 until children.count - 1] : children)
-    mergeSection(body, state)
+    mergeSection(body, body.jumps.count - 1)
     builder.jump(state.after)
 }
 

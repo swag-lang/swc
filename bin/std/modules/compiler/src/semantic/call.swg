@@ -336,7 +336,7 @@ private func findMethod(body: *Body, site: *CallSite, subject: Operand, node: No
         let field = fieldOf(body, target, name, node)
         if field.kind != .Nothing
         {
-            return target.path == 0 ? field : withPath(body, field, findPath(body, target.path, name))
+            return target.path == 0 ? field : withPath(body, field, pathOfField(body, target.path, name))
         }
     }
 
@@ -369,7 +369,9 @@ func lender(body: *Body, subject: Operand, name: NameId)->Operand
         let field = deref ref program.types.fields[layout.firstField + i]
         if field.isUsing and hasCallee(body, field.type, name)
         {
-            return readLate(body, placeOfField(body, subject, ref field), 0)
+            let place = placeOfField(body, subject, ref field)
+            let known = subject.path == 0 ? place : withPath(body, place, pathOfField(body, subject.path, field.name))
+            return readLate(body, known, 0)
         }
     }
 
@@ -1316,10 +1318,18 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
     if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
     {
-        return expandCall(body, index, site, ref order)
+        let given = site.hasReceiver and site.arguments[0].isEvaluated ? site.arguments[0].value : Operand.nothing()
+        let made  = expandCall(body, index, site, ref order)
+        if info.paramCount != 0
+        {
+            forgetReceiver(body, given, program.params[info.firstParam].type, index)
+        }
+
+        return made
     }
 
     var values, rest: Array!{Operand}
+    var lent:         Array!{u32}
     var isWrong = false
     let count   = info.paramCount
     values.resize(count)
@@ -1386,6 +1396,11 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             {
                 noteParameter(body, param, symbol)
             }
+        }
+
+        if value.path != 0 and i >= (site.hasReceiver ? 1 : 0) and writesTarget(program, param.type)
+        {
+            lent.add(value.path)
         }
 
         value = lendArray(body, passValue(body, value, ref param, argument.node))
@@ -1467,6 +1482,28 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     {
         endWhenNoReturn(body, info)
         return Operand.error()
+    }
+
+    // What it changes is no longer known to be there.
+    if site.hasReceiver and count != 0
+    {
+        forgetReceiver(body, site.arguments[0].value, program.params[info.firstParam].type, index)
+    }
+
+    for path in lent
+    {
+        forgetFields(body, path)
+    }
+
+    var givesClosure = site.target.isValue() and body.kindOf(site.target.type) == .Closure
+    for i in count
+    {
+        givesClosure = givesClosure or body.kindOf(values[i].type) == .Closure
+    }
+
+    if givesClosure
+    {
+        forgetShared(body)
     }
 
     // The table of an interface tells which function its object has.

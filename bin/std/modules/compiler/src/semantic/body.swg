@@ -12,6 +12,7 @@ struct Local
     known:      Operand                      // Value for the code that the compiler runs, when it is known but also has a place
     isParam:    bool                         // Declared by the parameter list
     isCapture:  bool                         // Captured by the closure
+    isShared:   bool                         // A closure holds its address
     isFixed:    bool                         // Captured by value: its name cannot be written, although its fields can
     isUsed:     bool                         // Read somewhere
     isUnset:    bool                         // Declared without a value that its type needs
@@ -44,6 +45,8 @@ struct JumpScope
     site:       u32               // Place of what replaces them, whose statements stand for the blocks
     onNext:     u32 = NoValue     // Block of the next section of a `switch`, or `NoValue`
     defers:     u64               // Number of `defer` statements active outside
+    merged:     Array!{u32}       // What every way out of a `switch` agrees on
+    isMerged:   bool              // `merged` is set
 }
 
 // Holds a `defer` statement met in the body, or the end of a value.

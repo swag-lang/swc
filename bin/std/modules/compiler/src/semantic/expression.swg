@@ -633,6 +633,7 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
         builder.jump(after)
         builder.begin(after)
         restoreFacts(body, ref facts)
+        forgetChanged(body, inner, other)
         return value
     }
 
@@ -651,6 +652,7 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
     body.store(result, kept)
     builder.jump(after)
     restoreFacts(body, ref facts)
+    forgetChanged(body, inner)
     builder.begin(absent)
     if result.kind == .Place
     {
@@ -675,6 +677,7 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
 
     builder.begin(after)
     restoreFacts(body, ref facts)
+    forgetChanged(body, inner, other)
     return isWrong ? Operand.error() : result
 }
 
@@ -767,7 +770,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         let field = fieldOf(body, subject, name, node)
         if field.kind != .Nothing
         {
-            return subject.path == 0 ? field : withPath(body, field, findPath(body, subject.path, name))
+            return subject.path == 0 ? field : withPath(body, field, pathOfField(body, subject.path, name))
         }
 
         if kind == .Struct
@@ -1999,6 +2002,7 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
     let leftEnds = setAside(body, mark)
     let thenEnd  = builder.addBlock()
     builder.jump(thenEnd)
+    let passed = saveFacts(body)
     restoreFacts(body, facts)
     body.isConstant = wasConstant and not (known.isKnown() and known.bits != 0)
     builder.begin(onElse)
@@ -2007,7 +2011,8 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
     let hint   = expected != 0 or left.isError() or isBare ? expected : left.type
     var right  = proven(body, body.detach(evaluateGivenItem(body, elseNode, hint)))
     body.isConstant = wasConstant
-    restoreFacts(body, facts)
+    mergeFacts(body, passed)
+    mergeFacts(body, facts)
     if left.isError() or right.isError()
     {
         builder.jump(after)

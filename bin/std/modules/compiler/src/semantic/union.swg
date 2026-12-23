@@ -420,7 +420,7 @@ func testCase(body: *Body, node: NodeId, value: Operand)->Operand
 // paths of execution agree on is what they both exclude.
 
 // Marks the name of a path that stands for an excluded case.
-private const CaseMark = 0x8000_0000_u32
+const CaseMark = 0x8000_0000_u32
 
 // Remembers what an expression tells about a tagged union.
 func noteCase(body: *Body, node: NodeId, path: u32, type: TypeId, member: u32)

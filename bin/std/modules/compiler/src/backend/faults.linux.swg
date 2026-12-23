@@ -39,6 +39,7 @@ private const RegisterRdi = 8
 private const RegisterRsi = 9
 private const RegisterRdx = 12
 private const RegisterRax = 13
+private const RegisterRsp = 15
 private const RegisterRip = 16
 
 private const Signals: [3] s32 = [11, 7, 8]     // SIGSEGV, SIGBUS and SIGFPE
@@ -87,7 +88,7 @@ private func onFault(signal: s32, info: *const SignalInfo, context: *SignalConte
     // A signal that another process sends has no positive code.
     if info.code > 0
     {
-        let next = resumptionOf(signal == DivideSignal ? .Divide : .Address, context.registers[RegisterRip], info.address)
+        let next = resumptionOf(signal == DivideSignal ? .Divide : .Address, context.registers[RegisterRip], info.address, context.registers[RegisterRsp])
         if next.routine != 0
         {
             context.registers[RegisterRdi] = next.code

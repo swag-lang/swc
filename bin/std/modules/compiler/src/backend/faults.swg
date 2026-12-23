@@ -15,6 +15,8 @@ struct FaultMap
     routine: u32                        // Offset of the routine that stops the program
     site:    u32                        // Number of the trap site that receives the place of a fault
     known:   maybe *X64.TrapSite        // This site
+    entries: Array!{u32}                // Offset of the entry of each function
+    context: u64                        // Address of the [[X64.Context]] of the program
 }
 
 // States what the processor could not do.
@@ -73,12 +75,18 @@ func forget(map: *FaultMap)
     }
 }
 
-// Finds what stops the program whose code is at `instruction`. The handler of the system calls it, so it
-// neither allocates nor locks.
-func resumptionOf(kind: FaultKind, instruction, address: u64)->Resumption
+// Finds what stops the program whose code is at `instruction`, or called the function that is there and that no
+// program has. `stack` is the address of the last word on the stack.
+//
+// The handler of the system calls it, so it neither allocates nor locks.
+#[Swag.Safety(.All, false)]
+func resumptionOf(kind: FaultKind, instruction, address, stack: u64)->Resumption
 {
     const NullPages = 0x1_0000_u64     // The system never gives the first addresses
 
+    var found: maybe *FaultMap
+    var at     = instruction
+    var caller = Swag.U64.Max
     for ref place in g_Maps
     {
         let known = Swag.atomicLoad(place)
@@ -88,19 +96,102 @@ func resumptionOf(kind: FaultKind, instruction, address: u64)->Resumption
         }
 
         let map = cast(*FaultMap, known)
-        if instruction < map.code + map.first or instruction >= map.code + map.end
+        if instruction >= map.code + map.first and instruction < map.code + map.end
         {
-            continue
+            found = map
+            at    = instruction
+            break
         }
 
+        // The last call that a program made is the closest one on the stack.
+        let word = map.findCaller(stack)
+        if word < caller
+        {
+            found  = map
+            caller = word
+            at     = deref cast(*const u64, word) - 1
+        }
+    }
+
+    if let map = found
+    {
         let code = kind == .Divide ? IrTrap.DivideByZero : address < NullPages ? .NullAddress : .BadAddress
         let site = unwrap map.known
-        site.code     = cast(u8, code)
-        site.position = positionAt(map, cast(u32, instruction - map.code))
+        site.code = cast(u8, code)
+        for entry, i in map.entries where entry <= at - map.code
+        {
+            site.function = cast(u32, i)
+        }
+
+        site.position = positionAt(map, cast(u32, at - map.code))
         return {map.code + map.routine, site.code, site.position, map.site}
     }
 
     return {}
+}
+
+// Highest part of the stack to search for the place of the program that called a function outside of it.
+private const SearchSize = 8 * 1024 * 1024_u64
+
+private impl FaultMap
+{
+    // Returns the address of the word of the stack where the last call out of the program must return, or `U64.Max`.
+    #[Swag.Safety(.All, false)]
+    mtd const findCaller(stack: u64)->u64
+    {
+        let context = cast(*const X64.Context, .context)
+        var top     = context.entry >= stack ? context.entry : Swag.U64.Max
+        for i in X64.ThreadEntries
+        {
+            let other = context.threads[i]
+            if other >= stack and other < top
+            {
+                top = other
+            }
+        }
+
+        if top - stack > SearchSize or stack & 7 != 0
+        {
+            return Swag.U64.Max
+        }
+
+        var at = stack
+        while at < top
+        {
+            let value = deref cast(*const u64, at)
+            if value >= .code + .first + 8 and
+               value < .code + .end and
+               isAfterCall(cast([*] const u8, value - 8))
+            {
+                return at
+            }
+
+            at += 8
+        }
+
+        return Swag.U64.Max
+    }
+}
+
+// Returns whether an instruction that calls a function ends after eight bytes.
+#[Swag.Safety(.All, false)]
+private func isAfterCall(bytes: [*] const u8)->bool
+{
+    if bytes[3] == 0xE8
+    {
+        return true
+    }
+
+    // The forms through a register or the memory take two to seven bytes.
+    for i in 1 to 6 where i != 3
+    {
+        if bytes[i] == 0xFF and (bytes[i + 1] >> 3) & 7 == 2
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Returns the position of the last row that starts at `offset` or before.

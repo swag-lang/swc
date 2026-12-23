@@ -20,6 +20,33 @@ struct ExplorerListingLoad
     hasCatalog:      bool
 }
 
+// Gives back the memory of the listing a new one has replaced. A folder of 100,000 files holds a
+// million strings, which take longer to release than a frame lasts.
+struct ExplorerReplacedListing
+{
+    using operation: Viewer.BackgroundOperation
+    entries:         Array!{ExplorerEntry}
+    archive:         Viewers.Archive.Zip
+}
+
+impl ExplorerReplacedListing
+{
+    // Takes `entries`, which no longer hold a texture, and leaves an empty list in their place.
+    mtd release(entries: *Array!{ExplorerEntry})
+    {
+        .wait()
+        swap(ref .entries, entries)
+        let replaced = me
+        .submit(func|replaced|()
+        {
+            replaced.entries = {}
+            replaced.archive = {}
+        })
+    }
+
+    mtd opDrop() { .wait() }
+}
+
 impl ExplorerListingLoad
 {
     // `plugins` lets the worker read what each name says of its file, which the page needs of every row.

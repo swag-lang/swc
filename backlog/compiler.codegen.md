@@ -633,3 +633,21 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: reproduce it on Windows, then either give the register path a stack slot for the hook, as
   the System V path has, or refuse the signature with a diagnostic.
 - Done when: a Windows case holds the count of such a result, or the declaration is rejected.
+
+### compiler.codegen.047 — Keep `defer #fail` quiet when a call made by an error handler succeeds
+
+- Evidence: a function whose `defer #fail` resets an output runs that deferred statement although it
+  succeeds, when it is called with `try` from the handler of a `catch { ... } { ... }` block:
+
+  ```swag
+  func inner(count: *u64) fail { defer #fail deref count = 0; deref count = 5; }
+  func outer(count: *u64) fail { catch { try bad() } { try inner(count) } }
+  ```
+
+  `expect inner(ref a)` leaves 5 and `expect outer(ref b)` leaves 0. With `catch inner(count) orelse`
+  in the handler the deferred statement stays quiet, and so it does without an error being handled.
+- Evidence: this made the zlib inflater return an empty output with no error, so the image viewer
+  reads its fallback after `catch { ... } into failure` instead of inside a handler.
+- Next: find how the end of a function decides that it failed: the error of the handled block seems
+  to be read as its own. Save it before the handler runs, or decide from the call's own state.
+- Done when: a native and a JIT case hold the example above, with `#fail` and `#nofail`.

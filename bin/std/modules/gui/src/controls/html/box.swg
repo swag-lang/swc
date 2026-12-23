@@ -19,7 +19,7 @@ enum HtmlBoxKind
 }
 
 // What one entry of an inline formatting context carries.
-enum HtmlInlineKind
+enum HtmlInlineKind: u8
 {
     Text
     Space
@@ -31,18 +31,21 @@ enum HtmlInlineKind
 }
 
 // One entry of an inline formatting context, before and after line breaking.
+//
+// A long document holds millions of them, one for each word and each space, so its members are as
+// narrow as their values allow. Text offsets fit 32 bits because a document is at most 48 MB.
 struct HtmlInlineItem
 {
     kind:        HtmlInlineKind
+    leader:      HtmlTabLeader     // What fills a tab, up to its stop.
     style:       u32
     node:        u32 = HtmlNoNode
     box:         u32 = HtmlNoNode
-    textStart:   u64
-    textCount:   u64
-    sourceStart: u64
-    sourceEnd:   u64
+    textStart:   u32
+    textCount:   u32
+    sourceStart: u32
+    sourceEnd:   u32
     width:       f32
-    leader:      HtmlTabLeader     // What fills a tab, up to its stop.
     ascent:      f32
     descent:     f32
     x:           f32

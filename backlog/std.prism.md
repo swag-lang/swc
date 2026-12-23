@@ -1187,26 +1187,35 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   selection. The shear of a moving instanced node is lost. Loop subdivision takes triangles only.
   `interpolateMissingClipValues` is not applied, nor array edits over an attribute that has value
   clips; both are listed. The samples of an edited array are held.
-- Evidence: composition differs from OpenUSD on 16 of about 830 random scenes without reference
-  cycles, and on 39 with cycles. Ten of the 16 follow OpenUSD behaviors left out on purpose:
-  instance proxies that depend on which instance became the prototype, and opinions brought by
-  arcs that are refused. Six have no explanation: the strength order around `specializes`
-  (`/L/C` before the class that leads to it), one doubled class under a reference, and one
-  reference added under an inherited class that a variant already reaches.
-- Next: reduce one of the six to a minimal scene for `usd.arcorder.swg`, and read how `Pcp` skips
-  a class already reached.
+- Evidence: on 3000 random scenes with sparse arcs, composition differs from OpenUSD 26.11 on 72 of the
+  2913 that both can compose. It was 102 before the specialized sites were ordered as OpenUSD does, by where
+  their arcs are. One cause is that OpenUSD follows the specialized sites of a prim last, and skips an arc
+  to a site already reached, while `Indexer` follows them inside of the prims that bring them. The share of the
+  72 that it explains is not measured.
+  Reduced scenes, where every prim named exists and is a `def`:
+  - `A` inherits `/B/Y` and specializes `/B`; `B` and `/B/Y` specialize `F`: OpenUSD has no `/A/Y`.
+  - `A` inherits `D` and references `/B/X`, which specializes `D`: `D` is stronger than `/B/X` there, weaker here.
+  - `A` references `/D/X` and has a child `Y` that inherits `/C/Y` and has a variant; `C` references `/D/X`:
+    the variant is stronger than `/D/X/Y` there, weaker here. No arc specializes.
+- Evidence: holding the specialized sites of a nested index until the outer one is done was tried: it removes
+  the first case and adds others, for 70 differences, so it is not worth its state alone.
+- Next: resolve one of the three with the order of the arcs of `Pcp`, and measure all scenes again.
 - Done when: a stage using each feature renders like `usdview`, or names what it lost.
 - Related: std.prism.006
 
 ### std.prism.195 — Keep more of a scene in a USD export
 
 - Evidence: `Prism.Usd.encode` writes every channel of a clip, or refuses the clip and names the
-  channel. It refuses two: the range of a light, which has no USD attribute, and the coordinates of
-  a texture in the `Opacity` slot. That texture is left out of a scene at rest too, without a
-  message. The instances of a skinned mesh are read back as separate nodes. A normal scale other
-  than one is reported by the `UsdValidation` rule `NonCompliantScaleValues`.
-- Next: multiply the opacity texture in the OpenPBR network, or into the alpha of the base color.
-- Done when: a scene with an opacity texture keeps it, still or animated, through a round trip.
+  channel. It refuses the range of a light, which has no USD attribute. An unlit material whose base color
+  texture has alpha leaves out its opacity texture, since a preview surface cannot multiply two textures: the
+  documentation says so, a scene at rest gives no message, and a clip that moves that texture is refused.
+  A lit one keeps both in its OpenPBR network, and a viewer that reads the preview surface alone shows the alpha.
+  The instances of a skinned mesh are read back as separate nodes. A normal scale other than one is
+  reported by the `UsdValidation` rule `NonCompliantScaleValues`.
+- Decision: whether an unlit material may bake the product into one image, which costs its resolution when
+  the two textures have different coordinates.
+- Next: write the instances of a skinned mesh so that they are read back as instances of one node.
+- Done when: the instances of a skinned mesh survive a round trip, and the choice for unlit materials is recorded.
 - Related: std.prism.194
 
 ### std.prism.196 — Share one mechanism that collects changed objects for batch work

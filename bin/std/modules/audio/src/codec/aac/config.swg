@@ -13,6 +13,21 @@ private const SpectralBandCodec = 5_u32
 private const ParametricStereo  = 29_u32
 private const ExplicitRate      = 15_u32
 
+// Returns the channels of a configuration, or zero for one that is not supported.
+//
+// The standard gives configuration 7 two pairs in front. Nearly every encoder that writes it means the side and
+// back pairs that configuration 12 later named, and it is read so.
+func configuredChannels(channelIndex: u32)->u32
+{
+    switch channelIndex
+    {
+    case 1, 2, 3, 4, 5, 6: return channelIndex
+    case 11:    return 7
+    case 7, 12: return 8
+    default:    return 0
+    }
+}
+
 // What a configuration says about an HE-AAC tool.
 enum ToolState: u8
 {
@@ -35,8 +50,7 @@ impl AudioConfig
 {
     mtd const coreRate()->u32 => AdtsRates[.rateIndex]
 
-    // Channel configurations 1 through 6 have as many channels as their number.
-    mtd const coreChannels()->u32 => .channelIndex
+    mtd const coreChannels()->u32 => configuredChannels(.channelIndex)
 
     // Reads a configuration from the start of a record, table 1.15 of ISO/IEC 14496-3.
     func parse(record: [..] const u8)->AudioConfig fail
@@ -65,9 +79,9 @@ impl AudioConfig
         }
 
         let channelIndex = reader.get(4)
-        if not channelIndex or channelIndex > MaxChannels
+        if not configuredChannels(channelIndex)
         {
-            fail UnsupportedFormatError{"audio decoder supports AAC channel configurations 1 through 6"}
+            fail UnsupportedFormatError{"audio decoder supports AAC channel configurations 1 through 7, 11, and 12"}
         }
 
         result.rateIndex    = rateIndex

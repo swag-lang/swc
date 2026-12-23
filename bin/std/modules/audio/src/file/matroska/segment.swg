@@ -46,6 +46,7 @@ struct Block
         isKey:            bool     // The container does not say that the block refers to another one.
         durationTicks:    u64
         discardPadding:   s64
+        additional:       Element     // Data beside the block whose meaning its codec defines, or empty.
 
         trackNumber: u64
         relative:    s16     // Time of the block in the cluster, in ticks.
@@ -396,6 +397,46 @@ impl Segment
         try sink.takeBlock(cursor, block)
     }
 
+    // Returns the data beside a block whose meaning its codec defines, or an empty element.
+    private func readAdditional(cursor: *Cursor, additions: Element)->Element fail
+    {
+        const CodecDefined = 1_u64
+        try cursor.seek(additions.data)
+        while cursor.position < additions.end
+        {
+            let more = try cursor.readElement(additions.end)
+            if more.id == BlockMoreId
+            {
+                var result: Element
+                var kind = CodecDefined
+                try cursor.seek(more.data)
+                while cursor.position < more.end
+                {
+                    let element = try cursor.readElement(more.end)
+                    if element.id == BlockAdditionalId
+                    {
+                        result = element
+                    }
+                    else if element.id == BlockAddIdId
+                    {
+                        kind = try cursor.readUnsigned(element)
+                    }
+
+                    try cursor.seek(element.end)
+                }
+
+                if kind == CodecDefined
+                {
+                    return result
+                }
+            }
+
+            try cursor.seek(more.end)
+        }
+
+        return {}
+    }
+
     private func readGroup(cursor: *Cursor, group: Element, block: *Block)->bool fail
     {
         var hasBlock: bool
@@ -417,6 +458,9 @@ impl Segment
 
             case DiscardPaddingId:
                 block.discardPadding = try cursor.readSigned(element)
+
+            case BlockAdditionsId:
+                block.additional = try readAdditional(cursor, element)
             }
 
             try cursor.seek(element.end)

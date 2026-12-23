@@ -30,11 +30,36 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.Th
     return try renderWorkbookThumbnail(fileName, maxSide, colors, func(path)->Workbook fail => try Workbook.load(path, prioritizeActive: true))
 }
 
+// Reads a whole workbook, and can publish the first rows of a large sheet before it returns.
+alias WorkbookLoader = func(string, maybe PublishFirstRows)->Workbook fail
+
+private struct FirstRowsReadyEvent
+{
+    using event: Event
+    workbook:    Workbook
+}
+
+impl IEvent for FirstRowsReadyEvent {}
+
+// Where the reader left the first rows when the whole sheet replaces them.
+private struct PreviewPosition
+{
+    first:     Address
+    offset:    Math.Point
+    selected:  Address
+    anchor:    Address
+    selection: MergedCells
+}
+
 #[Swag.ReflectPublic]
 struct Panel
 {
     using wnd: Wnd
 
+    firstRowsShown:   bool     // The workbook in view holds only the first rows of its active sheet.
+    openedX:          f32      // Where those rows were first shown.
+    openedY:          f64
+    openedCell:       Address
     workbook:         Workbook
     load:             Viewer.BackgroundLoad!{Workbook}
     sheetLoad:        Viewer.BackgroundLoad!{Workbook}
@@ -111,22 +136,7 @@ private impl IWnd for Panel
             return
         }
 
-        let cancelled = .load.task.isCancelled()
-        .failure = .load.finishDiagnostic(ref .workbook)
-        if cancelled
-        {
-            return
-        }
-
-        if .failure.kind != .None
-        {
-            .services.failed(me, ref .failure)
-            return
-        }
-
-        .sheet = .workbook.activeSheet
-        .publishSheets()
-        .services.loadingChanged(me)
+        .finishLoad()
     }
 
     mtd impl onKeyEvent(evt: *KeyEvent)
@@ -147,6 +157,107 @@ private impl IWnd for Panel
 
 private impl Panel
 {
+    internal mtd showFirstRows(book: *Workbook)
+    {
+        if not .load.isPending() or .load.retiring or .firstRowsShown
+        {
+            return
+        }
+
+        .clearSheet()
+        .workbook       = #move deref book
+        .firstRowsShown = true
+        .sheet          = .workbook.activeSheet
+        .publishSheets()
+        if let grid = .grid
+        {
+            .openedX    = grid.originX
+            .openedY    = grid.originY
+            .openedCell = grid.selected
+        }
+
+        .services.loadingChanged(me)
+    }
+
+    // Replaces the first rows, when they were shown, by the whole workbook.
+    mtd finishLoad()
+    {
+        // The grid borrows the sheet that the finished load replaces.
+        var position: PreviewPosition
+        let moved   = .firstRowsShown and .previewPosition(ref position)
+        let zoom    = .firstRowsShown and .sheet < .workbook.sheets.count ? .workbook.sheets[.sheet].zoom : 0
+        let pending = .pendingSheet
+        let cells   = .pendingSelection
+        if .firstRowsShown
+        {
+            .clearSheet()
+            .firstRowsShown = false
+        }
+
+        let cancelled = .load.task.isCancelled()
+        .failure = .load.finishDiagnostic(ref .workbook)
+        if cancelled
+        {
+            return
+        }
+
+        if .failure.kind != .None
+        {
+            .workbook = {}
+            .services.failed(me, ref .failure)
+            return
+        }
+
+        .sheet = .workbook.activeSheet
+        if zoom
+        {
+            .workbook.sheets[.sheet].zoom = zoom
+        }
+
+        .publishSheets()
+        if moved and .grid
+        {
+            .grid.restorePosition(position.first, position.offset, position.selected, position.anchor, position.selection)
+        }
+
+        if pending < .workbook.sheets.count
+        {
+            .requestSheet(pending, cells)
+        }
+
+        .services.loadingChanged(me)
+    }
+
+    // Returns whether the reader has moved since the first rows were shown.
+    mtd previewPosition(position: *PreviewPosition)->bool
+    {
+        let grid = .grid
+        if not grid or grid.rowOffsets.count < 2 or grid.columnOffsets.count < 2
+        {
+            return false
+        }
+
+        if grid.selected == .openedCell and
+           grid.selection.first == grid.selection.last and
+           grid.originX == .openedX and
+           grid.originY == .openedY
+        {
+            return false
+        }
+
+        position.first.row = grid.rowAt(grid.originY)
+        while cast(u64, position.first.column) + 2 < grid.columnOffsets.count and grid.columnOffsets[position.first.column + 1] <= grid.originX
+        {
+            position.first.column += 1
+        }
+
+        position.offset    = {grid.originX - grid.columnOffsets[position.first.column], cast(f32, grid.originY - grid.rowOffsets[position.first.row])}
+        position.selected  = grid.selected
+        position.anchor    = grid.selectionAnchor
+        position.selection = grid.selection
+        return true
+    }
+
     mtd fitGridMargins()
     {
         if not .gridHost
@@ -276,7 +387,11 @@ private impl Panel
         {
             .pendingSheet     = index
             .pendingSelection = selection
-            if .sheetLoad.started and .sheetLoadIndex != index
+            if .firstRowsShown
+            {
+                // The whole workbook opens the sheet once it is ready.
+            }
+            else if .sheetLoad.started and .sheetLoadIndex != index
             {
                 .sheetLoad.task.cancel()
             }
@@ -1257,7 +1372,7 @@ private impl Panel
 
 func createViewer(host: Viewer.Host)
 {
-    createWorkbookViewer(host, func(fileName: string)->Workbook fail => try Workbook.load(fileName, prioritizeActive: true))
+    createWorkbookViewer(host, func(fileName: string, publish: maybe PublishFirstRows)->Workbook fail => try Workbook.load(fileName, prioritizeActive: true, publish: publish))
 }
 
 impl Panel
@@ -1310,7 +1425,7 @@ impl Panel
     }
 }
 
-func createWorkbookViewer(host: Viewer.Host, loader: func(string)->Workbook fail)
+func createWorkbookViewer(host: Viewer.Host, loader: WorkbookLoader)
 {
     let view = Panel.create(host)
     host.attachView(view)
@@ -1321,6 +1436,37 @@ func createWorkbookViewer(host: Viewer.Host, loader: func(string)->Workbook fail
     host.setSearch({
         collectMatches: func|view|(query, options, progress, matches) => view.collectCellMatches(query, options, progress, matches),
         revealMatch: func|view|(match, _) => view.revealCellMatch(match)})
-    view.load.start(host.fileName(), loader, view)
-    host.setLifecycle(Viewer.loadLifecycle(view))
+    view.load.fileName = host.fileName()
+    view.hookOnEvent   = func|view|(_, event)->bool
+    {
+        if event is FirstRowsReadyEvent as ready
+        {
+            view.showFirstRows(ref ready.workbook)
+            return true
+        }
+
+        return false
+    }
+
+    let app = view.app()
+    view.load.start(func|view, loader, app|()->Workbook fail
+    {
+        let publish = func|view, app|(book: *Workbook)
+        {
+            if not Swag.isCancelled()
+            {
+                let event = Event.create!{FirstRowsReadyEvent}()
+                event.target   = ref view.wnd
+                event.workbook = #move deref book
+                app.postEvent(event)
+            }
+        }
+
+        return try loader(view.load.fileName, publish)
+    },
+                    view)
+
+    var lifecycle = Viewer.loadLifecycle(view)
+    lifecycle.needsLoadingOverlay = func|view|()->bool => view.load.isPending() and not view.firstRowsShown
+    host.setLifecycle(lifecycle)
 }

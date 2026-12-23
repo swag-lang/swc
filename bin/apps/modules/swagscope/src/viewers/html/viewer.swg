@@ -68,7 +68,7 @@ struct Panel
     pageName:    String     // The file on screen when the search and the history last followed it.
     history:     Viewer.History!{PageVisit}
     linkNotice:  maybe *Toast
-    regexReport: Viewer.RegexSearchReport
+    search:      PageSearch
 }
 
 impl Panel

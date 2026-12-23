@@ -9,7 +9,8 @@ private struct SlideReference
     path: String
 }
 
-// Bounded slide canvases and their reading text in declared presentation order.
+// Slides in declared presentation order. The opening slides, and those the reader looks at, hold their
+// canvas and reading text; the others wait in the package behind `package` or `drawing`.
 struct Presentation
 {
     slides:        Array!{SlidePage}
@@ -19,13 +20,15 @@ struct Presentation
     height:        f32 = 720
     properties:    Package.DocumentProperties     // What the package says of the presentation.
     fileVersion:   File.Version
+    package:       Shared!{SlidePackage}         // Reads the deferred slides of an Open XML package.
+    drawing:       Shared!{Odp.DrawingPages}     // Reads the deferred pages of an OpenDocument file.
 }
 
 private func readSlides(source, relationships: string)->Array!{SlideReference} fail
 {
     var scan = Package.Scanner.create(relationships)
     var token:  Package.Token
-    var linked: Array!{SlideReference}
+    var linked: HashTable!{String, String}
     while scan.next(ref token)
     {
         if token.kind != .Start or not token.isElement("Relationship")
@@ -49,7 +52,7 @@ private func readSlides(source, relationships: string)->Array!{SlideReference} f
                 fail Errors.InvalidFormatError{texts().err_Invalid}
             }
 
-            linked.add(SlideReference{id, path})
+            discard linked.add(id, path)
         }
     }
 
@@ -87,20 +90,14 @@ private func readSlides(source, relationships: string)->Array!{SlideReference} f
             continue
         }
 
-        var found = false
-        for ref slide in linked where slide.id == id
-        {
-            result.add(slide)
-            found = true
-            break
-        }
-
-        if not found
+        let slide = linked.tryFind(id)
+        if not slide
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        if result.count > 200
+        result.add(SlideReference{id, slide.value})
+        if result.count > DeclaredSlidesLimit
         {
             fail Errors.OverflowError{texts().err_TooLarge}
         }
@@ -294,8 +291,9 @@ impl Presentation
             return {}
         }
 
-        let archive = try Archive.Zip.load(fileName)
-        let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
+        var package = SlidePackage{fileName: fileName, archive: try Archive.Zip.load(fileName)}
+        let archive = ref package.archive
+        let parts   = Package.PartReader{fileName, archive, texts().err_Invalid, texts().err_TooLarge}
         let source  = try parts.text("ppt/presentation.xml")
         let order   = try readSlides(source, try parts.text("ppt/_rels/presentation.xml.rels"))
         var result: #returntype
@@ -317,8 +315,10 @@ impl Presentation
             }
         }
 
-        var textBytes = 0_u64
-        var backgrounds: ThemeBackgroundCache
+        var paths: Array!{String}
+        var decodedBytes = 0_u64
+        var deferred     = false
+        var cache: SlideCache
         for slide, index in order
         {
             if Swag.isCancelled()
@@ -331,35 +331,33 @@ impl Presentation
                 return result
             }
 
-            let page = try SlidePage.load(ref parts, slide.path, result.width, ref backgrounds, result.height)
-            textBytes += page.notesHtml.count
-            for shape in page.shapes
+            deferred = deferred or index >= OpeningSlides or decodedBytes > DecodedSlidesBytes
+            var page: SlidePage
+            if deferred
             {
-                textBytes += shape.html.count
+                page = try SlidePackage.outline(ref parts, slide.path, result.width)
+            }
+            else
+            {
+                page         = try SlidePage.load(ref parts, slide.path, result.width, ref cache.backgrounds, result.height)
+                decodedBytes += page.contentBytes()
             }
 
             result.omittedImages += page.omittedImages
             if page.hidden
             {
-                result.hiddenSlides.add(page)
-            }
-            else
-            {
-                result.slides.add(page)
-                if preview
-                {
-                    return result
-                }
+                result.hiddenSlides.add(#move page)
+                continue
             }
 
-            // A picture counts on every slide that repeats it, so a long deck with one large cover needs the room.
-            if textBytes > 64 * 1024 * 1024
+            result.slides.add(#move page)
+            paths.add(slide.path)
+            if preview
             {
-                fail Errors.OverflowError{texts().err_TooLarge}
+                return result
             }
 
             if publishFirst and
-               not page.hidden and
                result.slides.count == 1 and
                index + 1 < order.count
             {
@@ -372,7 +370,14 @@ impl Presentation
             return {}
         }
 
-        result.properties = Package.DocumentProperties.read(fileName, ref archive)
+        result.properties = Package.DocumentProperties.read(fileName, archive)
+        if deferred
+        {
+            package.size   = {result.width, result.height}
+            package.paths  = #move paths
+            result.package = #move Shared!{SlidePackage}.create(#move package)
+        }
+
         return result
     }
 }

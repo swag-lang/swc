@@ -2,24 +2,26 @@
 
 using Core
 
-// Holds only `model.usda`.
+// Holds `model.usda`, and `other.usda` when it has a text.
 struct ModelSource
 {
-    text: string
+    text:  string
+    other: string = ""
 }
 
 impl Usd.IAssetSource for ModelSource
 {
     mtd impl read(path: string)->Array!{u8} fail
     {
-        if path != "model.usda"
+        let text = path == "model.usda" ? .text : path == "other.usda" ? .other : ""
+        if text.count == 0
         {
             fail Errors.FileNotFoundError{"no such file"}
         }
 
         var result: #returntype
         result.add(cast([..] const u8, "#usda 1.0\n"))
-        result.add(cast([..] const u8, .text))
+        result.add(cast([..] const u8, text))
         return result
     }
 }
@@ -343,4 +345,156 @@ class "D" (
 
 """
     Swag.require(orderOf(root, model, "/A") == "rA rB rD rC")
+}
+
+// What the prim around a class specializes comes before what the inheriting prim does.
+#test
+{
+    let root = """
+def "A" (
+    prepend apiSchemas = ["rA"]
+    inherits = </B/K>
+    specializes = </T>
+) {
+}
+class "B" (
+    prepend apiSchemas = ["rB"]
+    specializes = </S>
+) {
+    def "K" (
+        prepend apiSchemas = ["rBK"]
+    ) {
+    }
+}
+class "S" (
+    prepend apiSchemas = ["rS"]
+) {
+    def "K" (
+        prepend apiSchemas = ["rSK"]
+    ) {
+    }
+}
+class "T" (
+    prepend apiSchemas = ["rT"]
+) {
+}
+"""
+    Swag.require(orderOf(root, "", "/A") == "rA rBK rSK rT")
+}
+
+// What a specialized prim specializes stays with it, also when the inheriting prim specializes the prim
+// around it.
+#test
+{
+    let root = """
+def "A" (
+    prepend apiSchemas = ["rA"]
+    inherits = </B/K>
+    specializes = </S>
+) {
+}
+class "B" (
+    prepend apiSchemas = ["rB"]
+    specializes = </S>
+) {
+    def "K" (
+        prepend apiSchemas = ["rBK"]
+    ) {
+    }
+}
+class "S" (
+    prepend apiSchemas = ["rS"]
+) {
+    def "K" (
+        prepend apiSchemas = ["rSK"]
+        specializes = </T>
+    ) {
+    }
+}
+class "T" (
+    prepend apiSchemas = ["rT"]
+) {
+}
+"""
+    Swag.require(orderOf(root, "", "/A") == "rA rBK rSK rT rS")
+    Swag.require(orderOf(root, "", "/A/K") == "rSK rT")
+}
+
+// A child specializes the prim of its own layer before the one of the layer that refers to its parent.
+#test
+{
+    let root  = """
+def "A" (
+    prepend apiSchemas = ["rA"]
+) {
+    def "K" (
+        prepend apiSchemas = ["rK"]
+        references = @model.usda@</X/K>
+    ) {
+    }
+}
+class "S" (
+    prepend apiSchemas = ["rS"]
+) {
+}
+"""
+    let model = """
+def "X" (
+    prepend apiSchemas = ["mX"]
+    references = </Y>
+) {
+}
+def "Y" (
+    prepend apiSchemas = ["mY"]
+) {
+    def "K" (
+        prepend apiSchemas = ["mK"]
+        specializes = </S>
+    ) {
+    }
+}
+class "S" (
+    prepend apiSchemas = ["mS"]
+) {
+}
+"""
+    Swag.require(orderOf(root, model, "/A/K") == "rK mK mS rS")
+}
+
+// Arcs that lead into each other make longer paths each time around. They stop at the depth a prim
+// can have.
+#test
+{
+    let root   = """#usda 1.0
+def "F" { def "X" { over "X" (references = @model.usda@</C>) {} } }
+def "E" (inherits = </F> references = </F/X>)
+{
+    def "Y" (variants = { string v = "a" } variantSets = "v")
+    {
+        variantSet "v" = { "a" (references = @model.usda@</D>) {} }
+    }
+}
+class "D" (specializes = </E/X>)
+{
+    over "Y" (specializes = </E/X> references = @model.usda@</D>) {}
+}
+"""
+    let model  = """
+def "C" (references = </E>) { over "Y" { over "X" (specializes = </E/Y>) {} } }
+def "D" { def "X" (inherits = </E>) {} }
+def "E" { def "Y" { def "X" (specializes = </F>) {} } }
+def "F" (references = @other.usda@</C>)
+{
+    over "X" { over "X" (references = @other.usda@</C>) {} }
+}
+"""
+    let other  = """
+def "C" (variants = { string v = "a" } variantSets = "v")
+{
+    variantSet "v" = { "a" (inherits = </D/Y> specializes = </D/X>) { def "X" {} } }
+}
+"""
+    let layer  = expect Usd.readLayer(cast([..] const u8, root), "root.usda")
+    var source = ModelSource{model, other}
+    requireError(try Usd.compose(layer, ref source), Errors.OverflowError)
 }

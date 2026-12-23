@@ -31,6 +31,8 @@ struct Mpeg4Stream
     nextRank:       u64     // Display rank the next call returns.
     nextDecode:     u64     // Decoding-order sample the decoder is about to read.
     started:        bool
+    damage:         Swag.Error     // What stopped the reading. A restart clears it.
+    crossesSync:    bool           // The picture asked for is stored after a sync picture shown later.
     lowDelay:       bool
     slotTimestamps: bool
     firstRepeatEnd: u64     // End of the initial AVI slots that hold its first picture.
@@ -149,8 +151,43 @@ impl Mpeg4Stream
         return scan
     }
 
+    // Fills the queue, and records in `damage` a sample that does not decode.
+    //
+    // The first picture held then is still right when it is shown before the damaged one.
+    mtd fill(source: *ByteSource)
+    {
+        if .damage.isEmpty()
+        {
+            catch .readAhead(source) into .damage
+            if not .damage.isEmpty() and not .showsBeforeDamage()
+            {
+                .queue.count = 0
+            }
+        }
+    }
+
+    private mtd const showsBeforeDamage()->bool
+    {
+        // The damaged picture came behind the last one held, so at worst it is shown between them.
+        if .queue.count != 1
+        {
+            return true
+        }
+
+        if .slotTimestamps
+        {
+            // Slots do not give the order. Only a plane that starts a new group of bidirectional
+            // ones is known to follow the anchor that waits.
+            return .decoder.readsAnchor
+        }
+
+        return .nextDecode and
+               .queue.firstRank < .frames.count and
+               .frames[.nextDecode - 1].presentationTime > .IPictureTrack.presentationTimeAtRank(.queue.firstRank)
+    }
+
     // Reads samples until enough pictures are held to know which of them comes first.
-    mtd fill(source: *ByteSource) fail
+    private mtd readAhead(source: *ByteSource) fail
     {
         let lookahead = .lowDelay ? 1_u64 : 2_u64
         while .queue.count < lookahead and .nextDecode < .frames.count
@@ -171,9 +208,9 @@ impl Mpeg4Stream
                 continue
             }
 
+            .decoder.beginSample()
             let sample = try .readSample(source, entry)
             .nextDecode += 1
-            .decoder.beginSample()
             while try .decoder.nextPicture(sample.bytes)
             {
                 if .queue.count >= HeldPictures
@@ -211,12 +248,14 @@ impl Mpeg4Stream
         .queue.push(.lowDelay ? cast(s64, .queue.firstRank + .queue.count) : .decoder.pictureTime)
     }
 
-    private mtd startAtRank(source: *ByteSource) fail
+    private mtd startAtRank(source: *ByteSource)
     {
         var start = .decodeStartRank(.nextRank)
+        .crossesSync = false
         while true
         {
             .decoder.reset()
+            .damage.reset()
             .queue.restart(start)
             .nextDecode = .sampleIndex(start)
             if not .slotTimestamps or .lowDelay or not start
@@ -227,7 +266,7 @@ impl Mpeg4Stream
             // AVI numbers packed and reordered samples as slots. An I-picture in such a slot
             // can be displayed after B-pictures that depend on the preceding GOP. When starting
             // here those pictures are skipped, so advance the first available display rank.
-            try .fill(source)
+            .fill(source)
             .queue.firstRank += .decoder.leadingB
             if .queue.firstRank <= .nextRank
             {
@@ -235,10 +274,23 @@ impl Mpeg4Stream
             }
 
             // The requested picture needs the preceding GOP's final anchor as well as this I.
-            start = .decodeStartRank(start - 1)
+            start        = .decodeStartRank(start - 1)
+            .crossesSync = true
         }
 
         .started = true
+    }
+
+    // Reports what stopped the reading. A picture that lost its preceding GOP is not missed by the
+    // sync picture it is stored after, so the next ones still decode.
+    private mtd const raiseDamage() fail
+    {
+        if .crossesSync and .damage.value() is InvalidFormatError
+        {
+            fail LostPictureError{"MPEG-4 picture predicts from a damaged one"}
+        }
+
+        try .damage.raise()
     }
 
     // Decodes forward until the picture of the current rank is reconstructed.
@@ -252,21 +304,21 @@ impl Mpeg4Stream
         // A picture that is not a clean decode point needs everything back to the last one.
         if not .started or .queue.firstRank > .nextRank
         {
-            try .startAtRank(source)
+            .startAtRank(source)
         }
 
         while true
         {
             // A failed sample may have changed the reference pictures before reporting an error.
             .started = false
-            try .fill(source)
+            .fill(source)
             if not .queue.count
             {
+                try .raiseDamage()
                 fail InvalidFormatError{"MPEG-4 stream ends before the picture asked for"}
             }
 
-            .started = true
-
+            .started = .damage.isEmpty()
             let at = .queue.earliest()
             if .queue.firstRank == .nextRank
             {
@@ -276,6 +328,7 @@ impl Mpeg4Stream
             // A picture shown before the one asked for is decoded for what it anchors, not for
             // itself.
             .queue.remove(at)
+            try .raiseDamage()
         }
     }
 

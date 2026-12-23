@@ -27,5 +27,3 @@ ui_Language Langage
 ui_LanguageVersion Version du langage
 ui_InfoFailed Impossible de lire les informations du carnet
 ui_TooLarge Le carnet est trop volumineux pour être ouvert
-ui_ReadFailed Impossible de lire le fichier source du carnet
-ui_Invalid Le JSON du carnet est invalide ou utilise une structure non prise en charge

@@ -938,7 +938,6 @@ internal struct AacCodec
     overlap:         [MaxChannels, FrameSamples] f32
     previousShape:   [MaxChannels] s32
     pnsState:        u32
-    noiseSamples:    u32
     elements:        [MaxChannels] ChannelElement     // Elements of the last access unit, in its order.
     elementCount:    s32
     outputChannels:  s32
@@ -1047,9 +1046,6 @@ internal impl AacCodec
         {
             .coefficients[right, index] = .coefficients[right - 1, index] * gain
         }
-
-        // The generator moves on as for any noise, since the packets decoded beside this one count its lines.
-        .pnsState = advanceNoise(.pnsState, cast(u32, last - first))
     }
 
     // Fills the bands that hold noise. `isRight` tells the second channel of a pair, whose left one is filled.
@@ -1465,11 +1461,7 @@ internal impl AacCodec
             {
                 let book  = .books[channel, band]
                 let width = cast(s32, offsets[scaleBand + 1] - offsets[scaleBand]) * windows
-                if book == NoiseBook
-                {
-                    .noiseSamples += cast(u32, width)
-                }
-                else if book and book < 12
+                if book and book < 12
                 {
                     let gain = bandGain(.scaleFactors[channel, band] - 100)
                     let dest = cast([*] f32, ref .coefficients[channel, line])
@@ -1804,7 +1796,7 @@ internal impl AacCodec
     mtd parseRaw(packet: [..] const u8) fail
     {
         var reader = BitReader.create(packet.buffer, packet.count)
-        .noiseSamples   = 0
+        .pnsState       = noiseSeed(packet)
         .elementCount   = 0
         .sawReplication = false
         .sawStereo      = false
@@ -2142,60 +2134,21 @@ private func nextNoiseState(state: u32)->u32
     return value
 }
 
-// Applying a power of the linear xorshift transition jumps the same number of
-// samples as repeatedly generating noise. One access unit uses at most 8192.
-private const NoiseJumpBits = 14
-private alias NoiseJumpTable = [NoiseJumpBits, 32] u32
-#assert(1 << NoiseJumpBits > MaxChannels * FrameSamples)
-
-private func applyNoiseJump(state: u32, transition: [*] const u32)->u32
+// Returns the state that the noise of a packet starts from.
+//
+// It depends on the packet alone, so that a packet sounds the same after a seek, and beside others that are decoded
+// at the same time.
+private func noiseSeed(packet: [..] const u8)->u32
 {
-    var bits = state
-    var result: u32
-    while bits
+    const HashedBytes = 64_u64
+    var result = 0x811C_9DC5_u32 ^ cast(u32, packet.count & 0xFFFF)
+    for byte in packet[until Math.min(packet.count, HashedBytes)]
     {
-        result ^= transition[Swag.trailingZeros(bits)]
-        bits   &= bits - 1
+        result = (result ^ byte) * #wrap 0x0100_0193_u32
     }
 
-    return result
-}
-
-private func buildNoiseJumps()->NoiseJumpTable
-{
-    var jumps: NoiseJumpTable
-    for bit in 32
-    {
-        jumps[0, bit] = nextNoiseState(1_u32 << bit)
-    }
-
-    for power in 1 until NoiseJumpBits
-    {
-        let previous = cast([*] const u32, ref jumps[power - 1, 0])
-        for bit in 32
-        {
-            jumps[power, bit] = applyNoiseJump(previous[bit], previous)
-        }
-    }
-
-    return jumps
-}
-
-private var g_NoiseJumps: NoiseJumpTable = #run buildNoiseJumps()
-
-private func advanceNoise(state, count: u32)->u32
-{
-    var result = state
-    var skip   = count
-    while skip
-    {
-        let power  = Swag.trailingZeros(skip)
-        let jumped = cast([*] const u32, ref g_NoiseJumps[power, 0])
-        result = applyNoiseJump(result, jumped)
-        skip   &= skip - 1
-    }
-
-    return result
+    // The generator never leaves zero.
+    return result ? result : 1
 }
 
 private func parseChunk(states: [*] AacCodec, packets: [..] const ([..] const u8), first, end: u64) fail
@@ -2365,7 +2318,6 @@ internal func decodePacketBatch(decoder: IPacketCodec, packets: [..] const ([..]
         states[index].channels        = initial.channels
     }
 
-    var seed          = initial.pnsState
     var overlap       = initial.overlap
     var previousShape = initial.previousShape
     var position: u64
@@ -2377,7 +2329,7 @@ internal func decodePacketBatch(decoder: IPacketCodec, packets: [..] const ([..]
         let lanes  = Math.min(laneCount, count)
         var group: Swag.TaskGroup
 
-        // Entropy parsing has no overlap or noise-generator dependency.
+        // Entropy parsing does not depend on the other packets.
         for lane in 1 until lanes
         {
             let first = count * lane / lanes
@@ -2387,13 +2339,6 @@ internal func decodePacketBatch(decoder: IPacketCodec, packets: [..] const ([..]
 
         try parseChunk(states, input, 0, count / lanes)
         try group.join()
-
-        // Seed each unit from the noise samples consumed by all preceding units.
-        for index in count
-        {
-            states[index].pnsState = seed
-            seed = advanceNoise(seed, states[index].noiseSamples)
-        }
 
         // Adjacent window shapes are now known.
         let shape   = ref previousShape
@@ -2444,7 +2389,6 @@ internal func decodePacketBatch(decoder: IPacketCodec, packets: [..] const ([..]
         position += count
     }
 
-    initial.pnsState      = seed
     initial.previousShape = previousShape
     initial.overlap       = overlap
 }

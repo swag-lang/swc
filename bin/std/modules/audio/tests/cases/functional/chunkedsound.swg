@@ -99,9 +99,11 @@ private func requireOrder(sound: *const SoundFile, order: [..] const u8, toleran
         let sound   = expect SoundFile.load(audioGetTestFixturePath(name))
         let samples = expect audioDecodeSoundPcm16(ref sound)
         Swag.require(sound.numChannels() == 2 and samples.count == sound.sampleFrameCount() * 2, name)
-        Swag.require(sound.sampleFrameCount() >= 3000, name)
-        audioRequireTone(samples.toSlice()[until 5600], 400, 2, 0, 300, 9000.0 / 32_768)
-        audioRequireTone(samples.toSlice()[until 5600], 400, 2, 1, 500, 9000.0 / 32_768)
+        Swag.require(sound.sampleFrameCount() >= 5000, name)
+
+        // The measure takes a rate of 48,000 Hz, six times that of the files.
+        audioRequireTone(samples.toSlice(), 100, 2, 0, 6 * 300, 9000.0 / 32_768)
+        audioRequireTone(samples.toSlice(), 100, 2, 1, 6 * 500, 9000.0 / 32_768)
     }
 }
 
@@ -111,8 +113,10 @@ private func requireOrder(sound: *const SoundFile, order: [..] const u8, toleran
     defer removeCopies()
     var movie = fixtureBytes("quicktime-pcm-s24be-5.1.m4a")
     var core  = fixtureBytes("pcm-s16be-5.1.caf")
-    requireOrder(ref expect openCopy(movie.toSlice()), WaveOrder)
-    requireOrder(ref expect openCopy(core.toSlice(), "caf"), WaveOrder)
+    let wave  = expect openCopy(movie.toSlice())
+    requireOrder(ref wave, WaveOrder)
+    let coreWave = expect openCopy(core.toSlice(), "caf")
+    requireOrder(ref coreWave, WaveOrder)
     let movieTag = afterName(movie.toSlice(), "chan") + 4
     let coreTag  = afterName(core.toSlice(), "chan") + 8
     for entry in LayoutCases
@@ -133,8 +137,9 @@ private func requireOrder(sound: *const SoundFile, order: [..] const u8, toleran
     }
 
     // MP4 states a configuration number, whose order starts with the center.
-    var iso = fixtureBytes("pcm-s16le-5.1.m4a")
-    requireOrder(ref expect openCopy(iso.toSlice()), WaveOrder)
+    var iso     = fixtureBytes("pcm-s16le-5.1.m4a")
+    let isoWave = expect openCopy(iso.toSlice())
+    requireOrder(ref isoWave, WaveOrder)
     let structure = afterName(iso.toSlice(), "chnl") + 4
     iso[structure + 1] = 6
     for index in 8
@@ -260,12 +265,12 @@ private func requireOrder(sound: *const SoundFile, order: [..] const u8, toleran
             let at    = (boxes + index * 2) % bytes.count
             let saved = bytes[at]
             bytes[at] = saved ^ 0xFF
-            if let sound = catch openCopy(bytes.toSlice())
+            let sound = catch openCopy(bytes.toSlice()) orelse {}
+            bytes[at] = saved
+            if sound.sampleFrameCount()
             {
                 discard catch audioDecodeSoundPcm16(ref sound) orelse {}
             }
-
-            bytes[at] = saved
         }
     }
 }

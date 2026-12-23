@@ -65,4 +65,11 @@ private func aacCheckExternalReference(name: string, channels: u32, frames: u64)
 
         Swag.require(Math.abs(Math.sqrt(energy / frames) / level - 1) < 0.04)
     }
+
+    // The noise of a packet is the same wherever reading starts.
+    const From = 10_000_u64
+    var part: Array!{s16}
+    part.resize(samples.count - 2 * From)
+    expect sound.decodePcm16(From, part.toSlice())
+    Swag.require(Slice.equals(part.toSlice(), samples.toSlice()[2 * From until]))
 }

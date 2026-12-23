@@ -2,9 +2,6 @@
 
 using Core, Core.Math
 
-// Reflectance at normal incidence of a dielectric of index 1.5, the unit of the specular color.
-private const DielectricReflectance = 0.04_f32
-
 // Output of a material for every renderer that has none of its own.
 private const UniversalOutput = "outputs:surface"
 
@@ -249,6 +246,7 @@ impl MaterialAssembly
         let plain   = Surface{}
         surface.baseColor                = .usable(surface.baseColor, plain.baseColor)
         surface.opacity                  = .usable(surface.opacity, plain.opacity)
+        surface.mask                     = .usable(surface.mask, plain.mask)
         surface.metallic                 = .usable(surface.metallic, plain.metallic)
         surface.roughness                = .usable(surface.roughness, plain.roughness)
         surface.emissive                 = .usable(surface.emissive, plain.emissive)
@@ -582,9 +580,13 @@ impl MaterialAssembly
     }
 
     // Places the base color and the opacity, which its alpha holds when one texture gives both.
-    mtd placeBaseColor(surface: Surface)
+    //
+    // A second texture of the opacity goes to the slot that multiplies that alpha.
+    mtd placeBaseColor(source: Surface)
     {
-        let images     = ref .reader.images
+        let images  = ref .reader.images
+        var surface = source
+        .orderOpacity(ref surface)
         let base       = ref surface.baseColor
         let opacity    = ref surface.opacity
         var alpha      = .term(surface.opacity, 0, false)
@@ -619,6 +621,11 @@ impl MaterialAssembly
                        .readAlike(base.read, opacity.read)
         if not isShared
         {
+            if surface.mask.isTextured()
+            {
+                .reader.builder.ignore("ND_multiply of two textures")
+            }
+
             // The alpha of the color image is not the opacity, so it must not show.
             let isHidden = base.isTextured() and not images.isOpaque(.sources[base.read])
             alpha = {isUsed: isHidden, scale: 0, offset: 1}
@@ -627,9 +634,46 @@ impl MaterialAssembly
                 factor = .placeScalar(.Opacity, 0, surface.opacity)
             }
         }
+        else if surface.mask.isTextured()
+        {
+            factor *= .placeScalar(.Opacity, 0, surface.mask)
+        }
 
         let color = .placeColor(.BaseColor, surface.baseColor, alpha)
         .material.baseColor = {color.x, color.y, color.z, factor}
+    }
+
+    // Leaves in the opacity of `surface` the texture that the base color can hold, and in its mask the
+    // other one, if any.
+    private mtd orderOpacity(surface: *Surface)
+    {
+        if not surface.mask.isTextured()
+        {
+            surface.opacity = surface.opacity.scaled(surface.mask.offset[0])
+            return
+        }
+
+        // Files often wire the alpha of an opaque image, which changes nothing.
+        let first     = .term(surface.opacity, 0, false)
+        let isPlain   = first.source == NoImage
+        let hasTexels = not isPlain and not (first.channel == 3 and .reader.images.isOpaque(first.source))
+        if not hasTexels
+        {
+            let factor = isPlain ? surface.opacity.offset[0] : first.scale + first.offset
+            surface.opacity = surface.mask.scaled(factor)
+            surface.mask    = {offset: [1, 1, 1, 1]}
+            return
+        }
+
+        let base = ref surface.baseColor
+        if base.isTextured() and
+           surface.opacity.read != base.read and
+           surface.mask.read == base.read
+        {
+            let mask = surface.mask
+            surface.mask    = surface.opacity
+            surface.opacity = mask
+        }
     }
 
     mtd placeMetallicRoughness(surface: Surface)

@@ -167,7 +167,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     Swag.require(window.sendComputeCommandStateEvent(TraceCommands.Fit).accepted)
     let hint = view.navigationHint
     Swag.require(hint.isVisible() and hint.surfaceRect().y >= timeline.surfaceRect().bottom())
-    Swag.require(hint.text() == "Hold Space · wheel to zoom · drag to pan")
+    Swag.require(hint.hints.count == 3 and hint.hints[0].key == "Space")
 
     let overview      = unwrap view.overview
     let overviewWidth = overview.clientRect().width
@@ -206,15 +206,15 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     window.sendCommandEvent(TraceCommands.Fit)
     Swag.require(timeline.span == whole)
 
-    expect view.runCommand(TraceCommands.Range, ["--start-us=500", "--end-us=4500"])
+    expect view.runCommand(TraceCommands.Range, ["startUs: 500", "endUs: 4500"])
     Swag.require(timeline.start == 500 and timeline.span == 4000)
-    window.sendCommandEvent(TraceCommands.Range, ["--start-us=4500", "--end-us=500"])
+    window.sendCommandEvent(TraceCommands.Range, ["startUs: 4500", "endUs: 500"])
     Swag.require(timeline.start == 500 and timeline.span == 4000)
 
-    window.sendCommandEvent(TraceCommands.Select, ["--track=2", "--event=1"])
+    window.sendCommandEvent(TraceCommands.Select, ["track: 2", "event: 1"])
     Swag.require(inspector.isLocallyVisible() and overview.clientRect().width == overviewWidth)
     Swag.require(timeline.document.eventName(timeline.selection) == "Prepare shadows")
-    window.sendCommandEvent(TraceCommands.Select, ["--track=400", "--event=1"])
+    window.sendCommandEvent(TraceCommands.Select, ["track: 400", "event: 1"])
     Swag.require(timeline.document.eventName(timeline.selection) == "Prepare shadows")
     window.sendCommandEvent(TraceCommands.Clear)
     Swag.require(not inspector.isLocallyVisible())
@@ -308,7 +308,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     Swag.require(timeline.visibleTracks == 1 and timeline.tracks[0].hidden and timeline.tracks[2].hidden)
 
     // Revealing a nested search result restores its track and exposes its row.
-    expect view.runCommand(TraceCommands.Select, ["--track=2", "--event=1"])
+    expect view.runCommand(TraceCommands.Select, ["track: 2", "event: 1"])
     Swag.require(timeline.visibleTracks == 2 and timeline.tracks[2].expanded)
     host.clickPopupMenuItemWhenShown(TraceCommands.ShowTracks)
     host.click(timeline.localToSurface(Math.Point{10, 10}), .Right)
@@ -412,7 +412,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
                        })
     Swag.require(report.measurement.startUs == first.startUs and report.measurement.endUs == first.endUs)
 
-    expect view.runCommand(TraceCommands.Range, ["--start-us=1000", "--end-us=5000"])
+    expect view.runCommand(TraceCommands.Range, ["startUs: 1000", "endUs: 5000"])
     Swag.require(timeline.measurement.startUs == first.startUs)
     let beyond = timeline.localToSurface(Math.Point{plot.x - 20, plot.y + 10})
     host.drag(right, beyond)
@@ -421,9 +421,9 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     host.keyPress(.Escape)
     Swag.require(not timeline.measurement.hasDuration() and timeline.start == 1000 and timeline.span == 4000)
 
-    expect catalog.run(view.commandTarget, TraceCommands.Measure, ["--start-us=2500", "--end-us=4500"])
+    expect catalog.run(view.commandTarget, TraceCommands.Measure, ["startUs: 2500", "endUs: 4500"])
     var invalid: Swag.Error
-    discard catch catalog.run(view.commandTarget, TraceCommands.Measure, ["--start-us=4500", "--end-us=2500"]) into invalid
+    discard catch catalog.run(view.commandTarget, TraceCommands.Measure, ["startUs: 4500", "endUs: 2500"]) into invalid
     Swag.require(invalid.value() is Core.Errors.BadParameterError)
 
     host.mouseDown(left)
@@ -476,7 +476,7 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     let timeline = unwrap view.timeline
     var catalog: Commands.Catalog
     expect view.registerCommands(ref catalog, "Trace")
-    expect catalog.run(view.commandTarget, TraceCommands.Measure, ["--start-us=4", "--end-us=16"])
+    expect catalog.run(view.commandTarget, TraceCommands.Measure, ["startUs: 4", "endUs: 16"])
     let analyze = unwrap timeline.analyzeButton
     let gap     = TraceSpacing
     Swag.require(analyze.isLocallyVisible() and analyze.position.bottom() + gap == timeline.plot().y)
@@ -509,9 +509,9 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     }
 
     var invalidSort: Swag.Error
-    catch view.runCommand(TraceCommands.SortAnalysis, ["--column=5"]) into invalidSort
+    catch view.runCommand(TraceCommands.SortAnalysis, ["column: 5"]) into invalidSort
     Swag.require(invalidSort.value() is Core.Errors.BadParameterError and pane.report.ready)
-    expect view.runCommand(TraceCommands.SortAnalysis, ["--column=2", "--descending=true"])
+    expect view.runCommand(TraceCommands.SortAnalysis, ["column: 2", "descending: true"])
     finishAnalysis(ref host, pane)
     Swag.require(pane.report.rows[0].name == "Decode" and pane.report.rows[0].occurrences == 2)
     pane.list.selectLine(0)
@@ -555,7 +555,7 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
     Swag.require(Math.abs(adjusted.interval.startUs - 5) < 0.001 and Math.abs(adjusted.interval.endUs - 18) < 0.001)
 
     // A compact measure still exposes its grips just below the action button.
-    expect view.runCommand(TraceCommands.Measure, ["--start-us=10", "--end-us=11"])
+    expect view.runCommand(TraceCommands.Measure, ["startUs: 10", "endUs: 11"])
     let narrowEnd = timeline.localToSurface(Math.Point{full.x + full.width * 0.55, y})
     let button    = analyze.surfaceRect()
     Swag.require(narrowEnd.x >= button.x and narrowEnd.x < button.right() and narrowEnd.y >= button.bottom())
@@ -614,13 +614,13 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
 
     Swag.require(pane.state.complete and pane.state.rows.count == 4)
     Swag.require(pane.state.rows[0].durationUs == 11)
-    expect view.runCommand(TraceCommands.Measure, ["--start-us=4", "--end-us=16"])
+    expect view.runCommand(TraceCommands.Measure, ["startUs: 4", "endUs: 16"])
     timeline.selectTrack(0, .None)
     pane.selectedTracks.toggle()
     pane.measuredRange.toggle()
     Swag.require(pane.state.rows.count == 2 and pane.state.rows[0].startUs == 2)
 
-    pane.filtersEdit.setText("--min-duration-us=2 --argument-key=asset --argument-value=oak")
+    pane.filtersEdit.setText("minDurationUs: 2 argumentKey: asset argumentValue: oak")
     pane.filtersEdit.setFocus()
     host.keyPress(.Return)
     Swag.require(pane.state.rows.count == 1 and pane.state.rows[0].durationUs == 8)
@@ -629,7 +629,7 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
     defer Memory.delete(state)
     Swag.require(state.query == "Decode" and state.rows.count == 1 and state.filters.argumentKey == "asset")
 
-    expect view.runCommand(TraceCommands.Range, ["--start-us=10", "--end-us=18"])
+    expect view.runCommand(TraceCommands.Range, ["startUs: 10", "endUs: 18"])
     pane.list.setFocusedIndex(0)
     pane.list.listView.setFocus()
     host.keyPress(.Return)
@@ -646,7 +646,7 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
     // Hiding the scoped track removes its matches. A search over all tracks can reveal them.
     expect view.runCommand(TraceCommands.HideTracks, [])
     Swag.require(pane.state.rows.isEmpty())
-    expect view.runCommand(TraceCommands.OccurrenceFilters, ["--selected-tracks=false"])
+    expect view.runCommand(TraceCommands.OccurrenceFilters, ["selectedTracks: false"])
     Swag.require(pane.state.rows.count == 1 and pane.state.rows[0].hidden)
     pane.list.setFocusedIndex(0)
     host.keyPress(.Return)
@@ -729,7 +729,7 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
                  restored.tracks[frames].pinned and
                  restored.tracks[copy].hidden)
     Swag.require(restored.groups[cpu].collapsed and restored.tracks[compute].firstRow == 0)
-    expect reloaded.runCommand(TraceCommands.FilterTracks, ["--query="])
+    expect reloaded.runCommand(TraceCommands.FilterTracks, ["query: "])
     Swag.require(restored.tracks[frames].shown and
                  restored.tracks[device].shown and
                  not restored.tracks[jobs].shown)
@@ -809,7 +809,7 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
     pane.overBudget.toggle()
     Swag.require(pane.options.budgetMs == 12 and pane.options.overBudget and pane.list.lineCount() == 2)
     var invalid: Swag.Error
-    catch view.runCommand(TraceCommands.SetFrameBudget, ["--budget-ms=0"]) into invalid
+    catch view.runCommand(TraceCommands.SetFrameBudget, ["budgetMs: 0"]) into invalid
     Swag.require(invalid.value() is Core.Errors.BadParameterError and pane.options.budgetMs == 12)
     expect view.runCommand(TraceCommands.Clear, [])
     pane.list.setFocusedIndex(0)
@@ -895,8 +895,8 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
     let list     = expect Mcp.decode!{CounterSeriesList}(response, ["series"])
     defer Memory.delete(list)
     Swag.require(list.series.count == 3)
-    expect view.runCommand(TraceCommands.Measure, ["--start-us=9000", "--end-us=39000"])
-    let call    = Format.toString(#raw """{"name":"scope.trace.getCounterRange","arguments":["--track=%"]}""", speedIndex)
+    expect view.runCommand(TraceCommands.Measure, ["startUs: 9000", "endUs: 39000"])
+    let call    = Format.toString(#raw """{"name":"scope.trace.getCounterRange","arguments":{"track":"%"}}""", speedIndex)
     let encoded = expect window.lens.runMcpCommand(call)
     let range   = expect Mcp.decode!{CounterRangeReport}(encoded, ["series", "samples", "minimum", "maximum"])
     defer Memory.delete(range)
@@ -906,7 +906,7 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
                  range.maximum == 4)
     Swag.require(range.interval.startUs == 9000 and range.interval.endUs == 39000)
 
-    let emptyCall  = Format.toString(#raw """{"name":"scope.trace.getCounterRange","arguments":["--track=%","--start-us=21000","--end-us=38000"]}""", speedIndex)
+    let emptyCall  = Format.toString(#raw """{"name":"scope.trace.getCounterRange","arguments":{"track":"%","startUs":21000,"endUs":38000}}""", speedIndex)
     let empty      = expect window.lens.runMcpCommand(emptyCall)
     let emptyRange = expect Mcp.decode!{CounterRangeReport}(empty, ["samples", "interval"])
     defer Memory.delete(emptyRange)
@@ -1003,7 +1003,7 @@ func fixtureFlowEvent(document: *const Document, track, name: string, time: f64 
     sendSelection(view, step, true, frame: false)
 
     let commands = expect window.lens.listMcpCommands(#raw """{"query":"scope.trace.followDependency"}""")
-    Swag.require(Utf8.contains(commands, "--link") and Utf8.contains(commands, view.commandTarget.toString()))
+    Swag.require(Utf8.contains(commands, "link") and Utf8.contains(commands, view.commandTarget.toString()))
     let json   = expect window.lens.runMcpCommand(#raw """{"name":"scope.trace.getDependencies"}""")
     let report = expect Mcp.decode!{FlowReport}(json, ["incoming", "outgoing", "selection"])
     defer Memory.delete(report)
@@ -1013,8 +1013,8 @@ func fixtureFlowEvent(document: *const Document, track, name: string, time: f64 
 
     let destination = report.outgoing[0].location
     let group       = timeline.tracks[destination.track].group
-    let groupArg    = Format.toString("--group=%", group)
-    expect view.runCommand(TraceCommands.SetGroupCollapsed, [groupArg.toString(), "--collapsed=true"])
+    let groupArg    = Format.toString("group: %", group)
+    expect view.runCommand(TraceCommands.SetGroupCollapsed, [groupArg.toString(), "collapsed: true"])
     Swag.require(not timeline.tracks[destination.track].shown)
     let inspector = unwrap view.inspector
     var clicked   = false
@@ -1028,7 +1028,7 @@ func fixtureFlowEvent(document: *const Document, track, name: string, time: f64 
 
     Swag.require(clicked and timeline.tracks[destination.track].shown and timeline.groups[group].collapsed)
     Swag.require(timeline.selection.track == destination.track and timeline.selection.event == destination.event)
-    let back = Format.toString(#raw """{"name":"scope.trace.followDependency","arguments":["--link=%"]}""", report.outgoing[0].link)
+    let back = Format.toString(#raw """{"name":"scope.trace.followDependency","arguments":{"link":"%"}}""", report.outgoing[0].link)
     discard expect window.lens.runMcpCommand(back)
     Swag.require(timeline.selection.track == step.track and timeline.selection.event == step.event)
 
@@ -1042,7 +1042,7 @@ func fixtureFlowEvent(document: *const Document, track, name: string, time: f64 
     Swag.require(preceding.incoming.count == 1 and not preceding.incoming[0].available)
     let binding = document.inspectFlows(fixtureFlowEvent(document, "Writer", "Commit record"))
     Swag.require(binding.outgoing.count == 1 and binding.outgoing[0].name == "Mark durable")
-    let unrelated = Format.toString("--link=%", binding.outgoing[0].link)
+    let unrelated = Format.toString("link: %", binding.outgoing[0].link)
     var invalid: Swag.Error
     discard catch view.runCommand(TraceCommands.FollowFlow, [unrelated.toString()]) into invalid
     Swag.require(invalid.value() is BadParameterError and
@@ -1079,7 +1079,7 @@ func fixtureFlowEvent(document: *const Document, track, name: string, time: f64 
 
     let view     = assume cast(*Panel, window.currentView)
     let timeline = unwrap view.timeline
-    expect view.runCommand(TraceCommands.Measure, ["--start-us=9000", "--end-us=45000"])
+    expect view.runCommand(TraceCommands.Measure, ["startUs: 9000", "endUs: 45000"])
     let ink = timeline.themeColors().arc
     for height in [660.0_f32, 365.0_f32]
     {

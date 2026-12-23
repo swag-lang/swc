@@ -6,7 +6,7 @@
 #global namespace Mp4
 #global export
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio, Audio.Mp4
 
 private const IndexTrackAccessId = fourCc('t'_u32, 'f'_u32, 'r'_u32, 'a'_u32)
 private const IndexOffsetId      = fourCc('m'_u32, 'f'_u32, 'r'_u32, 'o'_u32)
@@ -202,7 +202,7 @@ impl FragmentedIndex
         }
 
         var layout: Layout
-        let fragment = try layout.parseFragment(ref .source, result.moofOffset, fragmentBox.end)
+        let fragment = try layout.parseFragment(ref .source, result.moofOffset, fragmentBox.end, ref layout)
         if fragment.trackId != .trackId or result.sampleNumber > fragment.samples.count
         {
             fail InvalidFormatError{"fragmented MP4 random-access entry does not name its indexed track sample"}

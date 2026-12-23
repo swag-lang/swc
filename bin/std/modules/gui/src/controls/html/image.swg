@@ -334,6 +334,16 @@ struct HtmlImageParse
     fileName: String
 }
 
+impl HtmlImageParse
+{
+    // Stops the worker before the name it reads and the drawing it writes are released.
+    mtd opDrop()
+    {
+        .task.cancel()
+        .task.wait()
+    }
+}
+
 // The images of one document, resolved against the folder the document was read from.
 //
 // A reference that cannot be resolved is remembered as a failure, so a broken `src` repeated a
@@ -356,6 +366,49 @@ struct HtmlImageCache
 
 impl HtmlImageCache
 {
+    // Takes over what `other` knows of the size of its images, so a layout running on another
+    // thread neither decodes them again nor touches the originals.
+    mtd copySizes(other: *const HtmlImageCache)
+    {
+        .index       = other.index
+        .inlineIndex = other.inlineIndex
+        .entries.reserve(other.entries.count)
+        for ref from in other.entries
+        {
+            var entry: HtmlImageEntry
+            entry.naturalSize = from.naturalSize
+            entry.rasterSize  = from.rasterSize
+            entry.loaded      = from.loaded
+            entry.isVector    = from.isVector
+            .entries.add(#move entry)
+        }
+    }
+
+    // Moves in the images another thread met past the first `known` ones, which are copies of
+    // sizes this cache holds; those only report the raster size the new layout wants.
+    mtd adopt(other: *HtmlImageCache, known: u64)
+    {
+        for index in Math.min(known, .entries.count)
+        {
+            let size = other.entries[index].rasterSize
+            let into = ref .entries[index].rasterSize
+            into.x = Math.max(into.x, size.x)
+            into.y = Math.max(into.y, size.y)
+        }
+
+        for key, slot in other.index where slot >= known and not .index.tryFind(key)
+        {
+            .index.add(key, cast(u32, .entries.count))
+            .entries.add(#move other.entries[slot])
+        }
+
+        for key, slot in other.inlineIndex where slot >= known and not .inlineIndex.tryFind(key)
+        {
+            .inlineIndex.add(key, cast(u32, .entries.count))
+            .entries.add(#move other.entries[slot])
+        }
+    }
+
     // Releases every texture this cache uploaded.
     mtd release()
     {

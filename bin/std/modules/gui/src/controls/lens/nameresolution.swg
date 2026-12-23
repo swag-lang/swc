@@ -28,9 +28,9 @@ enum NameStatus
 //
 // ```swag
 // let names = ["capture.screen.area", "capture.screen.recordActiveWindow"]
-// let found = Lens.NameResolution.resolve("screen area --delay 2", names)
+// let found = Lens.NameResolution.resolve("screen area delay: 2", names)
 // Swag.assert(found.status == .Found and found.name == "capture.screen.area")
-// Swag.assert(found.rest == "--delay 2")
+// Swag.assert(found.rest == "delay: 2")
 // ```
 struct NameResolution
 {

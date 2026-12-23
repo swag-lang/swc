@@ -1,0 +1,23 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+
+// Fills the first word of a payload of four, and launches nothing in the ways that are not defined:
+// see spirv.meshfaults.swg.
+layout(local_size_x = 4) in;
+layout(push_constant) uniform Push { uint which; bool guarded; } push;
+taskPayloadSharedEXT uint work[4];
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    uint grid[2];
+    grid[lane & 1u] = 1u;
+    if (lane == 0u)
+        work[0] = 9u;
+    if (push.which == 1u && !push.guarded)
+        return;
+    if (push.which == 2u && !push.guarded && lane > 0u)
+        return;
+    uint side = push.which == 3u && !push.guarded ? grid[(lane + 1u) & 1u] : 1u;
+    EmitMeshTasksEXT(1u, side, 1u);
+}

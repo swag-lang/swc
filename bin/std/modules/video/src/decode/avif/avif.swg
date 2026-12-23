@@ -1,6 +1,7 @@
 //! Format: AVIF still images.
 //! Supported: AV1 stills of the three profiles, tile grids, overlays, alpha, and the item properties of HEIF.
-//! Not supported: Image sequences and HDR transfer functions.
+//! Supported: PQ and HLG pictures, as linear light.
+//! Not supported: Image sequences.
 //! Role: Recognizes AVIF files and adapts the HEIF container reader and its AV1 items to Pixel.
 #global namespace Avif
 #global internal
@@ -19,7 +20,8 @@ private const VideoBox          = Heif.boxType("moov")
 // Deeper color samples are rounded to eight bits. Monochrome stills return Gray8, or Gray16 above
 // eight bits. An alpha auxiliary image produces RGBA and preserves the container's alpha mode.
 // Whole-pixel clean apertures, rotations and mirrors in the item properties are applied before
-// returning the image. Image sequences and HDR transfer functions are refused.
+// returning the image. PQ and HLG pictures return linear light like those of [[Video.Heif.registerImageDecoder]].
+// Image sequences are refused.
 // Call during startup before decoding from worker threads. Registration is idempotent.
 public func registerImageDecoder()
 {

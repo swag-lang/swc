@@ -1,6 +1,6 @@
 //! Format: Matroska/EBML chapters, attached files, and track descriptions.
-//! Supported: Nested chapters of every edition with their first title, and attached files as byte ranges.
-//! Not supported: Chapters that play another file, ordered editions, and the further titles of a chapter.
+//! Supported: Nested chapters of every edition with their first title, the mark of ordered editions and of chapters that play another file, and attached files as byte ranges.
+//! Not supported: The file and the edition such a chapter names, and the further titles of a chapter.
 //! Role: This file fills the container description a reader publishes. A malformed list is left out whole, and the media plays without it.
 //
 #global namespace Matroska
@@ -11,6 +11,7 @@ using Core, Core.Errors
 private const EditionEntryId        = 0x45B9_u32
 private const EditionFlagDefaultId  = 0x45DB_u32
 private const EditionFlagHiddenId   = 0x45BD_u32
+private const EditionFlagOrderedId  = 0x45DD_u32
 private const ChapterAtomId         = 0xB6_u32
 private const ChapterUidId          = 0x73C4_u32
 private const ChapterTimeStartId    = 0x91_u32
@@ -18,6 +19,7 @@ private const ChapterTimeEndId      = 0x92_u32
 private const ChapterFlagHiddenId   = 0x98_u32
 private const ChapterFlagEnabledId  = 0x4598_u32
 private const ChapterSegmentUidId   = 0x6E67_u32
+private const SegmentUidId          = 0x73A4_u32
 private const ChapterDisplayId      = 0x80_u32
 private const ChapterStringId       = 0x85_u32
 private const ChapterLanguageId     = 0x437C_u32
@@ -47,6 +49,7 @@ private func readText(cursor: *Cursor, element: Element)->String fail
 // Locates the chapter and attachment lists of a segment without reading its clusters.
 private struct ContainerLists
 {
+    info:        Element
     chapters:    Element
     attachments: Element
     seekHeads:   Array!{u64}     // Seek tables found and not yet read; one may name another.
@@ -59,6 +62,7 @@ private impl ContainerLists
     {
         switch element.id
         {
+        case InfoId where not .info.id:               .info = element
         case ChaptersId where not .chapters.id:       .chapters = element
         case AttachmentsId where not .attachments.id: .attachments = element
         case SeekHeadId where .seekHeads.count < MaxSeekHeads and not Slice.contains(.seekHeads.toSlice(), offset): .seekHeads.add(offset)
@@ -92,7 +96,10 @@ private impl ContainerLists
                 try cursor.seek(field.end)
             }
 
-            let isListed = target == ChaptersId or target == AttachmentsId or target == SeekHeadId
+            let isListed = target == InfoId or
+                           target == ChaptersId or
+                           target == AttachmentsId or
+                           target == SeekHeadId
             if isListed and relative < segment.end - segment.data
             {
                 // One stale entry says nothing about the others.
@@ -126,6 +133,24 @@ private impl ContainerLists
             next += 1
         }
     }
+
+    // Returns the identity of the segment, or nothing when it states none.
+    mtd readSegmentUid(cursor: *Cursor)->[..] const u8 fail
+    {
+        try cursor.seek(.info.data)
+        while cursor.position < .info.end
+        {
+            let element = try cursor.readElement(.info.end)
+            if element.id == SegmentUidId
+            {
+                return cursor.bytes[element.data until element.end]
+            }
+
+            try cursor.seek(element.end)
+        }
+
+        return []
+    }
 }
 
 private func readChapterDisplay(cursor: *Cursor, display: Element, chapter: *ChapterInfo) fail
@@ -146,8 +171,9 @@ private func readChapterDisplay(cursor: *Cursor, display: Element, chapter: *Cha
 
 // Reads one chapter and those nested in it.
 //
-// The fields of a chapter may follow its nested chapters, so its entry is reserved first.
-private func readChapter(cursor: *Cursor, atom: Element, edition, depth: u32, chapters: *Array!{ChapterInfo}) fail
+// The fields of a chapter may follow its nested chapters, so its entry is reserved first. `segmentUid` is
+// the identity of this file, which a chapter can name too.
+private func readChapter(cursor: *Cursor, atom: Element, segmentUid: [..] const u8, edition, depth: u32, chapters: *Array!{ChapterInfo}) fail
 {
     if depth >= MaxChapterDepth or chapters.count >= MaxChapters
     {
@@ -156,7 +182,7 @@ private func readChapter(cursor: *Cursor, atom: Element, edition, depth: u32, ch
 
     let index = chapters.count
     chapters.add(ChapterInfo{edition: edition, depth: depth, startSeconds: -1, endSeconds: -1, isEnabled: true})
-    var isElsewhere, hasDisplay: bool
+    var hasDisplay: bool
     try cursor.seek(atom.data)
     while cursor.position < atom.end
     {
@@ -180,14 +206,14 @@ private func readChapter(cursor: *Cursor, atom: Element, edition, depth: u32, ch
             chapter.isEnabled = (try cursor.readUnsigned(element)) != 0
 
         case ChapterSegmentUidId:
-            isElsewhere = true
+            chapter.isElsewhere = not Slice.equals(cursor.bytes[element.data until element.end], segmentUid)
 
         case ChapterDisplayId where not hasDisplay:
             try readChapterDisplay(cursor, element, chapter)
             hasDisplay = true
 
         case ChapterAtomId:
-            try readChapter(cursor, element, edition, depth + 1, chapters)
+            try readChapter(cursor, element, segmentUid, edition, depth + 1, chapters)
         }
 
         try cursor.seek(element.end)
@@ -198,14 +224,17 @@ private func readChapter(cursor: *Cursor, atom: Element, edition, depth: u32, ch
         fail InvalidFormatError{"Matroska chapter has no start time"}
     }
 
-    // The times of a chapter that plays another file are on the timeline of that file.
-    if isElsewhere
+    // The chapters nested in one that plays another file are in that file too.
+    if chapters[index].isElsewhere
     {
-        chapters.resize(index)
+        for ref nested in chapters.toSlice()[index + 1 until chapters.count]
+        {
+            nested.isElsewhere = true
+        }
     }
 }
 
-private func readChapters(cursor: *Cursor, list: Element)->Array!{ChapterInfo} fail
+private func readChapters(cursor: *Cursor, list: Element, segmentUid: [..] const u8)->Array!{ChapterInfo} fail
 {
     // The default edition, or the first one, comes first whatever its place in the file.
     var editions:   Array!{Element}
@@ -251,23 +280,25 @@ private func readChapters(cursor: *Cursor, list: Element)->Array!{ChapterInfo} f
     for entry, edition in editions
     {
         let first = result.count
-        var isHidden: bool
+        var isHidden, isOrdered: bool
         try cursor.seek(entry.data)
         while cursor.position < entry.end
         {
             let element = try cursor.readElement(entry.end)
             switch element.id
             {
-            case EditionFlagHiddenId: isHidden = (try cursor.readUnsigned(element)) != 0
-            case ChapterAtomId:       try readChapter(cursor, element, cast(u32, edition), 0, ref result)
+            case EditionFlagHiddenId:  isHidden = (try cursor.readUnsigned(element)) != 0
+            case EditionFlagOrderedId: isOrdered = (try cursor.readUnsigned(element)) != 0
+            case ChapterAtomId:        try readChapter(cursor, element, segmentUid, cast(u32, edition), 0, ref result)
             }
 
             try cursor.seek(element.end)
         }
 
-        for index in first until result.count where isHidden
+        for ref chapter in result.toSlice()[first until result.count]
         {
-            result[index].isHidden = true
+            chapter.isHidden  = chapter.isHidden or isHidden
+            chapter.isOrdered = isOrdered
         }
     }
 
@@ -380,9 +411,20 @@ impl Layout
         var cursor = .openCursor(bytes)
         var lists: ContainerLists
         discard catch lists.find(ref cursor, .segment)
+        if not lists.chapters.id
+        {
+            lists.chapters = .lateChapters
+        }
+
+        if not lists.attachments.id
+        {
+            lists.attachments = .lateAttachments
+        }
+
         if lists.chapters.id
         {
-            result.chapters = catch readChapters(ref cursor, lists.chapters) orelse {}
+            let segmentUid = catch lists.readSegmentUid(ref cursor) orelse []
+            result.chapters = catch readChapters(ref cursor, lists.chapters, segmentUid) orelse {}
             result.closeChapters(.durationTicks * cast(f64, .timestampScale) / 1_000_000_000.0)
         }
 
@@ -397,7 +439,19 @@ impl Layout
 
 impl IContainerInfoDecoder for Decoder
 {
-    mtd const impl containerInfo()->*const ContainerInfo => ref .container
+    mtd const impl containerInfo()->*const ContainerInfo
+    {
+        let index = .fileIndex
+        return index and Atomic.get(cast #unconst(*u32, ref index.hasLateLists)) ? ref index.lateContainer : ref .container
+    }
+}
+
+impl IOrderedDecoder for Decoder
+{
+    mtd impl keepStoredOrder()
+    {
+        .storedOrder = true
+    }
 }
 
 impl ITrackListDecoder for Decoder

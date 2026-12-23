@@ -59,6 +59,11 @@ impl Container
             }
         }
 
+        if (try .colorSignal(ref resolved)).isHighRange()
+        {
+            fail UnsupportedFormatError{"HEIF reduced previews do not convert HDR transfer functions"}
+        }
+
         let layout = resolved.outputLayout()
         var image  = #move try .decodeJpeg2000(resolved.source, source, options, layout.icc.count != 0, preferredSide)
         let turns  = transform.orientation() >= 5

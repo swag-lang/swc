@@ -2,32 +2,6 @@
 
 using Core, Core.Errors, Pixel
 
-// Returns the first byte of `tag`, or the byte count when it is absent.
-func mp4FindTag(bytes: [..] const u8, tag: string)->u64
-{
-    if tag.count > bytes.count
-    {
-        return bytes.count
-    }
-
-    for offset in bytes.count - tag.count + 1
-    {
-        var matches = true
-        for index in tag.count where bytes[offset + index] != tag[index]
-        {
-            matches = false
-            break
-        }
-
-        if matches
-        {
-            return offset
-        }
-    }
-
-    return bytes.count
-}
-
 // Returns a big-endian 32-bit value from an independently inspected container.
 func mp4ReadU32(bytes: [..] const u8, offset: u64)->u32 => (cast(u32, bytes[offset]) << 24) |
                                                            (cast(u32, bytes[offset + 1]) << 16) |
@@ -716,8 +690,8 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(rms <= 0.001_f64)
 }
 
-// MPEG audio object types may describe Layer I frames; reject those through std/audio's header
-// validation instead of opening a misleading packet stream.
+// MPEG audio object types may describe Layer I frames. The header validation of std/audio leaves that
+// sound out instead of opening a misleading packet stream, and the pictures still play.
 #test
 {
     var bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-mp3.mp4"))
@@ -736,5 +710,6 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     let path = videoTempPath("mp4-mpeg-layer-one", "mp4")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
-    requireError(try Reader.open(path), UnsupportedFormatError)
+    let reader = expect Reader.open(path)
+    Swag.require(reader.frameCount() != 0 and reader.audioTrackCount() == 0 and not reader.track(1)!.isPlayable)
 }

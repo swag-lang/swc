@@ -106,7 +106,7 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
     Swag.require(not drawing.slides[0].simplified)
     Swag.require(drawing.slides[0].shapes[0].fill == "216a56")
     Swag.require(drawing.slides[0].shapes[0].line == "1f2937")
-    Swag.require(drawing.slides[0].shapes[0].textAlign == "justify")
+    Swag.require(drawing.slides[0].shapes[0].textAlign.isEmpty())     // The text area fills the shape; its lines are not stretched.
     Swag.require(drawing.slides[0].shapes[0].bottomed)
     Swag.require(drawing.slides[0].shapes[0].bounds.x > 0 and drawing.slides[0].shapes[0].bounds.width > 0)
     Swag.require(Utf8.contains(drawing.slides[0].shapes[0].plainText, "Draw label"))
@@ -120,7 +120,7 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
     let canvas = drawing.slides[0].canvasHtml(drawing.width, drawing.height)
     Swag.require(Utf8.contains(canvas, "border-radius:"))
     Swag.require(Utf8.contains(canvas, "clip-path:polygon("))
-    Swag.require(Utf8.contains(canvas, "text-align:justify;"))
+    Swag.require(not Utf8.contains(canvas, "text-align:justify;"))
     Swag.require(Utf8.contains(canvas, "justify-content:flex-end;"))
 }
 
@@ -229,7 +229,7 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 // Unsupported Draw paint effects are surfaced even when the shape geometry is supported.
 #test
 {
-    for effect in ["draw:stroke=\"dash\"", "draw:shadow=\"visible\"", "draw:fill-opacity=\"150%\"", "draw:image-opacity=\"50%\"", "draw:color-mode=\"greyscale\"", "svg:stroke-linejoin=\"round\"", "svg:stroke-linecap=\"round\"", "svg:stroke-miterlimit=\"8\""]
+    for effect in ["draw:stroke=\"dash\"", "draw:shadow=\"visible\"", "draw:fill-opacity=\"150%\"", "draw:image-opacity=\"50%\"", "draw:color-mode=\"greyscale\"", "svg:stroke-miterlimit=\"8\""]
     {
         let styles  = Format.toString("""<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"><office:automatic-styles><style:style style:name="effect" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" svg:stroke-color="#1f2937" svg:stroke-width="1pt" %/></style:style></office:automatic-styles></office:document-styles>""", effect)
         let drawing = loadTestDrawing("""<draw:rect draw:style-name="effect" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", styles)
@@ -294,18 +294,20 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
     defer discard catch File.delete(path)
     let drawing = expect Odg.load(path)
     let page    = ref drawing.slides[0]
-    Swag.require(page.simplified and page.usesFittedCanvas() and page.shapes.count == 3)
+    Swag.require(not page.simplified and page.usesFittedCanvas() and page.shapes.count == 3)
     let right = ref page.shapes[0]
     let left  = ref page.shapes[1]
     Swag.require(right.positioned and right.picture and right.bounds.x == 960 and right.bounds.y == 96)
     Swag.require(left.positioned and left.picture and left.bounds.x == 192 and left.bounds.y == 96)
     Swag.require(right.bounds.width == 96 and right.bounds.height == 192)
-    Swag.require(page.shapes[2].fill.isEmpty() and page.shapes[2].line.isEmpty())
+    Swag.require(page.shapes[2].fill.isEmpty() and page.shapes[2].line.isEmpty() and page.shapes[2].picture)
     let canvas = page.canvasHtml(drawing.width, drawing.height)
     Swag.require(Utf8.contains(canvas, "data:image/png;base64,") and Utf8.contains(canvas, "alt=\"Right label\""))
     Swag.require(not Utf8.contains(canvas, Odp.texts().ui_ObjectOmitted))
-    Swag.require(Utf8.contains(page.readingHtml(), Odp.texts().ui_ObjectOmitted) and Utf8.contains(page.readingHtml(), "Right label"))
-    Swag.require(not drawing.slides[1].usesFittedCanvas() and Utf8.contains(drawing.slides[1].readingHtml(), "Unplaced label"))
+    Swag.require(not Utf8.contains(page.readingHtml(), Odp.texts().ui_ObjectOmitted) and Utf8.contains(page.readingHtml(), "Right label"))
+    Swag.require(drawing.slides[1].simplified and
+                 drawing.slides[1].usesFittedCanvas() and
+                 Utf8.contains(drawing.slides[1].readingHtml(), "Unplaced label"))
 
     // The frame turns counter-clockwise about its top-left corner, which then moves to (3in, 2in).
     let turned = ref drawing.slides[2].shapes[0]
@@ -434,13 +436,12 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(50.00% 0.00%"))
 
     let concave = loadTestDrawing("""<draw:regular-polygon draw:style-name="fill" draw:corners="7" draw:concave="true" svg:x="2cm" svg:y="2cm" svg:width="5cm" svg:height="4cm"/>""", styles)
-    Swag.require(concave.slides[0].simplified and concave.slides[0].shapes[0].unsupported)
-    Swag.require(Utf8.contains(concave.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
+    Swag.require(not concave.slides[0].simplified and concave.slides[0].shapes[0].picture)
 
     var outlinedStyles: String = styles
     outlinedStyles.replace("draw:stroke=\"none\"", "draw:stroke=\"solid\" draw:stroke-color=\"#1f2937\"")
     let outlined = loadTestDrawing("""<draw:regular-polygon draw:style-name="fill" draw:corners="6" svg:x="2cm" svg:y="2cm" svg:width="5cm" svg:height="4cm"/>""", outlinedStyles)
-    Swag.require(outlined.slides[0].simplified and outlined.slides[0].shapes[0].unsupported)
+    Swag.require(not outlined.slides[0].simplified and outlined.slides[0].shapes[0].picture)
 }
 
 // Common filled Draw custom shapes map to the viewer's bounded vector primitives.
@@ -510,15 +511,11 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
     let drawing = expect Odg.load(scopeTestFixturePath("fodg/arrows.fodg"))
     Swag.require(drawing.slides.count == 1 and drawing.slides[0].shapes.count == 5)
     Swag.require(not drawing.slides[0].simplified)
-    for shape, index in drawing.slides[0].shapes
+    for shape in drawing.slides[0].shapes
     {
-        Swag.require(not shape.unsupported and shape.clipPolygon.count)
-        let expected = index == 0 ? "0 50%,20% 0,20% 25%,80% 25%,80% 0,100% 50%,80% 100%,80% 75%,20% 75%,20% 100%" :
-                       index == 1 ? "0 25%,75% 25%,75% 0,100% 50%,75% 100%,75% 75%,0 75%" :
-                       index == 2 ? "100% 25%,25% 25%,25% 0,0 50%,25% 100%,25% 75%,100% 75%" :
-                       index == 3 ? "25% 100%,25% 25%,0 25%,50% 0,100% 25%,75% 25%,75% 100%" :
-                       "25% 0,75% 0,75% 75%,100% 75%,50% 100%,0 75%,25% 75%"
-        Swag.require(shape.clipPolygon == expected)
+        // The saved path and its adjustments draw each arrow, and not a preset with standard proportions.
+        Swag.require(not shape.unsupported and shape.positioned and shape.picture)
+        Swag.require(Utf8.contains(shape.html, "data:image/svg+xml;base64,") and shape.clipPolygon.isEmpty())
     }
 }
 
@@ -548,6 +545,7 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 
     var routedSource = expect File.readAllText(scopeTestFixturePath("fodg/connectors.fodg"))
     routedSource.replace("draw:type=\"line\"", "draw:type=\"standard\"")
+    routedSource.replace(" svg:d=", " svg:route=")     // Only the saved path tells how a connector was routed.
     let routedPath = Testing.tempFilePath("scope-odg-routed-connectors-", ".fodg")
     defer discard catch File.delete(routedPath)
     discard expect File.writeAllText(routedPath, routedSource)
@@ -568,14 +566,10 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
     let drawing = expect Odg.load(scopeTestFixturePath("fodg/flowchart.fodg"))
     Swag.require(drawing.slides.count == 1 and drawing.slides[0].shapes.count == 5)
     Swag.require(not drawing.slides[0].simplified)
-    Swag.require(drawing.slides[0].shapes[0].fill == "216a56")
-    Swag.require(drawing.slides[0].shapes[1].diamond)
-    Swag.require(drawing.slides[0].shapes[2].roundFull)
-    Swag.require(drawing.slides[0].shapes[3].clipPolygon.count)
-    Swag.require(drawing.slides[0].shapes[4].flowChartExtract)
     for shape in drawing.slides[0].shapes
     {
-        Swag.require(not shape.unsupported)
+        Swag.require(not shape.unsupported and shape.positioned)
+        Swag.require(shape.picture or not shape.fill.isEmpty() or not shape.fillLayers.isEmpty())
     }
 }
 
@@ -598,7 +592,7 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 #test
 {
     let polygonDrawing         = loadTestDrawing("""<draw:polygon svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" draw:points="0,0 1,0 0.5,1"/>""")
-    let regularPolygonDrawing  = loadTestDrawing("""<draw:regular-polygon svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" draw:concave="false" draw:corners="5"/>""")
+    let regularPolygonDrawing  = loadTestDrawing("""<draw:regular-polygon svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" draw:concave="false" draw:corners="2"/>""")
     let sceneDrawing           = loadTestDrawing("""<draw:frame svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"><dr3d:scene/></draw:frame>""")
     let unknownShapeDrawing    = loadTestDrawing("""<draw:custom-shape svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star"/></draw:custom-shape>""")
     let polylineDrawing        = loadTestDrawing("""<draw:polyline svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" draw:points="0,0 1,1 2,0"/>""")
@@ -681,9 +675,11 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
     Swag.require(not rotatedGroupDrawing.slides[0].simplified and
                  rotatedGroupDrawing.slides[0].shapes[0].positioned and
                  rotatedGroupDrawing.slides[0].shapes[0].rotation == 0)
-    Swag.require(boundedGroupDrawing.slides[0].simplified and
-                 not boundedGroupDrawing.slides[0].shapes[0].positioned and
-                 boundedGroupDrawing.slides[0].shapes[0].unsupported and
+
+    // Bounds on a group are ignored as well.
+    Swag.require(not boundedGroupDrawing.slides[0].simplified and
+                 boundedGroupDrawing.slides[0].shapes[0].positioned and
+                 Math.isEqualEpsilon(boundedGroupDrawing.slides[0].shapes[0].bounds.x, 1 * 96.0_f32 / 2.54, 0.01) and
                  Utf8.contains(boundedGroupDrawing.slides[0].readingHtml(), "Bounded group label"))
     Swag.require(not transformedDrawing.slides[0].simplified and
                  transformedDrawing.slides[0].shapes.count == 1 and
@@ -691,14 +687,13 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
                  not transformedDrawing.slides[0].shapes[0].unsupported and
                  Math.abs(transformedDrawing.slides[0].shapes[0].rotation + 28.6479) < 0.001 and
                  Utf8.contains(transformedDrawing.slides[0].readingHtml(), "Transformed label"))
-    Swag.require(transformedLineDrawing.slides[0].simplified and
+    Swag.require(not transformedLineDrawing.slides[0].simplified and
                  transformedLineDrawing.slides[0].shapes.count == 1 and
-                 not transformedLineDrawing.slides[0].shapes[0].positioned and
-                 transformedLineDrawing.slides[0].shapes[0].unsupported and
-                 Utf8.contains(transformedLineDrawing.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
+                 transformedLineDrawing.slides[0].shapes[0].positioned and
+                 not transformedLineDrawing.slides[0].shapes[0].unsupported)
 }
 
-// LibreOffice freeform polygons preserve concave filled silhouettes; stroked or invalid paths are reported.
+// LibreOffice freeform polygons preserve concave filled silhouettes, and crossing contours are drawn as pictures.
 #test
 {
     let drawing = expect Odg.load(scopeTestFixturePath("fodg/polygons.fodg"))
@@ -725,10 +720,9 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
                  strokedDrawing.slides[0].shapes.count == 1 and
                  strokedDrawing.slides[0].shapes[0].unsupported and
                  Utf8.contains(strokedDrawing.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
-    Swag.require(crossingDrawing.slides[0].simplified and
+    Swag.require(not crossingDrawing.slides[0].simplified and
                  crossingDrawing.slides[0].shapes.count == 1 and
-                 crossingDrawing.slides[0].shapes[0].unsupported and
-                 Utf8.contains(crossingDrawing.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
+                 crossingDrawing.slides[0].shapes[0].picture)
 }
 
 // Draw geometry reuses the fitted page controls and outline used by Impress.

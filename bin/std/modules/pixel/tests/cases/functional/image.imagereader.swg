@@ -363,7 +363,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
     Swag.require(decoded.pixelColor(0, 0).argb == 0xFFFF0000)
     requireError(try reader.read(1))
 
-    for name in ["imageset-animation.webp", "imageset-animation.apng", "imageset-animation.gif", "imageset-pages-raw.tiff", "imageset-icons.ico", "imageset-array.dds", "imageset-array.ktx2", "imageset-parts.exr", "imageset-layers-0.psd"]
+    for name in ["imageset-animation.webp", "imageset-animation.apng", "imageset-animation.gif", "imageset-pages-raw.tiff", "imageset-icons.ico", "generated-icons.icns", "imageset-array.dds", "imageset-array.ktx2", "imageset-parts.exr", "imageset-layers-0.psd"]
     {
         var probe = expect ImageReader.load(getTestFixturePath(name), {decodePixels: false})
         let image = expect probe.read(0)

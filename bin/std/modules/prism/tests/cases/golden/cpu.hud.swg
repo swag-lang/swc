@@ -48,5 +48,5 @@ using Core, Core.Math
     let overlays: [1] IRenderOverlay = [drawn]
     var image = expect rig.twice(ref world, camera, 840, 400, overlays)
     requireDifferent(image, plain, 2000, "the HUD shows its warnings")
-    goldenCheck(ref image, windowsGoldenName("cpu/debug/hud-warnings"))
+    goldenCheck(ref image, "cpu/debug/hud-warnings")
 }

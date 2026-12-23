@@ -3724,7 +3724,9 @@ bool MicroRegisterAllocationPass::tryBorrowReservedRegister(const AllocRequest& 
     {
         if (reg.isFloat() != isFloat)
             continue;
-        if (microRegSpanContains(forbiddenPhysRegs, reg) || microRegSpanContains(protectedKeys, reg))
+        if (microRegSpanContains(protectedKeys, reg))
+            continue;
+        if (microRegSpanContains(forbiddenPhysRegs, reg) && !microRegSpanContains(request.borrowableLiveRegs, reg))
             continue;
         if (isPhysRegForbiddenForVirtual(request.virtKey, reg))
             continue;
@@ -4718,6 +4720,7 @@ void MicroRegisterAllocationPass::rewriteInstructions()
             forbiddenPhysRegs.reserve((defOnlyCopyFromConcrete ? currentConcreteLiveOut_.size() : 0) + addressSourceRegs.size() + mentionedConcreteRegs.size() + assignedPhysRegs.size());
             SmallVector<MicroReg> remapForbiddenPhysRegs;
             remapForbiddenPhysRegs.reserve(1 + mentionedConcreteRegs.size() + assignedPhysRegs.size());
+            SmallVector<MicroReg> borrowableLiveRegs;
             if (defOnlyCopyFromConcrete && (context_->isFirstAllocationSweep || !context_->intervalAllocated))
             {
                 for (const MicroReg key : currentConcreteLiveOut_)
@@ -4729,8 +4732,11 @@ void MicroRegisterAllocationPass::rewriteInstructions()
                     if (microRegSpanContains(mentionedConcreteRegs, key))
                         continue;
                     forbiddenPhysRegs.push_back(key);
+                    if (!microRegSpanContains(addressSourceRegs, key))
+                        borrowableLiveRegs.push_back(key);
                 }
             }
+            request.borrowableLiveRegs = borrowableLiveRegs;
 
             for (const MicroReg key : addressSourceRegs)
             {

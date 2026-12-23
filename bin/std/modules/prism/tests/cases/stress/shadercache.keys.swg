@@ -3,7 +3,7 @@
 using Core
 
 // A generated shader can span thousands of lines. Measure the source registration
-// shared by cache hits and misses without invoking shaderc or reading the pack.
+// shared by cache hits and misses without compiling or reading the pack.
 #[Swag.TestTag("stress")]
 #test
 {

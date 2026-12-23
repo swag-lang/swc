@@ -168,6 +168,19 @@ private impl OpenPbrWriter
         }
 
         var opacity = try .scalarOf(.BaseColor, 3, factor.w)
+        let mask    = try .scalarOf(.Opacity, 0, opacity.isEmpty() ? factor.w : 1)
+        if opacity.isEmpty()
+        {
+            opacity = mask
+        }
+        else if mask.count
+        {
+            let product = .addNode("MaskedOpacity", "ND_multiply_float", "float")
+            .setInput(product, "in1", "float", opacity)
+            .setInput(product, "in2", "float", mask)
+            opacity = .outputOf(product)
+        }
+
         if .source.alphaMode == .Mask and (.source.alphaCutoff > 0 or .writer.animates(.AlphaCutoff))
         {
             let test = .addNode("Coverage", "ND_ifgreatereq_float", "float")
@@ -461,8 +474,16 @@ private impl OpenPbrWriter
             return .outputOf(reader)
         }
 
+        var source = reader
+        if reference.transform.skew != 0
+        {
+            source = .addNode(Format.toString("%Turn", textureName), "ND_UsdTransform2d", "float2")
+            .setInput(source, "in", "float2", .outputOf(reader))
+            .writer.layer.prims[source].authorTurn(reference.transform)
+        }
+
         let node = .addNode(Format.toString("%Transform", textureName), "ND_UsdTransform2d", "float2")
-        .setInput(node, "in", "float2", .outputOf(reader))
+        .setInput(node, "in", "float2", .outputOf(source))
         .writer.layer.prims[node].authorTransform(reference.transform)
         return .outputOf(node)
     }

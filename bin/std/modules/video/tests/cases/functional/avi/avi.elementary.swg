@@ -14,10 +14,13 @@ const ElementaryCases = [
     ElementaryCase{"ffmpeg-h264-interlaced.avi", "H.264 / AVC", "C284CCEC59324F7E993266DB17478C74"},
     ElementaryCase{"ffmpeg-hevc.avi", "H.265 / HEVC", "D36A11B314044830DC2DA4665D77DE8E"},
     ElementaryCase{"ffmpeg-mpeg2.avi", "MPEG-2 Video", "FF6F1BAECF93DB09F0DC833970EA74B0"},
-    ElementaryCase{"ffmpeg-mpeg1.avi", "MPEG-1 Video", "A0CC413FB5DB7E7CBF5FC64135D65D12"}]
+    ElementaryCase{"ffmpeg-mpeg1.avi", "MPEG-1 Video", "A0CC413FB5DB7E7CBF5FC64135D65D12"},
+    ElementaryCase{"ffmpeg-vp8.avi", "VP8", "7E164C293E90BE139BA4516ACBDB83CD"},
+    ElementaryCase{"ffmpeg-vp9.avi", "VP9", "7015D81AE6BD8F1246604D7DBA2B416C"},
+    ElementaryCase{"ffmpeg-av1.avi", "AV1", "EAFD80F37AE707BF41C0DCB867217B0D"}]
 
 // The codecs that mark their units with start codes read from AVI as they do from a transport
-// stream, whatever order their pictures are stored in.
+// stream, whatever order their pictures are stored in. VP8, VP9 and AV1 read as they do from IVF.
 #test
 {
     for entry in ElementaryCases

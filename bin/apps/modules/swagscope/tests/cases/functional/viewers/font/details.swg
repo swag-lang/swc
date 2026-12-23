@@ -180,7 +180,7 @@ func variantFont()->Array!{u8}
 {
     var host: Testing.HeadlessHost
     let view = openFontView(ref host, fontFixturePath())
-    run(view, "scope.font.glyph.inspect", ["--character=U+0628"])
+    run(view, "scope.font.glyph.inspect", ["character: U+0628"])
     host.finishAnimations()
     Swag.require(view.document.shown == 'ب' and view.detail.glyph == 69)
     Swag.require(page(view).title == "uni0628" and page(view).caption == "#69 · U+0628", page(view).caption)
@@ -235,7 +235,7 @@ func variantFont()->Array!{u8}
 {
     var host: Testing.HeadlessHost
     let view = openFontView(ref host, openTypeFixturePath())
-    run(view, "scope.font.glyph.inspect", ["--character=日"])
+    run(view, "scope.font.glyph.inspect", ["character: 日"])
     let strings = Typeface.texts()
     requireRow(view, strings.ui_OutlineKind, strings.ui_PostScriptOutline)
     requireRow(view, strings.ui_Instructions, strings.ui_NotDecoded)
@@ -245,11 +245,11 @@ func variantFont()->Array!{u8}
     requireRow(view, strings.ui_GlyphClass, strings.ui_ClassNone)
 
     // A glyph that no character draws is reached by its number.
-    run(view, "scope.font.glyph.inspect", ["--glyph=0"])
+    run(view, "scope.font.glyph.inspect", ["glyph: 0"])
     Swag.require(view.detail.glyph == 0 and page(view).caption == "#0 · no character", page(view).caption)
 
     // A glyph the face does not have leaves the page alone and says so.
-    run(view, "scope.font.glyph.inspect", ["--glyph=5000"])
+    run(view, "scope.font.glyph.inspect", ["glyph: 5000"])
     Swag.require(view.detail.glyph == 0 and view.notice!.isVisible())
 }
 
@@ -302,7 +302,7 @@ func variantFont()->Array!{u8}
 {
     var host: Testing.HeadlessHost
     let view = openFontView(ref host, fontFixturePath())
-    run(view, "scope.font.glyph.inspect", ["--character=U+0628"])
+    run(view, "scope.font.glyph.inspect", ["character: U+0628"])
     discard host.render(ref host.surfaceWnd)
 
     let rows   = view.detailsView!.rows
@@ -341,23 +341,23 @@ func variantFont()->Array!{u8}
     requireRow(view, strings.ui_GlyphsWithoutCharacter, "932")
     requireRow(view, "Inherited", "12 of 684")
 
-    run(view, "scope.font.coverage", ["--block=arabic"])
+    run(view, "scope.font.coverage", ["block: arabic"])
     requireRow(view, strings.ui_Covered, "255 of 256")
     requireRow(view, "U+061D", "")
     Swag.require(view.document.shown == 0)
     let rows = view.detailsView!.rows
     Swag.require(rows.invoke(rowIndex(view, strings.ui_ShowInMap)) and view.document.shown == cast(rune, 0x600))
 
-    run(view, "scope.font.missing", ["--range=U+0370-U+0373"])
+    run(view, "scope.font.missing", ["range: U+0370-U+0373"])
     Swag.require(page(view).caption == "U+0370–U+0373")
     requireRow(view, "U+0370–U+0373", "4")
 
-    run(view, "scope.font.missing", ["--text=ععé"])
+    run(view, "scope.font.missing", ["text: ععé"])
     Swag.require(page(view).caption == "1 of 2 different characters", page(view).caption)
     requireRow(view, "U+00E9", "Latin-1 Supplement · ×1")
 
     Clipboard.setString("€")
-    run(view, "scope.font.missing", ["--clipboard"])
+    run(view, "scope.font.missing", ["clipboard: true"])
     requireRow(view, "U+20AC", "Currency Symbols · ×1")
 
     defer expect host.app.setLanguage(ReferenceLanguage)
@@ -405,7 +405,7 @@ func variantFont()->Array!{u8}
     host.finishAnimations()
 
     // Naming it to the command moves nothing and says why.
-    run(view, "scope.font.showRange", ["--block=Hangul Syllables"])
+    run(view, "scope.font.showRange", ["block: Hangul Syllables"])
     Swag.require(view.document.shown == 0 and view.notice!.isVisible())
 
     // A glyph that no character draws is offered by its number.
@@ -434,7 +434,7 @@ func variantFont()->Array!{u8}
     Swag.require(view.detail.kind == .Coverage and view.facts.unicode.characters != 0)
     Swag.require(page(view).caption == Format.toString("% characters · % glyphs", view.facts.unicode.characters, view.document.face!.glyphCount))
 
-    run(view, "scope.font.glyph.inspect", ["--character=U+0639"])
+    run(view, "scope.font.glyph.inspect", ["character: U+0639"])
     Swag.require(view.detail.kind == .Glyph)
     expect view.selectFace(0)
     Swag.require(view.detail.kind == .None and not view.detailsCard!.isVisible())

@@ -218,8 +218,7 @@ impl OptionsPage
         {
             control.sigChanged += func|window, id = commands[index], control|(_)
             {
-                let option = control.isChecked() ? "--enabled=true" : "--enabled=false"
-                window.sendCommandEvent(id, [option])
+                window.sendCommand!{VaultSwitchOptions}(id, {enabled: control.isChecked()})
             }
         }
 
@@ -320,7 +319,7 @@ impl OptionsPage
         let icon = .theme().icon(.HourGlass, .themeMetrics().menuPopup_IconSize)
         for minutes in MainWindow.IdleChoices
         {
-            let option = Format.toString("--minutes=%", minutes)
+            let option = Format.toString("minutes: %", minutes)
             let item   = menu.addRadioItem(Format.toString(appStrings().ui_Minutes, minutes),
                                            VaultCommands.IdleTimeout,
                                            checked: minutes == .window.autoUnmount.idleMinutes)

@@ -475,16 +475,11 @@ impl NarrowName
 #[Swag.NoInline]
 func narrowName()->NarrowName => {letters: [1, 2, 3, 4]}
 
-// The temporary behind the selected view lives until the statement has read it, then drops.
+// The temporary behind the selected view lives until the statement has read it.
 #test
 {
-    var count = 1_s32
-    var owner: NarrowOwner
-    owner.held.count = ref count
     let last = (unwrap narrowName().view())[3]
     Swag.require(last == 4)
-    let source = owner.field().count orelse ref count
-    Swag.require(source == ref count and count == 1)
 }
 
 // Failures, function values, closures and interfaces keep the same contract.

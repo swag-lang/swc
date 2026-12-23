@@ -1,5 +1,5 @@
-//! Format: MPEG-4 AAC Low Complexity packet decoder component.
-//! Supported: 1024-sample AAC-LC access units, standard sample-rate indexes, channel configurations 1 through 6, long/short windows, TNS, intensity stereo, and perceptual noise substitution. Data stream elements are skipped.
+//! Format: MPEG-4 AAC Low Complexity and HE-AAC packet decoder component.
+//! Supported: 1024-sample AAC-LC access units, standard sample-rate indexes, channel configurations 1 through 7, 11, and 12, long/short windows, TNS, intensity stereo, and perceptual noise substitution, with the spectral band replication and parametric stereo of HE-AAC. Data stream elements are skipped.
 //! Not supported: Other AAC profiles, 960-sample frames, explicit sample rates, pulse data, gain control, core-coder dependencies, and extension flags.
 //! Role: This file owns AAC syntax, scale factors, spectral decoding, stereo tools, IMDCT, overlap, and PCM output.
 //
@@ -7,9 +7,9 @@
 
 using Core, Core.Errors, Core.Math
 
-private const FrameSamples = 1024
-private const MaxBands     = 8 * 52
-internal const MaxChannels = 6
+internal const FrameSamples = 1024
+private const MaxBands      = 8 * 52
+internal const MaxChannels  = 8
 
 internal const MaxPacketBatchSize  = 512_u64
 internal const MaxPacketBatchLanes = 4_u64
@@ -175,23 +175,35 @@ impl BitReader
     }
 }
 
-private const HuffPrefixBits = 8
+internal const HuffPrefixBits = 8
 
-private struct HuffPrefix
+internal struct HuffPrefix
 {
     next: s16
     bits: u8
 }
 
-private struct HuffTree
+internal struct HuffTree
 {
     child:    [600, 2] s32
     nodes:    s32 = 1
     prefixes: [1 << HuffPrefixBits] HuffPrefix
 }
 
-private impl HuffTree
+internal impl HuffTree
 {
+    // Builds the tree of the codes that [[HuffLengthShift]] describes.
+    mtd build(codes: [..] const u32)
+    {
+        .reset()
+        for code, index in codes
+        {
+            .insert(code & ((1_u32 << HuffLengthShift) - 1), cast(s32, code >> HuffLengthShift), cast(s32, index))
+        }
+
+        .buildPrefixes()
+    }
+
     mtd reset()
     {
         .nodes = 1
@@ -885,12 +897,27 @@ private func skipDataStream(reader: *BitReader)
     }
 }
 
+// The channels one element of an access unit codes.
+internal struct ChannelElement
+{
+    first: s32
+    count: s32
+}
+
+// Memory of the HE-AAC tools that no packet hands to the next one.
+private struct ReplicationWork
+{
+    scratch: SbrScratch
+    samples: [MaxChannels, SbrFrameSamples] f32
+}
+
 #[Swag.ReflectPublic]
-private struct AacCodec
+internal struct AacCodec
 {
     using base: Codec
 
     sampleRateIndex: s32
+    channelIndex:    u32     // Channel configuration of the stream.
     channels:        s32
     ics:             [MaxChannels] Ics
     books:           [MaxChannels, MaxBands] s32
@@ -905,12 +932,27 @@ private struct AacCodec
     previousShape:   [MaxChannels] s32
     pnsState:        u32
     noiseSamples:    u32
+    elements:        [MaxChannels] ChannelElement     // Elements of the last access unit, in its order.
+    elementCount:    s32
+    outputChannels:  s32
+    isProbe:         bool                        // Packets are looked at, each on its own.
+    isDownsampled:   bool                        // Band replication keeps the rate of the coded channels.
+    sawReplication:  bool                        // The last access unit had an extension payload.
+    sawStereo:       bool                        // It had parametric stereo.
+    sawHeader:       bool                        // Its extension payloads can be read without the ones before.
+    replications:    Array!{SbrElement}          // One for each element, or none for the Low Complexity profile alone.
+    work:            Array!{ReplicationWork}     // One when HE-AAC is decoded.
 }
 
-private impl AacCodec
+internal impl AacCodec
 {
     mtd resetState()
     {
+        for ref replication in .replications
+        {
+            replication.restart()
+        }
+
         Memory.set(ref .overlap, 0, #sizeof(.overlap))
         Memory.set(ref .previousShape, 0, #sizeof(.previousShape))
         .pnsState = 0x01234567
@@ -1577,6 +1619,15 @@ private impl AacCodec
             return destinationChannel
         }
 
+        // An access unit has the center, then the pairs from the front to the back, the single back channel,
+        // and the low frequency effects. WAVE puts the back before the sides.
+        const SixAndOne:   [7] s32 = [1, 2, 0, 6, 5, 3, 4]
+        const SevenAndOne: [8] s32 = [1, 2, 0, 7, 5, 6, 3, 4]
+        if .channels > 6
+        {
+            return .channels == 7 ? SixAndOne[destinationChannel] : SevenAndOne[destinationChannel]
+        }
+
         switch destinationChannel
         {
         case 0:
@@ -1723,8 +1774,18 @@ private impl AacCodec
     mtd parseRaw(packet: [..] const u8) fail
     {
         var reader = BitReader.create(packet.buffer, packet.count)
-        .noiseSamples = 0
+        .noiseSamples   = 0
+        .elementCount   = 0
+        .sawReplication = false
+        .sawStereo      = false
+        .sawHeader      = false
+        for ref replication in .replications
+        {
+            replication.beginFrame()
+        }
+
         var decodedChannels = 0_s32
+        var replicates      = false     // The last element can have an extension payload.
         Memory.set(ref .pairStart, 0, #sizeof(.pairStart))
         Memory.set(ref .usesMs, 0, #sizeof(.usesMs))
         Memory.set(ref .msUsed, 0, #sizeof(.msUsed))
@@ -1796,7 +1857,10 @@ private impl AacCodec
                     .pairStart[pair] = true
                 }
 
+                .elements[.elementCount] = {pair, elementCount}
+                .elementCount   += 1
                 decodedChannels += elementCount
+                replicates      = element != 3
             }
             else if element == 4
             {
@@ -1804,16 +1868,7 @@ private impl AacCodec
             }
             else if element == 6
             {
-                var count = cast(s32, reader.get(4))
-                if count == 15
-                {
-                    count += cast(s32, reader.get(8)) - 1
-                }
-
-                for count
-                {
-                    discard reader.get(8)
-                }
+                .readFill(ref reader, replicates)
             }
             else
             {
@@ -1832,11 +1887,147 @@ private impl AacCodec
         }
     }
 
+    // Skips a fill element, table 4.11, after reading the band replication it can carry for the
+    // element before it.
+    mtd readFill(reader: *BitReader, replicates: bool)
+    {
+        const ReplicationData        = 13_u32
+        const CheckedReplicationData = 14_u32
+
+        var count = reader.get(4)
+        if count == 15
+        {
+            count = 14 + reader.get(8)
+        }
+
+        if count and replicates and .replications.count and reader.left() >= 8 * count
+        {
+            var payload = deref reader
+            let kind    = payload.get(4)
+            if kind == ReplicationData or kind == CheckedReplicationData
+            {
+                let index       = .elementCount - 1
+                let replication = ref .replications[index]
+                let hadHeader   = replication.hasHeader
+                replication.hasHeader = hadHeader and not .isProbe
+                replication.read(ref payload, 8 * count - 4, kind == CheckedReplicationData, .elements[index].count == 2)
+                .sawReplication = true
+                .sawHeader      = .sawHeader or replication.frame.isPresent
+                .sawStereo      = .sawStereo or replication.stereo.hasConfig
+            }
+        }
+
+        for count
+        {
+            discard reader.get(8)
+        }
+    }
+
     mtd decodeRaw(packet: [..] const u8, destination: [*] s16) fail
     {
         try .parseRaw(packet)
-        .reconstruct(destination)
+        if .replications.isEmpty()
+        {
+            .reconstruct(destination)
+        }
+        else
+        {
+            .reconstructReplicated(destination)
+        }
     }
+
+    // Prepares this codec to look at packets rather than decode them.
+    mtd configureProbe(config: AudioConfig)
+    {
+        .sampleRateIndex = cast(s32, config.rateIndex)
+        .channelIndex    = config.channelIndex
+        .channels        = cast(s32, config.coreChannels())
+        .isProbe         = true
+        .enableReplication()
+    }
+
+    mtd enableReplication()
+    {
+        .replications.resize(cast(u64, .channels))
+        for ref replication in .replications
+        {
+            replication.initialize(SampleRates[.sampleRateIndex])
+        }
+    }
+
+    // Reads a packet for the tools it uses, and returns whether it can start their decoding.
+    mtd inspect(source: *ByteSource, packet: SoundPacket, isLatm: bool)->bool fail
+    {
+        const MaxPacketSize = 64 * 1024
+        if packet.byteSize > MaxPacketSize
+        {
+            return false
+        }
+
+        var bytes: Array!{u8}
+        bytes.resize(packet.byteSize)
+        try source.seek(packet.sourceOffset)
+        try source.readExact(bytes.toSlice())
+        if isLatm
+        {
+            let unit = try readLatmAccessUnit(bytes.toSlice(), cast(u32, .sampleRateIndex), .channelIndex)
+            try .parseRaw(unit.toSlice())
+        }
+        else
+        {
+            try .parseRaw(bytes.toSlice())
+        }
+
+        return .sawHeader
+    }
+
+    // Decodes the coded channels, and the bands and channels that HE-AAC adds to them.
+    #[Swag.NoInline]
+    mtd reconstructReplicated(destination: [*] s16)
+    {
+        .prepareSpectrum()
+        let work = ref .work[0]
+        for index in .elementCount
+        {
+            let element = .elements[index]
+            let last    = element.first + element.count - 1
+            for channel in element.first until last + 1
+            {
+                // The transform reads the full spectrum before storing any time samples.
+                .synthesizeChannel(channel, ref .coefficients[channel, 0])
+            }
+
+            let outputCount = .outputChannels > .channels ? 2_s32 : element.count
+            let inputs:  [2] [*] const f32 = [ref .coefficients[element.first, 0], ref .coefficients[last, 0]]
+            let outputs: [2] [*] f32       = [ref work.samples[element.first, 0], ref work.samples[element.first + outputCount - 1, 0]]
+            .replications[index].process(inputs[until element.count], outputs[until outputCount], ref work.scratch, .isDownsampled)
+        }
+
+        let frames = .packetFrames()
+        if .outputChannels == 2
+        {
+            for group in frames / 4
+            {
+                let at = 4 * group
+                Simd.store(destination + 2 * at, packStereoPcm16(Simd.load(ref work.samples[0, at]), Simd.load(ref work.samples[1, at])))
+            }
+
+            return
+        }
+
+        for channel in .outputChannels
+        {
+            let samples = cast([*] const f32, ref work.samples[.sourceChannel(channel), 0])
+            let output  = destination + channel
+            for frame in frames
+            {
+                output[frame * cast(u64, .outputChannels)] = roundPcm16(samples[frame])
+            }
+        }
+    }
+
+    // Returns the sample frames one packet decodes to.
+    mtd const packetFrames()->u64 => .replications.isEmpty() or .isDownsampled ? FrameSamples : SbrFrameSamples
 }
 
 #[Swag.Inline]
@@ -1922,8 +2113,8 @@ private func nextNoiseState(state: u32)->u32
 }
 
 // Applying a power of the linear xorshift transition jumps the same number of
-// samples as repeatedly generating noise. One access unit uses at most 6144.
-private const NoiseJumpBits = 13
+// samples as repeatedly generating noise. One access unit uses at most 8192.
+private const NoiseJumpBits = 14
 private alias NoiseJumpTable = [NoiseJumpBits, 32] u32
 #assert(1 << NoiseJumpBits > MaxChannels * FrameSamples)
 
@@ -2105,7 +2296,12 @@ private func synthesizeMergeChunk(states: [*] AacCodec, heads: [*] f32, shape: *
     }
 }
 
-internal func canDecodePacketBatch(decoder: IPacketCodec)->bool => decoder is AacCodec
+// Returns whether packets decode independently but for their overlap, as those of HE-AAC do not.
+internal func canDecodePacketBatch(decoder: IPacketCodec)->bool
+{
+    let codec = catch cast(*AacCodec, decoder) { return false }
+    return codec.replications.isEmpty()
+}
 
 // Synthesizes bounded batches in packet order and publishes the decoder's history
 // only when every packet succeeds. Discard partial PCM before replaying a failed batch.
@@ -2229,58 +2425,28 @@ impl IPacketCodec for AacCodec
 
     mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
     {
-        if config.count < 2
-        {
-            fail InvalidFormatError{"AAC AudioSpecificConfig is truncated"}
-        }
-
-        var reader     = BitReader.create(config.buffer, config.count)
-        let objectType = reader.get(5)
-        if objectType != 2
-        {
-            fail UnsupportedFormatError{"audio decoder supports AAC Low Complexity only"}
-        }
-
-        let rateIndex = reader.get(4)
-        if rateIndex >= 12
-        {
-            fail UnsupportedFormatError{"AAC explicit and reserved sample rates are not supported"}
-        }
-
-        let channelConfig = reader.get(4)
-        if channelConfig < 1 or channelConfig > MaxChannels
-        {
-            fail UnsupportedFormatError{"audio decoder supports AAC channel configurations 1 through 6"}
-        }
-
-        if SampleRates[rateIndex] != sampleRateHz or channelConfig != channels
+        let audio      = try AudioConfig.parse(config)
+        let isDoubled  = sampleRateHz == 2 * audio.coreRate() and audio.bandReplication != .Absent
+        let isSpread   = channels == 2 and audio.coreChannels() == 1 and audio.parametricStereo != .Absent
+        let replicates = isDoubled or audio.bandReplication == .Present and audio.outputRate == sampleRateHz
+        if not isDoubled and audio.coreRate() != sampleRateHz or audio.coreChannels() != channels and not (isSpread and replicates)
         {
             fail InvalidFormatError{"AAC configuration does not match its container track"}
         }
 
-        if reader.get1()
+        .sampleRateIndex = cast(s32, audio.rateIndex)
+        .channelIndex    = audio.channelIndex
+        .channels        = cast(s32, audio.coreChannels())
+        .outputChannels  = cast(s32, channels)
+        .isDownsampled   = not isDoubled
+        .replications.clear()
+        .work.clear()
+        if replicates
         {
-            fail UnsupportedFormatError{"AAC 960-sample frames are not supported"}
+            .enableReplication()
+            .work.resize(1)
         }
 
-        if reader.get1()
-        {
-            discard reader.get(14)
-            fail UnsupportedFormatError{"AAC core-coder dependency is not supported"}
-        }
-
-        if reader.get1()
-        {
-            fail UnsupportedFormatError{"AAC extension flags are not supported"}
-        }
-
-        if reader.overrun
-        {
-            fail InvalidFormatError{"AAC AudioSpecificConfig is truncated"}
-        }
-
-        .sampleRateIndex = cast(s32, rateIndex)
-        .channels        = cast(s32, channels)
         .resetState()
     }
 
@@ -2291,7 +2457,7 @@ impl IPacketCodec for AacCodec
 
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
-        let required = cast(u64, FrameSamples) * cast(u64, .channels) * #sizeof(s16)
+        let required = .packetFrames() * cast(u64, .outputChannels) * #sizeof(s16)
         if destinationSize < required
         {
             fail BadParameterError{"AAC destination buffer is too small"}
@@ -2300,7 +2466,7 @@ impl IPacketCodec for AacCodec
         let output = cast([*] s16, destination)
         if .sourceEncoding == .AacLatm
         {
-            let unit = try readLatmAccessUnit(packet, cast(u32, .sampleRateIndex), cast(u32, .channels))
+            let unit = try readLatmAccessUnit(packet, cast(u32, .sampleRateIndex), .channelIndex)
             try .decodeRaw(unit.toSlice(), output)
         }
         else
@@ -2315,6 +2481,8 @@ impl IPacketCodec for AacCodec
 #init
 {
     initializeTables()
+    initializeSbrTables()
+    initializePsTables()
 }
 
 internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{AacCodec}()

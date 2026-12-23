@@ -275,8 +275,7 @@ private impl HistogramPanel
 
                 for rendition, index in panel.rows where list.isLineSelected(cast(u32, index))
                 {
-                    let option = Viewer.enumOption("channel", rendition)
-                    panel.view.sendCommandEvent(PictureCommands.SetChannel, [option.toString()])
+                    panel.view.sendCommand!{ChannelRequest}(PictureCommands.SetChannel, {channel: rendition})
                     return
                 }
             }
@@ -369,23 +368,19 @@ private impl HistogramPanel
         let view  = .view
         page.addSegments(local.ui_ScopeTitle, [local.ui_ScopeImage, local.ui_ScopeVisible], g_Inspection.area == .Visible ? 1 : 0, func|view|(index)
         {
-            let option = Viewer.enumOption("area", index ? HistogramArea.Visible : .Image)
-            view.sendCommandEvent(PictureCommands.ConfigureInspection, [option.toString()])
+            view.sendCommand!{InspectionRequest}(PictureCommands.ConfigureInspection, {area: index ? HistogramArea.Visible : .Image})
         })
         page.addSegments(local.ui_ShadowThreshold, ["0 %", "1 %", "2 %", "5 %"], levelIndex(ShadowLevels, g_Inspection.thresholds.shadow), func|view|(index)
         {
-            let option = Format.toString("--shadow=%", ShadowLevels[index])
-            view.sendCommandEvent(PictureCommands.ConfigureInspection, [option.toString()])
+            view.sendCommand!{InspectionRequest}(PictureCommands.ConfigureInspection, {shadow: ShadowLevels[index]})
         })
         page.addSegments(local.ui_HighlightThreshold, ["95 %", "98 %", "99 %", "100 %"], levelIndex(HighlightLevels, g_Inspection.thresholds.highlight), func|view|(index)
         {
-            let option = Format.toString("--highlight=%", HighlightLevels[index])
-            view.sendCommandEvent(PictureCommands.ConfigureInspection, [option.toString()])
+            view.sendCommand!{InspectionRequest}(PictureCommands.ConfigureInspection, {highlight: HighlightLevels[index]})
         })
         page.addSegments(local.ui_GridThreshold, ["400 %", "800 %", "1600 %"], levelIndex(GridLevels, g_Inspection.gridZoom), func|view|(index)
         {
-            let option = Format.toString("--grid-zoom=%", GridLevels[index])
-            view.sendCommandEvent(PictureCommands.ConfigureInspection, [option.toString()])
+            view.sendCommand!{InspectionRequest}(PictureCommands.ConfigureInspection, {gridZoom: GridLevels[index]})
         })
     }
 }

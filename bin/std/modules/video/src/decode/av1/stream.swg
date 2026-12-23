@@ -117,6 +117,42 @@ private func readSummary(bytes: [..] const u8)->PacketSummary fail
     return result
 }
 
+// Returns the size of the pictures that start with the key packet `bytes`.
+//
+// The sequence states a limit only, except where spatial layers grow to it.
+func readPictureSize(bytes: [..] const u8)->PictureGeometry fail
+{
+    var sequence: SequenceHeader
+    var slots:    [8] ReferenceSlot
+    var position: u64
+    while position < bytes.count
+    {
+        let unit = try readUnit(bytes, ref position)
+        var bits = BitReader{bytes: unit.payload}
+        if unit.kind == SequenceHeaderUnit
+        {
+            sequence = try readSequenceHeader(ref bits)
+        }
+        else if (unit.kind == FrameHeaderUnit or unit.kind == FrameUnit) and sequence.width
+        {
+            if (sequence.operatingPoints[0].layers >> 9) != 0
+            {
+                break
+            }
+
+            let header = try readFrameHeader(ref bits, ref sequence, ref slots[0], unit.layers)
+            return {cast(s32, header.upscaledWidth), cast(s32, header.height)}
+        }
+    }
+
+    if not sequence.width
+    {
+        fail InvalidFormatError{"AV1 stream does not start with a sequence header"}
+    }
+
+    return {cast(s32, sequence.width), cast(s32, sequence.height)}
+}
+
 // Decodes the AV1 packets of a container track by display rank.
 #[Swag.NoCopy]
 struct Stream
@@ -126,6 +162,8 @@ struct Stream
     config:    Configuration
     width:     s32
     height:    s32
+    isAnnexB:  bool            // Packets are temporal units of Annex B.
+    unpacked:  Array!{u8}      // The units of such a packet, with their sizes inside.
     converted: PlanarFrame     // Holds the pictures whose samples are not 8-bit planar YUV.
 }
 
@@ -140,8 +178,15 @@ impl Stream
         try .packets.open(frames, prefix, undisplayed)
     }
 
-    private mtd submitPacket(data: [..] const u8, restarts: bool)->maybe *const Surface fail
+    private mtd submitPacket(stored: [..] const u8, restarts: bool)->maybe *const Surface fail
     {
+        var data = stored
+        if .isAnnexB
+        {
+            try unpackTemporalUnit(stored, ref .unpacked)
+            data = .unpacked.toSlice()
+        }
+
         if restarts
         {
             // The references still held belong to another part of the track.

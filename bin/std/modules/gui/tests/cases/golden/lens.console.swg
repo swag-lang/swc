@@ -51,25 +51,25 @@ func consoleCommands(lens: *Lens.View, zoom: *u32)
         let area: Commands.Invoke = func(_, arguments, _) fail
         {
             var input: ConsoleAreaArguments
-            discard try CommandLine.parse(ref input, arguments)
+            discard try Commands.parse(ref input, arguments)
         }
 
         let record: Commands.Invoke = func(_, arguments, _) fail
         {
             var input: ConsoleRecordArguments
-            discard try CommandLine.parse(ref input, arguments)
+            discard try Commands.parse(ref input, arguments)
         }
 
         let sort: Commands.Invoke = func(_, arguments, _) fail
         {
             var input: ConsoleSortArguments
-            discard try CommandLine.parse(ref input, arguments)
+            discard try Commands.parse(ref input, arguments)
         }
 
         let change: Commands.Invoke = func|zoom|(_, arguments, _) fail
         {
             var input: ConsoleZoomArguments
-            discard try CommandLine.parse(ref input, arguments)
+            discard try Commands.parse(ref input, arguments)
             deref zoom = input.percent
         }
 
@@ -100,7 +100,7 @@ func consoleCommands(lens: *Lens.View, zoom: *u32)
     Pixel.Testing.assertImageGolden(ref image, "lens.console.search.ink")
 }
 
-// Step 2: `sort 2 desc` is `scope.viewer.sort --column=2 --descending=true`, in Papier.
+// Step 2: `sort 2 desc` is `scope.viewer.sort column: 2 descending: true`, in Papier.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -179,7 +179,7 @@ func consoleCommands(lens: *Lens.View, zoom: *u32)
     host.notify(.ThemeChanged)
     let lens = Lens.View.create(ref host.root)
     consoleCommands(lens, ref zoom)
-    lens.open(">screen area --c 3")
+    lens.open(">screen area c: 3")
 
     var image = host.renderSettled(ref host.root)
     Pixel.Testing.assertImageGolden(ref image, "lens.console.ambiguous.paper")
@@ -195,7 +195,7 @@ func consoleCommands(lens: *Lens.View, zoom: *u32)
     host.setup(800, 640)
     let lens = Lens.View.create(ref host.root)
     consoleCommands(lens, ref zoom)
-    lens.open(">capture.screen.area --delay 3 --format ")
+    lens.open(">capture.screen.area delay: 3 format: ")
     Swag.require(lens.chosenEntry()!.title == "Png")
 
     var image = host.renderSettled(ref host.root)

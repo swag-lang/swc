@@ -29,9 +29,9 @@ private const HtmlMaxDocumentSize = 48 * 1024 * 1024_u64
 // megabytes. The window keeps the real HTML engine and author CSS, but only for nearby source.
 private const HtmlVirtualSourceThreshold = 2 * 1024 * 1024_u64
 private const HtmlVirtualProbeSize       = 256 * 1024_u64
-private const HtmlVirtualWindowSize      = 192 * 1024_u64
-private const HtmlVirtualLookBehind      = HtmlVirtualWindowSize / 2
-private const HtmlStreamLookAhead        = 6.0
+internal const HtmlVirtualWindowSize     = 96 * 1024_u64
+internal const HtmlVirtualLookBehind     = HtmlVirtualWindowSize / 2
+internal const HtmlStreamLookAhead       = 6.0
 
 // The air a revealed node keeps above it. The text being read is the first one below that
 // line, so the heading a reveal brought into view is the one read, not the lines left above it.
@@ -142,7 +142,7 @@ internal struct HtmlCanvas
 }
 
 // One independently scrolled element retained while an incremental parse rebuilds the box tree.
-private struct HtmlRegionScrollState
+internal struct HtmlRegionScrollState
 {
     node: u32
     top:  f32
@@ -226,9 +226,6 @@ struct HtmlView
     internal
     {
         readerMode:           bool
-        styleSheetReaderMode: bool
-        styleSheetAuthored:   bool
-        readerStylesReady:    bool
         horizontalPagination: bool
         paginationStatus:     HtmlPaginationStatus
         pageIndex:            u64
@@ -245,19 +242,22 @@ struct HtmlView
             canvas: *HtmlCanvas
         }
 
-        document:   HtmlDocument
-        parser:     HtmlParser
-        sheet:      HtmlStyleSheet
-        styleFiles: HtmlStyleFiles
-        pool:       HtmlValuePool
-        resolver:   HtmlStyleResolver
-        layout:     HtmlLayout
-        images:     HtmlImageCache
+        document: HtmlDocument
+        parser:   HtmlParser
+        styles:   HtmlStyleSet
+        pool:     HtmlValuePool
+        resolver: HtmlStyleResolver
+        layout:   HtmlLayout
+        images:   HtmlImageCache
 
-        // A completed style node is immutable while the streaming parser appends the rest of
-        // the document, so its rules remain in the sheet until a new document or host width.
-        parsedStyleNodes: HashTable!{u32, bool}
-        styleSheetWidth = -1_f32
+        // A large in-memory document is styled and laid out on a worker. The preparation belongs
+        // to this view until its outcome is published and its storage released; the one asked for
+        // meanwhile starts from the state the view has by then.
+        progressive:     bool
+        passages:        HtmlDocumentText     // The text of the current tree once a passage was revealed, or empty.
+        layoutPending:   bool     // Whether a file read to its end still waits for its first complete layout.
+        preparation:     maybe *HtmlPreparation
+        nextPreparation: HtmlPreparationKind
 
         stream:      File.FileStream
         fileName:    String
@@ -390,8 +390,8 @@ internal impl HtmlView
         return luma < 128
     }
 
-    // Reports whether source remains to be read.
-    public mtd const isLoading()->bool => not .sourceDone
+    // Reports whether the document is still being read or completed.
+    public mtd const isLoading()->bool => not .sourceDone or .layoutPending
 
     // Reports whether the file is a generated source too large to lay out whole.
     //
@@ -540,7 +540,7 @@ internal impl HtmlView
 {
     // Selects the first base href in the document's head. In-memory fragments have a host
     // resource path and keep that path; unsupported URL forms retain the local document path.
-    private mtd updateResourceBase()->bool
+    mtd updateResourceBase()->bool
     {
         if .fileName.isEmpty() or .parser.headElement == HtmlNoNode
         {
@@ -565,149 +565,35 @@ internal impl HtmlView
         return false
     }
 
-    // Appends stylesheets that became complete since the previous streaming rebuild.
+    // Brings the sheets up to date with the document, reporting their files against its resource base.
     mtd collectStyleSheets(baseChanged = false)
     {
         .pool.clear()
-
-        // A reading measure the host asked for applies before anything the document says. A host
-        // showing arbitrary web pages sets `pageOwnsWidth`: a page with an authored stylesheet owns
-        // its columns, centering and margins, and narrowing its body would pin it to the left of a
-        // wide viewport, which a browser never does.
-        let authored = .hasAuthoredStyleSheet()
-        if baseChanged or
-           .styleSheetWidth != .documentStyle.maxContentWidth or
-           .styleSheetReaderMode != .readerMode or
-           .styleSheetAuthored != authored
-        {
-            .sheet.clear()
-            .styleFiles = {}
-            .parsedStyleNodes.clear()
-            .styleSheetWidth      = .documentStyle.maxContentWidth
-            .styleSheetReaderMode = .readerMode
-            .styleSheetAuthored   = authored
-            .readerStylesReady    = false
-
-            // The quotation marks a browser puts around <q>.
-            .sheet.parse("q::before { content: open-quote } q::after { content: close-quote }")
-            if .styleSheetWidth > 0 and not (authored and .documentStyle.pageOwnsWidth)
-            {
-                .sheet.parse(Format.toString("body { max-width: %px; margin-left: auto; margin-right: auto }", .styleSheetWidth).toString())
-            }
-        }
-
-        let parsedStyleCount = .parsedStyleNodes.count
-        .appendStyleSheets(0)
-        if .parsedStyleNodes.count != parsedStyleCount
-        {
-            .readerStylesReady = false
-        }
-
-        if .readerMode and not .readerStylesReady
-        {
-            // This reader sheet is appended after the page's sheets. It uses the same parsed DOM
-            // and links, while giving semantic reading blocks a predictable measure and hiding
-            // common page furniture. Scripts remain inert in both modes.
-            .sheet.parse(HtmlReaderStyleSheet)
-            .readerStylesReady = true
-        }
+        .styles.collect(ref .document, .documentStyle, .readerMode, .styleSource(), baseChanged)
     }
 
-    // Reports whether the document carries a stylesheet of its own, inline or linked.
-    private mtd hasAuthoredStyleSheet()->bool
+    private mtd styleSource()->HtmlStyleSource => {files: ref .styles.styleFiles, directory: .images.basePath.toString(), root: .localResourceRoot.toString()}
+
+    // A publication's cover is measured differently when it fits the reading area.
+    mtd updatePackagedSvg()
     {
-        for index in .document.nodes.count
+        let fitPackagedSvg = .documentStyle.fitPackagedSvg and not .localResourceRoot.isEmpty()
+        if .images.fitPackagedSvg != fitPackagedSvg
         {
-            let element = cast(u32, index)
-            let node    = .document.constNode(element)
-            if node.kind != .Element
-            {
-                continue
-            }
-
-            if node.tag == .Style or (node.tag == .Link and .isStyleSheetLink(element))
-            {
-                return true
-            }
-        }
-
-        return false
-    }
-
-    private mtd appendStyleSheets(node: u32)
-    {
-        let current = .document.constNode(node)
-        if current.tag == .Svg
-        {
-            return
-        }
-
-        if current.kind == .Element
-        {
-            if current.tag == .Style
-            {
-                if .parsedStyleNodes.tryFind(node)
-                {
-                    return
-                }
-
-                if .document.appendInlineStyleSheet(node, ref .sheet, .styleSource())
-                {
-                    .parsedStyleNodes.add(node, true)
-                }
-
-                return
-            }
-
-            if current.tag == .Link and .isStyleSheetLink(node)
-            {
-                if .parsedStyleNodes.tryFind(node)
-                {
-                    return
-                }
-
-                .appendExternalStyleSheet(node)
-                .parsedStyleNodes.add(node, true)
-                return
-            }
-        }
-
-        for child in .document.children(node)
-        {
-            .appendStyleSheets(child)
+            .images.clear()
+            .images.fitPackagedSvg = fitPackagedSvg
         }
     }
-
-    private mtd isStyleSheetLink(node: u32)->bool
-    {
-        for part in Tokenize.split(.document.attribute(node, "rel"), ' '_u8) where Utf8.compare(part, "stylesheet", .Latin1NoCase) == 0
-        {
-            return true
-        }
-
-        return false
-    }
-
-    // Reads a linked stylesheet relative to the document's resource base.
-    //
-    // Only a relative or absolute local path is followed; a document is displayed without
-    // reaching the network, whatever it links to.
-    private mtd appendExternalStyleSheet(node: u32)
-    {
-        let href = .document.attribute(node, "href")
-        if not href.count or .images.basePath.isEmpty()
-        {
-            return
-        }
-
-        .sheet.appendStyleResource(href, .document.attribute(node, "media"), .styleSource())
-    }
-
-    private mtd styleSource()->HtmlStyleSource => {files: ref .styleFiles, directory: .images.basePath.toString(), root: .localResourceRoot.toString()}
 
     // Recomputes styles and boxes, then places them.
     mtd rebuild()
     {
+        if .deferPreparation(.Style)
+        {
+            return
+        }
+
+        .passages = {}
         .canvas.clearTitleTip()
         .canvas.pressedDisclosure = HtmlNoNode
         let viewport      = .layoutViewportSize()
@@ -728,15 +614,9 @@ internal impl HtmlView
             .fragmentTarget = .elementById(.pendingFragment.toString())
         }
 
-        .resolver.resolve(ref .document, ref .sheet, ref .pool, .styleDefaults(), viewport, .darkScheme(), .parser.htmlElement, .fragmentTarget)
+        .resolver.resolve(ref .document, ref .styles.sheet, ref .pool, .styleDefaults(), viewport, .darkScheme(), .parser.htmlElement, .fragmentTarget)
         .resolver.match.hoverNode = .hoverElement(.hovered)
-        let fitPackagedSvg = .documentStyle.fitPackagedSvg and not .localResourceRoot.isEmpty()
-        if .images.fitPackagedSvg != fitPackagedSvg
-        {
-            .images.clear()
-            .images.fitPackagedSvg = fitPackagedSvg
-        }
-
+        .updatePackagedSvg()
         .layout.build(ref .document, ref .resolver, .theme(), ref .images)
         if .keyboardLinkOrder(.focusedLink) == Swag.U64.Max
         {
@@ -829,7 +709,7 @@ internal impl HtmlView
 
     // Captures independently scrolled element positions before a streaming rebuild replaces the
     // box tree. Node indices remain stable while the parser appends source.
-    private mtd captureRegionScrolls()->Array!{HtmlRegionScrollState}
+    mtd captureRegionScrolls()->Array!{HtmlRegionScrollState}
     {
         var result: #returntype
         for box in .layout.boxes where box.node != HtmlNoNode and box.scrollTop > 0
@@ -843,7 +723,7 @@ internal impl HtmlView
         return result
     }
 
-    private mtd restoreRegionScrolls(states: [..] const HtmlRegionScrollState)
+    mtd restoreRegionScrolls(states: [..] const HtmlRegionScrollState)
     {
         for state in states
         {
@@ -873,8 +753,13 @@ internal impl HtmlView
             return
         }
 
+        if .deferPreparation(.Place)
+        {
+            return
+        }
+
         let previous  = .horizontalPagination ? .readingPosition() : HtmlReadingPosition{}
-        let sourceTop = .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y
+        let sourceTop = .readingPageTop()
         .layout.layout(layoutViewport.x, layoutViewport.y, anchorFixed: not .embedded and not .hasFixedViewport)
 
         if .hasFixedViewport
@@ -917,6 +802,14 @@ internal impl HtmlView
             return
         }
 
+        .presentLayout(previous, sourceTop)
+    }
+
+    // Gives a completed layout to the scroll surface. Horizontal pages open on the one showing the
+    // `previous` passage, or the document line `sourceTop` when no passage was captured.
+    mtd presentLayout(previous: HtmlReadingPosition, sourceTop: f32)
+    {
+        let viewport = .viewportSize()
         if .horizontalPagination
         {
             if .layout.paginate(viewport.x, viewport.y)
@@ -967,7 +860,11 @@ internal impl HtmlView
         // while line breaking and percentage lengths still use the viewport.
         let viewport      = .viewportSize()
         let laidOutHeight = Math.max(.layout.documentHeight, viewport.y)
-        let height        = .embedded ? viewport.y : (.virtualSource and .virtualHeight > 0 ? .virtualHeight : laidOutHeight)
+
+        // Every extent lays the page out again, with and without its bar. The first window of a file
+        // gives the extent of the file at once, and not its own first.
+        let virtualHeight = not .virtualSource ? 0 : .virtualHeight > 0 ? .virtualHeight : .estimatedVirtualHeight(viewport.y)
+        let height        = .embedded ? viewport.y : virtualHeight > 0 ? virtualHeight : laidOutHeight
         let width         = .embedded ? viewport.x : Math.max(.layout.documentWidth, viewport.x)
 
         // Updating the extent already clamps the viewport. Reapplying its position would
@@ -1037,121 +934,6 @@ internal impl HtmlView
 
         .virtualSource = true
         .stream.close()
-        return true
-    }
-
-    // Materializes one deterministic byte window of a generated source page. Replacing the
-    // window releases the previous document's text, nodes, styles and boxes before parsing the
-    // next one, so memory depends on this constant window rather than on file size.
-    private mtd loadVirtualWindow(requestedOffset: u64, requestedY = -1.0_f32)->bool
-    {
-        .virtualRepositioning = true
-        defer .virtualRepositioning = false
-        let requested = Math.clamp(requestedOffset, .virtualContentStart, .fileSize)
-        let wanted    = requested > .virtualContentStart + HtmlVirtualLookBehind ? requested - HtmlVirtualLookBehind : .virtualContentStart
-
-        .stream = catch File.openReadLive(.fileName.toString()) { return false }
-        let actual = Math.min(wanted, .fileSize)
-        discard catch .stream.seek(.Begin, actual)
-        var bytes: Array!{u8}
-        bytes.resize(Math.min(HtmlVirtualWindowSize + HtmlVirtualLookBehind * 2, .fileSize - actual))
-        let count = catch .stream.read(bytes.toSlice())
-        {
-            .stream.close()
-            return false
-        }
-
-        .stream.close()
-        bytes.resize(count)
-        let chunk = Text.decode(bytes.toSlice(), .Utf8)
-
-        var begin = 0_u64
-        if actual != .virtualContentStart
-        {
-            // The seek begins inside an arbitrary source line. Drop only that incomplete line;
-            // keeping the rest of the look-behind makes the requested point land near the middle
-            // of the resident window instead of immediately scheduling the same seek again.
-            let anchor = .virtualPreformatted ? Utf8.indexOf(chunk.toString(), "\n<a ", 0, .Latin1NoCase) : Swag.U64.Max
-            if anchor != Swag.U64.Max
-            {
-                begin = anchor + 1
-            }
-            else
-            {
-                let line = Utf8.indexOf(chunk.toString(), '\n'_rune)
-                if line != Swag.U64.Max
-                {
-                    begin = line + 1
-                }
-            }
-        }
-
-        var end = Math.min(begin + HtmlVirtualWindowSize, chunk.length)
-        if end < chunk.length
-        {
-            let boundary = Utf8.indexOf(chunk.toString(), "\n<a ", end, .Latin1NoCase)
-            if boundary != Swag.U64.Max
-            {
-                end = boundary + 1
-            }
-        }
-
-        if end <= begin
-        {
-            return false
-        }
-
-        .document.clear()
-        .sheet.clear()
-        .parsedStyleNodes.clear()
-        .styleSheetWidth = -1
-        .parser.start(ref .document)
-        .layout.boxes.clear()
-        .layout.root = HtmlNoNode
-        .images.clear()
-        .images.basePath = Path.directoryName(.fileName.toString()) orelse ""
-        .searchNode      = HtmlNoNode
-        .searchEndNode   = HtmlNoNode
-        .hovered         = HtmlNoNode
-        .focusedLink     = HtmlNoNode
-        .fragmentTarget  = HtmlNoNode
-        .clearSelection()
-
-        var source = String.from(.virtualPrefix.toString())
-        source += chunk.toString()[begin until end]
-        source += .virtualSuffix
-        .parser.feed(source.toString())
-        .parser.finish()
-        .sourceDone         = true
-        .bytesRead          = actual + end
-        .virtualWindowStart = actual + begin
-        .virtualWindowEnd   = actual + end
-        .rebuild()
-
-        let contentBytes = Math.max(.fileSize - .virtualContentStart, 1)
-        let windowBytes  = Math.max(.virtualWindowEnd - .virtualWindowStart, 1)
-        if .virtualHeight <= 0
-        {
-            let measured = Math.max(.layout.documentHeight, .viewportSize().y)
-            .virtualHeight = Math.max(measured * cast(f32, contentBytes) / cast(f32, windowBytes), .viewportSize().y)
-        }
-
-        let localRatio  = cast(f32, (requested - .virtualWindowStart)) / cast(f32, windowBytes)
-        let globalRatio = cast(f32, (requested - .virtualContentStart)) / cast(f32, contentBytes)
-        let localY      = Math.clamp(localRatio, 0, 1) * .layout.documentHeight
-        let targetY     = requestedY >= 0 ? Math.clamp(requestedY, 0, .virtualHeight) : Math.clamp(globalRatio, 0, 1) * .virtualHeight
-        .virtualOrigin = targetY - localY
-
-        // Rebuild already laid out this window. Only its virtual extent and origin changed;
-        // neither needs a second text layout or a restart of the current scroll animation.
-        .scroll.setScrollSize(Math.max(.layout.documentWidth, .viewportSize().x), .virtualHeight)
-        if requestedY < 0 or .scroll.scrollPosition().y != Math.round(targetY)
-        {
-            .scroll.setScrollPos(.scroll.scrollPosition().x, targetY)
-        }
-
-        .resolvePending()
-        .canvas.invalidate()
         return true
     }
 
@@ -1242,11 +1024,21 @@ internal impl HtmlView
         // rebuilds as soon as its parsed target is ready instead of waiting behind that schedule.
         let fragmentReady = .hasPendingFragment and .elementById(.pendingFragment.toString()) != HtmlNoNode
         let revealReady   = .hasReveal and .revealOffset < .bytesRead
-        if .sourceDone or
-           .bytesRead >= .nextRefresh or
-           (.layout.root == HtmlNoNode and .bytesRead > 0) or
-           fragmentReady or
-           revealReady
+        if .isPrepared()
+        {
+            // The first screens are laid out already. The rest is worth one pass, on a worker, once
+            // the parser no longer writes the document that pass reads.
+            if .sourceDone
+            {
+                .layoutPending = true
+                .rebuild()
+            }
+        }
+        else if .sourceDone or
+                (.bytesRead >= .nextRefresh and .fileSize < HtmlPreparedSourceSize) or
+                (.layout.root == HtmlNoNode and .bytesRead > 0) or
+                fragmentReady or
+                revealReady
         {
             if not .sourceDone
             {
@@ -1288,7 +1080,7 @@ internal impl HtmlView
 
     mtd scheduleMore()
     {
-        if .loadTimer or (.sourceDone and not .virtualPendingSeek)
+        if .loadTimer or .preparation or (.sourceDone and not .virtualPendingSeek)
         {
             return
         }
@@ -1308,7 +1100,7 @@ internal impl HtmlView
     }
 
     // Acts on a search or a reveal that was waiting for the bytes it needs.
-    private mtd resolvePending()
+    mtd resolvePending()
     {
         if .hasPendingFragment
         {
@@ -1318,14 +1110,14 @@ internal impl HtmlView
                 .pendingFragment.clear()
                 discard .scrollToNode(.fragmentTarget, useScrollMargin: true)
             }
-            else if .sourceDone
+            else if not .isLoading()
             {
                 .hasPendingFragment = false
                 .pendingFragment.clear()
             }
         }
 
-        if .hasReveal and (.sourceDone or .revealOffset < .bytesRead)
+        if .hasReveal and (not .isLoading() or .revealOffset < .bytesRead)
         {
             .hasReveal = false
             if not .pendingSearch.isEmpty() and .highlightSourceMatch(.revealOffset, .pendingSearch.toString())
@@ -1343,14 +1135,14 @@ internal impl HtmlView
             .pendingSearch.clear()
         }
 
-        if .pendingPosition.isValid() and (.sourceDone or .pendingPosition.sourceByteOffset() < .bytesRead)
+        if .pendingPosition.isValid() and (not .isLoading() or .pendingPosition.sourceByteOffset() < .bytesRead)
         {
             let position = .pendingPosition
             .pendingPosition = {}
             discard .restoreReadingPosition(position)
         }
 
-        if .sourceDone and .pendingPassageLength
+        if not .isLoading() and .pendingPassageLength
         {
             let length = .pendingPassageLength
             .pendingPassageLength = 0
@@ -1473,7 +1265,7 @@ internal impl HtmlView
         }
 
         let top = fragment.isEmpty()
-        .hasPendingFragment = not top and target == HtmlNoNode and not .sourceDone
+        .hasPendingFragment = not top and target == HtmlNoNode and .isLoading()
         if .hasPendingFragment
         {
             .pendingFragment = fragment
@@ -1487,7 +1279,7 @@ internal impl HtmlView
         if target != .fragmentTarget
         {
             .fragmentTarget = target
-            if .sheet.hasTargetSelectors
+            if .styles.sheet.hasTargetSelectors
             {
                 .rebuild()
             }
@@ -1849,14 +1641,20 @@ internal impl HtmlView
     // Returns false when the passage is outside the text or nothing of it is drawn.
     public mtd revealText(offset, length: u64)->bool
     {
-        if not .sourceDone
+        if .isLoading()
         {
             .pendingPassage       = offset
             .pendingPassageLength = length
             return length != 0
         }
 
-        let places = HtmlDocumentText.read(ref .document).locate(offset, length)
+        // Stepping through the matches of a long document reads its text once.
+        if .passages.runs.isEmpty()
+        {
+            .passages = HtmlDocumentText.read(ref .document)
+        }
+
+        let places = .passages.locate(offset, length)
         return places.first.node != HtmlNoNode and .markSearch(places.first, places.last)
     }
 
@@ -1930,9 +1728,9 @@ internal impl HtmlView
 
         if .horizontalPagination
         {
-            for box in .layout.boxes
+            for ref box in .layout.boxes
             {
-                for item in box.items where item.visible and item.node == .searchNode and item.sourceEnd > .searchStart
+                for ref item in box.items where item.visible and item.node == .searchNode and item.sourceEnd > .searchStart
                 {
                     discard .showPage(.layout.pageAt(item.y))
                     return
@@ -2087,9 +1885,9 @@ internal impl HtmlView
     mtd showContextMenu(surfacePos: Math.Point)
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
-        menu.addItem(strings().edit_Copy, CtxCopy, rightName: "Ctrl C", disabled: not .hasSelection())
+        menu.addItem(strings().edit_Copy, CtxCopy, shortcut: "Ctrl C", disabled: not .hasSelection())
         menu.addSeparator()
-        menu.addItem(strings().edit_SelectAll, CtxSelectAll, rightName: "Ctrl A")
+        menu.addItem(strings().edit_SelectAll, CtxSelectAll, shortcut: "Ctrl A")
 
         let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true) orelse ""
         switch picked
@@ -2247,7 +2045,7 @@ internal impl HtmlView
         .hovered = node
         .resolver.match.hoverNode = .hoverElement(node)
         return .linkElementAt(node) != previousLink or
-               (.sheet.hasHoverVisibility and .resolver.match.hoverNode != previousElement)
+               (.styles.sheet.hasHoverVisibility and .resolver.match.hoverNode != previousElement)
     }
 
     mtd painter()->HtmlPainter
@@ -2325,7 +2123,7 @@ internal impl HtmlView
     // agree. An empty `text` only scrolls.
     public mtd revealFileOffset(offset: u64, text: string)->bool
     {
-        if .fileName.isEmpty() and not .sourceDone
+        if .fileName.isEmpty() and not .sourceDone and not .preparation
         {
             return false
         }
@@ -2339,7 +2137,7 @@ internal impl HtmlView
         }
 
         .pendingSearch = text
-        if .sourceDone or offset < .bytesRead
+        if not .isLoading() or (offset < .bytesRead and not .isPrepared())
         {
             if text.count and .highlightSourceMatch(offset, text)
             {
@@ -2601,45 +2399,9 @@ internal impl HtmlView
                 return
             }
 
-            if newPosition.y != oldPosition.y and
-               target.virtualSource and
-               target.virtualHeight > 0 and
-               target.fileSize > target.virtualContentStart
+            if newPosition.y != oldPosition.y
             {
-                let contentBytes = target.fileSize - target.virtualContentStart
-                let ratio        = Math.clamp(newPosition.y / target.virtualHeight, 0, 1)
-                let offset       = target.virtualContentStart + cast(u64, (ratio * cast(f32, contentBytes)))
-                let viewport     = target.scroll.view.paddedClientRect()
-
-                // Prefetch in rendered screens. Byte margins cannot cover a tall viewport or
-                // account for CSS that gives neighboring source ranges very different heights.
-                let margin = Math.min(viewport.height * HtmlStreamLookAhead, target.layout.documentHeight / 4)
-                let end    = target.virtualOrigin + target.layout.documentHeight
-                let before = target.virtualWindowStart > target.virtualContentStart and
-                             newPosition.y < oldPosition.y and
-                             newPosition.y < target.virtualOrigin + margin
-                let after = target.virtualWindowEnd < target.fileSize and
-                            newPosition.y > oldPosition.y and
-                            newPosition.y + viewport.height + margin > end
-                let outside = newPosition.y < target.virtualOrigin or newPosition.y + viewport.height > end
-                if before or after or outside
-                {
-                    target.virtualPendingOffset = offset
-                    target.virtualPendingY      = newPosition.y
-                    target.virtualPendingSeek   = true
-                    if outside and Math.abs(newPosition.y - oldPosition.y) <= viewport.height
-                    {
-                        // Complete a delayed window replacement before the next paint.
-                        target.virtualPendingSeek = false
-                        discard target.loadVirtualWindow(offset, newPosition.y)
-                    }
-
-                    target.scheduleMore()
-                }
-                else
-                {
-                    target.virtualPendingSeek = false
-                }
+                target.followVirtualScroll(oldPosition.y, newPosition.y)
             }
 
             target.canvas.invalidate()
@@ -2657,11 +2419,10 @@ internal impl HtmlView
         let fragmentCopy = String.from(fragment)
 
         .stopLoading()
+        .releasePreparation()
         .images.clear()
         .document.clear()
-        .sheet.clear()
-        .parsedStyleNodes.clear()
-        .styleSheetWidth = -1
+        .styles.clear()
         .parser.start(ref .document)
         .layout.boxes.clear()
         .layout.root = HtmlNoNode
@@ -2673,6 +2434,7 @@ internal impl HtmlView
         .fileSize             = 0
         .bytesRead            = 0
         .sourceDone           = false
+        .layoutPending        = false
         .nextRefresh          = HtmlFirstRefreshSize
         .revealOffset         = 0
         .pendingPassageLength = 0
@@ -2742,31 +2504,44 @@ internal impl HtmlView
     }
 
     // Creates a view and renders the complete in-memory HTML source.
-    public func createText(contentParent: *Wnd, source: string, documentStyle: HtmlStyle = {})->*HtmlView
+    //
+    // With `progressive`, a large document shows its beginning at once and is completed on a
+    // worker: [[Gui.HtmlView.isLoading]] is true until then, a reveal or a restored position asked
+    // for meanwhile is honored on completion, and [[Gui.HtmlView.sigDocumentChanged]] announces it.
+    // Later changes of width, style or theme are laid out on the worker too while the previous
+    // layout stays on screen, so the interface never waits for the document.
+    public func createText(contentParent: *Wnd, source: string, documentStyle: HtmlStyle = {}, progressive = false)->*HtmlView
     {
         let result = HtmlView.createBase(contentParent, documentStyle)
-        result.document.reserveForSource(source.count)
-        result.parser.feed(source)
-        result.parser.finish()
-        result.sourceDone = true
-        result.bytesRead  = source.count
-        result.rebuild()
+        result.progressive = progressive
+        result.loadText(source)
         return result
     }
 
-    // Replaces the document with the complete in-memory HTML `source`, as [[Gui.HtmlView.createText]] renders it.
-    //
-    // The view keeps its style, size and signals. Its scroll position returns to the top, the selection and search
-    // are cleared, and [[Gui.HtmlView.sigDocumentChanged]] is emitted for the new document.
-    public mtd setText(source: string)
+    private mtd loadText(source: string)
     {
-        .resetSource("", "", "")
+        if .progressive and source.count >= HtmlPreparedSourceSize
+        {
+            .prepareText(source)
+            return
+        }
+
         .document.reserveForSource(source.count)
         .parser.feed(source)
         .parser.finish()
         .sourceDone = true
         .bytesRead  = source.count
         .rebuild()
+    }
+
+    // Replaces the document with the complete in-memory HTML `source`, as [[Gui.HtmlView.createText]] renders it.
+    //
+    // The view keeps its style, size, signals and progressive mode. Its scroll position returns to the top, the selection and search
+    // are cleared, and [[Gui.HtmlView.sigDocumentChanged]] is emitted for the new document.
+    public mtd setText(source: string)
+    {
+        .resetSource("", "", "")
+        .loadText(source)
     }
 
     // Extracts parsed text content from HTML source without creating a view.
@@ -2814,6 +2589,9 @@ internal impl HtmlView
 
     // Creates a view and progressively loads an HTML file.
     //
+    // A large document shows its beginning while it is read, then is completed on a worker as
+    // [[Gui.HtmlView.createText]] describes for its progressive mode.
+    //
     // The encoding is decided from the file itself — its byte-order mark, its `<meta charset>`,
     // or its bytes — so a legacy code page 1252 page reads as the accented text it means.
     // File-open and decoding failures remain visible in the document and are also exposed through
@@ -2823,6 +2601,7 @@ internal impl HtmlView
     public func createFile(contentParent: *Wnd, fileName: string, documentStyle: HtmlStyle = {}, localResourceRoot: string = "")->*HtmlView
     {
         let result = HtmlView.createBase(contentParent, documentStyle)
+        result.progressive = true
         result.loadFile(fileName, resourceRoot: localResourceRoot)
         return result
     }
@@ -2854,7 +2633,7 @@ internal impl IWnd for HtmlView
         }
 
         // Publish the latest thumb destination before the canvas uses its virtual origin.
-        if .virtualPendingSeek
+        if .virtualPendingSeek and .leavesVirtualWindow(.scroll.scrollPosition().y)
         {
             .virtualPendingSeek = false
             discard .loadVirtualWindow(.virtualPendingOffset, .virtualPendingY)
@@ -2902,7 +2681,9 @@ internal impl IWnd for HtmlView
                .keyboardLinkOrder(.focusedLink) != Swag.U64.Max
             {
                 evt.accepted = true
-                let url = .document.attribute(.focusedLink, "href")
+
+                // Following the link can replace the document that holds its address.
+                let url = String.from(.document.attribute(.focusedLink, "href"))
                 if not .activateLink(url)
                 {
                     .sigLinkActivated.call(me, url)
@@ -2954,7 +2735,20 @@ internal impl IWnd for HtmlView
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .stopLoading()
+        .releasePreparation()
         .images.clear()
+    }
+
+    mtd impl onTaskEvent(evt: *TaskEvent)
+    {
+        let preparation = .preparation
+        if not preparation or evt.task != ref preparation.task
+        {
+            evt.accepted = false
+            return
+        }
+
+        .completePreparation()
     }
 
     mtd impl onTimerEvent(evt: *TimerEvent)
@@ -2969,10 +2763,7 @@ internal impl IWnd for HtmlView
         .loadTimer = null
         if .virtualPendingSeek
         {
-            let offset = .virtualPendingOffset
-            let y      = .virtualPendingY
-            .virtualPendingSeek = false
-            discard .loadVirtualWindow(offset, y)
+            .advanceVirtualWindow()
             return
         }
 
@@ -3193,6 +2984,8 @@ internal impl IWnd for HtmlCanvas
                     var painter = owner.painter()
                     if painter.visible.contains(point) and owner.disclosureAt(painter.nodeAt(point)) == pressed
                     {
+                        // A worker reading the document must let go of it before it changes.
+                        owner.releasePreparation()
                         owner.document.toggleDisclosure(pressed)
                         owner.rebuild()
                         .invalidate()

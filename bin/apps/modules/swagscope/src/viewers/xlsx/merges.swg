@@ -115,7 +115,7 @@ impl Sheet
             return .findMerge(ref query, first, 0, .merges.count)
         }
 
-        // ODS populates the shared grid without the XLSX merge index.
+        // A sheet without an index is searched in order.
         for index in first until .merges.count where intersectsMerge(ref .merges[index], ref query)
         {
             return index

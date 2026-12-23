@@ -43,6 +43,7 @@ public struct ScrollWnd
     scrollRequestPos: Math.Point     // Destination of the running glide, or the current position.
     scrollVelocity:   Math.Point     // Logical units per second, retained when a glide is retargeted.
     scrollAnimation:  AnimationHandle
+    scrollShift:      Math.Point     // What [[Gui.ScrollWnd.shiftScroll]] moved the running glide by.
 
     showBarV:   bool     // Whether the vertical bar is shown.
     needV:      bool     // Whether the content overflows vertically, so the bar carries a thumb.
@@ -717,6 +718,7 @@ public impl ScrollWnd
         // starts at zero; the retained tangent carries momentum across the replacement.
         .app().animator.cancel(me, AnimationChannel.from("Gui.Scroll.Position"))
         .scrollRequestPos = target
+        .scrollShift      = {}
         if target == origin or duration <= 0
         {
             .setScrollPos(target)
@@ -736,7 +738,7 @@ public impl ScrollWnd
                                                           let t3    = t2 * progress
                                                           let value = origin + distance * (3 * t2 - 2 * t3) + tangent * (t3 - 2 * t2 + progress)
                                                           scrollWnd.scrollVelocity = (distance * (6 * progress - 6 * t2) + tangent * (3 * t2 - 4 * progress + 1)) / duration
-                                                          discard scrollWnd.applyScrollPos(value.x, value.y)
+                                                          discard scrollWnd.applyScrollPos(value.x + scrollWnd.scrollShift.x, value.y + scrollWnd.scrollShift.y)
                                                       },
                                                       options)
     }
@@ -826,6 +828,15 @@ public impl ScrollWnd
         .app().animator.cancel(me, AnimationChannel.from("Gui.Scroll.Position"))
         .scrollVelocity   = {}
         .scrollRequestPos = .applyScrollPos(x, y)
+    }
+
+    // Moves the viewport with content that itself moved by `delta`, so what is on screen stays put.
+    // A running glide keeps its velocity, and its destination moves as well.
+    internal mtd shiftScroll(delta: Math.Point)
+    {
+        .scrollShift      = .scrollShift + delta
+        .scrollRequestPos = .clampedScrollPos(.scrollRequestPos.x + delta.x, .scrollRequestPos.y + delta.y)
+        discard .applyScrollPos(.view.scrollPos.x + delta.x, .view.scrollPos.y + delta.y)
     }
 
     // Sets the non-negative virtual content size and clamps the current position.

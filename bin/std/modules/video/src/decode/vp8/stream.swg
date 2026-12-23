@@ -11,15 +11,35 @@ struct Stream
     packets: PacketTrack
     width:   s32
     height:  s32
+
+    // The size of the last key picture, which can differ from the size of the track.
+    codedWidth:  s32
+    codedHeight: s32
 }
 
 impl Stream
 {
     mtd open(frames: [..] const SampleEntry, prefix: [..] const u8, width, height: s32, undisplayed: [..] const SampleEntry) fail
     {
-        .width  = width
-        .height = height
+        .width       = width
+        .height      = height
+        .codedWidth  = width
+        .codedHeight = height
         try .packets.open(frames, prefix, undisplayed)
+    }
+
+    // Follows the size a key picture states. A stream recorded from a call changes it with the
+    // bandwidth, and the container keeps the first one or the largest.
+    private mtd followSize(data: [..] const u8)
+    {
+        if data.count < 10 or data[0] & 1
+        {
+            return
+        }
+
+        // The two bits above each dimension ask for scaling, which the decoder refuses.
+        .codedWidth  = cast(s32, data[6]) | cast(s32, data[7] & 0x3F) << 8
+        .codedHeight = cast(s32, data[8]) | cast(s32, data[9] & 0x3F) << 8
     }
 
     private mtd decodePicture(source: *ByteSource)->YuvPlanarView fail
@@ -29,11 +49,13 @@ impl Stream
         for index in range.first until range.wanted
         {
             let data = try .packets.readPacket(source, index)
-            try .decoder.advanceFrame(data, .width, .height)
+            .followSize(data)
+            try .decoder.advanceFrame(data, .codedWidth, .codedHeight)
         }
 
-        let data    = try .packets.readPacket(source, range.wanted)
-        let picture = try .decoder.decodeFrame(data, .width, .height)
+        let data = try .packets.readPacket(source, range.wanted)
+        .followSize(data)
+        let picture = try .decoder.decodeFrame(data, .codedWidth, .codedHeight)
         .packets.advance()
         return picture
     }

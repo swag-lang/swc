@@ -193,6 +193,7 @@ struct StyleCatalog
     lists:     HashTable!{String, bool}
     labels:    Array!{ListStyle}     // How the lists number and place their items.
     outline:   ListStyle             // How the headings do.
+    tabs:      f64 = 72 / 1.27       // Points between the default tab stops.
     pageColor: String
     page:      PageGeometry     // The layout of the first master page, which gives the reading surface.
     layouts:   Array!{PageLayout}
@@ -215,6 +216,54 @@ impl StyleCatalog
                 result.found = true
                 return result
             }
+        }
+
+        return result
+    }
+
+    // The properties of the text of a presentation object at every outline level. Impress gives each master page one
+    // style per level, and an object that descends from that of the first level changes them all.
+    mtd const outlineLevels(name: string)->Array!{Properties}
+    {
+        const First = "outline1"
+        var result: #returntype
+        var own:    Array!{u64}
+        var at = String.from(name)
+        for 32
+        {
+            if Utf8.endsWith(at, First)
+            {
+                let stem = at.toString()[until at.count - 1]
+                for level in 9
+                {
+                    var other = String.from(stem)
+                    other += Format.toString("%", level + 1)
+                    let known = .index.tryFind(styleKey(other, .Presentation))
+                    if not known
+                    {
+                        break
+                    }
+
+                    var properties = .styles[known.value].resolved
+                    for index in own.count
+                    {
+                        properties.overlay(ref .styles[own[own.count - 1 - index]].properties)
+                    }
+
+                    result.add(#move properties)
+                }
+
+                break
+            }
+
+            let entry = .index.tryFind(styleKey(at, .Presentation))
+            if not entry
+            {
+                break
+            }
+
+            own.add(entry.value)
+            at = .styles[entry.value].parent
         }
 
         return result
@@ -280,6 +329,7 @@ impl StyleCatalog
         scan = Package.Scanner.create(source)
         var current:     NamedStyle
         var inStyle   = false
+        var inList    = false     // A graphic style can hold a list style, whose text properties are those of its labels.
         var isDefault = false
         var listName:    String
         var labels:      ListStyle
@@ -325,7 +375,7 @@ impl StyleCatalog
                     inStyle   = current.family != .Other
                     isDefault = token.isElement("default-style")
                 }
-                else if inStyle
+                else if inStyle and not inList
                 {
                     if token.isElement("text-properties")
                     {
@@ -334,6 +384,11 @@ impl StyleCatalog
                     else if token.isElement("paragraph-properties")
                     {
                         current.properties.readParagraph(ref token)
+                        let stop = Odf.points(token.attribute("tab-stop-distance") orelse "")
+                        if isDefault and current.family == .Paragraph and stop.valid and stop.value > 0
+                        {
+                            .tabs = stop.value
+                        }
                     }
                     else if token.isElement("table-properties") and current.family == .Table
                     {
@@ -355,7 +410,7 @@ impl StyleCatalog
                     {
                         current.properties.readGraphic(ref token)
                     }
-                    else if token.isElement("map")
+                    else if token.isElement("map") or (token.isElement("background-image") and token.attribute("href"))
                     {
                         current.properties.limited = true
                     }
@@ -474,6 +529,7 @@ impl StyleCatalog
                 if token.isElement("list-style") or token.isElement("outline-style")
                 {
                     labels      = {}
+                    inList      = not token.empty
                     labels.name = token.attribute("name") orelse ""
                     level       = Swag.U64.Max
                 }
@@ -498,7 +554,8 @@ impl StyleCatalog
                 {
                     var look: Properties
                     look.readText(ref token, ref .fonts, automaticColors)
-                    labels.levels[level].run = look.run
+                    labels.levels[level].run   = look.run
+                    labels.levels[level].scale = look.scale
                     if labels.levels[level].bullet.count
                     {
                         // The marks of symbol fonts are read as the characters that they draw.
@@ -559,6 +616,7 @@ impl StyleCatalog
                     .layouts.add({layoutName, building, layoutColor})
                 }
 
+                inList = inList and not token.isElement("list-style") and not token.isElement("outline-style")
                 if token.isElement("list-style")
                 {
                     listName.clear()

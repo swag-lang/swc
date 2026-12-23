@@ -780,7 +780,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
 
 // A tilted glass sheet reflects an off-screen red panel. The panel cannot enter the opaque scene
 // copy and the setting for traced reflections controls whether the glass sees it.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

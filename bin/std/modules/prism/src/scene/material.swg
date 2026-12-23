@@ -69,7 +69,9 @@ enum MaterialFeatures: u32
 // Maps texture coordinates before a texture is read, after the glTF `KHR_texture_transform`
 // extension.
 //
-// A coordinate is scaled, then rotated, then offset. The default transform changes nothing.
+// A coordinate is scaled, then skewed, then rotated, then offset. The default transform changes
+// nothing. The extension has no skew, which comes from formats that turn an image before they scale
+// it unevenly.
 struct TextureTransform
 {
     public
@@ -77,6 +79,7 @@ struct TextureTransform
         offset:   Vector2     // Offset added last, in texture units.
         rotation: Angle       // Counter-clockwise rotation in texture space.
         scale:    Vector2 = {1, 1}     // Scale applied first.
+        skew:     f32         // Share of the scaled V added to U before the rotation.
     }
 }
 
@@ -89,17 +92,52 @@ impl TextureTransform
                .offset.y == 0 and
                .rotation.radians == 0 and
                .scale.x == 1 and
-               .scale.y == 1
+               .scale.y == 1 and
+               .skew == 0
     }
 
     // Returns `texCoord` once transformed.
     mtd const apply(texCoord: Vector2)->Vector2
     {
-        let scaled = Vector2{texCoord.x * .scale.x, texCoord.y * .scale.y}
+        let axes = .axes()
+        return {axes.u.x * texCoord.x + axes.u.y * texCoord.y + .offset.x,
+                axes.v.x * texCoord.x + axes.v.y * texCoord.y + .offset.y}
+    }
+
+    // Returns the shares of U and V that give the transformed U and V, before the offset.
+    internal mtd const axes()->{u, v: Vector2}
+    {
         let cosine = .rotation.cos()
         let sine   = .rotation.sin()
-        return {cosine * scaled.x + sine * scaled.y + .offset.x,
-                cosine * scaled.y - sine * scaled.x + .offset.y}
+        return {{cosine * .scale.x, (cosine * .skew + sine) * .scale.y},
+                {-sine * .scale.x, (cosine - sine * .skew) * .scale.y}}
+    }
+
+    // Returns the transform with these shares of U and V, and without offset. The inverse of
+    // `axes`.
+    internal func ofAxes(uu, uv, vu, vv: f64)->TextureTransform
+    {
+        var result: #returntype
+        if uv == 0 and vu == 0
+        {
+            result.scale = {cast(f32, uu), cast(f32, vv)}
+            return result
+        }
+
+        // The rotation is the turn of the U axis, or that of the V axis when U is flat.
+        let onAxisU = uu != 0 or vu != 0
+        let angle   = onAxisU ? Math.atan2(-vu, uu) : Math.atan2(uv, vv)
+        let cosine  = Math.cos(angle)
+        let sine    = Math.sin(angle)
+        let scaleV  = sine * uv + cosine * vv
+        let skewed  = cosine * uv - sine * vv
+        result.rotation = Angle.fromRadians(cast(f32, angle))
+        result.scale    = {cast(f32, cosine * uu - sine * vu), cast(f32, scaleV)}
+
+        // Rounding leaves a trace of skew where there is none.
+        let skew = scaleV != 0 ? skewed / scaleV : 0_f64
+        result.skew = Math.abs(skew) > 1e-6 and Math.isFinite(skew) ? cast(f32, skew) : 0
+        return result
     }
 }
 

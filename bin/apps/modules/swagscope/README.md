@@ -13,8 +13,8 @@ line. Perfetto counter tracks use the recorded units and display individual samp
 Hover for the exact value and timestamp. Drag on the time ruler to read the recorded minimum and
 maximum in each expanded counter track. Collapse a track to give it the same height as a slice
 track. `scope.trace.listCounterSeries` lists the tracks and
-`scope.trace.getCounterRange --track INDEX` returns the minimum, maximum and sample count for
-the measured range or visible interval. Pass both `--start-us` and `--end-us` to query an
+`scope.trace.getCounterRange track: INDEX` returns the minimum, maximum and sample count for
+the measured range or visible interval. Pass both `startUs:` and `endUs:` to query an
 explicit range. Both endpoints include samples at that time.
 
 Select an event or flow marker to see its upstream and downstream dependencies. Arrows connect
@@ -24,7 +24,7 @@ the current zoom. The inspector indicates when an endpoint is missing from the c
 Chrome Trace Event links come from scoped `s`, `t` and `f` records or explicit
 `bind_id`, `flow_in` and `flow_out` on timed events. Native Perfetto links use the Trace
 Processor flow table. Run `scope.trace.getDependencies` for the selected event and
-`scope.trace.followDependency --link INDEX` to follow one of its links.
+`scope.trace.followDependency link: INDEX` to follow one of its links.
 
 ## Online movie posters and music covers
 
@@ -124,13 +124,13 @@ are restored automatically after a graphics device reset.
 
 ## Search indexed files
 
-Use the Lens or command interface to run `scope.files.index --root FOLDER`.
+Use the Lens or command interface to run `scope.files.index root: FOLDER`.
 Indexing runs in the background. Read `scope.files.indexStatus` to see the
 current root, progress state and unreadable directory count. Once the index is
-ready, `scope.files.search --text NAME` returns the total number of matching
-names and up to 200 paths. The optional `--limit` accepts up to 1000 paths.
+ready, `scope.files.search text: NAME` returns the total number of matching
+names and up to 200 paths. The optional `limit:` accepts up to 1000 paths.
 
-A query can combine these terms, in the Lens as in `--text`:
+A query can combine these terms, in the Lens as in `text:`:
 
 | Query | Finds |
 |---|---|
@@ -152,7 +152,7 @@ records with parallel metadata queries and hard-link enumeration. If volume
 access fails, it uses the directory scan. Inaccessible entries are omitted
 and their parent folders are counted as unreadable. The completed status
 identifies the method used. Use
-`scope.files.index --root FOLDER --refresh` to force a rebuild. Disk Usage
+`scope.files.index root: FOLDER refresh: true` to force a rebuild. Disk Usage
 shares these snapshots and labels saved results until Refresh Scan verifies
 them. A refresh also replaces the saved snapshot when all directories could
 be read.
@@ -167,7 +167,7 @@ The elevated instance holds its file index in memory.
 In Explorer, use **Analyze Space in This Folder** from the folder's context menu or the lens.
 **Analyze Disk Space…** in the lens opens a volume picker. To analyze one or more paths
 directly, use `swagscope --location-viewer=diskusage FOLDER [FOLDER ...]` or the command
-`scope.location.openDiskusage --paths FOLDER [FOLDER ...]`.
+`scope.location.openDiskusage paths: FOLDER [FOLDER ...]`.
 
 The viewer scans in the background and publishes results as directories finish. Pause, resume,
 stop and refresh act on the scan. The disk reads, aggregation, result sorting and report writes
@@ -320,7 +320,7 @@ are also available.
   for the same archive revision, and supplies the Explorer thumbnail. CBR, spreads and continuous
   scroll are not offered. Other archive members remain available in the Archive alternative.
 - `Word document` reads `.docx`, `.docm`, `.dotx` and `.dotm`; VBA stays inert. It shows paragraphs, numbered and bulleted lists, nested tables, grid-spanned
-  cells, vertical merges, bounded inline raster pictures, and default header/footer text. Paragraph
+  cells, vertical merges, bounded inline raster, WMF and EMF pictures, and default header/footer text. Paragraph
   and character styles inherit document defaults, named parent styles and basic theme fonts/colors;
   direct formatting can override them. Font sizes, emphasis, highlights, spacing and indents are
   retained, and styled headings populate the filterable outline. Referenced footnotes and endnotes
@@ -341,7 +341,7 @@ are also available.
   charts and wrapped pictures are drawn at their place; commented text is tinted and replies follow
   their comment. Multi-column sections, SmartArt and revisions inside headers, footnotes and comments
   are not reproduced.
-- `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
+- `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
   relative sizes, spacing, indents and paper colors; headings populate the filterable outline.
   Bookmarks and internal links stay within the document. Repeated table cells/rows retain their
@@ -389,7 +389,7 @@ are also available.
   combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
   sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
   supported. Shapes keep their preset or custom outline, dashes, line heads, picture and pattern
-  fills; pictures keep their crop, frame and opacity. Connectors and nested groups keep their place,
+  fills; pictures keep their crop, frame and opacity. WMF and EMF pictures are drawn. Connectors and nested groups keep their place,
   flips and rotation. The sheet's details count the drawings that are not shown and state when some are
   simplified, and a chart names the trendlines and error bars it leaves out. Print preview and PDF output use one saved rectangular print area and repeat up to
   39 saved title rows. Supported paper sizes, orientations and four page margins apply to the print
@@ -418,32 +418,32 @@ are also available.
   slide; hidden slides are labelled. The slide can hide master objects or its background.
   Unsupported transforms and drawings use an explicit simplified reading layout; unavailable
   images and embedded objects are named. Gradients, hatches, dashes, line markers and paths are
-  drawn. Animations, media, charts, static tables, full master placeholder geometry and exact font
-  reproduction are not supported. Macros,
+  drawn, and so are static tables, embedded charts, custom shapes, list labels and paragraph spacing.
+  Animations, media, full master placeholder geometry and exact font reproduction are not supported. Macros,
   actions and external links never execute or fetch resources.
   Read Speaker Notes in the lens opens the slide's text notes separately, retaining emphasis
   in a theme-aware reading flow. Notes-page counters, thumbnails, dates and footers stay out.
+  Shared search covers the whole deck, as in `Presentation`; the series and
+  values of a chart are found in the text mode.
 - `OpenDocument Drawing` opens `.odg` packages and `.fodg` flat XML pages in the fitted canvas.
-  Positioned text frames, rectangles, ellipses and circles, straight lines and connectors, filled
-  regular and freeform polygons, paths made of straight segments, triangles, diamonds, pentagons,
-  hexagons, stars, octagons, parallelograms, trapezoids, crosses, arrows, common flowchart nodes and
-  embedded raster pictures retain their authored order and supported bounds. Rectangles, ellipses,
-  custom shapes and frames can be rotated. Solid, gradient and hatched fills, solid and dashed
+  Positioned text frames, rectangles, whole and partial ellipses, lines, straight, curved and
+  multi-segment connectors, polygons, open and curved paths, custom shapes with a saved path and
+  embedded raster pictures retain their authored order and supported bounds. Shapes and lines can be
+  rotated or sheared. Solid, gradient and hatched fills, solid and dashed
   strokes, line markers and fill or stroke opacity are drawn. Page names and screen-visible layers
-  are retained. Children of an unbounded group keep their absolute bounds, and a transform on the
-  group itself is ignored, as in LibreOffice Draw.
-  Bounded groups, skewed shapes, rotated lines, stroked or self-intersecting freeform polygons,
-  partial ellipses, concave or stroked regular polygons, open polylines, curved paths, other custom
-  shapes, captions, measurements, 3D scenes, curved or multi-segment connectors, bitmap page
-  backgrounds, line joins and caps outside the defaults, visible shadows, image opacity and filters,
-  vector pictures and embedded objects use a simplified reading layout or omission marker.
+  are retained. Children of a group keep their absolute bounds, and bounds or a transform on the
+  group itself are ignored, as in LibreOffice Draw.
+  Captions, measurements, 3D scenes, custom shapes without a saved path, bitmap page backgrounds,
+  visible shadows, image opacity and filters, vector pictures and embedded objects use a simplified reading layout or omission marker.
   Macros and external resources remain inert.
 - `Presentation` reads `.pptx`, `.ppsx` and `.pptm` as static slide decks. VBA stays inert; legacy
   `.ppt`/`.pps` presentations and `.pot`/`.potx`/`.potm` templates receive a format-specific
   unsupported notice. It fits one slide at a time at its authored aspect ratio. The first
   visible slide can appear while the rest of the deck is decoded. Text boxes, bounded
-  raster pictures, solid, picture and gradient backgrounds, common shapes, simple connectors, groups,
-  and static tables keep their supported positions and sizes. Supported shapes and their text follow authored rotation
+  raster pictures, solid, picture, pattern and gradient backgrounds, common shapes, connectors with their
+  authored line ends, inherited bullets and numbering, turned text, groups,
+  and static tables keep their supported positions and sizes. WMF and EMF pictures and the saved previews
+  of embedded objects are drawn; the objects stay inert. Supported shapes and their text follow authored rotation
   and flips, including within groups. Title placeholders inherit layout/master bounds
   and basic theme colors and text sizes. Cached bar, column, line, area, scatter, pie and doughnut
   charts render with direct or theme colors, including stacked series and smoothed lines.
@@ -457,7 +457,10 @@ are also available.
   Read Speaker Notes in the lens opens the current slide's text notes
   with emphasis and the normal slide navigation; empty notes are stated explicitly. Notes are
   capped at 1 MiB per slide and share the deck's text budget. Notes-page thumbnails, counters,
-  dates and footers stay out. Animation, unsupported chart families, advanced drawings, embedded
+  dates and footers stay out. Shared search covers the text of every slide, tables and chart
+  labels included, in the current reading mode, so speaker notes are found while they are the text
+  being read. A match opens its slide and is marked there. Words inside a picture and its
+  description are not searched. Animation, unsupported chart families, advanced drawings, embedded
   media and exact font reproduction remain unsupported; actions and external relationships never
   run.
 - `Table` reads CSV, TSV, and tabular `.tab` files into a virtual multi-column list. It detects
@@ -522,11 +525,11 @@ are also available.
   The output-device sample cursor is the master clock: slow picture decoding drops to a clean
   video sync frame without moving or stretching sound.
 - `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), AIFF, FLAC, MP3, MPEG
-  Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, and Opus files, and plays
-  audio-only MPEG-4 (`.m4a`, `.m4b`) and Matroska
-  (`.mka`) through the video demuxers. A Matroska or WebM file with a decodable sound track and
+  Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, Opus, WavPack, Monkey's Audio,
+  Matroska sound (`.mka`), and MPEG-4 sound (`.m4a`, `.m4b`) files. A Matroska or WebM file with a decodable sound track and
   an unsupported picture track opens in Sound, which names the unavailable picture codec and
-  offers the playable audio tracks. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and
+  offers the playable audio tracks. A loop can be set, the markers and the loops that WAV, AIFF and
+  CAF files hold stand on the waveform and can be played, and ID3, FLAC, Vorbis and Opus tags and
   artwork are shown. Its transport provides the same
   basic time, seek, mute, volume, and keyboard controls as video, and names the recording by the title,
   artist, album, and year of its ID3 or Vorbis tags. Playback does not retain the
@@ -585,7 +588,7 @@ are also available.
   XPS, Visio VSDX, Project MSPDI, and Swag Chunk Containers. A mail message shows its envelope,
   plain text and attachments, never its HTML, remote resources or attachment content; for Outlook
   and TNEF files they come from the MAPI properties and the `.msg` mini stream. Extract Attachments… (the
-  structure menu, or `scope.binary.extractAttachments --folder <path>`) writes the decoded attachments of any
+  structure menu, or `scope.binary.extractAttachments folder: <path>`) writes the decoded attachments of any
   of these messages, up to 256 files and 64 MiB, into a folder: a file already there is kept, and two
   attachments of one name are numbered. Unknown files still receive signature, size, and entropy
   analysis. Shared search indexes every decoded report column and reveals folded matches by
@@ -753,7 +756,7 @@ and counts.
 | XLSX, OpenDocument Spreadsheet | The same workbook surface uses the common page controls to step through visible sheets. | The grid starts with the column headers. The footer identifies the sheet and selection. In text mode the sheet name is already the document heading. The pager only appears when another visible sheet can be reached. |
 | EPUB, Comic book | Both use the shared page steps. EPUB turns chapters and CBZ turns pages. Both accept a direct address from the counter. | The ordinal belongs in the navigation control. The book title identifies an EPUB across chapters. CBZ lets the embedded reader report on the current page. |
 | DOCX, OpenDocument Text, RTF | One formatted reading page owns loading, the HTML view, its lifetime and the footer. Adapters choose document width, authored colors, outline and link handling. | Decoded document facts and notices about simplified content help explain the result. Styles and margins come from the document or its reader. |
-| Markdown, Notebook | Both follow heading offsets through the same outline control. Markdown loads headings from a file and Notebook supplies headings from its generated text. | Markdown reports reading statistics. Notebook reports the number of cells. An authored heading identifies its Markdown cell. Output notices stay with their cells and technical metadata follows the last cell. |
+| Markdown, Notebook | Both follow heading offsets through the same outline control. Markdown loads headings from a file and Notebook supplies headings from its generated text. Shared search covers both, saved outputs and table cells included. | Markdown reports reading statistics. Notebook reports the number of cells. An authored heading identifies its Markdown cell. Output notices stay with their cells and technical metadata follows the last cell. |
 | HTML, Markdown, EPUB, Code, Plain text | The same zoom control and gesture mapping handle Ctrl+wheel, Ctrl+plus/minus and reset. The two streamed editors also share their loading budget, look-ahead and paint guard. | Zoom stays with the adjustment. Code identifies the detected language and plain text reports encoding and reading position. |
 | Image, Font | The shared page controls step through images or glyph ranges. The font reader also offers a character-block chooser in the lens. Image controls adapt separately for still images, image sets and animations. | An independent image reports its own dimensions once. A paused animation can report its frame delay. The font specimen chooses characters the selected face actually covers. |
 | Video, Sound | Both transports use the same clock formatting, time-address parsing and validated Go to Time sheet, including relative jumps. | The transport shows elapsed and total time. The footer adds picture dimensions and frame rate, or sample rate, channels and bit depth. |
@@ -853,9 +856,7 @@ python tools/tool.py apps dm test swagscope --test-file <plan>.swg
 ```
 
 `python tools/tool.py apps build swagscope -bc release` builds one executable containing all viewers
-and the bundled Shaderc compiler on Windows and Linux. The build needs the host C++ linker and
-system development libraries, and does not need the Vulkan SDK. See
-[`datas/shaderc`](datas/shaderc/README.md) for archive provenance and licenses. The
+and the shader compiler of Prism on Windows and Linux. The build does not need the Vulkan SDK. The
 Linux Release executable uses system graphics and C libraries and can open the registered
 fixtures offline from a directory containing only the executable.
 

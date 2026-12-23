@@ -1348,7 +1348,7 @@ private impl Reader
             }
         }
 
-        .document.stylesSimplified = .document.stylesSimplified or shape.limited
+        .document.stylesSimplified = .document.stylesSimplified or shape.limited or .images.simplified
         .shape = {}
         .imageId.clear()
         .imageDescription.clear()

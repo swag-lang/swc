@@ -75,18 +75,7 @@ ordinary compiler changes. Change it only for an explicit release or cache-ident
 Because it participates in compiler cache identity, isolate or clear affected caches before
 validating changed compiler behavior against artifacts from an older binary.
 
-Commit Release executables only when the user requests artifact publication. Every Prompt 1
-repository-health campaign publishes the current Release compilers as `bin/published/windows/swc.exe`
-and `bin/published/linux/swc`. Publish each shipped application in the same directory as the compiler
-for its platform, using `<technical-stem>.exe` for Windows and `<technical-stem>` for Linux. Prefix
-required app-specific sidecars with the stem,
-such as `swagvault-winfsp-x64.dll`; exclude build metadata, test executables, caches and installer
-archives. Build both hosts from the same committed sources and verify every artifact before
-publication. Publish the complete compiler-and-app artifact set in one commit after both hosts are
-ready; never push a partial platform set. If a later source fix changes compiler or app outputs,
-rebuild the affected outputs on both hosts before publishing the replacement set together. Include
-`bin/published/release-manifest.json` with the validated source revision, `SWC_BUILD_NUM`, and the
-checkout-relative path, size and SHA-256 of every published executable and required sidecar.
+Do not commit built executables: neither compilers nor applications are stored in the repository.
 
 Before changing code, tests, examples, or build files, read and follow
 [modify-swag-codebase](.agents/skills/modify-swag-codebase/SKILL.md).
@@ -141,6 +130,11 @@ When adding, migrating, renaming, styling, packaging, or testing an official app
 uses a two-word `Swag Name` display identity and a lowercase technical stem, a specific generated icon, the Silence window
 (nothing on screen but the work), and the application-workspace validation flow.
 
+Every keyboard shortcut an interface shows is drawn as key caps, one cap per key, by
+`Gui.paintKeyCaps` or by a control that calls it. Never write a shortcut as text: not in
+parentheses after a name, not in a tooltip string, not inside a sentence. Follow
+[the charter](docs/design/silence/README.md) for the field that carries it in each control.
+
 When adding a feature, include the named `Core.Commands` operations needed to drive or
 inspect it from a tool. Follow the [command contract](.agents/skills/design-swag-bin-modules/SKILL.md#design-commands-with-the-feature)
 for canonical names, target ownership, typed arguments, and validation.
@@ -148,8 +142,9 @@ for canonical names, target ownership, typed arguments, and validation.
 When adding or changing an application action, including in a viewer, follow
 [Command identity and execution](docs/design/silence/README.md#command-identity-and-execution).
 Route each discrete application action through one named `Core.Commands` operation shared by
-Lens, direct controls, and MCP. Use the Core command-line helpers for its arguments so a command
-line or console can invoke the same operation by name.
+Lens, direct controls, and MCP. Its arguments are written `name: value`, never with `--`, and are
+declared by a struct that `Core.Commands` reads, so the console, a button and MCP invoke the same
+operation by name.
 
 Everything this repository intends to do, and every lead it has recorded and not yet explained,
 lives in one file per domain under [backlog/](backlog/). Evidence, open decisions, and committed

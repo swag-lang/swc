@@ -402,6 +402,14 @@ internal struct StreamInfo
     totalSamples:  u64
 }
 
+// Reads the stream information of a decoder configuration.
+internal func streamInfo(config: [..] const u8)->StreamInfo fail
+{
+    var codec: Codec
+    try codec.readStreamInfo(config)
+    return codec.info
+}
+
 // Everything one frame header says about the block that follows it.
 private struct FrameHeader
 {
@@ -1074,6 +1082,7 @@ private impl Codec
     // bits each over samples of up to thirty-three bits in a decorrelated stereo side channel.
     mtd predictLinear(target: [*] s64, coefficients: [*] const s64, order, blockSize, shift: s32, depth: u32) fail
     {
+        const SampleLimit = 1_s64 << 40
         let source = .residual.storage()
         for index in order
         {
@@ -1129,12 +1138,11 @@ private impl Codec
                 prediction = sum << amount
             }
 
-            let residual = source[index]
-
-            // Addition overflows if both operands have the opposite sign from the sum.
+            // Valid samples have 33 bits at most. Damaged ones can grow with every prediction, and are
+            // stopped while the products of the next one still fit.
             #[Swag.Safety(.Overflow, false)]
-            let sample = residual + prediction
-            if ((sample ^ residual) & (sample ^ prediction)) < 0
+            let sample = source[index] + prediction
+            if sample < -SampleLimit or sample > SampleLimit
             {
                 fail InvalidFormatError{"FLAC linear predictor overflows its accumulator"}
             }

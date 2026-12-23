@@ -2,12 +2,14 @@
 
 [[Audio.SoundFile.load]] always reads and validates the file header. With the
 default `preloadData: true`, it also keeps the payload of a PCM, float, or G.711 WAVE file
-or an integer PCM AIFF or AIFF-C file in memory. Pass `preloadData: false` for long sounds that
+or of an AIFF or Core Audio file in memory. Pass `preloadData: false` for long sounds that
 should be read from disk while they play. Packet formats, including ADPCM WAVE, are always
 indexed and streamed.
 
-AIFF supports signed 16- and 24-bit PCM. AIFF-C supports the same widths with `NONE`
-(big-endian) and `sowt` (little-endian), plus 16-bit big-endian PCM with `twos`.
+AIFF supports signed PCM of up to 32 bits. A width that is not a whole number of bytes fills the
+high bits of the next one. AIFF-C adds little-endian PCM, unsigned bytes, Float32, Float64, and G.711.
+An MP4 sound file (`.m4a`, `.m4b`) plays its first enabled track of AAC, ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS or MPEG
+layers. A Core Audio file (`.caf`) holds the same samples, or packets of AAC, ALAC, FLAC, IMA ADPCM, Opus, AC-3, E-AC-3 or MPEG layers.
 [[Audio.SoundFile.readPayload]] returns the source byte order. [[Audio.SoundFile.decodePcm16]]
 converts the source samples to interleaved PCM16.
 
@@ -27,8 +29,8 @@ The [[Audio.SoundFile]] must outlive every [[Audio.Voice]] created from it.
 Streaming voices also keep the source path and open the file on demand.
 
 Container modules can create indexed packet streams with
-[[Audio.SoundFile.openPacketStream]]. AAC-LC, AC-3, independent E-AC-3, and DTS Core support one
-to six channels; Vorbis supports up to eight and Opus one or two. All of them decode to interleaved
+[[Audio.SoundFile.openPacketStream]]. AC-3 supports one
+to six channels; AAC-LC, E-AC-3, DTS and Vorbis support up to eight and Opus one or two. All of them decode to interleaved
 16-bit PCM in the module's native Swag codecs. `leadingTrimFrames` removes codec priming from the public timeline, so frame
 zero and a seek to frame zero begin at the first audible sample.
 

@@ -158,11 +158,6 @@ func selectFormat(header: *const ImageHeader, stream: *Codestream) fail
     var depth    = header.depth
     for ref extra, index in header.extras
     {
-        if extra.kind == .Black
-        {
-            fail UnsupportedFormatError{"JPEG XL display requires RGB or grayscale samples"}
-        }
-
         if extra.kind == .Alpha and not hasAlpha
         {
             hasAlpha     = true
@@ -175,9 +170,11 @@ func selectFormat(header: *const ImageHeader, stream: *Codestream) fail
         }
     }
 
-    let gray = not header.color.rgb
-    if depth.exponent
+    let gray     = not header.color.rgb
+    let transfer = header.color.transfer
+    if depth.exponent or transfer == .Pq or transfer == .Hlg
     {
+        // High dynamic range pictures become linear light, which exceeds one above the diffuse white.
         let half = depth.bits <= 16
         stream.format = gray ? (hasAlpha ? (half ? .GrayAlphaF16 : .GrayAlphaF32) : (half ? .GrayF16 : .GrayF32))
                         : (hasAlpha ? (half ? .RGBAF16 : .RGBAF32) : (half ? .RGBF16 : .RGBF32))
@@ -203,20 +200,8 @@ impl Codestream
         }
 
         let color = ref header.color
-        if color.transfer == .Pq or color.transfer == .Hlg
-        {
-            fail UnsupportedFormatError{"JPEG XL high dynamic range transfer is unsupported"}
-        }
-
-        if not header.xyb and
-           not color.hasIcc and
-           (not color.standard or color.transfer == .Bt709 or color.transfer == .Dci)
-        {
-            fail UnsupportedFormatError{"JPEG XL display requires sRGB primaries and an sRGB or power transfer"}
-        }
-
         try selectFormat(header, me)
-        .coding = prepareOutput(header)
+        .coding = try prepareOutput(header)
         let strideLimit = cast(u32, Swag.S32.Max) / (.format.bitsPerPixel() / 8)
         if header.width > strideLimit or
            header.height > Swag.S32.Max or
@@ -228,8 +213,15 @@ impl Codestream
         try options.checkImage(cast(s32, header.width), cast(s32, header.height), .format)
         if color.hasIcc
         {
-            // Internal colors are converted to sRGB, which makes the source profile irrelevant.
-            var profile = try readIcc(ref .input, options.decodeMetadata and not header.xyb)
+            // Internal colors are converted to sRGB, and black ink is mixed with the others, which makes
+            // the source profile irrelevant.
+            var isSource = not header.xyb
+            for ref extra in header.extras
+            {
+                isSource = isSource and extra.kind != .Black
+            }
+
+            var profile = try readIcc(ref .input, options.decodeMetadata and isSource)
             if profile.count
             {
                 var entry: ImageMetadata
@@ -251,10 +243,11 @@ impl Codestream
             Exif.resetOrientation(ref .metadata)
         }
 
-        if options.decodeMetadata and color.transfer == .Gamma
+        let isLinear = color.transfer == .Pq or color.transfer == .Hlg
+        if options.decodeMetadata and (color.transfer == .Gamma or isLinear)
         {
-            // Preserve the source transfer with the same integer units as the PNG gAMA field.
-            let gamma = Math.nativeToBigEndian((color.gamma + 50) / 100)
+            // Preserve the transfer of the picture with the same integer units as the PNG gAMA field.
+            let gamma = Math.nativeToBigEndian(isLinear ? 100_000_u32 : (color.gamma + 50) / 100)
             var entry: ImageMetadata
             entry.tag = "gAMA"
             entry.value.add(Swag.makeSlice(cast([*] const u8, ref gamma), 4))

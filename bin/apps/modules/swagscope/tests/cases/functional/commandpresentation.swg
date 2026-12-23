@@ -107,9 +107,9 @@ using Viewers.Model
     host.pumpPostedEvents()
     Swag.require(window.sendComputeCommandStateEvent(id).checked == before.checked)
     let view = assume cast(*PlainText.Panel, window.currentView)
-    window.sendCommandEvent("scope.text.setZoom", ["--percent", "125"])
+    window.sendCommandEvent("scope.text.setZoom", ["percent:", "125"])
     Swag.require(view.zoomPercent == 125)
-    window.sendCommandEvent("scope.text.setZoom", ["--percent=100"])
+    window.sendCommandEvent("scope.text.setZoom", ["percent: 100"])
 }
 
 // Plugin rows retain their glyph through filtering, checked/disabled state and execution.
@@ -126,7 +126,7 @@ using Viewers.Model
     let reset   = unwrap entries.addZoom(.Reset, 100, func|ran = ref ran|() { deref ran = true })
     let upper   = unwrap entries.addZoom(.In, Viewer.MaxZoom, func() {})
     Swag.require(reset.glyph == host.theme.icon(.ActualSize, host.theme.metrics.menuPopup_IconSize))
-    Swag.require(reset.checked and not reset.disabled and reset.detail.count != 0)
+    Swag.require(reset.checked and not reset.disabled and reset.shortcut.count != 0)
     Swag.require(upper.disabled and upper.glyph.isValid())
     reset.run!()
     Swag.require(ran)
@@ -162,14 +162,14 @@ using Viewers.Model
 
     window.lens.open(">scope.text.setZoom 125")
     let line = unwrap window.lens.chosenEntry()
-    Swag.require(not line.disabled and line.arguments.count == 1 and line.arguments[0] == "--percent=125")
+    Swag.require(not line.disabled and line.arguments.count == 1 and line.arguments[0] == "percent: 125")
     let table = unwrap window.lens.results.sections[1]
-    Swag.require(table.entries.count == 1 and table.entries[0].title == "--percent")
+    Swag.require(table.entries.count == 1 and table.entries[0].title == "percent:")
     Swag.require(table.entries[0].detail == "125" and table.entries[0].about == "Zoom, en pourcentage entier.")
 
     window.lens.runChosen()
     host.pumpPostedEvents()
     let view = assume cast(*PlainText.Panel, window.currentView)
     Swag.require(view.zoomPercent == 125)
-    window.sendCommandEvent("scope.text.setZoom", ["--percent=100"])
+    window.sendCommandEvent("scope.text.setZoom", ["percent: 100"])
 }

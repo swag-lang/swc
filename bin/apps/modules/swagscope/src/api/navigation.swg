@@ -334,7 +334,7 @@ impl PageSteps
 
             if let target = steps.commandTarget
             {
-                target.sendCommandEvent(steps.pageCommandId, ["--page", text.toString()])
+                target.sendCommand!{PageArguments}(steps.pageCommandId, {page: text.toString()})
             }
             else
             {
@@ -381,14 +381,14 @@ impl PageSteps
                                        }
 
                                        var options: PageArguments
-                                       let result = catch CommandLine.parse(ref options, arguments) { return; }
+                                       let result = catch Commands.parse(ref options, arguments) { return; }
                                        if result.isSet(ref options.page)
                                        {
                                            discard steps.goToTypedPage(options.page)
                                        }
                                    },
                                    disabled: .totalSteps <= 1,
-                                   argumentHelp: "Use --page with the number to go to. Without it the go to prompt opens.",
+                                   argumentHelp: "Use page: with the number to go to. Without it the go to prompt opens.",
                                    argumentType: PageArguments)
     }
 

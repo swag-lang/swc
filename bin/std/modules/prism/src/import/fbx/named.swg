@@ -315,28 +315,42 @@ private impl NamedReader
         let slots    = try document.integers(document.child(document.child(element, "LayerElementMaterial"), "Materials"), limit)
         for layer in TextureLayers
         {
-            let images = try document.integers(document.child(document.child(element, layer.element), "TextureId"), limit)
-            var isSeen: Array!{bool}     // Slots whose first polygon with a texture is known.
-            isSeen.resize(materials.count)
-            for index in images.isEmpty() ? 0_u64 : Math.max(images.count, slots.count)
+            // Several lists lie over each other, and a material keeps the texture of the lowest one.
+            var lowest: Array!{u32}     // List that gave each slot its texture, one-based.
+            var list:   u32
+            var block = document.child(element, layer.element)
+            lowest.resize(materials.count)
+            while block != Missing
             {
-                // A list of one value covers every polygon.
-                let image = images[images.count > 1 ? Math.min(index, images.count - 1) : 0]
-                let slot  = slots.isEmpty() ? 0_s64 : slots[slots.count > 1 ? Math.min(index, slots.count - 1) : 0]
-                if cast #bit (u64, image) >= textures.count or
-                   cast #bit (u64, slot) >= materials.count or
-                   isSeen[cast(u64, slot)]
+                try checkImportCancellation("FBX")
+                let images = try document.integers(document.child(block, "TextureId"), limit)
+                block = document.nextNamed(block)
+                list  += 1
+                for index in images.isEmpty() ? 0_u64 : Math.max(images.count, slots.count)
                 {
-                    continue
-                }
+                    // A list of one value covers every polygon.
+                    let image = images[images.count > 1 ? Math.min(index, images.count - 1) : 0]
+                    let slot  = slots.isEmpty() ? 0_s64 : slots[slots.count > 1 ? Math.min(index, slots.count - 1) : 0]
+                    if cast #bit (u64, image) >= textures.count or cast #bit (u64, slot) >= materials.count
+                    {
+                        continue
+                    }
 
-                isSeen[cast(u64, slot)] = true
-                let material = materials[cast(u64, slot)]
-                let key      = Format.toString("% %", material, layer.property)
-                if not fed.contains(key)
-                {
-                    fed.add(key, true)
-                    .connect(textures[cast(u64, image)], material, layer.property)
+                    let known = ref lowest[cast(u64, slot)]
+                    if deref known != 0
+                    {
+                        .graph.hidesTextures = .graph.hidesTextures or deref known != list
+                        continue
+                    }
+
+                    deref known = list
+                    let material = materials[cast(u64, slot)]
+                    let key      = Format.toString("% %", material, layer.property)
+                    if not fed.contains(key)
+                    {
+                        fed.add(key, true)
+                        .connect(textures[cast(u64, image)], material, layer.property)
+                    }
                 }
             }
         }

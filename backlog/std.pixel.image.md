@@ -49,8 +49,9 @@ ships; history lives in Git, not here.
 ### std.pixel.image.019 — Embedded ICC profiles have limited color management
 
 - Evidence: the opt-in sRGB conversion handles only simple power-curve matrix RGB and D50 gray
-  profiles. Sampled curves, general parametric curves, LUTs, other gray white points and output
-  targets beyond sRGB remain open. Little CMS exposes explicit input and output profiles, tone
+  profiles. `Icc.InkProfile` converts CMYK through lut8, lut16 and lutAToB tables, for PSD only.
+  Sampled curves, general parametric curves and LUTs of RGB, CMYK profiles of the other formats, other
+  gray white points and output targets beyond sRGB remain open. Little CMS exposes explicit input and output profiles, tone
   curves and multistage pipelines. [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
 - Next: add sampled and parametric curves and a bounded LUT transform. Define how decode attaches
   ICC data to the shared color-space contract and when conversion is requested.
@@ -67,8 +68,7 @@ ships; history lives in Git, not here.
   against libjxl before adding adaptive transform sizes.
 - Done when: RGB, grayscale and alpha files written by Pixel open in libjxl at the requested
   fidelity with a measured size.
-- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064,
-  std.pixel.image.076
+- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064
 
 ### std.pixel.image.036 — Include decoder indexes and scratch in the image memory budget
 
@@ -271,42 +271,19 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.066 — Read the remaining old-style JPEG TIFF pages
+### std.pixel.image.068 — Preserve Photoshop spot channels and effect settings
 
-- Evidence: the TIFF decoder rejects old-style JPEG pages with separate planes or several complete
-  streams.
-- Next: find a redistributable page of each kind, then decode every stream into its own area.
-- Done when: both pages match libtiff.
-- Related: std.pixel.image.044
-
-### std.pixel.image.068 — Preserve Photoshop layer masks and blend state
-
-- Evidence: `Psd.Decoder` exposes every raster layer with its own transparency, and skips the mask
-  channels -2 and -3, the blend mode, the opacity and the visibility flag of each layer record.
-  Spot channels and effects are ignored without a descriptor. CMYK converts without the embedded
-  profile. Only 8-bit RGB composites lose the white matte of a marked transparency channel, as in the
-  [RetroArch Ozone cursor](https://raw.githubusercontent.com/libretro/retroarch-assets/b44ba03e1b9191d290f5d64ab474e18bc6b261f8/src/ozone/cursor_static_dark.psd).
-  [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)
-  Any fourth composite plane is used as transparency, even when the layer count is positive and the
-  plane is a saved selection, so `lena-rgbxx.psd` of the FATE suite loses part of its picture.
-- Next: expose layer visibility, masks and blend information as descriptors, then decode a
-  masked RGB layer and an ICC-tagged CMYK composite.
-- Done when: an inspector can select a layer or its mask and read original bounds and blend
-  state, a tagged CMYK preview matches the reference conversion within tolerance, and
-  unsupported effects remain visible as unsupported descriptors.
+- Evidence: `Psd.Decoder` exposes layers, masks and their blend state, and matches psd-tools on its test
+  documents. [[Pixel.ImageLayerState]] only tells that a layer has effects, or a mask density or
+  feather, without their settings. Saved selections and spot channels of the composite are dropped
+  without a descriptor, and multichannel documents are refused. Merged transparency of 32-bit and
+  CMYK composites keeps any white matte, because no reference document showed how it is stored.
+  [psd-tools](https://github.com/psd-tools/psd-tools)
+- Next: expose each extra composite channel as a named frame, with the color and opacity that
+  resource 1007 or 1077 gives to a spot ink.
+- Done when: an inspector can select a saved selection or a spot channel by name, and a multichannel
+  document opens as its inks.
 - Related: std.pixel.image.019
-
-### std.pixel.image.071 — Develop Fujifilm X-Trans RAF sensor data
-
-- Evidence: the native developed RAF preview reads Bayer data for supported cameras.
-  A 6×6 X-Trans CFA is outside that reconstruction. LibRaw separates camera discovery,
-  unpacking and preview development across its supported RAW models.
-  [LibRaw](https://github.com/LibRaw/LibRaw/blob/master/README.md)
-- Next: identify the CFA and sensor layout for one redistributable X-Trans RAF, expose
-  the original mosaic and its calibration, then produce a bounded developed preview.
-- Done when: the supported fixture's original dimensions, pattern and samples match LibRaw,
-  the preview reports its derivation, and embedded previews remain independently selectable.
-- Related: std.pixel.image.039, app.scope.image.017
 
 ### std.pixel.image.072 — Shape SVG text on a referenced path
 
@@ -332,19 +309,6 @@ ships; history lives in Git, not here.
   samples agree with the CPU fallback at the same face and mip level.
 - Related: std.pixel.002, std.pixel.image.042
 
-### std.pixel.image.076 — Decode JPEG XL float mantissas, HDR transfers and CMYK
-
-- Evidence: the decoder covers the modular and VarDCT tools of libjxl 0.7. It refuses modular
-  samples beyond 20 bits, which excludes most lossless 32-bit float pictures, PQ and HLG
-  transfers, black extra channels, and primaries other than sRGB without an ICC profile.
-  [libjxl](https://github.com/libjxl/libjxl/blob/main/README.md)
-- Next: widen the modular predictors for 32-bit samples and measure the cost on ordinary
-  pictures. Define how PQ, HLG and CMYK pictures reach the shared pixel formats before
-  accepting them.
-- Done when: the added sample ranges and color encodings match the reference and predictive
-  stills keep their decoding time.
-- Related: std.pixel.image.027, std.pixel.image.036
-
 ### std.pixel.image.077 — Resolve portable fonts for SVG text
 
 - Evidence: the original Rust Book `trpl04-01.svg` diagram uses `Times,serif`. Chromium
@@ -358,7 +322,7 @@ ships; history lives in Git, not here.
 - Done when: the original Rust diagram shows its serif labels and vector geometry on Linux
   without Windows font files. A caller-provided face still wins and a fontless environment
   preserves drawable geometry with a diagnostic identifying the font limitation.
-- Related: std.pixel.image.072, platform.portability.016
+- Related: std.pixel.image.072
 
 ### std.pixel.image.078 — Render passive XHTML labels inside SVG
 
@@ -374,23 +338,6 @@ ships; history lives in Git, not here.
   text style, coordinates and clipping. A missing rasterizer or invalid viewport leaves
   the remaining vector drawing visible.
 - Related: std.gui.html.009, std.pixel.image.077
-
-### std.pixel.image.079 — Match descendant selectors and selector lists in SVG stylesheets
-
-- Evidence: the Tauri architecture SVG colors its groups with `#container .cluster rect`
-  and its nodes with a list of descendant selectors. Scope renders the original groups
-  black. A diagnostic that assigns the same declarations through simple classes restores
-  the yellow groups and lavender nodes. Adding an unmatched class to the node selector
-  list turns only those nodes black again in Scope. Chromium renders all three versions
-  identically, with the XHTML labels unchanged.
-  [Original Tauri architecture diagram](https://raw.githubusercontent.com/tauri-apps/tauri-docs/710afc1ba7ebe552701c6a5c37320ec0b879436c/src/assets/concept/architecture.svg)
-- Next: split selector lists into independent alternatives and match tag, class, and ID
-  conditions along the SVG ancestor chain. Preserve rule specificity, source order, and
-  inline declarations.
-- Done when: the original group and node geometry has the authored fills and strokes,
-  comma-separated alternatives apply independently, and existing simple-selector styling
-  passes its raster checks.
-- Related: std.pixel.image.078
 
 ### std.pixel.image.080 — Use document-embedded font faces in SVG
 
@@ -408,22 +355,6 @@ ships; history lives in Git, not here.
   untouched original selects the same face with WOFF2 support, and unavailable data keeps
   the configured fallback usable.
 - Related: std.pixel.image.077, std.truetype.002
-
-### std.pixel.image.081 — Preserve SVG gradient opacity across compound contours
-
-- Evidence: Firefox’s published About logo has a bright wedge in Scope along its upper
-  right edge. At the matched viewport, 960 of 1,816 opaque pixels in that part of the
-  original differ from Chromium by at least 16 levels in one channel. Removing only
-  the tiny second contour of the final translucent gradient path leaves one such pixel.
-  An isolated gradient reproduces the wedge over black. A solid fill at the same opacity
-  keeps its two contours and matches the browser there.
-  [Original Firefox branding SVG](https://raw.githubusercontent.com/mozilla-firefox/firefox/83b2c00a829bad5584e0dc9ce412ce6a18215c93/browser/branding/official/content/about-logo.svg)
-- Next: trace gradient fill coverage across SVG contour partitioning and paths sent to
-  the painter. Apply the brush over the coverage defined by the complete path and its
-  authored fill rule, including small secondary contours and holes.
-- Done when: the original logo agrees with the browser in the wedge region and independent
-  transparent-gradient cases with holes and small secondary contours retain their winding,
-  visible coverage and opacity in CPU and OpenGL rendering.
 
 ### std.pixel.image.082 — Stop decoder scratch from faulting fresh pages on every image
 
@@ -466,30 +397,40 @@ ships; history lives in Git, not here.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
 
-### std.pixel.image.086 — Decode the JPEG 2000 streams outside the common profile
-
-- Evidence: every stream of the ISO/IEC 15444-4 conformance set that decodes matches OpenJPEG within one
-  level. The refused ones need these features:
-  - `POC`, `PPM`, `PPT` and other markers of the main header (`p0_03`, `p0_15`, `p1_03`, `p1_05` and their
-    HTJ2K twins), and coding parameters changed in a tile header (`p1_02`, `p1_04`, `p1_06`);
-  - subsampled components without an sYCC declaration (`p0_02`, `p0_10`, `p1_01`), and components with
-    different numbers of resolutions (`p0_05`, `p0_08`);
-  - HTJ2K blocks with several cleanup passes (`ds0_ht_04`) or the mixed mode of `ds0_hm_15_b8`;
-  - grayscale JP2 files that Pillow opens (`00r0_gray_l`, `00r1_graya_la`), for their channel mapping
-    or color space.
-- Next: read coding parameters from tile headers, then component subsampling, both of which scanners and
-  digital cinema encoders write.
-- Done when: every stream of the set matches its reference within the tolerance the standard states, or
-  its refusal names the feature.
-- Related: std.pixel.image.059
-
 ### std.pixel.image.091 — Choose which remaining image formats to read
 
-- Evidence: no decoder claims these formats of the FATE and Pillow sets: Apple icons (ICNS), IFF ILBM,
+- Evidence: no decoder claims these formats of the FATE and Pillow sets: IFF ILBM,
   JPEG-LS (`.jls`, used in medical imaging and refused by name), JPEG XS, Autodesk FLI and FLC, Windows metafiles (WMF and EMF), Alias PIX, PICtor, FlashPix, X-Face,
   and the SPIDER, MSP, IM, FTEX and WAL files Pillow reads.
-- Decision: which ones to read. ICNS is the only one still produced by current software, and most of
-  its large entries are PNG or JPEG 2000 streams that Pixel already decodes. Metafiles are the pictures
-  Office documents embed.
-- Next: read ICNS entries as sizes of one image, as ICO entries are, then decide on the others.
+- Decision: which ones to read. Metafiles are the pictures Office documents embed.
 - Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.
+
+### std.pixel.image.094 — Match attribute, sibling and pseudo-class selectors in SVG stylesheets
+
+- Evidence: `StyleSheet` matches tags, classes, identifiers, `*`, descendants and children, and agrees
+  with Chromium on random documents. An alternative with `[attribute]`, `+`, `~`, `:root` or
+  `:first-child` matches nothing, and `!important` and `@media` blocks are not interpreted.
+- Next: read `[attribute]`, `[attribute=value]`, `:root` and `!important`, which need no new state.
+- Done when: each of them matches Chromium on a fixture, including specificity and lists.
+
+### std.pixel.image.095 — Draw every element an SVG `use` can name
+
+- Evidence: `use` only finds the vector shapes of definitions read before it. On minimal documents
+  Chromium draws a `use` of an element outside `defs`, one that precedes its `defs`, and one whose
+  target holds an image, and Pixel draws none of them. Text inside a definition is also lost.
+- Evidence: an empty `clipPath` hides its element in Chromium and leaves it whole in Pixel.
+- Next: record the source position of each identifier and read the target again under the state of
+  the `use`, with bounded depth and work, in place of copying stored shapes.
+- Done when: fixtures match Chromium for targets outside `defs`, forward and nested references,
+  images and text, while cycles and exponential expansion stay bounded.
+
+### std.pixel.image.096 — Place SVG patterns in the space of the element they paint
+
+- Evidence: `paintPattern` places tiles in the coordinates of the document. A `userSpaceOnUse`
+  pattern on an element under `translate` or `rotate`, or in a `use` with an offset, keeps the
+  phase and direction it has at the root. Chromium moves and turns the tiles with the element.
+- Evidence: `patternTransform`, `viewBox`, `href` inheritance and strokes painted with a pattern
+  are not read.
+- Next: keep the transform of the painted element with its shape, and sample the tile through it.
+- Done when: fixtures match Chromium for transformed elements, `use` offsets, `patternTransform`,
+  both unit systems, inherited patterns and pattern strokes.

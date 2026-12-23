@@ -49,8 +49,10 @@ struct Texts
     ui_OmitsPlacement:   string = "object positions"
     ui_OmitsBackground:  string = "background"
     ui_ImageDescription: string = "Embedded image"
+    ui_SearchIncomplete: string = "Part of this file could not be read and was not searched."
     err_Invalid:         string = "This presentation has a damaged structure."
     err_TooLarge:        string = "This presentation is too large to open safely."
+    err_Changed:         string = "This presentation changed. Reopen it to read this slide."
     err_LegacyFormat:    string = "Legacy PowerPoint .ppt and .pps files are not supported; open a .pptx, .ppsx, or .pptm file."
     err_TemplateFormat:  string = "PowerPoint template files are not supported."
 }

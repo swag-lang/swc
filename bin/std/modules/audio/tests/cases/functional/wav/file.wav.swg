@@ -280,7 +280,7 @@ using Swag, Core
 
 #test
 {
-    const Files: [21] string = ["clip.wav", "clip.aiff", "clip.aif", "clip.aifc", "clip.flac", "clip.mp3", "clip.mp2", "clip.m2a", "clip.mpa", "clip.aac", "clip.latm", "clip.loas", "clip.ac3", "clip.eac3", "clip.ec3", "clip.dts", "clip.ogg", "clip.oga", "clip.opus", "clip.mka", "clip.wv"]
+    const Files: [22] string = ["clip.wav", "clip.aiff", "clip.aif", "clip.aifc", "clip.flac", "clip.mp3", "clip.mp2", "clip.m2a", "clip.mpa", "clip.aac", "clip.latm", "clip.loas", "clip.ac3", "clip.eac3", "clip.ec3", "clip.dts", "clip.ogg", "clip.oga", "clip.opus", "clip.mka", "clip.wv", "clip.ape"]
 
     let extensions = SoundFile.decodableExtensions()
     Swag.require(extensions.count == Files.count)

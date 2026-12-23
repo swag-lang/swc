@@ -22,6 +22,7 @@ private enum SoundFileLoader
     Ogg
     Matroska
     WavPack
+    Ape
 }
 
 private impl SoundFileLoader
@@ -43,6 +44,7 @@ private impl SoundFileLoader
         case .Ogg:      return Audio.Ogg.matchesFileHeader(bytes)
         case .Matroska: return Audio.Matroska.matchesFileHeader(bytes)
         case .WavPack:  return Audio.WavPack.matchesFileHeader(bytes)
+        case .Ape:      return Audio.Ape.matchesFileHeader(bytes)
         }
     }
 }
@@ -53,7 +55,7 @@ private struct SoundFileFormatSpec
     loader:     SoundFileLoader
 }
 
-private const SoundFileFormats: [13] SoundFileFormatSpec = [
+private const SoundFileFormats: [14] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".wav"], .Wav},
     SoundFileFormatSpec{[".aiff", ".aif", ".aifc"], .Aiff},
     SoundFileFormatSpec{[".flac"], .Flac},
@@ -66,7 +68,8 @@ private const SoundFileFormats: [13] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".dts"], .Dts},
     SoundFileFormatSpec{[".ogg", ".oga", ".opus"], .Ogg},
     SoundFileFormatSpec{[".mka"], .Matroska},
-    SoundFileFormatSpec{[".wv"], .WavPack}]
+    SoundFileFormatSpec{[".wv"], .WavPack},
+    SoundFileFormatSpec{[".ape"], .Ape}]
 
 private const SoundFileProbeBytes = 4 * 1024_u64
 
@@ -140,8 +143,8 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
     switch encoding
     {
     case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts: return 6
-    case .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack: return 8
-    case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2:    return 2
+    case .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack:    return 8
+    case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2, .Ape: return 2
     default: return 0
     }
 }
@@ -196,6 +199,7 @@ enum SoundFileEncoding
     AdpcmImaQt     // IMA ADPCM packets of a QuickTime file: 64 samples a channel in 34 bytes.
     Alac           // Apple Lossless Audio Codec packets.
     WavPack        // WavPack blocks, one packet holding those of every channel.
+    Ape            // Monkey's Audio frames, cut into pieces that follow each other.
 }
 
 // Configures an indexed compressed sound stream.
@@ -478,6 +482,19 @@ impl SoundFile
     internal mtd const prerollPacket(index: u64)->u64
     {
         const MaxReplicationPreroll = 64_u64
+
+        // Only the first piece of a Monkey's Audio frame says where the frame is.
+        if .encoding == .Ape
+        {
+            var first = index
+            while first and .packets[first].byteSize <= Ape.LastPieceMarkerBytes
+            {
+                first -= 1
+            }
+
+            return first
+        }
+
         let nearest = .packetBefore(index)
         if not .usesBandReplication
         {
@@ -711,6 +728,7 @@ impl SoundFile
         case .Ogg:        return Ogg.openFile(path)
         case .Matroska:   return Matroska.openFile(path)
         case .WavPack:    return WavPack.openFile(path)
+        case .Ape:        return Ape.openFile(path)
         case .Wav:        return Wav.openFile(path, preloadData)
         case .Aiff:       return Aiff.openFile(path, preloadData)
         }

@@ -309,15 +309,17 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: the 7.1 sample matches FFmpeg within tolerance in all eight channels.
 - Related: std.audio.023
 
-### std.audio.034 — Choose which remaining audio formats to read
+### std.audio.034 — Audio formats the module leaves out
 
-- Evidence: `SoundFile` refuses these formats of the FATE suite by their extension: WavPack, Monkey's Audio,
-  TTA, TAK, Shorten, MPEG-4 ALS, MLP and TrueHD, Musepack, Windows Media Audio, QOA and Wave64 (`.w64`).
-  TrueHD also occurs in the transport streams of std.video.048.
-- Decision: the module reads WavPack, Monkey's Audio and Matroska audio (`.mka`), and leaves the other
-  formats out. `.mka` and WavPack files are read.
-- Next: read Monkey's Audio.
-- Done when: Monkey's Audio files play.
+- Evidence: `SoundFile` refuses by their extension the other formats of the FATE suite: TTA, TAK, Shorten,
+  MPEG-4 ALS, MLP and TrueHD, Musepack, Windows Media Audio, QOA and Wave64 (`.w64`). It refuses by their
+  names DSD sound in WavPack files, and Monkey's Audio files older than version 3.99, with more than two
+  channels, or with 32-bit or floating-point samples. A hybrid WavPack file plays its lossy sound: the
+  correction file `.wvc` beside it is not read.
+- Decision: the module reads WavPack, Monkey's Audio and Matroska audio (`.mka`), and leaves the other formats
+  of the suite out.
+- Next: read correction files or older Monkey's Audio versions only when files that need them turn up.
+- Done when: the decision changes.
 - Related: std.audio.025, std.video.048
 
 ### std.audio.035 — Recognize AC-3 and DTS carried in a PCM WAVE file
@@ -330,3 +332,13 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: that file gives FFmpeg's sound, and a PCM file that holds the sync words by chance still
   plays as PCM.
 - Related: std.audio.030
+
+### std.audio.036 — Restore the stripped headers of Matroska sound packets
+
+- Evidence: a Matroska track can take the first bytes that all its packets share out of them (content
+  compression 3), as mkvmerge once did by default for AC-3, DTS and MPEG audio. `Matroska.Track` reads these
+  bytes into `headerStrip`, and pictures get them back, but a sound track is opened as if its packets were
+  whole: an AC-3 track with `0B 77` stripped fails with "AC-3 packet has no sync word", in `SoundFile` and in
+  `Video.Reader`. FFmpeg plays it.
+- Next: let a packet stream state bytes to put before every payload, and pass them from `Track.openSound`.
+- Done when: an AC-3 track with stripped headers plays the samples of the same track without.

@@ -62,7 +62,7 @@ public func isPacketEncoding(encoding: SoundFileEncoding)->bool
     switch encoding
     {
     case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2, .AdpcmMs,
-         .AdpcmIma, .AdpcmImaQt, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack:
+         .AdpcmIma, .AdpcmImaQt, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack, .Ape:
         return true
 
     default: return false
@@ -95,7 +95,7 @@ public func packetEncodingNeedsConfig(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .AacLatm, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd: return true
+    case .AacLc, .AacLatm, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .Ape: return true
     default: return false
     }
 }
@@ -282,6 +282,9 @@ public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)
 
     case .WavPack:
         return WavPack.packetFrameCount(0, packet)
+
+    case .Ape:
+        fail UnsupportedFormatError{"Monkey's Audio frame duration follows from the file header"}
 
     case .Vorbis:
         fail UnsupportedFormatError{"Vorbis packet duration needs the preceding packet and stream configuration"}

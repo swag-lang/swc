@@ -608,3 +608,28 @@ ones are lossy without their correction file. The checksums in
 | `fate-hybrid-4.0-32bit.wv` | first three blocks, one packet, of `lossy/4.0_32-bit_int.wv` | `f2577992edf2f18f0414555d433955711659b2420939f358a9e5b480ff2472e0` |
 
 - License: the `wavpack-` files have that of this repository; the others are FATE samples, kept as short excerpts for tests.
+
+## Monkey's Audio
+
+A script written for these tests, which shares no code with Monkey's Audio, coded the `ape-` files as
+version 3.99 from synthetic sums of two sines for each channel with a low noise, or from white noise. FFmpeg
+6.1.1 decodes them to the samples that were coded, and finds the checksum of every frame right. The
+`fate-` files are samples of the FFmpeg FATE suite, <https://fate-suite.ffmpeg.org/lossless-audio/>, which
+Monkey's Audio wrote. The sums of their predictions leave 32 bits, and all but the `older` one come from
+writers that keep them in 64. The checksums in `ape.swg` are CRC-32 values of the samples, reduced to PCM16
+by dropping the low bits.
+
+| Fixture | Source | SHA-256 |
+| --- | --- | --- |
+| `ape-fast-stereo-44100.ape` | 16 bits, level 1000 | `b25b3f2fe63bf06a73723dd30874e14a4c246e3b1a12962922140bef2fd9de69` |
+| `ape-normal-stereo-44100.ape` | 16 bits, level 2000 | `ec2078511670a6d885b9a47357203601018383c3dcb31310143df1f1959a581d` |
+| `ape-high-mono-48000.ape` | 16 bits, level 3000 | `8f39d311e5256d36c6593b57905981ecbab07bef8a01a2da1af7c5b68e2a718b` |
+| `ape-extra-high-stereo8-22050.ape` | 8 bits, level 4000 | `0ea0409501730dc29abfde8b8f6bee9cfaeac632336e2c9b44bd0e88ff8b15f6` |
+| `ape-insane-silences-44100.ape` | 16 bits, level 5000: silent, equal-channel, and one-channel frames | `3bad2147824248f0bcc8cbc4fa1579012c75c29e5c0a24087dc623eb25954a1d` |
+| `ape-normal-noise-44100.ape` | 16 bits, level 2000: white noise at full scale | `6d08873c9796ef0289a8d987eeed0a25768fddbe0840d5363fb13916ca4fe21b` |
+| `fate-24bit-stereo.ape` | `24bit-interim-stereo.ape` whole | `70ed46104f583b37ae683405d0c06eb7cd58ad6cdb16d364d5d662b63f87d3b9` |
+| `fate-24bit-mono.ape` | `24bit-interim-mono-continuation.ape` whole | `e7be00a57976b5932f37f3b4134b00a6fc4ca077e19a9039963e61e7b23cef62` |
+| `fate-24bit-mono-fast.ape` | `24bit-interim-mono-fast.ape` whole | `bb2a4c1e7f14d7f9f286304f39bcfc206606e87d78179f561a1b94eb3e2db550` |
+| `fate-24bit-mono-older.ape` | `sine-24bit-mono-mac1326-c5000.ape` whole | `264da3bd2b3fba7c84100aae472a291c9f26fa8b0feec1609e3abc1c39719ecc` |
+
+- License: the `ape-` files have that of this repository; the others are FATE samples, kept for tests.

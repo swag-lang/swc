@@ -80,6 +80,7 @@ func findPacketCodec(encoding: SoundFileEncoding)->PacketCodecDesc
     case .PcmDvd:          return dvdPcmPacketCodec()
     case .Alac:            return Alac.packetCodec()
     case .WavPack:         return WavPack.packetCodec()
+    case .Ape:             return Ape.packetCodec()
     default:               break
     }
 

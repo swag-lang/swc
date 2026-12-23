@@ -277,221 +277,221 @@ impl TokenKind
     }
 
     // Returns the source spelling of a fixed token, or an empty string when the text varies.
-    func spelling(me)->string => TokenSpellings[me] orelse ""
+    func spelling(me)->string => TokenSpellings.at(me) orelse ""
 }
 
-private func buildTokenSpellings()->[TokenKind] maybe string
+private func buildTokenSpellings()->KindTable!{TokenKind, maybe string, TokenKind.count}
 {
-    var table: [TokenKind] maybe string
-    table[.SymLiteralSuffixStart]  = "_"
-    table[.SymBackSlash]           = "\\"
-    table[.SymLeftParen]           = "("
-    table[.SymRightParen]          = ")"
-    table[.SymLeftBracket]         = "["
-    table[.SymRightBracket]        = "]"
-    table[.SymLeftCurly]           = "{"
-    table[.SymRightCurly]          = "}"
-    table[.SymSemiColon]           = ";"
-    table[.SymComma]               = ","
-    table[.SymAt]                  = "@"
-    table[.SymQuestion]            = "?"
-    table[.SymQuestionDot]         = "?."
-    table[.SymTilde]               = "~"
-    table[.SymEqual]               = "="
-    table[.SymEqualEqual]          = "=="
-    table[.SymEqualGreater]        = "=>"
-    table[.SymColon]               = ":"
-    table[.SymBang]                = "!"
-    table[.SymBangEqual]           = "!="
-    table[.SymMinus]               = "-"
-    table[.SymMinusEqual]          = "-="
-    table[.SymMinusGreater]        = "->"
-    table[.SymPlus]                = "+"
-    table[.SymPlusEqual]           = "+="
-    table[.SymAsterisk]            = "*"
-    table[.SymAsteriskEqual]       = "*="
-    table[.SymSlash]               = "/"
-    table[.SymSlashEqual]          = "/="
-    table[.SymAmpersand]           = "&"
-    table[.SymAmpersandEqual]      = "&="
-    table[.SymAmpersandAmpersand]  = "&&"
-    table[.SymPipe]                = "|"
-    table[.SymPipeEqual]           = "|="
-    table[.SymPipePipe]            = "||"
-    table[.SymCircumflex]          = "^"
-    table[.SymCircumflexEqual]     = "^="
-    table[.SymPercent]             = "%"
-    table[.SymPercentEqual]        = "%="
-    table[.SymDot]                 = "."
-    table[.SymDotDot]              = ".."
-    table[.SymDotDotDot]           = "..."
-    table[.SymLess]                = "<"
-    table[.SymLessEqual]           = "<="
-    table[.SymLessEqualGreater]    = "<=>"
-    table[.SymLowerLower]          = "<<"
-    table[.SymLowerLowerEqual]     = "<<="
-    table[.SymGreater]             = ">"
-    table[.SymGreaterEqual]        = ">="
-    table[.SymGreaterGreater]      = ">>"
-    table[.SymGreaterGreaterEqual] = ">>="
-    table[.SymAttrStart]           = "#["
-    table[.KwdMe]                  = "me"
-    table[.KwdUnnamed]             = "_"
-    table[.KwdIf]                  = "if"
-    table[.KwdElse]                = "else"
-    table[.KwdFor]                 = "for"
-    table[.KwdWhile]               = "while"
-    table[.KwdParallel]            = "parallel"
-    table[.KwdSwitch]              = "switch"
-    table[.KwdDefer]               = "defer"
-    table[.KwdScope]               = "scope"
-    table[.KwdWhere]               = "where"
-    table[.KwdBreak]               = "break"
-    table[.KwdFallThrough]         = "fallthrough"
-    table[.KwdUnreachable]         = "unreachable"
-    table[.KwdReturn]              = "return"
-    table[.KwdCase]                = "case"
-    table[.KwdContinue]            = "continue"
-    table[.KwdDefault]             = "default"
-    table[.KwdAnd]                 = "and"
-    table[.KwdOr]                  = "or"
-    table[.KwdOrElse]              = "orelse"
-    table[.KwdNot]                 = "not"
-    table[.KwdTo]                  = "to"
-    table[.KwdUntil]               = "until"
-    table[.KwdIn]                  = "in"
-    table[.KwdAs]                  = "as"
-    table[.KwdIs]                  = "is"
-    table[.KwdUsing]               = "using"
-    table[.KwdWith]                = "with"
-    table[.KwdCast]                = "cast"
-    table[.KwdAssume]              = "assume"
-    table[.KwdTry]                 = "try"
-    table[.KwdCatch]               = "catch"
-    table[.KwdExpect]              = "expect"
-    table[.KwdUnwrap]              = "unwrap"
-    table[.KwdFail]                = "fail"
-    table[.KwdDiscard]             = "discard"
-    table[.KwdMaybe]               = "maybe"
-    table[.KwdRef]                 = "ref"
-    table[.KwdDeref]               = "deref"
-    table[.KwdTrue]                = "true"
-    table[.KwdFalse]               = "false"
-    table[.KwdNull]                = "null"
-    table[.KwdPublic]              = "public"
-    table[.KwdPrivate]             = "private"
-    table[.KwdInternal]            = "internal"
-    table[.KwdReadOnly]            = "readonly"
-    table[.KwdEnum]                = "enum"
-    table[.KwdStruct]              = "struct"
-    table[.KwdUnion]               = "union"
-    table[.KwdImpl]                = "impl"
-    table[.KwdInterface]           = "interface"
-    table[.KwdFunc]                = "func"
-    table[.KwdMtd]                 = "mtd"
-    table[.KwdNamespace]           = "namespace"
-    table[.KwdAlias]               = "alias"
-    table[.KwdAttr]                = "attr"
-    table[.KwdVar]                 = "var"
-    table[.KwdLet]                 = "let"
-    table[.KwdConst]               = "const"
-    table[.KwdLate]                = "late"
-    table[.KwdTls]                 = "tls"
-    table[.KwdGlobal]              = "global"
-    table[.TypeAny]                = "any"
-    table[.TypeVoid]               = "void"
-    table[.TypeRune]               = "rune"
-    table[.TypeF32]                = "f32"
-    table[.TypeF64]                = "f64"
-    table[.TypeS8]                 = "s8"
-    table[.TypeS16]                = "s16"
-    table[.TypeS32]                = "s32"
-    table[.TypeS64]                = "s64"
-    table[.TypeU8]                 = "u8"
-    table[.TypeU16]                = "u16"
-    table[.TypeU32]                = "u32"
-    table[.TypeU64]                = "u64"
-    table[.TypeBool]               = "bool"
-    table[.TypeString]             = "string"
-    table[.TypeCString]            = "cstring"
-    table[.TypeTypeInfo]           = "typeinfo"
-    table[.CompilerGlobal]         = "#global"
-    table[.CompilerRun]            = "#run"
-    table[.CompilerFuncTest]       = "#test"
-    table[.CompilerFuncInit]       = "#init"
-    table[.CompilerFuncDrop]       = "#drop"
-    table[.CompilerFuncMain]       = "#main"
-    table[.CompilerFuncPreMain]    = "#premain"
-    table[.CompilerInclude]        = "#include"
-    table[.CompilerLoad]           = "#load"
-    table[.CompilerAssert]         = "#assert"
-    table[.CompilerPrint]          = "#print"
-    table[.CompilerError]          = "#error"
-    table[.CompilerWarning]        = "#warning"
-    table[.CompilerForeignLib]     = "#foreignlib"
-    table[.CompilerImport]         = "#import"
-    table[.CompilerInject]         = "#inject"
-    table[.CompilerStatic]         = "#static"
-    table[.CompilerCode]           = "#code"
-    table[.CompilerType]           = "#type"
-    table[.CompilerUniq0]          = "#uniq0"
-    table[.CompilerUniq1]          = "#uniq1"
-    table[.CompilerUniq2]          = "#uniq2"
-    table[.CompilerUniq3]          = "#uniq3"
-    table[.CompilerUniq4]          = "#uniq4"
-    table[.CompilerUniq5]          = "#uniq5"
-    table[.CompilerUniq6]          = "#uniq6"
-    table[.CompilerUniq7]          = "#uniq7"
-    table[.CompilerUniq8]          = "#uniq8"
-    table[.CompilerUniq9]          = "#uniq9"
-    table[.CompilerBuildCfg]       = "#cfg"
-    table[.CompilerCommand]        = "#command"
-    table[.CompilerOs]             = "#os"
-    table[.CompilerArch]           = "#arch"
-    table[.CompilerCpu]            = "#cpu"
-    table[.CompilerModule]         = "#module"
-    table[.CompilerFile]           = "#file"
-    table[.CompilerLine]           = "#line"
-    table[.CompilerScopeName]      = "#scopename"
-    table[.CompilerCurLocation]    = "#curlocation"
-    table[.CompilerCallerLocation] = "#callerlocation"
-    table[.CompilerSwcVersion]     = "#swcversion"
-    table[.CompilerSwcRevision]    = "#swcrevision"
-    table[.CompilerSwcBuildNum]    = "#swcbuildnum"
-    table[.CompilerSwagOs]         = "#swagos"
-    table[.CompilerDefined]        = "#defined"
-    table[.CompilerOffsetOf]       = "#offsetof"
-    table[.CompilerAlignOf]        = "#alignof"
-    table[.CompilerSizeOf]         = "#sizeof"
-    table[.CompilerTypeOf]         = "#typeof"
-    table[.CompilerKindOf]         = "#kindof"
-    table[.CompilerStringOf]       = "#stringof"
-    table[.CompilerNameOf]         = "#nameof"
-    table[.CompilerFullNameOf]     = "#fullnameof"
-    table[.CompilerIsConstExpr]    = "#isconstexpr"
-    table[.CompilerLocation]       = "#location"
-    table[.CompilerDeclType]       = "#decltype"
-    table[.CompilerReturnType]     = "#returntype"
-    table[.CompilerHasTag]         = "#hastag"
-    table[.CompilerGetTag]         = "#gettag"
-    table[.CompilerRunes]          = "#runes"
-    table[.CompilerSafety]         = "#safety"
-    table[.CompilerSanity]         = "#sanity"
-    table[.ModifierPromote]        = "#prom"
-    table[.ModifierWrap]           = "#wrap"
-    table[.ModifierNoDrop]         = "#nodrop"
-    table[.ModifierCopy]           = "#copy"
-    table[.ModifierMove]           = "#move"
-    table[.ModifierRelocate]       = "#relocate"
-    table[.ModifierFwd]            = "#fwd"
-    table[.ModifierComplete]       = "#complete"
-    table[.ModifierFail]           = "#fail"
-    table[.ModifierNoFail]         = "#nofail"
-    table[.ModifierBit]            = "#bit"
-    table[.ModifierUnConst]        = "#unconst"
-    table[.ModifierRaw]            = "#raw"
-    table[.ModifierSimd]           = "#simd"
+    var table: KindTable!{TokenKind, maybe string, TokenKind.count}
+    table.set(.SymLiteralSuffixStart, "_")
+    table.set(.SymBackSlash, "\\")
+    table.set(.SymLeftParen, "(")
+    table.set(.SymRightParen, ")")
+    table.set(.SymLeftBracket, "[")
+    table.set(.SymRightBracket, "]")
+    table.set(.SymLeftCurly, "{")
+    table.set(.SymRightCurly, "}")
+    table.set(.SymSemiColon, ";")
+    table.set(.SymComma, ",")
+    table.set(.SymAt, "@")
+    table.set(.SymQuestion, "?")
+    table.set(.SymQuestionDot, "?.")
+    table.set(.SymTilde, "~")
+    table.set(.SymEqual, "=")
+    table.set(.SymEqualEqual, "==")
+    table.set(.SymEqualGreater, "=>")
+    table.set(.SymColon, ":")
+    table.set(.SymBang, "!")
+    table.set(.SymBangEqual, "!=")
+    table.set(.SymMinus, "-")
+    table.set(.SymMinusEqual, "-=")
+    table.set(.SymMinusGreater, "->")
+    table.set(.SymPlus, "+")
+    table.set(.SymPlusEqual, "+=")
+    table.set(.SymAsterisk, "*")
+    table.set(.SymAsteriskEqual, "*=")
+    table.set(.SymSlash, "/")
+    table.set(.SymSlashEqual, "/=")
+    table.set(.SymAmpersand, "&")
+    table.set(.SymAmpersandEqual, "&=")
+    table.set(.SymAmpersandAmpersand, "&&")
+    table.set(.SymPipe, "|")
+    table.set(.SymPipeEqual, "|=")
+    table.set(.SymPipePipe, "||")
+    table.set(.SymCircumflex, "^")
+    table.set(.SymCircumflexEqual, "^=")
+    table.set(.SymPercent, "%")
+    table.set(.SymPercentEqual, "%=")
+    table.set(.SymDot, ".")
+    table.set(.SymDotDot, "..")
+    table.set(.SymDotDotDot, "...")
+    table.set(.SymLess, "<")
+    table.set(.SymLessEqual, "<=")
+    table.set(.SymLessEqualGreater, "<=>")
+    table.set(.SymLowerLower, "<<")
+    table.set(.SymLowerLowerEqual, "<<=")
+    table.set(.SymGreater, ">")
+    table.set(.SymGreaterEqual, ">=")
+    table.set(.SymGreaterGreater, ">>")
+    table.set(.SymGreaterGreaterEqual, ">>=")
+    table.set(.SymAttrStart, "#[")
+    table.set(.KwdMe, "me")
+    table.set(.KwdUnnamed, "_")
+    table.set(.KwdIf, "if")
+    table.set(.KwdElse, "else")
+    table.set(.KwdFor, "for")
+    table.set(.KwdWhile, "while")
+    table.set(.KwdParallel, "parallel")
+    table.set(.KwdSwitch, "switch")
+    table.set(.KwdDefer, "defer")
+    table.set(.KwdScope, "scope")
+    table.set(.KwdWhere, "where")
+    table.set(.KwdBreak, "break")
+    table.set(.KwdFallThrough, "fallthrough")
+    table.set(.KwdUnreachable, "unreachable")
+    table.set(.KwdReturn, "return")
+    table.set(.KwdCase, "case")
+    table.set(.KwdContinue, "continue")
+    table.set(.KwdDefault, "default")
+    table.set(.KwdAnd, "and")
+    table.set(.KwdOr, "or")
+    table.set(.KwdOrElse, "orelse")
+    table.set(.KwdNot, "not")
+    table.set(.KwdTo, "to")
+    table.set(.KwdUntil, "until")
+    table.set(.KwdIn, "in")
+    table.set(.KwdAs, "as")
+    table.set(.KwdIs, "is")
+    table.set(.KwdUsing, "using")
+    table.set(.KwdWith, "with")
+    table.set(.KwdCast, "cast")
+    table.set(.KwdAssume, "assume")
+    table.set(.KwdTry, "try")
+    table.set(.KwdCatch, "catch")
+    table.set(.KwdExpect, "expect")
+    table.set(.KwdUnwrap, "unwrap")
+    table.set(.KwdFail, "fail")
+    table.set(.KwdDiscard, "discard")
+    table.set(.KwdMaybe, "maybe")
+    table.set(.KwdRef, "ref")
+    table.set(.KwdDeref, "deref")
+    table.set(.KwdTrue, "true")
+    table.set(.KwdFalse, "false")
+    table.set(.KwdNull, "null")
+    table.set(.KwdPublic, "public")
+    table.set(.KwdPrivate, "private")
+    table.set(.KwdInternal, "internal")
+    table.set(.KwdReadOnly, "readonly")
+    table.set(.KwdEnum, "enum")
+    table.set(.KwdStruct, "struct")
+    table.set(.KwdUnion, "union")
+    table.set(.KwdImpl, "impl")
+    table.set(.KwdInterface, "interface")
+    table.set(.KwdFunc, "func")
+    table.set(.KwdMtd, "mtd")
+    table.set(.KwdNamespace, "namespace")
+    table.set(.KwdAlias, "alias")
+    table.set(.KwdAttr, "attr")
+    table.set(.KwdVar, "var")
+    table.set(.KwdLet, "let")
+    table.set(.KwdConst, "const")
+    table.set(.KwdLate, "late")
+    table.set(.KwdTls, "tls")
+    table.set(.KwdGlobal, "global")
+    table.set(.TypeAny, "any")
+    table.set(.TypeVoid, "void")
+    table.set(.TypeRune, "rune")
+    table.set(.TypeF32, "f32")
+    table.set(.TypeF64, "f64")
+    table.set(.TypeS8, "s8")
+    table.set(.TypeS16, "s16")
+    table.set(.TypeS32, "s32")
+    table.set(.TypeS64, "s64")
+    table.set(.TypeU8, "u8")
+    table.set(.TypeU16, "u16")
+    table.set(.TypeU32, "u32")
+    table.set(.TypeU64, "u64")
+    table.set(.TypeBool, "bool")
+    table.set(.TypeString, "string")
+    table.set(.TypeCString, "cstring")
+    table.set(.TypeTypeInfo, "typeinfo")
+    table.set(.CompilerGlobal, "#global")
+    table.set(.CompilerRun, "#run")
+    table.set(.CompilerFuncTest, "#test")
+    table.set(.CompilerFuncInit, "#init")
+    table.set(.CompilerFuncDrop, "#drop")
+    table.set(.CompilerFuncMain, "#main")
+    table.set(.CompilerFuncPreMain, "#premain")
+    table.set(.CompilerInclude, "#include")
+    table.set(.CompilerLoad, "#load")
+    table.set(.CompilerAssert, "#assert")
+    table.set(.CompilerPrint, "#print")
+    table.set(.CompilerError, "#error")
+    table.set(.CompilerWarning, "#warning")
+    table.set(.CompilerForeignLib, "#foreignlib")
+    table.set(.CompilerImport, "#import")
+    table.set(.CompilerInject, "#inject")
+    table.set(.CompilerStatic, "#static")
+    table.set(.CompilerCode, "#code")
+    table.set(.CompilerType, "#type")
+    table.set(.CompilerUniq0, "#uniq0")
+    table.set(.CompilerUniq1, "#uniq1")
+    table.set(.CompilerUniq2, "#uniq2")
+    table.set(.CompilerUniq3, "#uniq3")
+    table.set(.CompilerUniq4, "#uniq4")
+    table.set(.CompilerUniq5, "#uniq5")
+    table.set(.CompilerUniq6, "#uniq6")
+    table.set(.CompilerUniq7, "#uniq7")
+    table.set(.CompilerUniq8, "#uniq8")
+    table.set(.CompilerUniq9, "#uniq9")
+    table.set(.CompilerBuildCfg, "#cfg")
+    table.set(.CompilerCommand, "#command")
+    table.set(.CompilerOs, "#os")
+    table.set(.CompilerArch, "#arch")
+    table.set(.CompilerCpu, "#cpu")
+    table.set(.CompilerModule, "#module")
+    table.set(.CompilerFile, "#file")
+    table.set(.CompilerLine, "#line")
+    table.set(.CompilerScopeName, "#scopename")
+    table.set(.CompilerCurLocation, "#curlocation")
+    table.set(.CompilerCallerLocation, "#callerlocation")
+    table.set(.CompilerSwcVersion, "#swcversion")
+    table.set(.CompilerSwcRevision, "#swcrevision")
+    table.set(.CompilerSwcBuildNum, "#swcbuildnum")
+    table.set(.CompilerSwagOs, "#swagos")
+    table.set(.CompilerDefined, "#defined")
+    table.set(.CompilerOffsetOf, "#offsetof")
+    table.set(.CompilerAlignOf, "#alignof")
+    table.set(.CompilerSizeOf, "#sizeof")
+    table.set(.CompilerTypeOf, "#typeof")
+    table.set(.CompilerKindOf, "#kindof")
+    table.set(.CompilerStringOf, "#stringof")
+    table.set(.CompilerNameOf, "#nameof")
+    table.set(.CompilerFullNameOf, "#fullnameof")
+    table.set(.CompilerIsConstExpr, "#isconstexpr")
+    table.set(.CompilerLocation, "#location")
+    table.set(.CompilerDeclType, "#decltype")
+    table.set(.CompilerReturnType, "#returntype")
+    table.set(.CompilerHasTag, "#hastag")
+    table.set(.CompilerGetTag, "#gettag")
+    table.set(.CompilerRunes, "#runes")
+    table.set(.CompilerSafety, "#safety")
+    table.set(.CompilerSanity, "#sanity")
+    table.set(.ModifierPromote, "#prom")
+    table.set(.ModifierWrap, "#wrap")
+    table.set(.ModifierNoDrop, "#nodrop")
+    table.set(.ModifierCopy, "#copy")
+    table.set(.ModifierMove, "#move")
+    table.set(.ModifierRelocate, "#relocate")
+    table.set(.ModifierFwd, "#fwd")
+    table.set(.ModifierComplete, "#complete")
+    table.set(.ModifierFail, "#fail")
+    table.set(.ModifierNoFail, "#nofail")
+    table.set(.ModifierBit, "#bit")
+    table.set(.ModifierUnConst, "#unconst")
+    table.set(.ModifierRaw, "#raw")
+    table.set(.ModifierSimd, "#simd")
     return table
 }
 
-private const TokenSpellings: [TokenKind] maybe string = #run buildTokenSpellings()
+private const TokenSpellings: KindTable!{TokenKind, maybe string, TokenKind.count} = #run buildTokenSpellings()

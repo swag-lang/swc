@@ -76,9 +76,6 @@ public:
     Utf8     toString() const;
     int64_t  asI64() const;
     bool     fits64() const;
-
-    // The top bit of an unsigned value is magnitude, never a sign.
-    bool     isNegative() const { return !unsigned_ && ApInt::isNegative(); }
     uint32_t minBits() const;
 
 protected:

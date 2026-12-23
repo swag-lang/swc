@@ -1090,7 +1090,7 @@ private func findKeyword(bytes: Simd.U8x16, length: u64)->TokenKind
     let word  = bytes & Simd.load(cast([*] const u8, ref PrefixMasks[16 - length]))
     let parts = cast #bit(Simd.U64x2, word)
     let kind  = Keywords.slots[Keywords.slotOf(parts[0], parts[1])]
-    let text  = Simd.load(cast([*] const u8, ref Keywords.texts[kind][0]))
+    let text  = Simd.load(cast([*] const u8, ref Keywords.texts[cast(u64, kind)][0]))
     return Simd.allTrue(text == word) ? kind : TokenKind.Identifier
 }
 

@@ -9,10 +9,10 @@ using Core, Swag
 // candidate to compare and no chain to follow.
 struct KeywordTable
 {
-    public lowFactor:  u64                     // Multiplier of the first eight bytes
-    public highFactor: u64                     // Multiplier of the last eight bytes
-    public slots:      [1024] TokenKind        // Candidate of each hash value
-    public texts:      [TokenKind] [16] u8     // Padded spelling of each reserved word
+    public lowFactor:  u64     // Multiplier of the first eight bytes
+    public highFactor: u64     // Multiplier of the last eight bytes
+    public slots:      [1024] TokenKind     // Candidate of each hash value
+    public texts:      [TokenKind.count] [16] u8     // Padded spelling of each reserved word
 }
 
 impl KeywordTable
@@ -41,7 +41,7 @@ private func placeWords(table: *KeywordTable)->bool
 
     for kind in TokenKind where isReservedWord(kind)
     {
-        let words = cast([*] const u64, ref table.texts[kind][0])
+        let words = cast([*] const u64, ref table.texts[cast(u64, kind)][0])
         let slot  = table.slotOf(words[0], words[1])
         if table.slots[slot] != .Identifier
         {
@@ -62,7 +62,7 @@ private func buildKeywordTable()->KeywordTable
         let text = kind.spelling()
         for i in text.count
         {
-            table.texts[kind][i] = text[i]
+            table.texts[cast(u64, kind)][i] = text[i]
         }
     }
 

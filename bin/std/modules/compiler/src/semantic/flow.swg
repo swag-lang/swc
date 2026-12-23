@@ -543,6 +543,70 @@ func addFact(body: *Body, node: NodeId)
     {
         body.reproven.add(path)
     }
+    else
+    {
+        body.doubted.remove(path)
+    }
+}
+
+// Lets a loop assert again what `swc` forgets before entering it, although nothing there changes it.
+//
+// It forgets what starts with a name that the loop writes to, and every field when one of `me` is written.
+func doubtFacts(body: *Body, nodes: NodeId...)
+{
+    let tree = body.tree()
+    var names:  Array!{NameId}
+    var isWide: bool     // A field of `me`, or of the subject of a `with`, is written
+    var isAll:  bool     // Several places are written at once
+    var stack:  Array!{u32}
+    for node in nodes
+    {
+        stack.add(node)
+    }
+
+    while not stack.isEmpty()
+    {
+        let node = stack.back()
+        stack.removeBack()
+        if node == 0
+        {
+            continue
+        }
+
+        var written = 0_u32
+        if tree.kindOf(node) == .AssignStmt and body.operatorOf(node) == .SymEqual
+        {
+            written = tree.child(node, Slot.AssignStmt.Left)
+        }
+        else if tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .KwdRef
+        {
+            written = tree.slot(node, 0)
+        }
+
+        while written != 0 and (tree.kindOf(written) == .ParenExpr or tree.kindOf(written) == .MemberAccessExpr)
+        {
+            written = tree.slot(written, 0)
+        }
+
+        if written != 0 and tree.kindOf(written) == .Identifier
+        {
+            names.add(body.nameOf(written))
+        }
+
+        isWide = isWide or written != 0 and tree.kindOf(written) == .AutoMemberAccessExpr
+        isAll  = isAll or written != 0 and tree.kindOf(written) == .AssignList
+        tree.children(node, ref stack)
+    }
+
+    for path in body.checked where body.paths[path - 1].name != AssignedName
+    {
+        let isField = body.paths[path - 1].parent != 0
+        let root    = body.locals[rootOf(body, path) - 1].name
+        if isAll or isWide and isField or names.contains(root)
+        {
+            body.doubted.add(path)
+        }
+    }
 }
 
 // Name of a path that tells its parent received its first value.
@@ -567,6 +631,15 @@ func forgetProofs(body: *Body, facts: maybe *const Array!{u32})
         {
             body.checked.removeAt(i)
         }
+    }
+}
+
+// Forgets what was proven since `facts` were saved, and keeps which places have a value.
+func forgetNewProofs(body: *Body, facts: *const Array!{u32})
+{
+    for i in reversed(body.checked.count) where body.paths[body.checked[i] - 1].name != AssignedName and not facts.contains(body.checked[i])
+    {
+        body.checked.removeAt(i)
     }
 }
 

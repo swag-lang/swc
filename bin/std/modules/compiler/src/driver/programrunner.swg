@@ -78,6 +78,7 @@ impl Printed
 struct ProgramStop
 {
     message:  String            // Nothing when it returned
+    id:       DiagnosticId = .SafetyErrRuntime     // Kind of the message
     position: u32 = NoValue     // Position of the program, as in `IrInst.position`, or `NoValue`
     file:     String            // Path of the source that a panic names
     line:     u32               // Line and column in it
@@ -250,7 +251,7 @@ impl ProgramRunner
             {
             case .None: return {}
             case .StackOverflow: return {"the program uses too much stack"}
-            case .Trap: return {trapText(trap.code), trap.position}
+            case .Trap: return {Semantic.trapText(trap.code), Semantic.trapMessage(trap.code), trap.position}
             case .Host: return printed.panic
             }
         }
@@ -259,31 +260,13 @@ impl ProgramRunner
         switch result.status
         {
         case .Finished:      return {}
-        case .Trapped:       return {trapText(result.trap), result.position}
-        case .StackOverflow: return {"the program uses too much stack", result.position}
-        case .BadAddress:    return {"the program uses memory that it does not own", result.position}
+        case .Trapped:       return {Semantic.trapText(result.trap), Semantic.trapMessage(result.trap), result.position}
+        case .StackOverflow: return {"the program uses too much stack", position: result.position}
+        case .BadAddress:    return {"the program uses memory that it does not own", position: result.position}
         case .HostStopped:   return .printed!.panic
-        case .OutOfBudget:   return {"the program does not end", result.position}
-        default:             return {Format.toString("the interpreter stopped: %", result.status), result.position}
+        case .OutOfBudget:   return {"the program does not end", position: result.position}
+        default:             return {Format.toString("the interpreter stopped: %", result.status), position: result.position}
         }
-    }
-}
-
-// Returns what a stop of a program means, in the words of its runtime.
-func trapText(trap: IrTrap)->string
-{
-    switch trap
-    {
-    case .Unreachable:  return "code marked as unreachable was reached"
-    case .Assert:       return "assertion does not hold"
-    case .Bounds:       return "index is outside the collection"
-    case .DivideByZero: return "division by zero"
-    case .Overflow:     return "integer overflow"
-    case .NullAddress:  return "value is null"
-    case .InvalidCast:  return "dynamic cast does not match the concrete type"
-    case .Domain:       return "argument is outside the accepted domain"
-    case .WrongCase:    return "cannot access the payload because a different tagged-union case is active"
-    case .Breakpoint:   return "a breakpoint was reached without a debugger"
     }
 }
 
@@ -349,7 +332,7 @@ private func hostFunction(name: string)->maybe *const void
 
     private func stopWithPanic(printed: *Printed, text, count, file, fileCount: u64, line, column: u32)
     {
-        printed.panic = {}
+        printed.panic = {id: .SemaErrCompilerPanic}
         printed.panic.message.append("panic: ")
         printed.panic.message.append(count == 0 ? "" : Swag.makeString(cast([*] const u8, text), count))
         printed.panic.file   = fileCount == 0 ? "" : Swag.makeString(cast([*] const u8, file), fileCount)

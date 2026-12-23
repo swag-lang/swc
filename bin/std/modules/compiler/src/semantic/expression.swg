@@ -789,7 +789,10 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         body.kindOf(left.type) == .CString or
         body.isPair(left.type))
     {
-        return bufferOf(body, left, node)
+        // An empty collection can have no address: as in `swc`, what receives it is not proven.
+        var result = bufferOf(body, left, node)
+        result.flags |= .Unproven
+        return result
     }
 
     let subject = followPointer(body, left, access != 0 ? access : node)
@@ -1492,7 +1495,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
     let isKnown    = offset.kind == .Constant
     let knownCount = record.kind == .Array ? record.count : value.count
     let hasCount   = record.kind == .Array or value.kind == .Data and not isPointer
-    if isKnown and hasCount and offset.bits >= knownCount
+    if isKnown and value.kind == .Data and hasCount and offset.bits >= knownCount
     {
         let count = Format.toString("%", knownCount)
         return body.reject(.SemaErrIndexOutOfRange, indexNode, {"value", program.constantText(index)}, {"count", count})
@@ -1546,13 +1549,18 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
     let builder = ref body.builder
     if isKnown
     {
-        if count != NoValue and body.has(.BoundCheck)
+        // An index that an array does not have is only an error once the code runs.
+        let isOutside = record.kind == .Array and offset.bits >= record.count
+        if (count != NoValue or isOutside) and body.has(.BoundCheck)
         {
             let wanted = builder.constant(.I64, offset.bits)
-            builder.trapWhen(builder.compare(.LeU, .I64, count, wanted), .Bounds)
+            let limit  = count != NoValue ? count : builder.constant(.I64, record.count)
+            builder.trapWhen(builder.compare(.LeU, .I64, limit, wanted), .Bounds)
         }
 
-        return Operand.place(element, base.first, base.bits + offset.bits * size, flags)
+        let result = Operand.place(element, base.first, base.bits + offset.bits * size, flags)
+        body.lastElement = {result.first, NoValue, offset.bits, record.kind == .Array ? record.count : 0, size}
+        return result
     }
 
     let number = body.scalar(offset)
@@ -1563,7 +1571,9 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
     }
 
     let distance = size == 1 ? number : builder.compute(.Mul, .I64, number, builder.constant(.I64, size))
-    return Operand.place(element, builder.compute(.Add, .I64, base.first, distance), base.bits, flags)
+    let result   = Operand.place(element, builder.compute(.Add, .I64, base.first, distance), base.bits, flags)
+    body.lastElement = {result.first, number, 0, record.kind == .Array ? record.count : 0, size}
+    return result
 }
 
 // Returns an index as a 64-bit number, reporting a constant below zero.
@@ -1676,7 +1686,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
             return rejectRange(body, low, high, range)
         }
 
-        if isLong and high.bits > known
+        if isLong and value.kind == .Data and high.bits > known
         {
             let last = Format.toString("%", high.bits - (isInclusive ? 1_u64 : 0_u64))
             return body.reject(.SemaErrIndexOutOfRange, highNode, {"value", last}, {"count", Format.toString("%", known)})
@@ -1784,7 +1794,7 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
     }
 
     let types      = ref body.program.types
-    let isDynamic  = body.kindOf(value.type) == .Any and body.kindOf(type) != .Any or isDynamicCast(body.program, value.type, type)
+    let isDynamic  = body.kindOf(value.type) == .Any and body.kindOf(type) != .Any or isDynamicCast(body.program, value.type, type, value.isKnown())
     let isPresence = types.allowsNull(value.type) and
                      value.isValue() and
                      value.kind != .Constant and
@@ -1854,7 +1864,10 @@ private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operan
     if not (record.flags & .Maybe) or value.flags & .Checked and record.kind != .Any
     {
         // The same code can need the word for other types, or at another call.
-        if body.expansion != 0 or body.program.instance != 0 or body.reproven.contains(value.path)
+        if body.expansion != 0 or
+           body.program.instance != 0 or
+           body.reproven.contains(value.path) or
+           body.doubted.contains(value.path)
         {
             var result = value
             result.type = provenType(body, value)
@@ -1868,7 +1881,7 @@ private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operan
 
     let result = body.program.types.withoutFlags(value.type, .Maybe)
     body.locate(node)
-    if value.kind == .Constant
+    if value.kind == .Constant and body.isConstant
     {
         return body.reject(.SemaErrExprNotConst, node)
     }

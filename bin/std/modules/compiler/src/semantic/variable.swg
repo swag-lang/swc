@@ -307,6 +307,10 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
     {
         held = variableStorage(body, name, type)
         body.store(held, value)
+        if isLet and held.kind == .Value and value.kind == .Value
+        {
+            body.builder.keepOrigin(value.first, held.first)
+        }
     }
 
     held.flags = isLet ? .Let : held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
@@ -752,7 +756,7 @@ private func proveTarget(body: *Body, node: NodeId, target, value: Operand, valu
     }
 
     // Only the type of the value counts: a place does not take over what is proven about another one.
-    let isKnown = value.kind == .Data or value.kind == .Function or not body.program.types.allowsNull(value.type)
+    let isKnown = value.kind == .Data or value.kind == .Function or not (value.flags & .Unproven) and not body.program.types.allowsNull(value.type)
     if (value.isError() or isKnown) and
        (target.flags & .Late or body.program.types.allowsNull(target.type))
     {

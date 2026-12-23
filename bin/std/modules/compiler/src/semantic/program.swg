@@ -809,3 +809,10 @@ private func isConsequence(id: DiagnosticId)->bool
     default: return false
     }
 }
+
+// Returns the position of a node in the sources, as in [[Compiler.IrInst.position]].
+func positionOf(program: *const Program, unit: u32, node: NodeId)->u32
+{
+    let source = ref program.units[unit]
+    return source.base + source.syntax.tokens.items[source.syntax.tree.node(node).token].start
+}

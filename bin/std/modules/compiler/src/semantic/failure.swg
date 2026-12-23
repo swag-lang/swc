@@ -171,7 +171,7 @@ private func leaveFailed(body: *Body, state: IrValue)
     {
         let error = Operand.value(body.program.types.pointerTo(errorType(body.program)), state)
         discard callLibrary(body, "reportError", [error], 0)
-        builder.trap(.Assert)
+        builder.trap(.Uncaught)
         return
     }
 
@@ -440,7 +440,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     if guard.word != .KwdCatch
     {
         body.locate(node)
-        builder.trap(.Assert)
+        builder.trap(.Uncaught)
         restoreFacts(body, ref passed)
         builder.begin(after)
         body.defers.add(built.toSlice())
@@ -606,7 +606,7 @@ func lowerGuarded(body: *Body, node: NodeId)
     if guard.word != .KwdCatch
     {
         body.locate(node)
-        builder.trap(.Assert)
+        builder.trap(.Uncaught)
         restoreFacts(body, ref passed)
         beginAfter(builder, after)
         return
@@ -848,7 +848,10 @@ func lowerView(program: *Program, index: u32)
         let isReadOnly = key >= ReadOnlyKey
         var offset     = 0_u64
 
-        if record.kind == .Interface and record.strict == 0
+        // As in `swc`, a strict alias hides what it stands for, except when it can be null.
+        let isSame   = types.withoutFlags(type, .Maybe) == types.withoutFlags(goal, .Maybe)
+        let isOpaque = record.strict != 0 and (isSame or not (record.flags & .Maybe))
+        if record.kind == .Interface and not isOpaque
         {
             if not info.isWritable or not (record.flags & .Const)
             {
@@ -861,7 +864,7 @@ func lowerView(program: *Program, index: u32)
         // Pointers stand for what they point at.
         var made: ViewTarget
         let isPointer = record.kind == .Pointer and record.strict == 0 and record.element != Native.Invalid
-        let isDirect  = isShape ? findShape(program, type, goal, ref made) : findInside(program, type, goal, ref offset)
+        let isDirect  = isShape ? record.strict == 0 and findShape(program, type, goal, ref made) : findInside(program, type, goal, ref offset)
         let isLink    = not isDirect and
                         isPointer and
                         (isShape ? findShape(program, record.element, goal, ref made) : findInside(program, record.element, goal, ref offset))
@@ -934,9 +937,9 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
         return testCase(body, node, value)
     }
 
-    let right = tree.child(node, Slot.IsTypeExpr.Type)
-    let goal  = targetInfo(body, right)
-    var type  = typeOfInfo(program, goal)
+    let right   = tree.child(node, Slot.IsTypeExpr.Type)
+    let goal    = targetInfo(body, right)
+    var type    = typeOfInfo(program, goal)
     let isPlain = body.kindOf(value.type) == .Pointer and program.types.kindOf(body.typeOf(value.type).element) != .Struct
     if goal.isValue() and (type == Native.Invalid or value.isValue() and isPlain)
     {
@@ -962,7 +965,9 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     }
 
     body.locate(node)
-    if isInfoPointer(program, value.type) and not isInfoPointer(program, type) and (program.types.kindOf(type) != .Struct or not isInfoStruct(program, type))
+    if isInfoPointer(program, value.type) and
+       not isInfoPointer(program, type) and
+       (program.types.kindOf(type) != .Struct or not isInfoStruct(program, type))
     {
         let known = typeOfInfo(program, value)
         return known != Native.Invalid
@@ -1037,7 +1042,10 @@ private func fixedView(body: *Body, value: Operand, type: TypeId, node: NodeId)-
 {
     let program = body.program
     let record  = deref body.typeOf(value.type)
-    if record.kind != .Pointer or record.strict != 0 or program.types.kindOf(record.element) != .Struct or isInfoPointer(program, value.type)
+    if record.kind != .Pointer or
+       record.strict != 0 or
+       program.types.kindOf(record.element) != .Struct or
+       isInfoPointer(program, value.type)
     {
         return Operand.nothing()
     }
@@ -1121,7 +1129,7 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
     }
 
     body.locate(node)
-    if body.kindOf(value.type) != .Any and not isDynamicCast(body.program, value.type, type)
+    if body.kindOf(value.type) != .Any and not isDynamicCast(body.program, value.type, type, value.isKnown())
     {
         // Only the presence is not known.
         let held = body.detach(value)
@@ -1152,8 +1160,11 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
         return Operand.value(type, address)
     }
 
-    let kind      = body.kindOf(value.type)
-    let isPart    = kind == .Pointer and record.kind == .Pointer and record.strict == 0 and not isInfoPointer(body.program, value.type)
+    let kind   = body.kindOf(value.type)
+    let isPart = kind == .Pointer and
+                 record.kind == .Pointer and
+                 record.strict == 0 and
+                 not isInfoPointer(body.program, value.type)
     let held      = kind == .Any ? value : kind == .Interface ? boxObject(body, value) : boxWhole(body, value, node)
     let source    = deref body.typeOf(held.type)
     let isView    = record.kind == .Pointer and record.strict == 0
@@ -1178,7 +1189,14 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
         return found
     }
 
-    let goal    = isView ? record.element : type
+    let goal = isView ? record.element : type
+    if body.isAssuming and not body.has(.Assume) and kind == .Any and not isView
+    {
+        // Without its guard, the value is taken for one of this type.
+        body.failures += 1
+        return body.detach(Operand.place(type, body.pair(held).first))
+    }
+
     let address = isPart ? ownerOf(body, value, goal, node) : viewOf(body, held, goal, isWritten)
     let zero    = builder.constant(.I64, 0)
     var isFound = builder.compare(.Ne, .I64, address, zero)
@@ -1228,7 +1246,9 @@ private func goesThrough(program: *Program, source, target: TypeId, path: *ViewP
 }
 
 // Returns whether a pointer to a part of a struct can only become another one by looking at the whole.
-func isDynamicCast(program: *Program, source, target: TypeId)->bool
+//
+// With `isKnown`, the whole is not another one than the type of the pointer tells.
+func isDynamicCast(program: *Program, source, target: TypeId, isKnown = false)->bool
 {
     var offset = 0_u64
     let from   = deref program.types.get(source)
@@ -1267,8 +1287,9 @@ func isDynamicCast(program: *Program, source, target: TypeId)->bool
 
     completeType(program, result.element)
     return from.element != result.element and
+           program.types.kindOf(result.element) == .Struct and
            not findBase(program, from.element, result.element, ref offset) and
-           findBase(program, result.element, from.element, ref offset)
+           (not isKnown or findBase(program, result.element, from.element, ref offset))
 }
 
 // Tells whether a dynamic value has no value, or holds a null pointer of type `type`.

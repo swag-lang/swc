@@ -654,67 +654,93 @@ private func runMath(request: *InterpreterHostCall, call: u8)
 // Reports why an evaluation did not end by itself.
 private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->Operand
 {
-    let program = body.program
     var reason: String
     switch result.status
     {
-    case .Trapped:
-        switch result.trap
-        {
-        case .Unreachable:  reason = "it reaches code marked 'unreachable'"
-        case .Assert:       reason = "a condition it asserts is false, or it does not handle an error"
-        case .Bounds:       reason = "an index is out of range"
-        case .DivideByZero: reason = "it divides an integer by zero"
-        case .Overflow:     reason = "an integer operation overflows"
-        case .NullAddress:  reason = "it uses a null address"
-        case .InvalidCast:  reason = "a dynamic cast does not match the concrete type"
-        case .Domain:       reason = "an argument is outside the domain of a mathematical function"
-        case .WrongCase:    reason = "it reads a tagged union as another case than the active one"
-        case .Breakpoint:   reason = "it reaches a breakpoint"
-        }
-
-    case .OutOfBudget:
-        reason = Format.toString("it does not end after % million instructions", StepLimit / 1_000_000)
-
-    case .StackOverflow:
-        reason = "its calls nest too deeply"
-
-    case .BadAddress:
-        reason = "it uses the address of memory it does not own"
-
-    case .HostMissing:
-        reason = "it calls a function that only the running program has"
-
-    case .BadCall:
-        reason = "it calls an address that is not a function"
-
-    default:
-        reason = "it was stopped"
+    case .Trapped:       return reportTrap(body, result.trap, result.position, node)
+    case .OutOfBudget:   reason = Format.toString("it does not end after % million instructions", StepLimit / 1_000_000)
+    case .StackOverflow: reason = "its calls nest too deeply"
+    case .BadAddress:    reason = "it uses the address of memory it does not own"
+    case .HostMissing:   reason = "it calls a function that only the running program has"
+    case .BadCall:       reason = "it calls an address that is not a function"
+    default:             reason = "it was stopped"
     }
 
     body.report(.SemaErrCompilerError, node, {"because", reason})
-    let unit = ref program.units[body.unit]
-    let last = unit.base + unit.source.count()
-    if result.position >= unit.base and result.position < last
+    let place = stopPlace(body.program, result.position)
+    if place.token != NoToken
     {
-        noteNode(program, body.unit, result.position - unit.base)
+        body.program.reportToken(place.unit, .SemaNoteNotConstant, place.token)
     }
 
     return Operand.error()
 }
 
-// Notes the token at a position, where an evaluation stopped.
-private func noteNode(program: *Program, unit: u32, position: u32)
+private struct StopPlace
 {
-    let tokens = ref program.units[unit].syntax.tokens
-    for i in tokens.items.count
+    unit:  u32
+    token: TokenId = NoToken
+}
+
+// Finds the token where an evaluation stopped, unless it is in a library of the compiler.
+private func stopPlace(program: *Program, position: u32)->StopPlace
+{
+    for ref unit, i in program.units where not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
     {
-        if tokens.items[i].start == position
+        for ref token, j in unit.syntax.tokens.items where token.start == position - unit.base
         {
-            program.reportToken(unit, .SemaNoteNotConstant, cast(u32, i))
-            return
+            return {cast(u32, i), cast(u32, j)}
         }
     }
+
+    return {}
+}
+
+// Returns what a trap means, in the words of the runtime.
+func trapText(trap: IrTrap)->string
+{
+    switch trap
+    {
+    case .Unreachable:  return "code marked as unreachable was reached"
+    case .Assert:       return "assertion does not hold"
+    case .Bounds:       return "index is outside the collection"
+    case .DivideByZero: return "division by zero"
+    case .Overflow:     return "integer overflow"
+    case .NullAddress:  return "value is null"
+    case .InvalidCast:  return "dynamic cast does not match the concrete type"
+    case .Domain:       return "argument is outside the accepted domain"
+    case .WrongCase:    return "cannot access the payload because a different tagged-union case is active"
+    case .Uncaught:     return "uncaught runtime error"
+    case .Breakpoint:   return "a breakpoint was reached without a debugger"
+    }
+}
+
+// Returns the message that reports a trap.
+func trapMessage(trap: IrTrap)->DiagnosticId
+{
+    switch trap
+    {
+    case .Assert:   return .SemaErrAssertFailed
+    case .Uncaught: return .SemaErrCompilerPanic
+    default:        return .SafetyErrRuntime
+    }
+}
+
+// Reports a trap at the token where the evaluation stopped, or at the expression that asked for it.
+private func reportTrap(body: *Body, trap: IrTrap, position: u32, node: NodeId)->Operand
+{
+    let id    = trapMessage(trap)
+    let place = stopPlace(body.program, position)
+    if place.token != NoToken
+    {
+        body.program.reportToken(place.unit, id, place.token, {"because", trapText(trap)})
+    }
+    else
+    {
+        body.report(id, node, {"because", trapText(trap)})
+    }
+
+    return Operand.error()
 }
 
 // ------------------------------------------------------------------------------------------------

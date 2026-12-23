@@ -140,7 +140,7 @@ private impl CallOrder
 //
 // Callees must be optimized before their callers, which [[Compiler.CallOrder]] gives. What comes
 // from a callee takes the position of the call, the only one that belongs to the source of the
-// caller.
+// caller. What can stop the program keeps its own, so that a stop is reported where it happens.
 struct Inliner
 {
     private
@@ -533,7 +533,11 @@ private impl Inliner
     mtd emit(call, inst: IrInst)
     {
         .code.add(inst)
-        .code.backPtr().position = call.position
+        let canStop = inst.op == .Trap or traitsOf(inst.op) & .Divides
+        if not canStop or inst.position == 0 or inst.position == NoValue
+        {
+            .code.backPtr().position = call.position
+        }
     }
 }
 

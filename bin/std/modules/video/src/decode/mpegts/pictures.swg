@@ -43,6 +43,9 @@ interface IPictureParser
     // it returns `UnitRole.Picture`. `sample` is the index the next picture will get.
     mtd readUnit(unit: *const CodedUnit, sample: u32, current, next: *PictureHeader)->UnitRole fail
 
+    // Adds the closed captions that a unit holds to `captions`.
+    mtd readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
+
     // Records that the picture described last enters the index.
     mtd acceptPicture()
 
@@ -95,6 +98,7 @@ struct PictureIndex
     lastSync:  PictureHeader
     group:     u32
     dropped:   u64     // Pictures left out because they could not be decoded.
+    captions:  maybe *Subtitle.CaptionData     // Takes the closed captions of the pictures, when they are wanted.
     leftOut:   u32     // Reference pictures among them since the last one of the index, after its sync picture.
 
     // The gradual refreshes a decode can start from. The last one can still be in progress, and the
@@ -185,6 +189,12 @@ impl PictureIndex
             .code     = unit.code()
         }
 
+        if let captions = .captions
+        {
+            captions.picture = cast(u32, .frames.count)
+            .parser.readCaptions(unit, captions)
+        }
+
         if unit.payload + unit.size - .start > MaxAnnexAccessUnit
         {
             fail UnsupportedFormatError{"video stream picture exceeds the size limit"}
@@ -237,6 +247,15 @@ impl PictureIndex
         let start   = .start
         .hasPicture = false
         .hasUnits   = false
+
+        // The captions of a picture that is left out go with it.
+        defer
+        {
+            if let captions = .captions
+            {
+                captions.keepPictures(.frames.count)
+            }
+        }
 
         // Nothing indexed so far is a reference for it.
         if picture.changesSequence and not .needsSync
@@ -397,6 +416,22 @@ impl PictureIndex
         try .parser!.openStream(stream, #move .frames)
     }
 
+    // Ends the index of a part of a stream, whose last picture can be cut.
+    mtd leaveOutLast()
+    {
+        if not .finish()
+        {
+            return
+        }
+
+        discard .frames.popBack()
+        discard .timings.popBack()
+        while not .refreshes.isEmpty() and .refreshes.back().ready >= .frames.count
+        {
+            discard .refreshes.popBack()
+        }
+    }
+
     // Leaves out the last group of a stream that goes on, whose pictures are not all there.
     //
     // The pictures stored before a sync picture are shown before the ones stored after it, so what
@@ -490,13 +525,46 @@ impl PictureIndex
         return rate.isValid() ? cast(s64, ClockRate) * rate.denominator() / rate.numerator() : cast(s64, ClockRate) / 25
     }
 
-    // Moves every picture to the timeline all tracks share.
-    mtd resolveTimes(clock: *const ProgramClock)
+    // Returns when each picture is shown, in seconds, or a negative time for one that is not. The
+    // pictures must have their final times.
+    mtd const displaySeconds()->Array!{f64}
     {
+        var result: #returntype
+        result.reserve(.frames.count)
+        for ref frame in .frames
+        {
+            result.add(frame.presentationTime == NoDisplaySampleTime ? -1 : cast(f64, frame.presentationTime) / cast(f64, ClockRate))
+        }
+
+        return result
+    }
+
+    // Moves every picture to the timeline all tracks share.
+    //
+    // `marks` receives the clock of one picture out of `interval`, and of the first one of each clock.
+    mtd resolveTimes(clock: *const ProgramClock, marks: *Array!{ClockMark}, interval: u64)
+    {
+        var count = interval
+        var epoch = 0_u32
         for ref frame, index in .frames
         {
             let timing = .timings[index]
-            frame.presentationTime = timing.isHidden ? NoDisplaySampleTime : clock.resolve({timing.epoch, frame.presentationTime})
+            if timing.isHidden
+            {
+                frame.presentationTime = NoDisplaySampleTime
+                continue
+            }
+
+            let time = clock.resolve({timing.epoch, frame.presentationTime})
+            if count >= interval or timing.epoch != epoch
+            {
+                marks.add({frame.offset, time, time - frame.presentationTime})
+                count = 0
+                epoch = timing.epoch
+            }
+
+            count += 1
+            frame.presentationTime = time
         }
 
         .timings.free()

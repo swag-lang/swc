@@ -22,6 +22,7 @@ private const ChapterLevels = 16_u32
 struct ChapterMarks
 {
     editions:           Array!{Array!{Video.ChapterInfo}}     // The container's default edition comes first.
+    elsewhere:          Array!{String}     // Chapters that play another file, by title.
     edition:            u64
     hasSkippedChapters: bool     // Some chapters start outside the film.
     hasOverlaps:        bool     // Some chapters end after the following one of their level starts.
@@ -52,6 +53,12 @@ impl ChapterMarks
         var source = NoChapter
         for chapter in chapters where not chapter.isHidden and chapter.isEnabled
         {
+            if chapter.isElsewhere
+            {
+                result.elsewhere.add(chapter.title.isEmpty() ? Format.toString("%", chapter.id) : chapter.title)
+                continue
+            }
+
             if chapter.startSeconds < 0 or duration > 0 and chapter.startSeconds >= duration
             {
                 result.hasSkippedChapters = true
@@ -198,6 +205,7 @@ private struct ChapterOptions
     #[CommandLine.ArgParams(help: "Number of the chapter, from 1.")]
     chapter: u64
 }
+
 private struct EditionOptions
 {
     #[CommandLine.ArgParams(help: "Number of the edition, from 1.")]
@@ -372,6 +380,11 @@ impl Panel
             page.addAction(warning, func() {}, disabled: true, icon: .theme().icon(.Warning, icon))
         }
 
+        for title in .chapters.elsewhere
+        {
+            page.addAction(Format.toString(local.ui_ChapterElsewhere, title), func() {}, disabled: true, icon: .theme().icon(.Warning, icon))
+        }
+
         if .chapters.editions.count > 1
         {
             page.addLink(local.ui_OptionEdition,
@@ -413,7 +426,7 @@ impl Panel
     mtd describeChapterInformation(sheet: *InfoSheet)
     {
         let warning = .chapters.warning()
-        if .chapters.editions.isEmpty() and not warning.count
+        if .chapters.editions.isEmpty() and .chapters.elsewhere.isEmpty() and not warning.count
         {
             return
         }
@@ -424,6 +437,11 @@ impl Panel
         {
             let name = .chapters.editions.count > 1 ? ChapterMarks.editionTitle(index) : String.from(local.ui_ChapterCount)
             sheet.addReading(name, Format.toString("%", .chapters.editions[index].count))
+        }
+
+        for title in .chapters.elsewhere
+        {
+            sheet.addNote(Format.toString(local.ui_ChapterElsewhere, title))
         }
 
         if warning.count

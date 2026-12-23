@@ -146,10 +146,11 @@ func soundSample(sound: *const SoundFile, seconds: f64)->u64
 // are half the bytes of the packed picture they would have become.
 struct Slot
 {
-    planes: PlanarFrame
-    image:  Image     // Used only by a stream whose codec does not reconstruct planes.
-    index:  u64
-    shown:  {width, height: s32}     // Size the picture is shown at.
+    planes:   PlanarFrame
+    image:    Image     // Used only by a stream whose codec does not reconstruct planes.
+    index:    u64
+    shown:    {width, height: s32}     // Size the picture is shown at.
+    position: FramePosition            // Where a picture past the indexed part stands, provisional then.
 }
 
 // Plays a movie with its sound and subtitle tracks, decoding pictures ahead of the clock on a worker thread.
@@ -246,6 +247,7 @@ struct Panel
     transportInset:      f32
     subtitleInsetMotion: AnimationHandle
     subtitleTrackIndex:  u32 = NoSubtitle
+    subtitleTextCount:   u32     // Text tracks the film had when that index was right.
     subtitleReady:       bool
     subtitleLastSeconds: f64 = -1
     subtitleNextChange:  f64
@@ -292,6 +294,11 @@ struct Panel
     damaged:     FrameRange     // Frames the producer last went past because the film has no picture for them.
     damagedRuns: u32            // Damaged ranges met since the last picture that decoded.
     hasDecoded:  bool           // A picture of this film decoded.
+    awaitsIndex: bool           // A provisional picture was decoded: nothing follows before it has its rank.
+
+    // The provisional picture on screen, while the index of the film does not reach it. The clock and
+    // the sound wait there.
+    provisional: FramePosition
 
     // Last position read from the sound. Playback re-anchors on it only when it moves, so a
     // stalled output device cannot stop the picture.
@@ -1580,6 +1587,7 @@ private impl Panel
         .subtitleReady       = true
         .subtitleSource      = .subtitleOverlay.sidecars.isEmpty() ? .Embedded : .Sidecar
         .subtitleTrackIndex  = 0
+        .subtitleTextCount   = .video.subtitleTrackCount()
         .subtitleLastSeconds = -1
         .refreshControls()
         .refreshInformation()

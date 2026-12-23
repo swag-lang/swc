@@ -185,6 +185,22 @@ impl IPictureParser for HevcParser
         }
     }
 
+    mtd impl readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
+    {
+        if unit.head.count <= 2
+        {
+            return
+        }
+
+        let kind = (unit.head[0] >> 1) & 63
+        if kind == Hevc.NalPrefixSei or kind == Hevc.NalSuffixSei
+        {
+            var rbsp: Array!{u8}
+            unescapeRbsp(ref rbsp, unit.head[2 until unit.head.count])
+            captions.addMessages(rbsp.toSlice())
+        }
+    }
+
     mtd impl acceptPicture() { .sets.accept(.sequence); }
 
     mtd impl restart()

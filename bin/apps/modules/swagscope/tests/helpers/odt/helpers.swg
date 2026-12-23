@@ -25,6 +25,7 @@ func longOdtText(body: string = "", styles: string = "")->String
         text += Format.toString("""<text:p text:style-name="Body">Paragraph % goes on with <text:span>its own words</text:span> to the end of a line.</text:p>""", i)
     }
 
+    text += "<text:h text:outline-level=\"1\">The end of the long text</text:h>"
     return odtTestPackage(text, styles)
 }
 

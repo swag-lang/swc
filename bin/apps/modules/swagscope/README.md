@@ -346,6 +346,7 @@ are also available.
   relative sizes, spacing, indents and paper colors; headings populate the filterable outline.
   Bookmarks and internal links stay within the document. Repeated table cells/rows retain their
   reading order. Footnotes, endnotes and comments link to their place in the text and back.
+  A long text shows its first pages while the rest is read.
   Tracked changes show their markup or their accepted projection, with next and previous change
   navigation. Unsupported pictures and embedded objects are labelled. External resources and
   macros never load or execute. Master-page columns, column and

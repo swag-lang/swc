@@ -1,6 +1,6 @@
 #global private
 
-using Core, Viewers
+using Core, Gui, Viewers
 
 // A long text opens on its first blocks, in the markup of the whole text.
 #test
@@ -63,4 +63,27 @@ using Core, Viewers
     defer discard catch File.delete(path)
     let opening = expect Odt.Document.loadOpening(path)
     Swag.require(Utf8.endsWith(odtOpeningText(ref opening), "Paragraph 3 of the first page</span></p>"))
+}
+
+// The reader shows the opening while the whole text is read, and ends on the whole text.
+#test
+{
+    let path = longOdtText()
+    defer discard catch File.delete(path)
+    var host: Testing.HeadlessHost
+    let window = createFramedViewerWindow(ref host, true)
+    window.openFile(path)
+    completeViewerWindowClassification(ref host, window)
+    let panel = assume cast(*Odt.Panel, window.currentView)
+    completeViewerBackgroundLoad(ref host, ref panel.opening)
+    if panel.load.isPending()
+    {
+        Swag.require(panel.view!.isLoading() and panel.view.headings().count == 1)
+    }
+
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(not panel.view!.isLoading() and panel.document.paragraphs > 9000)
+    Swag.require(panel.view.headings().count == 2 and
+                 panel.outline!.headings.count == 2 and
+                 window.instances[window.activeChoiceIndex].failureReason.isEmpty())
 }

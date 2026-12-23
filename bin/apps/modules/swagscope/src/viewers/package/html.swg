@@ -6,23 +6,24 @@ using Core
 // Appends package text as HTML without allowing source content to introduce markup.
 func appendHtmlEscaped(result: *String, source: string)
 {
-    var plain = 0_u64
-    for value, at in cast([..] const u8, source)
+    // Most text needs no escape at all, so what lies between two escapes is copied whole.
+    var copied = 0_u64
+    for value, index in source
     {
-        var entity: string
+        var escape: string = ""
         switch value
         {
-        case '&': entity = "&amp;"
-        case '<': entity = "&lt;"
-        case '>': entity = "&gt;"
-        case '"': entity = "&quot;"
+        case '&': escape = "&amp;"
+        case '<': escape = "&lt;"
+        case '>': escape = "&gt;"
+        case '"': escape = "&quot;"
         default:  continue
         }
 
-        deref result += source[plain until at]
-        deref result += entity
-        plain        = at + 1
+        deref result += source[copied until index]
+        deref result += escape
+        copied       = index + 1
     }
 
-    deref result += source[plain to]
+    deref result += source[copied to]
 }

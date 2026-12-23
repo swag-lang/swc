@@ -158,7 +158,7 @@ using Core, Core.Math
 }
 
 // The silver panel must redirect blue light from a visible strip, a spot or a cove.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

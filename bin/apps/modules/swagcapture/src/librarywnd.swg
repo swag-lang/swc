@@ -1814,8 +1814,7 @@ impl LibraryWnd
                 .target   = me
                 if state.updatedFields.has(.Shortcut)
                 {
-                    .detail     = state.shortcut
-                    .monoDetail = true
+                    .shortcut = state.shortcut
                 }
 
                 .checked   = state.updatedFields.has(.Checked) and state.checked
@@ -1884,8 +1883,7 @@ impl LibraryWnd
             }
 
             let id = RatingCommandIds[stars]
-            .detail     = me.keyShortcutName(id)
-            .monoDetail = true
+            .shortcut   = me.keyShortcutName(id)
             .id         = id
             .target     = me
         }

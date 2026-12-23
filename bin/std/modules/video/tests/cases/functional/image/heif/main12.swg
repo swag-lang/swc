@@ -55,6 +55,30 @@ func expectedMain12(width, height: s32, sourceWidth = 96_s32, sourceHeight = 64_
     return #move expected
 }
 
+struct HighRangeReference
+{
+    primaries, transfer: u8
+    light: [4] Math.Vector3
+}
+
+// Linear light of four pixels. A separate program computed it from the reference samples and the
+// curves and primaries of the recommendations.
+const HighRangeReferences: [3] HighRangeReference = [
+    HighRangeReference{9, 16, [{-0.0005954, 0.0011208, 0.0001035}, {0.42417, -0.031842, -0.0025552}, {-0.2663, 0.99212, 0.40853}, {-0.0054787, 0.01055, -0.0008438}]},
+    HighRangeReference{9, 18, [{-0.0018859, 0.0035271, 0.0005031}, {0.23841, -0.017996, 0.0065595}, {0.065138, 0.36587, 0.24789}, {-0.012509, 0.024045, -0.0015986}]},
+    HighRangeReference{1, 16, [{0, 0.0009907, 0.0001816}, {0.25553, 0, 0.0018618}, {0.1773, 0.89853, 0.44884}, {0, 0.0093129, 0.000083}]}]
+
+func requireLight(image: *const Image, x, y: s32, expected: Math.Vector3)
+{
+    var line = image.cropped(x, y, 1, 1)
+    line.convertTo(.RGBAF32)
+    let light = cast([*] const f32, line.pixels.storage())
+    for value, channel in [expected.x, expected.y, expected.z]
+    {
+        Swag.require(Math.abs(light[channel] - value) <= 0.0002 + 0.002 * Math.abs(value))
+    }
+}
+
 #test
 {
     Heif.registerImageDecoder()
@@ -100,23 +124,74 @@ func expectedMain12(width, height: s32, sourceWidth = 96_s32, sourceHeight = 64_
     let path  = videoFixturePath(Main12Still)
     var bytes = expect File.readAllBytes(path)
 
-    // The primary item's nclx property originally describes BT.709 transfer characteristics.
-    const Transfer = 0xA3E_u64
-    Swag.require(bytes[Transfer] == 0 and bytes[Transfer + 1] == 1)
-    var error: Swag.Error
-    for transfer in [16_u8, 18]
+    // The primary item's nclx property originally describes BT.709 primaries and transfer characteristics.
+    const Primaries = 0xA3C_u64
+    const Transfer  = 0xA3E_u64
+    Swag.require(bytes[Primaries + 1] == 1 and bytes[Transfer] == 0 and bytes[Transfer + 1] == 1)
+    let positions: [4] Point = [{0, 0}, {17, 5}, {50, 33}, {95, 63}]
+    for reference in HighRangeReferences
     {
-        bytes[Transfer + 1] = transfer
-        discard catch Image.decode(path, bytes.toSlice()) into error
-        Swag.require(error.value() is UnsupportedFormatError)
-        let details = cast(*const UnsupportedFormatError, unwrap error.value().buffer)
-        Swag.require(details.message == "HEIF image uses an HDR transfer function")
+        bytes[Primaries + 1] = reference.primaries
+        bytes[Transfer + 1]  = reference.transfer
+        var image = expect Image.decode(path, bytes.toSlice())
+        Swag.require(image.width == 96 and image.height == 64 and image.pixelFormat == .RGBF16)
+        for position, index in positions
+        {
+            requireLight(ref image, cast(s32, position.x), cast(s32, position.y), reference.light[index])
+        }
     }
 
-    discard catch Image.load(videoFixturePath("edited-hevc-main12-hlg.heic")) into error
+    bytes[Primaries + 1] = 22
+    var error: Swag.Error
+    discard catch Image.decode(path, bytes.toSlice()) into error
     Swag.require(error.value() is UnsupportedFormatError)
-    let details = cast(*const UnsupportedFormatError, unwrap error.value().buffer)
-    Swag.require(details.message == "HEIF image uses an HDR transfer function")
+}
+
+#test
+{
+    // The transfer function comes from the coded picture when the container does not declare it.
+    Heif.registerImageDecoder()
+    let path  = videoFixturePath("edited-hevc-main12-hlg.heic")
+    let image = expect Image.load(path)
+    let probe = expect Image.load(path, {decodePixels: false})
+    Swag.require(image.width == 32 and image.height == 32 and image.pixelFormat == .RGBF16)
+    Swag.require(probe.pixelFormat == .RGBF16 and not probe.pixels.count)
+}
+
+#test
+{
+    // Grids share the conversion, and opacity stays outside of it.
+    Heif.registerImageDecoder()
+    for name in [Main12Still, Main12Grid, Main12Alpha]
+    {
+        let path           = videoFixturePath(name)
+        var bytes          = expect File.readAllBytes(path)
+        let still          = expect Image.load(path)
+        var patched        = false
+        let marker: [8] u8 = ['c', 'o', 'l', 'r', 'n', 'c', 'l', 'x']
+        for i in bytes.count - 11 where Slice.equals(bytes.toSlice()[i until i + 8], marker)
+        {
+            bytes[i + 9]  = 9
+            bytes[i + 11] = 16
+            patched       = true
+        }
+
+        Swag.require(patched)
+        let image = expect Image.decode(path, bytes.toSlice())
+        Swag.require(image.width == still.width and image.height == still.height)
+        Swag.require(image.pixelFormat == (name == Main12Alpha ? .RGBAF16 : .RGBF16))
+        requireLight(ref image, 17, 5, HighRangeReferences[0].light[1])
+        requireLight(ref image, 50, 33, HighRangeReferences[0].light[2])
+        if name == Main12Alpha
+        {
+            var opacity = image
+            opacity.convertTo(.RGBA8)
+            for i in cast(u64, image.width) * cast(u64, image.height)
+            {
+                Swag.require(opacity.pixels[4 * i + 3] == still.pixels[4 * i + 3])
+            }
+        }
+    }
 }
 
 #test

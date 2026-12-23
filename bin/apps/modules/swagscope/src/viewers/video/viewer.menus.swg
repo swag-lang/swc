@@ -26,7 +26,7 @@ impl Panel
         let copyIcon  = theme.icon(.Copy, theme.metrics.menuPopup_IconSize)
         with let menu = MenuCtrl.createPopup(me, owner: me)
         {
-            .addItem(texts().cmd_CopyFrame, FrameAction.Copy, copyIcon, rightName: me.keyShortcutName("scope.video.copyFrame", Input.formatKeyShortcut(.Control, .C)), disabled: not me.canCopyFrame())
+            .addItem(texts().cmd_CopyFrame, FrameAction.Copy, copyIcon, shortcut: me.keyShortcutName("scope.video.copyFrame", Input.formatKeyShortcut(.Control, .C)), disabled: not me.canCopyFrame())
             .addItem(texts().cmd_SaveFrame, FrameAction.Save, theme.icon(.SaveAs, theme.metrics.menuPopup_IconSize), disabled: not me.canSaveFrame())
             .addSeparator()
             .addItem(texts().cmd_InspectFrame, FrameAction.Inspect, theme.icon(.Information, theme.metrics.menuPopup_IconSize), disabled: not me.hasFrame)
@@ -362,7 +362,7 @@ impl Panel
 
         .helpLine.clearHints()
         .helpLine.addHint(Input.formatKeyShortcut(.None, .Space), texts().hint_Pause)
-        .helpLine.addHint(texts().hint_Arrows, texts().hint_Seek)
+        .helpLine.addHint("← →", texts().hint_Seek)
         .helpLine.addHint(Input.formatKeyShortcut(.Control, .Space), appStrings().ui_HintLens)
         .helpLine.show()
     }

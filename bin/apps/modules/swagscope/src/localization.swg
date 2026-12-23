@@ -26,7 +26,9 @@ struct AppStrings
     scene_Scenes:               string = "Tabs · %"
     scene_SceneList:            string = "Tabs"
     scene_Current:              string = "current tab"
-    scene_SwitchHint:           string = "Ctrl Tab next · Ctrl Shift Tab previous · release to open"
+    scene_SwitchNext: string = "next"     // What Ctrl Tab does while the list of views is open.
+    scene_SwitchPrevious: string = "previous"     // What Ctrl Shift Tab does there.
+    scene_SwitchOpen: string = "release to open"     // What letting go of Ctrl does there.
     scene_Files:                string = "% Files"
     scene_Videos:               string = "% Videos"
     scene_Layout:               string = "Layout"
@@ -357,7 +359,7 @@ struct AppStrings
     ui_Viewer:                          string = "Viewer"                                      // Tooltip of the viewer selector.
     ui_SameKind:                        string = "Only Files of the Same Kind"                 // Tooltip of the folder-navigation filter toggle.
     ui_Options:                         string = "Options"                                     // Tooltip of the button opening the options of a viewer.
-    ui_TipMute:                         string = "Mute or Unmute (M)"                          // Tooltip of the mute button of a player.
+    ui_TipMute:                         string = "Mute or Unmute"                          // Tooltip of the mute button of a player.
     ui_Volume:                          string = "Volume"                                      // Tooltip of the volume slider of a player, and its row among the options.
     ui_PlayMode:                        string = "Play Mode"                                   // Tooltip of the play-mode button, and its row among the options.
     ui_PlayOnce:                        string = "Stop at the End"                             // Play-mode entry leaving a played file where it ended.
@@ -394,10 +396,10 @@ struct AppStrings
     ui_PreviousPage:                    string = "Previous Page"
     ui_NextPage:                        string = "Next Page"
     ui_SpeedNormal:                     string = "Normal"     // The source playback rate of a medium.
-    ui_CloseSearch:                     string = "Close Search (Esc)"
+    ui_CloseSearch:                     string = "Close Search"
     ui_Search:                          string = "Find in document"                                                   // Placeholder of the search field.
-    ui_SearchPrevious:                  string = "Previous Match (Shift F3)"                                          // Tooltip of the previous-match button.
-    ui_SearchNext:                      string = "Next Match (F3)"                                                    // Tooltip of the next-match button.
+    ui_SearchPrevious:                  string = "Previous Match"                                          // Tooltip of the previous-match button.
+    ui_SearchNext:                      string = "Next Match"                                                    // Tooltip of the next-match button.
     ui_SearchCancel:                    string = "Cancel Search"                                                      // Tooltip of the button that stops a running file scan.
     ui_SearchOptions:                   string = "Search Options"                                                     // Tooltip of the search-options menu button.
     ui_SearchMode:                      string = "Search"                                                             // Shared query mode that finds occurrences.

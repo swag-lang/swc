@@ -293,6 +293,14 @@ public impl FontCache
         }
     }
 
+    // Adopts the fallback policy of `other`, as [[Pixel.FontCache.setFallbackTypeFaces]] would set it.
+    //
+    // A cache measuring text on another thread then resolves the same faces as the one drawing it.
+    mtd copyFallback(other: *const FontCache)
+    {
+        .setFallbackTypeFaces(other.fallbackTypeFaces.toSlice(), other.useSystemFallback)
+    }
+
     // Releases every glyph cache and font view owned by this cache.
     //
     // Uses the same cleanup contract as [[Pixel.FontCache.clear]].

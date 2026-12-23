@@ -6,11 +6,9 @@ using Core, Gui, Audio
 // Visible strings of the video viewer.
 struct Texts
 {
-    ui_TipPlay:                string = "Play (Space)"                                            // Tooltip while playback is stopped or paused.
-    ui_TipPause:               string = "Pause (Space)"                                           // Tooltip while playback is running.
+    ui_TipPlay:                string = "Play"                                            // Tooltip while playback is stopped or paused.
+    ui_TipPause:               string = "Pause"                                           // Tooltip while playback is running.
     ui_TipStop:                string = "Stop"                                                    // Tooltip of the stop button.
-    ui_TipBackward:            string = "Back 10 Seconds (Left) · Ctrl Left: previous frame"      // Tooltip of the backward seek button.
-    ui_TipForward:             string = "Forward 10 Seconds (Right) · Ctrl Right: next frame"     // Tooltip of the forward seek button.
     ui_TipSeek:                string = "Seek"                                                    // Tooltip of the playback timeline.
     ui_TipTracks:              string = "Audio and Subtitles"                                     // Tooltip of the track settings button.
     ui_TipOptions:             string = "Playback Options"                                        // Tooltip of the playback options button.
@@ -21,7 +19,7 @@ struct Texts
     cmd_LoadSubtitles:         string = "Load Subtitles…"
     cmd_GoToTime:              string = "Go to Time…"
     cmd_GoToFrame:             string = "Go to Frame…"
-    ui_TipTime:                string = "Go to Time… (Ctrl G)"
+    ui_TipTime:                string = "Go to Time…"
     cmd_CopyFrame:             string = "Copy Frame"
     cmd_SaveFrame:             string = "Save Frame…"
     cmd_InspectFrame:          string = "Inspect Displayed Frame…"
@@ -85,7 +83,6 @@ struct Texts
     ui_FrameSaved:             string = "Frame saved."
     ui_FramePng:               string = "PNG Image"
     hint_Pause:                string = "play or pause"
-    hint_Arrows:               string = "← →"
     hint_Seek:                 string = "10 seconds"
     ui_OptionSpeed:            string = "Speed"                    // Option choosing the playback rate.
     ui_OptionAudio:            string = "Audio Track"              // Option choosing the sound track.

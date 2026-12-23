@@ -92,18 +92,16 @@ impl LensEntries
             state.checked = .resolved.checked
         }
 
-        if not .resolved.detail.isEmpty()
+        if not .resolved.shortcut.isEmpty()
         {
-            if .resolved.monoDetail
-            {
-                state.updatedFields.add(.Shortcut)
-                state.shortcut = .resolved.detail
-            }
-            else if .resolved.disabled
-            {
-                state.updatedFields.add(.Reason)
-                state.reason = .resolved.detail
-            }
+            state.updatedFields.add(.Shortcut)
+            state.shortcut = .resolved.shortcut
+        }
+
+        if .resolved.disabled and not .resolved.monoDetail and not .resolved.detail.isEmpty()
+        {
+            state.updatedFields.add(.Reason)
+            state.reason = .resolved.detail
         }
 
         state.accepted = true
@@ -161,12 +159,13 @@ impl LensEntries
     // A stable `bindId` identifies the GUI command and `defaultKey` records its chord.
     // Set `answered` when the viewer has already resolved the query, as for a typed position.
     // `help` describes what a named command does. Without `listed`, the command keeps its name and
-    // its key but shows in the console alone, because a command of the window already offers it.
+    // its key but shows nowhere, because a command of the window already offers it: only its whole
+    // name typed in the console finds it.
     #[Swag.Discardable]
     mtd add(title: string, icon: ThemeIcons, run: func||(), checked = false, disabled = false, shortcut: string = "", defaultKey: KeyShortcut = {}, bindId: WndId = "", answered = false, help: string = "", listed = true)->maybe *Lens.Entry
     {
         if not listed and
-           .prefix != .Action and
+           not (.prefix == .Action and .query == bindId) and
            not .requestedId.count and
            not .collectingShortcuts and
            not .collectingCommands
@@ -223,8 +222,7 @@ impl LensEntries
                 .alternateDefaultKey = {modifiers: defaultKey.modifiers, key: .Subtract}
             }
 
-            .detail     = defaultKey.key == .None ? String.from(shortcut) : Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key)
-            .monoDetail = true
+            .shortcut = defaultKey.key == .None ? String.from(shortcut) : Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key)
         }
 
         return entry
@@ -262,11 +260,10 @@ impl LensEntries
                 return false
             }
 
-            .resolved.title      = title
-            .resolved.disabled   = disabled
-            .resolved.detail     = defaultKey.key != .None ? Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key) : String{}
-            .resolved.monoDetail = true
-            .resolvedIcon        = icon
+            .resolved.title    = title
+            .resolved.disabled = disabled
+            .resolved.shortcut = defaultKey.key != .None ? Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key) : String{}
+            .resolvedIcon      = icon
             return true
         }
 
@@ -282,8 +279,7 @@ impl LensEntries
                 entry.defaultKey.modifiers = defaultKey.modifiers
                 if defaultKey.key != .None
                 {
-                    entry.detail     = Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key)
-                    entry.monoDetail = true
+                    entry.shortcut = Input.formatKeyShortcut(defaultKey.modifiers, defaultKey.key)
                 }
             }
         }
@@ -357,8 +353,8 @@ impl LensEntries
             entry.disabled   = state.disabled
             entry.critical   = state.renderingHint.has(.Critical)
             entry.bindId     = id
-            entry.detail     = state.disabled and not state.reason.isEmpty() ? state.reason : state.shortcut
-            entry.monoDetail = not state.disabled or state.reason.isEmpty()
+            entry.shortcut   = state.shortcut
+            entry.detail     = state.disabled ? state.reason : String{}
             for shortcut in target.keyShortcuts where shortcut.id == id
             {
                 entry.defaultKey = shortcut

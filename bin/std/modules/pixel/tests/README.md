@@ -228,3 +228,12 @@ folder, reduced to 64x64 with a box filter. FlightHelmet is CC0-1.0 (Gary Hsu, 2
 [KTX-Software](https://github.com/KhronosGroup/KTX-Software), unmodified, and
 `png/ktxsoftware-alpha-simple.png` is its source `tests/resources/input/png/alpha_simple.png`.
 They are Apache-2.0, Copyright The Khronos Group Inc.
+
+### Fujifilm X-Trans mosaic
+
+`raf/xtrans-lossless.raf` is a synthetic RAF without an embedded JPEG. A separate encoder wrote its
+792x12 mosaic of 14 bits with the lossless strip compression of Fujifilm cameras. The sample at
+column `x` and row `y` is `(1024 + 7*x + 31*y + ((13*x*x + 97*y) & 63) + s) & 16383`, where `s` is 9000
+when the remainder of `x*y` by 211 is 17, and zero otherwise. The file is 14,680 bytes with SHA-256
+`6ca433fa1d276b84bade822b8c5844cceb8052ee4eca2da9f30d5812e88b8e28`.
+It uses the same license as this repository.

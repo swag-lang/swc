@@ -636,6 +636,30 @@ impl Theme
         .setupDefaultFonts(ref resources)
     }
 
+    // Borrows the typefaces of `other` to measure text against another font storage, such as the
+    // one a worker owns. Typefaces are shared by every thread; the fonts made from them are not.
+    internal mtd shareTypeFaces(other: *const Theme, fonts: *FontCache)
+    {
+        .fonts                      = fonts
+        .metrics                    = other.metrics
+        .res.cjkTypeFace            = other.res.cjkTypeFace
+        .res.cjkTypeFaceResolved    = other.res.cjkTypeFaceResolved
+        .res.defaultTypeFaceR       = other.res.defaultTypeFaceR
+        .res.defaultTypeFaceB       = other.res.defaultTypeFaceB
+        .res.defaultTypeFaceI       = other.res.defaultTypeFaceI
+        .res.defaultTypeFaceBI      = other.res.defaultTypeFaceBI
+        .res.defaultTypeFaceL       = other.res.defaultTypeFaceL
+        .res.defaultTypeFaceSB      = other.res.defaultTypeFaceSB
+        .res.defaultSerifTypeFaceR  = other.res.defaultSerifTypeFaceR
+        .res.defaultSerifTypeFaceB  = other.res.defaultSerifTypeFaceB
+        .res.defaultSerifTypeFaceI  = other.res.defaultSerifTypeFaceI
+        .res.defaultSerifTypeFaceBI = other.res.defaultSerifTypeFaceBI
+        .res.defaultFsTypeFaceR     = other.res.defaultFsTypeFaceR
+        .res.defaultFsTypeFaceB     = other.res.defaultFsTypeFaceB
+        .res.defaultFsTypeFaceI     = other.res.defaultFsTypeFaceI
+        .res.defaultFsTypeFaceBI    = other.res.defaultFsTypeFaceBI
+    }
+
     // Loads the default typefaces and builds the default font families, resolving each
     // font resource through `resources` so a disk folder can override the embedded ones.
     //

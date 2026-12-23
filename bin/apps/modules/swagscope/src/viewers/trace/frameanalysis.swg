@@ -217,7 +217,8 @@ impl FrameAnalysisPane
     {
         let words = texts()
         .close.toolTip  = words.cmd_ToggleFrameAnalysis
-        .budget.toolTip = words.ui_FrameBudget
+        .budget.setToolTip(words.ui_FrameBudget)
+        .budget.addToolTipHint(Input.formatKeyShortcut(.None, .Return), words.hint_Apply)
         .budgetLabel.setText(words.ui_BudgetUnit)
         .overBudget.name.set(words.ui_OverBudget)
         .overBudget.invalidateLayout()

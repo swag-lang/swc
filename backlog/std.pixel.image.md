@@ -287,18 +287,6 @@ ships; history lives in Git, not here.
   unsupported effects remain visible as unsupported descriptors.
 - Related: std.pixel.image.019
 
-### std.pixel.image.071 — Develop Fujifilm X-Trans RAF sensor data
-
-- Evidence: the native developed RAF preview reads Bayer data for supported cameras.
-  A 6×6 X-Trans CFA is outside that reconstruction. LibRaw separates camera discovery,
-  unpacking and preview development across its supported RAW models.
-  [LibRaw](https://github.com/LibRaw/LibRaw/blob/master/README.md)
-- Next: identify the CFA and sensor layout for one redistributable X-Trans RAF, expose
-  the original mosaic and its calibration, then produce a bounded developed preview.
-- Done when: the supported fixture's original dimensions, pattern and samples match LibRaw,
-  the preview reports its derivation, and embedded previews remain independently selectable.
-- Related: std.pixel.image.039, app.scope.image.017
-
 ### std.pixel.image.072 — Shape SVG text on a referenced path
 
 - Evidence: `Svg.Drawing` supports ordinary text and styled runs, resolves font families to

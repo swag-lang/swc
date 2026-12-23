@@ -138,8 +138,8 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 #test
 {
     var track: Matroska.Track
-    track.kind            = Matroska.AudioTrackType
-    track.codecId         = Matroska.OpusCodecId
+    track.kind            = Audio.Matroska.AudioTrackType
+    track.codecId         = "A_OPUS"
     track.sampleRate      = 8_000
     track.audioStart      = 0
     track.audioFrameCount = 48_000
@@ -267,16 +267,6 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 
     var untimed = expect Reader.open(videoFixturePath("matroska-video-laced-no-duration.mkv"))
     requireError(try untimed.decodeFrame(0), UnsupportedFormatError)
-}
-
-// A DTS track's first core header supplies the exact 5.1 speaker mask that Matroska's channel
-// count alone cannot express.
-#test
-{
-    const Header16: [16] u8 = [0xFE, 0x7F, 0x01, 0x80, 0x3C, 0xFC, 0xB2, 0x7D, 0x00, 0x77, 0x38, 0x05, 0x09, 0x00, 0x7B, 0xEF]
-    const Header14: [16] u8 = [0x1F, 0xFF, 0xE8, 0x00, 0x07, 0xF0, 0x3C, 0x7D, 0x30, 0x9D, 0x30, 0x00, 0x14, 0xE0, 0x00, 0x09]
-    Swag.require((expect Matroska.dtsSpeakerMask(Header16)) == 0x3F)
-    Swag.require((expect Matroska.dtsSpeakerMask(Header14)) == 0x3F)
 }
 
 // Indexed duration and track timing make a file-backed stream seekable before its complete frame

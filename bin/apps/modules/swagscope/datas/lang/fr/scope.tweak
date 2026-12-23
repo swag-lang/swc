@@ -8,7 +8,7 @@ ui_CloseFile    Fermer le fichier
 ui_Viewer       Visionneuse
 ui_SameKind     Seulement les fichiers du même type
 ui_Options      Options
-ui_TipMute      Couper ou rétablir le son (M)
+ui_TipMute      Couper ou rétablir le son
 ui_Volume       Volume
 ui_PlayMode     Mode de lecture
 ui_PlayOnce     S'arrêter à la fin
@@ -47,10 +47,10 @@ ui_PageNumberOrLabel Saisissez un numéro de 1 à %, ou un libellé comme %.
 ui_PreviousPage Page précédente
 ui_NextPage Page suivante
 ui_SpeedNormal Normale
-ui_CloseSearch Fermer la recherche (Échap)
+ui_CloseSearch Fermer la recherche
 ui_Search       Rechercher dans le document
-ui_SearchPrevious Occurrence précédente (Maj+F3)
-ui_SearchNext   Occurrence suivante (F3)
+ui_SearchPrevious Occurrence précédente
+ui_SearchNext   Occurrence suivante
 ui_SearchCancel Annuler la recherche
 ui_SearchOptions Options de recherche
 ui_SearchMode    Rechercher
@@ -513,7 +513,9 @@ tab_CloseOthers Fermer les autres onglets
 tab_CloseAll Fermer tous les onglets
 scene_SceneList     Onglets
 scene_Current       onglet actif
-scene_SwitchHint    Ctrl Tab suivante · Ctrl Maj Tab précédente · relâcher pour ouvrir
+scene_SwitchNext suivante
+scene_SwitchPrevious précédente
+scene_SwitchOpen relâcher pour ouvrir
 scene_Files         % fichiers
 scene_Videos        % vidéos
 scene_Layout        Disposition

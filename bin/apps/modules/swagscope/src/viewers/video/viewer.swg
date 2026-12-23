@@ -1749,7 +1749,7 @@ private impl Panel
         .volumeControl = .bottomVeil.volumeControl
 
         let strings = texts()
-        .playButton.toolTip = strings.ui_TipPlay
+        .playButton.setToolTip(strings.ui_TipPlay, Input.formatKeyShortcut(.None, .Space))
         .playButton.enable(false)
         .playButton.sigPressed += func|view = me|(_)
         {
@@ -1762,7 +1762,7 @@ private impl Panel
             view.showPreview()
         }
 
-        .bottomVeil.timeButton.toolTip    = strings.ui_TipTime
+        .bottomVeil.timeButton.setToolTip(strings.ui_TipTime, Input.formatKeyShortcut(.Control, .G))
         .bottomVeil.timeButton.sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.video.goToTime") }
 
         .tracksButton.toolTip = strings.ui_TipTracks

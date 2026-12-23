@@ -1,6 +1,6 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, or ProRes video, AAC-LC, HE-AAC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
-//! Not supported: Classic tracks with more than 1,048,576 samples, picture edits at another rate than the movie, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes, and audio codecs other than AAC-LC, HE-AAC, AC-3, or MPEG Layers II and III.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, or ProRes video, AAC-LC, HE-AAC, AC-3, ALAC, or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
+//! Not supported: Classic tracks with more than 1,048,576 samples, picture edits at another rate than the movie, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes, and audio codecs other than AAC-LC, HE-AAC, AC-3, ALAC, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
 #global namespace Mp4
@@ -42,10 +42,14 @@ const NclxColorId           = fourCc('n'_u32, 'c'_u32, 'l'_u32, 'x'_u32)
 const NclcColorId           = fourCc('n'_u32, 'c'_u32, 'l'_u32, 'c'_u32)
 const Mpeg4VisualId         = fourCc('m'_u32, 'p'_u32, '4'_u32, 'v'_u32)
 const Mpeg4AudioId          = fourCc('m'_u32, 'p'_u32, '4'_u32, 'a'_u32)
+const AlacAudioId           = fourCc('a'_u32, 'l'_u32, 'a'_u32, 'c'_u32)
 const Ac3AudioId            = fourCc('a'_u32, 'c'_u32, '-'_u32, '3'_u32)
 const Ac3ConfigId           = fourCc('d'_u32, 'a'_u32, 'c'_u32, '3'_u32)
-const WaveId                = fourCc('w'_u32, 'a'_u32, 'v'_u32, 'e'_u32)
-const Mpeg4AudioObjectType  = 0x40_u8
+
+// Descriptors of a sound that are read. A real one takes less than a hundred bytes.
+const MaxSoundDescriptorBytes = 64 * 1024_u64
+
+const WaveId = fourCc('w'_u32, 'a'_u32, 'v'_u32, 'e'_u32)
 
 const SyncSampleId           = fourCc('s'_u32, 't'_u32, 's'_u32, 's'_u32)
 const CompositionId          = fourCc('c'_u32, 't'_u32, 't'_u32, 's'_u32)
@@ -106,54 +110,6 @@ const AacFrameSamples      = 1024_u32
 
 // Bound classic sample-table expansion before allocating per-sample metadata.
 const MaxClassicSampleCount = 1_048_576_u32
-
-private func ac3PacketBits(packet: [..] const u8, bitPosition, count: u32)->u32
-{
-    var result: u32
-    for bit in count
-    {
-        let position = bitPosition + bit
-        result = (result << 1) |
-                 ((cast(u32, packet[position >> 3]) >> cast(u32, (7 - (position & 7)))) & 1)
-    }
-
-    return result
-}
-
-// AC-3 packet BSI carries the speaker layout even when the container only says how many channels.
-private func ac3SpeakerMask(packet: [..] const u8)->u32 fail
-{
-    if packet.count < 7
-    {
-        fail InvalidFormatError{"MP4 AC-3 packet header is truncated"}
-    }
-
-    if packet[0] != 0x0B or packet[1] != 0x77
-    {
-        fail InvalidFormatError{"MP4 AC-3 packet has no sync word"}
-    }
-
-    let acmod       = (cast(u32, packet[6]) >> 5) & 7
-    var lfePosition = 51_u32
-    if acmod & 1 and acmod != 1
-    {
-        lfePosition += 2
-    }
-
-    if acmod & 4
-    {
-        lfePosition += 2
-    }
-
-    if acmod == 2
-    {
-        lfePosition += 2
-    }
-
-    let lfe = ac3PacketBits(packet, lfePosition, 1) != 0
-    const Masks: [8] u32 = [0x0003, 0x0004, 0x0003, 0x0007, 0x0103, 0x0107, 0x0033, 0x0037]
-    return Masks[acmod] | (lfe ? 0x0008 : 0)
-}
 
 // Reads a numeric `colr` payload. Unsupported encodings and malformed declarations are omitted.
 private func readColorDescription(source: *ByteSource, end: u64)->IsoBmffColorDescription fail
@@ -300,7 +256,7 @@ struct Track
     pixelAspectHeight: u32
     displayRotationQuarterTurns: u32
     colorDescription:  IsoBmffColorDescription
-    aacConfig:         Array!{u8}     // MPEG-4 AudioSpecificConfig of an AAC track.
+    aacConfig:         Array!{u8}     // MPEG-4 AudioSpecificConfig of an AAC track, or the configuration of an ALAC one.
     channelCount:      u32
     sampleRate:        u32
     sampleBits:        u32
@@ -319,6 +275,7 @@ struct Track
     isMpegAudio:       bool     // MPEG audio, whose frames state the layer.
     mpegLayer:         SoundFileEncoding
     isAc3:             bool
+    isAlac:            bool
     editMediaTime:     s64
     editDuration:      u64
     hasSingleEdit:     bool
@@ -971,7 +928,7 @@ impl Layout
                 try candidate.parse(source, box.end)
                 candidate.foldNegativeOffsets()
                 if candidate.hasTooManySamples and
-                   (candidate.isAac or candidate.isMpegAudio or candidate.isAc3)
+                   candidate.isDecodedSound()
                 {
                     fail UnsupportedFormatError{"MP4 sample count exceeds the supported range"}
                 }
@@ -994,7 +951,7 @@ impl Layout
                 }
                 else if candidate.handler == AudioHandlerId and
                         candidate.hasDescription and
-                        (candidate.isAac or candidate.isMpegAudio or candidate.isAc3)
+                        candidate.isDecodedSound()
                 {
                     .markPlayable(ref candidate, true)
                     .audioTracks.add(#move candidate)
@@ -1771,7 +1728,10 @@ impl Track
         }
     }
 
-    // Reads an MPEG-4 audio sample entry and locates its AudioSpecificConfig.
+    // Returns whether the description names a sound that std/audio decodes.
+    mtd const isDecodedSound()->bool => .isAac or .isMpegAudio or .isAc3 or .isAlac
+
+    // Reads an audio sample entry and locates the configuration of its decoder.
     mtd parseAudioDescription(source: *ByteSource, entry: Box) fail
     {
         const AudioSampleEntrySize = 28_u64
@@ -1789,7 +1749,7 @@ impl Track
         try source.skip(4)
         .sampleRate     = try source.readBigEndian!{u32}() >> 16
         .hasDescription = true
-        if not .channelCount or not .sampleRate
+        if .codec != AlacAudioId and (not .channelCount or not .sampleRate)
         {
             fail InvalidFormatError{"MP4 audio track needs channels and a sample rate"}
         }
@@ -1819,6 +1779,48 @@ impl Track
         else if .codec == Ac3AudioId
         {
             try .parseAc3AudioDescription(source, childStart, entry.end)
+        }
+        else if .codec == AlacAudioId
+        {
+            try .parseAlacDescription(source, childStart, entry.end)
+        }
+    }
+
+    // Reads the configuration of an ALAC track, which QuickTime keeps inside a `wave` box.
+    //
+    // The entry cannot state a rate above 65,535 Hz, and names 16 bits for any width, so the
+    // configuration replaces what it says.
+    mtd parseAlacDescription(source: *ByteSource, start, end: u64) fail
+    {
+        var position = start
+        while position + BoxHeaderSize <= end
+        {
+            try source.seek(position)
+            let child = try readBox(source, end)
+            if child.kind == WaveId
+            {
+                try .parseAlacDescription(source, child.data, child.end)
+            }
+            else if child.kind == AlacAudioId
+            {
+                if FullBoxSize > child.end - child.data
+                {
+                    fail InvalidFormatError{"MP4 ALAC configuration is truncated"}
+                }
+
+                discard try readFullBox(source)
+                var record: Array!{u8}
+                record.resize(Math.min(child.end - source.position(), MaxSoundDescriptorBytes))
+                try source.readExact(record.toSlice())
+                var format = try Audio.alacFormat(record.toSlice())
+                .sampleRate   = format.sampleRate
+                .channelCount = format.channels
+                .sampleBits   = format.sampleBits
+                .aacConfig    = #move format.decoderConfig
+                .isAlac       = true
+            }
+
+            position = child.end
         }
     }
 
@@ -1880,57 +1882,18 @@ impl Track
         }
 
         discard readFullBox(source)
-        let es = readDescriptor(source, end)
-        if es.tag != 3 or 3 > es.end - source.position()
+        var bytes: Array!{u8}
+        bytes.resize(Math.min(end - source.position(), MaxSoundDescriptorBytes))
+        source.readExact(bytes.toSlice())
+        var descriptor = Audio.readElementaryStreamDescriptor(bytes.toSlice())
+        switch descriptor.objectType
         {
-            fail InvalidFormatError{"MP4 elementary-stream descriptor is truncated"}
-        }
+        case Audio.Mpeg4AudioObjectType:
+            .aacConfig = #move descriptor.decoderConfig
+            .isAac     = true
 
-        source.skip(2)
-        let flags = source.readByte()
-        if flags & 0x80
-        {
-            .skipDescriptorBytes(source, es.end, 2)
-        }
-
-        if flags & 0x40
-        {
-            if source.position() >= es.end
-            {
-                fail InvalidFormatError{"MP4 elementary-stream URL length is truncated"}
-            }
-
-            .skipDescriptorBytes(source, es.end, source.readByte())
-        }
-
-        if flags & 0x20
-        {
-            .skipDescriptorBytes(source, es.end, 2)
-        }
-
-        let decoder = readDescriptor(source, es.end)
-        if decoder.tag != 4 or 13 > decoder.end - source.position()
-        {
-            fail InvalidFormatError{"MP4 decoder-configuration descriptor is truncated"}
-        }
-
-        let objectType = source.readByte()
-        if objectType == Mpeg4AudioObjectType
-        {
-            source.skip(12)
-            let specific = readDescriptor(source, decoder.end)
-            if specific.tag != 5 or specific.end <= source.position()
-            {
-                fail InvalidFormatError{"MP4 AAC track has no AudioSpecificConfig"}
-            }
-
-            .aacConfig.resize(specific.end - source.position())
-            source.readExact(.aacConfig.toSlice())
-            .isAac = true
-        }
-        else if objectType == 0x69 or objectType == 0x6B
-        {
-            // std/audio checks the frame headers while building the packet index.
+        // std/audio checks the frame headers while building the packet index.
+        case Audio.Mpeg2AudioObjectType, Audio.Mpeg1AudioObjectType:
             .isMpegAudio = true
         }
     }
@@ -2750,6 +2713,12 @@ impl Track
             fail InvalidFormatError{"MP4 audio timing does not describe every packet"}
         }
 
+        var alacDurations: Audio.PacketDurationProbe
+        if .isAlac
+        {
+            try alacDurations.initialize(.Alac, .aacConfig.toSlice())
+        }
+
         for frame, index in frames
         {
             var frameSamples = AacFrameSamples
@@ -2783,6 +2752,14 @@ impl Track
                 let headerSlice = Swag.makeSlice(ref header[0], header.count)
                 try source.readExact(headerSlice)
                 frameSamples = try Audio.Dolby.ac3PacketFrameCount(headerSlice)
+            }
+            else if .isAlac
+            {
+                // A packet states its duration when it is shorter than the others.
+                const HeaderSize = 8_u64
+                try source.seek(frame.offset)
+                let size = Math.min(frame.size, HeaderSize)
+                frameSamples = try alacDurations.frames((try source.peek(size))[until size])
             }
 
             if .fragments.count
@@ -3060,7 +3037,7 @@ impl IDecoder for Decoder
                     try source.seek(firstPacket.sourceOffset)
                     let headerSlice = Swag.makeSlice(ref header[0], header.count)
                     try source.readExact(headerSlice)
-                    options.speakerMask = try ac3SpeakerMask(headerSlice)
+                    options.speakerMask = packetSpeakerMask(.Ac3, headerSlice)
                     if Swag.countOnes(options.speakerMask) != audioTrack.channelCount
                     {
                         fail InvalidFormatError{"MP4 AC-3 packet layout does not match its channel count"}
@@ -3077,7 +3054,7 @@ impl IDecoder for Decoder
                     fail UnsupportedFormatError{"MP4 MPEG audio tracks with a non-sample-rate clock are unsupported"}
                 }
 
-                let decoder = audioTrack.isAc3 ? PacketDecoder.ac3() :
+                let decoder = audioTrack.isAc3 ? PacketDecoder.ac3() : audioTrack.isAlac ? PacketDecoder.alac() :
                               (audioTrack.isMpegAudio ? audioTrack.mpegDecoder() : PacketDecoder.aacLc())
                 let sound = try SoundFile.openPacketStream(path, decoder, audioTrack.sampleRate, audioTrack.channelCount, packetLayout.frameCount, packetLayout.packets.toSlice(), audioTrack.aacConfig.toSlice(), options)
                 .soundTracks.add(#move sound)

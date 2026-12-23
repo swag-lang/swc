@@ -92,7 +92,9 @@ impl Optimizer
     private mtd const shouldInline(call: [*] const u32, site: *const CallSite)->bool
     {
         let summary = ref .summaries[.calleeOf(call)]
-        if summary.returns == .Never or summary.returns == .Nested
+
+        // Several returns would need a loop or a switch to leave the body, which drivers compile badly.
+        if not summary.returnsOnce
         {
             return false
         }
@@ -174,72 +176,20 @@ impl Optimizer
         let words = callee.code.words.storage()
         let count = cast(u32, callee.code.words.count)
         let entry = base + words[1]
-        if summary.returns == .Single
+
+        // The first label and the return disappear: the body continues the block of the call.
+        const LabelWords = 2_u32
+        let returnWords = call[1] == TypeVoid ? 1_u32 : 2_u32
+        .copyRenamed(words + LabelWords, count - LabelWords - returnWords, base)
+        .replace[entry] = site.tail
+        if not summary.simple
         {
-            // The first label and the return disappear: the body continues the block of the call.
-            const LabelWords = 2_u32
-            let returnWords = call[1] == TypeVoid ? 1_u32 : 2_u32
-            .copyRenamed(words + LabelWords, count - LabelWords - returnWords, base)
-            .replace[entry] = site.tail
-            if not summary.simple
-            {
-                site.tail = base + summary.returnLabel
-            }
-
-            if returnWords == 2
-            {
-                .appendInput(.CopyObject, [call[1], call[2], shifted(words[count - 1], base)])
-            }
-
-            return
+            site.tail = base + summary.returnLabel
         }
 
-        .inlineSeveralReturns(call, words, count, base, site)
-    }
-
-    // Copies a body with several returns in a switch of one case, which each return breaks from.
-    private mtd inlineSeveralReturns(call, words: [*] const u32, count, base: u32, site: *CallSite)
-    {
-        let merge = .newId()
-        let entry = base + words[1]
-        .appendInput(.SelectionMerge, [merge, 0])
-        .appendInput(.Switch, [.constants.u32Constant(0), entry])
-
-        .targets.clear()
-        var label = entry
-        var from  = 0_u32
-        for var at = 0_u32; at < count; at += words[at] >> 16
+        if returnWords == 2
         {
-            switch cast(SpvOp, words[at] & 0xFFFF)
-            {
-            case .Label:
-                label = base + words[at + 1]
-
-            case .Return, .ReturnValue:
-                .copyRenamed(words + from, at - from, base)
-                .appendInput(.Branch, [merge])
-                from = at + (words[at] >> 16)
-                if from - at == 2
-                {
-                    .targets.add(shifted(words[at + 1], base))
-                    .targets.add(label)
-                }
-
-            default:
-                break
-            }
-        }
-
-        .copyRenamed(words + from, count - from, base)
-        .appendInput(.Label, [merge])
-        site.tail = merge
-        if .targets.count
-        {
-            let phi = .input.emplaceAddress(cast(u32, 3 + .targets.count))
-            phi[0] = (cast(u32, 3 + .targets.count) << 16) | cast(u32, SpvOp.Phi)
-            phi[1] = call[1]
-            phi[2] = call[2]
-            Memory.copy(phi + 3, .targets.storage(), .targets.count * #sizeof(u32))
+            .appendInput(.CopyObject, [call[1], call[2], shifted(words[count - 1], base)])
         }
     }
 

@@ -167,7 +167,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     Swag.require(window.sendComputeCommandStateEvent(TraceCommands.Fit).accepted)
     let hint = view.navigationHint
     Swag.require(hint.isVisible() and hint.surfaceRect().y >= timeline.surfaceRect().bottom())
-    Swag.require(hint.text() == "Hold Space · wheel to zoom · drag to pan")
+    Swag.require(hint.hints.count == 3 and hint.hints[0].key == "Space")
 
     let overview      = unwrap view.overview
     let overviewWidth = overview.clientRect().width

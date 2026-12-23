@@ -263,6 +263,7 @@ impl Body
         .written.resize(words)
 
         // `float a = 1, b = 2` declares at one depth: these `=` do not write.
+        // A damaged source can close more than it opens, so the depth wraps.
         var depth = 0_u32
         var declarationDepth = NoToken
         for i in begin until end
@@ -290,7 +291,7 @@ impl Body
                 }
 
             case .LeftParen, .LeftBracket, .LeftBrace:
-                depth += 1
+                depth += #wrap 1
 
             case .RightParen, .RightBracket, .RightBrace:
                 depth -= #wrap 1
@@ -410,7 +411,7 @@ impl Body
         {
             switch .tokens[at].kind
             {
-            case .RightParen, .RightBracket: depth += 1
+            case .RightParen, .RightBracket: depth += #wrap 1
             case .LeftParen, .LeftBracket:   depth -= #wrap 1
             default: break
             }

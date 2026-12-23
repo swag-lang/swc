@@ -274,7 +274,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   H.265 decode higher precision internally and narrow it for the public frame. ProRes does the same with its 10 bits in
   4:2:2 and 12 bits in 4:4:4. `PlanarFrame` has no alpha plane either: the alpha of ProRes 4444
   reaches `Reader.decodeFrame` as 8-bit RGBA, and a player that draws planes shows the picture opaque.
-  The HEIF path rejects PQ and HLG transfer characteristics on color items. The ISO-BMFF AVC reader
+  HEIF and AVIF stills convert PQ and HLG to linear light, but video frames do not. The ISO-BMFF AVC reader
   exposes the initially declared range, primaries, transfer and matrix from the AVC sequence
   parameter set. FFmpeg publishes pixel format, primaries, transfer, matrix, range and coded side
   data in decoded frames.
@@ -395,18 +395,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   caller source with matched timestamps, predictable ownership and no full-file copy.
 - Related: std.video.002, std.video.047
 
-### std.video.055 — Read fractional HEIF apertures and transformed grid tiles
-
-- Evidence: native HEIF reads HEVC stills, grid and overlay items with whole-pixel apertures.
-  Fractional apertures and transformed grid tiles remain open. The conformance file `C007.heic` is
-  refused because its item does not hold one independently coded picture.
-  [libheif container and codec features](https://github.com/strukturag/libheif/blob/master/README.md)
-- Next: compare fractional clean-aperture and per-tile transforms against independent readers,
-  preserving edge placement when assembling adjacent grid tiles.
-- Done when: transformed and fractionally cropped grid fixtures render with documented sampling,
-  bounds and orientation; existing whole-pixel fixtures preserve their pixels.
-- Related: std.video.046, app.scope.viewers.009
-
 ### std.video.056 — Write HEVC-coded HEIF still images
 
 - Evidence: the native writer offers JPEG or uncompressed items inside HEIF. libheif also
@@ -432,12 +420,12 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
 
-- Evidence: `mp4.swg` offers AAC-LC, AC-3 and MPEG audio only. The audio module also decodes Opus, FLAC,
-  E-AC-3, DTS core, Vorbis, ALAC, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
+- Evidence: `mp4.swg` offers AAC-LC, AC-3, ALAC and MPEG audio only. The audio module also decodes Opus, FLAC,
+  E-AC-3, DTS core, Vorbis, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
   and `SoundFile.openPcmPacketStream` takes all the fixed-width ones. PCM tables have one entry per
   sample frame, and the 1,048,576-entry limit refuses them. QuickTime version 2 entries are refused.
-- Next: replace the `isAac`, `isAc3` and `isMpegAudio` flags of `Track` by one encoding, and move sound
-  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `alac`, `.mp3`, `ms` tags and
+- Next: replace the `isAac`, `isAc3`, `isAlac` and `isMpegAudio` flags of `Track` by one encoding, and move sound
+  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `.mp3`, `ms` tags and
   esds types 0xA9 and 0xDD. Index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`,
   `alaw`, `ipcm`, `fpcm`, with `enda` and `pcmC`) and `ima4` by chunk; `stsc` counts sample frames when
   the only `stts` duration is one. Split an E-AC-3 sample into its frames. Cut PCM chunks at the edit

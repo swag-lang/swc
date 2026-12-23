@@ -122,8 +122,8 @@ in the `compiler.*` files.
   first in the module data.
 - Evidence: they also write PE executables, libraries and COFF objects, from any host. Under Wine 9, such programs
   print, read their arguments and stop on a trap, `longjmp` crosses their frames, and MinGW links the objects.
-  Nothing ran on Windows itself. A Windows program has no debug information, no resources and no library to link
-  with (`.lib`).
+  A Windows executable has an icon, a version and a manifest, which the functions of Windows read there, and
+  MinGW and `lld-link` link C with the `.lib` of a shared library. A Windows program has no debug information.
 - Evidence: `swcs suite -d bin/unittests/native` passes 1209 sources under Wine and 1205 on Linux. The only
   difference caused by Windows is a call of a foreign function at compile time.
 - Next: run the same suites on a real Windows.
@@ -295,16 +295,19 @@ in the `compiler.*` files.
 - Next: find the type through the whole path of names when the receiver of a call is checked.
 - Done when: both forms give `sema_err_cannot_cast_const` at the same place as swc.
 
-### std.compiler.028 — Account for the two wrong sources of `bin/unittests/native`
+### std.compiler.028 — Account for the three wrong sources of `bin/unittests/native`
 
-- Evidence: `swcs suite -d bin/unittests/native` reports two sources whose assertion does not hold, on Linux and on
+- Evidence: `swcs suite -d bin/unittests/native` reports three sources whose assertion does not hold, on Linux and on
   Windows alike, so neither comes from the system.
 - Evidence: `operators/fresh_aggregate_ownership.swg:24` counts lifecycle calls that this compiler avoids. The
   difference is intended and described in `docs/design/compiler/README.md`.
 - Evidence: `lifecycle_return_storage_local.swg:45` counts the moves of a returned local. This compiler makes one
   move where `swc` makes none, for locals of separate scopes and for a local that a closure captures by `ref`.
   In one other case it makes none and `swc` makes one. The values are right.
-- Next: build the returned local in the storage of the caller in these cases. Then let the suite know an intended
+- Evidence: `runtime/error_storage.swg:261` counts the blocks that hold the errors of a thread after each level of
+  handling. It expects 1 each time, as `swc` gives back an arena at each level, and finds 4, 6 then 7.
+- Next: give back the storage of an error with the level that handled it. Build the returned local in the storage
+  of the caller in the cases above. Then let the suite know an intended
   difference, so that it reports no wrong source.
 - Done when: the suite reports no wrong source on both systems, without an assertion removed.
 - Related: std.compiler.017

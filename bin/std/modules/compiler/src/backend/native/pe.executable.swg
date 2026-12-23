@@ -20,6 +20,7 @@ private enum Directory: u8
 {
     Exports     = 0
     Imports     = 1
+    Resources   = 2
     Exceptions  = 3
     Relocations = 5
     Addresses   = 12     // Slots that the loader fills with the addresses of the imports
@@ -78,14 +79,15 @@ private struct ImageWriter
 //    are read, then the table of these on another page;
 // 3. the constants of the module data are read;
 // 4. the rest of the module data is written;
-// 5. the places of the addresses are only there for the loader, which can move the file.
+// 5. what Windows shows about an executable is read;
+// 6. the places of the addresses are only there for the loader, which can move the file.
 //
 // The third and the fourth ones follow each other, for the module data to stay one block.
 func writeImage(program: *const Native.Program)->Array!{u8} fail
 {
     let module = program.module
     let size   = module.data.count + program.code.text.count + program.code.constants.count * 8 + (program.imports.count + program.exports.count) * 128 +
-                 program.code.functions.count * 256 + 16 * PageSize
+                 program.code.functions.count * 256 + 16 * PageSize + (program.output == .Executable ? (unwrap program.resources).icon.count : 0)
     if size > cast(u64, Swag.S32.Max)
     {
         fail Swag.SystemError{"the module does not fit in two gigabytes"}
@@ -135,6 +137,16 @@ private impl ImageWriter
         if module.data.count
         {
             .writeData()
+        }
+
+        if program.output == .Executable
+        {
+            .beginSection(".rsrc", .Data | .Read)
+            let start     = .address()
+            let resources = buildResources(unwrap program.resources, start)
+            .copy(resources.storage(), resources.count)
+            .setDirectory(.Resources, start, resources.count)
+            .endSection()
         }
 
         .writeRelocations()

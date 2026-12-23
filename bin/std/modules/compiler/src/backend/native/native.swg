@@ -43,6 +43,32 @@ struct NativeExport
     public symbol:   maybe string     // Name for the linker, or null for [[Compiler.IrFunction.name]]
 }
 
+// Describes a program to Windows, which shows these texts with the properties of its file.
+struct NativeResources
+{
+    public icon:        [..] const u8 = []     // Content of an `.ico` file, or nothing
+    public name:        string        = ""     // Name of the application
+    public description: string        = ""
+    public company:     string        = ""
+    public copyright:   string        = ""
+    public fileName:    string        = ""     // Name that the file has at first
+    public version:     u32
+    public revision:    u32
+    public build:       u32
+}
+
+impl NativeResources
+{
+    // Returns whether something other than the name of the file describes the program.
+    mtd const hasVersion()->bool
+    {
+        return .version != 0 or
+               .revision != 0 or
+               .build != 0 or
+               .name.count + .description.count + .company.count + .copyright.count != 0
+    }
+}
+
 // Selects how [[Compiler.buildNative]] turns a module into a file.
 struct NativeOptions
 {
@@ -109,6 +135,8 @@ struct NativeOptions
     public loader:    string = "/lib64/ld-linux-x86-64.so.2"     // Program that loads the libraries of a Linux executable
     public hasWindow: bool     // Windows gives no console to the executable
 
+    public resources: NativeResources     // What Windows shows about an executable
+
     // Sources of the module, for a debugger to show their lines, or none for no debug information.
     //
     // They are the ones that [[Compiler.IrInst.position]] counts from: the first byte of the first one
@@ -174,6 +202,13 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
     program.constantSize = options.constantSize
     program.hasSymbols   = options.hasSymbols
     program.hasWindow    = options.hasWindow
+    program.resources    = ref options.resources
+    let fault = Pe.faultOfIcon(options.resources.icon)
+    if fault.count and options.resources.icon.count
+    {
+        try refuse(Format.toString("the icon cannot be used: %", fault))
+    }
+
     try collectSymbols(ref program, options)
     if options.output == .Object
     {
@@ -182,6 +217,11 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
 
     return isWindows ? try Pe.writeImage(ref program) : try Elf.writeImage(ref program)
 }
+
+// Writes the archive that lets a linker of Windows use a shared library, which [[buildNative]] wrote with these names.
+//
+// `library` is the name of the file of the library, and `symbols` lists the functions that it exports.
+func buildImportLibrary(library: string, symbols: [..] const string)->Array!{u8} => Pe.writeImportLibrary(library, symbols)
 
 private func refuse(message: String) fail
 {

@@ -391,6 +391,7 @@ private impl ModuleRun
         .program.writer  = ref .writer
         .program.space   = setup.space
         .program.config  = ref setup.config
+        .program.home    = setup.directory
         if .options.workspace.length
         {
             let isAsked = .options.workspaceModule.isEmpty() or .options.workspaceModule == setup.name

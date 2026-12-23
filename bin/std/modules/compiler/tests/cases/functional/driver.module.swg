@@ -277,3 +277,37 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
         Swag.require(Utf8.contains(cast([..] const u8, read), Format.toString("%\nrun ok", fused).toString()), read.toString())
     }
 }
+
+// The setup describes a program of Windows. Its icon is beside it, and a mistake in it is reported.
+#test
+{
+    var work: DriverWorkspace
+    work.add("m/src/a.swg", "#main {}\n")
+    work.add("m/a.ico", "nothing")
+    work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.resAppIcoFileName = \"a.ico\"\n}\n")
+    let refused = work.run("build -mf m -bc devmode --os windows")
+    Swag.require(Utf8.contains(cast([..] const u8, refused), "error[cmd_err_link_resource_invalid]: cannot use resource"), refused.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, refused), "file is not a Windows icon"), refused.toString())
+
+    work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.resAppIcoFileName = \"b.ico\"\n}\n")
+    let missing = work.run("build -mf m -bc devmode --os windows")
+    Swag.require(Utf8.contains(cast([..] const u8, missing), "error[cmd_err_link_resource_read_failed]: cannot read resource"), missing.toString())
+
+    // Without a console, the system is asked for a window.
+    work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendSubKind = .Default\n    cfg.resAppName = \"Name\"\n}\n")
+    let built = work.run("build -mf m -bc devmode --os windows -od o")
+    Swag.require(Utf8.contains(cast([..] const u8, built), "m.exe"), built.toString())
+    let bytes = expect File.readAllBytes(Path.combine(work.directory, "o/m.exe"))
+    let file  = PeReader.openImage(bytes.toSlice())
+    Swag.require(file.read!{u16}(file.optional() + 68) == 2 and file.directory(2).size > 0)
+}
+
+// A shared library for Windows comes with the archive that other linkers read.
+#test
+{
+    var work: DriverWorkspace
+    work.add("m/src/a.swg", "#global public\n#[Swag.CallingConvention(.C)]\nfunc addTwo(x: s32)->s32 => x + 2\n")
+    let built = work.run("build -d m/src -ak shared-library -n lib -bc devmode --os windows -od o")
+    let bytes = catch File.readAllBytes(Path.combine(work.directory, "o/lib.lib")) { Swag.panic(built.toString(), #curlocation) }
+    Swag.require(Utf8.contains(bytes.toSlice(), cast([..] const u8, "\0addTwo\0")))
+}

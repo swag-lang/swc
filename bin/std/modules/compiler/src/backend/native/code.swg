@@ -174,4 +174,5 @@ struct Program
     sources:       [..] const NativeSource     // Where the lines of the debug information are; none for no information
     hasSymbols:    bool     // Name the functions that are not exported too
     hasWindow:     bool     // The system gives no console to the process
+    resources:     maybe *const NativeResources = null     // What Windows shows about the file
 }

@@ -20,8 +20,9 @@ struct SourceProgram
     name:     String     // Name of the files to write, without extension
     artifact: Artifact = .Executable     // Kind of file that `build` writes
 
-    space:   String     // Namespace that holds the declarations, or nothing
+    space:   String                             // Namespace that holds the declarations, or nothing
     config:  maybe *const Swag.Build.Config     // What the setup of the module chose, or null for sources without one
+    home:    String                             // Directory of the module, or nothing for sources without one
     imports: Array!{ImportedModule}             // Modules that the sources need, each one after those that it needs itself
 
     cache:  maybe *ScriptCache = null     // Keeps the code of the script that the command runs
@@ -29,23 +30,24 @@ struct SourceProgram
 
     private
     {
-        set:        SourceSet
-        isRuntime:  bool                        // The sources are those of the runtime
-        sources:    Array!{LoweringSource}      // Sources without a syntax error, those of the imports first
-        modules:    Array!{LoweringModule}      // The imports, then the module of the sources
-        needs:      Array!{u32}                 // Index of every import
-        expected:   Array!{ExpectationList}     // What each source expects, for the test command
-        reported:   Array!{u64}                 // Number of diagnostics of each source already written
-        lowered:    LoweredProgram
-        paths:      Array!{String}     // Sources of a script that an earlier command compiled
-        printed:    Printed
-        hasPrinted: bool                  // What ran at compile time printed something
-        early:      maybe *EarlyStart     // Set when the program runs before all of it is compiled
-        watch:      Time.Stopwatch        // Time of the two parts of the command
-        isReady:    bool                  // The second part has something to do
-        made:       Array!{u8}            // Bytes of the file to write
-        madeCount:  u64                   // Number of functions of the program it holds
-        making:     Time.Stopwatch        // Time that this file takes
+        set:         SourceSet
+        isRuntime:   bool                        // The sources are those of the runtime
+        sources:     Array!{LoweringSource}      // Sources without a syntax error, those of the imports first
+        modules:     Array!{LoweringModule}      // The imports, then the module of the sources
+        needs:       Array!{u32}                 // Index of every import
+        expected:    Array!{ExpectationList}     // What each source expects, for the test command
+        reported:    Array!{u64}                 // Number of diagnostics of each source already written
+        lowered:     LoweredProgram
+        paths:       Array!{String}     // Sources of a script that an earlier command compiled
+        printed:     Printed
+        hasPrinted:  bool                  // What ran at compile time printed something
+        early:       maybe *EarlyStart     // Set when the program runs before all of it is compiled
+        watch:       Time.Stopwatch        // Time of the two parts of the command
+        isReady:     bool                  // The second part has something to do
+        made:        Array!{u8}            // Bytes of the file to write
+        madeLibrary: Array!{u8}            // Bytes of the archive that goes with it, or nothing
+        madeCount:   u64                   // Number of functions of the program it holds
+        making:      Time.Stopwatch        // Time that this file takes
     }
 }
 
@@ -845,6 +847,31 @@ impl SourceProgram
         case .Object:        native.output = .Object
         }
 
+        var icon: Array!{u8}
+        if isWindows and native.output == .Executable and .config != null
+        {
+            let config = .config
+            native.hasWindow = config.backendSubKind != .Console
+            if artifact != .Test
+            {
+                if not .readIcon(ref icon, config.resAppIcoFileName orelse "")
+                {
+                    return false
+                }
+
+                native.resources = NativeResources{
+                    icon: icon.toSlice(),
+                    name: config.resAppName orelse "",
+                    description: config.resAppDescription orelse "",
+                    company: config.resAppCompany orelse "",
+                    copyright: config.resAppCopyright orelse "",
+                    fileName: file.toString(),
+                    version: config.moduleVersion,
+                    revision: config.moduleRevision,
+                    build: config.moduleBuildNum}
+            }
+        }
+
         let choices = ProgramOptions{
             lowering: .loweringOptions(0),
             level: levelOf(.options.configuration),
@@ -878,6 +905,43 @@ impl SourceProgram
         }
 
         .made = #move program.bytes
+        if isWindows and artifact == .SharedLibrary
+        {
+            var symbols: Array!{string}
+            for ref name in names
+            {
+                symbols.add(lastPart(name.toString()))
+            }
+
+            .madeLibrary = buildImportLibrary(file, symbols.toSlice())
+        }
+
+        return true
+    }
+
+    // Reads the icon of the program, and returns false after an error. Its path starts at the directory of the module.
+    private mtd readIcon(icon: *Array!{u8}, name: string)->bool
+    {
+        if not name.count
+        {
+            return true
+        }
+
+        let path  = absolutePath(absolutePath(.options.directory, .home), name)
+        let shown = displayPath(.options.directory, path)
+        deref icon = catch File.readAllBytes(path)
+        {
+            .writer.error("cmd_err_link_resource_read_failed", Format.toString("cannot read resource '%': %", shown, File.exists(path) ? "the system refuses it" : "path does not exist"))
+            return false
+        }
+
+        let fault = Pe.faultOfIcon(icon.toSlice())
+        if fault.count
+        {
+            .writer.error("cmd_err_link_resource_invalid", Format.toString("cannot use resource '%': %", shown, fault))
+            return false
+        }
+
         return true
     }
 
@@ -888,7 +952,10 @@ impl SourceProgram
         let file  = .fileNameOf(artifact)
         let path  = Path.combine(outputDirectoryOf(.options), file)
         let bytes = #move .made
-        if not writeProgram(path, bytes.toSlice(), artifact != .Object)
+        let extra = #move .madeLibrary
+        if not writeProgram(path, bytes.toSlice(), artifact != .Object) or
+           not extra.isEmpty() and
+           not writeProgram(Path.combine(outputDirectoryOf(.options), String.join(.name, ".lib")), extra.toSlice(), false)
         {
             .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write '%': the system refuses it", displayPath(.options.directory, path)))
             return {}

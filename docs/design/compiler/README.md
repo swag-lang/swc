@@ -179,6 +179,11 @@ it, so discuss the contract before the code.
   the address is that of an entry, a function that turns the words of C into the arguments of Swag. An entry can
   have the convention of Windows in a program of Linux.
 - A program reads the sources of the runtime of its target: `os.win32.swg` or the `os.linux.*.swg` ones.
+- A Windows executable always has a manifest, which asks for the rights of the user and for the real pixels of each
+  screen. Its icon and the texts of its properties come from the setup of the module, and nothing is written for
+  what the setup leaves empty.
+- A shared library for Windows comes with a `.lib`, the archive that linkers of other languages read. It holds the
+  three objects that end and describe the table of the imports, so no other tool has to know our file.
 - Windows finds how to leave a function from its prologue: pushes, one move of the stack pointer, then the vector
   registers. The epilogue is read from its instructions, so it must stay `add rsp`, `pop`, `ret`.
 - A host function becomes an imported symbol. A Linux program that needs none is a static executable.

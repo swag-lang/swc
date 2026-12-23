@@ -261,7 +261,7 @@ private func isCLibrary(name: string)->bool
 }
 
 // Returns what follows the last dot of a full name.
-private func lastPart(name: string)->string
+internal func lastPart(name: string)->string
 {
     let dot = Utf8.lastIndexOf(cast([..] const u8, name), '.')
     return dot == Swag.U64.Max ? name : name[dot + 1 until name.count]

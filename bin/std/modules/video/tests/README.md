@@ -3867,6 +3867,13 @@ ffmpeg -f lavfi -i testsrc2=s=32x32:r=25:d=40 -pix_fmt yuv420p -c:v libx264 -crf
   intra-refresh=1:bframes=2:threads=1 -cluster_time_limit 1000 ffmpeg-h264-gradual-refresh-long.mkv
 ```
 
+The first command also writes `ffmpeg-ts-h264-gradual-refresh.ts`. `cut.ts` is what follows the first twenty packets
+of 188 bytes of that file, which leaves the end of a refresh in front of a whole one:
+
+```
+ffmpeg -i cut.ts -c copy -copyinkf ffmpeg-h264-cut-refresh.<extension>
+```
+
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
 | `ffmpeg-h264-gradual-refresh.h264` | 31,871 | `565cbc677d3208935cec8e6c803f4309c9b08e2a5b64dd53b45c4db0164f6168` |
@@ -3876,9 +3883,12 @@ ffmpeg -f lavfi -i testsrc2=s=32x32:r=25:d=40 -pix_fmt yuv420p -c:v libx264 -crf
 | `ffmpeg-h264-open-gop.mp4` | 33,815 | `fe5cfabac3cb24161c5bf26b0968a4dea1d3fe024e99ca0b22577875b24722b3` |
 | `ffmpeg-h264-open-gop.mkv` | 33,446 | `859bb46ad353237e1566e8b135f715291f1e11ae4c53eb826c9b913561ec6ae8` |
 | `ffmpeg-h264-gradual-refresh-long.mkv` | 24,331 | `418154d18d50bd839d6e4ac2766dda1df9986e61411a729b8b4a5078627bd501` |
+| `ffmpeg-ts-h264-gradual-refresh.ts` | 53,768 | `67a137ac49925850f56037e3e2f8707854198e9c46b75f3e5b6815c0c8e54029` |
+| `ffmpeg-h264-cut-refresh.mp4` | 31,124 | `10e5da0e1b06f67c45839e147584513a7139d4bfd73929b0945069c0f60158bf` |
+| `ffmpeg-h264-cut-refresh.mkv` | 30,697 | `35f5cc38edcc744f88e7546355496623389e67f9f222da34493153c527f6f047` |
 
 License: same as this repository. FFmpeg decodes the same pictures from the whole streams and from the streams the
-test cuts out of them.
+test cuts out of them. The tests of `damaged.swg` damage copies of these files in memory.
 
 ## Streams that change size or start without a key picture
 

@@ -449,23 +449,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   FATE `mov` folder; fixtures and refusals of truncated entries are committed.
 - Related: std.video.047, std.audio.025, app.scope.video.020
 
-### std.video.062 — Keep playing after a damaged or missing picture
-
-- Evidence: a decoder stops at the first error, so everything after it is lost. FFmpeg shows the damaged
-  picture as well as it can and continues. This refuses or stops the `er-*.h264` streams,
-  `tile_row_order_damaged.hevc`, `attachment631-small.mp4` ("predicted slice has no reference picture") and
-  `H264_might_overflow.mkv` ("reorders a reference picture that does not exist") of the FATE suite.
-  An MP4 or Matroska file cut out of an H.264 stream with gradual refresh also starts with pictures that
-  miss their references. H.264 Annex B streams already leave those out, and transport streams wait for
-  the next intra picture.
-- Decision: whether `Reader` conceals an error by itself or reports it and lets the caller continue at the
-  next key picture. Capture and editing need the report.
-- Next: resume at the next key picture or recovery point after an error, and publish which pictures are
-  missing.
-- Done when: each file above plays to its end with the same pictures as FFmpeg outside the damaged
-  ranges, and the caller can tell a damaged picture from a correct one.
-- Related: std.video.048
-
 ### std.video.063 — Define the picture size of streams that change size
 
 - Evidence: `frame_size_change.webm` (VP8), `vp90-2-05-resize.ivf`, `av1-1-b8-03-sizeup.ivf`,

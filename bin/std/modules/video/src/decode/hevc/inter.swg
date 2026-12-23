@@ -390,6 +390,7 @@ impl Decoder
         let collocated = .refList.frames[colList, header.collocatedRefIdx]
         if not collocated
         {
+            .usesMissingReference = true
             return result
         }
 

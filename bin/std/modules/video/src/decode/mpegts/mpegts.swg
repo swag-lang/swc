@@ -324,7 +324,7 @@ impl StreamIndex
         var index: PictureIndex
         index.parser = parser
         try .scan(source, program, pid, ref index, ref clock)
-        if .isPrefix and not index.keepWholeGroups()
+        if index.finish() and .isPrefix and not index.keepWholeGroups()
         {
             fail InvalidFormatError{"MPEG transport stream prefix holds no whole group of pictures"}
         }
@@ -352,7 +352,7 @@ impl StreamIndex
         .shift    = clock.epochs[0].shift
         .duration = last + cast(s64, Math.round(cast(f64, ClockRate) / rate.framesPerSecond()))
         .pictures = try source.openLayout(ref .layout, .ReadWrite | .Delete)
-        try parser.openStream(ref .video, #move index.frames)
+        try index.openStream(ref .video)
 
         let width   = .video.width()
         let height  = .video.height()

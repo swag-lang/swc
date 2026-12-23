@@ -374,6 +374,7 @@ internal impl Optimizer
         let isClosed = .closer.run(function, ref .graph)
         if isClosed
         {
+            .graph.forgetValues()
             discard .cfg.run(function)
             .graph.build(function)
             .graph.findLoops()

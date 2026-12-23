@@ -161,6 +161,14 @@ impl FlowGraph
             .definitions.build(function, me)
             .hasDefinitions = true
         }
+        else
+        {
+            #static if #safety(Swag.SafetyWhat.Assert)
+            {
+                result.build(function, me)
+                Swag.assert(result.isSame(ref .definitions), "a pass changed the code without a call to forgetValues")
+            }
+        }
 
         result.copy(ref .definitions)
     }

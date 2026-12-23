@@ -159,6 +159,17 @@ impl Definitions
         assign(ref .isConstant, ref other.isConstant)
     }
 
+    // Tells whether both class the values that something writes in the same way.
+    mtd const isSame(other: *const Definitions)->bool
+    {
+        return .hasVariables == other.hasVariables and
+               .isVariable == other.isVariable and
+               .writes == other.writes and
+               .at == other.at and
+               .block == other.block and
+               .isConstant == other.isConstant
+    }
+
     private func assign!{T}(target: *Array!{T}, source: *const Array!{T})
     {
         target.clear()

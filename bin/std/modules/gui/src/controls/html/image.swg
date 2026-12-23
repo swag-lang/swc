@@ -334,6 +334,16 @@ struct HtmlImageParse
     fileName: String
 }
 
+impl HtmlImageParse
+{
+    // Stops the worker before the name it reads and the drawing it writes are released.
+    mtd opDrop()
+    {
+        .task.cancel()
+        .task.wait()
+    }
+}
+
 // The images of one document, resolved against the folder the document was read from.
 //
 // A reference that cannot be resolved is remembered as a failure, so a broken `src` repeated a

@@ -30,7 +30,10 @@ private const BuiltinDecoders = [
     builtinDecoder!{Avi.Decoder}(),
     builtinDecoder!{Mp4.Decoder}(),
     builtinDecoder!{Matroska.Decoder}(),
+    builtinDecoder!{Flv.Decoder}(),
+    builtinDecoder!{Mxf.Decoder}(),
     builtinDecoder!{Ivf.Decoder}(),
+    builtinDecoder!{Av1.ElementaryReader}(),
     builtinDecoder!{Mjpeg.Decoder}(),
     builtinDecoder!{H264.AnnexBReader}(),
     builtinDecoder!{Hevc.AnnexBReader}(),
@@ -432,6 +435,21 @@ impl Reader
         return found
     }
 
+    // Names the container that `head` starts when it is known and has no decoder, or returns nothing.
+    private func unsupportedContainer(head: [..] const u8)->string
+    {
+        const Containers = [
+            {name: "Ogg",       signature: "OggS"},
+            {name: "RealMedia", signature: ".RMF"},
+            {name: "NUT",       signature: "nut/multimedia container"}]
+        for container in Containers where Utf8.startsWith(head, container.signature)
+        {
+            return container.name
+        }
+
+        return ""
+    }
+
     // Chooses the decoder of a file from its name and first bytes.
     //
     // The content decides when it contradicts the extension of a built-in format. An application
@@ -571,6 +589,12 @@ impl Reader
         try .source.seek(0)
         if not selected
         {
+            let name = unsupportedContainer(head[until count])
+            if name.count
+            {
+                fail UnsupportedFormatError{Errors.mkString(Format.toString("video reader does not support the '%' container", name))}
+            }
+
             fail UnsupportedFormatError{"no video decoder matches the stream"}
         }
 

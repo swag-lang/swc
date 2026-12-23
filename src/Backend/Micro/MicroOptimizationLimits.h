@@ -423,6 +423,10 @@ namespace MicroOptimizationLimits
         // [growth-policy] Admit only short indexed bodies for partial unrolling to contain code growth.
         inline constexpr uint32_t K_MAX_PARTIAL_BODY_INSTR = 12;
 
+        // [growth-policy] Admit only short bodies with branches for partial unrolling. Longer ones gain little from fewer
+        // taken jumps, and each copy keeps its own tests.
+        inline constexpr uint32_t K_MAX_PARTIAL_BRANCHED_BODY_INSTR = 16;
+
         // [profitability-policy] Reserve two-copy partial unrolling for bodies large enough to amortize the remaining latch.
         inline constexpr uint32_t K_MIN_PAIRED_BODY_INSTR = 16;
 

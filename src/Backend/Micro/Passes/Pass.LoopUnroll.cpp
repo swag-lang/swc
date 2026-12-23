@@ -6178,6 +6178,200 @@ namespace
         context.passChanged = true;
         return groupEntry;
     }
+
+    // A short loop with branches spends its time on taken jumps: the one that skips a part of the
+    // body, and the latch. Copies of the body share one latch, and each has its own branches, which
+    // the processor predicts apart. The original loop stays as the remainder. Outputs the label of
+    // the new loop.
+    bool partiallyUnrollBranchedLoop(MicroPassContext& context, const std::vector<MicroInstrRef>& order, const LabelTable& labels, const FlatKey64Set& relocLabels, const RelocationsBySlot& relocsBySlot, const uint32_t headerOrdinal, const uint32_t jumpOrdinal, uint64_t& outGroupId)
+    {
+        MicroStorage&            storage  = *context.instructions;
+        MicroOperandStorage&     operands = *context.operands;
+        MicroBuilder&            builder  = *context.builder;
+        const uint64_t           factor   = MicroOptimizationLimits::resolveUnroll(context.optimizer().unroll).partialFactor;
+        const MicroInstr*        latch    = storage.ptr(order[jumpOrdinal - 1]);
+        const MicroInstrOperand* cmpOps   = latch->ops(operands);
+        const MicroInstrOperand* stepOps  = storage.ptr(order[jumpOrdinal - 2])->ops(operands);
+        const MicroInstrOperand* jumpOps  = storage.ptr(order[jumpOrdinal])->ops(operands);
+        const uint32_t           bodyEnd  = jumpOrdinal - 2;
+        const uint32_t           count    = bodyEnd - headerOrdinal - 1;
+        if (factor < 2 || count > MicroOptimizationLimits::LoopUnroll::K_MAX_PARTIAL_BRANCHED_BODY_INSTR || jumpOrdinal + 1 >= order.size())
+            return false;
+
+        const bool      immBound = latch->op == MicroInstrOpcode::CmpRegImm;
+        const MicroReg  counter  = stepOps[0].reg;
+        const MicroReg  bound    = immBound ? MicroReg::invalid() : cmpOps[1].reg;
+        const MicroCond stay     = jumpOps[0].cpuCond;
+        if (!counter.isVirtualInt() || cmpOps[0].reg != counter || cmpOps[immBound ? 1 : 2].opBits != MicroOpBits::B64 || stepOps[1].opBits != MicroOpBits::B64 ||
+            stepOps[2].microOp != MicroOp::Add || stepOps[3].hasWideImmediateValue() || !stepOps[3].valueU64 || stepOps[3].valueU64 > MicroOptimizationLimits::LoopUnroll::K_MAX_COUNTED_STEP ||
+            (immBound ? cmpOps[2].hasWideImmediateValue() || cmpOps[2].valueU64 > INT32_MAX : !bound.isVirtualInt() || bound == counter))
+            return false;
+
+        // Where the jumps of the body go decides the shape: forward inside it, or out of the loop.
+        const uint64_t           step     = stepOps[3].valueU64;
+        bool                     branches = false;
+        bool                     exits    = false;
+        SmallVector<uint64_t, 4> internalLabels;
+        for (uint32_t ordinal = headerOrdinal + 1; ordinal < bodyEnd; ++ordinal)
+        {
+            const MicroInstr*        inst = storage.ptr(order[ordinal]);
+            const MicroInstrOperand* ops  = inst->ops(operands);
+            const MicroInstrDef&     info = MicroInstr::info(inst->op);
+            if (inst->op == MicroInstrOpcode::Label)
+            {
+                const LabelInfo& label = *findLabel(labels, ops[0].valueU64);
+                if (relocLabels.contains(ops[0].valueU64) || (label.firstJump != std::numeric_limits<uint32_t>::max() && (label.firstJump <= headerOrdinal || label.lastJump >= ordinal)))
+                    return false;
+                internalLabels.push_back(ops[0].valueU64);
+                continue;
+            }
+            if (inst->op == MicroInstrOpcode::JumpCond)
+            {
+                const LabelInfo* target = findLabel(labels, ops[2].valueU64);
+                if (!target || target->ordinal <= headerOrdinal || target->ordinal == std::numeric_limits<uint32_t>::max())
+                    return false;
+                branches = true;
+                exits    = exits || target->ordinal > jumpOrdinal;
+                continue;
+            }
+            if (info.flags.has(MicroInstrFlagsE::TerminatorInstruction) || info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                defsRegister(*inst, operands, context.encoder, counter) || (!immBound && defsRegister(*inst, operands, context.encoder, bound)))
+                return false;
+        }
+        if (!branches)
+            return false;
+
+        // The copies run while the counter of the last one stays below the bound.
+        const uint64_t ahead      = (factor - 1) * step;
+        uint64_t       start      = 0;
+        const bool     knownStart = constantStart(context, order, headerOrdinal, counter, start) && start <= INT32_MAX - ahead - 1;
+        if (immBound && (!knownStart || cmpOps[2].valueU64 <= start + ahead))
+            return false;
+
+        const uint32_t nextInt = MicroPassHelpers::computeNextVirtualIntRegIndex(context);
+        if (nextInt + factor >= MicroReg::K_MAX_INDEX)
+            return false;
+        const MicroInstrRef headerRef = order[headerOrdinal];
+        const MicroInstrRef afterRef  = order[jumpOrdinal + 1];
+        const uint64_t      headerId  = jumpOps[2].valueU64;
+        const uint64_t      groupId   = builder.createLabel().get();
+        const uint64_t      doneId    = builder.createLabel().get();
+        const LoopEmitter   emitter{storage, operands, headerRef};
+        const MicroReg      limit   = MicroReg::virtualIntReg(nextInt);
+        const auto          copyCmp = [&](MicroReg against) {
+            const auto args = MicroOperands::regReg(counter, against, MicroOpBits::B64);
+            emitter.emit(MicroInstrOpcode::CmpRegReg, args);
+        };
+        if (!immBound)
+        {
+            const MicroCond below = stay == MicroCond::Less ? MicroCond::LessOrEqual : MicroCond::BelowOrEqual;
+            emitter.compareImm(bound, knownStart ? start + ahead : ahead);
+            emitter.jump(below, headerId);
+            const auto args = MicroOperands::regReg(limit, bound, MicroOpBits::B64);
+            emitter.emit(MicroInstrOpcode::LoadRegReg, args);
+            emitter.binaryImm(limit, MicroOp::Subtract, ahead);
+            if (!knownStart)
+            {
+                copyCmp(limit);
+                emitter.jump(stay == MicroCond::Less ? MicroCond::GreaterOrEqual : MicroCond::AboveOrEqual, headerId);
+            }
+        }
+        emitter.label(groupId);
+
+        SmallVector<MicroInstrOperand, 8> args;
+        MicroInstrRegOperandRefs          regOps;
+        for (uint64_t copy = 0; copy < factor; ++copy)
+        {
+            // An exit leaves with the counter of its own trip, so the counter follows the copies.
+            // Otherwise each copy reads it at a distance.
+            const uint64_t distance = exits ? 0 : copy * step;
+            if (exits && copy)
+                emitter.binaryImm(counter, MicroOp::Add, step);
+            const MicroReg advanced = MicroReg::virtualIntReg(nextInt + static_cast<uint32_t>(copy));
+            bool           defined  = false;
+
+            FlatKeyMap<uint64_t> copyLabels;
+            for (const uint64_t id : internalLabels)
+                copyLabels.getOrInsert(static_cast<uint32_t>(id)) = builder.createLabel().get();
+            for (uint32_t pass = 0; pass < 2; ++pass)
+            {
+                // The first pass only learns whether an instruction needs the advanced counter in a
+                // register, which must hold it ahead of every branch.
+                for (uint32_t ordinal = headerOrdinal + 1; ordinal < bodyEnd; ++ordinal)
+                {
+                    const MicroInstrRef      sourceRef = order[ordinal];
+                    const MicroInstr*        source    = storage.ptr(sourceRef);
+                    const MicroInstrOperand* sourceOps = source->ops(operands);
+                    args.clear();
+                    args.append(sourceOps, source->numOperands);
+
+                    MicroPassHelpers::AmcLayout layout;
+                    bool                        displaced = !distance;
+                    if (distance && MicroPassHelpers::amcLayoutFor(layout, source->op) && args[layout.indexIdx].reg == counter && !args[layout.addIdx].hasWideImmediateValue())
+                    {
+                        const int64_t disp = static_cast<int64_t>(args[layout.addIdx].valueU64) + static_cast<int64_t>(distance * args[layout.mulIdx].valueU64);
+                        const auto    uses = source->collectUseDef(operands, context.encoder).uses;
+                        if (disp <= INT32_MAX && disp >= INT32_MIN && std::ranges::count(uses, counter) == 1 && args[layout.baseIdx].reg != counter)
+                        {
+                            args[layout.addIdx].valueU64 = static_cast<uint64_t>(disp);
+                            displaced                    = true;
+                        }
+                    }
+                    if (!pass)
+                    {
+                        if (!displaced && std::ranges::contains(source->collectUseDef(operands, context.encoder).uses, counter) && !defined)
+                        {
+                            const auto advance = MicroOperands::regMem(advanced, counter, MicroOpBits::B64, distance);
+                            emitter.emit(MicroInstrOpcode::LoadAddrRegMem, advance);
+                            defined = true;
+                        }
+                        continue;
+                    }
+
+                    if (source->op == MicroInstrOpcode::Label)
+                        args[0].valueU64 = *copyLabels.find(static_cast<uint32_t>(args[0].valueU64));
+                    else if (source->op == MicroInstrOpcode::JumpCond && std::ranges::contains(internalLabels, args[2].valueU64))
+                        args[2].valueU64 = *copyLabels.find(static_cast<uint32_t>(args[2].valueU64));
+                    const MicroInstrRef cloneRef = emitter.emit(source->op, args.span());
+                    if (!displaced)
+                    {
+                        regOps.clear();
+                        storage.ptr(cloneRef)->collectRegOperands(operands, regOps, context.encoder);
+                        for (const MicroInstrRegOperandRef& regOp : regOps)
+                            if (*regOp.reg == counter)
+                                *regOp.reg = advanced;
+                    }
+                    if (const auto* relocations = relocsBySlot.find(sourceRef.get()))
+                    {
+                        for (MicroRelocation reloc : *relocations)
+                        {
+                            reloc.instructionRef = cloneRef;
+                            builder.addRelocation(reloc);
+                        }
+                    }
+                }
+            }
+        }
+
+        emitter.binaryImm(counter, MicroOp::Add, exits ? step : factor * step);
+        if (immBound)
+            emitter.compareImm(counter, cmpOps[2].valueU64 - ahead);
+        else
+            copyCmp(limit);
+        emitter.jump(stay, groupId);
+        if (immBound)
+            emitter.compareImm(counter, cmpOps[2].valueU64);
+        else
+            copyCmp(bound);
+        emitter.jump(stay == MicroCond::Less ? MicroCond::GreaterOrEqual : MicroCond::AboveOrEqual, doneId);
+        const auto done = MicroOperands::value(doneId);
+        storage.insertDerivedBefore(operands, afterRef, MicroInstrOpcode::Label, done);
+
+        builder.invalidateControlFlowGraph();
+        context.passChanged = true;
+        outGroupId          = groupId;
+        return true;
+    }
 }
 
 namespace
@@ -6771,6 +6965,17 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                     (vectorizeElementwise(context, order, relocsBySlot, h, jccOrdinal) || vectorizesExtremumIndex(*latchCmp)))
                 {
                     context.vectorizedLoopHeaders.insert(headerId);
+                    unrolledOne = true;
+                    break;
+                }
+                uint64_t groupId = 0;
+                if ((cond == MicroCond::Less || cond == MicroCond::Below) && latchCmp && latchAdd && latchAdd->op == MicroInstrOpcode::OpBinaryRegImm &&
+                    (latchCmp->op == MicroInstrOpcode::CmpRegReg || latchCmp->op == MicroInstrOpcode::CmpRegImm) &&
+                    !context.vectorizedLoopHeaders.contains(headerId) &&
+                    partiallyUnrollBranchedLoop(context, order, labels, relocLabels, relocsBySlot, h, jccOrdinal, groupId))
+                {
+                    context.vectorizedLoopHeaders.insert(headerId);
+                    context.vectorizedLoopHeaders.insert(groupId);
                     unrolledOne = true;
                     break;
                 }

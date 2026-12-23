@@ -1216,7 +1216,7 @@ private impl IWnd for Panel
 
         case .Left, .Right where shift:
             let rate = Viewer.playbackRateStep(.playbackRate, evt.key == .Right ? 1 : -1)
-            .sendCommandEvent(FilmCommands.Speed, [Format.toString("--rate=%{f2}", rate).toString()])
+            .sendCommand!{SpeedOptions}(FilmCommands.Speed, {rate: Format.toString("%{f2}", rate).toString()})
 
         case .Space, .MediaPlayPause where plain:
             .sendCommandEvent("scope.video.playPause")
@@ -1231,13 +1231,13 @@ private impl IWnd for Panel
             .sendCommandEvent("scope.video.mute")
 
         case .Up where plain:
-            .sendCommandEvent(FilmCommands.Volume, ["--step=1"])
+            .sendCommand!{VolumeOptions}(FilmCommands.Volume, {step: 1})
 
         case .Down where plain:
-            .sendCommandEvent(FilmCommands.Volume, ["--step=-1"])
+            .sendCommand!{VolumeOptions}(FilmCommands.Volume, {step: -1})
 
         case .Home where plain:
-            .sendCommandEvent("scope.video.goToTime", ["--position=0"])
+            .sendCommand!{Viewer.PositionOptions}("scope.video.goToTime", {position: 0})
 
         case .PageUp, .PageDown where plain and .chapters.list().count:
             .sendCommandEvent(evt.key == .PageDown ? FilmCommands.NextChapter : FilmCommands.PreviousChapter)
@@ -1739,7 +1739,7 @@ private impl Panel
         .bottomVeil = BottomVeil.create(.commands,
                                         func|view = me|() { view.sendCommandEvent("scope.video.mute") },
                                         func|view = me|(volume) { view.setVolume(volume) },
-                                        func|view = me|(step) { view.sendCommandEvent(FilmCommands.Volume, [step > 0 ? "--step=1" : "--step=-1"]) })
+                                        func|view = me|(step) { view.sendCommand!{VolumeOptions}(FilmCommands.Volume, {step: step > 0 ? 1 : -1}) })
         .bottomVeil.dockStyle = .Center
 
         .timeline      = .bottomVeil.timeline

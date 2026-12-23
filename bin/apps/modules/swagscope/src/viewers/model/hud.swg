@@ -3,7 +3,7 @@
 
 using Core, Gui
 
-// Settings the badges of the HUD name, as `scope.model.configure --restore` returns them to their
+// Settings the badges of the HUD name, as `scope.model.configure restore:` returns them to their
 // factory value. `all` returns every one of them.
 const RestoreLighting   = "lighting"
 const RestoreView       = "view"
@@ -13,7 +13,7 @@ const RestoreRotation   = "rotation"
 const RestoreSky        = "sky"
 const RestoreAll        = "all"
 
-// Returns the name `--restore` gives to the switch `option`.
+// Returns the name `restore:` gives to the switch `option`.
 func switchRestoreKey(option: ViewSwitch)->string
 {
     switch option
@@ -216,15 +216,15 @@ impl ModelView
             return false
 
         case .Badge:
-            .sendCommandEvent(ModelTuning, [Format.toString("--restore=%", target.key)])
+            .sendCommand!{ModelTuningOptions}(ModelTuning, {restore: target.key})
 
         case .ResetBadges:
-            .sendCommandEvent(ModelTuning, [Format.toString("--restore=%", RestoreAll)])
+            .sendCommand!{ModelTuningOptions}(ModelTuning, {restore: RestoreAll})
 
         case .Message:
             if target.key == ModelCommands.ToggleProfile
             {
-                .sendCommandEvent(ModelCommands.ToggleProfile, ["--stop"])
+                .sendCommand!{Prism.ToggleProfileArguments}(ModelCommands.ToggleProfile, {stop: true})
             }
             else
             {

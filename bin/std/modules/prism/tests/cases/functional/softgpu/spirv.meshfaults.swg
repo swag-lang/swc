@@ -19,7 +19,7 @@ func hasFault(module: *const SoftGpu.Spirv.Module, kind: SoftGpu.Spirv.FaultKind
 // Runs case `which` of `mesh-faults.mesh` after its task shader, with its guard or without it.
 func runMeshFaults(which: u32, guarded: bool)->SoftGpu.Spirv.Module
 {
-    var task  = loadCheckedModule("mesh-faults-task.spv")
+    var task  = loadModule("mesh-faults-task.spv", checked: true)
     var binds = TestBindings{}
     binds.setPush([0_u32, 1])
     var launched: SoftGpu.Spirv.TaskOutputs
@@ -27,7 +27,7 @@ func runMeshFaults(which: u32, guarded: bool)->SoftGpu.Spirv.Module
     requireNoFault(ref task)
     Swag.require(launched.payload[0] == 9)
 
-    var module = loadCheckedModule("mesh-faults-mesh.spv")
+    var module = loadModule("mesh-faults-mesh.spv", checked: true)
     binds.setPush([which, guarded ? 1_u32 : 0])
     var mesh: SoftGpu.Spirv.MeshOutputs
     module.runMesh(unwrap module.entry("main"), ref binds, {}, ref launched, ref mesh)
@@ -42,7 +42,7 @@ func requireMeshFault(which: u32, kind: SoftGpu.Spirv.FaultKind, text: string, o
     Swag.require(hasFault(ref bare, kind, text))
     Swag.require(others or bare.faults().count == 1)
     Swag.require(bare.faults()[0].stage == .Mesh)
-    Swag.require(runMeshFaults(which, true).faults().count == 0)
+    requireNoFault(runMeshFaults(which, true))
 }
 
 // The workgroup declares its vertices and primitives once, together, before it writes them.
@@ -85,13 +85,13 @@ func requireMeshFault(which: u32, kind: SoftGpu.Spirv.FaultKind, text: string, o
 // A culled primitive may leave its outputs without a value.
 #test
 {
-    Swag.require(runMeshFaults(13, false).faults().count == 0)
+    requireNoFault(runMeshFaults(13, false))
 }
 
 // Runs case `which` of `mesh-faults.task`.
 func runTaskFaults(which: u32, guarded: bool)->SoftGpu.Spirv.Module
 {
-    var module = loadCheckedModule("mesh-faults-task.spv")
+    var module = loadModule("mesh-faults-task.spv", checked: true)
     var binds  = TestBindings{}
     binds.setPush([which, guarded ? 1_u32 : 0])
     var launched: SoftGpu.Spirv.TaskOutputs
@@ -104,9 +104,9 @@ func runTaskFaults(which: u32, guarded: bool)->SoftGpu.Spirv.Module
 func requireTaskFault(which: u32, kind: SoftGpu.Spirv.FaultKind, text: string)
 {
     let bare = runTaskFaults(which, false)
-    Swag.require(bare.faults().count == 1 and hasFault(ref bare, kind, text))
+    requireOneFault(ref bare, kind, text)
     Swag.require(bare.faults()[0].stage == .Task)
-    Swag.require(runTaskFaults(which, true).faults().count == 0)
+    requireNoFault(runTaskFaults(which, true))
 }
 
 // Every invocation of a task shader launches the mesh workgroups, with a grid that has a value.

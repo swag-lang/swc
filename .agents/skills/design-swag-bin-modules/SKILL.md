@@ -126,8 +126,12 @@ input, render passes, and internal helpers belong to the implementation.
   such as the presented frame, file selection, or playback clock.
 - Use the module or application name as the first segment, followed by dot-separated
   lower camel case segments. Publish one canonical name for each operation.
-- Keep discovery, ordered argv, typed `Core.CommandLine` parsing, and structured results
-  in the same command definition. Describe units and required values in argument help.
+- Keep discovery, typed arguments, and structured results in the same command definition.
+  Declare the struct of the arguments as `argumentType` and read them with
+  `Core.Commands.parse`. Every argument is written `name: value`, never with dashes, and MCP
+  passes a JSON object with the same names. Describe units and required values in argument help.
+- A control sends its arguments by name with `Gui.Wnd.sendCommand!{Options}(id, {track: 3})`,
+  which rejects a misspelled name at compile time. Do not format argument tokens by hand.
 - Give every command a `description` of what it is for, in words other than its title, and an
   `argumentHelp` when it takes arguments. This belongs to `Core.Commands.Spec`, not to a
   presenter: `Catalog.add` refuses a spec without them, so a lens, a console and MCP all show

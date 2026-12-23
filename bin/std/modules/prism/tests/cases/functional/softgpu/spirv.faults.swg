@@ -6,10 +6,9 @@ using Swag, Core
 // the module with the faults it met. Four words follow the three inputs of the buffer.
 func runFaults(which: u32, k: s32, x: f32, guarded: bool, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.Module
 {
-    let words  = loadWords("faults-comp.spv", loc)
-    var module = expect SoftGpu.Spirv.Module.parse(words.toSlice(), checked: true)
+    var module = loadModule("faults-comp.spv", true, loc)
     var binds  = TestBindings{}
-    discard binds.addBuffer(0, 0, 0, [which, cast #bit (u32, k), cast #bit (u32, x), 1, 2, 3, 4])
+    discard binds.addBuffer(0, 0, 0, [which, cast #bit (u32, k), bits(x), 1, 2, 3, 4])
     discard binds.addZeroBuffer(0, 1, 0, 4)
     binds.setPush([guarded ? 1_u32 : 0])
     module.runCompute(unwrap module.entry("main"), ref binds, [1, 1, 1])
@@ -20,23 +19,8 @@ func runFaults(which: u32, k: s32, x: f32, guarded: bool, loc: Swag.SourceCodeLo
 // the shader leaves nothing to report.
 func requireFault(which: u32, k: s32, x: f32, kind: SoftGpu.Spirv.FaultKind, text: string, loc: Swag.SourceCodeLocation = #callerlocation)
 {
-    let bare = runFaults(which, k, x, false, loc)
-    for ref fault in bare.faults()
-    {
-        Console.println(fault.message())
-    }
-
-    Swag.require(bare.faults().count == 1)
-    Swag.require(bare.faults()[0].kind == kind)
-    Swag.require(bare.faults()[0].message().contains(text))
-
-    let guarded = runFaults(which, k, x, true, loc)
-    for ref fault in guarded.faults()
-    {
-        Console.println(Format.toString("guarded: %", fault.message()))
-    }
-
-    Swag.require(guarded.faults().count == 0)
+    requireOneFault(runFaults(which, k, x, false, loc), kind, text, loc)
+    requireNoFault(runFaults(which, k, x, true, loc), loc)
 }
 
 // An index outside an array, a vector or a buffer.
@@ -87,7 +71,7 @@ func requireFault(which: u32, k: s32, x: f32, kind: SoftGpu.Spirv.FaultKind, tex
         let k = which == 1 ? 2 : 3
         if which != 11 and which != 12
         {
-            Swag.require(runFaults(cast(u32, which), k, 1, false).faults().count == 0)
+            requireNoFault(runFaults(cast(u32, which), k, 1, false))
         }
     }
 }
@@ -132,24 +116,18 @@ func requireFault(which: u32, k: s32, x: f32, kind: SoftGpu.Spirv.FaultKind, tex
 // Runs case `which` of `faults.frag` over a quad whose lanes are at `x`, with the given helper lanes.
 func runQuadFaults(which: u32, x: [4] f32, helpers: [4] bool, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.Module
 {
-    let words  = loadWords("faults-frag.spv", loc)
-    var module = expect SoftGpu.Spirv.Module.parse(words.toSlice(), checked: true)
+    var module = loadModule("faults-frag.spv", true, loc)
     var binds  = TestBindings{}
     binds.setPush([which])
     var quad: SoftGpu.Spirv.FragmentQuad
     for l in 4
     {
-        quad.inputs[l].varyings[0] = cast #bit (u32, x[l])
-        quad.inputs[l].fragCoord   = [cast(f32, l & 1) + 10.5, cast(f32, l >> 1) + 20.5, 0.5, 1.0]
+        quad.inputs[l].varyings[0] = bits(x[l])
         quad.inputs[l].helper      = helpers[l]
     }
 
+    placeQuad(ref quad, 10, 20)
     module.runFragmentQuad(unwrap module.entry("main"), ref binds, ref quad)
-    for ref fault in module.faults()
-    {
-        Console.println(fault.message())
-    }
-
     return module
 }
 
@@ -158,21 +136,16 @@ func runQuadFaults(which: u32, x: [4] f32, helpers: [4] bool, loc: Swag.SourceCo
 {
     let split: [4] f32 = [0, 1, 0, 1]
     let bare = runQuadFaults(0, split, [false, false, false, false])
-    Swag.require(bare.faults().count == 1)
-    Swag.require(bare.faults()[0].kind == .Derivative)
-    Swag.require(bare.faults()[0].message().contains("reached by 2 of the 4 lanes of the quad (pixel 11, 20)"))
-
-    Swag.require(runQuadFaults(1, split, [false, false, false, false]).faults().count == 0)
-    Swag.require(runQuadFaults(0, [1, 1, 1, 1], [false, false, false, false]).faults().count == 0)
+    requireOneFault(ref bare, .Derivative, "reached by 2 of the 4 lanes of the quad (pixel 11, 20)")
+    requireNoFault(runQuadFaults(1, split, [false, false, false, false]))
+    requireNoFault(runQuadFaults(0, [1, 1, 1, 1], [false, false, false, false]))
 }
 
 // An output left without a value, unless only helper lanes leave it.
 #test
 {
     let bare = runQuadFaults(2, [1, 1, 1, 1], [false, false, false, false])
-    Swag.require(bare.faults().count == 1)
-    Swag.require(bare.faults()[0].kind == .Unset)
+    requireOneFault(ref bare, .Unset, "ends without a value in component 1 of output location 0")
     Swag.require(bare.faults()[0].count == 4)
-    Swag.require(bare.faults()[0].message().contains("ends without a value in component 1 of output location 0"))
-    Swag.require(runQuadFaults(2, [1, 1, 1, 1], [true, true, true, true]).faults().count == 0)
+    requireNoFault(runQuadFaults(2, [1, 1, 1, 1], [true, true, true, true]))
 }

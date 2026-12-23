@@ -14,19 +14,19 @@ impl Decoder
     // elements of the array that it points into.
     mtd elementStride(ptr: *const TypeInfo)->u32 fail
     {
-        if ptr.storage == cast(u32, SpvStorage.Workgroup)
+        if ptr.storage == .Workgroup
         {
             return .typeOf(ptr.elem).words
         }
 
-        if ptr.storage != cast(u32, SpvStorage.StorageBuffer) and ptr.storage != PhysicalStorage
+        if ptr.storage != .StorageBuffer and ptr.storage != .PhysicalStorageBuffer
         {
             fail reject("unsupported OpPtrAccessChain on a pointer that is not to a storage buffer or to workgroup memory")
         }
 
         if ptr.arrayStride == 0
         {
-            fail reject("OpPtrAccessChain needs a pointer type with an ArrayStride")
+            fail reject("invalid SPIR-V: OpPtrAccessChain needs a pointer type with an ArrayStride")
         }
 
         return ptr.arrayStride
@@ -51,42 +51,27 @@ impl Decoder
     // Emits `OpPtrEqual`, `OpPtrNotEqual` or `OpPtrDiff`.
     mtd emitPointerCompare(at: u32, opcode: SpvOp) fail
     {
-        let dst = .slotOf(.word(at, 2))
+        let dst = .operand(at, 2)
         let a   = .word(at, 3)
         let b   = .word(at, 4)
         if opcode != SpvOp.PtrDiff
         {
             let equal = opcode == SpvOp.PtrEqual
             let words = .alloc(2)
-            .op(equal ? Ins.IEq : Ins.INe)
-            .emit(words)
-            .emit(.slotOf(a))
-            .emit(.slotOf(b))
-            .emit(2)
-            .op(equal ? Ins.AllOf : Ins.AnyOf)
-            .emit(dst)
-            .emit(words)
-            .emit(2)
+            .emitIns(equal ? Ins.IEq : Ins.INe, [words, .slotOf(a), .slotOf(b), 2])
+            .emitIns(equal ? Ins.AllOf : Ins.AnyOf, [dst, words, 2])
             return
         }
 
-        if .wordsOfValue(.word(at, 2)) != 1 or .typeOf(.ids[a].type).storage == PhysicalStorage
+        if .operandWords(at, 2) != 1 or .typeOf(.ids[a].type).storage == .PhysicalStorageBuffer
         {
             fail reject("unsupported OpPtrDiff with a result that is not a 32-bit integer, or on device addresses")
         }
 
         let stride = .alloc(1)
         .mod.template[stride] = try .elementStride(.typeOf(.ids[a].type))
-        .op(.ISub)
-        .emit(dst)
-        .emit(.slotOf(a) + 1)
-        .emit(.slotOf(b) + 1)
-        .emit(1)
-        .op(.SDiv)
-        .emit(dst)
-        .emit(dst)
-        .emit(stride)
-        .emit(1)
+        .emitIns(.ISub, [dst, .slotOf(a) + 1, .slotOf(b) + 1, 1])
+        .emitIns(.SDiv, [dst, dst, stride, 1])
     }
 }
 

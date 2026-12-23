@@ -87,8 +87,8 @@ and serve broad views where a single draw costs less. The mesh budget covers bot
 
 Bind a [[Prism.ViewCommands]] provider to the camera and view owned by the host. Register
 each live view under its own target identifier in a [[Core.Commands.Catalog]]. A tool can
-discover the command names with [[Core.Commands.Catalog.entries]] and pass ordered
-argument tokens to [[Core.Commands.Catalog.run]].
+discover the command names with [[Core.Commands.Catalog.entries]] and pass its
+arguments, each `name: value`, to [[Core.Commands.Catalog.run]].
 
 ```swag
 let provider = Prism.ViewCommands{view: view, camera: ref camera,
@@ -99,7 +99,7 @@ let provider = Prism.ViewCommands{view: view, camera: ref camera,
 var catalog: Core.Commands.Catalog
 try provider.register(ref catalog, "main", "Main View")
 try catalog.run("main", Prism.ViewCommands.Camera.name,
-    ["--yaw-degrees=20", "--pitch-degrees=-15", "--distance=4", "--x=0", "--y=0", "--z=0"])
+    ["yawDegrees: 20", "pitchDegrees: -15", "distance: 4", "x: 0", "y: 0", "z: 0"])
 ```
 
 The camera callback schedules a frame. Its [[Prism.CameraChange.frameRequest]] is the
@@ -117,7 +117,7 @@ when those pixels appear. The same target exposes the following operations.
 | `prism.view.virtualShadows` | Pages of the directional lights' virtual shadow maps asked for, cached, drawn, invalidated and evicted in the last completed frame. |
 
 For picking, request editor frames with the `picking` option of [[Prism.View.request]].
-Use zero-based output coordinates and supply `--frame` when the caller must match a specific
+Use zero-based output coordinates and supply `frame:` when the caller must match a specific
 request. The result distinguishes an unavailable snapshot, an out-of-bounds pixel, and an
 in-bounds pixel with no hit. A host that consumes [[Prism.View.takePickingFrame]] can supply
 `samplePresentedFrame` so tools sample the snapshot that corresponds to its displayed image.

@@ -91,7 +91,126 @@ impl Voice
         return Math.min(targetBytes, .decodedBufferCapacity())
     }
 
+    // Reports whether decoding reaches the end of the range that repeats.
+    mtd const isBeforeLoopEnd()->bool => .readFrame < .loopEnd
+
+    // Returns the next decoded buffer of the playback, empty once nothing remains to play.
     mtd readBuffer()->{ buffer: maybe [*] void, size: u64 } fail
+    {
+        if .isBeforeLoopEnd()
+        {
+            return try .readLoopBuffer()
+        }
+
+        let result = try .readSourceBuffer()
+        .readFrame += result.size / .decodedBytesPerFrame()
+        return result
+    }
+
+    // Decodes up to the end of the range that repeats, and on from its start, into one buffer.
+    //
+    // A range can last less than a buffer. It then repeats inside of it, because buffers of a few
+    // frames would end before the driver had time to queue others.
+    private mtd readLoopBuffer()->{ buffer: maybe [*] void, size: u64 } fail
+    {
+        let bytesPerFrame = .decodedBytesPerFrame()
+        let wantedBytes   = Math.max(.decodedFillSize() / bytesPerFrame, 1) * bytesPerFrame
+
+        // The last part starts before the wanted size, and is one packet or one repetition at most.
+        let destination = ref .decodedBuffers[.decodedBufferIdx]
+        let capacity    = wantedBytes + .decodedBufferCapacity()
+        if destination.count < capacity
+        {
+            destination.resize(capacity)
+        }
+
+        let destBuffer   = cast([*] u8, destination.storage())
+        var writtenBytes = 0_u64
+        var passStart    = Swag.U64.Max     // Where a repetition that this buffer holds whole starts.
+        while writtenBytes < wantedBytes
+        {
+            if .readFrame == .loopStart
+            {
+                passStart = writtenBytes
+            }
+
+            let loopBytes = (.loopEnd - .readFrame) * bytesPerFrame
+            let decoded   = try .decodeNext(destBuffer + writtenBytes, Math.min(wantedBytes - writtenBytes, loopBytes))
+            if not decoded
+            {
+                break
+            }
+
+            let keptBytes = Math.min(decoded, loopBytes)
+            writtenBytes += keptBytes
+            .readFrame   += keptBytes / bytesPerFrame
+            if .readFrame < .loopEnd
+            {
+                continue
+            }
+
+            if passStart != Swag.U64.Max
+            {
+                let passBytes = writtenBytes - passStart
+                while writtenBytes < wantedBytes
+                {
+                    Memory.copy(destBuffer + writtenBytes, destBuffer + passStart, passBytes)
+                    writtenBytes += passBytes
+                }
+            }
+
+            .moveSource(.loopStart)
+        }
+
+        .decodedBufferIdx = (.decodedBufferIdx + 1) % NumDecodedBuffers
+        return {buffer: destBuffer, size: writtenBytes}
+    }
+
+    // Decodes the frames that follow into `destination`, whose room is `length` bytes. A packet is
+    // decoded whole, and can take more.
+    private mtd decodeNext(destination: [*] void, length: u64)->u64 fail
+    {
+        return .file!.usesPacketCodec() ? try .decodePacketData(destination, length) : try .decodeData(destination, length)
+    }
+
+    // Moves decoding to the frame `target` of the source.
+    mtd moveSource(target: u64)
+    {
+        let file = unwrap .file
+        .destroyCodec()
+        .streamCurSeek     = 0
+        .streamPacketIdx   = 0
+        .seekDiscardFrames = 0
+        .readFrame         = target
+        if not file.usesPacketCodec()
+        {
+            let bytesPerFrame = cast(u64, file.channelCount) * cast(u64, (file.bitsPerSample / 8))
+            .streamCurSeek = Math.min(target * bytesPerFrame, file.dataSize)
+            return
+        }
+
+        // Each recording of a chained file has its own decoder.
+        if not file.linkTable.isEmpty()
+        {
+            .destroyPacketCodec()
+        }
+
+        .packetCodec?.reset()
+        if target >= file.frameCount
+        {
+            .streamPacketIdx = file.packets.count
+            return
+        }
+
+        // Transform codecs overlap adjacent blocks. Decode the packets before and discard them
+        // so a random seek has the same samples as uninterrupted playback.
+        let decodedTarget = target + file.leadingTrim
+        let preroll       = file.prerollPacket(file.packetAtDecodedFrame(decodedTarget))
+        .streamPacketIdx   = preroll
+        .seekDiscardFrames = cast(u32, (decodedTarget - file.packetStarts[preroll]))
+    }
+
+    private mtd readSourceBuffer()->{ buffer: maybe [*] void, size: u64 } fail
     {
         let file = unwrap .file
 
@@ -547,6 +666,7 @@ impl Voice
 
     mtd rewindData()
     {
+        .readFrame         = 0
         .streamCurSeek     = 0
         .streamPacketIdx   = 0
         .seekDiscardFrames = .file ? cast(u32, .file.leadingTrim) : 0
@@ -561,6 +681,7 @@ impl Voice
 
     mtd closeData(releaseSource = true)
     {
+        .readFrame         = 0
         .streamCurSeek     = 0
         .streamPacketIdx   = 0
         .seekDiscardFrames = 0

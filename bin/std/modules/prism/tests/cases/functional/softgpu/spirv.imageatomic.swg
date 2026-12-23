@@ -42,7 +42,7 @@ func atomicEverywhere(checked: bool)
     binds.addTexture(0, 5, 0, ref cube)
     binds.addTexture(0, 6, 0, ref cubes)
     let out    = binds.addZeroBuffer(0, 8, 0, 24)
-    var module = checked ? loadCheckedModule("image-atomic.spv") : loadModule("image-atomic.spv")
+    var module = loadModule("image-atomic.spv", checked)
     module.runCompute(unwrap module.entry("main"), ref binds, [2, 1, 1])
     requireNoFault(ref module)
 
@@ -78,7 +78,7 @@ func atomicEverywhere(checked: bool)
 func runAtomicFault(which: u32, guarded: bool)->SoftGpu.Spirv.Module
 {
     var plain  = expect Texture.create({format: .R32Uint, width: 4, height: 2})
-    var module = loadCheckedModule("image-atomic-fault.spv")
+    var module = loadModule("image-atomic-fault.spv", checked: true)
     var binds  = TestBindings{}
     binds.addTexture(0, 0, 0, ref plain)
     discard binds.addZeroBuffer(0, 1, 0, 1)
@@ -111,7 +111,7 @@ func runAtomicFault(which: u32, guarded: bool)->SoftGpu.Spirv.Module
 #test
 {
     var plain  = expect Texture.create({format: .Rgba32Float, width: 4, height: 2})
-    var module = loadCheckedModule("image-atomic-fault.spv")
+    var module = loadModule("image-atomic-fault.spv", checked: true)
     var binds  = TestBindings{}
     binds.addTexture(0, 0, 0, ref plain)
     let out = binds.addZeroBuffer(0, 1, 0, 1)

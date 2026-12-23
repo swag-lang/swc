@@ -208,7 +208,7 @@ like. The toolkit types live in `bin/std/modules/gui/src/controls/lens` and
   `detail`, `monoTitle`, `monoDetail`, `checked`, `checkable`, `disabled`, and either `id` or
   `run`. `Lens.match(query, text)` is the ranking the lens uses. A section with `inline` shows an
   exclusive choice as one row of segments, and `addPicture` adds a strip of pictures such as
-  recent documents. Use `id` and argument tokens when a result invokes an application command.
+  recent documents. Use `id` and `name: value` arguments when a result invokes an application command.
 - **The application binds the keys.** Register `Ctrl Space` and `I` with
   `registerKeyShortcut`, and open the lens, toggle the sheet or fold the inspector on those
   commands.
@@ -242,7 +242,7 @@ files, the library, options, the theme and the language, and About.
   in one token. Validate the arguments against the active target before executing. Expose argument
   help and required-argument state through the command catalog.
 - Use the shared Lens catalog and GUI routing for MCP `list_commands` and `run_command`. The same
-  name and argument tokens are the contract for a command-line or console caller. See
+  name and arguments are the contract for a command-line or console caller. See
   [Command identity and execution](../../../docs/design/silence/README.md#command-identity-and-execution)
   and [Application MCP](../../../tools/README.md#application-mcp).
 

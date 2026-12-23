@@ -75,6 +75,20 @@ private struct ArgumentReader
     at:        u64 = 1     // The first one is the sampler.
 }
 
+// The arguments of a texture function after the texture. Those the call does not have are [[NoRef]].
+private struct TextureArguments
+{
+    coordinates: Ref = NoRef
+    depth:       Ref = NoRef     // The value to compare with, when the coordinates do not hold it.
+    lod:         Ref = NoRef
+    bias:        Ref = NoRef
+    gradientX:   Ref = NoRef
+    gradientY:   Ref = NoRef
+    offset:      Ref = NoRef     // One offset, or the array of four of `textureGatherOffsets`.
+    sample:      Ref = NoRef
+    component:   Ref = NoRef     // The component that a gather reads.
+}
+
 // The operands of an image instruction.
 private struct ImageInstruction
 {
@@ -100,6 +114,14 @@ impl ImageInstruction
     {
         .mask      |= option
         .options[.optionals] = id
+        .optionals += 1
+    }
+
+    // Adds the two gradients, which share one bit of the mask.
+    mtd addGradient(x, y: Ref)
+    {
+        .add(.Grad, x)
+        .options[.optionals] = y
         .optionals += 1
     }
 
@@ -183,6 +205,115 @@ impl Body
         return id
     }
 
+    // Reads the arguments of a texture function that follow the texture. They stand in the call in
+    // another order than in the instruction.
+    private mtd readTextureArguments(image: ImageArgument, traits: TextureTraits, word: Word, arguments: [..] Operand, line: u32)->TextureArguments fail
+    {
+        var values: #returntype
+        var reader = ArgumentReader{arguments}
+
+        // The coordinates, with the depth to compare in them when it fits.
+        let isShadow = image.shape.shadow
+        let isApart  = isShadow and (traits & .Gather or (image.shape.dim == .Cube and image.shape.arrayed))
+        let isInside = isShadow and not isApart
+        let isFetch  = cast(bool, traits & .Fetch)
+        var rows     = image.coordinates()
+        if traits & .Projective
+        {
+            rows = isShadow or (arguments.count > 1 and rowsOf(arguments[1].type) == 4) ? 4 : rows + 1
+        }
+        else if isInside
+        {
+            rows = Math.max(rows + 1, 3)
+        }
+
+        values.coordinates = try .read(ref reader, word, TypeTable.vectorType(isFetch ? .Int : .Float, rows), line)
+        if isApart
+        {
+            values.depth = try .read(ref reader, word, TypeFloat, line)
+        }
+        else if isInside
+        {
+            values.depth = .extract(values.coordinates, TypeTable.vectorType(.Float, rows), traits & .Projective ? 2 : rows - 1)
+        }
+
+        if traits & .Lod and image.isWideShadow()
+        {
+            try .requireExtension(word, line, .TextureShadowLod)
+        }
+
+        if traits & .Lod or (isFetch and image.hasLevels())
+        {
+            values.lod = try .read(ref reader, word, isFetch ? TypeInt : TypeFloat, line)
+        }
+
+        if image.shape.multisampled
+        {
+            values.sample = try .read(ref reader, word, TypeInt, line)
+        }
+
+        if traits & .Gradient
+        {
+            let type = TypeTable.vectorType(.Float, image.dimensions())
+            values.gradientX = try .read(ref reader, word, type, line)
+            values.gradientY = try .read(ref reader, word, type, line)
+        }
+
+        if traits & .Offset
+        {
+            values.offset = try .read(ref reader, word, TypeTable.vectorType(.Int, image.dimensions()), line)
+            if not (traits & .Gather)
+            {
+                try .checkTexelOffset(values.offset, image.dimensions(), line)
+            }
+        }
+        else if traits & .Offsets
+        {
+            values.offset = try .read(ref reader, word, .types.array(TypeTable.vectorType(.Int, 2), 4), line)
+            if not isConstant(values.offset)
+            {
+                fail .callError(word, line, "must be a compile-time constant: offsets argument")
+            }
+        }
+
+        if traits & .Gather and not isShadow
+        {
+            values.component = .index(0)
+            if reader.at < arguments.count
+            {
+                values.component = try .read(ref reader, word, TypeInt, line)
+                try .checkGatherComponent(word, values.component, line)
+            }
+        }
+
+        if reader.at < arguments.count and
+           image.hasLevels() and
+           not isFetch and
+           not (traits & (.Lod | .Gradient | .Gather))
+        {
+            if .unit.module.stage != .Fragment
+            {
+                fail .callError(word, line, "a bias is not supported outside of fragment shaders")
+            }
+
+            if image.isWideShadow() and image.shape.arrayed
+            {
+                try .requireExtension(word, line, .TextureShadowLod)
+            }
+
+            values.bias = try .read(ref reader, word, TypeFloat, line)
+        }
+
+        try .checkAllRead(reader, word, line)
+
+        if traits & .Projective
+        {
+            values.coordinates = .placeDivisor(values.coordinates, rows, image.dimensions())
+        }
+
+        return values
+    }
+
     // Compiles the functions that read a texture: `texture`, `texelFetch`, `textureGather`, and all their forms.
     private mtd callTexture(function: *const BuiltinFunction, word: Word, arguments: [..] Operand, line: u32)->Operand fail
     {
@@ -202,138 +333,35 @@ impl Body
             try .requireExtension(word, line, .SamplerlessTextureFunctions)
         }
 
-        let isFragment = .unit.module.stage == .Fragment
-        var reader     = ArgumentReader{arguments}
         var operands: ImageInstruction
         operands.add(traits & .Fetch ? .imageOf(arguments[0]) : arguments[0].id)
-
-        // The coordinates, with the depth to compare in them when it fits.
         let isShadow = image.shape.shadow
-        let isApart  = isShadow and (traits & .Gather or (image.shape.dim == .Cube and image.shape.arrayed))
-        let isInside = isShadow and not isApart
-        let isFetch  = cast(bool, traits & .Fetch)
-        var rows     = image.coordinates()
-        if traits & .Projective
+        let values   = try .readTextureArguments(image, traits, word, arguments, line)
+        operands.add(values.coordinates)
+        if values.depth != NoRef
         {
-            rows = isShadow or (arguments.count > 1 and rowsOf(arguments[1].type) == 4) ? 4 : rows + 1
-        }
-        else if isInside
-        {
-            rows = Math.max(rows + 1, 3)
+            operands.add(values.depth)
         }
 
-        var coordinates = try .read(ref reader, word, TypeTable.vectorType(isFetch ? .Int : .Float, rows), line)
-        var depth       = NoRef
-        if isApart
+        if values.component != NoRef
         {
-            depth = try .read(ref reader, word, TypeFloat, line)
-        }
-        else if isInside
-        {
-            depth = .extract(coordinates, TypeTable.vectorType(.Float, rows), traits & .Projective ? 2 : rows - 1)
-        }
-
-        // The values stand in the call in another order than in the instruction.
-        if traits & .Lod and image.isWideShadow()
-        {
-            try .requireExtension(word, line, .TextureShadowLod)
-        }
-
-        let hasLod = traits & .Lod or (isFetch and image.hasLevels())
-        var lod, sample, gradientX, gradientY, offset, component: Ref
-        if hasLod
-        {
-            lod = try .read(ref reader, word, isFetch ? TypeInt : TypeFloat, line)
-        }
-
-        if image.shape.multisampled
-        {
-            sample = try .read(ref reader, word, TypeInt, line)
-        }
-
-        if traits & .Gradient
-        {
-            let type = TypeTable.vectorType(.Float, image.dimensions())
-            gradientX = try .read(ref reader, word, type, line)
-            gradientY = try .read(ref reader, word, type, line)
-        }
-
-        if traits & .Offset
-        {
-            offset = try .read(ref reader, word, TypeTable.vectorType(.Int, image.dimensions()), line)
-            if not (traits & .Gather)
-            {
-                try .checkTexelOffset(offset, image.dimensions(), line)
-            }
-        }
-        else if traits & .Offsets
-        {
-            offset = try .read(ref reader, word, .types.array(TypeTable.vectorType(.Int, 2), 4), line)
-            if not isConstant(offset)
-            {
-                fail .callError(word, line, "must be a compile-time constant: offsets argument")
-            }
-        }
-
-        if traits & .Gather and not isShadow
-        {
-            component = .index(0)
-            if reader.at < arguments.count
-            {
-                component = try .read(ref reader, word, TypeInt, line)
-                try .checkGatherComponent(word, component, line)
-            }
-        }
-
-        if reader.at < arguments.count and
-           image.hasLevels() and
-           not isFetch and
-           not (traits & (.Lod | .Gradient | .Gather))
-        {
-            if not isFragment
-            {
-                fail .callError(word, line, "a bias is not supported outside of fragment shaders")
-            }
-
-            if image.isWideShadow() and image.shape.arrayed
-            {
-                try .requireExtension(word, line, .TextureShadowLod)
-            }
-
-            operands.add(.Bias, try .read(ref reader, word, TypeFloat, line))
-        }
-
-        try .checkAllRead(reader, word, line)
-
-        if traits & .Projective
-        {
-            coordinates = .placeDivisor(coordinates, rows, image.dimensions())
-        }
-
-        operands.add(coordinates)
-        if depth != NoRef
-        {
-            operands.add(depth)
-        }
-
-        if component != NoRef
-        {
-            operands.add(component)
+            operands.add(values.component)
         }
 
         var isExplicit = traits & (.Lod | .Gradient) != .None
-        if hasLod
+        if values.bias != NoRef
         {
-            operands.add(.Lod, lod)
+            operands.add(.Bias, values.bias)
+        }
+        else if values.lod != NoRef
+        {
+            operands.add(.Lod, values.lod)
         }
         else if traits & .Gradient
         {
-            operands.mask                            |= .Grad
-            operands.options[operands.optionals]     = gradientX
-            operands.options[operands.optionals + 1] = gradientY
-            operands.optionals                       += 2
+            operands.addGradient(values.gradientX, values.gradientY)
         }
-        else if not isFragment and not (traits & (.Fetch | .Gather))
+        else if .unit.module.stage != .Fragment and not (traits & (.Fetch | .Gather))
         {
             // Only fragments have neighbors to choose a level with.
             isExplicit = true
@@ -343,21 +371,21 @@ impl Body
         if traits & .Offsets
         {
             .code.need(.ImageGatherExtended)
-            operands.add(.ConstOffsets, offset)
+            operands.add(.ConstOffsets, values.offset)
         }
         else if traits & .Offset
         {
-            if not isConstant(offset)
+            if not isConstant(values.offset)
             {
                 .code.need(.ImageGatherExtended)
             }
 
-            operands.add(isConstant(offset) ? ImageOperands.ConstOffset : .Offset, offset)
+            operands.add(isConstant(values.offset) ? ImageOperands.ConstOffset : .Offset, values.offset)
         }
 
         if image.shape.multisampled
         {
-            operands.add(.Sample, sample)
+            operands.add(.Sample, values.sample)
         }
 
         operands.mask |= image.extension()

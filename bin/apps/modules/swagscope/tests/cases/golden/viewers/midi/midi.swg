@@ -76,7 +76,7 @@ using Core, Pixel, Gui, Viewers
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("mid/groove.mid"), false)
     let view   = assume cast(*Midi.Panel, window.instances[window.activeChoiceIndex].view)
-    view.sendCommandEvent("scope.midi.muteTrack", [Format.toString("--track=%", view.roll.lanes[1].track + 1).toString()])
+    view.sendCommandEvent("scope.midi.muteTrack", [Format.toString("track: %", view.roll.lanes[1].track + 1).toString()])
     view.jumpTo(view.playback.duration * 0.4)
     Swag.require(not view.roll.playheadRect().isEmpty() and not view.roll.mix.isAudible(view.roll.lanes[1].track))
 

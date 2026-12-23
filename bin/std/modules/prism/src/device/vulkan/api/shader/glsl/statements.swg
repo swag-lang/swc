@@ -953,6 +953,46 @@ impl Body
         }
     }
 
+    // Adds a case that leads to the current block. The cases of this switch begin at `firstCase`.
+    #[Swag.Propagate]
+    private mtd addCase(value: Ref, firstCase: u64, line: u32) fail
+    {
+        if not .constants.isKnown(value)
+        {
+            fail .error(line, "'case' : constant expression required")
+        }
+
+        let bits = .constants.get(value).low
+        for i in firstCase until .cases.count
+        {
+            if .cases[i].value == bits
+            {
+                fail .error(line, "'case' : duplicated value")
+            }
+        }
+
+        .cases.add({bits, .block})
+    }
+
+    // Writes the instruction of a switch at `switchAt`, before the code of its cases.
+    private mtd writeSwitch(selector, defaultLabel: Ref, firstCase, switchAt: u64)
+    {
+        .dropDeadCode()
+        let endAt = .code.code.words.count
+        let count = .cases.count - firstCase
+        let words = .code.code.begin(.Switch, 3 + count * 2)
+        words[0] = selector
+        words[1] = defaultLabel
+        for i in count
+        {
+            words[2 + i * 2] = .cases[firstCase + i].value
+            words[3 + i * 2] = .cases[firstCase + i].label
+        }
+
+        .deadCode = .code.code.words.count
+        rotateWords(ref .code.code, switchAt, endAt)
+    }
+
     // Parses `switch`. OpSwitch lists the labels before the code they lead to, so it is added last
     // and moved to its place.
     #[Swag.Propagate]
@@ -1025,21 +1065,7 @@ impl Body
                 continue
             }
 
-            if not .constants.isKnown(value)
-            {
-                fail .error(caseLine, "'case' : constant expression required")
-            }
-
-            let bits = .constants.get(value).low
-            for i in firstCase until .cases.count
-            {
-                if .cases[i].value == bits
-                {
-                    fail .error(caseLine, "'case' : duplicated value")
-                }
-            }
-
-            .cases.add({bits, .block})
+            .addCase(value, firstCase, caseLine)
         }
 
         if labelLine
@@ -1053,20 +1079,7 @@ impl Body
 
         if isLive
         {
-            .dropDeadCode()
-            let endAt = .code.code.words.count
-            let count = .cases.count - firstCase
-            let words = .code.code.begin(.Switch, 3 + count * 2)
-            words[0] = selector.id
-            words[1] = defaultLabel == NoRef ? mergeLabel : defaultLabel
-            for i in count
-            {
-                words[2 + i * 2] = .cases[firstCase + i].value
-                words[3 + i * 2] = .cases[firstCase + i].label
-            }
-
-            .deadCode = .code.code.words.count
-            rotateWords(ref .code.code, switchAt, endAt)
+            .writeSwitch(selector.id, defaultLabel == NoRef ? mergeLabel : defaultLabel, firstCase, switchAt)
         }
 
         .openBlock(mergeLabel, isLive, isEndLive or .jumps.breaks or defaultLabel == NoRef)

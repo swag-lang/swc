@@ -321,10 +321,10 @@ enum ShowMode: u8
     AmbientOcclusion
 }
 
-// One entry of the render-mode menu, and of `scope.model.setRenderMode --mode`.
+// One entry of the render-mode menu, and of `scope.model.setRenderMode mode:`.
 struct RenderModeChoice
 {
-    name:    string     // Value of `--mode`.
+    name:    string     // Value of `mode:`.
     quality: Prism.RenderQuality     // Quality level of a lit model; ignored for the other modes.
     mode:    ShowMode
 }
@@ -369,7 +369,7 @@ private const RenderViews: [?] RenderViewChoice = [
 // What the Inspect page offers, the shaded model first.
 private const InspectionViews: [?] Prism.ScreenSpaceDebugView = [.None, .Normals, .Roughness, .AmbientOcclusion]
 
-// A diagnostic of the renderer, as `scope.model.setDiagnostic --view` names it: a screen-space
+// A diagnostic of the renderer, as `scope.model.setDiagnostic view:` names it: a screen-space
 // buffer, a view of the probes or of the instance BVH, or a lighting without some of its terms.
 struct RendererDiagnostic
 {
@@ -1811,7 +1811,7 @@ impl ModelView
             }
 
             let unavailable = choice.mode == .AmbientOcclusion and not .canShowRenderView(.AmbientOcclusion)
-            let argument    = Format.toString("--mode=%", choice.name)
+            let argument    = Format.toString("mode: %", choice.name)
             menu.addItem(renderModeChoiceLabel(choice), ModelCommands.RenderMode, disabled: unavailable, checked: .isShown(choice)).setArguments([argument.toString()])
         }
 
@@ -1863,7 +1863,7 @@ impl ModelView
         {
             page.addChoice(.qualityLabel(quality),
                            quality == .prism.quality,
-                           func|view = me, quality|() { view.sendCommandEvent(ModelTuning, [Viewer.enumOption("quality", quality).toString()]) })
+                           func|view = me, quality|() { view.sendCommand!{ModelTuningOptions}(ModelTuning, {quality: quality}) })
         }
     }
 
@@ -2435,7 +2435,7 @@ impl ModelView
         for index in .summary.cameras.items.count + 1
         {
             let id = cast(u32, index)
-            page.addChoice(.cameraLabel(id), id == .selectedCamera, func|view = me, id|() { view.sendCommandEvent(ModelCommands.SelectCamera, [Format.toString("--camera=%", id).toString()]) })
+            page.addChoice(.cameraLabel(id), id == .selectedCamera, func|view = me, id|() { view.sendCommand!{SceneCameraRequest}(ModelCommands.SelectCamera, {camera: id}) })
         }
     }
 
@@ -2467,7 +2467,7 @@ impl ModelView
         for index in .summary.variants.count + 1
         {
             let id = cast(u32, index)
-            page.addChoice(.variantLabel(id), id == .selectedVariant(), func|view = me, id|() { view.sendCommandEvent(ModelCommands.SelectVariant, [Format.toString("--variant=%", id).toString()]) })
+            page.addChoice(.variantLabel(id), id == .selectedVariant(), func|view = me, id|() { view.sendCommand!{Prism.VariantArguments}(ModelCommands.SelectVariant, {variant: id}) })
         }
     }
 
@@ -2642,7 +2642,7 @@ impl ModelView
         }
 
         let strings = texts()
-        page.addToggle(strings.ui_Play, not .player.paused, func|view = me|(on) { view.sendCommandEvent(ModelTuning, [on ? "--playing=true" : "--playing=false"]) })
+        page.addToggle(strings.ui_Play, not .player.paused, func|view = me|(on) { view.sendCommand!{ModelTuningOptions}(ModelTuning, {playing: on}) })
         page.addLink(strings.ui_Clip, .clipLabel(.player.clip), func|view = me|(clips) { view.describeClips(clips) })
         if .player.clip != Prism.NoAnimation
         {
@@ -2656,7 +2656,7 @@ impl ModelView
         for index in .clipNames.count
         {
             let clip = cast(u32, index)
-            page.addChoice(.clipLabel(clip), clip == .player.clip, func|view = me, clip|() { view.sendCommandEvent(ModelTuning, [Format.toString("--clip=%", clip + 1).toString()]) })
+            page.addChoice(.clipLabel(clip), clip == .player.clip, func|view = me, clip|() { view.sendCommand!{ModelTuningOptions}(ModelTuning, {clip: clip + 1}) })
         }
     }
 
@@ -2724,7 +2724,7 @@ func createViewer(host: Viewer.Host)
 
 const ModelTuning = "scope.model.configure"
 
-private struct ModelTuningOptions
+struct ModelTuningOptions
 {
     #[CommandLine.ArgParams(help: "Quality of the picture.")]
     quality: Prism.RenderQuality
@@ -2747,7 +2747,7 @@ private impl ModelView
     mtd tune(arguments: [..] const string)
     {
         var options: ModelTuningOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if (parsed.isSet(ref options.clip) and (not options.clip or options.clip > .clipNames.count)) or
            (parsed.isSet(ref options.playing) and .clipNames.isEmpty())
         {
@@ -2786,7 +2786,7 @@ private impl ModelView
     mtd describeTuningCommands(entries: *Viewer.LensEntries)
     {
         let local = texts()
-        entries.addArgumentCommand(ModelTuning, appStrings().cmd_Options, .Options, func|view = me|(args) { view.tune(args) }, list: false, argumentHelp: "Use --quality, --diagnostic, --playing=true or false, --clip with a one-based clip number, or --restore with the name of a setting to bring back to its factory value.", argumentType: ModelTuningOptions)
+        entries.addArgumentCommand(ModelTuning, appStrings().cmd_Options, .Options, func|view = me|(args) { view.tune(args) }, list: false, argumentHelp: "Use quality, diagnostic, playing: true or false, clip: with a one-based clip number, or restore: with the name of a setting to bring back to its factory value.", argumentType: ModelTuningOptions)
         if entries.query.isEmpty() and entries.prefix == .None
         {
             return
@@ -2806,7 +2806,7 @@ private impl ModelView
         {
             let title = Format.toString("% · %", local.ui_Diagnostic, diagnosticLabel(deref entry))
             entries.addInvocation(ModelTuning,
-                                  [Format.toString("--diagnostic=%", entry.name).toString()],
+                                  [Format.toString("diagnostic: %", entry.name).toString()],
                                   title,
                                   .Information,
                                   checked: shown.name == entry.name,
@@ -2816,7 +2816,7 @@ private impl ModelView
         if not .clipNames.isEmpty()
         {
             let play = .player.paused
-            entries.addInvocation(ModelTuning, [play ? "--playing=true" : "--playing=false"], play ? appStrings().cmd_Play : appStrings().cmd_Pause, play ? .Play : .Pause)
+            entries.addInvocation(ModelTuning, [play ? "playing: true" : "playing: false"], play ? appStrings().cmd_Play : appStrings().cmd_Pause, play ? .Play : .Pause)
             for index in .clipNames.count
             {
                 let title = Format.toString("% · %", local.ui_Clip, .clipLabel(cast(u32, index)))

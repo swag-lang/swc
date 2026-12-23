@@ -90,14 +90,14 @@ namespace Sampling
         var level = 0
         if request.lodMode == .Explicit and last > 0 and plan.lod > 0.5
         {
-            level = Math.clamp(-Math.floorS32(-(plan.lod + 0.5)) - 1, 0, last)
+            level = Math.clamp(-floorIndex(-(plan.lod + 0.5)) - 1, 0, last)
         }
 
         let ul = cast(u32, level)
         let fx = Math.mulAdd(plan.u, cast(f32, texture.levelWidth(ul)), -0.5)
         let fy = Math.mulAdd(plan.v, cast(f32, texture.levelHeight(ul)), -0.5)
-        let i0 = Math.floorS32(fx) + plan.probe.offsetX
-        let j0 = Math.floorS32(fy) + plan.probe.offsetY
+        let i0 = floorIndex(fx) + plan.probe.offsetX
+        let j0 = floorIndex(fy) + plan.probe.offsetY
         let taps: [4] Math.Vector4 = [
             plan.probe.gatherTap(ul, i0, j0 + 1),
             plan.probe.gatherTap(ul, i0 + 1, j0 + 1),
@@ -172,7 +172,7 @@ namespace Sampling
         var level: f32 = 0
         if sampler.mipFilter == .Nearest and plan.lod > 0.5
         {
-            level = cast(f32, Math.clamp(-Math.floorS32(-(plan.lod + 0.5)) - 1, 0, cast(s32, last)))
+            level = cast(f32, Math.clamp(-floorIndex(-(plan.lod + 0.5)) - 1, 0, cast(s32, last)))
         }
         else if sampler.mipFilter == .Linear
         {

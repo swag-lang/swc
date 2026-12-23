@@ -54,11 +54,5 @@ func traceRays(scene: *const SoftGpu.Ray.TopLevel, rays: [..] const TestRay, loc
     discard binds.addBuffer(0, 0, 0, Swag.makeSlice(cast([*] const u32, rays.buffer), rays.count * 12))
     let out = binds.addZeroBuffer(0, 1, 0, count * RayWords)
     discard runCompute(ref binds, "rayquery.spv", [(count + 3) / 4 + 1, 1, 1], loc)
-    var result: Array!{u32}
-    for i in count * RayWords
-    {
-        result.add(binds.word(out, i))
-    }
-
-    return result
+    return binds.words(out, count * RayWords)
 }

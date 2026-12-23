@@ -197,27 +197,6 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   the media into memory; a native long recording reopens after a flush or interruption and its
   frame count and end samples agree with a reference reader.
 
-### std.audio.021 — Extend AIFF and AIFF-C PCM sample widths
-
-- Evidence: `SoundFile` opens 16- and 24-bit AIFF and uncompressed AIFF-C `NONE` and `sowt`.
-  It also reads 16-bit big-endian AIFF-C `twos`, used in Keijiro's published audio for
-  [Train](https://raw.githubusercontent.com/keijiro/music/98352836bf0fae121f05d013205793fe6427bd3e/Gigs/Train/Train.aiff)
-  and [Geomelix](https://raw.githubusercontent.com/keijiro/music/98352836bf0fae121f05d013205793fe6427bd3e/Songs/Geomelix/Effects%20Project/Time%20Up.aiff).
-  The door-opening sound from Rebecca Ann Heineman's published 3DO port of DOOM is a signed
-  8-bit AIFF. Scope reports an unsupported PCM sample width and offers the binary viewer as a
-  fallback. Audacity opens the mono waveform. FFmpeg and libsndfile agree on all 13,816 frames at
-  11,025 Hz, including negative values.
-  [Published AIFF](https://raw.githubusercontent.com/Olde-Skuul/doom3do/8a5cdae476e09f2bedd2cc4dcd105dae4b35d4af/sounds/doropn.aiff)
-  The published [SuperCollider recording](https://raw.githubusercontent.com/supercollider/supercollider/51f74f0ee0f5f52a3646fa3631d19b709de3252c/sounds/a11wlk01-44_1.aiff)
-  already opens as 16-bit, 44.1 kHz mono. [libsndfile's format list](https://github.com/libsndfile/libsndfile/blob/master/docs/formats.md)
-  also includes signed PCM32 and floating-point variants unavailable in the AIFF reader.
-- Next: add signed 8-bit AIFF on the fixed-width conversion and playback paths, preserving the
-  unsigned PCM8 behavior of WAV. Then cover big-endian 32-bit integer and AIFF-C Float32 and
-  Float64 samples. Keep marker and loop metadata in std.audio.026.
-- Done when: each added encoding reports its source bit width, matches reference PCM16 after
-  conversion, and supports direct seek in preloaded and streamed operation.
-- Related: app.scope.audio.008, std.audio.026
-
 ### std.audio.022 — Decode the low-delay and xHE-AAC profiles
 
 - Evidence: `Audio.Aac` decodes AAC-LC and HE-AAC, versions 1 and 2, but refuses the error-resilient
@@ -284,7 +263,7 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: the published harmonica loop ends exactly at the sound's frame count, independent
   cues and loop modes agree with reference readers, co-located markers remain addressable by
   their IDs, invalid metadata is handled explicitly, and inspection skips the audio payload.
-- Related: std.audio.019, std.audio.021, app.scope.audio.004, app.scope.audio.008
+- Related: std.audio.019, app.scope.audio.004, app.scope.audio.008
 
 ### std.audio.027 — Read fixed-width PCM in Apple Core Audio Format
 
@@ -317,7 +296,7 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   Preserve predictable diagnostics for ambiguous or truncated files.
 - Done when: the published take opens and seeks like the reference and all samples match; valid
   files with padding still open and invalid offsets or incomplete audio are rejected.
-- Related: std.audio.021, std.audio.026
+- Related: std.audio.026
 
 ### std.audio.029 — Restore the MP3 bit reservoir after a playback seek
 

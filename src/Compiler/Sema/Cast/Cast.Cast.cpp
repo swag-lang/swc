@@ -283,8 +283,7 @@ namespace
             reordered.push_back(castedRef.isValid() ? castedRef : values[sourceIndex]);
         }
 
-        const ConstantValue result = ConstantValue::makeAggregateStruct(sema.ctx(), dstAggregate.names, reordered.span());
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), result));
+        castRequest.setConstantFoldingResult(sema, ConstantValue::makeAggregateStruct(sema.ctx(), dstAggregate.names, reordered.span()));
 
         return Result::Continue;
     }
@@ -384,7 +383,7 @@ namespace
 
         ConstantValue result = sema.cstMgr().get(castRequest.constantFoldingSrc());
         result.setTypeRef(dstTypeRef);
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), result));
+        castRequest.setConstantFoldingResult(sema, result);
 
         return Result::Continue;
     }
@@ -1474,8 +1473,7 @@ Result Cast::castToEnum(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRef
                 return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
         }
 
-        const ConstantValue enumCst = ConstantValue::makeEnumValue(sema.ctx(), underlyingRequest.constantFoldingResult(), dstTypeRef);
-        castRequest.setConstantFoldingResult(sema.cstMgr().addConstant(sema.ctx(), enumCst));
+        castRequest.setConstantFoldingResult(sema, ConstantValue::makeEnumValue(sema.ctx(), underlyingRequest.constantFoldingResult(), dstTypeRef));
     }
     else if (!dstType.isEnumFlags() && !dstType.payloadSymEnum().isIncomplete())
     {

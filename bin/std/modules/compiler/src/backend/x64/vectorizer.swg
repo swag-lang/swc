@@ -2967,6 +2967,58 @@ private impl Vectorizer
         return .body().vectorOps.count != .firstOp
     }
 
+    // Returns whether a step can work on the low halves of the registers, the others being zero.
+    mtd canHalve()->bool
+    {
+        // Larger lanes leave few iterations to the scalar loop.
+        if .fields > 1 or .laneSize != 0
+        {
+            return false
+        }
+
+        for i in .firstOp until cast(u32, .body().vectorOps.count)
+        {
+            let op = ref .body().vectorOps[i]
+            switch op.shape
+            {
+            case .Load, .Store:
+                if op.level or op.type != op.from
+                {
+                    return false
+                }
+
+            case .Widen, .Narrow:
+                if not op.isInterleaved
+                {
+                    return false
+                }
+
+            case .Accumulate:
+
+                // Zero must not change the total, and a constant has no zero.
+                var isFound: bool
+                for known in [IrOp.Add, .Sub, .Or, .Xor] where not .body().vectorOps[op.b].shape.isShared()
+                {
+                    let code = vectorCodeOf(known, op.type)
+                    isFound = isFound or (code.opcode == op.code.opcode and code.map == op.code.map)
+                }
+
+                if not isFound
+                {
+                    return false
+                }
+
+            case .MulHigh, .Index, .Keep:
+                return false
+
+            default:
+                break
+            }
+        }
+
+        return true
+    }
+
     // Returns the number of copies to try first.
     mtd mostCopies()->u32
     {
@@ -3778,9 +3830,10 @@ private impl Vectorizer
             count = .binary(.Add, .I64, count, constant(.I64, 1))
         }
 
-        // A last step works on one copy.
-        let rest  = .fields == 1 and copies == 2 ? width / 2 : width
-        let least = constant(.I64, rest - (.needsScalar ? 0 : 1))
+        // A last step works on one copy, or on half of the only one.
+        let hasRest = copies == 2 ? .fields == 1 : copies == 1 and .canHalve()
+        let rest    = hasRest ? width / 2 : width
+        let least   = constant(.I64, rest - (.needsScalar ? 0 : 1))
         if not .require(.LtU, .I64, least, count)
         {
             return false
@@ -4089,7 +4142,7 @@ private impl Vectorizer
         }
 
         .beginBlock(.depth - 1)
-        .addPart(.Step, NoValue, step, 1)
+        .addPart(.Step, NoValue, step, copies / 2)
         with let part = .lastInst()
         {
             .a   -= 1

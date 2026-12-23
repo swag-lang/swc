@@ -57,6 +57,9 @@ namespace Swag
     // Calls the hook of the running thread, once the program has a context.
     var __hook: maybe func(maybe string, SourceCodeLocation)
 
+    // Forgets the values that the calls hold, once one did, before the program leaves them.
+    var __forgetBorrows: maybe func()
+
     func __processInfo()->*ProcessInfo => ref __process
     func __jit()->bool => __isCompiler != 0 or __isInterpreted != 0
 
@@ -114,6 +117,7 @@ namespace Swag
     {
         let hook = __hook
         if hook != null { hook(message, loc) }
+        if let forget = __forgetBorrows { forget() }
 
         var text, file: string = ""
         if message != null { text = message }
@@ -490,6 +494,7 @@ namespace Swag
 
     func __readyForTest()
     {
+        if let forget = __forgetBorrows { forget() }
         let context = Swag.getContext()
         if context.panicCatch == null
         {

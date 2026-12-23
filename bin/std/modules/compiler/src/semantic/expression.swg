@@ -2297,7 +2297,7 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
         return Operand.error()
     }
 
-    if value.isValue() and modifiers == 0 and isOtherInfo(body.program, value.type, type)
+    if value.isValue() and modifiers == 0 and (body.acceptsFailure or body.propagates) and isOtherInfo(body.program, value.type, type)
     {
         value.type = infoPointer(body.program)
     }
@@ -3186,7 +3186,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
 
     if word == .CompilerIsConstExpr
     {
-        return Operand.boolean(value.isKnown() or value.kind == .Type)
+        return Operand.boolean(value.isKnown() or value.kind == .Type or isPureCall(body, argument))
     }
 
     if word == .CompilerDeclType

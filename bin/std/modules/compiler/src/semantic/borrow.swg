@@ -32,7 +32,10 @@ namespace Swag
         record.words[3] = cast(u64, location)
         __held          = cast(u64, record)
         __freeGuard     = ref __guardFree
+        __forgetBorrows = ref __forgetHeld
     }
+
+    func __forgetHeld() { __held = 0 }
 
     func __leaveHeld(record: *__BorrowRecord)
     {
@@ -68,7 +71,8 @@ namespace Swag
         if __isInterpreted != 0 { __holdValue(record, address, size, location) }
         else
         {
-            __freeGuard = ref __guardRelease
+            __freeGuard     = ref __guardRelease
+            __forgetBorrows = ref __valueBorrowForget
             __valueBorrowEnter(record, address, size, location)
         }
     }

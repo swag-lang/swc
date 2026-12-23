@@ -86,6 +86,8 @@ func __closeBorrows()
     if extent != 0 { __closeStorage(cast(*void, extent), #sizeof(ValueBorrowExtent)) }
 }
 
+func __valueBorrowForget() { __valueBorrowReset() }
+
 #[Swag.NoReturn]
 func __borrowPanic(message: string, loc: SourceCodeLocation)
 {

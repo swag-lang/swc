@@ -139,6 +139,7 @@ struct Body
     isAssumed:      bool                         // An `unreachable` that is not checked tells that a path is never taken
     isLooking:      bool                         // The value of the expression is not needed, only its type
     isPattern:      bool                         // The signature is that of a generic function, whose types are not known
+    isPure:         bool                         // The code run at compile time cannot use the functions of the host
     readsGlobals:   bool                         // The code runs at compile time, with the variables of the program
     runsBlock:      bool                         // The value is the one of a `#run` block, which can return its own variables
     outerCount:     u64                          // Names of the function around a constant expression, which come first

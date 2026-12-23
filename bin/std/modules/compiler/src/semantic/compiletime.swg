@@ -287,6 +287,24 @@ func isLiteral(kind: AstKind)->bool
     }
 }
 
+// Returns whether a call has a value at compile time: its arguments are constants, and what it runs neither reads the
+// variables of the program nor needs the host.
+func isPureCall(outer: *Body, node: NodeId)->bool
+{
+    let kind = outer.tree().kindOf(insideParens(outer.tree(), node))
+    if kind != .CallExpr
+    {
+        return false
+    }
+
+    let tried = beginAttempt(outer.program)
+    var body  = openConstant(outer)
+    body.isPure = true
+    let value = requireKnown(ref body, evaluate(ref body, node), node)
+    endAttempt(outer.program, tried)
+    return value.isKnown()
+}
+
 // Evaluates `#run value` or `#run { ... }`.
 func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
 {
@@ -420,7 +438,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return Operand.error()
     }
 
-    if not body.readsGlobals and usesVariable(program, ref image)
+    if not body.readsGlobals and (body.isPure and image.hasHosts or usesVariable(program, ref image))
     {
         return body.reject(.SemaErrExprNotConst, node)
     }

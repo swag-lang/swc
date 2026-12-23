@@ -316,3 +316,25 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     discard work.run("build -d m/src -ak shared-library -n fast -bc release --os windows -od o")
     Swag.require(work.has("o/fast.dll") and not work.has("o/fast.pdb"))
 }
+
+// The errors that a source expects leave the tests that they do not reach, and a test can expect to stop.
+#test
+{
+    var work: DriverWorkspace
+    work.add("t/a.swg",
+             """func wrong()->s32 => "a"     // swc-expected-error {{sema_err_cannot_cast}}
+                #test { discard wrong() }
+                #test { Swag.print(#module) }
+                func fails() { Swag.assert(false) }     // swc-expected-error {{sema_err_assert_failed}}
+                #test { fails() }
+                """)
+    let found = work.run("test -d t -bc devmode")
+    Swag.require(Utf8.contains(cast([..] const u8, found), "jit ok: 2 passed"), found.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, found), "\nT[swag.test]"), found.toString())
+    let named = work.run("test -d t -bc devmode --module-namespace Other")
+    Swag.require(Utf8.contains(cast([..] const u8, named), "\nOther[swag.test]"), named.toString())
+
+    work.add("u/a.swg", "#test {}     // swc-expected-error {{safety_err_runtime}}\n")
+    let missing = work.run("test -d u -bc devmode")
+    Swag.require(Utf8.contains(cast([..] const u8, missing), "unittest_err_not_raised"), missing.toString())
+}

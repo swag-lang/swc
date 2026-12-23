@@ -42,6 +42,7 @@ namespace Swag
     #[Swag.Safety(.All, false), Swag.NoInline]
     func __trapped(code, position: u32)
     {
+        defer if let forget = __forgetBorrows { forget() }
         let context = Swag.getContext()
         if context.panic == null { return; }
 

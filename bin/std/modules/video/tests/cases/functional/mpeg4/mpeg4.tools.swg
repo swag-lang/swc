@@ -264,9 +264,15 @@ const Mpeg4Cases = [
 {
     var bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-mpeg4-stream.m4v").toString())
 
-    // The resolution of 25 ends inside this byte, and becomes 5.
-    Swag.require(bytes[24] == 0b1100_1101)
-    bytes[24] = 0b0010_1101
+    // The resolution of 25 ends inside this byte of each layer, and becomes 5.
+    const LayerCode: [4] u8 = [0, 0, 1, 0x20]
+    let first = Slice.findSubslice(bytes.toSlice(), LayerCode)
+    for at in first until bytes.count - 24 where Slice.equals(bytes.toSlice()[at until at + 4], LayerCode)
+    {
+        Swag.require(bytes[at + 24 - first] == 0b1100_1101)
+        bytes[at + 24 - first] = 0b0010_1101
+    }
+
     var reader = expect Reader.openMemory("stream.m4v", bytes.toSlice())
     Swag.require(reader.frameCount() == 34 and videoPlanesDigest(ref reader) == "3401F98DB3FD59A1F841EE413F731948")
     Swag.require(reader.frameRate() == expect FrameRate.create(5, 1))

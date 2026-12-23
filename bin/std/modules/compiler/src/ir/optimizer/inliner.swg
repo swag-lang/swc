@@ -181,30 +181,30 @@ struct Inliner
         total:     RecursionTotal
         shared:    u32 = NoValue     // Value of the callee that is one of the caller too
 
-        budget:      u64      // Instructions that the caller can still gain
-        asked:       u64      // The same, for the functions that ask to be copied
-        folded:      u64      // The same, for those that the constants of the call make shorter
+        budget:      u64              // Instructions that the caller can still gain
+        asked:       u64              // The same, for the functions that ask to be copied
+        folded:      u64              // The same, for those that the constants of the call make shorter
         constants:   Array!{bool}     // Values of the caller that are constants
         variables:   Array!{bool}     // Values of the caller that are addresses of stack variables
         isKnown:     Array!{bool}     // Values of a callee that the constants of a call give
-        isCopied:    bool     // The calls to look at come from copies, for a part
-        bringsCalls: bool     // A function chosen in a loop makes calls
+        isCopied:    bool             // The calls to look at come from copies, for a part
+        bringsCalls: bool             // A function chosen in a loop makes calls
     }
 }
 
-private const MaxCalleeSize   = 24      // Instructions
-private const MaxLoopSize     = 48      // Instructions of a function called in a loop
-private const MaxOnlySize     = 400     // Instructions of a function called in one place
-private const MaxCalleeSlots  = 128     // Bytes of stack variables
-private const MaxInlinedSize  = 400     // Instructions of a function that asks to be copied
-const MaxUnfoldedSize         = 160     // Instructions of a function that holds copies of itself
-private const KeptRegisters   = 6       // Registers that keep their value during a call
-private const AlwaysInlined   = 6       // Instructions that cost no more than the call
-private const MinGrowthBudget = 200     // Instructions a caller can always gain
-private const MinAskedBudget  = 2000    // The same, for the functions that ask to be copied
-private const MinFoldedBudget = 400     // The same, for those that the constants of the call make shorter
-private const MaxFoldedSize   = 120     // Instructions of a function called in a loop with constants or variables
-private const MinFolded       = 4       // Instructions that they must remove
+private const MaxCalleeSize   = 24       // Instructions
+private const MaxLoopSize     = 48       // Instructions of a function called in a loop
+private const MaxOnlySize     = 400      // Instructions of a function called in one place
+private const MaxCalleeSlots  = 128      // Bytes of stack variables
+private const MaxInlinedSize  = 400      // Instructions of a function that asks to be copied
+const MaxUnfoldedSize         = 160      // Instructions of a function that holds copies of itself
+private const KeptRegisters   = 6        // Registers that keep their value during a call
+private const AlwaysInlined   = 6        // Instructions that cost no more than the call
+private const MinGrowthBudget = 200      // Instructions a caller can always gain
+private const MinAskedBudget  = 2000     // The same, for the functions that ask to be copied
+private const MinFoldedBudget = 400      // The same, for those that the constants of the call make shorter
+private const MaxFoldedSize   = 120      // Instructions of a function called in a loop with constants or variables
+private const MinFolded       = 4        // Instructions that they must remove
 
 impl Inliner
 {
@@ -438,12 +438,11 @@ private impl Inliner
                 let callers = .isCopied ? 2_u32 : calls.callers[target]
                 let isFit   = size <= sizeLimitOf(callee, callers, depth > 0)
                 var chosen  = target != index and
-                             not calls.isRecursive[target] and
-                             not callee.isKept and
-                             (not .isCopied or links.cycleOf[target] != links.cycleOf[index]) and
-                             sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
-                             (isFit or (depth > 0 and size <= MaxFoldedSize)) and
-                             (function.isStrictFloat or not needsStrictFloat(callee))
+                              not calls.isRecursive[target] and
+                              not callee.isKept and
+                              (not .isCopied or links.cycleOf[target] != links.cycleOf[index]) and
+                              sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
+                              (isFit or (depth > 0 and size <= MaxFoldedSize))
                 if chosen and not isFit
                 {
                     let rest = .sizeWithConstants(function, callee, ref function.code[at])
@@ -520,7 +519,7 @@ private impl Inliner
             if inst.op == .Const
             {
                 .isKnown[inst.dst] = true
-                count              += 1
+                count += 1
                 continue
             }
 
@@ -546,7 +545,7 @@ private impl Inliner
             if isKnown
             {
                 .isKnown[inst.dst] = true
-                folded             += 1
+                folded += 1
             }
         }
 
@@ -663,6 +662,14 @@ private impl Inliner
                     inst.a += firstBlock
                     inst.b += firstBlock
 
+                case .AddF, .SubF, .MulF, .DivF:
+
+                    // The floats of a strict function stay rounded in a caller that is not.
+                    if callee.isStrictFloat and not function.isStrictFloat
+                    {
+                        inst.imm = RoundedFloat
+                    }
+
                 default:
                     break
                 }
@@ -687,20 +694,6 @@ private impl Inliner
 }
 
 private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call and inst.a == index
-
-// Tells whether a caller that is not strict could round once a product and a sum of `callee`, which are
-// rounded one after the other in it.
-private func needsStrictFloat(callee: *const IrFunction)->bool
-{
-    var hasProduct, hasSum: bool
-    for ref inst in callee.code where callee.isStrictFloat
-    {
-        hasProduct = hasProduct or inst.op == .MulF
-        hasSum     = hasSum or inst.op == .AddF or inst.op == .SubF
-    }
-
-    return hasProduct and hasSum
-}
 
 // Returns how many instructions a function can have to be copied in place of one of its calls.
 private func sizeLimitOf(callee: *const IrFunction, callers: u32, isInLoop: bool)->u64

@@ -277,7 +277,7 @@ private impl SlotPromoter
 
         let offset = origin.offset + #wrap inst.imm
         let limit  = cast(u64, function.slots[origin.slot].size)
-        if offset > limit or sizeOf(inst.type) > limit - offset
+        if offset >= limit
         {
             .slots[origin.slot].isKept = true
             return

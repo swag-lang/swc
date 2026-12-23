@@ -342,8 +342,8 @@ private impl CallEvaluator
             var adds       = false
             for ref inst in function.code
             {
-                multiplies = multiplies or inst.op == .MulF
-                adds       = adds or inst.op == .AddF or inst.op == .SubF
+                multiplies = multiplies or (inst.op == .MulF and not isRounded(inst))
+                adds       = adds or ((inst.op == .AddF or inst.op == .SubF) and not isRounded(inst))
             }
 
             .contracts[index] = multiplies and adds and not function.isStrictFloat ? Answer.Yes : Answer.No

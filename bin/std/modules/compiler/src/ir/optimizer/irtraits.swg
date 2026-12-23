@@ -68,6 +68,10 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
     return table
 }
 
+// Tells whether `inst` is an operation on floats that [[Compiler.RoundedFloat]] marks.
+#[Swag.Inline]
+func isRounded(inst: *const IrInst)->bool => inst.op >= .AddF and inst.op <= .DivF and inst.imm == RoundedFloat
+
 private const Traits: [#typeof(IrOp).values.count] IrTraits = #run buildTraits()
 
 private const TypeSizes: [9] u8  = [0, 1, 2, 4, 8, 4, 8, 16, 32]

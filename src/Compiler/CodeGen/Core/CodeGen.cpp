@@ -150,38 +150,10 @@ namespace
         return type.isPointerOrReference() || type.isAnyString() || type.isSlice();
     }
 
-    bool temporaryResultCanHoldBorrow(CodeGen& codeGen, TypeRef resultTypeRef, AstNodeRef rootRef)
-    {
-        if (resultTypeRef.isInvalid())
-            return false;
-        if (isTemporaryBorrowView(codeGen, resultTypeRef))
-            return true;
-
-        const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), resultTypeRef);
-        // A dynamic descriptor can retain the operand's storage after conversion.
-        if (type.isAny() || type.isInterface())
-            return true;
-        if (!type.isStructOrAggregateStruct() && !type.isArray() && !type.isAggregateArray())
-            return false;
-
-        // A view can be stored in a field or array element before the outer
-        // expression stores the composite. Keep the owner available in that case.
-        for (size_t up = 0;; ++up)
-        {
-            const AstNodeRef ref = codeGen.enclosingNodeRef(up);
-            if (ref.isInvalid() || ref == rootRef)
-                return false;
-            const TypeRef storedTypeRef = codeGen.sema().viewStored(ref, SemaNodeViewPartE::Type).typeRef();
-            if (isTemporaryBorrowView(codeGen, storedTypeRef) || isTemporaryBorrowView(codeGen, codeGen.viewType(ref).typeRef()))
-                return true;
-        }
-    }
-
     // How a node that skips some of its operands constrains the temporaries of one of them.
     enum class LazyTemporary : uint8_t
     {
-        Unconstrained, // The node runs all its operands.
-        Forwarded,     // The operand always runs, and its value may leave the node while it borrows the temporaries.
+        Unconstrained, // The operand always runs.
         OperandEnd,    // The node keeps nothing of the temporaries and drops them once it has read the operand.
         Conditional,   // The operand may be skipped, and its value may still borrow the temporaries.
     };
@@ -212,14 +184,14 @@ namespace
 
             case AstNodeId::NullCoalescingExpr:
                 if (isOperand(parent.cast<AstNullCoalescingExpr>().nodeLeftRef))
-                    return LazyTemporary::Forwarded;
+                    return LazyTemporary::Unconstrained;
                 return selectsScalar() ? LazyTemporary::OperandEnd : LazyTemporary::Conditional;
 
             case AstNodeId::OptionalChainExpr:
             {
                 // Everything before the first null exit runs whatever the chain finds.
                 const auto* state = codeGen.safeNodePayload<OptionalChainCodeGenPayload>(parentRef);
-                return state && !state->hasExit ? LazyTemporary::Forwarded : LazyTemporary::Conditional;
+                return state && !state->hasExit ? LazyTemporary::Unconstrained : LazyTemporary::Conditional;
             }
 
             case AstNodeId::ErrorManagementExpr:
@@ -229,29 +201,6 @@ namespace
             default:
                 return LazyTemporary::Unconstrained;
         }
-    }
-
-    AstNodeRef temporaryDropStoredValue(CodeGen& codeGen, AstNodeRef nodeRef)
-    {
-        const AstNode& node = codeGen.node(nodeRef);
-        if (const auto* decl = node.safeCast<AstSingleVarDecl>())
-            return decl->nodeInitRef;
-        if (const auto* decl = node.safeCast<AstMultiVarDecl>())
-            return decl->nodeInitRef;
-        if (const auto* assign = node.safeCast<AstAssignStmt>())
-        {
-            // An assignment operator borrows the value for its call only, like any argument.
-            const auto* payload = codeGen.sema().semaPayload<AssignSpecOpPayload>(nodeRef);
-            if (payload && payload->calledFn)
-                return AstNodeRef::invalid();
-
-            return assign->nodeRightRef;
-        }
-
-        if (const auto* result = node.safeCast<AstReturnStmt>())
-            return result->nodeExprRef;
-
-        return AstNodeRef::invalid();
     }
 
     bool isStackAddressPayload(const CodeGen& codeGen, const SymbolVariable& sym, const CodeGenNodePayload& payload)
@@ -1425,11 +1374,10 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
 
     const AstNodeRef argumentInlineRootRef = callerInlineRootRef;
 
-    AstNodeRef flushRootRef         = valueRef;
-    AstNodeRef forwardedValueRef    = resolvedNodeRef(valueRef);
-    AstNodeRef childRef             = curNodeRef();
-    bool       crossesBorrowingNode = false;
-    bool       isConditional        = false;
+    AstNodeRef flushRootRef      = valueRef;
+    AstNodeRef forwardedValueRef = resolvedNodeRef(valueRef);
+    AstNodeRef childRef          = curNodeRef();
+    bool       isConditional     = false;
     for (size_t up = 0;; ++up)
     {
         const AstNodeRef parentRef = enclosingNodeRef(up);
@@ -1472,7 +1420,6 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
             {
                 // On failure the enclosing expression is abandoned and unwinds its drops, so
                 // the value always exists past the wrapper.
-                crossesBorrowingNode = true;
                 if (forwardsResult)
                     forwardedValueRef = resolvedNodeRef(parentRef);
                 flushRootRef = parentRef;
@@ -1485,9 +1432,6 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
             forwardedValueRef = resolvedNodeRef(parentRef);
 
         const LazyTemporary lazyTemporary = classifyLazyTemporary(*this, parentRef, flushRootRef);
-        if (lazyTemporary == LazyTemporary::Forwarded)
-            crossesBorrowingNode = true;
-
         if (lazyTemporary == LazyTemporary::OperandEnd)
         {
             flushRootRef = parentRef;
@@ -1500,10 +1444,9 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
             {
                 // The lazy value can still borrow this operand, so it lives until the end of
                 // the statement. Only a flag tells there whether its branch built it.
-                crossesBorrowingNode = true;
-                isConditional        = true;
-                flushRootRef         = parentRef;
-                childRef             = parentRef;
+                isConditional = true;
+                flushRootRef  = parentRef;
+                childRef      = parentRef;
                 continue;
             }
 
@@ -1549,18 +1492,6 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         flushRootRef = parentRef;
         childRef     = parentRef;
     }
-
-    if (crossesBorrowingNode)
-    {
-        // A stored or returned view can still name the operand after the expression ends. Keep
-        // the existing lifetime until semantic analysis can account for that borrow.
-        const AstNodeRef storedRef = temporaryDropStoredValue(*this, flushRootRef);
-        if (storedRef.isValid() && temporaryResultCanHoldBorrow(*this, viewType(storedRef).typeRef(), flushRootRef))
-            return;
-    }
-
-    if (flushRootRef == resolvedNodeRef(function().declNodeRef()) && temporaryResultCanHoldBorrow(*this, function().returnTypeRef(), flushRootRef))
-        return;
 
     CodeGenTemporaryDrop drop = {flushRootRef, typeRef, &storage};
     if (isConditional)

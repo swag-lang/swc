@@ -95,5 +95,5 @@ private func rootOfSources()->String
     let alone = expect Env.runProcess(path)
     Swag.require(alone.exitCode() == 0 and alone.standardOutput() == "main\n", alone.standardOutput())
     let asked = expect Env.runProcess(Env.StartInfo{fileName: path, arguments: ["swag.test"], standardOutput: .Pipe, standardError: .Pipe})
-    Swag.require(asked.exitCode() == 0 and asked.standardOutput() == "tests\n", asked.standardOutput())
+    Swag.require(asked.exitCode() == 0 and asked.standardOutput() == "[swag.test] event=start executed=0 failed=0 name=t.swg:1\ntests\n[swag.test] event=pass executed=1 failed=0 name=t.swg:1\n[swag.test] executed=1 failed=0\n", asked.standardOutput())
 }

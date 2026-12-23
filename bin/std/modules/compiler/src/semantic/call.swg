@@ -2685,6 +2685,7 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
         storage = destination.kind == .Place and destination.type == result
                   ? destination
                   : body.addStorage(result)
+        nameResult(body, storage)
         registers.add(body.addressOf(storage))
     }
 
@@ -2736,7 +2737,7 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
 
     if not inMemory
     {
-        return Operand.value(result, first)
+        return Operand.value(result, isNumber(body.program, result) ? builder.markCount(first) : first)
     }
 
     return body.isPair(result) ? body.detach(storage) : own(body, storage)

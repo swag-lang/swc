@@ -407,7 +407,7 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
            token != NoToken
         {
             let position = positionOf(program, body.unit, node)
-            body.builder.marks.views.add(ViewMark{held.first, position, program.names.get(name)})
+            body.builder.marks.views.add(ViewMark{held.first, position, name})
         }
     }
 

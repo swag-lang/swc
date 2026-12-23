@@ -34,7 +34,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Diagnostics | `src/diagnostics/` | `DiagnosticList` | Exists |
 | Tree | `src/syntax/parser.swg`, `syntaxtree.swg`, `astkind.swg` | `SyntaxTree` | Exists |
 | Semantic | `src/semantic/` | `LoweredProgram`: an `IrModule` and its entry points | Exists for a core subset; the rest is refused |
-| Analysis | `src/analysis/` | The mistakes that the values of a function prove, from its IR and its marks | Exists for null, division, bounds, domains and moved values |
+| Analysis | `src/analysis/` | The mistakes that the values of a function prove, from its IR and its marks | Exists for null, division, bounds, domains, moved values, and views that outlive what they show |
 | IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists |
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux and Windows, checked under Wine only |
@@ -222,8 +222,43 @@ it, so discuss the contract before the code.
   that settle too slowly loses facts instead.
 - `ValueAnalyzer` owns all its state, so functions can be judged at the same time. `skipsValues` leaves the
   analysis out.
-- `Swag.Sanity` selects the messages of this analysis. The borrow rules will use the same facts, and are
-  rules of the language: no attribute turns them off.
+- `Swag.Sanity` selects the messages of this analysis.
+
+### Analysis of the views
+
+- It judges the borrow rules, which are rules of the language: no attribute and no optimization level changes
+  them. It reads the same IR as the analysis of the values, right after it. `skipsValues` leaves both out.
+- A fact holds on one path at least, since a view that escapes on one path is a mistake. The two analyses do not
+  share their facts for this reason.
+- An address is a region and an offset. A region is a stack variable, what a parameter shows, a variable of the
+  module, or what an address read in another region shows. `BorrowTable` keeps each set of addresses once, so
+  two sets are compared by their number.
+- `FunctionMarks` says what the IR does not: the name of a stack variable, the block or statement that ends it,
+  whether something runs at its end, the fields that own what they point to, and the values that leave by `fail`.
+  A place without a mark never gives a message.
+- Functions are judged after those that they call. `CallSummary` holds what each one writes in the memory
+  of its caller and what it returns, in terms of its parameters. A finished group is only read, so independent
+  groups can be judged at the same time.
+- A summary is exact or absent. Functions that call each other have four turns to settle. After that, or when a
+  function writes more than 64 places, or puts together the places it reaches, nothing is known of it. Its
+  callers then report nothing about the call.
+- A store that a call does under a condition, deep in what it was given, is often a cache or a flag that goes
+  with a move. It counts only when it keeps the very address, or pair, that the caller gave. A store in what a
+  global only points to, such as a pool, does not count.
+- The address of what a variable owns, such as the buffer of an array, is judged when the function returns or
+  raises it. When a longer variable or a call keeps it, only a later read is a mistake, and nothing is reported yet.
+- What a value keeps of itself when it ends, in its `opDrop`, is not judged: only a later read of that address is
+  wrong.
+- After a move or a copy, the new value shows its own content and no longer the old place. A type with
+  `opPostCopy` or `opPostMove` puts it right, and the marks say where.
+- A number is not an address, whatever it was made from. A constant of the module is read exactly.
+- `fail` copies the error, with its texts, so only what else it shows leaves the function. The result of a call
+  that failed is never read, so it is not judged.
+- What a function gives an unknown function is not followed further, and nothing is reported for it.
+- A method that takes a `Swag.AllocatorRequest` keeps nothing: a block that is given back is not a view.
+- The nodes of a list or a tree have no end. When more than 16 regions are behind one variable, they are put
+  together by the word of the variable that leads to them, then above 48 into one. The function is judged again
+  from the start with this known.
 
 ### Documentation
 

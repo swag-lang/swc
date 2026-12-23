@@ -236,36 +236,24 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
     return callLibrary(body, "multiplyWide", arguments.toSlice(), node)
 }
 
-// Returns whether a source of the program names `catchPanic`, which receives the assertions that fail.
-private func catchesPanics(program: *Program)->bool
-{
-    scanSources(program)
-    return program.catchesPanics
-}
-
 // Returns whether a source of the program names `errorAllocator`, where the messages of the errors are made.
 func makesMessages(program: *Program)->bool
-{
-    scanSources(program)
-    return program.makesMessages
-}
-
-// Looks for these names in the sources added since the last time.
-private func scanSources(program: *Program)
 {
     while program.scanned < program.units.count
     {
         let unit = ref program.units[program.scanned]
         program.scanned       += 1
-        if unit.isOwn
-        {
-            continue
-        }
-
-        let text = cast([..] const u8, unit.source.text())
-        program.catchesPanics = program.catchesPanics or Utf8.contains(text, "catchPanic")
-        program.makesMessages = program.makesMessages or Utf8.contains(text, "errorAllocator")
+        program.makesMessages = program.makesMessages or not unit.isOwn and Utf8.contains(cast([..] const u8, unit.source.text()), "errorAllocator")
     }
+
+    return program.makesMessages
+}
+
+// Returns whether an assertion that fails can only be a trap: what reports the other ones is not there.
+func stopsAlone(body: *const Body)->bool
+{
+    let program = body.program
+    return program.hasRuntime or program.units[body.unit].isOwn and program.library.processUnit == 0
 }
 
 // Holds what an assertion receives after its condition, or zero.
@@ -311,61 +299,57 @@ private func readAssertion(body: *Body, list: [..] const u32, given: *GivenAsser
     return true
 }
 
-// Lowers what follows the condition of an assertion, which only runs when it fails.
-private func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, isKept: bool)
+// Lowers what follows the condition of an assertion or of a check, which only runs when it fails.
+//
+// An assertion without a text only needs the trap that follows: its place gives the condition.
+func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, kind: MessageKind)
 {
-    let program = body.program
-    let facts   = saveFacts(body)
-    let mark    = body.defers.count
     var given: GivenAssertion
     if not readAssertion(body, list, ref given)
     {
         return
     }
 
-    let isGiven = list.count > 1 and catchesPanics(program)
-    if isGiven
-    {
-        discard loadContext(program)
-    }
-
+    let program = body.program
+    let facts   = saveFacts(body)
+    let mark    = body.defers.count
     let type    = program.types.withFlags(Native.String, .Maybe)
+    let isCheck = kind == .Check
     var message = Operand.constant(Native.Null, 0)
     if given.text != 0
     {
-        message = evaluateValue(body, given.text, Native.String)
+        message = convert(body, evaluateValue(body, given.text, Native.String), type, given.text)
     }
-
-    if given.text != 0 and not isGiven
+    else if isCheck
     {
-        let text = convert(body, message, Native.String, given.text)
-        body.locate(node)
-        if isKept and
-           not text.isError() and
-           not noteMessage(body, text) and
-           not program.units[body.unit].isOwn
-        {
-            panicWith(body, text, node)
-        }
-    }
-    else
-    {
-        message = convert(body, message, type, given.text != 0 ? given.text : node)
+        let unit = ref program.units[body.unit]
+        message = convert(body, program.stringOperand(conditionOf(unit.source, ref unit.syntax.tokens, body.tree().node(node).token)), type, node)
     }
 
-    let place = given.place != 0
-                ? evaluateValue(body, given.place)
-                : isGiven
-                ? expressionLocation(body, node)
-                : Operand.nothing()
-
+    let isGiven = not stopsAlone(body) and (list.count > 1 or isCheck)
+    var place   = given.place != 0 ? evaluateValue(body, given.place) : Operand.nothing()
     if isGiven and not message.isError() and not place.isError()
     {
+        discard isCheck ? loadVerdict(program) : loadProcess(program)
+        let at = given.place != 0 ? given.place : node
+        place = convert(body, given.place != 0 ? place : expressionLocation(body, node), locationType(program), at)
         body.locate(node)
-        discard callLibrary(body, "__failAssertion", [message, place], node)
+        let host = Operand.constant(Native.U64, program.context)
+        let rank = Operand.constant(Native.U32, cast(u64, kind))
+        if not place.isError()
+        {
+            discard isCheck
+                    ? callLibrary(body, "__failCheck", [host, message, place], node)
+                    : callLibrary(body, "__failWith", [host, rank, message, place], node)
+        }
     }
 
-    // The program stops here: nothing is dropped.
+    if isGiven and isCheck
+    {
+        finishTemporaries(body, mark)
+    }
+
+    // Otherwise the program stops here: nothing is dropped.
     discard setAside(body, mark)
     restoreFacts(body, ref facts)
 }
@@ -388,7 +372,7 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
     }
 
     beginAfter(builder, failed)
-    lowerMessage(body, node, list, isKept)
+    lowerMessage(body, node, list, .Assertion)
     if not isKept
     {
         // The arguments are checked and do not run, but the code that follows may rely on the condition.

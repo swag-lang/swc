@@ -244,9 +244,10 @@ in the `compiler.*` files.
 
 - Evidence: the C++ compiler has 22 `sanity_err_*` messages, for example a collection that changes while a
   loop visits it. This module has the eight that need the values of one function (null, division, bounds,
-  domains and moved values), and 19 of the 64 sources of `bin/unittests/sanity` pass.
-- Next: write the summaries of the called functions, which the escape, release and invalidation messages
-  need. `docs/design/compiler/README.md` states where the analysis runs.
+  domains and moved values) and the four of the views that escape, and 36 of the 64 sources of
+  `bin/unittests/sanity` pass.
+- Next: write the release messages, then the invalidation ones. They also read a view after its owner has
+  ended, which the escape messages leave out. `docs/design/compiler/README.md` states where the analysis runs.
 - Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
 - Related: std.compiler.004, std.compiler.020
 
@@ -314,3 +315,16 @@ in the `compiler.*` files.
   difference, so that it reports no wrong source.
 - Done when: the suite reports no wrong source on both systems, without an assertion removed.
 - Related: std.compiler.017
+
+### std.compiler.029 — Bring the analysis of the views under a tenth of the semantic pass
+
+- Evidence: the analysis adds 14 % to the instructions of the semantic pass on `core` and `pixel`, and 18 % on
+  `gui`. Without the summaries of the calls, it adds 8 to 9 %, but finds 81 of the errors that
+  `bin/unittests/sanity` expects in place of 243. It took 57 % on `gui` before the first corrections.
+- Evidence: no function is slow by itself on `gui`. The 100 slowest of 20000 take a third of the time, and the
+  time goes to the blocks that are visited again, five times in the large functions with loops.
+- Next: skip a function that neither stores nor returns an address. Then visit again only the instructions that
+  depend on a fact that changed, in place of the whole block. Generic instances with the same code can share
+  one summary.
+- Done when: the analysis adds less than 10 % on `core`, `pixel` and `gui`, with the same reports.
+- Related: std.compiler.021, std.compiler.022.

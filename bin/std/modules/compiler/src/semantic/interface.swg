@@ -429,7 +429,9 @@ private func findNested(body: *Body, owner: SymbolId, name: NameId)->SymbolId
         if found != 0 and program.symbols[found].kind == .Function
         {
             let info = program.function(program.symbols[found].index)
-            if info.isMethod and program.types.kindOf(info.receiver) == .Struct and program.types.structOf(info.receiver).symbol == owner
+            if info.isMethod and
+               program.types.kindOf(info.receiver) == .Struct and
+               program.types.structOf(info.receiver).symbol == owner
             {
                 return found
             }
@@ -823,7 +825,9 @@ func planToInterface(program: *const Program, value: Operand, target: TypeId, co
     let isHidden = isPointer ? source.flags & .Const != .Zero : value.flags & Writable == .Zero
     let isKept   = result.flags & .Const != .Zero or
                    context.unconst or
-                   value.kind == .Place and value.flags & .Dotted and onlyReads(program, goal)
+                   value.kind == .Place and
+                   value.flags & .Dotted and
+                   onlyReads(program, goal)
     return isHidden and not isKept ? {.Fail, .SemaErrCannotCastConst} : {.ToInterface, .SemaErrCannotCast}
 }
 
@@ -854,6 +858,11 @@ func makeInterfaceOf(body: *Body, value: Operand, target: TypeId, node: NodeId)-
     if held.kind == .Data and not found.isPointer
     {
         return Operand.data(target, held.bits + found.offset, table)
+    }
+
+    if not isPointer
+    {
+        keepInFrame(body, held)
     }
 
     let base    = isPointer ? body.scalar(held) : body.addressOf(held)

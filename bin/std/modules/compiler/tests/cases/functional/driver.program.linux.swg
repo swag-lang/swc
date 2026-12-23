@@ -18,7 +18,7 @@ using Core
     work.require("run -f ok.swg -od out -e native -s", "built\nexit 0\n")
 
     let stopped = work.run("test -f stop.swg -od out -e native")
-    Swag.require(Utf8.contains(cast([..] const u8, stopped), "exited with code 102 (0x00000066)"), stopped.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, stopped), "error[cmd_err_native_tests_failed]: generated executable 'out/stop.test' result: 1 did not pass\n"), stopped.toString())
 }
 
 // A source without `#main` makes a library and an object, but no executable.

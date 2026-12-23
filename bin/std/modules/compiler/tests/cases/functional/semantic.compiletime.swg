@@ -74,7 +74,21 @@
            const A = f(1)
            #main { Swag.print(A) }"""
     let expected =
-        """1:28 sema_err_assert_failed: assertion does not hold"""
+        """1:28 sema_err_assert_failed: assertion does not hold: x > 3"""
+    expectMessages(source, expected)
+}
+
+// A check that does not hold is an error, and the evaluation goes on.
+#test
+{
+    let source =
+        """func f()->s32 { var a = 0; Swag.check(a == 1); a += 1; Swag.check(a == 2, "again"); return a + 1 }
+           const A = #run f()
+           #assert(A == 2)
+           #main { Swag.print(A) }"""
+    let expected =
+        """1:33 sema_err_check_failed: check does not hold: a == 1
+           1:61 sema_err_check_failed: check does not hold: again"""
     expectMessages(source, expected)
 }
 
@@ -122,7 +136,9 @@
            const A = f()
            #main { Swag.print(A) }"""
     let expected =
-        """3:11 sema_err_constant_storage_not_static: cannot materialize this compile-time value because it points outside static storage; [help] copy the needed data into a fixed-size array in '#run'"""
+        """3:11 sema_err_constant_storage_not_static: cannot materialize this compile-time value because it points outside static storage; [help] copy the needed data into a fixed-size array in '#run'
+           2:2 sanity_err_borrow_escape: borrowed data from local variable 'b' escapes through a return value; [help] copy the data or keep 'b' alive longer
+           1:24 sema_note_borrow_source_declared_here: borrow source 'b' is declared here"""
     expectMessages(source, expected)
 }
 

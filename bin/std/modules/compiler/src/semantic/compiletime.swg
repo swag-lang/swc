@@ -519,9 +519,9 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return Operand.error()
     }
 
-    for ref warning in memory.warnings
+    for ref message in memory.messages
     {
-        reportMessage(body, warning, node)
+        reportMessage(body, message, node)
     }
 
     if not result.isFinished()
@@ -994,7 +994,9 @@ private func usesVariable(program: *Program, image: *Image)->bool
             {
                 let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
                 let known = program.variables.tryFind(start)
-                if known != null and not program.units[program.symbols[known.value].unit].isOwn and readsValue(function, inst.dst)
+                if known != null and
+                   not program.units[program.symbols[known.value].unit].isOwn and
+                   readsValue(function, inst.dst)
                 {
                     return true
                 }
@@ -1179,6 +1181,43 @@ func trapText(trap: IrTrap)->string
     }
 }
 
+// Returns the condition of the assertion whose name is `token`, as the source writes it, or nothing.
+func conditionOf(source: *const SourceFile, tokens: *const TokenList, token: TokenId)->string
+{
+    let items = ref tokens.items
+    let first = cast(u64, token) + 2
+    if first >= items.count or items[first - 1].kind != .SymLeftParen
+    {
+        return ""
+    }
+
+    var depth = 0_u32
+    for i in first until items.count
+    {
+        switch items[i].kind
+        {
+        case .SymLeftParen, .SymLeftBracket, .SymLeftCurly, .SymAttrStart:
+            depth += 1
+
+        case .SymComma, .SymRightParen where depth == 0:
+            let start = items[first].start
+            let last  = cast(u32, i) - 1
+            return i == first ? "" : source.slice(start, items[last].start + tokens.lengthOf(last) - start)
+
+        case .SymRightParen, .SymRightBracket, .SymRightCurly:
+            depth -= depth ? 1 : 0
+
+        default:
+            break
+        }
+    }
+
+    return ""
+}
+
+// Returns a text as the end of a message, or nothing.
+func textAfterColon(text: string)->String => text.count ? String.join(": ", text) : {}
+
 // Returns the message that reports a trap.
 func trapMessage(trap: IrTrap)->DiagnosticId
 {
@@ -1193,22 +1232,17 @@ func trapMessage(trap: IrTrap)->DiagnosticId
 // Reports a trap at the token where the evaluation stopped, or at the expression that asked for it.
 private func reportTrap(body: *Body, trap: IrTrap, position: u32, node: NodeId)->Operand
 {
-    let place   = stopPlace(body.program, position)
-    let isCheck = trap == .Assert and
-                  place.token != NoToken and
-                  body.program.tokenText(place.unit, place.token) == "check"
-    let id: DiagnosticId = isCheck ? .SemaErrCheckFailed : trapMessage(trap)
-    if isCheck
+    let id    = trapMessage(trap)
+    let place = stopPlace(body.program, position)
+    if place.token != NoToken
     {
-        body.program.reportToken(place.unit, id, place.token)
-    }
-    else if place.token != NoToken
-    {
-        body.program.reportToken(place.unit, id, place.token, {"because", trapText(trap)})
+        let unit = ref body.program.units[place.unit]
+        let text = trap == .Assert ? textAfterColon(conditionOf(unit.source, ref unit.syntax.tokens, place.token)) : String.from(trapText(trap))
+        body.program.reportToken(place.unit, id, place.token, {"because", text})
     }
     else
     {
-        body.report(id, node, {"because", trapText(trap)})
+        body.report(id, node, {"because", trap == .Assert ? "" : trapText(trap)})
     }
 
     return Operand.error()

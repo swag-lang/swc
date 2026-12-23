@@ -223,6 +223,6 @@ func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
 
     let view = assume cast(*Epub.Panel, window.currentView)
     completeQueuedViewerFile(ref host, window)
-    var bounds: Pixel.Math.Rectangle
+    var bounds: Math.Rectangle
     Swag.require(view.chapter == 1 and view.view!.searchMatchRect(ref bounds) and bounds.width > 60)
 }

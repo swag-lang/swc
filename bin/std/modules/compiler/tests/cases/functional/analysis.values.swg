@@ -166,6 +166,7 @@ private func expectFinding(body, expected: string, caller = #callerlocation)
                var hidden = 0
                shared = ref hidden
                touch()
+               shared = null
                sum += 100 / hidden
 
                var chosen, other = 0

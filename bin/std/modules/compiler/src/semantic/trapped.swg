@@ -3,14 +3,6 @@
 
 using Core
 
-// Text of an assertion that does not hold.
-struct TrapMessage
-{
-    position: u32     // Position of the trap
-    text:     u32     // Place of the text in the module data
-    count:    u32
-}
-
 // Gives a trap to the runtime, as `swc` does for the checks it writes, once a program has the runtime.
 //
 // The trap stops the program when nothing looks at it, so that its report is the same with and without a runtime.
@@ -25,15 +17,9 @@ namespace Swag
     {
         count, end: u32
     }
-    struct __TrapMessage
-    {
-        text:     string
-        position: u64
-    }
     struct __TrapTables
     {
         sources:  maybe *const __TrapSources
-        messages: maybe [..] const __TrapMessage
         texts:    maybe [..] const string
     }
     var __trapTables: __TrapTables
@@ -60,18 +46,8 @@ namespace Swag
         if context.panic == null { return; }
 
         let sources  = __trapTables.sources
-        let messages = __trapTables.messages
         let texts    = __trapTables.texts
         if sources == null or texts == null { return; }
-        var message = texts[code]
-        if messages != null
-        {
-            for item in messages
-            {
-                if item.position == position { message = item.text; break }
-            }
-        }
-
         var loc: SourceCodeLocation
         if position < sources.end
         {
@@ -99,33 +75,10 @@ namespace Swag
             loc.colStart, loc.colEnd = place - start + 1
         }
 
-        __callHook(message, loc)
+        __callHook(texts[code], loc)
     }
 }
 """
-
-// Keeps the text of an assertion, which is given where the trap that follows stops. Returns false when only the
-// running program knows it.
-func noteMessage(body: *Body, message: Operand)->bool
-{
-    if message.kind != .Data
-    {
-        return false
-    }
-
-    body.program.messages.add({body.builder.position, cast(u32, message.bits), cast(u32, message.count)})
-    return true
-}
-
-// Stops with a text that only the running program knows.
-func panicWith(body: *Body, message: Operand, node: NodeId)
-{
-    let program = body.program
-    discard loadProcess(program)
-    let host = Operand.constant(Native.U64, program.context)
-    let text = convert(body, message, program.types.withFlags(Native.String, .Maybe), node)
-    discard callLibrary(body, "__panic", [host, text, expressionLocation(body, node)], node)
-}
 
 // Returns the paths of the sources and where their lines start, for what finds a position when a program stops.
 //
@@ -285,17 +238,9 @@ func linkTraps(program: *Program, sources: [..] const LoweringSource)
 
     program.module.sources = first + 1
     program.relocate(table, first)
-    let messages = addTable(program, table + 8, program.messages.count, 24)
-    for item, i in program.messages
-    {
-        let place = messages + i * 24
-        program.relocate(place, item.text)
-        program.writeData(place + 8, 8, item.count)
-        program.writeData(place + 16, 8, item.position)
-    }
 
     // The number of a trap is the place of its text.
-    let texts = addTable(program, table + 24, #typeof(IrTrap).values!.count, 16)
+    let texts = addTable(program, table + 8, #typeof(IrTrap).values!.count, 16)
     for kind in IrTrap
     {
         let place = texts + cast(u64, cast(u8, kind)) * 16

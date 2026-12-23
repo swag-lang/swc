@@ -141,13 +141,6 @@ func reachData(program: *Program, reached: *Array!{IrRelocation}, functions: [..
         }
     }
 
-    // The compiler reads it.
-    let place = contextPlace(program, "__messageKind")
-    if place != Swag.U64.Max
-    {
-        reach(program, ref waiting, place)
-    }
-
     while not waiting.isEmpty()
     {
         let index = waiting.popBack()

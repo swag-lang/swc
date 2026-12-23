@@ -434,15 +434,21 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 {
     var result:    SuiteResult
     var functions: Array!{u32}
+    var tests:     Array!{u32}
     var hasMain, hasContext: bool
     for kind in [EntryKind.Need, EntryKind.Run, EntryKind.Init, EntryKind.Test, EntryKind.Main, EntryKind.Drop, EntryKind.Stop]
     {
         for entry in lowered.entries where entry.kind == kind
         {
             functions.add(entry.function)
-            result.tests += kind == .Test ? 1 : 0
-            hasMain      = hasMain or kind == .Main
-            hasContext   = hasContext or kind == .Stop
+            if kind == .Test
+            {
+                tests.add(entry.function)
+                result.tests += 1
+            }
+
+            hasMain    = hasMain or kind == .Main
+            hasContext = hasContext or kind == .Stop
         }
     }
 
@@ -481,7 +487,20 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
         var isPassedOn: bool
         for function in functions
         {
-            let stop    = runner.call(function)
+            var stop: ProgramStop
+            if Slice.contains(tests.toSlice(), function)
+            {
+                stop = runner.callTest(function)
+                if stop.message.isEmpty() and not printed.checks.isEmpty()
+                {
+                    stop = printed.checks[0]
+                }
+            }
+            else
+            {
+                stop = runner.call(function)
+            }
+
             let isLimit = stop.isLimit or hasContext and engine == .Interpreter and stop.message.length != 0
             if isLimit and options.engines.isEmpty()
             {

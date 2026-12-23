@@ -8,6 +8,9 @@ struct NativeRuntime
     public trap:    u32     // Value of [[Compiler.NativeOptions.trap]]
     public fault:   u32     // Value of [[Compiler.NativeOptions.fault]]
     public release: u32     // Function that gives the faults back to the system, or [[Compiler.NoValue]]
+    public begin:   u32     // Function that starts a test, whose name it takes, or [[Compiler.NoValue]]
+    public end:     u32     // Function that ends the test
+    public finish:  u32     // Function that ends all of them
     public imports: Array!{NativeImport}     // Origin of each host function, for [[Compiler.NativeOptions.imports]]
 }
 
@@ -19,14 +22,15 @@ struct NativeRuntime
 // The trap function writes the place and the reason on the error output, as
 // `source.swg:12:5: error: integer overflow`, then ends the process with code 102. The places come from
 // `sources`, the ones given to [[Compiler.lowerSources]]; without them, only the reason is written. With
-// `stopsOnFaults`, an address that the process does not have stops the program in the same way.
+// `isTest`, the program has what reports its tests, and on Linux an address that the process does not have stops
+// it in the same way.
 //
 // Call it before [[Compiler.optimizeModule]]. The functions of the module and their data keep their
 // index and their place, and the new ones follow. A host that supplies its own functions sets
 // [[Compiler.IrHostFunction.address]] instead, or gives its own imports, and does not call it.
-func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = [], system = Swag.TargetOs.Linux, stopsOnFaults = false)->NativeRuntime
+func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = [], system = Swag.TargetOs.Linux, isTest = false)->NativeRuntime
 {
-    let runtime = lowerRuntime(system)
+    var runtime = lowerRuntime(system)
     var result: #returntype
     var linker  = Linker{module: module, runtime: ref runtime.module}
     linker.functions.resize(runtime.module.functions.count)
@@ -55,9 +59,25 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
         }
     }
 
-    let report = linker.require(linker.findFunction("Stop.report"))
+    let report        = linker.require(linker.findFunction("Stop.report"))
+    let stopsOnFaults = isTest and system == .Linux
+    result.begin   = isTest ? linker.require(linker.findFunction("Tests.begin")) : NoValue
+    result.end     = isTest ? linker.require(linker.findFunction("Tests.end")) : NoValue
+    result.finish  = isTest ? linker.require(linker.findFunction("Tests.finish")) : NoValue
     result.fault   = stopsOnFaults ? linker.require(linker.findFunction("Fault.handle")) : NoValue
     result.release = stopsOnFaults ? linker.require(linker.findFunction("Fault.release")) : NoValue
+    if not isTest
+    {
+        // Nothing to say of tests when the program stops.
+        let ending = ref runtime.module.functions[linker.findFunction("Tests.abandon")]
+        ending.code.clear()
+        ending.blocks.clear()
+        ending.arguments.clear()
+        let block = ending.addBlock()
+        ending.beginBlock(block)
+        ending.emit(block, IrInst{op: .Return, type: .Void, dst: NoValue, a: NoValue, b: NoValue, position: NoValue})
+    }
+
     linker.copyFunctions()
     for ref function in module.functions
     {

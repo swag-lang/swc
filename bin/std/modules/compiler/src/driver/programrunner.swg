@@ -14,6 +14,9 @@ struct Printed
     running:   u64                     // Address of the [[Compiler.JitProgram]] whose code runs, or zero
     memory:    Array!{[..] u8}         // Given to the allocator of the program
     panic:     ProgramStop             // Panic that stopped the program
+    isTesting: bool                    // A test runs, which a check that does not hold leaves running
+    checks:    Array!{ProgramStop}     // Those that did not hold in this test
+    reporting: Swag.Mutex              // Held to change `checks`, which any thread can do
 }
 
 impl Printed
@@ -86,7 +89,6 @@ struct ProgramStop
     isLimit:  bool     // The program is right, and asks for what this engine does not have
 }
 
-// Holds a shared library that a program calls.
 // Runs the functions of a program in the process of the driver.
 //
 // The global variables keep their values from one call to the next.
@@ -195,9 +197,19 @@ impl ProgramRunner
                 let values  = call.arguments
                 let message = call.interpreter.readable(values[1], values[2]) != null
                 let file    = call.interpreter.readable(values[3], values[4]) != null
-                stopWithPanic(cast(*Printed, values[0]), values[1], message ? values[2] : 0, values[3], file ? values[4] : 0, cast(u32, values[5]), cast(u32, values[6]))
+                stopWithPanic(cast(*Printed, values[0]), values[1], message ? values[2] : 0, values[3], file ? values[4] : 0, cast(u32, values[5]), cast(u32, values[6]), cast(u32, values[7]))
                 call.stops = true
             })
+
+            case "Swag.__ReportCheck": .interpreter.bindHost(index, func(call)
+            {
+                let values  = call.arguments
+                let message = call.interpreter.readable(values[1], values[2]) != null
+                let file    = call.interpreter.readable(values[3], values[4]) != null
+                call.result = reportCheck(cast(*Printed, values[0]), values[1], message ? values[2] : 0, values[3], file ? values[4] : 0, cast(u32, values[5]), cast(u32, values[6]))
+            })
+
+            case "Swag.__EndChecks": .interpreter.bindHost(index, func(call) { endChecks(cast(*Printed, call.arguments[0]), call.arguments[1]) })
 
             // What an interpreter runs has one thread, and no place in it to come back to.
             case "pthread_create", "siglongjmp" where host.library.length != 0: .interpreter.bindHost(index, func(call) { call.stops = true })
@@ -237,6 +249,16 @@ impl ProgramRunner
     // Returns the address of a global variable of a program that the JIT compiled, from its offset in the data.
     mtd const dataAddress(offset: u64)->*const void => .compiled.dataAddress(offset)
 
+    // Calls a test, which goes on after the checks that do not hold: [[Compiler.Printed.checks]] receives them.
+    mtd callTest(function: u32)->ProgramStop
+    {
+        let printed = unwrap .printed
+        printed.checks.clear()
+        printed.isTesting = true
+        defer printed.isTesting = false
+        return .call(function)
+    }
+
     // Calls a function without parameter and without result.
     mtd call(function: u32)->ProgramStop
     {
@@ -273,6 +295,34 @@ impl ProgramRunner
     }
 }
 
+// Returns what a program says of its failure.
+private func stopFor(kind: Semantic.MessageKind, text, count, file, fileCount: u64, line, column: u32)->ProgramStop
+{
+    var result = ProgramStop{line: line, column: column}
+    let given  = count == 0 ? "" : Swag.makeString(cast([*] const u8, text), count)
+    switch kind
+    {
+    case .Assertion:
+        result.id      = .SemaErrAssertFailed
+        result.message = String.join("assertion does not hold", Semantic.textAfterColon(given))
+
+    case .Check:
+        result.id      = .SemaErrCheckFailed
+        result.message = String.join("check does not hold", Semantic.textAfterColon(given))
+
+    default:
+        result.id      = .SemaErrCompilerPanic
+        result.message = String.join("panic: ", given)
+    }
+
+    if fileCount
+    {
+        result.file = Swag.makeString(cast([*] const u8, file), fileCount)
+    }
+
+    return result
+}
+
 // Returns the function that stands for one of [[Compiler.RuntimeCall]] in the driver.
 private func hostFunction(name: string)->maybe *const void
 {
@@ -287,6 +337,8 @@ private func hostFunction(name: string)->maybe *const void
     case "Swag.__ReleaseMemory": return cast(*const void, ref releaseMemory)
     case "Swag.__ReadArguments": return cast(*const void, ref readArguments)
     case "Swag.__StopWithPanic": return cast(*const void, ref stopWithPanic)
+    case "Swag.__ReportCheck":   return cast(*const void, ref reportCheck)
+    case "Swag.__EndChecks":     return cast(*const void, ref endChecks)
     default: return null
     }
 }
@@ -329,17 +381,34 @@ private func hostFunction(name: string)->maybe *const void
         return printed.arguments.length
     }
 
-    private func stopWithPanic(printed: *Printed, text, count, file, fileCount: u64, line, column: u32)
+    private func stopWithPanic(printed: *Printed, text, count, file, fileCount: u64, line, column, kind: u32)
     {
-        printed.panic = {id: .SemaErrCompilerPanic}
-        printed.panic.message.append("panic: ")
-        printed.panic.message.append(count == 0 ? "" : Swag.makeString(cast([*] const u8, text), count))
-        printed.panic.file   = fileCount == 0 ? "" : Swag.makeString(cast([*] const u8, file), fileCount)
-        printed.panic.line   = line
-        printed.panic.column = column
+        printed.panic = stopFor(Semantic.messageKindOf(kind), text, count, file, fileCount, line, column)
         if printed.running != 0
         {
             cast(*JitProgram, printed.running).stop(.Unreachable)
+        }
+    }
+
+    private func reportCheck(printed: *Printed, text, count, file, fileCount: u64, line, column: u32)->u64
+    {
+        if not printed.isTesting
+        {
+            return 0
+        }
+
+        printed.reporting.lock()
+        printed.checks.add(stopFor(.Check, text, count, file, fileCount, line, column))
+        printed.reporting.unlock()
+        return 1
+    }
+
+    private func endChecks(printed: *Printed, isFailed: u64)
+    {
+        if isFailed == 0
+        {
+            // The test expected them.
+            printed.checks.clear()
         }
     }
 

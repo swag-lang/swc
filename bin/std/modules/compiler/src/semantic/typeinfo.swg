@@ -1372,6 +1372,7 @@ func boxValue(body: *Body, value: Operand, target: TypeId, node: NodeId, isArgum
         body.store(source, held)
     }
 
+    keepInFrame(body, source)
     var result = Operand.value(target, body.addressOf(source), body.builder.compute(.GlobalAddress, .I64, imm: info))
     result.flags = program.types.allowsNull(target) ? .Checked : .Zero
     return result

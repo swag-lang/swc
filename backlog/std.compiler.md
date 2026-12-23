@@ -151,8 +151,10 @@ in the `compiler.*` files.
 
 ### std.compiler.015 — Move the documentation to the new tree
 
-- Next: build the documentation model of a public API from the tree and the semantic pass, apart from
-  the pages printed from it.
+- Evidence: `src/doc` writes the pages of a public API, of texts and of the language reference. Eleven of
+  the twelve API pages of `bin/std` are those of `swc doc`; `std.prism` differs by one line, which needs
+  the type of a local variable.
+- Next: add the `doc` command to the driver, with the options and the files of `swc doc`.
 - Done when: `python tools/tool.py docs` run with this module writes the same `bin/help` as the C++
   compiler.
 - Related: std.compiler.004, compiler.command.doc.010

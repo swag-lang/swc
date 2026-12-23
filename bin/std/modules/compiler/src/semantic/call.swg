@@ -1999,10 +1999,10 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         {
             value = ownCopy(body, value, argument.node)
         }
-
-        else if isRegisterStruct(body, value)
+        else if not (info.attributes.flags & .Inline) and isRegisterStruct(body, value)
         {
-            // It travels as a number does: what the function changes elsewhere does not reach it.
+            // It travels as a number does: what the function changes elsewhere does not reach it. An
+            // inline function makes this copy itself when it needs one.
             let copy = body.addStorage(value.type)
             body.store(copy, value)
             value = copy
@@ -2275,14 +2275,24 @@ private func packArguments(body: *Body, type: TypeId, values: [..] const Operand
     return Operand.value(type, body.addressOf(place), body.builder.constant(.I64, values.count))
 }
 
+private func fitsRegister(size: u64)->bool => size != 0 and size <= 8 and size & (size - 1) == 0
+
+// Returns whether a parameter of a type is a struct or a closure that the caller lends.
+//
+// Nothing can write to it before the call ends: a program that does is wrong, and `swc` checks that in
+// its `devmode` configuration. No function needs a copy of it.
+func isLentStruct(program: *Program, type: TypeId)->bool
+{
+    let kind = program.types.kindOf(type)
+    return kind == .Closure or (kind == .Struct or kind == .Record) and not fitsRegister(program.types.sizeOf(type))
+}
+
 // Returns whether a value is a variable whose type is a plain struct of 1, 2, 4 or 8 bytes.
 private func isRegisterStruct(body: *Body, value: Operand)->bool
 {
     let kind = value.kind == .Place ? body.kindOf(value.type) : TypeKind.Invalid
-    let size = kind == .Struct or kind == .Record ? body.program.types.sizeOf(value.type) : 0
-    return size != 0 and
-           size <= 8 and
-           size & (size - 1) == 0 and
+    return (kind == .Struct or kind == .Record) and
+           fitsRegister(body.program.types.sizeOf(value.type)) and
            not (value.flags & (OperandFlags.Temporary | .Owned)) and
            cast(bool, value.flags & .Mutable) and
            lifetimeOf(body.program, value.type) == .Zero

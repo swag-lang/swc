@@ -150,6 +150,11 @@ private func findCompanions(paths: [..] const String, index: u64, file: *SourceF
 // Returns whether a line starts the declaration of `name` outside of any other one.
 private func declares(text: [..] const u8, name: string)->bool
 {
+    if not Utf8.contains(text, name)
+    {
+        return false
+    }
+
     var start = 0_u64
     while start < text.count
     {

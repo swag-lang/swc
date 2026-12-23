@@ -41,6 +41,7 @@ struct Using
     unit:      u32          // Source that has the declaration
     from:      SymbolId     // Namespace, struct or enum that has them
     isPrivate: bool         // Only this source can use them there
+    next:      u32          // Next one of the same scope plus one, or zero
 }
 
 // Holds a `using` declaration whose targets are not known yet.
@@ -112,6 +113,7 @@ struct Program
     foreignHosts:    Array!{ForeignHost}                // Places of these functions in the hosts, one for each way they are called
     generics:        Array!{GenericDecl}                // Generic declarations
     mixins:          Array!{MixinName}                  // Macros and mixins
+    firstMixins:     HashTable!{NameId, u32}            // Place of the first one of each name
     captures:        Array!{Capture}                    // Names around the functions declared in others
     lambdas:         Array!{Lambda}                     // Functions made from the function values
     closureCaptures: Array!{ClosureCapture}             // Values that the closures capture
@@ -191,6 +193,7 @@ impl Program
         .foreignHosts.clear()
         .generics.clear()
         .mixins.clear()
+        .firstMixins.clear()
         .captures.clear()
         .lambdas.clear()
         .lambdaPlaces.clear()

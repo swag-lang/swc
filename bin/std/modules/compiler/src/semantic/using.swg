@@ -30,7 +30,7 @@ func findName(body: *Body, name: NameId)->Found
 
         let symbol = ref program.symbols[parent]
         let own    = findVisible(program, body.unit, parent, name)
-        if symbol.hasUsing
+        if symbol.usings != 0
         {
             let lent = findLent(program, body.unit, parent, name)
             if own == 0 and (lent.symbol != 0 or lent.owner != Native.Invalid)
@@ -98,16 +98,13 @@ func findNextFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
 func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Found
 {
     var result = Found{name: name}
-    if not program.symbols[place].hasUsing
-    {
-        return result
-    }
-
-    for i in program.usings.count
+    var next   = program.symbols[place].usings
+    while next != 0
     {
         // The other sources of the module lend to the same scope.
-        let item = program.usings[i]
-        if item.place != place or not isLentTo(program, item, unit)
+        let item = program.usings[next - 1]
+        next = item.next
+        if not isLentTo(program, item, unit)
         {
             continue
         }
@@ -305,14 +302,30 @@ private func isLentTo(program: *const Program, item: Using, unit: u32)->bool
 
 private func addUsing(program: *Program, item: Using)
 {
-    for ref known in program.usings where known.place == item.place and
-                                          known.from == item.from and
-                                          isLentTo(program, known, item.unit) and
-                                          (known.unit == item.unit or not known.isPrivate)
+    var last = 0_u32
+    var next = program.symbols[item.place].usings
+    while next != 0
     {
-        return
+        let known = program.usings[next - 1]
+        if known.from == item.from and
+           isLentTo(program, known, item.unit) and
+           (known.unit == item.unit or not known.isPrivate)
+        {
+            return
+        }
+
+        last = next
+        next = known.next
     }
 
-    program.symbols[item.place].hasUsing = true
     program.usings.add(item)
+    let added = cast(u32, program.usings.count)
+    if last == 0
+    {
+        program.symbols[item.place].usings = added
+    }
+    else
+    {
+        program.usings[last - 1].next = added
+    }
 }

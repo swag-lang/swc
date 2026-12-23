@@ -110,6 +110,7 @@ struct PictureIndex
     packets:     PacketIndex
     others:      Array!{u32}     // Tracks that do not play.
     last:        s64
+    hasOffsets:  bool     // A picture states another time than that of its tag.
 }
 
 #[Swag.NoCopy]
@@ -233,6 +234,10 @@ impl Index
         }
 
         .pictures.packets.finish()
+        if .pictures.kind == .Avc and not .pictures.hasOffsets
+        {
+            .pictures.orderFrames(source)
+        }
     }
 
     // Tells whether the tag whose content is at `body` ends where another one or the file does.
@@ -505,6 +510,7 @@ impl Index
         {
             let offset = try body.readInteger(3)
             sampleTime += cast(s64, offset) - (offset & MaxDecodeAhead ? 0x1000000 : 0)
+            pictures.hasOffsets = pictures.hasOffsets or offset != 0
         }
 
         let size = body.left()
@@ -639,6 +645,65 @@ impl Index
         result.describe()
         .sounds.add(result)
         return result
+    }
+}
+
+impl PictureIndex
+{
+    // Places H.264 pictures whose tags state no offset at all: they share the times of the tags out in
+    // the order their slices give, group by group.
+    private mtd orderFrames(source: *ByteSource)
+    {
+        var pairing: H264.FieldPairing
+        var orders:  Array!{s64}
+        var current = 0_u32
+        var first   = 0_u64
+        let frames  = ref .packets.frames
+        for index in frames.count
+        {
+            let entry = frames[index]
+            if entry.parameterSets != current
+            {
+                current = entry.parameterSets
+                catch pairing.configure(.configs[current - 1].toSlice())
+            }
+
+            let order = pairing.canReorder() ? pairing.readOrder(source, entry) : H264.SampleOrder{}
+            if order.startsGroup
+            {
+                .shareTimes(first, orders.toSlice())
+                orders.clear()
+                first = index
+            }
+
+            orders.add(order.value)
+        }
+
+        .shareTimes(first, orders.toSlice())
+    }
+
+    // Shares the times of the frames from `first` on out in the order of `orders`.
+    private mtd shareTimes(first: u64, orders: [..] const s64)
+    {
+        var ranks, times: Array!{s64}
+        var isSorted = true
+        for order, index in orders
+        {
+            isSorted = isSorted and (not index or orders[index - 1] <= order)
+            ranks.add(cast(s64, index))
+            times.add(.packets.frames[first + index].presentationTime)
+        }
+
+        if isSorted
+        {
+            return
+        }
+
+        ranks.sort(func|orders|(a, b) => orders[a] == orders[b] ? a <=> b : orders[a] <=> orders[b])
+        for rank, index in ranks
+        {
+            .packets.frames[first + cast(u64, rank)].presentationTime = times[index]
+        }
     }
 }
 

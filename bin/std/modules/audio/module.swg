@@ -17,8 +17,9 @@ implemented in Swag and add no platform codec dependency.
 HE-AAC sound decodes with its band replication and parametric stereo, at the rate and the channels that
 these produce. [[Audio.aacFormat]] tells both from a decoder configuration and the first packets.
 
-DTS-HD Master Audio plays the lossless sound of its extension substreams, with or without a Core. A Core alone plays
-with the center surround channel that its XCh extension can add.
+DTS-HD Master Audio plays the lossless sound of its extension substreams, with or without a Core. Without it, a Core
+plays with the channels, the finer samples and the higher bands that its lossy extensions add. DTS Express is not
+supported.
 
 The high-level API revolves around three objects: [[Audio.SoundFile]] describes
 decoded or streamable source data, [[Audio.Voice]] controls one playback

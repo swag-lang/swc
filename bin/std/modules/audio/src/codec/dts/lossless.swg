@@ -663,7 +663,7 @@ impl LosslessFrame
 private const DownmixUnit = 65_536_s64
 
 // Returns the scale of a mix code: a sign, then an entry of the table, or zero for silence.
-private func downmixScale(code: u32)->s64
+func downmixScale(code: u32)->s64
 {
     let entry = code & 0xFF
     if not entry or entry > DownmixTable.count
@@ -675,7 +675,7 @@ private func downmixScale(code: u32)->s64
 }
 
 // Returns the inverse of the scale of a mix code. Scales below -40 dB have none.
-private func inverseScale(code: u32)->s64
+func inverseScale(code: u32)->s64
 {
     const FirstEntry = 41_u32
     let entry = code & 0xFF

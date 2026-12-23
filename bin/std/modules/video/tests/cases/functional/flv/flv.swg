@@ -79,6 +79,41 @@ func requireOpenError(bytes: *const Array!{u8}, message: string)
     videoRequirePictures(ref av1, "ffmpeg-flv-av1")
 }
 
+// Pictures whose tags all state no offset are shown in the order their slices give, at the times of the
+// tags, and a seek finds them there.
+#test
+{
+    const PacketType   = TagHeader + 1
+    const OffsetSize   = 3_u64
+    const JoinedFrames = 100_u64
+    let bytes = fixtureBytes(AvcName)
+    var flat: Array!{u8}
+    flat.add(bytes.toSlice())
+    for tag in tagsOf(bytes.toSlice(), VideoTag) where flat[tag + PacketType] == 1
+    {
+        for index in OffsetSize
+        {
+            flat[tag + PacketType + 1 + index] = 0
+        }
+    }
+
+    var reader = expect Reader.openMemory("clip.flv", flat.toSlice())
+    videoRequirePictures(ref reader, AvcName)
+    for index in reader.frameCount()
+    {
+        Swag.require(Math.abs(reader.frameTimestamp(index) - cast(f64, index) / 25) < 0.0011)
+    }
+
+    // The second recording has a group of its own.
+    flat.add(flat.toSlice()[FirstTag until bytes.count])
+    var joined = expect Reader.openMemory("clip.flv", flat.toSlice())
+    Swag.require(joined.frameCount() == JoinedFrames)
+    var first, second: PlanarFrame
+    expect joined.decodeFramePlanesInto(ref second, 67)
+    expect joined.decodeFramePlanesInto(ref first, 17)
+    Swag.require(Slice.equals(first.luma.toSlice(), second.luma.toSlice()))
+}
+
 // A recording appended to another one starts its times again, and the timeline goes on.
 #test
 {

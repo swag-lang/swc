@@ -930,3 +930,82 @@ private func requireLosslessReference(sound: *const SoundFile, fixture: string, 
         }
     }
 }
+
+// The lossy extensions of a core add channels, finer samples, and the bands above the ones of the core.
+#test
+{
+    struct Case
+    {
+        name:       string
+        channels:   u32
+        sampleRate: u32
+        mask:       u32
+        frames:     u64
+    }
+
+    const Cases: [3] Case = [
+        {"dts-hd-hra-7.1-48000",    8, 48_000, 0x063F, 3 * 512},
+        {"dts-hd-hra-stereo-96000", 2, 96_000, 0x0003, 3 * 1024},
+        {"dts-96-24-stereo-96000",  2, 96_000, 0x0003, 3 * 1024}]
+    for ref item in Cases
+    {
+        let sound = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.dts", item.name)))
+        Swag.require(sound.numChannels() == item.channels and sound.sampleRateHz() == item.sampleRate)
+        Swag.require(sound.speakerChannelMask() == item.mask and sound.sampleFrameCount() == item.frames)
+        let samples   = expect audioDecodeSoundPcm16(ref sound)
+        let reference = expect File.readAllBytes(audioGetTestFixturePath(Format.toString("%.pcm", item.name)))
+        let wanted    = cast([*] const s16, reference.storage())[until reference.count / #sizeof(s16)]
+        Swag.require(samples.count == wanted.count)
+        for sample, index in samples
+        {
+            Swag.require(Math.abs(cast(s32, sample) - wanted[index]) <= 2)
+        }
+    }
+}
+
+// A damaged extension leaves the sound of the core, at the rate and the channels of the stream.
+#test
+{
+    for name in ["dts-hd-hra-7.1-48000", "dts-hd-hra-stereo-96000"]
+    {
+        let whole = expect SoundFile.load(audioGetTestFixturePath(Format.toString("%.dts", name)))
+        var bytes = expect File.readAllBytes(whole.path)
+        let path  = audioTempPath("dts-hra-damage", "dts")
+        defer discard catch File.delete(path)
+        let last = expect whole.packet(2)
+        let core = expect elementaryFrame(.Dts, bytes.toSlice()[last.sourceOffset until])
+        let from = last.sourceOffset + core.byteSize + 100
+        for at in from until last.sourceOffset + last.byteSize
+        {
+            bytes[at] = 0
+        }
+
+        expect File.writeAllBytes(path, bytes.toSlice())
+        let sound   = expect SoundFile.load(path)
+        let samples = expect audioDecodeSoundPcm16(ref sound)
+        Swag.require(sound.numChannels() == whole.numChannels() and sound.sampleRateHz() == whole.sampleRateHz())
+        let kept = samples.count / 3 * 2
+        Swag.require(Slice.equals(samples.toSlice()[until kept], (expect audioDecodeSoundPcm16(ref whole)).toSlice()[until kept]))
+        var isHeard: bool
+        for sample in samples.toSlice()[kept until]
+        {
+            isHeard = isHeard or sample != 0
+        }
+
+        Swag.require(isHeard)
+    }
+}
+
+// The low bit-rate coder has no decoder, and says so when the sound opens.
+#test
+{
+    const Substream: [60] u8 = [
+        0x64, 0x58, 0x20, 0x25, 0x00, 0x20, 0x36, 0x00, 0x07, 0x79, 0x80, 0x80, 0x80, 0x00, 0x7C, 0x12,
+        0x05, 0xF0, 0x07, 0xC0, 0x00, 0x81, 0x00, 0x3E, 0x00, 0x00, 0x5A, 0x73, 0x0A, 0x80, 0x19, 0x21,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    let path = audioTempPath("dts-express", "dts")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, Substream)
+    requireError(try SoundFile.load(path), UnsupportedFormatError)
+}

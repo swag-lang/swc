@@ -3768,6 +3768,7 @@ last in their rows.
 | `generated-pgs.mkv` | Six display sets of 320x200 beside `testsrc2` | 7,854 | `e2003cf0de3b49da41ef455f8ad1398bd2ddbd2e27cd0378f5740dc28971f231` |
 | `generated-ts-pgs.m2ts` | The same sets, copied with `-mpegts_m2ts_mode 1 -f mpegts` | 24,576 | `55a15b88af9ca77b5a6d6d3b330e67e970c914c2f49868b4b39f3d20a752e99f` |
 | `generated-vobsub-zlib.mkv` | Five DVD units of 720x480 beside `testsrc2=s=32x32:r=1:d=9`, compressed with zlib | 4,709 | `43c173858630072c06fe2e9a0a8e42c78f179d474e9161f15d00d39bb942cccf` |
+| `generated-subpictures.vob` | The five units beside `color=c=0x406080:size=720x480:rate=25:duration=8`, with `-f vob` | 102,400 | `295e44bce20240f86c4631ab521a121eec46b4060aa70a101af55292a032a3b2` |
 | `generated-vobsub.mp4` | The same units, copied by FFmpeg from the same `.idx` and `.sub` files | 12,244 | `f6b81b450496b905c39328629e1246e4fc8eca5f04d2172591207fb20eb5a183` |
 | `fate-dvb-subtitles.mkv` | `sub/dvbsubtest_filter.ts`: its subtitles up to 17.6 s | 6,953 | `71bf64d16a63a6c4852b92c1f2035f5e8e6939f105c25052b52ba2f7f5d83136` |
 | `fate-ts-dvb-subtitles.ts` | The same subtitles in a transport stream | 24,628 | `303f744ce8bdc9ca02a2fbe7e0e227455527e7543a56809c498ca26a3d33c3b6` |
@@ -3794,6 +3795,28 @@ this file, and one that names another file. It also compressed the frames of the
 | File | Bytes | SHA-256 |
 |---|---:|---|
 | `ordered-edition.mkv` | 106,020 | `ea4ce33e4222be7e997b2abf2081edf2dca8260d9a1f63b6d0d7d0fd7c4f2526` |
+
+License: same as this repository.
+
+### Closed captions
+
+FFmpeg 6.1.1 encoded `testsrc2=size=64x64:rate=30000/1001:duration=3.3` three times, with `-pix_fmt yuv420p`:
+
+- `-c:v libx264 -threads 1 -g 40 -bf 2 -b_strategy 0 -crf 40 -x264-params scenecut=0`
+- `-c:v libx265 -crf 40 -x265-params pools=1:frame-threads=1:keyint=40:bframes=2:b-adapt=0:info=0`
+- `-c:v mpeg2video -threads 1 -g 40 -bf 2 -q:v 20`
+
+A script then gave every picture an ATSC A/53 `cc_data` structure, in an SEI message or in the user data
+of the picture, and wrote the transport streams. The first field holds pop-on captions, the second one a
+roll-up of two rows, and the digital channel two services, whose windows appear, scroll and hide. The
+decode of the first field by FFmpeg has the same text at the same times.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `generated-ts-captions-avc.ts` | 22,560 | `f80bd6a283224f18e3b52f849730a72986d7314499cbee861874bcccff3c76f2` |
+| `generated-ts-captions-hevc.ts` | 20,680 | `5e9d983949ac4981b97edc1e68f81c05838eaf1c9069522f9ac0799166f6e1f3` |
+| `generated-ts-captions-mpeg2.ts` | 33,464 | `ab5afb98bbd48e3923587291f72f8626e09ecf719c5621871890ac6b23e5ea7a` |
+| `generated-captions.m2v` | 21,082 | `975dbf827b0ec012cd3ad3cbb2a9ba2b40570997199a12c2cc1e6ee6268859b6` |
 
 License: same as this repository.
 

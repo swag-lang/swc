@@ -815,7 +815,7 @@ impl Reader
 
     // Returns the number of subtitle tracks that hold pictures instead of text.
     //
-    // Matroska, MP4 and MPEG transport streams expose Blu-ray PGS, DVD VobSub, and DVB subtitles
+    // Matroska, MP4, MPEG program and transport streams expose Blu-ray PGS, DVD VobSub, and DVB subtitles
     // this way. While a long file is still being indexed, the tracks list the cues known so far.
     mtd const pictureSubtitleTrackCount()->u32 => .pictureSubtitles ? .pictureSubtitles.pictureSubtitleTrackCount() : 0
 

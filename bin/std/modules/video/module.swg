@@ -3,7 +3,7 @@ Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AV
 Matroska, FLV, MXF, and MPEG program and transport stream readers also expose streamed sound tracks through
 [[Audio.SoundFile]], and Matroska and ISO-BMFF readers expose timed text through [[Video.Subtitle.Track]].
 Standalone subtitle documents use the same track and cue model. Subtitles stored as pictures come
-from Matroska and transport stream readers through [[Video.Subtitle.PictureTrack]].
+from Matroska, ISO-BMFF, program stream and transport stream readers through [[Video.Subtitle.PictureTrack]].
 
 Reading and writing are streamed: [[Video.Reader]] opens a stream by reading its
 metadata and decodes one frame at a time, and [[Video.Writer]] encodes one frame
@@ -191,7 +191,9 @@ The built-in formats cover these streams.
   than 32 MiB; the media stays in the file. Pictures keep the times the program states, and otherwise follow from the frame rate and the
   repeated fields, so film stored in a broadcast rate plays at its own. Programs joined end to end
   continue on one timeline. MPEG Layer I and II sound and the linear PCM of DVD video have no
-  decoder and are left out of the track list.
+  decoder and are left out of the track list. Closed captions are exposed as text, and the
+  subpictures of a DVD as pictures. Their palette lies in another file of the disc, so they show in
+  white, gray and black.
 
 - MPEG-1 and MPEG-2 video decodes 8-bit 4:2:0 and 4:2:2 pictures, progressive or interlaced, coded
   as frames or as pairs of fields. Both fields of an interlaced picture share one frame, on
@@ -209,7 +211,8 @@ The built-in formats cover these streams.
 
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
   MPEG-1, or MPEG-2 pictures and expose its ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
-  DVB subtitles, one track for each service, and Blu-ray PGS subtitles are exposed as pictures.
+  DVB subtitles, one track for each service, and Blu-ray PGS subtitles are exposed as pictures,
+  and the CEA-608 and CEA-708 captions stored in the pictures as text.
   Packets of 188, 192, and 204 bytes are recognized from their content.
   [[Video.Reader.programCount]] and [[Video.Reader.program]] list the programs, and
   [[Video.Reader.open]] takes the number of the one to read. Reading the file once

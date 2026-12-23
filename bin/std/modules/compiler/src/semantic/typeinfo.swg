@@ -1326,6 +1326,21 @@ func compareInfos(body: *Body, left, right: Operand)->Operand
 // ------------------------------------------------------------------------------------------------
 // Dynamic values
 
+// Returns whether a `...` receives what an address refers to: it can only be read and is never null.
+//
+// The receiver of a method stays an address.
+private func lendsValue(body: *Body, value: Operand, node: NodeId)->bool
+{
+    let tree   = body.tree()
+    let record = deref body.typeOf(body.program.types.plainOf(value.type))
+    let source = insideParens(tree, node)
+    return record.kind == .Pointer and
+           record.element != Native.Void and
+           record.flags & .Const != .Zero and
+           (record.flags & .Maybe == .Zero or value.flags & .Checked != .Zero) and
+           not (tree.kindOf(source) == .Identifier and body.nameOf(source) == body.program.names.intern("me"))
+}
+
 // Makes an `any` from a value: it refers to the place of a variable, and to a copy of any other value.
 //
 // With `isArgument`, it is one of the arguments of a `...`: the function can write in what it receives,
@@ -1344,6 +1359,10 @@ func boxValue(body: *Body, value: Operand, target: TypeId, node: NodeId, isArgum
     {
         // The record of its kind is known.
         held.type = infoOf(program, described).type
+    }
+    else if isArgument and lendsValue(body, held, node)
+    {
+        held = pointedBy(body, held, node)
     }
 
     let isConst    = body.typeOf(target).flags & .Const != .Zero

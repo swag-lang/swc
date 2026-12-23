@@ -1533,3 +1533,161 @@
     expectMessages("#main { var a: [3] u8 = [97, 98, 99]; let s = \"abc\"; Swag.print(a == s) }",
                    "1:67 sema_err_compare_operand_type: cannot compare '[3] u8' with 'string' using '=='\n1:65 sema_note_operand_has_type: operand has type '[3] u8'")
 }
+
+// Braces around the only expression of a `catch` whose result is ignored change nothing.
+#test
+{
+    let source =
+        #raw """struct MyErr { n: s32 }
+           func f(k: s32) fail { if k == 1 { fail MyErr{k}; }; Swag.print("f", k, " ") }
+           func g(k: s32)->s32 fail { if k == 1 { fail MyErr{k}; }; return 7 }
+           #main
+           {
+               var failure: Swag.Error
+               discard catch {try f(1)} into failure
+               Swag.print(failure.value() is MyErr, "\n")
+               discard catch {try f(2)} into failure
+               discard catch {try g(2)} into failure
+           }"""
+    expectOutput(source, "true\nf2 ")
+}
+
+// A struct becomes an unnamed one with the same names, in any order.
+#test
+{
+    let source =
+        #raw """struct W { x, y: s32 }
+           struct V { y, x: s32 }
+           struct U { x: s32, y: s16 }
+           struct N { a, b: s32 }
+           struct Long { x, y, z: s32 }
+           struct Def { x: s32 = 3, y: s32 = 4 }
+           struct Txt { s: string, n: u8 }
+           func one(p: {x, y: s32})->s32 => p.x * 10 + p.y
+           func pos(p: (s32, s32))->s32 => p.item0 * 10 + p.item1
+           func txt(p: {s: string, n: u8})->string => p.s
+           #main
+           {
+               let w = W{1, 2}
+               Swag.print(one(w), " ")
+               Swag.print(one(Def{}), " ")
+               Swag.print(txt(Txt{"ab", 3}), " ")
+               var r: {x, y: s32} = w
+               r = Def{}
+               Swag.print(r.x, r.y, "\n")
+           }"""
+    expectOutput(source, "12 34 ab 34\n")
+    let wrong =
+        """struct A { x, z: s32 }
+           struct B { x, y, z: s32 }
+           func f(p: {x, y: s32})->s32 => p.x
+           #main { Swag.print(f(A{1, 2}), f(B{1, 2, 3})) }"""
+    expectMessages(wrong,
+                   """4:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'A', but parameter 'p' needs '{x: s32, y: s32}'
+           4:34 sema_err_struct_cast_field_count: argument 1 for call to 'f' cannot cast from 'B' to '{x: s32, y: s32}'; source provides 3 fields, destination needs 2""")
+}
+
+// A value that moves into an element is given to the function that sets it, and reaches the overload that takes it.
+#test
+{
+    let source =
+        #raw """struct Res { n: s32 }
+           impl Res { mtd opDrop() { if .n != 0 { Swag.print("d", .n, " ") } }; mtd opPostCopy() { Swag.print("c ") } }
+           struct Tab { v: Res, k: s32 }
+           impl Tab
+           {
+               mtd opIndexPtr(k: s32)->*Res { Swag.print("ptr", k, " "); return ref .v }
+               mtd opIndexSet(k: s32, val: Res) { Swag.print("set", k, " "); .v = val; .k = k }
+           }
+           struct Box { t: Tab }
+           #main
+           {
+               var a = Res{1}
+               var b: Box
+               b.t[5] = #move a
+               Swag.print(b.t.v.n, "| ")
+               var c = Res{2}
+               b.t[6] = c
+               b.t[7] = Res{3}
+               Swag.print("\n")
+           }"""
+    expectOutput(source, "set5 c d1 1| set6 d1 c set7 d2 c \nd2 d3 ")
+    let taken =
+        """struct Res { n: s32 }
+           impl Res { mtd opDrop() { if .n != 0 { Swag.print("d", .n, " ") } }; mtd opPostCopy() { Swag.print("c ") } }
+           struct Tab { v: Res, k: s32 }
+           impl Tab
+           {
+               mtd opIndexSet(k: s32, val: Res) { Swag.print("set", k, " "); .v = val; .k = k }
+           }
+           struct Rab { v: Res, k: s32 }
+           impl Rab
+           {
+               mtd opIndexSet(k: s32, val: Res) { Swag.print("copy", k, " "); .v = val; .k = k }
+               mtd opIndexSet(k: s32, val: #move Res) { Swag.print("move", k, " "); .v = #move val; .k = k }
+           }
+           #main
+           {
+               var a = Res{1}
+               var b: Rab
+               b[5] = #move a
+               Swag.print(b.v.n, a.n, "| ")
+               b.opIndexSet(6, #move a)
+               Swag.print(b.v.n, a.n, "| ")
+           }"""
+    expectOutput(taken, "move5 10| move6 d1 00| ")
+}
+
+// A `...` receives what an address refers to when it can only be read and is never null. The receiver of a method, an
+// address without a type and one that can be written stay addresses.
+#test
+{
+    let source =
+        #raw """struct Str { n: s32 }
+           impl Str { mtd opDrop() {}; mtd opPostCopy() {} }
+           struct Pod { n: s32 }
+           #[Swag.NoInline] func show(v: ...) { for x in v { Swag.print(x is *const Str or x is *Str or x is *Pod ? "P" : "v", " ") } }
+           #[Swag.NoInline] func param(p: *const Str, m: *Str) { show(p, m) }
+           struct Own { s: Str }
+           #[Swag.NoInline] func value(s: Str, o: *const Own) { show(s, o.s, ref o.s) }
+           #main
+           {
+               var list = [Str{1}, Str{2}]
+               var pods = [Pod{1}]
+               let p = ref list[0]
+               var q = ref list[0]
+               let n = ref pods[0]
+               show(p, q, n)
+               param(p, p)
+               Swag.print("|")
+               for i in list { show(i); break }
+               for ref i in list { show(i); break }
+               for ref i in pods { show(i); break }
+               for ref i in pods { show(i, deref i, ref i); break }
+               for i in list { let j = i; show(j); break }
+               let o = Own{list[0]}
+               value(list[0], ref o)
+               with o { show(.s) }
+               Swag.print("\n")
+           }"""
+    expectOutput(source, "P P P v P |v P P P v P v v v v v \n")
+    let other =
+        #raw """struct Str { n: s32 }
+           impl Str { mtd const own() { show(me) } }
+           #[Swag.NoInline] func show(v: ...) { for x in v { Swag.print(x is *const void ? "V" : x is *const s32 ? "S" : x is [*] const Str ? "B" : x is *const Str ? "P" : x is Str ? "v" : x is s32 ? "s" : "?") }; Swag.print(" ") }
+           #[Swag.NoInline] func pick(s: *const Str)->maybe *const Str => s
+           #main
+           {
+               let s = Str{1}
+               let n = 4
+               let p: *const void = ref n
+               let q = pick(ref s)
+               s.own()
+               show(p, ref n, ref s, q, cast([*] const Str, ref s))
+               if q { show(q) }
+               let a = [ref s]
+               show(a[0])
+               Swag.print("\n")
+           }"""
+    expectOutput(other, "P VsvPB v v \n")
+}

@@ -1173,9 +1173,10 @@ func assignSpecial(body: *Body, value: Operand, node: NodeId, operator: TokenKin
     // The only function there is tells which value it takes.
     var argument = CallArgument{node: valueNode}
     let wanted   = isPlain ? soleParameter(body, value, name, cast(u32, site.arguments.count)) : Native.Invalid
-    if wanted != Native.Invalid
+    let isMoved  = tree.node(node).modifiers & NodeModifier.Move != 0
+    if wanted != Native.Invalid or isMoved
     {
-        argument.value       = evaluateGiven(body, valueNode, wanted)
+        argument.value       = isMoved ? evaluateWith(body, valueNode, wanted, NodeModifier.Move) : evaluateGiven(body, valueNode, wanted)
         argument.isEvaluated = true
         if argument.value.isError()
         {
@@ -1214,8 +1215,9 @@ func assignSpecial(body: *Body, value: Operand, node: NodeId, operator: TokenKin
     let target = checkTarget(body, pointedBy(body, found, left), left)
     if not target.isError()
     {
-        let written = given.isEvaluated ? given.value : evaluateGiven(body, valueNode, target.type)
-        write(body, target, written, left, valueNode)
+        let modifiers = tree.node(node).modifiers
+        let written   = given.isEvaluated ? given.value : evaluateWith(body, valueNode, target.type, modifiers)
+        write(body, target, written, left, valueNode, modifiers & (NodeModifier.NoDrop | NodeModifier.Relocate) == 0)
     }
 
     return true

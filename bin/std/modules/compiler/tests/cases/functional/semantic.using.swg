@@ -261,3 +261,30 @@
            #main { Swag.print(M.Yes, "\n") }"""
     expectOutput(source, "yes\n")
 }
+
+// The fields that an unnamed struct or union borrows are those of the struct around too.
+#test
+{
+    let source =
+        #raw """struct Point { a: s16 }
+           struct M { using A: union { using B: struct { x: s16; y: s16 }; using C: Point; z: s32 }; w: s32 }
+           #main { var m: M; m.x = 1; m.A.y = 2; Swag.print(m.z, " ", m.a, " ", m.B.y, "\n") }"""
+    expectOutput(source, "131073 1 2\n")
+}
+
+// A name that several scopes lend stands for the namespace or the type that has the member.
+#test
+{
+    let source =
+        #raw """namespace A { namespace Fmt { func toStr(n: s32)->s32 => n } }
+           namespace B { enum Fmt { X, Y } }
+           using A, B
+           #main { Swag.print(Fmt.toStr(4), cast(u32, Fmt.Y), "\n") }"""
+    expectOutput(source, "41\n")
+    let other =
+        #raw """namespace A { namespace Fmt { func toStr(n: s32)->s32 => n } }
+           namespace B { struct Fmt { n: s32 }; impl Fmt { func own()->s32 => 3 } }
+           using B, A
+           #main { Swag.print(Fmt.toStr(4), Fmt.own(), "\n") }"""
+    expectOutput(other, "43\n")
+}

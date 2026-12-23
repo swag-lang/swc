@@ -201,3 +201,71 @@ using Core
            #main { Swag.print(Size, "\n") }"""
     expectOutput(source, "42\n")
 }
+
+// C receives and gives structures through the address of a function of the program.
+#test
+{
+    let source =
+        #raw """struct Two { x, y: s32 }
+           struct Mix { a: f64, b: s32 }
+           struct One { v: u8 }
+           struct Far { a, b: f64 }
+           struct Big { a, b, c: s64 }
+           #[Swag.CallingConvention(.C)]
+           {
+               func area(k: s32, p: Two, f: f64)->s32 => k * p.x + p.y + cast(s32, f)
+               func other(k: s32, p: Two, f: f64)->s32 { discard k; discard f; return p.x - p.y }
+               func mixed(m: Mix, t: string, o: One)->u64 => cast(u64, m.a) + cast(u64, m.b) + t.count + o.v
+               func make(x: s32)->Two => {x, x + 1}
+               func half(x: Far)->One => {cast(u8, x.a + x.b)}
+               func write(p: Two)->s32 { var q = p; q.x += 1; return q.x }
+               func large(x: s64)->Big => {x, x + 1, x + 2}
+               alias A = func(s32, Two, f64)->s32
+               alias B = func(Mix, string, One)->u64
+               alias C = func(s32)->Two
+               alias D = func(Two)->s32
+               alias F = func(Far)->One
+               alias G = func(s64)->Big
+           }
+           struct Table { a: A, b: B, c: C, d: D, f: F, g: G }
+           #[Swag.NoInline] func use(t: *Table)
+           {
+               let two = t.c(4)
+               let big = t.g(1)
+               Swag.print(t.a(3, {5, 6}, 7), " ", t.b({2, 3}, "abcd", {9}), " ", two.x, two.y, " ", t.d({8, 1}), " ", t.f({1.5, 2.5}).v, " ", big.a, big.b, big.c, "\n")
+           }
+           #main
+           {
+               var t = Table{ref area, ref mixed, ref make, ref write, ref half, ref large}
+               use(ref t)
+               t.a = ref other
+               use(ref t)
+           }"""
+    expectCompiledOutput(source, "28 18 45 9 4 123\n-1 18 45 9 4 123\n")
+    let refused =
+        """struct Pair { a, b: s64 }
+           #[Swag.CallingConvention(.C)] func g()->Pair => {1, 2}
+           #main { let b = ref g; Swag.print(b().b) }"""
+    expectMessages(refused, "3:17 sema_err_not_supported: the address of a C function that receives or returns such a structure is not supported yet by this compiler")
+}
+
+// A C function called through a value takes its default values and its named arguments.
+#test
+{
+    let source =
+        #raw """struct Engine { n: s32 }
+           #[Swag.CallingConvention(.C)]
+           struct Table { make: func(this: *Engine, k: s32, flags: s32 = 5, more: maybe *void = null, last = 4_s32)->s32 }
+           #[Swag.CallingConvention(.C)] func one(this: *Engine, k: s32, flags: s32, more: maybe *void, last: s32)->s32 => this.n + k * 100 + flags + (more ? 1 : 0) + last
+           #[Swag.NoInline] func use(t: *Table, e: *Engine)
+           {
+               Swag.print(t.make(e, 2), " ", t.make(e, 2, 3), " ", t.make(e, k: 1, last: 9), "\n")
+           }
+           #main
+           {
+               var e = Engine{1}
+               var t = Table{make: ref one}
+               use(ref t, ref e)
+           }"""
+    expectCompiledOutput(source, "210 208 115\n")
+}

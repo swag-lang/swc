@@ -251,6 +251,25 @@ private func lendsAlone(program: *Program, unit: u32, place: SymbolId, name: Nam
     return false
 }
 
+// Returns whether a namespace, an enum or a struct does not have the member that is asked of it.
+private func lacksAsked(program: *Program, unit: u32, symbol: SymbolId)->bool
+{
+    let kind = program.symbols[symbol].kind
+    if kind != .Namespace and kind != .Enum and kind != .Struct or findVisible(program, unit, symbol, program.askedMember) != 0
+    {
+        return false
+    }
+
+    let type = program.symbols[symbol].type
+    if kind == .Enum
+    {
+        completeType(program, type)
+        return enumValue(program, type, program.askedMember).kind == .Nothing
+    }
+
+    return true
+}
+
 private func isAttributeName(program: *const Program, symbol: SymbolId)->bool => program.symbols[symbol].kind == .Attribute
 
 private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: NameId, isOwn: bool)->Found
@@ -321,18 +340,15 @@ private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: Nam
             continue
         }
 
-        // Namespaces of one name lend their members together.
-        let isShared = isTold and
-                       program.askedMember != 0 and
-                       program.symbols[found].kind == .Namespace and
-                       program.symbols[result.symbol].kind == .Namespace
-        if isShared and findVisible(program, unit, result.symbol, program.askedMember) == 0
+        // Namespaces and types of one name lend their members together.
+        let isShared = isTold and program.askedMember != 0
+        if isShared and lacksAsked(program, unit, result.symbol)
         {
             result.symbol = found
             continue
         }
 
-        if isShared and findVisible(program, unit, found, program.askedMember) == 0
+        if isShared and lacksAsked(program, unit, found)
         {
             continue
         }

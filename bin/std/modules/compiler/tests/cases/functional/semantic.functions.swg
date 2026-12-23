@@ -667,3 +667,15 @@
            }"""
     expectOutput(source, "1")
 }
+
+// A call through a type finds the functions of the scopes around the type.
+#test
+{
+    let source =
+        #raw """namespace Lib { namespace Tool { func make()->s32 => 1; const K = 5 }; struct T { n: s32 = 2; }; func free(a: s32)->s32 => a * 2; private func hid()->s32 => 9; const C = 7; var G = 4; struct Q { a: s32 = 3 }; impl T { func own()->s32 => free(1) + T.free(3) } }
+           using Lib
+           func top()->s32 => 11
+           #main { Swag.print(T.own(), " ", T.free(4), " ", Lib.T.free(4), "\n") }"""
+    expectOutput(source, "8 8 8\n")
+    expectMessages("namespace N { struct T { n: s32 }; const C = 1 }\n#main { Swag.print(N.T.C) }", "2:24 sema_err_unknown_symbol: struct 'T' has no member 'C'")
+}

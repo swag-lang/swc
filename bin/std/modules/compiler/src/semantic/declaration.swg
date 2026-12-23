@@ -1678,7 +1678,7 @@ private func sharedField(body: *Body, fields: *const Array!{Field}, node: NodeId
 }
 
 // Returns whether `using` can lend the names of a field: those of a struct, or of the one a pointer leads to.
-private func lendsFields(program: *Program, type: TypeId)->bool
+func lendsFields(program: *Program, type: TypeId)->bool
 {
     let record = program.types.get(program.types.plainOf(type))
     let isLink = record.kind == .Pointer or record.kind == .BlockPointer
@@ -2422,7 +2422,8 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             completeType(program, param.type)
             param.isVariadic = body.isVariadicType(typeNode) or
                                program.types.kindOf(param.type) == .Variadic or
-                               body.isPattern and namesVariadic(body, typeNode)
+                               body.isPattern and
+                               namesVariadic(body, typeNode)
             if param.init != 0
             {
                 hasDefault = true

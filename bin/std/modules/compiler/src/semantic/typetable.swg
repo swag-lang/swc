@@ -225,6 +225,9 @@ private struct NativeType
 // Number of elements of an array type written `[?]`, until its initial value tells it.
 const OpenCount = Swag.U64.Max
 
+// Added to the name of a field that lends its own ones, in the list of a type without a name.
+const LendingName = 0x8000_0000_u32
+
 private const NativeTypes: [20] NativeType =
     [
         {.Invalid,          0,  1},
@@ -414,7 +417,7 @@ impl TypeTable
     // Returns the type of a tuple or of a record.
     //
     // `namesAndTypes` holds the name and the type of each field in turn. The sizes of the types
-    // must be known.
+    // must be known. The name of a field with `using` has `LendingName` too.
     //
     // `starts` holds the offset in the module data of the default value of each field, or `NoValue`, when one has any.
     // Such a type is a new one.
@@ -444,7 +447,8 @@ impl TypeTable
         for i in count
         {
             let shares = i != 0 and flags & .Union != .Zero ? 1_u32 : 0
-            .fields.add(Field{name: .lists[first + i * 2], type: .lists[first + i * 2 + 1], shares: shares, start: starts.count != 0 ? starts[i] : NoValue})
+            let name   = .lists[first + i * 2]
+            .fields.add(Field{name: name & ~LendingName, isUsing: cast(bool, name & LendingName), type: .lists[first + i * 2 + 1], shares: shares, start: starts.count != 0 ? starts[i] : NoValue})
         }
 
         .structs.add(layout)
@@ -934,7 +938,7 @@ impl TypeTable
                 text.append(", ")
             }
 
-            let name = .lists[record.index + i * 2]
+            let name = .lists[record.index + i * 2] & ~LendingName
             if not isTuple
             {
                 text.append(names.get(name))

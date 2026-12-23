@@ -658,3 +658,190 @@ private func addHost(program: *Program, function: u32, params: Array!{IrType}, t
     program.foreignHosts.add(ForeignHost{function, place})
     return place
 }
+
+// ------------------------------------------------------------------------------------------------
+// Functions that C calls
+
+// Returns the place in the module of the function that C calls in place of one that takes or returns structures,
+// or `NoValue` when the values do not all go in registers.
+func adapterOf(program: *Program, function: u32)->u32
+{
+    if let known = program.adapters.tryFind(function)
+    {
+        return program.function(known.value).target
+    }
+
+    let info      = deref program.function(function)
+    let isWindows = program.system == .Windows
+    if info.attributes.flags & .Windows and not isWindows or info.isFallible or holdsVector(program, info.returnType)
+    {
+        return NoValue
+    }
+
+    let isStored     = returnsInMemory(program, info.returnType)
+    let given        = isStored ? classify(program, info.returnType) : Registers{}
+    var ints, floats = 0_u32
+    if not isWindows and isStored
+    {
+        // The IR returns one register.
+        ints = given.inMemory ? 1 : 0
+        if given.parts[1] != .Void and not given.inMemory
+        {
+            return NoValue
+        }
+    }
+
+    for ref param in program.paramsOf(function)
+    {
+        let kind        = program.types.storageKind(param.type)
+        let isAggregate = TypeTable.isAggregate(kind) and kind != .Array
+        if holdsVector(program, param.type)
+        {
+            return NoValue
+        }
+
+        if isWindows
+        {
+            continue
+        }
+
+        let parts = isAggregate or TypeTable.isPair(kind) ? classify(program, param.type) : Registers{[irTypeOf(kind), .Void]}
+        if parts.inMemory
+        {
+            return NoValue
+        }
+
+        for part in parts.parts where part != .Void
+        {
+            ints   += isFloat(part) ? 0 : 1
+            floats += isFloat(part) ? 1 : 0
+        }
+    }
+
+    // What the stack holds comes in another order.
+    if ints > IntegerRegisters or floats > FloatRegisters
+    {
+        return NoValue
+    }
+
+    let index = addFunction(program, {
+        kind: .Adapter,
+        signatureState: .Done,
+        container: RootSymbol,
+        firstCapture: function,
+        returnType: info.returnType})
+    program.adapters.add(function, index)
+    return program.function(index).target
+}
+
+// Writes the function that receives its arguments as C gives them, and calls the one it stands for.
+func lowerAdapter(program: *Program, index: u32)
+{
+    let function  = program.function(index).firstCapture
+    let info      = deref program.function(function)
+    let target    = targetOf(program, function)
+    let result    = info.returnType
+    let isWindows = program.system == .Windows
+    let isStored  = returnsInMemory(program, result)
+    let parts     = isStored ? classify(program, result) : Registers{}
+    let size      = result == Native.Void ? 0_u64 : program.types.sizeOf(result)
+    let isWord    = isStored and (isWindows ? fitsWindowsRegister(size) : not parts.inMemory)
+    let type      = isStored
+                    ? isWord and not isWindows ? parts.parts[0] : IrType.I64
+                    : result == Native.Void ? IrType.Void : irTypeOf(program.types.storageKind(result))
+    var body    = Body.forConstants(program, info.unit, info.container)
+    let builder = ref body.builder
+    let name    = Format.toString("%.c", program.fullName(info.symbol).toString())
+    builder.start(name.toString(), type)
+    let address = isStored and not isWord ? builder.newValue(.I64) : NoValue
+
+    // Every parameter is made before any other instruction.
+    var received: Array!{IrValue}
+    for ref param in program.paramsOf(function)
+    {
+        let kind        = program.types.storageKind(param.type)
+        let isAggregate = TypeTable.isAggregate(kind) and kind != .Array
+        if not isAggregate and not TypeTable.isPair(kind)
+        {
+            received.add(builder.newValue(kind == .Array ? .I64 : irTypeOf(kind)))
+            continue
+        }
+
+        if isWindows
+        {
+            received.add(builder.newValue(.I64))
+            continue
+        }
+
+        for part in classify(program, param.type).parts where part != .Void
+        {
+            received.add(builder.newValue(part))
+        }
+    }
+
+    builder.target.paramCount = cast(u32, builder.target.values.count)
+    var arguments: Array!{IrValue}
+    let storage = isWord ? builder.addSlot(Math.max(size, 8), 16) : address
+    if isStored
+    {
+        arguments.add(storage)
+    }
+
+    var next = 0_u64
+    for ref param in program.paramsOf(function)
+    {
+        let kind  = program.types.storageKind(param.type)
+        let bytes = program.types.sizeOf(param.type)
+        let first = received[next]
+        next += 1
+        if TypeTable.isPair(kind)
+        {
+            arguments.add(isWindows ? builder.load(.I64, first, 0) : first)
+            arguments.add(isWindows ? builder.load(.I64, first, 8) : received[next])
+            next += isWindows ? 0 : 1
+            continue
+        }
+
+        if not TypeTable.isAggregate(kind) or kind == .Array or isWindows and not fitsWindowsRegister(bytes)
+        {
+            arguments.add(first)
+            continue
+        }
+
+        // The function takes the address of a structure.
+        let copy = builder.addSlot(16, 16)
+        builder.store(builder.target.values[first], copy, 0, first)
+        if not isWindows and bytes > 8
+        {
+            builder.store(builder.target.values[received[next]], copy, 8, received[next])
+            next += 1
+        }
+
+        arguments.add(copy)
+    }
+
+    let value = builder.call(.Call, isStored ? .Void : type, target, arguments.toSlice())
+    if isWord
+    {
+        builder.leave(builder.load(type, storage, 0))
+    }
+    else if isStored
+    {
+        builder.leave(address)
+    }
+    else if result != Native.Void
+    {
+        builder.leave(value)
+    }
+
+    builder.finish()
+    deref ref program.module.functions[program.function(index).target] = #move builder.target
+    program.function(index).bodyState = .Done
+}
+
+// Returns the function that a call by the program itself reaches when it names one that C calls.
+func withoutAdapter(program: *Program, target: u32)->u32
+{
+    let info = deref program.function(program.owners[target])
+    return info.kind == .Adapter ? targetOf(program, info.firstCapture) : target
+}

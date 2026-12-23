@@ -216,7 +216,7 @@ func lowerFail(body: *Body, node: NodeId)
         block = body.detach(callLibrary(body, "__messageBlock", [], node))
     }
 
-    let value     = settle(body, evaluateGiven(body, valueNode), valueNode)
+    let value = settle(body, evaluateGiven(body, valueNode), valueNode)
     if value.isError()
     {
         body.failures       += 1
@@ -440,12 +440,19 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     let tree        = body.tree()
     let isDiscarded = body.isDiscarding
     body.isDiscarding = false
-    let guard = Guard{
+    var guard = Guard{
         word: body.operatorOf(node),
         operand: tree.child(node, Slot.ErrorManagementExpr.Value),
         capture: tree.child(node, Slot.ErrorManagementExpr.Capture),
         handler: tree.child(node, Slot.ErrorManagementExpr.Handler),
         name: tree.child(node, Slot.ErrorManagementExpr.ErrorName)}
+    if isDiscarded and guard.word == .KwdCatch and tree.kindOf(guard.operand) == .StructLiteral
+    {
+        // Braces can hold the only expression of a `catch` without a value.
+        let list = tree.childList(guard.operand, Slot.StructLiteral.Children)
+        guard.operand = list.count == 1 and tree.kindOf(list[0]) != .NamedArgument ? list[0] : guard.operand
+    }
+
     if guard.word == .KwdTry
     {
         warnRedundantTry(body, node)
@@ -1400,7 +1407,12 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
     let source    = deref body.typeOf(held.type)
     let isView    = record.kind == .Pointer and record.strict == 0
     let isShape   = isPlainInterface(ref body.program.types, type)
-    let isWritten = (isView or isShape or record.kind == .BlockPointer or record.kind == .Slice or record.kind == .CString) and not (record.flags & .Const)
+    let isWritten = (isView or
+                     isShape or
+                     record.kind == .BlockPointer or
+                     record.kind == .Slice or
+                     record.kind == .CString) and
+                    not (record.flags & .Const)
     if isWritten and source.flags & .Const
     {
         return body.reject(.SemaErrCannotCastConst, node, {"type", body.program.typeName(value.type)}, {"requested-type", body.program.typeName(type)})

@@ -181,6 +181,12 @@ func lowerFunction(program: *Program, index: u32)
         return
     }
 
+    if info.kind == .Adapter
+    {
+        lowerAdapter(program, index)
+        return
+    }
+
     if info.kind == .Fields
     {
         lowerFields(program, index)

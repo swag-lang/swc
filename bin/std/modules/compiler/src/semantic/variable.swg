@@ -373,7 +373,9 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
     }
 
     // Its elements can still be written through a slice.
-    if known.isKnown() and not body.addressed.contains(name) and not (body.lendsLets and holdsArray(program, type))
+    if known.isKnown() and
+       not body.addressed.contains(name) and
+       not (body.lendsLets and holdsArray(program, type))
     {
         var held = known
         discard body.declareLocal(name, token, held)
@@ -385,7 +387,10 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
     {
         let isOwned  = value.flags & .Owned or lifetime == .Zero
         let isResult = name == body.returnedName and place.kind != .Place
-        let isBuilt  = value.kind == .Place and value.flags & (.Temporary | .Let) == .Temporary and isOwned and not isResult
+        let isBuilt  = value.kind == .Place and
+                       value.flags & (.Temporary | .Let) == .Temporary and
+                       isOwned and
+                       not isResult
         held = isBuilt ? value : place.kind == .Place ? place : variableStorage(body, name, type)
         if not isBuilt or value.flags & .Owned
         {
@@ -736,7 +741,9 @@ func lowerAssignment(body: *Body, node: NodeId)
             return
         }
 
-        if modifiers == 0 and assignSpecial(body, value, node, isPlain ? .Invalid : plainOperator(operator))
+        // A function that sets an element receives the value, and decides what it does with the previous one.
+        if (modifiers == 0 or isPlain and modifiers & ~(NodeModifier.Move | NodeModifier.Relocate | NodeModifier.NoDrop) == 0) and
+           assignSpecial(body, value, node, isPlain ? .Invalid : plainOperator(operator))
         {
             return
         }

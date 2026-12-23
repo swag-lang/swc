@@ -471,7 +471,8 @@ private func hasSameFields(program: *Program, first, second: TypeId)->bool
     return true
 }
 
-// A record becomes any struct or record with the same names, and a struct does when it is asked.
+// A record becomes any struct or record with the same names, and a struct becomes a record. A struct becomes another
+// struct when it is asked.
 private func planToFields(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     let types  = ref program.types
@@ -488,7 +489,7 @@ private func planToFields(program: *Program, value: Operand, target: TypeId, con
     }
 
     let isCast = source.kind == .Struct and result.kind == .Struct and context.role == .Explicit
-    let isOpen = source.kind == .Record or isCast
+    let isOpen = source.kind == .Record or result.kind == .Record or isCast
     if result.kind == .Struct and source.kind != .Struct and source.kind != .Record
     {
         // A pointer is never taken for a value here: it would hide a missing `deref`.
@@ -1254,7 +1255,7 @@ private func reportFields(body: *Body, source, target: TypeId, node: NodeId, con
     for i in from.fieldCount
     {
         let field = ref types.fields[into.firstField + i]
-        let named = types.kindOf(source) == .Record ? findField(types, from, field.name) : from.firstField + i
+        let named = types.kindOf(source) == .Record or types.kindOf(target) == .Record ? findField(types, from, field.name) : from.firstField + i
         if named == NoValue
         {
             return false
@@ -1351,7 +1352,8 @@ private func givenName(body: *Body, value: Operand, node: NodeId)->String
 {
     let program = body.program
     let count   = body.openFields.count
-    if node == 0 or insideParens(body.tree(), node) != body.openRecord or
+    if node == 0 or
+       insideParens(body.tree(), node) != body.openRecord or
        program.types.kindOf(value.type) != .Record or
        program.types.get(value.type).count * 2 != count
     {
@@ -1421,7 +1423,8 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
         return Operand.error()
     }
 
-    let isStructs = (given == .Struct or given == .Record) and program.types.kindOf(target) == .Struct
+    let goalKind  = program.types.kindOf(target)
+    let isStructs = given == .Struct and goalKind == .Record or (given == .Struct or given == .Record) and goalKind == .Struct
     if problem == .SemaErrCannotCast and
        isStructs and
        reportFields(body, value.type, target, node, context)

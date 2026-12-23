@@ -287,7 +287,7 @@ private func resolveArray(body: *Body, node: NodeId)->TypeId
 // Returns the number of elements a dimension asks for, or zero after an error.
 private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u64
 {
-    let program  = outer.program
+    let program = outer.program
     if isTooLarge(outer, node)
     {
         let text = program.tokenText(outer.unit, outer.tree().node(node).token)
@@ -428,9 +428,22 @@ private func collectMembers(body: *Body, children: [..] const u32, fields: *Arra
     for child in children
     {
         let kind = tree.kindOf(child)
-        if kind == .VarDeclList
+        if kind == .VarDeclList or kind == .TopLevelBlock or kind == .AggregateBody
         {
             if not collectMembers(body, tree.listOf(child, 0), fields, starts)
+            {
+                return false
+            }
+
+            continue
+        }
+
+        // Every module can use the members of an unnamed type, which `public` only says.
+        if kind == .AccessModifier and
+           body.operatorOf(child) == .KwdPublic and
+           not (tree.node(child).flags & NodeFlag.AccessReadOnly)
+        {
+            if not collectMembers(body, [tree.child(child, Slot.AccessModifier.What)], fields, starts)
             {
                 return false
             }
@@ -452,17 +465,26 @@ private func collectMembers(body: *Body, children: [..] const u32, fields: *Arra
         }
 
         completeType(program, type)
-        let known = fields.count / 2
+        let isUsing = tree.node(child).flags & NodeFlag.VarUsing != 0
+        if isUsing and not lendsFields(program, type)
+        {
+            let token = kind == .SingleVarDecl ? tree.slot(child, 0) : tree.listOf(child, 0)[0]
+            program.reportToken(body.unit, .SemaErrUsingMemberType, token, {"type", program.typeName(type)})
+            return false
+        }
+
+        let lending = isUsing ? LendingName : 0_u32
+        let known   = fields.count / 2
         if kind == .SingleVarDecl
         {
-            fields.add(program.nameOf(body.unit, tree.slot(child, 0)))
+            fields.add(program.nameOf(body.unit, tree.slot(child, 0)) | lending)
             fields.add(type)
         }
         else
         {
             for token in tree.listOf(child, 0)
             {
-                fields.add(program.nameOf(body.unit, token))
+                fields.add(program.nameOf(body.unit, token) | lending)
                 fields.add(type)
             }
         }
@@ -532,7 +554,10 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
         if typeNode != 0
         {
             params.add(resolveType(body, typeNode))
-            if init != 0 and params.back() != Native.Invalid and not isCallerLocation(body.program, body.unit, init) and body.kindOf(params.back()) != .Code
+            if init != 0 and
+               params.back() != Native.Invalid and
+               not isCallerLocation(body.program, body.unit, init) and
+               body.kindOf(params.back()) != .Code
             {
                 isWrong = evaluateConstant(body, init, params.back(), 0).isError() or isWrong
             }

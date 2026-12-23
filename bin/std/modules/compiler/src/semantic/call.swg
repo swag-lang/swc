@@ -222,10 +222,29 @@ private func findCallee(body: *Body, site: *CallSite, node: NodeId)->Operand
 
     if left.isError() or not left.isValue()
     {
-        return left.isError() ? left : memberOf(body, left, name)
+        let around = left.kind == .Type and not hasMember(body, left, body.nameOf(name)) ? functionAround(body, left.type, body.nameOf(name)) : 0
+        return left.isError() ? left : around != 0 ? symbolOperand(body, around, name) : memberOf(body, left, name)
     }
 
     return findMethod(body, site, left, name)
+}
+
+// Returns the functions that the scopes around a type have under a name that the type has not, or zero.
+private func functionAround(body: *Body, type: TypeId, name: NameId)->SymbolId
+{
+    let program = body.program
+    var place   = scopeOfType(program, type)
+    while place != 0
+    {
+        place = program.symbols[place].parent
+        let found = place != 0 ? findVisible(program, body.unit, place, name) : 0_u32
+        if found != 0
+        {
+            return program.symbols[found].kind == .Function ? found : 0
+        }
+    }
+
+    return 0
 }
 
 // Finds what `value.Interface.name(...)` calls, in the implementation of the interface or in the interface.
@@ -1826,7 +1845,8 @@ private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
         return cast(bool, record.flags & .Const) or
                cast(bool, value.flags & .Mutable) or
                isHeldByLet(value) or
-               value.kind == .Place and value.flags & .Dotted or
+               value.kind == .Place and
+               value.flags & .Dotted or
                value.kind == .Data
     }
 
@@ -2161,6 +2181,20 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         return callForeign(body, index, ref values, rest.toSlice(), result, site)
     }
 
+    let targetFlags = isValue and site.target.kind != .Function ? body.typeOf(site.target.type).flags : .Zero
+    if targetFlags & .Native
+    {
+        for i in values.count
+        {
+            values[i] = lendArray(body, values[i])
+        }
+
+        let isWindows = targetFlags & .Windows != .Zero
+        let value     = emitNativeCall(body, NoValue, body.scalar(site.target), values.toSlice(), count, result, site.destination, site.node, isWindows)
+        endWhenNoReturn(body, info)
+        return value
+    }
+
     var op      = isSlot ? IrOp.CallIndirect : info.kind == .Host ? IrOp.CallHost : IrOp.Call
     var callee  = 0_u32
     var canFail = info.isFallible
@@ -2171,7 +2205,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         let place   = body.kindOf(site.target.type) == .Closure ? body.placeOf(site.target) : Operand.nothing()
         let isKnown = site.target.kind == .Function
         op      = isKnown ? .Call : .CallIndirect
-        callee  = isKnown ? site.target.first : place.kind == .Place ? body.builder.load(.I64, place.first, place.bits) : body.scalar(site.target)
+        callee  = isKnown ? withoutAdapter(program, site.target.first) : place.kind == .Place ? body.builder.load(.I64, place.first, place.bits) : body.scalar(site.target)
         capture = place.kind == .Place ? body.builder.addressAt(place.first, place.bits + 8) : NoValue
         canFail = canFail and (not isKnown or program.function(program.owners[site.target.first]).isFallible)
         if info.isFallible and not canFail
@@ -2260,7 +2294,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
     let symbol  = deref ref program.symbols[info.symbol]
     let count   = info.paramCount
     var values: Array!{Operand}
-    var rest: Array!{Operand}
+    var rest:   Array!{Operand}
     var isWrong = false
     values.resize(count)
     for ref argument, i in site.arguments
@@ -2291,7 +2325,11 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
         }
 
         var value = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, param.type)
-        if isPacked and i + 1 == site.arguments.count and order[place] == i and value.type == whole and value.isValue()
+        if isPacked and
+           i + 1 == site.arguments.count and
+           order[place] == i and
+           value.type == whole and
+           value.isValue()
         {
             // The arguments that a function received go on as they are.
             argument.value       = value
@@ -2621,30 +2659,27 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
         return body.reject(.SemaErrNullableCall, site.calleeNode, {"type", program.typeName(target.type)})
     }
 
-    let isNative = record.flags & .Native != .Zero and target.kind != .Function
-    if not isNative
+    // The extra arguments of a C function are not packed.
+    let last       = record.count != 0 ? program.types.paramOf(target.type, record.count - 1) : Native.Void
+    let isVariadic = body.typeOf(last).flags & .Open != .Zero
+    let isNative   = record.flags & .Native != .Zero and target.kind != .Function
+    if not isNative or not isVariadic
     {
         site.target = body.detach(target)
         return callFunction(body, describeCallee(body, target, site.calleeNode), site)
     }
 
-    let given      = Format.toString("%", site.arguments.count)
-    let last       = record.count != 0 ? program.types.paramOf(target.type, record.count - 1) : Native.Void
-    let isVariadic = body.typeOf(last).flags & .Open != .Zero
-    let isAccepted = isVariadic ? site.arguments.count + 1 >= record.count : site.arguments.count == record.count
-    if not isAccepted
+    if site.arguments.count + 1 < record.count
     {
-        let id = site.arguments.count > record.count
-                 ? DiagnosticId.SemaErrTooManyArguments
-                 : DiagnosticId.SemaErrTooFewArguments
-        return body.reject(id, site.node, {"what", countText(record.count)}, {"value", given})
+        let given = Format.toString("%", site.arguments.count)
+        return body.reject(.SemaErrTooFewArguments, site.node, {"what", countText(record.count)}, {"value", given})
     }
 
     var values: Array!{Operand}
     var isWrong = false
     for ref argument, i in site.arguments
     {
-        if isVariadic and i + 1 >= record.count
+        if i + 1 >= record.count
         {
             values.add(passExtra(body, evaluateGiven(body, argument.node), argument.node))
             isWrong = isWrong or values.back().isError()
@@ -2653,7 +2688,7 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
 
         let type  = program.types.paramOf(target.type, i)
         let given = evaluateGiven(body, argument.node, type)
-        let value = convert(body, given, type, argument.node, {isNative: isNative})
+        let value = convert(body, given, type, argument.node, {isNative: true})
         isWrong = isWrong or value.isError()
         values.add(lendArray(body, settleMove(body, value, argument.node)))
     }
@@ -2663,7 +2698,7 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
         return Operand.error()
     }
 
-    return emitNativeCall(body, NoValue, body.scalar(target), values.toSlice(), isVariadic ? record.count - 1 : record.count, record.element, site.destination, site.node, record.flags & .Windows != .Zero)
+    return emitNativeCall(body, NoValue, body.scalar(target), values.toSlice(), record.count - 1, record.element, site.destination, site.node, record.flags & .Windows != .Zero)
 }
 
 // Writes a call whose arguments are ready.
@@ -2880,7 +2915,10 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
 
     if program.function(found).attributes.flags & .Native and not hasPlainSignature(program, found)
     {
-        return body.unsupported(node, "the address of a C function that takes or returns a structure")
+        let adapter = adapterOf(program, found)
+        return adapter != NoValue
+               ? {kind: .Function, type: type, first: adapter}
+               : body.unsupported(node, "the address of a C function that receives or returns such a structure")
     }
 
     // Calls by name do not depend on the convention.

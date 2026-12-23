@@ -511,8 +511,8 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Init:
             result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
-        case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
-             .Hook, .Globals, .Judged, .Compute, .Prototype, .Attribute, .Fields:
+        case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View, .Hook,
+             .Globals, .Adapter, .Judged, .Compute, .Prototype, .Attribute, .Fields:
             break
         }
     }
@@ -572,9 +572,9 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         result.imports.add(LoweredImport{String.from(item.name.toString()), String.from(item.location.toString()), item.start, item.length})
     }
 
-    result.configPlace    = Semantic.setupPlace(ref program)
-    result.testGuard      = program.testGuard
-    result.module         = #move program.module
+    result.configPlace = Semantic.setupPlace(ref program)
+    result.testGuard   = program.testGuard
+    result.module      = #move program.module
     return result
 }
 

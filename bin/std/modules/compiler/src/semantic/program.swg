@@ -154,6 +154,7 @@ struct Program
     errors:          u32                                // Number of errors reported by the analysis
     equalities:      HashTable!{u32, u32}               // Function that compares two values of each type that needs one
     identities:      HashTable!{TypeId, u64}            // Records of each struct whose values tell the whole they are in
+    adapters:        HashTable!{u32, u32}               // Function that C calls in place of one that takes or returns structures
     views:           HashTable!{u32, u32}               // Function that finds a value of each type a program looks for in an `any`
     interfaces:      InterfaceTable                     // Implementations of the interfaces
     infos:           TypeInfoTable                      // Descriptions of the types that the program can look at
@@ -266,6 +267,7 @@ impl Program
         .relocated.clear()
         .equalities.clear()
         .identities.clear()
+        .adapters.clear()
         .views.clear()
         .infos.clear()
         .interfaces.clear()

@@ -219,7 +219,7 @@ private func readCapture(body: *Body, node: NodeId, isName: bool, item: *Closure
     let program = body.program
     let text    = program.names.get(item.name)
     body.isCapturing = true
-    var value   = isName ? evaluate(body, node) : evaluateGiven(body, node)
+    var value = isName ? evaluate(body, node) : evaluateGiven(body, node)
     body.isCapturing = false
     if value.isError()
     {
@@ -684,6 +684,7 @@ func describeCallee(body: *Body, target: Operand, node: NodeId)->u32
         firstParam: cast(u32, program.params.count),
         paramCount: cast(u32, record.count),
         returnType: record.element,
+        attributes: {flags: record.flags & .Native ? .Native : .Zero},
         target: NoValue}
     program.symbols.add(Symbol{
         kind: .Function,

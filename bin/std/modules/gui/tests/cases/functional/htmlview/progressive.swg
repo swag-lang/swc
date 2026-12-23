@@ -80,6 +80,15 @@ private func requireSameLayout(view, reference: *HtmlView)
     requireSameLayout(view, reference)
     Swag.require(view.readingPosition().sourceByteOffset() == passage.sourceByteOffset())
 
+    // The layout on screen follows a new theme at once: the one it was made with may be released
+    // before the worker has laid the document out again.
+    host.theme.setLight()
+    host.app.notifyThemeChanged()
+    host.notify(.ThemeChanged)
+    Swag.require(view.preparation != null and view.layout.theme == view.theme())
+    completeHtmlDocument(ref host, view)
+    Swag.require(view.layout.theme == view.theme())
+
     // Replacing the source and destroying the view both drop the pass under way.
     view.setText(source.toString())
     view.setText("<p>short</p>")

@@ -2,6 +2,7 @@
 //! Supported: Frames, field pairs and lone fields, multiple slices, picture reordering, and seeks to IDR pictures and recovery points.
 //! Supported: Streams cut out of a longer one, whose pictures before the first of those are left out, and those a gradual refresh has not completed.
 //! Supported: Several parameter sets and their redefinition, new picture dimensions included, and MMCO 5 picture order resets.
+//! Supported: Slices with a damaged header, which are left out.
 //! Not supported: Container timestamps, and gradual refresh of interlaced pictures and separate colour planes.
 //! Role: This file indexes byte ranges and feeds the decoded-picture stream.
 //
@@ -60,6 +61,10 @@ private struct AnnexIndex
     fieldResets: bool     // That field restarts the picture order and the frame numbers.
     leadStart:   u64      // Where the units found after that field begin, or zero.
 
+    gap:     AnnexBGap      // Damaged slices since the current picture.
+    lostIdr: bool           // One of them starts a sequence.
+    problem: Swag.Error     // What is wrong with the first of all.
+
     recovery:      RecoveryPoint            // The one that precedes the next picture.
     startsSync:    bool                     // The current picture and what is shown after it need nothing before it.
     syncOrder:     s64                      // Order of the last such picture.
@@ -92,9 +97,10 @@ impl AnnexIndex
             }
 
             try source.seek(unit.payload)
-            let nal  = try source.readByte()
-            let kind = nal & 31
-            if nal & 0x80
+            let nal     = try source.readByte()
+            let kind    = nal & 31
+            let isSlice = kind == 1 or kind == 2 or kind == 5
+            if nal & 0x80 and not isSlice
             {
                 fail InvalidFormatError{"H.264 NAL unit has a set forbidden bit"}
             }
@@ -114,7 +120,7 @@ impl AnnexIndex
 
             switch kind
             {
-            case 1, 2, 5: try .readSlice(source, unit, nal)
+            case 1, 2, 5: try .readSliceOrGap(source, unit, nal)
             case 6:       try .readMessages(source, unit)
             case 7, 8:    try .readParameterSet(source, unit)
 
@@ -132,6 +138,7 @@ impl AnnexIndex
 
         if not .frames.count
         {
+            try .problem.raise()
             if .hasDropped
             {
                 fail UnsupportedFormatError{"H.264 Annex B stream has no IDR picture or recovery point to start from"}
@@ -281,8 +288,60 @@ impl AnnexIndex
         return not bits.overran and id < .probe.ppsSet.count and .probe.ppsSet[id].valid
     }
 
+    // Reads a slice, and leaves it out when its header is damaged.
+    private mtd readSliceOrGap(source: *ByteSource, unit: AnnexBNal, nal: u8) fail
+    {
+        var problem: Swag.Error
+        catch .readSlice(source, unit, nal) into problem
+        if not (problem.value() is InvalidFormatError)
+        {
+            try problem.raise()
+            return
+        }
+
+        if .problem.isEmpty()
+        {
+            .problem = problem
+        }
+
+        .recovery = {}
+
+        // The slice may be the second field of a frame, which does not decode without it.
+        if .awaitsField
+        {
+            return
+        }
+
+        .lostIdr = .lostIdr or (nal & 31) == 5
+        .gap.add(unit)
+        if not .hasPicture
+        {
+            .hasDropped = true
+            .passGap()
+        }
+    }
+
+    // Goes on after the damaged slices, which belong to no picture of the index.
+    private mtd passGap()
+    {
+        .start = .gap.end
+        .gap   = {}
+        if .lostIdr
+        {
+            // The pictures after a lost IDR one count from it, and follow all those before it.
+            .lostIdr = false
+            .group   += 1
+            .probe.resetOrderAfterMarking(0)
+        }
+    }
+
     private mtd readSlice(source: *ByteSource, unit: AnnexBNal, nal: u8) fail
     {
+        if nal & 0x80
+        {
+            fail InvalidFormatError{"H.264 NAL unit has a set forbidden bit"}
+        }
+
         let refIdc      = cast(u32, nal) >> 5
         let isIdr       = (nal & 31) == 5
         let isReference = refIdc != 0
@@ -323,6 +382,12 @@ impl AnnexIndex
                 {
                     .refreshes.add({sample: 0, ready: 0})
                 }
+            }
+
+            // This picture is not whole anyway.
+            if not .gap.isEmpty()
+            {
+                .gap.add(unit)
             }
 
             return
@@ -398,6 +463,18 @@ impl AnnexIndex
     }
 
     private mtd finishPicture(end: u64) fail
+    {
+        if .gap.isEmpty()
+        {
+            try .storePicture(end)
+            return
+        }
+
+        try .storePicture(.gap.start)
+        .passGap()
+    }
+
+    private mtd storePicture(end: u64) fail
     {
         let size = end - .start
         if size > MaxAnnexAccessUnit

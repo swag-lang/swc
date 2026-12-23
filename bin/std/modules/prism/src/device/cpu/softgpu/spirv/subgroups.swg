@@ -275,8 +275,8 @@ func groupCombine(op: SpvOp, kind: ScalarKind, a, b: u64)->u64
     let sb = cast #bit (s64, b)
     switch op
     {
-    case SpvOp.GroupNonUniformIAdd:                                        return a + b
-    case SpvOp.GroupNonUniformIMul:                                        return a * b
+    case SpvOp.GroupNonUniformIAdd:                                        return a + #wrap b
+    case SpvOp.GroupNonUniformIMul:                                        return a * #wrap b
     case SpvOp.GroupNonUniformUMin:                                        return Math.min(a, b)
     case SpvOp.GroupNonUniformUMax:                                        return Math.max(a, b)
     case SpvOp.GroupNonUniformSMin:                                        return sb < sa ? b : a

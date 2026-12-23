@@ -228,8 +228,9 @@ func decodePreview(reader: *Reader, place: u64, seconds: f64)->PreviewTile fail
         tile.frame = frame
     }
 
-    let size  = previewSize(cast(f32, reader.displayWidth()), cast(f32, reader.displayHeight()), {PreviewSide, PreviewSide})
     let image = ref tile.image
+    let shown = shownPictureSize(reader, image.width, image.height)
+    let size  = previewSize(cast(f32, shown.width), cast(f32, shown.height), {PreviewSide, PreviewSide})
     image.resize(Math.max(1, cast(s32, size.x)), Math.max(1, cast(s32, size.y)), .Bilinear)
     rotatePresentedVideoImage(image, reader.streamInfo().displayRotationQuarterTurns)
     tile.cost = clock.elapsedMilliseconds()
@@ -339,21 +340,22 @@ impl Panel
             .preview = TimelinePreview.create(me)
         }
 
-        let tip   = .preview
-        let tile  = .previewTiles.find(place)
-        let shown = presentedVideoSize(ref .video)
+        let tip  = .preview
+        let tile = .previewTiles.find(place)
         tip.time    = Viewer.timeText(seconds)
         tip.chapter = .chapters.titleAt(seconds)
         tip.label   = {}
         tip.picture = {}
         tip.setPicture(tile)
-        if tile ? tile.image.isValid() : .previewDecoding
+        if not tile and .previewDecoding
         {
+            let shown = presentedVideoSize(ref .video)
             tip.picture = previewSize(cast(f32, shown.width), cast(f32, shown.height), PreviewPicture)
         }
 
         if tile and tile.image.isValid()
         {
+            tip.picture = previewSize(cast(f32, tile.image.width), cast(f32, tile.image.height), PreviewPicture)
             let exact = tile.frame != UnknownFrame and .video.frameAtTime(seconds) == tile.frame
             tip.label = exact ? texts().ui_PreviewExact : texts().ui_PreviewNearby
         }

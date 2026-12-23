@@ -31,8 +31,6 @@ struct Texts
     ui_LanguageVersion:   string = "Language version"
     ui_InfoFailed:        string = "Could not read notebook file information"
     ui_TooLarge:          string = "Notebook is too large to open"
-    ui_ReadFailed:        string = "Could not read notebook source"
-    ui_Invalid:           string = "Notebook JSON is invalid or uses an unsupported source shape"
 }
 
 private const FrenchStringsName = "lang/fr/scope.notebook.tweak"

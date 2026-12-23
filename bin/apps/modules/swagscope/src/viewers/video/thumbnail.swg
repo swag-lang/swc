@@ -175,16 +175,44 @@ func rotatePresentedVideoImage(image: *Image, turns: u32)
     }
 }
 
+// Returns the size to show a decoded picture of `width` by `height` samples at.
+//
+// Some streams change the size of their pictures. All of them are shown in the frame of the film,
+// as large as it allows, and one with another shape keeps its own.
+func shownPictureSize(reader: *const Reader, width, height: s32)->{width, height: s32}
+{
+    let frameWidth  = cast(f32, reader.displayWidth())
+    let frameHeight = cast(f32, reader.displayHeight())
+    if frameWidth <= 0 or frameHeight <= 0 or width <= 0 or height <= 0
+    {
+        return {width, height}
+    }
+
+    let scaleX = cast(f32, reader.width()) / cast(f32, width)
+    let scaleY = cast(f32, reader.height()) / cast(f32, height)
+
+    // A scaled picture rounds its sides to whole samples, and still fills the frame.
+    let isSameShape = Math.abs(scaleX - scaleY) * cast(f32, Math.min(width, height)) <= Math.max(scaleX, scaleY)
+    if isSameShape
+    {
+        return {reader.displayWidth(), reader.displayHeight()}
+    }
+
+    let scale = Math.max(scaleX, scaleY)
+    return {
+        Math.max(1, cast(s32, Math.round(frameWidth * scaleY / scale))),
+        Math.max(1, cast(s32, Math.round(frameHeight * scaleX / scale)))}
+}
+
 // Decodes picture `index` with a reader of its own and corrects its sample aspect and rotation.
-func decodeShownFrame(fileName: string, index: u64, displayWidth, displayHeight: s32)->Image fail
+func decodeShownFrame(fileName: string, index: u64)->Image fail
 {
     var reader = try Reader.open(fileName, pictureOnly: true)
     var image  = try reader.decodeFrame(index)
-    if displayWidth > 0 and
-       displayHeight > 0 and
-       (displayWidth != image.width or displayHeight != image.height)
+    let shown  = shownPictureSize(ref reader, image.width, image.height)
+    if shown.width != image.width or shown.height != image.height
     {
-        image.resize(displayWidth, displayHeight, .Bilinear)
+        image.resize(shown.width, shown.height, .Bilinear)
     }
 
     rotatePresentedVideoImage(ref image, reader.streamInfo().displayRotationQuarterTurns)

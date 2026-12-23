@@ -82,7 +82,7 @@ func varying(varyings: [..] const u32, location, c: u32)->f32 => cast #bit (f32,
             Swag.require(vertex.pointSize == 1)
             Swag.require(varying(vertex.varyings, 0, 0) == cast(f32, 100 + v) and varying(vertex.varyings, 0, 1) == 10)
             Swag.require(varying(vertex.varyings, 0, 2) == cast(f32, y) and varying(vertex.varyings, 0, 3) == 0.25)
-            Swag.require(vertex.varyings[4] == 0 - v and vertex.varyings[5] == x)
+            Swag.require(vertex.varyings[4] == 0 - #wrap v and vertex.varyings[5] == x)
             Swag.require(varying(vertex.varyings, 2, 0) == 10 and
                          varying(vertex.varyings, 2, 1) == 1 and
                          varying(vertex.varyings, 2, 2) == 0)

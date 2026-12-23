@@ -16,9 +16,10 @@ private const HtmlPreparedChunkSize = 256 * 1024_u64
 enum HtmlPreparationKind
 {
     None
-    Place     // The boxes in a new width.
-    Style     // The rules, the styles and the boxes of the document as it stands.
-    Load      // Everything, from the source.
+    Place      // The boxes in a new width.
+    Style      // The rules, the styles and the boxes of the document as it stands.
+    Load       // Everything, from the source.
+    Window     // Everything, for the next window of a document too large to be resident.
 }
 
 // One pass over a large document, worked out away from the interface thread.
@@ -44,6 +45,7 @@ struct HtmlPreparation
     // What the pass depends on, read from the view when it starts.
     source:        String
     sourceSize:    u64
+    window:        HtmlVirtualWindow     // What the source of a window covers.
     defaults:      HtmlStyleDefaults
     documentStyle: HtmlStyle
     readerMode:    bool
@@ -105,7 +107,7 @@ impl HtmlPreparation
         else
         {
             var document = ref .view.document
-            if .kind == .Load
+            if .kind == .Load or .kind == .Window
             {
                 .document = HtmlDocument.create()
                 .document.reserveForSource(.source.length)
@@ -190,6 +192,14 @@ impl HtmlView
     // Leaves a pass over a large document to a worker. Returns false when the view does it itself.
     mtd deferPreparation(kind: HtmlPreparationKind)->bool
     {
+        // The layout on screen stays until the new one arrives, but the theme it was made with may be
+        // gone by then: its text is drawn with the fonts of the current one.
+        if .layout.theme != null and .layout.theme != .theme()
+        {
+            .layout.theme = .theme()
+            .layout.forgetFonts()
+        }
+
         // The opening of a document still loading is small enough to follow at once; the pass that
         // completes the document then starts again from what changed.
         if .preparation and .preparation.kind == .Load and not .preparation.disposing
@@ -204,7 +214,12 @@ impl HtmlView
 
         if not .isPrepared()
         {
-            .releasePreparation()
+            // A published pass only holds what it replaced, and may be the one placing this document.
+            if .preparation and not .preparation.disposing
+            {
+                .releasePreparation()
+            }
+
             return false
         }
 
@@ -240,7 +255,7 @@ impl HtmlView
         }
     }
 
-    private mtd startPreparation(kind: HtmlPreparationKind, source = "")
+    mtd startPreparation(kind: HtmlPreparationKind, source = "", window = HtmlVirtualWindow{})
     {
         if kind != .Place
         {
@@ -253,6 +268,7 @@ impl HtmlView
         work.kind          = kind
         work.source        = source
         work.sourceSize    = source.count
+        work.window        = window
         work.viewport      = .layoutViewportSize()
         work.defaults      = .styleDefaults()
         work.documentStyle = .documentStyle
@@ -269,7 +285,7 @@ impl HtmlView
         work.images.resourceRoot   = .images.resourceRoot
         work.images.fitPackagedSvg = .images.fitPackagedSvg
         work.images.asynchronous   = .images.asynchronous
-        if kind != .Load
+        if kind == .Place or kind == .Style
         {
             work.images.copySizes(ref .images)
             work.knownImages = work.images.entries.count
@@ -285,6 +301,9 @@ impl HtmlView
     {
         if .preparation
         {
+            // The members the worker writes must outlive its last look at them.
+            .preparation.task.cancel()
+            .preparation.task.wait()
             Memory.delete(.preparation)
             .preparation     = null
             .nextPreparation = .None
@@ -304,6 +323,10 @@ impl HtmlView
             {
                 .startPreparation(next)
             }
+            else if .virtualPendingSeek
+            {
+                .scheduleMore()
+            }
 
             return
         }
@@ -311,13 +334,26 @@ impl HtmlView
         // Releasing a large layout is no lighter than building it, so what the pass replaced goes
         // back to the worker.
         work.disposing = true
-        .publishPreparation(work)
+        if work.kind != .Window
+        {
+            .publishPreparation(work)
+        }
+        else if .holdsVirtualWindow(ref work.window)
+        {
+            let anchor = .virtualAnchor()
+            .virtualPendingSeek   = false
+            .virtualRepositioning = true
+            .publishPreparation(work)
+            .placeVirtualWindow(anchor, work.window.requested, .scroll.scrollPosition().y)
+            .virtualRepositioning = false
+        }
+
         work.task.submit(func|work|() { work.dispose() }, .taskNotifier(ref work.task))
     }
 
     private mtd publishPreparation(work: *HtmlPreparation)
     {
-        let loaded        = work.kind == .Load
+        let loaded        = work.kind == .Load or work.kind == .Window
         let loading       = .isLoading()
         let regionScrolls = .captureRegionScrolls()
         let sourceTop     = .readingPageTop()
@@ -343,7 +379,12 @@ impl HtmlView
             .parser     = #move work.parser
             .sourceDone = true
             .bytesRead  = work.sourceSize
+            .passages   = {}
             .images.clear()
+            if work.kind == .Window
+            {
+                .enterVirtualWindow(ref work.window)
+            }
         }
 
         .images.adopt(ref work.images, work.knownImages)

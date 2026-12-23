@@ -1471,7 +1471,7 @@ private impl Emitter
             .emitTruth(inst)
 
         case .Select:
-            .emitSelect(inst)
+            .emitSelect(inst, at)
 
         case .ExtendS:
             .emitExtendSigned(inst)
@@ -2478,7 +2478,7 @@ private impl Emitter
         .storePlace(inst.dst, target)
     }
 
-    mtd emitSelect(inst: *const Inst)
+    mtd emitSelect(inst: *const Inst, at: u32)
     {
         if inst.form == .Count
         {
@@ -2486,12 +2486,17 @@ private impl Emitter
             return
         }
 
-        var test = .emitCondition(inst)
         if isFloat(inst.type)
         {
-            .emitSelectFloat(inst, test)
+            if not .emitMaskedSelect(inst, at)
+            {
+                .emitSelectFloat(inst, .emitCondition(inst))
+            }
+
             return
         }
+
+        var test = .emitCondition(inst)
 
         // A test that needs both flags is false when either move applies.
         var chosen = inst.a
@@ -2528,6 +2533,108 @@ private impl Emitter
 
     #[Swag.Inline]
     mtd const livesIn(value: u32, reg: Reg)->bool => .allocator.places[value] == reg and not .body.values[value].remat
+
+    // Chooses between two floats without a jump, when the condition compares floats of the same type.
+    mtd emitMaskedSelect(inst: *const Inst, at: u32)->bool
+    {
+        if inst.form == .SameFlags or not (inst.flags & .Fused)
+        {
+            return false
+        }
+
+        let compare = ref .body.insts[inst.c]
+        if not (traits(compare.op) & .Float) or compare.type != inst.type
+        {
+            return false
+        }
+
+        // The scratch registers hold the mask and one value.
+        let double     = inst.type == .F64
+        let scratch    = .abi.floatScratch
+        let target     = .floatTarget(inst.dst)
+        let isInverted = (inst.flags & .Invert) == .Invert
+        let yes        = isInverted ? inst.b : inst.a
+        let no         = isInverted ? inst.a : inst.b
+        let isPlain    = not (compare.flags & (.MemA | .MemB))
+        let isMin      = yes == compare.a and no == compare.b
+        let isMax      = yes == compare.b and no == compare.a
+        let isExtreme  = compare.op == .LtF and isPlain and (isMin or isMax)
+        if not isExtreme and not .isInRegister(yes) and not .isInRegister(no)
+        {
+            return false
+        }
+
+        // Another test can read the flags of this one. `at` is not in the block that is copied.
+        if .isCopying or .sharesFlags(at)
+        {
+            discard .emitCondition(inst)
+        }
+
+        // `a < b ? a : b` is the minimum of the machine, which gives its second operand with a NaN or two
+        // zeros. The maximum does the same for `b > a ? b : a`.
+        if isExtreme
+        {
+            let left = .registerOf(yes, scratch)
+            .asm.scalar(double, isMin ? 0x5D : 0x5F, target, left, .source(no, scratch + 1))
+            .storePlace(inst.dst, target)
+            return true
+        }
+
+        // Fill the scratch register with ones or zeros, then take the bits of either value.
+        var code: u8
+        switch compare.op
+        {
+        case .EqF: code = 0
+        case .NeF: code = 4
+        case .LtF: code = 1
+        default:   code = 2
+        }
+
+        var left = scratch
+        if compare.flags & .MemA
+        {
+            .asm.movFloat(double, scratch, memOperand(.addressOf(compare.c)))
+        }
+        else
+        {
+            left = .registerOf(compare.a, scratch)
+        }
+
+        let right = (compare.flags & .MemB) ? memOperand(.addressOf(compare.c)) : .source(compare.b, scratch + 1)
+        .asm.vex(false, double ? .PF2 : .PF3, .Op0F, 0xC2, scratch, left, right, trail: 1)
+        .asm.byte(code)
+        let first  = .registerOf(no, scratch + 1)
+        let second = .registerOf(yes, scratch + 1)
+        .asm.vex(false, .P66, .Op0F3A, double ? 0x4B : 0x4A, target, first, regOperand(second))
+        .asm.byte((scratch - FirstXmm) << 4)
+        .storePlace(inst.dst, target)
+        return true
+    }
+
+    mtd const isInRegister(value: u32)->bool => not .body.values[value].remat and .regOf(value) != NoReg
+
+    // Returns whether an instruction after `at` reads the flags that the one there tests.
+    mtd const sharesFlags(at: u32)->bool
+    {
+        const MaxDistance = 8_u32
+
+        let end = .body.blocks[.block].end
+        for i in at + 1 until Math.min(end, at + 1 + MaxDistance)
+        {
+            let next = ref .body.insts[i]
+            if (next.op == .Select or next.op == .Branch) and next.form == .SameFlags
+            {
+                return true
+            }
+
+            if not .body.keepsFlags(next)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
 
     mtd emitSelectFloat(inst: *const Inst, test: FlagTest)
     {

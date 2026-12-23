@@ -42,6 +42,7 @@ private struct Result
 }
 
 private const MaxComputed = 4_u32
+private const MaxMasked   = 1_u32     // The same, when a float is chosen
 private const MaxResults  = 2_u32
 
 impl IfConverter
@@ -113,7 +114,7 @@ private impl IfConverter
             return .None
         }
 
-        return .weigh(function, last, kind)
+        return .weigh(function, last, kind, true)
     }
 
     // Tells whether `block` is the last of several tests of one integer against constants, which one
@@ -169,8 +170,9 @@ private impl IfConverter
         return NoValue
     }
 
-    // Returns `kind`, or nothing when it would make too much code run each time.
-    mtd weigh(function: *IrFunction, last: IrInst, kind: Conversion)->Conversion
+    // Returns `kind`, or nothing when it would make too much code run each time. `isAlone` tells that
+    // the condition of `last` is the whole test.
+    mtd weigh(function: *IrFunction, last: IrInst, kind: Conversion, isAlone: bool)->Conversion
     {
         if kind == .None
         {
@@ -181,6 +183,8 @@ private impl IfConverter
         var computed: u32
         var results:  u32
         var hasFloat = kind == .Returns and isFloat(function.returnType)
+        let compared = isAlone ? .floatTestedBy(function, last) : .Void
+        var isMasked = hasFloat and function.returnType == compared
         for side in 2
         {
             if kind == (side == 0 ? Conversion.No : .Yes)
@@ -214,15 +218,35 @@ private impl IfConverter
 
                 if .definitions[inst.dst] > 1
                 {
-                    results  += 1
-                    hasFloat = hasFloat or isFloat(function.values[inst.dst])
+                    results += 1
+                    let type = function.values[inst.dst]
+                    if isFloat(type)
+                    {
+                        isMasked = type == compared and (isMasked or not hasFloat)
+                        hasFloat = true
+                    }
                 }
             }
         }
 
-        // The machine has no conditional move of floats: only the choice between two values is short.
-        let limit = kind == .Both or kind == .Returns ? MaxResults * 2 : MaxResults
-        return computed <= (hasFloat ? 0_u32 : MaxComputed) and results <= limit ? kind : Conversion.None
+        // The machine has no conditional move of floats: only the choice between two values is short, unless
+        // a test of floats of the same type makes a mask.
+        let limit       = kind == .Both or kind == .Returns ? MaxResults * 2 : MaxResults
+        let maxComputed = not hasFloat ? MaxComputed : isMasked ? MaxMasked : 0
+        return computed <= maxComputed and results <= limit ? kind : Conversion.None
+    }
+
+    // Returns the type of the floats that the condition of `branch` compares, or `Void`.
+    mtd floatTestedBy(function: *IrFunction, branch: IrInst)->IrType
+    {
+        let at = .tests[branch.dst]
+        if .definitions[branch.dst] != 1 or at == NoValue
+        {
+            return .Void
+        }
+
+        let type = function.values[function.code[at].a]
+        return isFloat(type) ? type : .Void
     }
 
     // Tells whether few values lead to one side of `branch`: the first one if `isYes`.
@@ -337,7 +361,7 @@ private impl IfConverter
             let b = function.terminatorOf(other)
             if a.op == b.op and (a.op == .Return ? a.type != .Void : a.a == b.a)
             {
-                return .weigh(function, deref last, a.op == .Return ? .Returns : .Both) != .None
+                return .weigh(function, deref last, a.op == .Return ? .Returns : .Both, false) != .None
             }
         }
 

@@ -219,3 +219,14 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   `sema --rebuild-module` on Prism with several `--num-cores` values until it occurs again.
 - Done when: the cause is found and a test forces the job order that exposes it.
 - Related: compiler.frontend.024, compiler.frontend.026.
+
+### compiler.frontend.027 — Give a mixed float array literal a type that does not depend on its values
+
+- Evidence: `let c = [0.5_f32, 0.25]` holds `f32`, `let c = [0.5_f32, 0.35]` holds `f64`: an unsuffixed
+  literal takes the type of its neighbors only when `f32` holds it exactly. `0.5_f32 + 0.35` is `f32`
+  in both cases. `let x: f32 = c[1]` then fails with `sema_err_cannot_cast` for one value and
+  compiles for the other, and a loop over the literal may compute in `f64` unnoticed.
+- Next: type the elements of an array literal as the operands of a binary operation are, and state
+  the rule in the reference beside the deduction of array types.
+- Done when: the element type follows from the types of the elements alone, with a sema test on an
+  inexact value.

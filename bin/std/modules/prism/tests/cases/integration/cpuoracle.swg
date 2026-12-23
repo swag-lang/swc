@@ -4,10 +4,16 @@ using Core, Core.Math
 
 // Development oracle: renders the fixtures of the CPU device exploration on the Vulkan device, to
 // compare them by hand with the CPU images. It records `scratch/vulkan.<name>.png` and never checks
-// them, since a GPU image is not a golden.
+// them, since a GPU image is not a golden. The store of the pictures accepts the Release
+// configuration only.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
+    #static if #cfg != "release"
+    {
+        return
+    }
+
     let device = expect Prism.VulkanDevice.open({validation: false, shaderFallbacks: false})
     defer Memory.delete(device)
     let gpu: Prism.IDevice = device

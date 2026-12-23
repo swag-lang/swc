@@ -276,12 +276,32 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
     let path  = writeWavesDocument(ref files, 288, 0.025)
     let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
 
-    // At this distance the projected error keeps both sheets on the clustered
-    // path and the index bounds decide the hidden root without descending it.
+    // At this distance the projected error keeps both sheets on the clustered path.
     let camera = OrbitCamera{target: {0, 0, 0}, distance: 1.15, sceneRadius: 2, pitch: Angle.fromDegrees(85)}
     let away   = Matrix4x4.createTranslation({100, 0, 0})
     let cover  = Matrix4x4.createTRS({0, 0.4, 0}, Quaternion.Identity, {4, 1, 4})
 
+    // The bounds of the indices decide a gated view without descending its hidden root, unless they
+    // hold the limit its classic level sets. Where that limit falls varies with the hierarchy, which
+    // varies with how the build that cooks it rounds: take an error at which the bounds decide.
+    var levelError      = 0_f32
+    let errors: [6] f32 = [0.25, 0.2, 0.3, 0.15, 0.4, 0.1]
+    for error in errors
+    {
+        var world: RenderWorld
+        world.extract(ref scene)
+        discard world.add(0, cover)
+        var probe = clusterOcclusionRenderer(gpu, ref scene, directory.toString(), true, {})
+        probe.setMeshLevelError(error)
+        discard drawSettledClusters(gpu, ref probe, ref world, camera, target)
+        if readCutDraws(gpu, ref probe).decided == 1
+        {
+            levelError = error
+            break
+        }
+    }
+
+    Swag.require(levelError > 0, "the bounds decide the hidden waves at no error")
     let variants: [4] Variant = [{false, false, false, false}, {true, false, false, false}, {false, false, true, false}, {false, false, true, true}]
     let features = gpu.features()
     for run in variants.count * 2
@@ -302,9 +322,9 @@ func readCutDraws(gpu: IDevice, renderer: *Renderer)->CutDraws
         plain.viewState.gpuCulling.cut.cameraGates       = gated
         clusters.viewState.gpuCulling.cut.cameraGates    = gated
         groups.viewState.gpuCulling.cut.cameraGates      = gated
-        plain.setMeshLevelError(0.25)
-        clusters.setMeshLevelError(0.25)
-        groups.setMeshLevelError(0.25)
+        plain.setMeshLevelError(levelError)
+        clusters.setMeshLevelError(levelError)
+        groups.setMeshLevelError(levelError)
 
         // The groups the wide sheet visits alone, then with the waves under it.
         var world: RenderWorld

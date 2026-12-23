@@ -539,6 +539,7 @@ func renderMonitor(gpu: IDevice, renderer: *Renderer, settings: RenderSettings, 
         return
     }
 
+    // The renderer takes the settings of each view it enters: it is given a copy of its own.
     let frames   = StripeHold * 3 + 1
     var native   = upscalingRenderer(gpu, {maxPixels: 0})
     var settings = native.settings
@@ -546,13 +547,16 @@ func renderMonitor(gpu: IDevice, renderer: *Renderer, settings: RenderSettings, 
     let reference = renderMonitor(gpu, ref native, settings, frames, 2)
 
     var temporal = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25})
-    let upscaled = renderMonitor(gpu, ref temporal, temporal.settings, frames)
+    settings = temporal.settings
+    let upscaled = renderMonitor(gpu, ref temporal, settings, frames)
 
     var spatial = upscalingRenderer(gpu, {maxScale: 0.5, minScale: 0.25, upscaling: .Spatial})
-    let single  = renderMonitor(gpu, ref spatial, spatial.settings, frames)
+    settings = spatial.settings
+    let single = renderMonitor(gpu, ref spatial, settings, frames)
 
     var resolved = upscalingRenderer(gpu, {maxPixels: 0})
-    let smooth   = renderMonitor(gpu, ref resolved, resolved.settings, frames)
+    settings = resolved.settings
+    let smooth = renderMonitor(gpu, ref resolved, settings, frames)
 
     let temporalError = meanDistance(ref upscaled, ref reference)
     let spatialError  = meanDistance(ref single, ref reference)

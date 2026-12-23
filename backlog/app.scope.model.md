@@ -188,3 +188,12 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Done when: Windows saves space and keeps the first model opening within
   baseline timing variance.
 - Related: app.scope.model.009
+
+### app.scope.model.014 — Find why a wheel step sometimes shows no second frame on Linux
+
+- Evidence: the wheel test of `tests/cases/functional/viewers/model/navigation.swg` failed twice
+  in about a hundred runs under lavapipe, in `awaitRequestedFrame`: ten seconds after a zoom the
+  view had not shown two more frames, or was stale or loading. Alone or three at a time, 93 runs in
+  a row passed.
+- Next: the requirement now names the state that failed; read it on the next failure.
+- Done when: the failure has a cause, fixed in the view or in the test.

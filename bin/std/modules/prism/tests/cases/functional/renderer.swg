@@ -752,7 +752,7 @@ func passTarget(pass: RecordedSubmission)->TargetHandle
     let held    = ref renderer.frameSlots[renderer.frameSlot]
     for index in renderer.shadows.viewCount
     {
-        let keys = held.shadowKeys[index * 2].toSlice()
+        let keys = held.shadowKeys[index * 3].toSlice()
         requireSorted(keys)
         casters += keys.count
     }

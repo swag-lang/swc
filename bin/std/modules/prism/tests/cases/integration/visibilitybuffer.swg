@@ -618,7 +618,7 @@ func levelRenderer(gpu: Prism.IDevice, scene: *const Prism.Scene, directory: str
 
         // The draws of a classic level, and those the compute pass rasterizes.
         var levels, computed = 0_u32
-        for state in renderer.drawPipelines where state.level != NoLevel and not renderer.meshLevels[state.level].packed
+        for state in renderer.recordedDraws.pipelines where state.level != NoLevel and not renderer.meshLevels[state.level].packed
         {
             levels   += 1
             computed += state.software ? 1 : 0

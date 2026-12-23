@@ -1052,12 +1052,14 @@ func shadowClusterTriangles(renderer: *const Renderer, dag: *const MeshClusterDa
         slots.add(cluster.slot, 1)
     }
 
+    // The lists as the passes recorded them, held by the frame's slot.
+    let held   = ref renderer.frameSlots[renderer.frameSlot]
     var result = 0_u64
-    for view in renderer.shadows.views.toSlice()[0 until renderer.shadows.viewCount]
+    for index in renderer.shadows.viewCount
     {
-        for key in view.keys
+        for key in held.shadowKeys[index * 3]
         {
-            let level = renderer.drawPipelines[key & Renderer.DrawIndexMask].level
+            let level = held.pipelines[key & Renderer.DrawIndexMask].level
             if level != NoLevel and slots.tryFind(level)
             {
                 result += renderer.meshLevels[level].indexCount / 3

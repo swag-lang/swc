@@ -186,6 +186,8 @@ def workspace_stages(compiler, bin_root, options, *, windows=False, modules=None
 # hang. Module tests get twenty minutes unless the caller sets its own limit; each test still has
 # to finish within its own deadline.
 WORKSPACE_TEST_TIMEOUT_SECONDS = 1200
+# The Vulkan tests of a module draw on the CPU under lavapipe, in one process.
+LAVAPIPE_TEST_TIMEOUT_SECONDS = 3600
 
 
 def module_stage(compiler, bin_root, workspace, action, module, options, *, child_compiler=False):
@@ -309,6 +311,9 @@ def test_pass_stages(compiler, bin_root, test_pass, options, *, devmode, windows
         if module_tags:
             found.update(module_tags)
             filters = [arg for tag in module_tags for arg in ('--test-tag', tag)]
+            if not windows and 'integration.renderer.vulkan' in module_tags and \
+               option_value(options, ('--run-timeout',), None) is None:
+                filters += ['--run-timeout', str(LAVAPIPE_TEST_TIMEOUT_SECONDS)]
             stages.append(module_stage(compiler, bin_root, workspace, 'test', module, [*options, *filters]))
     for tag in selected_tags:
         if tag not in found:

@@ -1167,10 +1167,11 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
     Swag.require(settled.invalidated > 0, "the clusters that came invalidate no page")
 
     // The page slots drawn again draw the clusters of the cut of their level, from the finest
-    // level to the coarsest.
+    // level to the coarsest. The lists are those the passes recorded, held by the frame's slot.
     virtual.shadows.virtual.invalidateDrawn()
     expect virtual.render(ref world, camera, target, {0, 0, 0, 1})
     let maps         = ref virtual.shadows.virtual
+    let held         = ref virtual.frameSlots[virtual.frameSlot]
     var finest       = Swag.U32.Max
     var coarsest     = 0_u32
     var finestError:   f32
@@ -1180,12 +1181,11 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
     for group in maps.groups
     {
         let texel    = Prism.VirtualShadowMaps.levelTexel(ref maps.lights[group.light], group.level)
-        let view     = ref virtual.shadows.views[group.view]
         var error    = 0_f32
         var clusters = 0_u32
-        for key in view.keys
+        for key in held.shadowKeys[group.view * 3]
         {
-            let level = virtual.drawPipelines[key & Prism.Renderer.DrawIndexMask].level
+            let level = held.pipelines[key & Prism.Renderer.DrawIndexMask].level
             if level != Prism.NoLevel and virtual.meshLevels[level].packed
             {
                 clusters += 1

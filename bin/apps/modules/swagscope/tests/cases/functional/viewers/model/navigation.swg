@@ -45,7 +45,16 @@ func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, vie
     Swag.require(view.framesShown >= first + 2 and
                  view.texture.isValid() and
                  not view.stale and
-                 not view.isLoading())
+                 not view.isLoading(),
+                 Format.toString("% frames shown, texture %, stale %, loading %, in flight %, requested %, collected %: %",
+                                 view.framesShown - first,
+                                 view.texture.isValid(),
+                                 view.stale,
+                                 view.isLoading(),
+                                 view.inFlight,
+                                 view.requestedFrame,
+                                 view.collectedFrame,
+                                 view.failure.detail.toString()))
     return host.render(window)
 }
 

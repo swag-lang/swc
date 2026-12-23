@@ -93,49 +93,16 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Animations,
   skins, morph targets and up to four `JOINTS_n`/`WEIGHTS_n` sets import (std.prism.025);
   `KHR_animation_pointer` channels import when the scene model has their property, and the extension is
-  listed as ignored otherwise. An import run as a
-  cancelled `Swag.Task` fails with `Prism.ImportCancelledError`.
-  Import cost scales with the document: NodePerformanceTest (10 002 nodes, 10 000 meshes and
-  materials, a 12.4 MB JSON chunk) imported in 4.3 s because the JSON decoder grew its arrays
-  through `Core.Reflection`, which aligned each buffer on the element size rounded up to a power
-  of two. Every array of an element above 64 bytes (`PrimitiveEntry`, `MaterialEntry`, ...) then
-  left the allocator pages for an operating-system reservation of its own, 10 004 of them, and the
-  Linux runtime finds a reservation by walking a list on every commit and release, so freeing the
-  document was quadratic. The reflection helpers now align on the largest power of two dividing
-  the size, which the size of any type is a multiple of. With `prismbench <scene> o.png 64 64 1`
-  (Release, lavapipe), `import_us` goes from 4 312 523 to 712 263 - 908 181 on NodePerformanceTest;
-  Sponza (about 0.68 s), ABeautifulGame (about 1.1 s) and FlightHelmet (0.5 - 0.8 s) do not change
-  beyond noise. `gltf.scaling.swg` imports 512 and 2 048 generated objects and bounds the
-  reservations the import makes (7 and 6 measured; it fails at once without the fix). The
-  generic JSON decoder then took 81% of the import instructions; it now reads objects from one
-  index built over the document and resolves struct fields by plan index (std.core.065), which
-  halves the instructions of the decode. `importPrimitive` copies tightly packed float attributes
-  in one block and strided ones per element (`AccessorData.appendVectors`), and reads indices with
-  the component switch out of the loop, checking only the largest index against the vertex count
-  (`appendIndices`); `gltf.accessors.swg` covers interleaved, packed and out-of-range cases. Best
-  of five `import_us` with `prismbench <scene> o.png 16 16 1` (Release, lavapipe), before and
-  after, in two interleaved runs on a loaded four-core machine: NodePerformanceTest 395 908 and
-  441 638 against 238 975 and 252 619; ABeautifulGame (954 296 and 978 587 against 1 004 334 and
-  911 289) and Sponza (569 339 and 591 903 against 603 767 and 592 516) do not change beyond
-  noise, image decoding dominating them. The importer now finds where every image is, then
-  reads and decodes each one as a job of a `Threading.TaskGraph` (`ImageDecodes`,
-  `src/import/gltf/imagedecodes.swg`), largest first, while materials, meshes, nodes and
-  animations import on the calling thread. A job reads its external file itself and frees the
-  encoded bytes once decoded; the file size counts against `maxInputBytes` before any job
-  starts, and the failure of the lowest image index is reported whatever order the jobs ran in
-  (`gltf.images.swg`). Registered image decoders are therefore called concurrently. The 132
-  images of the four scenes below hash the same as a lone `Pixel.Image.decode` of each file.
-  Best and median of five alternating `import_us` with `prismbench <scene> o.png 16 16 1`
-  (Release, lavapipe, four cores, load average under 2), before and after: Sponza 576 521 /
-  645 674 against 207 755 / 215 010; ABeautifulGame 937 980 / 1 091 006 against 381 457 /
-  741 446; FlightHelmet 534 568 / 605 250 against 200 138 / 226 586; FlightHelmet KTX2
-  311 986 / 352 608 against 160 030 / 329 830. Under a load average of 8 the gain shrinks
-  (best of seven: 524 180 against 319 266, 847 291 against 643 727, 516 209 against 213 091,
-  338 049 against 230 342). Decoding the images one after another takes 498, 1 040, 524 and
-  333 ms of one core; the decoders themselves and the page faults that parallel decoding
-  doubles are std.pixel.image.082.
-- Next: import every scene of the benchmark ladder and list the extensions it still ignores.
-- Done when: every scene of the benchmark ladder whose extensions have decoders imports.
+  listed as ignored otherwise.
+- Evidence: all 353 documents of the Khronos Sample Assets import, except the two forms of
+  SpecGlossVsMetalRough, which requires `KHR_materials_pbrSpecularGlossiness`. Over that set the importer
+  ignores `KHR_materials_scatter`, `KHR_materials_retroreflection`, `EXT_lights_image_based` and the
+  metadata of `KHR_xmp_json_ld`. Triangle counts agree with trimesh on every document it could
+  compare, hidden nodes and strips aside.
+- Next: convert specular-glossiness materials to metallic-roughness, which older Sketchfab and Substance
+  exports need, then decide whether scattering and retroreflection belong in the material model.
+- Done when: every scene of the benchmark ladder whose extensions have decoders imports, and
+  SpecGlossVsMetalRough shows two matching bottles.
 - Related: std.prism.013, std.prism.streaming.001, std.prism.025, std.pixel.image.082, app.scope.model.001, app.scope.model.005
 
 ### std.prism.008 — Prove the deterministic CPU render on Windows
@@ -298,21 +265,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   where the tuner should settle on more parts than one per pass; then cut the cost per translated
   command (about 1 us on lavapipe).
 - Related: std.prism.geometry.001
-
-### std.prism.016 — Honor glTF samplers (done)
-
-- Evidence: the device contract has sampler states (`Prism.IDevice.createSampler`,
-  `Prism.SamplerDesc`, a sampler table entry read beside each texture),
-  and the importer reads every glTF sampler into `Prism.Scene.samplers` and pairs each texture
-  with one. The renderer bound no sampler, so the "texture clamp" and "texture mirror" rows of
-  `TextureSettingsTest` showed red crosses.
-- Outcome: `Prism.Renderer.upload` creates one device sampler per scene sampler, and a material
-  binds each texture with the sampler of its glTF texture; textures without one use the glTF
-  defaults (repeat, trilinear). Trilinear samplers also filter anisotropically up to 16, as
-  reference viewers do. Every uploaded texture has its full mip chain. A recording test checks
-  the clamped, mirrored and nearest samplers a material binds, and every row of
-  `TextureSettingsTest` renders a green check.
-- Related: std.prism.013
 
 ### std.prism.021 — Compile shaders and pipeline states without hitches
 
@@ -1308,6 +1260,33 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   to find the operation that rounds differently.
 - Done when: the golden passes on both hosts, or the case has a reference or tolerance with a stated reason.
 - Related: std.prism.008
+
+### std.prism.200 — Open the model files that other importers accept
+
+- Evidence: in a sweep of the assimp, OpenUSD and Khronos test sets, 745 files import and 43 are refused,
+  most of them invalid on purpose. These remain:
+  - glTF 1.0 documents fail with "glTF JSON is malformed: JSON number is missing its integer part",
+    because their arrays became objects in 2.0. Only a version 1 GLB names its version.
+  - `issue623.ply` stores a list of floats, which the reader refuses even in a property it does not use.
+  - `box_UTF16BE.obj` is UTF-16 text and reads as an empty document.
+  - `pointsTypes.usda` declares the points of a mesh with an integer type, and the whole stage fails for
+    that mesh.
+  - `.vrm` avatars are GLB files, and no importer claims the extension.
+- Next: read `asset.version` before the rest of a glTF document and name the version in the refusal. Then
+  claim `.vrm`.
+- Done when: the PLY, OBJ, USD and VRM files open, and a glTF 1.0 file is refused by its version.
+- Related: std.prism.006, std.prism.194
+
+### std.prism.201 — Choose which remaining model formats to import
+
+- Evidence: Prism imports glTF, OBJ, FBX, USD, 3MF, STL and PLY. The assimp test set also has COLLADA
+  (`.dae`), 3D Studio (`.3ds`), Blender (`.blend`), X3D and VRML, LightWave, AutoCAD DXF, AMF, OFF, MagicaVoxel
+  and MikuMikuDance files. Alembic and the CAD formats STEP and IGES are absent as well.
+- Decision: which ones to import. COLLADA and 3DS are the common formats of older model libraries, and both
+  map onto the scene model without a new feature. STEP needs a tessellator for exact surfaces.
+- Next: decide the list, then give each chosen format its own entry with a published fixture.
+- Done when: every format above has an entry, an importer, or a recorded choice to leave it out.
+- Related: std.prism.200, app.scope.model.005
 
 ## Previous entry identifiers
 

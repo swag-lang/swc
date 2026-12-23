@@ -80,21 +80,19 @@ namespace PreRaPeephole
 
     // Form non-destructive scalar arithmetic before allocation, so the allocator
     // sees the result as independent of both inputs instead of preserving a copy.
-    bool tryFoldCopyIntoFloatBinary(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
+    bool tryFoldCopyIntoFloatBinary(Context& ctx, const MicroInstrRef copyRef, const MicroInstr&)
     {
-        if (!ctx.encoder || !ctx.encoder->supportsNonDestructiveFloatBinary() || ctx.isClaimed(copyRef))
+        if (!ctx.encoder || !ctx.encoder->supportsNonDestructiveFloatBinary())
             return false;
         const MicroInstrOperand* copyOps = ctx.operandsFor(copyRef);
-        if (!copyOps || copyInst.op != MicroInstrOpcode::LoadRegReg)
-            return false;
-        const MicroReg    dst  = copyOps[0].reg;
-        const MicroReg    src  = copyOps[1].reg;
+        const MicroReg           dst     = copyOps[0].reg;
+        const MicroReg           src     = copyOps[1].reg;
         const MicroOpBits bits = copyOps[2].opBits;
         if (!dst.isVirtualFloat() || !src.isVirtualFloat() || dst == src)
             return false;
         if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)
             return false;
-        if (ctx.builder && (ctx.builder->shouldPreserveVirtualCopy(dst) || ctx.builder->shouldPreserveVirtualCopy(src)))
+        if ((ctx.builder->shouldPreserveVirtualCopy(dst) || ctx.builder->shouldPreserveVirtualCopy(src)))
             return false;
 
         const MicroInstrRef opRef  = ctx.nextRef(copyRef);
@@ -131,14 +129,9 @@ namespace PreRaPeephole
     // the vector register instead: the scalar store writes the low four or
     // eight bytes of the register, so the move and the general register go.
     // The copy stays for dead-code elimination, in case another reader remains.
-    bool tryFoldLaneCopyIntoStore(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
+    bool tryFoldLaneCopyIntoStore(Context& ctx, const MicroInstrRef copyRef, const MicroInstr&)
     {
-        if (copyInst.op != MicroInstrOpcode::LoadRegReg || ctx.isClaimed(copyRef))
-            return false;
-
         const MicroInstrOperand* copyOps = ctx.operandsFor(copyRef);
-        if (!copyOps)
-            return false;
 
         const MicroReg    dst  = copyOps[0].reg;
         const MicroReg    src  = copyOps[1].reg;
@@ -221,19 +214,13 @@ namespace PreRaPeephole
 
     bool tryForwardCopy(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (copyInst.op != MicroInstrOpcode::LoadRegReg || ctx.isClaimed(copyRef))
-            return false;
-
         const MicroInstrOperand* copyOps = copyInst.ops(*ctx.operands);
-        if (!copyOps)
-            return false;
 
         const MicroReg copyDst = copyOps[0].reg;
         const MicroReg copySrc = copyOps[1].reg;
         if (copyDst == copySrc || !copyDst.isVirtual() || !copySrc.isVirtual() || !copyDst.isSameClass(copySrc))
             return false;
-        if (ctx.builder &&
-            (ctx.builder->shouldPreserveVirtualCopy(copyDst) || ctx.builder->shouldPreserveVirtualCopy(copySrc)))
+        if ((ctx.builder->shouldPreserveVirtualCopy(copyDst) || ctx.builder->shouldPreserveVirtualCopy(copySrc)))
             return false;
 
         const MicroInstrRef consumerRef = ctx.nextRef(copyRef);

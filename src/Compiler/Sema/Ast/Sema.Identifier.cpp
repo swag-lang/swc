@@ -534,6 +534,10 @@ namespace
         SmallVector<Symbol*> specializedFunctions;
         SymbolStruct*        specializedStruct = nullptr;
 
+        // A failed 'where' constraint only rejects its own overload. It is reported when it rejected every function.
+        SymbolFunction* firstWhereRejected = nullptr;
+        bool            allWhereRejected   = true;
+
         bool sawFunction = false;
         bool sawStruct   = false;
 
@@ -552,9 +556,15 @@ namespace
                 auto& fn    = const_cast<Symbol*>(resolvedSym)->cast<SymbolFunction>();
 
                 SymbolFunction* instance = nullptr;
-                SWC_RESULT(SemaGeneric::instantiateFunctionExplicit(sema, fn, genericArgs.span(), instance));
+                CastFailure     whereFailure;
+                SWC_RESULT(SemaGeneric::instantiateFunctionExplicit(sema, fn, genericArgs.span(), instance, &whereFailure));
                 if (instance)
                     specializedFunctions.push_back(instance);
+
+                if (whereFailure.diagId == DiagnosticId::None)
+                    allWhereRejected = false;
+                else if (!firstWhereRejected)
+                    firstWhereRejected = &fn;
             }
             else if (resolvedSym->isStruct())
             {
@@ -602,6 +612,12 @@ namespace
             sema.setSymbol(sema.curNodeRef(), specializedStruct);
             sema.setType(sema.curNodeRef(), specializedTypeRef);
             return Result::Continue;
+        }
+
+        if (firstWhereRejected && allWhereRejected)
+        {
+            SymbolFunction* instance = nullptr;
+            return SemaGeneric::instantiateFunctionExplicit(sema, *firstWhereRejected, genericArgs.span(), instance);
         }
 
         if (sawFunction)
@@ -895,16 +911,12 @@ Result AstIdentifier::semaPostNode(Sema& sema) const
 
             if (localFnBoundary->decl())
             {
-                diag.addNote(DiagnosticId::sema_note_function_declared_here);
-                diag.last().addArgument(Diagnostic::ARG_SYM, localFnBoundary->name(sema.ctx()));
-                diag.last().addSpan(localFnBoundary->codeRange(sema.ctx()));
+                SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_function_declared_here, *localFnBoundary);
             }
 
             if (symVar.decl())
             {
-                diag.addNote(DiagnosticId::sema_note_capture_source_declared_here);
-                diag.last().addArgument(Diagnostic::ARG_SYM, symVar.name(sema.ctx()));
-                diag.last().addSpan(symVar.codeRange(sema.ctx()));
+                SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_capture_source_declared_here, symVar);
             }
 
             diag.report(sema.ctx());
@@ -924,9 +936,7 @@ Result AstIdentifier::semaPostNode(Sema& sema) const
         diag.addArgument(Diagnostic::ARG_SYM, sym->name(sema.ctx()));
         if (sym->decl())
         {
-            diag.addNote(DiagnosticId::sema_note_capture_source_declared_here);
-            diag.last().addArgument(Diagnostic::ARG_SYM, sym->name(sema.ctx()));
-            diag.last().addSpan(sym->codeRange(sema.ctx()));
+            SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_capture_source_declared_here, *sym);
         }
         diag.report(sema.ctx());
 

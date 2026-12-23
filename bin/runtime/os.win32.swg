@@ -24,9 +24,9 @@ namespace __Win32RT
     #[Swag.CallingConvention(.C)]
     alias SetThreadDescriptionFn = func(HANDLE, [*] const u16)->s32
 
-    const STD_OUTPUT_HANDLE    = 0xFFFF_FFF5_u32
-    const FALSE: BOOL          = 0
-    const TRUE:  BOOL          = 1
+    const STD_OUTPUT_HANDLE = 0xFFFF_FFF5_u32
+    const FALSE: BOOL       = 0
+    const TRUE:  BOOL       = 1
     #assert(#sizeof(BOOL) == 4)
     const SRWLOCK_INIT            = cast(SRWLOCK, null)
     const CONDITION_VARIABLE_INIT = cast(CONDITION_VARIABLE, null)

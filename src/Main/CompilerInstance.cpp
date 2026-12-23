@@ -554,17 +554,6 @@ Sema* CompilerInstance::tryGetJobSema(Job* job)
     return nullptr;
 }
 
-const Sema* CompilerInstance::tryGetJobSema(const Job* job)
-{
-    if (!job)
-        return nullptr;
-    if (const auto* semaJob = job->safeCast<SemaJob>())
-        return semaJob->trySema();
-    if (const auto* codeGenJob = job->safeCast<CodeGenJob>())
-        return codeGenJob->trySema();
-    return nullptr;
-}
-
 uint32_t CompilerInstance::pendingImplRegistrations(const IdentifierRef idRef) const
 {
     if (!idRef.isValid())

@@ -118,12 +118,10 @@ namespace
     {
         for (const Symbol* cur = head; cur; cur = cur->nextHomonym())
         {
-            if (lookUpCxt.isForeignPrivate(cur))
-                continue;
-
+            // 'addSymbol' filters the private symbols of other files itself.
             if (cur->isIgnored())
             {
-                if (!cur->isExcludedByCondition())
+                if (!cur->isExcludedByCondition() && !lookUpCxt.isForeignPrivate(cur))
                     lookUpCxt.addIgnoredSymbol();
             }
             else

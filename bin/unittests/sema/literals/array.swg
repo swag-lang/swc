@@ -106,3 +106,18 @@ func semaTest003()
     #assert(#typeof(firstX) == s32)
     #assert(#typeof(secondY) == s32)
 }
+
+// The value of an untyped number does not choose the element type, even when 'f32' rounds it.
+#test
+{
+    let exact   = [0.5_f32, 0.25]
+    let inexact = [0.5_f32, 0.35]
+    let last    = [0.35, 0.5_f32]
+    let integer = [1, 0.35, 0.5_f32]
+    let wide    = [0.35, 0.5]
+    #assert(#typeof(exact) == #type [2] f32)
+    #assert(#typeof(inexact) == #type [2] f32)
+    #assert(#typeof(last) == #type [2] f32)
+    #assert(#typeof(integer) == #type [3] f32)
+    #assert(#typeof(wide) == #type [2] f64)
+}

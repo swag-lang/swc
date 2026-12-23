@@ -255,15 +255,20 @@ SWC_TEST_BEGIN(MicroStorage_InsertBeforePreservesExplicitNoStepWhenSourceIsInher
 }
 SWC_TEST_END()
 
-SWC_TEST_BEGIN(MicroStackAdjustNormalize_SkipsCallsBelowMaxDepth)
+// Two calls with stack arguments at different depths share one allocation: the outgoing
+// area of the shallower one moves to the bottom of the frame, so its stores keep their
+// offsets while a local read between them follows the frame.
+SWC_TEST_BEGIN(MicroStackAdjustNormalize_MovesCallsWithTheirArguments)
 {
     constexpr MicroReg rsp = MicroReg::intReg(4);
     constexpr MicroReg rax = MicroReg::intReg(0);
     constexpr MicroReg r10 = MicroReg::intReg(10);
     constexpr MicroReg r11 = MicroReg::intReg(11);
+    constexpr MicroReg r8  = MicroReg::intReg(8);
     MicroBuilder       builder(ctx);
 
     builder.emitOpBinaryRegImm(rsp, ApInt(40, 64), MicroOp::Subtract, MicroOpBits::B64);
+    builder.emitLoadRegMem(r8, rsp, 48, MicroOpBits::B64);
     builder.emitLoadMemReg(rsp, 0, r10, MicroOpBits::B64);
     builder.emitCallReg(rax, CallConvKind::Swag);
     builder.emitOpBinaryRegImm(rsp, ApInt(40, 64), MicroOp::Add, MicroOpBits::B64);
@@ -278,27 +283,26 @@ SWC_TEST_BEGIN(MicroStackAdjustNormalize_SkipsCallsBelowMaxDepth)
     SWC_RESULT(Backend::Unittest::runMicroPass<MicroStackAdjustNormalizePass>(builder));
 
     const MicroOperandStorage& operands = builder.operands();
-    if (builder.instructions().count() != 9)
+    if (builder.instructions().count() != 8)
         return Result::Error;
 
-    uint32_t countSub40 = 0;
-    uint32_t countAdd40 = 0;
+    uint32_t countOther = 0;
     uint32_t countSub56 = 0;
     uint32_t countAdd56 = 0;
     for (const MicroInstr& inst : builder.instructions().view())
     {
         const MicroInstrOperand* ops = inst.ops(operands);
-        if (Backend::Unittest::isStackAdjust(inst, ops, rsp, MicroOp::Subtract, 40))
-            ++countSub40;
-        else if (Backend::Unittest::isStackAdjust(inst, ops, rsp, MicroOp::Add, 40))
-            ++countAdd40;
-        else if (Backend::Unittest::isStackAdjust(inst, ops, rsp, MicroOp::Subtract, 56))
+        if (inst.op == MicroInstrOpcode::LoadRegMem && ops[3].valueU64 != 64)
+            return Result::Error;
+        if (Backend::Unittest::isStackAdjust(inst, ops, rsp, MicroOp::Subtract, 56))
             ++countSub56;
         else if (Backend::Unittest::isStackAdjust(inst, ops, rsp, MicroOp::Add, 56))
             ++countAdd56;
+        else if (inst.op == MicroInstrOpcode::OpBinaryRegImm)
+            ++countOther;
     }
 
-    if (countSub40 != 1 || countAdd40 != 1 || countSub56 != 1 || countAdd56 != 1)
+    if (countSub56 != 1 || countAdd56 != 1 || countOther)
         return Result::Error;
 
     uint64_t firstStoreOffset  = 0;
@@ -385,23 +389,36 @@ SWC_TEST_BEGIN(MicroStackAdjustNormalize_HoistsPaddingOnlyCallBesideStackArgumen
 }
 SWC_TEST_END()
 
-// A call below the frame keeps its own adjustments when moving it would break
-// its alignment or when it reserved stack arguments of its own.
+// A call below the frame keeps its own adjustments when moving it would break its
+// alignment, when a copied address may name its outgoing area, or when another path
+// can enter between the reservation and the call.
 SWC_TEST_BEGIN(MicroStackAdjustNormalize_KeepsCallsThatCannotMove)
 {
     constexpr MicroReg rsp = MicroReg::intReg(4);
     constexpr MicroReg rax = MicroReg::intReg(0);
     constexpr MicroReg r10 = MicroReg::intReg(10);
+    constexpr MicroReg r11 = MicroReg::intReg(11);
 
-    for (const bool misaligned : {false, true})
+    enum class Obstacle
     {
-        MicroBuilder builder(ctx);
+        Alignment,
+        CopiedAddress,
+        Label,
+    };
 
-        builder.emitOpBinaryRegImm(rsp, ApInt(misaligned ? 16 : 8, 64), MicroOp::Subtract, MicroOpBits::B64);
-        if (!misaligned)
-            builder.emitLoadMemReg(rsp, 0, r10, MicroOpBits::B64);
+    for (const Obstacle obstacle : {Obstacle::Alignment, Obstacle::CopiedAddress, Obstacle::Label})
+    {
+        MicroBuilder   builder(ctx);
+        const uint64_t amount = obstacle == Obstacle::Alignment ? 16 : 8;
+
+        builder.emitOpBinaryRegImm(rsp, ApInt(amount, 64), MicroOp::Subtract, MicroOpBits::B64);
+        if (obstacle == Obstacle::CopiedAddress)
+            builder.emitLoadRegReg(r11, rsp, MicroOpBits::B64);
+        builder.emitLoadMemReg(rsp, 0, r10, MicroOpBits::B64);
+        if (obstacle == Obstacle::Label)
+            builder.placeLabel(builder.createLabel());
         builder.emitCallReg(rax, CallConvKind::Swag);
-        builder.emitOpBinaryRegImm(rsp, ApInt(misaligned ? 16 : 8, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(rsp, ApInt(amount, 64), MicroOp::Add, MicroOpBits::B64);
 
         builder.emitOpBinaryRegImm(rsp, ApInt(24, 64), MicroOp::Subtract, MicroOpBits::B64);
         builder.emitLoadMemReg(rsp, 8, r10, MicroOpBits::B64);
@@ -415,7 +432,7 @@ SWC_TEST_BEGIN(MicroStackAdjustNormalize_KeepsCallsThatCannotMove)
             return Result::Error;
 
         const auto first = builder.instructions().view().begin();
-        if (!Backend::Unittest::isStackAdjust(*first, first->ops(builder.operands()), rsp, MicroOp::Subtract, misaligned ? 16 : 8))
+        if (!Backend::Unittest::isStackAdjust(*first, first->ops(builder.operands()), rsp, MicroOp::Subtract, amount))
             return Result::Error;
     }
 }

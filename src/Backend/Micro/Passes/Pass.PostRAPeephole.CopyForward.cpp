@@ -35,6 +35,22 @@ namespace PostRaPeephole
         using MicroOptimizationLimits::PostRAPeepholeCopyForward::K_MAX_COPY_SOURCE_WINDOW;
         using MicroOptimizationLimits::PostRAPeepholeCopyForward::K_MAX_SAME_COPY_WINDOW;
 
+        // Whether a copy moves the whole value an instruction produced at `bits` in the copied register:
+        // either both have the same width, or the copy also takes an upper half known to be zero.
+        bool copyExtendsFrom(Context& ctx, const MicroInstrRef copyRef, const MicroInstrOperand* copy, const MicroOpBits bits)
+        {
+            return copy[2].opBits == bits ||
+                   (copy[2].opBits == MicroOpBits::B64 && bits == MicroOpBits::B32 && ctx.isUpperHalfZeroBefore(copyRef, copy[1].reg));
+        }
+
+        // The conditional move that chooses between the same two values under the opposite
+        // condition, and so leaves the choice in the other register.
+        bool exchangeSelect(MicroOperands::List<4>& out, const MicroInstrOperand* select)
+        {
+            out = MicroOperands::with<4>(select, 0, select[1].reg, 1, select[0].reg);
+            return MicroPassHelpers::invertCondition(out[2].cpuCond, select[2].cpuCond);
+        }
+
         bool canMoveUnaryAcrossCopy(const MicroInstr& inst, const MicroInstrOperand* ops)
         {
             switch (ops[2].microOp)
@@ -186,12 +202,7 @@ namespace PostRaPeephole
     // half of B, which the first move never promised was zero.
     bool tryEraseRedundantCopy(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (copyInst.op != MicroInstrOpcode::LoadRegReg || ctx.isClaimed(copyRef))
-            return false;
-
         const MicroInstrOperand* copyOps = copyInst.ops(*ctx.operands);
-        if (!copyOps)
-            return false;
 
         const MicroReg    dst    = copyOps[0].reg;
         const MicroReg    src    = copyOps[1].reg;
@@ -282,7 +293,7 @@ namespace PostRaPeephole
     bool tryEraseUnobservedFloatSwapPair(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* initial = inst.ops(*ctx.operands);
-        if (ctx.isClaimed(ref) || !initial || initial[2].opBits != MicroOpBits::B128 ||
+        if (initial[2].opBits != MicroOpBits::B128 ||
             !initial[0].reg.isFloat() || !initial[1].reg.isFloat() || initial[0].reg == initial[1].reg)
             return false;
 
@@ -877,10 +888,8 @@ namespace PostRaPeephole
     // harmless once the count dies or is replaced by the shift's full result.
     bool tryNarrowShiftCountCopy(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* copy = inst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B64 ||
+        if (copy[2].opBits != MicroOpBits::B64 ||
             !copy[0].reg.isInt() || !copy[1].reg.isInt() || ctx.isPrivateFrameBase(copy[0].reg))
             return false;
         const MicroInstrRef shiftRef = ctx.nextRef(ref);
@@ -908,10 +917,10 @@ namespace PostRaPeephole
     // full 32-bit write, no instruction may observe the original high bits.
     bool tryNarrowCopyBefore32BitWrite(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* copy = inst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B64 ||
+        if (copy[2].opBits != MicroOpBits::B64 ||
             !copy[0].reg.isInt() || !copy[1].reg.isInt() || ctx.isPrivateFrameBase(copy[0].reg))
             return false;
         using MicroOptimizationLimits::PostRAPeepholeCopyForward::K_INTEGER_READER_WINDOW;
@@ -982,10 +991,8 @@ namespace PostRaPeephole
     // The IR width contract already guarantees that the source's upper half is zero.
     bool tryNarrowCopyOf32BitResult(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* copy = inst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B64 ||
+        if (copy[2].opBits != MicroOpBits::B64 ||
             !copy[0].reg.isInt() || !copy[1].reg.isInt() || ctx.isPrivateFrameBase(copy[0].reg))
             return false;
         const auto [producerRef, producer, ops] = ctx.previousView(ref);
@@ -1054,10 +1061,8 @@ namespace PostRaPeephole
     // Extending from at least that source width again leaves its value intact.
     bool tryFoldRepeatedZeroExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
-        if (ctx.isClaimed(ref))
-            return false;
         const auto* extend = inst.ops(*ctx.operands);
-        if (!extend || !extend[0].reg.isInt() || !extend[1].reg.isInt() ||
+        if (!extend[0].reg.isInt() || !extend[1].reg.isInt() ||
             (extend[2].opBits != MicroOpBits::B32 && extend[2].opBits != MicroOpBits::B64) ||
             getNumBits(extend[3].opBits) > getNumBits(extend[2].opBits) ||
             ctx.isPrivateFrameBase(extend[0].reg))
@@ -1131,10 +1136,10 @@ namespace PostRaPeephole
     //     rotate16     R, 5
     bool tryHoistNarrowZeroExtendAcrossUnary(Context& ctx, const MicroInstrRef extendRef, const MicroInstr& extendInst)
     {
-        if (ctx.isClaimed(extendRef) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* extend = extendInst.ops(*ctx.operands);
-        if (!extend || extend[0].reg != extend[1].reg || !extend[0].reg.isInt() ||
+        if (extend[0].reg != extend[1].reg || !extend[0].reg.isInt() ||
             (extend[2].opBits != MicroOpBits::B32 && extend[2].opBits != MicroOpBits::B64) ||
             (extend[3].opBits != MicroOpBits::B8 && extend[3].opBits != MicroOpBits::B16))
             return false;
@@ -1300,8 +1305,8 @@ namespace PostRaPeephole
         widenedLoad[3].opBits = MicroOpBits::B32;
         widenedLoad[4].opBits = bits;
 
-        auto rewrittenSelect = MicroOperands::with<4>(selected, 0, result, 1, temporary);
-        if (!MicroPassHelpers::invertCondition(rewrittenSelect[2].cpuCond, selected[2].cpuCond))
+        MicroOperands::List<4> rewrittenSelect;
+        if (!exchangeSelect(rewrittenSelect, selected))
             return false;
 
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, widenedLoad) ||
@@ -1343,9 +1348,9 @@ namespace PostRaPeephole
         if (!loads.match(ctx, copyRef, result, other, bits, MicroOpBits::B32))
             return false;
 
-        const auto narrowedCopy    = MicroOperands::with<3>(copyOps, 2, MicroOpBits::B32);
-        auto       rewrittenSelect = MicroOperands::with<4>(selected, 0, result, 1, temporary);
-        if (!MicroPassHelpers::invertCondition(rewrittenSelect[2].cpuCond, selected[2].cpuCond))
+        const auto             narrowedCopy = MicroOperands::with<3>(copyOps, 2, MicroOpBits::B32);
+        MicroOperands::List<4> rewrittenSelect;
+        if (!exchangeSelect(rewrittenSelect, selected))
             return false;
 
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.resultOps) ||
@@ -1458,10 +1463,10 @@ namespace PostRaPeephole
     // results through separately allocated temporaries.
     bool tryWidenNarrowSelectGraph(Context& ctx, const MicroInstrRef extendRef, const MicroInstr& extendInst)
     {
-        if (ctx.isClaimed(extendRef) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* extend = extendInst.ops(*ctx.operands);
-        if (!extend || extend[2].opBits != MicroOpBits::B64 ||
+        if (extend[2].opBits != MicroOpBits::B64 ||
             (extend[3].opBits != MicroOpBits::B8 && extend[3].opBits != MicroOpBits::B16) ||
             !extend[0].reg.isInt() || !extend[1].reg.isInt())
             return false;
@@ -1874,10 +1879,8 @@ namespace PostRaPeephole
     //     M -= A; A = sx(M)              A += B; A += 1; A >>= 1, b64
     bool tryFoldSignedAverage(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
         const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64) ||
+        if ((copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64) ||
             !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg)
             return false;
         const MicroReg merged = copy[0].reg;
@@ -2046,8 +2049,8 @@ namespace PostRaPeephole
             !ctx.isRegDeadAfter(selected, ctx.instructionIndex + 2))
             return false;
 
-        auto rewrittenFirst = MicroOperands::with<4>(first, 0, result, 1, selected);
-        if (!MicroPassHelpers::invertCondition(rewrittenFirst[2].cpuCond, first[2].cpuCond))
+        MicroOperands::List<4> rewrittenFirst;
+        if (!exchangeSelect(rewrittenFirst, first))
             return false;
         auto rewrittenCompare = MicroOperands::with<3>(secondCompared);
         if (rewrittenCompare[0].reg == selected)
@@ -2085,9 +2088,7 @@ namespace PostRaPeephole
         if (!MicroMatch::isInstruction(firstSelect, first, MicroInstrOpcode::LoadCondRegReg) ||
             first[0].reg != temporary || first[1].reg == temporary || first[1].reg == result ||
             (first[3].opBits != MicroOpBits::B32 && first[3].opBits != MicroOpBits::B64) ||
-            (first[3].opBits != copy[2].opBits &&
-             !(first[3].opBits == MicroOpBits::B32 && copy[2].opBits == MicroOpBits::B64 &&
-               ctx.isUpperHalfZeroBefore(copyRef, result))))
+            !copyExtendsFrom(ctx, copyRef, copy, first[3].opBits))
             return false;
         const MicroOpBits bits = first[3].opBits;
 
@@ -2141,11 +2142,9 @@ namespace PostRaPeephole
     //     mov     R, H
     bool tryFoldConditionalCascadeResultCopy(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
         const auto* copy       = copyInst.ops(*ctx.operands);
         const bool  signExtend = copyInst.op == MicroInstrOpcode::LoadSignedExtRegReg;
-        if (!copy || (!signExtend && copyInst.op != MicroInstrOpcode::LoadRegReg) ||
+        if ((!signExtend && copyInst.op != MicroInstrOpcode::LoadRegReg) ||
             (signExtend ? copy[2].opBits != MicroOpBits::B64 || copy[3].opBits != MicroOpBits::B32
                         : copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64) ||
             !copy[0].reg.isInt() || !copy[1].reg.isInt() ||
@@ -2162,8 +2161,8 @@ namespace PostRaPeephole
             return false;
         const MicroReg    firstResult = second[1].reg;
         const MicroOpBits bits        = second[3].opBits;
-        if ((!signExtend && copy[2].opBits != bits &&
-             !(copy[2].opBits == MicroOpBits::B64 && bits == MicroOpBits::B32 && ctx.isUpperHalfZeroBefore(copyRef, secondResult))) ||
+        if ((!signExtend &&
+             !copyExtendsFrom(ctx, copyRef, copy, bits)) ||
             (signExtend && bits != MicroOpBits::B32) ||
             !ctx.isRegDeadAfterCurrent(firstResult))
             return false;
@@ -2251,8 +2250,7 @@ namespace PostRaPeephole
             (second[3].opBits != MicroOpBits::B32 && second[3].opBits != MicroOpBits::B64))
             return false;
         const MicroOpBits bits = second[3].opBits;
-        if (copy[2].opBits != bits &&
-            !(copy[2].opBits == MicroOpBits::B64 && bits == MicroOpBits::B32 && ctx.isUpperHalfZeroBefore(copyRef, temporary)))
+        if (!copyExtendsFrom(ctx, copyRef, copy, bits))
             return false;
 
         const auto [compareRef, compare, cmp] = ctx.previousView(secondSelectRef);
@@ -2266,12 +2264,11 @@ namespace PostRaPeephole
         if (!MicroMatch::isSelect(firstSelect, first, temporary, result, bits))
             return false;
 
-        MicroCond inverted;
-        if (!MicroPassHelpers::invertCondition(inverted, first[2].cpuCond))
+        MicroOperands::List<4> rewrittenFirst;
+        if (!exchangeSelect(rewrittenFirst, first))
             return false;
 
-        const auto rewrittenFirst   = MicroOperands::with<4>(first, 0, result, 1, temporary, 2, inverted);
-        auto       rewrittenCompare = MicroOperands::with<3>(cmp);
+        auto rewrittenCompare = MicroOperands::with<3>(cmp);
         if (rewrittenCompare[0].reg == temporary)
             rewrittenCompare[0].reg = result;
         else
@@ -2303,15 +2300,12 @@ namespace PostRaPeephole
         const auto [selectRef, select, ops] = ctx.previousView(copyRef);
         if (!MicroMatch::isInstruction(select, ops, MicroInstrOpcode::LoadCondRegReg) ||
             ops[0].reg != copy[1].reg || ops[1].reg != copy[0].reg ||
-            (ops[3].opBits != copy[2].opBits &&
-             !(ops[3].opBits == MicroOpBits::B32 && copy[2].opBits == MicroOpBits::B64 &&
-               ctx.isUpperHalfZeroBefore(copyRef, copy[1].reg))))
+            !copyExtendsFrom(ctx, copyRef, copy, ops[3].opBits))
             return false;
 
-        MicroCond inverted;
-        if (!MicroPassHelpers::invertCondition(inverted, ops[2].cpuCond))
+        MicroOperands::List<4> rewritten;
+        if (!exchangeSelect(rewritten, ops))
             return false;
-        const auto rewritten = MicroOperands::with<4>(ops, 0, copy[0].reg, 1, copy[1].reg, 2, inverted);
         if (hasConformanceIssue(ctx, *select, rewritten) ||
             !ctx.claimAll({selectRef, copyRef}))
             return false;
@@ -2584,10 +2578,10 @@ namespace PostRaPeephole
     // count; widening the input preserves their low-width result.
     bool tryFactorNarrowConditionalShift(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg)
+        if (!copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg)
             return false;
         const MicroReg result = copy[0].reg;
         const MicroReg common = copy[1].reg;
@@ -2680,10 +2674,10 @@ namespace PostRaPeephole
     // already leaves the typed byte result in the ABI accumulator.
     bool tryFoldByteMultiplySelectCopies(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B64 || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg)
+        if (copy[2].opBits != MicroOpBits::B64 || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg)
             return false;
         const MicroReg chosen = copy[0].reg;
 
@@ -2735,10 +2729,10 @@ namespace PostRaPeephole
     // `(a & b) + ((a ^ b) >> 1)` is shorter as a widened add and shift.
     bool tryFoldIndexedByteAverage(Context& ctx, const MicroInstrRef firstLoadRef, const MicroInstr& firstLoadInst)
     {
-        if (ctx.isClaimed(firstLoadRef) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* firstLoad = firstLoadInst.ops(*ctx.operands);
-        if (!firstLoad || firstLoad[3].opBits != MicroOpBits::B8 || firstLoad[4].opBits != MicroOpBits::B64)
+        if (firstLoad[3].opBits != MicroOpBits::B8 || firstLoad[4].opBits != MicroOpBits::B64)
             return false;
         const MicroReg first = firstLoad[0].reg;
 
@@ -2824,10 +2818,10 @@ namespace PostRaPeephole
     // byte result is widened for the final saturating select.
     bool tryFoldIndexedByteSaturatingAdd(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B64 || copy[0].reg == copy[1].reg)
+        if (copy[2].opBits != MicroOpBits::B64 || copy[0].reg == copy[1].reg)
             return false;
         const MicroReg sum                  = copy[0].reg;
         const MicroReg original             = copy[1].reg;
@@ -3023,10 +3017,8 @@ namespace PostRaPeephole
     // the low input bits even though its addressing operands are 64-bit.
     bool tryFoldCopyIntoIntegerAdd(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
         const auto* copy = copyInst.ops(*ctx.operands);
-        if (!copy || !copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
+        if (!copy[0].reg.isInt() || !copy[1].reg.isInt() || copy[0].reg == copy[1].reg ||
             ctx.isPrivateFrameBase(copy[0].reg) || (copy[2].opBits != MicroOpBits::B32 && copy[2].opBits != MicroOpBits::B64))
             return false;
         const MicroInstrRef addRef = ctx.nextRef(copyRef);
@@ -3052,10 +3044,8 @@ namespace PostRaPeephole
     // dead-code elimination, which removes it only when they are all gone.
     bool tryForwardCopySource(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef))
-            return false;
         const MicroInstrOperand* copyOps = copyInst.ops(*ctx.operands);
-        if (!copyOps || copyOps[0].reg == copyOps[1].reg)
+        if (copyOps[0].reg == copyOps[1].reg)
             return false;
         // Float readers can use any lanes covered by the original copy.
         const bool floatCopy = copyOps[0].reg.isFloat() && copyOps[1].reg.isFloat() &&
@@ -3171,10 +3161,10 @@ namespace PostRaPeephole
     // inputs are read before its result is written.
     bool tryForwardVectorCopy(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || !ctx.encoder)
+        if (!ctx.encoder)
             return false;
         const MicroInstrOperand* copy = copyInst.ops(*ctx.operands);
-        if (!copy || copy[2].opBits != MicroOpBits::B128 || !copy[0].reg.isFloat() || !copy[1].reg.isFloat() || copy[0].reg == copy[1].reg)
+        if (copy[2].opBits != MicroOpBits::B128 || !copy[0].reg.isFloat() || !copy[1].reg.isFloat() || copy[0].reg == copy[1].reg)
             return false;
         const MicroReg dst = copy[0].reg;
         const MicroReg src = copy[1].reg;
@@ -3236,12 +3226,8 @@ namespace PostRaPeephole
         // post-RA IR. Restrict to the first sweep of the optimization loop.
         if (!ctx.allowForwarding)
             return false;
-        if (ctx.isClaimed(copyRef))
-            return false;
 
         const MicroInstrOperand* copyOps = copyInst.ops(*ctx.operands);
-        if (!copyOps)
-            return false;
 
         const MicroReg dst = copyOps[0].reg;
         const MicroReg src = copyOps[1].reg;

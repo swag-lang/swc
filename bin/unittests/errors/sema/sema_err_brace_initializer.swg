@@ -71,3 +71,16 @@ func makePoint!{T}(_: T)->Point => Point{}
     let x = 1
     let point: Point = makePoint({x, x})     // swc-expected-error {{sema_err_record_duplicate_field}}
 }
+
+var g_number = 2
+
+#test
+{
+    let record = {rank: 1, inner: {2, g_number + 1}}     // swc-expected-error {{sema_err_record_needs_field_name}}
+}
+
+#test
+{
+    // An identifier names no field of a literal that already has a value by position.
+    let record = {rank: 1, inner: {2, g_number}}     // swc-expected-error {{sema_err_record_needs_field_name}}
+}

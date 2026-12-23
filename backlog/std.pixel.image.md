@@ -287,6 +287,8 @@ ships; history lives in Git, not here.
   profile. Only 8-bit RGB composites lose the white matte of a marked transparency channel, as in the
   [RetroArch Ozone cursor](https://raw.githubusercontent.com/libretro/retroarch-assets/b44ba03e1b9191d290f5d64ab474e18bc6b261f8/src/ozone/cursor_static_dark.psd).
   [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)
+  Any fourth composite plane is used as transparency, even when the layer count is positive and the
+  plane is a saved selection, so `lena-rgbxx.psd` of the FATE suite loses part of its picture.
 - Next: expose layer visibility, masks and blend information as descriptors, then decode a
   masked RGB layer and an ICC-tagged CMYK composite.
 - Done when: an inspector can select a layer or its mask and read original bounds and blend
@@ -463,3 +465,89 @@ ships; history lives in Git, not here.
   color profiles and representative camera lossless JPEG files.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
+
+### std.pixel.image.086 — Decode the JPEG 2000 streams outside the common profile
+
+- Evidence: every stream of the ISO/IEC 15444-4 conformance set that decodes matches OpenJPEG within one
+  level. The refused ones need these features:
+  - `POC`, `PPM`, `PPT` and other markers of the main header (`p0_03`, `p0_15`, `p1_03`, `p1_05` and their
+    HTJ2K twins), and coding parameters changed in a tile header (`p1_02`, `p1_04`, `p1_06`);
+  - subsampled components without an sYCC declaration (`p0_02`, `p0_10`, `p1_01`), and components with
+    different numbers of resolutions (`p0_05`, `p0_08`);
+  - HTJ2K blocks with several cleanup passes (`ds0_ht_04`) or the mixed mode of `ds0_hm_15_b8`;
+  - grayscale JP2 files that Pillow opens (`00r0_gray_l`, `00r1_graya_la`), for their channel mapping
+    or color space.
+- Next: read coding parameters from tile headers, then component subsampling, both of which scanners and
+  digital cinema encoders write.
+- Done when: every stream of the set matches its reference within the tolerance the standard states, or
+  its refusal names the feature.
+- Related: std.pixel.image.059
+
+### std.pixel.image.087 — Show the still picture of an animated PNG with damaged animation chunks
+
+- Evidence: a wrong `acTL`, `fcTL` or `fdAT` chunk refuses the whole file, while its default picture is
+  a valid PNG that browsers and Pillow show. Pillow's test images hold one file per defect: a chunk
+  after `IDAT`, two `acTL`, a gap in the sequence numbers, a wrong frame count.
+- Next: when an animation chunk is invalid, ignore the animation, decode the default picture, and let
+  `ImageInfo` say that the animation was dropped.
+- Done when: those files open as one still picture, and a damaged `IDAT` is still refused.
+
+### std.pixel.image.088 — Decode the remaining JPEG layouts
+
+- Evidence: refused, with the pictures FFmpeg or Pillow shows: RGB and XYB files with subsampled components
+  (`george-insect-rgb-xyb.jpg`, two files of FATE's `jpg` folder), which jpegli writes with its XYB option;
+  12-bit extended sequential files (`12bpp.jpg`, reported as an invalid Huffman symbol); JPEG-LS
+  (`.jls`), used in medical imaging.
+- Next: upsample the components of RGB files through the path YCbCr uses, then name the 12-bit
+  precision in the refusal.
+- Done when: subsampled RGB files match FFmpeg, 12-bit files decode or are refused by name, and
+  JPEG-LS has its own entry or a refusal that names it.
+- Related: std.pixel.image.066
+
+### std.pixel.image.089 — Read the remaining DDS layouts
+
+- Evidence: these files open in Pillow or FFmpeg and not here.
+  - Rows with a declared pitch that the data does not follow ("texture subresource is truncated"):
+    `fate_alpha8`, `fate_rgb1555`, `fate_rgb555` and `fate_rgba` of the FATE suite.
+  - DXGI typeless formats (`bc4_typeless`, `bc5_typeless`) and DX10 headers with an array size of zero
+    (`bc1.dds`, `bc1_typeless.dds`, `bc5_snorm.dds`).
+  - Palettes (`fate_pal`, `palette.dds`), `UYVY` and `YUY2`, one bit per pixel, and the `RXGB` layout of
+    DXT5 normal maps.
+  - `uncompressed_l.dds` opens entirely black: its luminance mask is `0xFF000000` for 8-bit pixels, and
+    Pillow ignores the mask.
+- Next: use the tight row size when the declared pitch exceeds the data, and ignore a luminance mask that
+  lies outside the pixel.
+- Done when: the files of the first two groups and the luminance file match Pillow, and each other layout
+  decodes or is refused by name.
+- Related: std.pixel.image.073
+
+### std.pixel.image.090 — Open the last refused files of the FATE and Pillow image sets
+
+- Evidence: files that both FFmpeg and Pillow, or one of them, open and Pixel refuses, apart from those
+  damaged on purpose:
+  - BMP: OS/2 version 2 headers (`pal8os2sp.bmp`, `test4os2v2.bmp`), and run-length data that ends early or
+    slightly overruns a row;
+  - Sun raster: run-length files (`lena-1bit-rle.sun`, `lena-24bit-rle.sun`, `sunraster.im1`);
+  - TIFF: an ICC tag of an unexpected type (`hopper.iccprofile_binary.tif`), extra samples in separate
+    planes (`separate_planar_extra_samples.tiff`), a wrong count of bits per sample;
+  - GIF: frames that reach outside the canvas (`test_extents*.gif`), and files without a color table;
+  - PNG: a `tRNS` key above the bit depth (`1_trns.png`);
+  - EXR: a scanline offset table of zeros (`rgb_scanline_zip1_half_float_zero_offsets.exr`), which an
+    interrupted render leaves;
+  - FITS: a gzip file that exceeds the inflate limit (`m13_gzip.fits`).
+- Next: start with the OS/2 headers, the Sun run-length files and the EXR offset table, whose content is
+  complete.
+- Done when: each file opens like the reference, or its refusal states why it cannot.
+- Related: std.pixel.image.066
+
+### std.pixel.image.091 — Choose which remaining image formats to read
+
+- Evidence: no decoder claims these formats of the FATE and Pillow sets: Apple icons (ICNS), IFF ILBM,
+  JPEG XS, Autodesk FLI and FLC, Windows metafiles (WMF and EMF), Alias PIX, PICtor, FlashPix, X-Face,
+  and the SPIDER, MSP, IM, FTEX and WAL files Pillow reads.
+- Decision: which ones to read. ICNS is the only one still produced by current software, and most of
+  its large entries are PNG or JPEG 2000 streams that Pixel already decodes. Metafiles are the pictures
+  Office documents embed.
+- Next: read ICNS entries as sizes of one image, as ICO entries are, then decide on the others.
+- Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.
+- Related: std.pixel.image.088

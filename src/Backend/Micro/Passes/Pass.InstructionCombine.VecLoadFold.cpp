@@ -314,12 +314,7 @@ namespace InstructionCombine
 
     bool tryFoldVecLoadIntoWiden(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         LoadAddress address;
         if (!readLoadAddress(address, loadInst, loadOps))
@@ -407,12 +402,9 @@ namespace InstructionCombine
 
     bool tryFoldVecLoadIntoFullUnary(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
         LoadAddress              address;
-        if (!loadOps || !readLoadAddress(address, loadInst, loadOps))
+        if (!readLoadAddress(address, loadInst, loadOps))
             return false;
 
         const MicroReg loaded = loadOps[0].reg;

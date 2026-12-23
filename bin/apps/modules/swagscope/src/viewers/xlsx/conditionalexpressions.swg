@@ -12,6 +12,7 @@ private enum ConditionalExpressionKind
     BooleanCell
     Constant
     ErrorCell
+    SoundCell
     TextLength
     CurrentMonth
     NumberLiteral
@@ -163,6 +164,13 @@ private func parseConditionalPredicate(source: string)->ConditionalPredicate
     {
         result.kind   = .Constant
         result.factor = text == "TRUE()" ? 1 : 0
+        return result
+    }
+
+    if Utf8.startsWith(text, "NOT(ISERROR(") and Utf8.endsWith(text, "))")
+    {
+        result.left = catch conditionalReference(text[12 until text.count - 2]) { return {}; }
+        result.kind = .SoundCell
         return result
     }
 
@@ -389,6 +397,10 @@ private impl ConditionalPredicate
         case .ErrorCell:
             let cell = referencedCell(.left, address, anchor, sheet)
             return cell and cell.error
+
+        case .SoundCell:
+            let cell = referencedCell(.left, address, anchor, sheet)
+            return not cell or not cell.error
 
         case .TextLength:
             let cell = referencedCell(.left, address, anchor, sheet)

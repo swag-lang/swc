@@ -58,6 +58,28 @@ func isRleType(imageType: u8)->bool => imageType == TYPE_RLE_MAP or imageType ==
 
 func hasAttributeBits(header: Header)->bool => (header.descriptorByte & DESC_ALPHA_MASK) != 0
 
+// Tells whether the extension area says that the attribute bits hold a useful alpha.
+func declaresUsefulAlpha(bytes: [..] const u8)->bool
+{
+    const Signature           = "TRUEVISION-XFILE."
+    const FooterSize          = 26
+    const AttributeTypeOffset = 494
+    const UsefulAlpha         = 3
+    if bytes.count < FooterSize
+    {
+        return false
+    }
+
+    let footer = bytes[bytes.count - FooterSize to]
+    if not Utf8.startsWith(footer[8 to], Signature)
+    {
+        return false
+    }
+
+    let attributeType = cast(u64, Math.readLittleEndian!{u32}(footer.buffer)) + AttributeTypeOffset
+    return attributeType < bytes.count and bytes[attributeType] >= UsefulAlpha
+}
+
 func sourcePixelBytes(header: Header)->u8 fail
 {
     if isMappedType(header.imageTypeCode)
@@ -670,6 +692,14 @@ internal impl IImageDecoder for Decoder
         else
         {
             try decodeRaw(ref result, header, palette, dataof, last, pixelBytes, pixelCount)
+        }
+
+        // Many writers reserve attribute bits and never set them, which must not hide the picture.
+        if result.pixelFormat == .BGRA8 and
+           not PackedPixel.hasPacked32Alpha(cast([*] const u32, result.pixels.storage()), pixelCount) and
+           not declaresUsefulAlpha(buffer)
+        {
+            result.setAlpha(255)
         }
 
         return result

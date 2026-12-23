@@ -1320,7 +1320,7 @@ retains the LLVM project licence.
 | `opus/hybrid.opus` | `audio/opus/opus-stereo-hybrid.opus` | `46a38b2e33b943ad20f313d2cdc331c6026da67f49da537d90495c9a1c183cf1` |
 | `pdf/jpeg.pdf` | `gui/pdf/pdfbox-jpeg-rgb.pdf` | `e4777c29ec90646d4e3c98f260926050badba2d19dc26f9cff565e47927f2565` |
 | `mp4/glint-aac-mjpeg.mp4`, `viewer.m4v`, `viewer.mov` | `video/mp4/glint-aac-mjpeg.mp4` | `3414695932df3598a24212796c46183a3cce46d7c81dba7b60eef6886047ab63` |
-| `mkv/generated-pgs.mkv` | `video/mkv/generated-pgs.mkv` | `e2003cf0de3b49da41ef455f8ad1398bd2ddbd2e27cd0378f5740dc28971f231` |
+| `mkv/pgs/generated-pgs.mkv` | `video/mkv/generated-pgs.mkv` | `e2003cf0de3b49da41ef455f8ad1398bd2ddbd2e27cd0378f5740dc28971f231` |
 | `h264/ffmpeg-h264-annexb-resized.h264` | `video/h264/ffmpeg-h264-annexb-resized.h264` | `14daacb7d7ef5936572ecaa7254c788f693985a2c9a560763633d3387e0b19f6` |
 | `mkv/ffmpeg-h264-two-aac.mkv`, `viewer.mkv` | `video/mkv/ffmpeg-h264-two-aac.mkv` | `36c7ad0fdee8156478589265ad51a3025d8c7822904fd504c82e7dd50bfd2c5d` |
 | `mp3/sample.mp3` | `audio/mp3/mp3-mono-16000.mp3` | `a834631631d8e8cbeb9a548fe33651ac52f0f5b0febb96c3463fecf13a6510bf` |

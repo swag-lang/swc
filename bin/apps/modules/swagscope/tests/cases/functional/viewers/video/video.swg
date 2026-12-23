@@ -2187,7 +2187,7 @@ func refreshPictureSubtitle(view: *Film.Panel)
 {
     var host: Testing.HeadlessHost
     host.setup(640, 400)
-    var result = openTestViewer(Film.viewerPlugin(), ref host.root, scopeTestFixturePath("mkv/generated-pgs.mkv"))
+    var result = openTestViewer(Film.viewerPlugin(), ref host.root, scopeTestFixturePath("mkv/pgs/generated-pgs.mkv"))
     let view   = assume cast(*Film.Panel, result.view)
     waitForVideoFrame(view)
     view.playing = false
@@ -2222,17 +2222,20 @@ func refreshPictureSubtitle(view: *Film.Panel)
     }
 
     // What the subtitle changes on screen lies in its place on the film.
+    view.dockStyle = .Center
+    host.root.applyLayout()
     let film          = view.imageView.contentRect()
     let origin        = view.imageView.surfaceRect()
-    let scale         = film.width / 320
+    let scaleX        = film.width / 320
+    let scaleY        = film.height / 200
     var left, top     = Swag.F32.Max
     var right, bottom = 0_f32
     for ref part in overlay.picture.parts
     {
-        left   = Math.min(left, origin.x + film.x + part.x * scale)
-        top    = Math.min(top, origin.y + film.y + part.y * scale)
-        right  = Math.max(right, origin.x + film.x + (part.x + part.image.width) * scale)
-        bottom = Math.max(bottom, origin.y + film.y + (part.y + part.image.height) * scale)
+        left   = Math.min(left, origin.x + film.x + part.x * scaleX)
+        top    = Math.min(top, origin.y + film.y + part.y * scaleY)
+        right  = Math.max(right, origin.x + film.x + (part.x + part.image.width) * scaleX)
+        bottom = Math.max(bottom, origin.y + film.y + (part.y + part.image.height) * scaleY)
     }
 
     let shown = host.render(ref host.root)
@@ -2245,11 +2248,20 @@ func refreshPictureSubtitle(view: *Film.Panel)
         for x in shown.width where shown.pixelColor(x, y) != bare.pixelColor(x, y)
         {
             changed += 1
-            Swag.require(x >= left - 2 and x <= right + 2 and y >= top - 2 and y <= bottom + 2)
+            Swag.require(x >= left - 2 and
+                         x <= right + 2 and
+                         y >= top - overlay.bottomObstruction - 2 and
+                         y <= bottom + 2)
         }
     }
 
     Swag.require(changed > 100)
+
+    // A film cut from a larger canvas keeps the size of its subtitles.
+    let cropped = Film.subtitleCanvasPlace({0, 100, 960, 400}, 1920, 1080)
+    Swag.require(cropped.x == 0 and cropped.y == 30 and cropped.width == 960 and cropped.height == 540)
+    let narrow = Film.subtitleCanvasPlace({0, 0, 1024, 576}, 720, 576)
+    Swag.require(narrow.width == 1024 and narrow.height == 576)
 
     // Nothing is shown between two cues.
     view.selectSubtitle(.Embedded, 0)
@@ -2269,6 +2281,8 @@ func refreshPictureSubtitle(view: *Film.Panel)
     let view   = assume cast(*Film.Panel, result.view)
     view.autoPlayPending = false
     waitForVideoFrame(view)
+    view.dockStyle = .Center
+    host.root.applyLayout()
     Swag.require(view.video.width() == 96 and view.video.height() == 64)
 
     // The stream stores pictures of 96x64, 64x80, 66x50, and 96x64 again.

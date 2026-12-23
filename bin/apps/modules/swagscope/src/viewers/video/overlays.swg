@@ -97,6 +97,24 @@ private func drawStringKeyline(painter: *Painter, x, y: f32, text: string, font:
     }
 }
 
+// Returns the place of the canvas a subtitle picture was drawn on, for a film shown in `film`.
+//
+// A canvas of standard definition covers the film whatever the shape of its pixels. A larger one has
+// square pixels, and shares its center with a film whose black borders were cut off.
+func subtitleCanvasPlace(film: Math.Rectangle, width, height: s32)->Math.Rectangle
+{
+    const MaxStandardWidth = 720
+    if width <= MaxStandardWidth
+    {
+        return film
+    }
+
+    let scale       = Math.max(film.width / width, film.height / height)
+    let shownWidth  = width * scale
+    let shownHeight = height * scale
+    return {film.horzCenter() - shownWidth * 0.5, film.vertCenter() - shownHeight * 0.5, shownWidth, shownHeight}
+}
+
 // Timed text, or a subtitle stored as a picture, painted over the film without taking part in input
 // or layout.
 struct SubtitleOverlay
@@ -212,7 +230,7 @@ impl SubtitleOverlay
             }
         }
 
-        let place  = .film.contentRect()
+        let place  = subtitleCanvasPlace(.film.contentRect(), .picture.canvasWidth, .picture.canvasHeight)
         let scaleX = place.width / .picture.canvasWidth
         let scaleY = place.height / .picture.canvasHeight
         var bottom = 0_f32
@@ -221,8 +239,7 @@ impl SubtitleOverlay
             bottom = Math.max(bottom, place.y + (part.y + part.image.height) * scaleY)
         }
 
-        let limit = .clientRect().height - .bottomObstruction
-        let lift  = .bottomObstruction > 0 ? Math.clamp(bottom - limit, 0, .bottomObstruction) : 0
+        let lift = Math.max(bottom - (.clientRect().height - .bottomObstruction), 0)
         context.painter.setInterpolationMode(.Linear)
         for ref part, index in .picture.parts
         {

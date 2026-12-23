@@ -355,15 +355,15 @@ SWC_TEST_BEGIN(CoffReader_FoldsIdenticalUnobservedFunctions)
         caller.bytes.appendLe32(0);
     };
     addFunction("leaf_a", "external", 1);
-    addFunction("leaf_b", "external", 1);        // the same function
+    addFunction("leaf_b", "external", 1); // the same function
     addFunction("caller_a", "leaf_a", 1);
-    addFunction("caller_b", "leaf_b", 1);        // the same once its callee folds
-    addFunction("other_target", "root", 1);      // another callee
-    addFunction("other_unwind", "external", 2);  // another unwind record
-    addFunction("observed_a", "external", 1);    // its address is stored
-    addFunction("observed_b", "external", 1);    // its address is computed
+    addFunction("caller_b", "leaf_b", 1);       // the same once its callee folds
+    addFunction("other_target", "root", 1);     // another callee
+    addFunction("other_unwind", "external", 2); // another unwind record
+    addFunction("observed_a", "external", 1);   // its address is stored
+    addFunction("observed_b", "external", 1);   // its address is computed
     addFunction("virtual_a", "external", 3);
-    addFunction("virtual_b", "external", 3);     // both only fill virtual tables
+    addFunction("virtual_b", "external", 3); // both only fill virtual tables
     addFunction("recursive_a", "recursive_a", 1);
     addFunction("recursive_b", "recursive_b", 1);
     for (const char* target : {"leaf_a", "leaf_b", "caller_a", "caller_b", "other_target", "other_unwind", "observed_a", "observed_b", "recursive_a", "recursive_b"})

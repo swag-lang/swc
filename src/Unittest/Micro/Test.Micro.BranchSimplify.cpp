@@ -3654,7 +3654,7 @@ SWC_TEST_BEGIN(BranchSimplify_RangeThatEntersAnArmIsOneCompare)
             if (inst.op == MicroInstrOpcode::OpBinaryRegImm && inst.ops(builder.operands())[2].microOp == MicroOp::Subtract)
                 ++subs;
         }
-        const bool     folds = kind == Kind::LowFirst || kind == Kind::HighFirst || kind == Kind::Signed;
+        const bool folds = kind == Kind::LowFirst || kind == Kind::HighFirst || kind == Kind::Signed;
         if (folds && (jumps != 1 || subs != 1))
             return Result::Error;
         if (!folds && subs != 0)

@@ -94,14 +94,18 @@ func readCut(gpu: IDevice, cut: *const GpuClusterCut, words: u64)->Array!{u32}
     return result
 }
 
-// Whether this build rounds every multiply and add once each, as the cut shader does: the release
-// preset lets the CPU fuse some of them, which moves a group's value by a few units in the last
-// place.
-const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
+// Whether the CPU and the cut shader on `device` round every operation alike. The release preset lets
+// the CPU fuse some multiplies and adds, which moves a group's value by a few units in the last
+// place. Vulkan leaves the last bits of a division and of a square root to the driver: the software
+// adapter rounds them as the CPU does, a GPU need not.
+func exactMath(device: *const VulkanDevice)->bool
+{
+    return device.softwareAdapter and not #run Swag.compiler().getBuildCfg()!.backend.math.fma
+}
 
 // The cut on the GPU equals the CPU's cut for every view: the value of every group, bit for bit
-// unless the CPU fused multiplies and adds, then within a millionth or so, the indices of the clusters of the wanted cut, and the
-// clusters drawn, wanted or with the resident clusters, and the clusters the resident views need
+// where [[exactMath]] holds, else within a millionth or so, the indices of the clusters of the wanted
+// cut, and the clusters drawn, wanted or with the resident clusters, and the clusters the resident views need
 // to stream, at the value of their group, under several patterns of residency.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
@@ -113,6 +117,7 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu:    IDevice = device
+    let exact = exactMath(device)
     var tables: ClusterCutTables
     defer tables.release(gpu)
     var cut: GpuClusterCut
@@ -191,7 +196,7 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
         {
             let gpuValue = cast #bit (f32, output[demandBase + cluster])
             Swag.require((value > 0) == (gpuValue > 0), "the GPU's cuts need other clusters")
-            Swag.require(gpuValue == value or (not ExactMath and Math.abs(gpuValue - value) <= value * 1e-5), "a cluster is needed at another value")
+            Swag.require(gpuValue == value or (not exact and Math.abs(gpuValue - value) <= value * 1e-5), "a cluster is needed at another value")
             if value > 0
             {
                 demanded += 1
@@ -210,7 +215,7 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
                 // A fused multiply-add of the CPU rounds once where the shader rounds twice; a
                 // difference of nearby terms can carry that unit to the sixth decimal.
                 let gpuValue = cast #bit (f32, output[base + group])
-                Swag.require(not ExactMath and Math.abs(gpuValue - value) <= value * 1e-5, "a group's value differs from the CPU cut")
+                Swag.require(not exact and Math.abs(gpuValue - value) <= value * 1e-5, "a group's value differs from the CPU cut")
                 contracted += 1
             }
 
@@ -267,7 +272,7 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
 
     Swag.require(mixed > 0, "no cut mixed levels")
     Swag.require(demanded > 0, "no view needs a cluster")
-    Console.printf("cluster cut: % views x 6 residency patterns, % group values (% apart by the CPU's fused multiply-adds), % groups the resident cuts refine, % drawn clusters, % mixed cuts, % needed clusters equal on the GPU\n",
+    Console.printf("cluster cut: % views x 6 residency patterns, % group values (% apart by their rounding), % groups the resident cuts refine, % drawn clusters, % mixed cuts, % needed clusters equal on the GPU\n",
                    views.count,
                    compared,
                    contracted,
@@ -293,6 +298,7 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
     let device = openTestDevice()
     defer closeTestDevice(device)
     let gpu:    IDevice = device
+    let exact = exactMath(device)
     var tables: ClusterCutTables
     defer tables.release(gpu)
     var cut: GpuClusterCut
@@ -319,7 +325,7 @@ const ExactMath = not #run Swag.compiler().getBuildCfg()!.backend.math.fma
     for value, group in refine
     {
         let gpuValue = cast #bit (f32, output[base + group])
-        Swag.require(gpuValue == value or (not ExactMath and Math.abs(gpuValue - value) <= value * 1e-5), "a group's value differs from the CPU cut")
+        Swag.require(gpuValue == value or (not exact and Math.abs(gpuValue - value) <= value * 1e-5), "a group's value differs from the CPU cut")
     }
 
     var cpuDrawn: Array!{u32}

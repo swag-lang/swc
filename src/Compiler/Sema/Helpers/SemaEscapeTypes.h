@@ -188,12 +188,12 @@ struct SemaEscapeSummaryEdge
 // One unresolved release forwarding, reduced to what closing the module's frees summaries needs.
 struct SemaEscapeFreesForwarding
 {
-    SymbolFunction*       caller              = nullptr;
-    const SymbolFunction* callee              = nullptr;
-    uint32_t              callerParamIndex    = 0;
-    uint32_t              calleeParamIndex    = 0;
-    bool                  callerIndirect      = false;
-    bool                  calleeIndirect      = false;
+    SymbolFunction*       caller           = nullptr;
+    const SymbolFunction* callee           = nullptr;
+    uint32_t              callerParamIndex = 0;
+    uint32_t              calleeParamIndex = 0;
+    bool                  callerIndirect   = false;
+    bool                  calleeIndirect   = false;
 
     explicit SemaEscapeFreesForwarding(const SemaEscapeSummaryEdge& edge) :
         caller(edge.caller),

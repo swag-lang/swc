@@ -317,7 +317,7 @@ using Core, Core.Math
             let before = cast(s32, moving.pixelColor(x, y).r)
             let after  = cast(s32, settled.pixelColor(x, y).r)
             traceGap += Math.abs(after - cast(s32, cached.pixelColor(x, y).r))
-            noise += Math.abs(after - cast(s32, later.pixelColor(x, y).r))
+            noise    += Math.abs(after - cast(s32, later.pixelColor(x, y).r))
             if after - before > 4
             {
                 dark += 1

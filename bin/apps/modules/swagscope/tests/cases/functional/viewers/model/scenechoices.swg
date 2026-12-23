@@ -13,7 +13,9 @@ func showCurrentCamera(host: *Testing.HeadlessHost, window: *ViewerWindow, view:
         Threading.Thread.sleep(10_ms)
         host.runFrames(1)
         let cooks = view.view!.cookStats()
-        let busy  = view.collectedCamera != view.cameraRevision or cooks.shaders.cooking or cooks.pipelines.cooking
+        let busy  = view.collectedCamera != view.cameraRevision or
+                    cooks.shaders.cooking or
+                    cooks.pipelines.cooking
         settled = busy ? 0 : settled + 1
     }
 

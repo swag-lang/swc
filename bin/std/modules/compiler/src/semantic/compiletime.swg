@@ -22,11 +22,11 @@ private struct Image
     sources:  Array!{u32}     // Function of the program each one comes from
     versions: Array!{u64}     // Version of each one when it was copied
     places:   HashTable!{u32, u32}     // Place of each function of the program
-    reached:  ReachedData     // Data that the functions reach
     place:    u64             // Where the first function writes the result
     size:     u64             // Bytes of its data, with the result
     dataSize: u64             // Bytes of the module data that belong to the program
     isPlain:  bool            // The result holds no address of a function
+    hasHosts: bool            // The functions use those of the host
 }
 
 // Reads the result of an evaluation from the memory of the interpreter.
@@ -239,12 +239,20 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
         inst.imm = moved + (inst.imm - place)
     }
 
-    image.place = moved
-    image.size  = moved + record.size
-    takeModuleData(program, ref image)
+    image.place    = moved
+    image.size     = moved + record.size
+    image.dataSize = program.module.data.count
+    image.module.interpreted = program.module.interpreted
+    if image.hasHosts
+    {
+        image.module.hosts = program.module.hosts
+    }
+
+    // Most evaluations read a few bytes of all that their data refers to.
+    let source = cast(*const Image, ref image)
+    let fill:        InterpreterFill = func|program, source|(running, target, offset, size) { fillData(program, source, running, target, offset, size) }
     var interpreter: Interpreter
-    let data  = InterpreterData{program.module.data.toSlice(), image.size, image.reached.parts.toSlice()}
-    let check = interpreter.loadParts(ref image.module, data)
+    let check  = interpreter.loadWith(ref image.module, image.size, fill)
     if not check.isValid()
     {
         // The code that uses a declaration already reported is not complete.
@@ -253,8 +261,7 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
 
     var memory: CompilerMemory
     defer memory.release()
-    bindHosts(program, ref interpreter)
-    bindContext(program, ref interpreter, ref memory)
+    bindHosts(program, ref image, ref interpreter, ref memory)
     let limit = Math.min(StepLimit, program.steps)
     interpreter.budget = Math.min(limit, ShortSteps)
     var result = interpreter.call(0, [])
@@ -263,11 +270,10 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     {
         // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again.
         optimizeModule(ref image.module, .Full)
-        discard interpreter.loadParts(ref image.module, data)
+        discard interpreter.loadWith(ref image.module, image.size, fill)
         memory.release()
         interpreter.forbidMemory()
-        bindHosts(program, ref interpreter)
-        bindContext(program, ref interpreter, ref memory)
+        bindHosts(program, ref image, ref interpreter, ref memory)
         interpreter.budget = limit
         let start = result.position
         result = interpreter.call(0, [])
@@ -292,6 +298,7 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
 
     var reader = ResultReader{program, ref interpreter, ref image, cast(u64, interpreter.dataAddress())}
     let offset = program.addData(record.size, record.align)
+    interpreter.touch(moved, record.size)
     if not reader.read(value.type, reader.start + moved, offset)
     {
         return body.reject(.SemaErrConstantStorageNotStatic, node)
@@ -301,8 +308,15 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
 }
 
 // Gives the interpreter the functions of the host that compute at compile time.
-private func bindHosts(program: *const Program, interpreter: *Interpreter)
+private func bindHosts(program: *Program, image: *const Image, interpreter: *Interpreter, memory: *CompilerMemory)
 {
+    markInterpreter(program, interpreter)
+    if not image.hasHosts
+    {
+        return
+    }
+
+    bindContext(program, interpreter, memory)
     for i in program.module.hosts.count
     {
         let call = runtimeCallOf(program, cast(u32, i))
@@ -321,12 +335,14 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
     var needed  = Swag.U64.Max
     var isPlain = image.isPlain
     var known   = 0_u64
+    var reached: Array!{IrRelocation}
     while i < image.module.functions.count
     {
         for j in image.module.functions[i].code.count
         {
             let inst = image.module.functions[i].code[j]
-            isPlain = isPlain and inst.op != .CallIndirect
+            isPlain        = isPlain and inst.op != .CallIndirect
+            image.hasHosts = image.hasHosts or inst.op == .CallHost or inst.op == .HostAddress
             if inst.op == .Call or inst.op == .FuncAddress
             {
                 // What only the data refers to is not expected to run.
@@ -359,8 +375,8 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
             while image.module.functions.count == i and known != program.module.data.count + program.module.relocations.count
             {
                 known = program.module.data.count + program.module.relocations.count
-                reachData(program, ref image.reached, image.module.functions.toSlice(), image.sources.toSlice(), image.place)
-                for ref relocation in image.reached.addresses where relocation.isFunction
+                reachData(program, ref reached, image.module.functions.toSlice(), image.sources.toSlice(), image.place)
+                for ref relocation in reached where relocation.isFunction
                 {
                     if isIncludable(program, cast(u32, relocation.target)) and
                        include(body, image, cast(u32, relocation.target), node) == NoValue
@@ -489,30 +505,36 @@ private func include(body: *Body, image: *Image, target: u32, node: NodeId)->u32
     return place
 }
 
-// Gives an image the data that its functions reach, with the addresses that it holds.
-private func takeModuleData(program: *Program, image: *Image)
+// Copies a part of the module data at `target`, with the addresses that it holds for `running`.
+private func fillData(program: *Program, image: *const Image, running: *Interpreter, target: [*] u8, offset, size: u64)
 {
-    image.module.hosts       = program.module.hosts
-    image.module.interpreted = program.module.interpreted
-    image.dataSize           = program.module.data.count
-    reachData(program, ref image.reached, image.module.functions.toSlice(), image.sources.toSlice(), image.place)
-    image.reached.parts.add(IrVariable{image.place, image.size - image.place})
-    for ref relocation in image.reached.addresses
-    {
-        var copy = deref relocation
-        if copy.isFunction
-        {
-            // One that is being written cannot be called yet: its address is not a function.
-            let place = image.places.tryFind(cast(u32, copy.target))
-            if place == null
-            {
-                continue
-            }
+    let count = offset < image.dataSize ? Math.min(size, image.dataSize - offset) : 0_u64
+    Memory.copy(target, program.module.data.storage() + offset, count)
+    Memory.clear(target + count, size - count)
 
-            copy.target = place.value
+    // An address can start before the part, and end after it.
+    let end   = offset + count
+    var place = program.nextAddress(offset - Math.min(offset, 7), end)
+    while place < end
+    {
+        let relocation = unwrap program.relocationAt(place)
+        var address    = 0_u64
+        if not relocation.isFunction
+        {
+            address = cast(u64, running.dataAddress(relocation.target))
+        }
+        else if let known = image.places.tryFind(cast(u32, relocation.target))
+        {
+            address = running.functionAddress(known.value)
         }
 
-        image.module.relocations.add(copy)
+        // The address of a function that is being written is not one yet: it cannot be called.
+        for i in 8_u64 where address != 0 and place + i >= offset and place + i < end
+        {
+            target[place + i - offset] = cast(u8, (address >> cast(u32, i * 8)) & 0xFF)
+        }
+
+        place = program.nextAddress(place + 1, end)
     }
 }
 
@@ -708,6 +730,7 @@ impl ResultReader
             }
 
             .room -= size
+            .run.touch(address - #wrap .start, size)
             let place = .program.addData(Math.max(size, 1), Math.max(cast(u64, types.get(type).align), 1))
             if not .read(type, address, place)
             {
@@ -777,6 +800,7 @@ impl ResultReader
                 }
 
                 .room -= count * size
+                .run.touch(offset, count * size)
                 if isText
                 {
                     place = .program.addText(Swag.makeString(cast([*] const u8, address), count))

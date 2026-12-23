@@ -548,6 +548,17 @@ func contextPlace(program: *Program, name: string)->u64
     return symbol.state == .Done ? symbol.value.bits : Swag.U64.Max
 }
 
+// Tells a program that the compiler runs it.
+func markInterpreter(program: *Program, interpreter: *Interpreter)
+{
+    let place = contextPlace(program, "__isCompiler")
+    if place != Swag.U64.Max
+    {
+        interpreter.touch(place, 1)
+        deref cast(*u8, interpreter.dataAddress(place)) = 1
+    }
+}
+
 // Gives the interpreter the functions of [[ContextHostText]].
 func bindContext(program: *Program, interpreter: *Interpreter, memory: *CompilerMemory)
 {
@@ -559,13 +570,6 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
     }
 
     let kindAt = contextPlace(program, "__messageKind")
-    let markAt = contextPlace(program, "__isCompiler")
-    if markAt != Swag.U64.Max
-    {
-        // Tells the program that the compiler runs it.
-        deref cast(*u8, interpreter.dataAddress(markAt)) = 1
-    }
-
     for ref host, i in program.module.hosts
     {
         let index = cast(u32, i)
@@ -611,6 +615,7 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
                 column: cast(u32, call.arguments[6])}
             if kindAt != Swag.U64.Max
             {
+                call.interpreter.touch(kindAt, 1)
                 message.kind = deref cast(*const u8, call.interpreter.dataAddress(kindAt))
             }
 

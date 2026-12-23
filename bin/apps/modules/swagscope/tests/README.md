@@ -1044,6 +1044,8 @@ artwork or image data; these generated fixtures are covered by this repository's
   `cfe6197524baa6adb1b22e1b936e9181f63e9f3b95ab7ebb37d2ff8942a95217`
 - `psd/imageset-layers-0.psd` SHA-256
   `d76ff457b41cfe93cfd3e565758c7c3c1fbc4148d9b7cd27eb47672c3f9628cc`
+- `psd/layers-masks.psd` (procedural layers with masks, copied from the Pixel corpus) SHA-256
+  `ac5e514a296da6bc4ab91551f95f916dca460e06067d90930977ff2086c0c8e4`
 - `exr/imageset-parts.exr` SHA-256
   `d0c74f53fa0e890be2c3e44ae97c6fcd723dee9d1f3af8b4c10ad6c28096ebf7`
 
@@ -1082,6 +1084,7 @@ fixture. All files are covered by this repository's licence.
 | `gif/imageset-animation.gif` | 3-frame GIF, finite loop | `ed479475b49a2818b30a4a576acf79d6668835ce329d8549e5f796dc07e60d72` |
 | `webp/imageset-animation.webp` | 3-frame lossless animated WebP, finite loop | `b1538f8713ebd4a3012619c7f1a4312db6a027593a82e5f926e83479e88f78e3` |
 | `ico/imageset-icons.ico` | ICO with 16×16, 32×32 and 48×48 images | `6cf63dcc6c5741436a6368bed1ca6cf6e93a647abbbf311edc1e0aa02b2c9ac5` |
+| `icns/generated-icons.icns` | ICNS with eleven icons from 16×16 to 128×128, the Pixel fixture of the same name | `ad04fa648a00f16c2edca63871eeda33c1157998fec81f5bc600300e6ad67a40` |
 | `tiff/imageset-pages-raw.tiff` | 3 raw RGB pages with varying dimensions | `91bce2e96af18248cf379e4bf8c3ba3535a9576a908192655cfe70ae2b768bf8` |
 
 Audio and video `viewer.*` files likewise copy the corresponding fixtures in the standard Audio

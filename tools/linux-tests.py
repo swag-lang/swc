@@ -14,7 +14,7 @@ import time
 
 
 from tool import (SOURCE_SUITES, WORKSPACES, COMPILER_SUITES, Stage, cpp_stage, tagged_modules,
-                  module_names, module_stage, source_stages, workspace_stages)
+                  module_names, module_stage, source_stages, workspace_stages, VULKAN_TAG, vulkan_environment)
 
 
 def probe_capabilities():
@@ -268,15 +268,8 @@ def main():
     (scratch / 'logs').mkdir()
     environment = os.environ.copy()
     environment.update(TMPDIR=str(scratch / 'temp'), SWAG_PATH=str(tree))
-    # Vulkan integrations render on the Mesa CPU driver, lavapipe, unless the caller chose drivers.
-    lavapipe = Path('/usr/share/vulkan/icd.d/lvp_icd.json')
-    if any(tag.startswith('integration.renderer.vulkan') for tag in args.test_tag) and lavapipe.exists() \
-            and not environment.get('VK_ICD_FILENAMES') and not environment.get('VK_DRIVER_FILES'):
-        environment['VK_DRIVER_FILES'] = str(lavapipe)
-    # Devices that Prism opens for itself, as a View does, run under the validation layer too, and
-    # stop the test on any message.
-    if any(tag.startswith('integration.renderer.vulkan') for tag in args.test_tag) and 'SWAG_PRISM_VALIDATION' not in environment:
-        environment['SWAG_PRISM_VALIDATION'] = '1'
+    if any(tag.startswith(VULKAN_TAG) for tag in args.test_tag):
+        environment = vulkan_environment(environment)
     if environment.get('SWAG_GOLDEN_CONTINUE') == '1':
         parser.error('SWAG_GOLDEN_CONTINUE=1 hides golden failures; unset it before running tests')
     stages = plan(args, tree, compiler, dev_compiler, output_root=scratch)

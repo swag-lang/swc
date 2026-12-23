@@ -750,7 +750,10 @@ private impl Decoder
 
         // The display range depends on every sample of the page.
         let whole = page.usesDisplayRange(ref directory, options)
-        .regions.add(upright and not whole and (raw or reader.blockCount() > 1))
+
+        // One region expands every block that it touches, which must stay cheaper than the page.
+        let small = reader.blockCount() > 1 and reader.blockWidth * reader.blockHeight <= 128 * 1024 * 1024
+        .regions.add(upright and not whole and (raw or small))
         .previews.add(upright and
                       raw and
                       not reader.tiled and

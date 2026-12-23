@@ -30,7 +30,7 @@ using Core, Gui, Viewers
     completeTextReads(ref host, view)
     window.sendCommandEvent("scope.text.log.show")
     completeViewerBackgroundLoad(ref host, ref view.logNavigation.load)
-    window.sendCommandEvent("scope.text.log.goToTime", ["--time=2024-05-01 11:30:00"])
+    window.sendCommandEvent("scope.text.log.goToTime", ["time: 2024-05-01 11:30:00"])
     completeTextReads(ref host, view)
     discard host.render(window)
     let events = unwrap view.logNavigation.events

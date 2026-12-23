@@ -52,19 +52,6 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   in slide and reading views and unsupported effects are named.
 - Related: app.scope.pptx.002
 
-### app.scope.pptx.005 — Decode requested slides in large presentations
-
-- Evidence: the viewer can display the first visible slide while the worker decodes later slides.
-  It still walks the entire presentation and retains all decoded slide content before the full
-  deck can be navigated or printed, and the declared slide list is capped at 200 items.
-- Next: index slide paths and visibility separately, then load the selected slide and its visible
-  previews on demand. Share layout, master and theme data across loads of the same file revision.
-  Defer notes and full-deck printing work to their respective consumers.
-- Done when: opening the first slide does not decode content from unrelated slides, a distant
-  slide is directly reachable, and slide memory is bounded by the active view and preview cache.
-  Cancellation, hidden slides, saved positions and printing honor the same declared slide order.
-- Related: app.scope.odp.002, app.scope.viewers.004, app.scope.viewers.009
-
 ### app.scope.pptx.006 — Add a full-screen reading mode
 
 - Evidence: the shared shell has full screen. The presentation panel has title/gallery navigation,
@@ -72,7 +59,6 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   and hidden-slide behavior.
 - Next: add a full-screen read-only mode with keyboard navigation, Escape to return, and the current notes/navigation behavior preserved.
 - Done when: a reader can start at the selected slide, advance and go back through the deck in full screen, and exit without losing the selected slide.
-- Related: app.scope.pptx.005
 
 ### app.scope.pptx.008 — Draw the remaining metafile records of slides
 
@@ -145,7 +131,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   reading choice and resolve supported internal links against the source order.
 - Done when: default playback follows authored visible order, the reader can inspect hidden
   slides and sections on request, and links, page addresses and the reading position stay stable.
-- Related: app.scope.pptx.005, app.scope.pptx.006
+- Related: app.scope.pptx.006
 
 ### app.scope.pptx.012 — Search slide text and speaker notes across a deck
 
@@ -158,7 +144,6 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   with targets that identify slide ID and text region.
 - Done when: PPTX and ODP can search slide text and notes independently, selecting a result opens
   the intended slide/region, and searching in a large deck preserves cancellation and lazy loads.
-- Related: app.scope.pptx.005, app.scope.odp.002
 
 ### app.scope.pptx.013 — Render remaining background fills and master decorations
 

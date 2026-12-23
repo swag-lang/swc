@@ -13,8 +13,8 @@ line. Perfetto counter tracks use the recorded units and display individual samp
 Hover for the exact value and timestamp. Drag on the time ruler to read the recorded minimum and
 maximum in each expanded counter track. Collapse a track to give it the same height as a slice
 track. `scope.trace.listCounterSeries` lists the tracks and
-`scope.trace.getCounterRange --track INDEX` returns the minimum, maximum and sample count for
-the measured range or visible interval. Pass both `--start-us` and `--end-us` to query an
+`scope.trace.getCounterRange track: INDEX` returns the minimum, maximum and sample count for
+the measured range or visible interval. Pass both `startUs:` and `endUs:` to query an
 explicit range. Both endpoints include samples at that time.
 
 Select an event or flow marker to see its upstream and downstream dependencies. Arrows connect
@@ -24,7 +24,7 @@ the current zoom. The inspector indicates when an endpoint is missing from the c
 Chrome Trace Event links come from scoped `s`, `t` and `f` records or explicit
 `bind_id`, `flow_in` and `flow_out` on timed events. Native Perfetto links use the Trace
 Processor flow table. Run `scope.trace.getDependencies` for the selected event and
-`scope.trace.followDependency --link INDEX` to follow one of its links.
+`scope.trace.followDependency link: INDEX` to follow one of its links.
 
 ## Online movie posters and music covers
 
@@ -124,13 +124,13 @@ are restored automatically after a graphics device reset.
 
 ## Search indexed files
 
-Use the Lens or command interface to run `scope.files.index --root FOLDER`.
+Use the Lens or command interface to run `scope.files.index root: FOLDER`.
 Indexing runs in the background. Read `scope.files.indexStatus` to see the
 current root, progress state and unreadable directory count. Once the index is
-ready, `scope.files.search --text NAME` returns the total number of matching
-names and up to 200 paths. The optional `--limit` accepts up to 1000 paths.
+ready, `scope.files.search text: NAME` returns the total number of matching
+names and up to 200 paths. The optional `limit:` accepts up to 1000 paths.
 
-A query can combine these terms, in the Lens as in `--text`:
+A query can combine these terms, in the Lens as in `text:`:
 
 | Query | Finds |
 |---|---|
@@ -152,7 +152,7 @@ records with parallel metadata queries and hard-link enumeration. If volume
 access fails, it uses the directory scan. Inaccessible entries are omitted
 and their parent folders are counted as unreadable. The completed status
 identifies the method used. Use
-`scope.files.index --root FOLDER --refresh` to force a rebuild. Disk Usage
+`scope.files.index root: FOLDER refresh: true` to force a rebuild. Disk Usage
 shares these snapshots and labels saved results until Refresh Scan verifies
 them. A refresh also replaces the saved snapshot when all directories could
 be read.
@@ -167,7 +167,7 @@ The elevated instance holds its file index in memory.
 In Explorer, use **Analyze Space in This Folder** from the folder's context menu or the lens.
 **Analyze Disk Space…** in the lens opens a volume picker. To analyze one or more paths
 directly, use `swagscope --location-viewer=diskusage FOLDER [FOLDER ...]` or the command
-`scope.location.openDiskusage --paths FOLDER [FOLDER ...]`.
+`scope.location.openDiskusage paths: FOLDER [FOLDER ...]`.
 
 The viewer scans in the background and publishes results as directories finish. Pause, resume,
 stop and refresh act on the scan. The disk reads, aggregation, result sorting and report writes
@@ -582,7 +582,7 @@ are also available.
   XPS, Visio VSDX, Project MSPDI, and Swag Chunk Containers. A mail message shows its envelope,
   plain text and attachments, never its HTML, remote resources or attachment content; for Outlook
   and TNEF files they come from the MAPI properties and the `.msg` mini stream. Extract Attachments… (the
-  structure menu, or `scope.binary.extractAttachments --folder <path>`) writes the decoded attachments of any
+  structure menu, or `scope.binary.extractAttachments folder: <path>`) writes the decoded attachments of any
   of these messages, up to 256 files and 64 MiB, into a folder: a file already there is kept, and two
   attachments of one name are numbered. Unknown files still receive signature, size, and entropy
   analysis. Shared search indexes every decoded report column and reveals folded matches by

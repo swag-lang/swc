@@ -6,16 +6,8 @@ using Core
 // Shared bounded ODF package identity and encryption check before any content is read.
 func openPackage(fileName, mediaType, invalid, tooLarge, encrypted: string)->Archive.Zip fail
 {
-    if (try File.info(fileName)).size > 64 * 1024 * 1024
-    {
-        fail Errors.UnsupportedFormatError{tooLarge}
-    }
-
+    // The directory reader bounds the member count, and each part reader bounds what it expands.
     let archive = try Archive.Zip.load(fileName)
-    if archive.entries.count > 4096
-    {
-        fail Errors.UnsupportedFormatError{tooLarge}
-    }
 
     let mime = archive.tryFindEntry("mimetype")
     if mime

@@ -264,7 +264,7 @@ struct AppStrings
     help_SelectVault:   string = "Select a known container in the Swag Vault window."
     args_OpenFile:      string = "An absolute container path. With an empty argument, Swag Vault opens the file picker."
     args_SelectVault:   string = "The absolute path of a container already listed in Swag Vault."
-    args_IdleTimeout:   string = "Use --minutes with 5, 15, 30 or 60."
+    args_IdleTimeout:   string = "Use minutes: with 5, 15, 30 or 60."
 }
 
 private const FrenchStringsName = "lang/fr/vault.tweak"

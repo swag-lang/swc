@@ -199,8 +199,7 @@ impl SheetStrip
 
     private mtd selectSheet(index: u64)
     {
-        let option = Format.toString("--sheet=%", index + 1)
-        .commandTarget.sendCommandEvent(WorkbookCommands.Sheet, [option.toString()])
+        .commandTarget.sendCommand!{SheetOptions}(WorkbookCommands.Sheet, {sheet: index + 1})
     }
 
     // Offers the sheets the line has no room for, and shows the one chosen.
@@ -213,7 +212,7 @@ impl SheetStrip
             {
                 for index, i in me.sheets where index == sheet
                 {
-                    let option = Format.toString("--sheet=%", sheet + 1)
+                    let option = Format.toString("sheet: %", sheet + 1)
                     .addItem(me.names[i].text(), WorkbookCommands.Sheet).setArguments([option.toString()])
                 }
             }

@@ -53,10 +53,18 @@ func pinVideoFrame(view: *Film.Panel, index: u64)
     }
 
     Swag.require(not view.awaitingFrame and view.frameIndex == index)
-    view.elapsed = index == 0 ? 0 : view.frameSeconds(index)
+    holdVideoClock(view)
+    Swag.require(not view.playing and view.frameIndex == index)
+}
+
+// Stops the clock of a film on its current picture and draws that time, whether it plays or not. A film that
+// plays otherwise moves its time cursor by however long the test takes to paint.
+func holdVideoClock(view: *Film.Panel)
+{
+    view.clock.reset()
+    view.elapsed = view.frameIndex == 0 ? 0 : view.frameSeconds(view.frameIndex)
     view.refreshTime()
     view.timeline.setValueWithoutGesture(cast(f32, view.elapsed))
-    Swag.require(not view.playing and view.frameIndex == index)
 }
 
 // Opens a track choice through the command a reader can use from the lens.

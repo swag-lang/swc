@@ -48,7 +48,7 @@ using Core, Gui
         Swag.require(accepted)
         journey.waitFor("Places shown", func|explorer|()->bool => explorer.showingPlaces())
         Swag.require(crumb.mouseCapture() == null)
-        Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", destination)]))
+        Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("path: %", destination)]))
         Swag.require(not explorer.scroll.isLocallyVisible() and not explorer.list.isLocallyVisible())
         journey.waitFor("destination gallery ready", func|explorer, destination|()->bool
         {

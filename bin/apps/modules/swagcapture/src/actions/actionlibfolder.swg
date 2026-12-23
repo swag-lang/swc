@@ -13,7 +13,7 @@ impl ActionLibFolder
     const Open       = "capture.library.openFolder"
 }
 
-private struct LibraryFolderOptions
+struct LibraryFolderOptions
 {
     path: String
 }
@@ -42,7 +42,8 @@ impl IActionUI for ActionLibFolder
             if cxt.id == ActionLibFolder.Open
             {
                 evt.help             = "Browse the given folder in the capture library."
-                evt.argumentHelp     = "Use --path with the absolute path of an existing directory."
+                evt.argumentHelp     = "Use path: with the absolute path of an existing directory."
+                evt.argumentType     = #typeof(LibraryFolderOptions)
                 evt.argumentRequired = true
             }
 
@@ -85,13 +86,13 @@ impl IActionUI for ActionLibFolder
 
         case .Open:
             var options: LibraryFolderOptions
-            if cxt.arguments.count == 1 and not CommandLine.isOption(cxt.arguments[0], {})
+            if cxt.arguments.count == 1 and not Commands.isNamed(#typeof(LibraryFolderOptions), cxt.arguments[0])
             {
                 options.path = cxt.arguments[0]
             }
             else
             {
-                discard catch CommandLine.parse(ref options, cxt.arguments) { return true; }
+                discard catch Commands.parse(ref options, cxt.arguments) { return true; }
             }
 
             if not options.path.isEmpty() and Directory.exists(options.path)

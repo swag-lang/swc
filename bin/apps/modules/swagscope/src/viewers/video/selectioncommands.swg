@@ -18,7 +18,7 @@ namespace FilmCommands
     const RedoSeek        = "scope.video.redoSeek"
 }
 
-private struct VolumeOptions
+struct VolumeOptions
 {
     #[CommandLine.ArgParams(help: "Volume, from 0 to 100.")]
     percent: u32
@@ -27,19 +27,19 @@ private struct VolumeOptions
     step: s32
 }
 
-private struct SpeedOptions
+struct SpeedOptions
 {
     #[CommandLine.ArgParams(help: "Playback speed, such as 1.5.")]
     rate: f64
 }
 
-private struct AudioOptions
+struct AudioOptions
 {
     #[CommandLine.ArgParams(help: "Number of the audio track, from 1.")]
     track: u32
 }
 
-private struct SubtitleOptions
+struct SubtitleOptions
 {
     #[CommandLine.ArgParams(help: "Where the subtitles come from.")]
     source: SubtitleSource
@@ -48,7 +48,7 @@ private struct SubtitleOptions
     track: u32
 }
 
-private struct SubtitleStyleOptions
+struct SubtitleStyleOptions
 {
     #[CommandLine.ArgParams(help: "Font of the subtitles.")]
     font: SubtitleFont
@@ -74,7 +74,7 @@ impl Panel
     mtd setNamedVolume(arguments: [..] const string)
     {
         var options: VolumeOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if parsed.isSet(ref options.percent) and
            not parsed.isSet(ref options.step) and
            options.percent <= 100
@@ -90,7 +90,7 @@ impl Panel
     mtd setNamedSpeed(arguments: [..] const string)
     {
         var options: SpeedOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if Slice.contains(Viewer.PlaybackRates, options.rate)
         {
             .setPlaybackRate(options.rate)
@@ -100,7 +100,7 @@ impl Panel
     mtd selectNamedAudioTrack(arguments: [..] const string)
     {
         var options: AudioOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if options.track and options.track <= .video.audioTrackCount()
         {
             catch .selectAudioTrack(options.track - 1) as error { .services.failed(me, Viewer.failureText(error)) }
@@ -110,7 +110,7 @@ impl Panel
     mtd selectNamedSubtitle(arguments: [..] const string)
     {
         var options: SubtitleOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if not parsed.isSet(ref options.source)
         {
             return
@@ -139,7 +139,7 @@ impl Panel
     mtd setNamedSubtitleStyle(arguments: [..] const string)
     {
         var options: SubtitleStyleOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if parsed.isSet(ref options.delay) and (not Math.isFinite(options.delay) or Math.abs(options.delay) > MaxSubtitleDelay)
         {
             return
@@ -184,7 +184,7 @@ impl Panel
     mtd describeSubtitleStyleCommands(entries: *Viewer.LensEntries)
     {
         let local = texts()
-        entries.addArgumentCommand(FilmCommands.SubtitleStyle, local.ui_SubtitleAppearance, .Appearance, func|view = me|(args) { view.setNamedSubtitleStyle(args) }, list: false, argumentHelp: "Use --font, --size, --effect, --position or --color with a style name, or --delay with a number of seconds.", argumentType: SubtitleStyleOptions)
+        entries.addArgumentCommand(FilmCommands.SubtitleStyle, local.ui_SubtitleAppearance, .Appearance, func|view = me|(args) { view.setNamedSubtitleStyle(args) }, list: false, argumentHelp: "Use font, size, effect, position or color: with a style name, or delay: with a number of seconds.", argumentType: SubtitleStyleOptions)
         if entries.prefix == .Line or (entries.prefix == .None and entries.query.isEmpty())
         {
             return
@@ -228,7 +228,7 @@ impl Panel
 
         if .subtitleDelay != 0
         {
-            entries.addInvocation(FilmCommands.SubtitleStyle, ["--delay=0"], local.ui_SubtitleDelayReset, .Update)
+            entries.addInvocation(FilmCommands.SubtitleStyle, ["delay: 0"], local.ui_SubtitleDelayReset, .Update)
         }
     }
 
@@ -242,7 +242,7 @@ impl Panel
                                    func|view = me|(args) { view.setNamedSpeed(args) },
                                    disabled: not ready,
                                    list: false,
-                                   argumentHelp: "Use --rate with a supported playback multiplier, for example --rate=1.5.",
+                                   argumentHelp: "Use rate: with a supported playback multiplier, for example rate: 1.5.",
                                    argumentType: SpeedOptions)
         entries.addArgumentCommand(FilmCommands.Audio,
                                    local.cmd_AudioTrack,
@@ -250,7 +250,7 @@ impl Panel
                                    func|view = me|(args) { view.selectNamedAudioTrack(args) },
                                    disabled: not ready,
                                    list: false,
-                                   argumentHelp: "Use --track with a one-based audio track number.",
+                                   argumentHelp: "Use track: with a one-based audio track number.",
                                    argumentType: AudioOptions)
         entries.addArgumentCommand(FilmCommands.Subtitle,
                                    local.cmd_Subtitles,
@@ -258,9 +258,9 @@ impl Panel
                                    func|view = me|(args) { view.selectNamedSubtitle(args) },
                                    disabled: not ready,
                                    list: false,
-                                   argumentHelp: "Use --source=Off, Embedded, or Sidecar and supply a one-based --track for Embedded or Sidecar.",
+                                   argumentHelp: "Use source: with Off, Embedded, or Sidecar and supply a one-based track: for Embedded or Sidecar.",
                                    argumentType: SubtitleOptions)
-        entries.addArgumentCommand(FilmCommands.Volume, appStrings().ui_Volume, .Volume, func|view = me|(args) { view.setNamedVolume(args) }, disabled: not ready, list: false, argumentHelp: "Use --percent with a volume from 0 to 100, or --step=1 or --step=-1 to raise or lower it.", argumentType: VolumeOptions)
+        entries.addArgumentCommand(FilmCommands.Volume, appStrings().ui_Volume, .Volume, func|view = me|(args) { view.setNamedVolume(args) }, disabled: not ready, list: false, argumentHelp: "Use percent: with a volume from 0 to 100, or step: 1 or step: -1 to raise or lower it.", argumentType: VolumeOptions)
         if not ready or entries.prefix == .Line or (entries.prefix == .None and entries.query.isEmpty())
         {
             return
@@ -290,13 +290,13 @@ impl Panel
             entries.addOptionInvocation(FilmCommands.Audio, "track", Format.toString("%", index + 1), title, .AudioTracks, checked: index == .audioTrackIndex)
         }
 
-        entries.addInvocation(FilmCommands.Subtitle, ["--source=Off"], Format.toString("% · %", local.ui_OptionSubtitles, local.ui_SubtitleOff), .Wrap, checked: .subtitleSource == .Off)
+        entries.addInvocation(FilmCommands.Subtitle, ["source: Off"], Format.toString("% · %", local.ui_OptionSubtitles, local.ui_SubtitleOff), .Wrap, checked: .subtitleSource == .Off)
         for index in .embeddedSubtitleCount()
         {
-            let token = Format.toString("--track=%", index + 1)
+            let token = Format.toString("track: %", index + 1)
             let title = Format.toString("% · %", local.ui_OptionSubtitles, subtitleTrackTitle(index, .embeddedSubtitleTags(index).name))
             entries.addInvocation(FilmCommands.Subtitle,
-                                  ["--source=Embedded", token.toString()],
+                                  ["source: Embedded", token.toString()],
                                   title,
                                   .Wrap,
                                   checked: .subtitleSource == .Embedded and index == .subtitleTrackIndex)
@@ -304,10 +304,10 @@ impl Panel
 
         for track, index in .subtitleOverlay.sidecars
         {
-            let token = Format.toString("--track=%", index + 1)
+            let token = Format.toString("track: %", index + 1)
             let title = Format.toString("% · %", local.ui_OptionSubtitles, subtitleTrackTitle(cast(u32, index), track.displayName()))
             entries.addInvocation(FilmCommands.Subtitle,
-                                  ["--source=Sidecar", token.toString()],
+                                  ["source: Sidecar", token.toString()],
                                   title,
                                   .Wrap,
                                   checked: .subtitleSource == .Sidecar and index == .subtitleTrackIndex)

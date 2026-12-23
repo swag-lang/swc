@@ -64,9 +64,9 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
     window.lens.open(Format.toString(">%", appStrings().cmd_GoToSearchMatch))
     Swag.require(window.lens.chosenEntry()!.commandId() == ViewerCommands.SearchMatch)
     window.lens.close()
-    window.sendCommandEvent(ViewerCommands.SearchMatch, ["--match=invalid"])
+    window.sendCommandEvent(ViewerCommands.SearchMatch, ["match: invalid"])
     Swag.require(window.searchIndex == 0)
-    window.sendCommandEvent(ViewerCommands.SearchMatch, ["--match", "2"])
+    window.sendCommandEvent(ViewerCommands.SearchMatch, ["match:", "2"])
     Swag.require(not pane.isLocallyVisible() and window.searchIndex == 1)
 }
 
@@ -446,14 +446,14 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
     let choice = unwrap window.lens.chosenEntry()
     Swag.require(choice.commandId() == ViewerSearchResults.ContextCommand and
                  choice.arguments.count == 1 and
-                 choice.arguments[0] == "--radius=48")
+                 choice.arguments[0] == "radius: 48")
     window.lens.close()
-    window.sendCommandEvent(ViewerSearchResults.ContextCommand, ["--radius", "24"])
+    window.sendCommandEvent(ViewerSearchResults.ContextCommand, ["radius:", "24"])
     completeResultRows(ref host, pane)
     checkContext(24)
-    window.sendCommandEvent(ViewerSearchResults.ContextCommand, ["--radius=7"])
+    window.sendCommandEvent(ViewerSearchResults.ContextCommand, ["radius: 7"])
     checkContext(24)
-    window.sendCommandEvent(ViewerSearchResults.ContextCommand, ["--radius=12"])
+    window.sendCommandEvent(ViewerSearchResults.ContextCommand, ["radius: 12"])
     completeResultRows(ref host, pane)
     checkContext(12)
 

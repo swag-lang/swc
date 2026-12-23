@@ -153,7 +153,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
 
 // Generated local scenes exercise cube shading, alpha masks, and blended surfaces through the
 // visibility buffer.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()
@@ -268,7 +268,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
 
 // A storage range can hold the decoded pixels of a view while its software tail needs more.
 // A larger view exceeds the range even for the hardware resolve. Both still draw every surface.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()
@@ -331,7 +331,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect Prism.VulkanDevice.open({validation: true, shaderFallbacks: true})
+    let device = openTestDevice({validation: true, shaderFallbacks: true})
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})
@@ -439,7 +439,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
 }
 
 // Joint capture preserves cutout coverage and normal-mapped shading.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

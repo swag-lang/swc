@@ -49,8 +49,9 @@ ships; history lives in Git, not here.
 ### std.pixel.image.019 — Embedded ICC profiles have limited color management
 
 - Evidence: the opt-in sRGB conversion handles only simple power-curve matrix RGB and D50 gray
-  profiles. Sampled curves, general parametric curves, LUTs, other gray white points and output
-  targets beyond sRGB remain open. Little CMS exposes explicit input and output profiles, tone
+  profiles. `Icc.InkProfile` converts CMYK through lut8, lut16 and lutAToB tables, for PSD only.
+  Sampled curves, general parametric curves and LUTs of RGB, CMYK profiles of the other formats, other
+  gray white points and output targets beyond sRGB remain open. Little CMS exposes explicit input and output profiles, tone
   curves and multistage pipelines. [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
 - Next: add sampled and parametric curves and a bounded LUT transform. Define how decode attaches
   ICC data to the shared color-space contract and when conversion is requested.
@@ -270,21 +271,18 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.068 — Preserve Photoshop layer masks and blend state
+### std.pixel.image.068 — Preserve Photoshop spot channels and effect settings
 
-- Evidence: `Psd.Decoder` exposes every raster layer with its own transparency, and skips the mask
-  channels -2 and -3, the blend mode, the opacity and the visibility flag of each layer record.
-  Spot channels and effects are ignored without a descriptor. CMYK converts without the embedded
-  profile. Only 8-bit RGB composites lose the white matte of a marked transparency channel, as in the
-  [RetroArch Ozone cursor](https://raw.githubusercontent.com/libretro/retroarch-assets/b44ba03e1b9191d290f5d64ab474e18bc6b261f8/src/ozone/cursor_static_dark.psd).
-  [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)
-  Any fourth composite plane is used as transparency, even when the layer count is positive and the
-  plane is a saved selection, so `lena-rgbxx.psd` of the FATE suite loses part of its picture.
-- Next: expose layer visibility, masks and blend information as descriptors, then decode a
-  masked RGB layer and an ICC-tagged CMYK composite.
-- Done when: an inspector can select a layer or its mask and read original bounds and blend
-  state, a tagged CMYK preview matches the reference conversion within tolerance, and
-  unsupported effects remain visible as unsupported descriptors.
+- Evidence: `Psd.Decoder` exposes layers, masks and their blend state, and matches psd-tools on its test
+  documents. [[Pixel.ImageLayerState]] only tells that a layer has effects, or a mask density or
+  feather, without their settings. Saved selections and spot channels of the composite are dropped
+  without a descriptor, and multichannel documents are refused. Merged transparency of 32-bit and
+  CMYK composites keeps any white matte, because no reference document showed how it is stored.
+  [psd-tools](https://github.com/psd-tools/psd-tools)
+- Next: expose each extra composite channel as a named frame, with the color and opacity that
+  resource 1007 or 1077 gives to a spot ink.
+- Done when: an inspector can select a saved selection or a spot channel by name, and a multichannel
+  document opens as its inks.
 - Related: std.pixel.image.019
 
 ### std.pixel.image.072 — Shape SVG text on a referenced path
@@ -340,23 +338,6 @@ ships; history lives in Git, not here.
   text style, coordinates and clipping. A missing rasterizer or invalid viewport leaves
   the remaining vector drawing visible.
 - Related: std.gui.html.009, std.pixel.image.077
-
-### std.pixel.image.079 — Match descendant selectors and selector lists in SVG stylesheets
-
-- Evidence: the Tauri architecture SVG colors its groups with `#container .cluster rect`
-  and its nodes with a list of descendant selectors. Scope renders the original groups
-  black. A diagnostic that assigns the same declarations through simple classes restores
-  the yellow groups and lavender nodes. Adding an unmatched class to the node selector
-  list turns only those nodes black again in Scope. Chromium renders all three versions
-  identically, with the XHTML labels unchanged.
-  [Original Tauri architecture diagram](https://raw.githubusercontent.com/tauri-apps/tauri-docs/710afc1ba7ebe552701c6a5c37320ec0b879436c/src/assets/concept/architecture.svg)
-- Next: split selector lists into independent alternatives and match tag, class, and ID
-  conditions along the SVG ancestor chain. Preserve rule specificity, source order, and
-  inline declarations.
-- Done when: the original group and node geometry has the authored fills and strokes,
-  comma-separated alternatives apply independently, and existing simple-selector styling
-  passes its raster checks.
-- Related: std.pixel.image.078
 
 ### std.pixel.image.080 — Use document-embedded font faces in SVG
 
@@ -434,11 +415,26 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.091 — Choose which remaining image formats to read
 
-- Evidence: no decoder claims these formats of the FATE and Pillow sets: Apple icons (ICNS), IFF ILBM,
+- Evidence: no decoder claims these formats of the FATE and Pillow sets: IFF ILBM,
   JPEG-LS (`.jls`, used in medical imaging and refused by name), JPEG XS, Autodesk FLI and FLC, Windows metafiles (WMF and EMF), Alias PIX, PICtor, FlashPix, X-Face,
   and the SPIDER, MSP, IM, FTEX and WAL files Pillow reads.
-- Decision: which ones to read. ICNS is the only one still produced by current software, and most of
-  its large entries are PNG or JPEG 2000 streams that Pixel already decodes. Metafiles are the pictures
-  Office documents embed.
-- Next: read ICNS entries as sizes of one image, as ICO entries are, then decide on the others.
+- Decision: which ones to read. Metafiles are the pictures Office documents embed.
 - Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.
+
+### std.pixel.image.093 — Apply the style of SVG definitions to their shapes
+
+- Evidence: `Parser.parseContent` starts the children of `defs`, `symbol`, `clipPath` and `marker`
+  from a blank state. The Tauri architecture SVG of std.pixel.image.078 gives its markers a fill of
+  `#333333` through `.marker`, and Pixel draws the arrowheads black. Chromium draws them `#333333`.
+- Next: let the shapes of a marker inherit the paint of the marker and its ancestors, without their
+  transform, clip, filter and visibility. Then settle what a `use` element gives to a definition.
+- Done when: a fixture matches Chromium for inherited paint in each of the four definitions, and
+  one definition used by two differently painted `use` elements takes the paint of each.
+
+### std.pixel.image.094 — Match attribute, sibling and pseudo-class selectors in SVG stylesheets
+
+- Evidence: `StyleSheet` matches tags, classes, identifiers, `*`, descendants and children, and agrees
+  with Chromium on random documents. An alternative with `[attribute]`, `+`, `~`, `:root` or
+  `:first-child` matches nothing, and `!important` and `@media` blocks are not interpreted.
+- Next: read `[attribute]`, `[attribute=value]`, `:root` and `!important`, which need no new state.
+- Done when: each of them matches Chromium on a fixture, including specificity and lists.

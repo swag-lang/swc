@@ -30,10 +30,8 @@ using Swag, Core
 // A constant that divides by zero is reported once, by the module that computes it, and has a value all the same.
 #test
 {
-    var module = loadCheckedModule("spec-constant-fault.spv")
-    Swag.require(module.faults().count == 1)
-    Swag.require(module.faults()[0].kind == .Division)
-    Swag.require(module.faults()[0].message().contains("divides by zero"))
+    var module = loadModule("spec-constant-fault.spv", checked: true)
+    requireOneFault(ref module, .Division, "divides by zero")
 
     var binds = TestBindings{}
     let out   = binds.addZeroBuffer(0, 0, 0, 1)
@@ -68,7 +66,7 @@ using Swag, Core
     let expected: [7] s32 = [-900, 5536, 4, 1, -25536, -1794967296, 1]
     for checked in [false, true]
     {
-        var module = checked ? loadCheckedModule("spec-constant-typed.spv") : loadModule("spec-constant-typed.spv")
+        var module = loadModule("spec-constant-typed.spv", checked)
         var binds  = TestBindings{}
         let out    = binds.addZeroBuffer(0, 0, 0, 7)
         module.runCompute(unwrap module.entry("main"), ref binds, [1, 1, 1])

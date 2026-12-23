@@ -363,14 +363,14 @@ impl Panel
                          current,
                          func|view = me|(tracks)
                          {
-                             tracks.addChoice(texts().ui_AllTracks, view.roll.selectedTrack == Swag.U32.Max, func|view|() { view.sendCommandEvent(Configure, ["--track=all"]) })
+                             tracks.addChoice(texts().ui_AllTracks, view.roll.selectedTrack == Swag.U32.Max, func|view|() { view.sendCommand!{MidiOptions}(Configure, {track: "all"}) })
                              for track, index in view.roll.document.tracks
                              {
                                  tracks.addChoice(track.name,
                                                   view.roll.selectedTrack == index,
                                                   func|view, index|()
                                                   {
-                                                      view.sendCommandEvent(Configure, [Format.toString("--track=%", index + 1).toString()])
+                                                      view.sendCommand!{MidiOptions}(Configure, {track: index + 1})
                                                   },
                                                   detail: noteCountText(track.noteCount))
                              }
@@ -385,8 +385,8 @@ impl Panel
                          current,
                          func|view = me|(modes)
                          {
-                             modes.addChoice(texts().ui_ByTrack, view.roll.mode == .Tracks, func|view|() { view.sendCommandEvent(Configure, ["--mode=Tracks"]) })
-                             modes.addChoice(texts().ui_ByPitch, view.roll.mode == .Pitches, func|view|() { view.sendCommandEvent(Configure, ["--mode=Pitches"]) })
+                             modes.addChoice(texts().ui_ByTrack, view.roll.mode == .Tracks, func|view|() { view.sendCommand!{MidiOptions}(Configure, {mode: "Tracks"}) })
+                             modes.addChoice(texts().ui_ByPitch, view.roll.mode == .Pitches, func|view|() { view.sendCommand!{MidiOptions}(Configure, {mode: "Pitches"}) })
                          },
                          icon: .theme().icon(.Outline, themeRowIconSize(.themeMetrics())))
         }
@@ -397,7 +397,7 @@ impl Panel
                      {
                          for mode in [PitchLabelMode.Scientific, .MidiNumber]
                          {
-                             labels.addChoice(pitchLabelText(mode), mode == view.pitchLabelMode, func|view, mode|() { view.sendCommandEvent(Configure, [Viewer.enumOption("pitchLabels", mode).toString()]) }, detail: texts().ui_PitchReference)
+                             labels.addChoice(pitchLabelText(mode), mode == view.pitchLabelMode, func|view, mode|() { view.sendCommand!{MidiOptions}(Configure, {pitchLabels: mode}) }, detail: texts().ui_PitchReference)
                          }
                      },
                      icon: .theme().icon(.LineNumbers, themeRowIconSize(.themeMetrics())))
@@ -408,7 +408,7 @@ impl Panel
                      {
                          for index in 3_u32
                          {
-                             widths.addChoice(keyboardWidthText(index), index == view.keyboardWidthMode, func|view, index|() { view.sendCommandEvent(Configure, [Format.toString("--keyboardWidth=%", index).toString()]) })
+                             widths.addChoice(keyboardWidthText(index), index == view.keyboardWidthMode, func|view, index|() { view.sendCommand!{MidiOptions}(Configure, {keyboardWidth: index}) })
                          }
                      },
                      icon: .theme().icon(.FitWidth, themeRowIconSize(.themeMetrics())))
@@ -419,10 +419,10 @@ impl Panel
                      {
                          choices.addChoice(texts().ui_Off,
                                            not view.scaleHighlight,
-                                           func|view|() { view.sendCommandEvent(Configure, ["--scaleHighlight=false"]) })
+                                           func|view|() { view.sendCommand!{MidiOptions}(Configure, {scaleHighlight: false}) })
                          choices.addChoice(texts().ui_On,
                                            view.scaleHighlight,
-                                           func|view|() { view.sendCommandEvent(Configure, ["--scaleHighlight=true"]) },
+                                           func|view|() { view.sendCommand!{MidiOptions}(Configure, {scaleHighlight: true}) },
                                            detail: texts().ui_ScaleHighlightDetail)
                      },
                      icon: .theme().icon(.Appearance, themeRowIconSize(.themeMetrics())))

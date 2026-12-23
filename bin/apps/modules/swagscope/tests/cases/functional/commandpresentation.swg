@@ -107,9 +107,9 @@ using Viewers.Model
     host.pumpPostedEvents()
     Swag.require(window.sendComputeCommandStateEvent(id).checked == before.checked)
     let view = assume cast(*PlainText.Panel, window.currentView)
-    window.sendCommandEvent("scope.text.setZoom", ["--percent", "125"])
+    window.sendCommandEvent("scope.text.setZoom", ["percent:", "125"])
     Swag.require(view.zoomPercent == 125)
-    window.sendCommandEvent("scope.text.setZoom", ["--percent=100"])
+    window.sendCommandEvent("scope.text.setZoom", ["percent: 100"])
 }
 
 // Plugin rows retain their glyph through filtering, checked/disabled state and execution.
@@ -162,14 +162,14 @@ using Viewers.Model
 
     window.lens.open(">scope.text.setZoom 125")
     let line = unwrap window.lens.chosenEntry()
-    Swag.require(not line.disabled and line.arguments.count == 1 and line.arguments[0] == "--percent=125")
+    Swag.require(not line.disabled and line.arguments.count == 1 and line.arguments[0] == "percent: 125")
     let table = unwrap window.lens.results.sections[1]
-    Swag.require(table.entries.count == 1 and table.entries[0].title == "--percent")
+    Swag.require(table.entries.count == 1 and table.entries[0].title == "percent:")
     Swag.require(table.entries[0].detail == "125" and table.entries[0].about == "Zoom, en pourcentage entier.")
 
     window.lens.runChosen()
     host.pumpPostedEvents()
     let view = assume cast(*PlainText.Panel, window.currentView)
     Swag.require(view.zoomPercent == 125)
-    window.sendCommandEvent("scope.text.setZoom", ["--percent=100"])
+    window.sendCommandEvent("scope.text.setZoom", ["percent: 100"])
 }

@@ -319,7 +319,7 @@ using Swag, Core, Pixel
 
     let lens = Lens.View.create(ref host.root)
     lensCatalogSource(lens, ref zoom)
-    lens.open(">test.view.zoom --zoom 150")
+    lens.open(">test.view.zoom zoom: 150")
     lens.runChosen()
 
     var image = host.renderSettled(ref host.root)

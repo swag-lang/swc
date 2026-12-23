@@ -51,19 +51,15 @@ struct MemberInfo
 struct TypeInfo
 {
     kind:         TypeKind
-    signed:       bool     // Signed integer.
-    bits:         u32      // Width of a scalar in bits.
-    words:        u32      // Size in words of the register layout.
-    count:        u32      // Components, columns, array length or member count.
+    signed:       bool              // Signed integer.
+    bits:         u32               // Width of a scalar in bits.
+    words:        u32               // Size in words of the register layout.
+    count:        u32               // Components, columns, array length or member count.
     elem:         u32 = NoValue     // Element type of a vector, matrix, array, or pointee type of a pointer.
-    first:        u32      // First member in the member table for a struct.
-    storage:      u32      // Storage class of a pointer.
-    arrayStride:  u32      // Byte stride of an array element in the explicit layout.
-    rowMajor:     bool     // Matrix decoration of the type when it is a matrix.
-    matrixStride: u32
-    elemBytes:    u32 = 4     // Bytes of a component of a scalar, vector or matrix in the explicit layout.
-    contiguous:   bool        // The explicit layout equals the register layout.
-    block:        bool        // Struct decorated `Block` or `BufferBlock`.
+    first:        u32               // First member in the member table for a struct.
+    storage:      SpvStorage        // Storage class of a pointer.
+    arrayStride:  u32               // Byte stride of an array element in the explicit layout.
+    elemBytes:    u32 = 4           // Bytes of a component of a scalar, vector or matrix in the explicit layout.
     imageDim:     u32
     imageDepth:   u32
     imageArrayed: u32
@@ -93,7 +89,7 @@ struct ResourceVar
     type:     u32      // Pointee type of the variable.
     arrayed:  bool     // The variable is an array of descriptors.
     writable: bool
-    storage:  u32     // Storage class of the variable.
+    storage:  SpvStorage     // Storage class of the variable.
 }
 
 // Stage of an entry point.
@@ -118,7 +114,6 @@ struct InterfaceLeaf
     location:      u32 = NoValue
     component:     u32
     builtIn:       u32 = NoValue
-    isFloat:       bool
     kind:          ComponentKind
     flat:          bool
     noPerspective: bool
@@ -237,7 +232,6 @@ public struct EntryPoint
         writesPrimitiveId:  bool                          // The mesh shader writes `PrimitiveId`.
     }
 
-    id:       u32
     function: u32     // Index of the entry function.
     leaves:   Array!{InterfaceLeaf}
     payload:  MeshPayload     // The payload of a task or mesh entry point.
@@ -246,8 +240,7 @@ public struct EntryPoint
 // Describes a function of the decoded program.
 struct FunctionInfo
 {
-    id:         u32
-    entryPc:    u32
+    entryPc:    u32     // Position of its first instruction in the code.
     returnType: u32
     params:     Array!{u32}     // Slots of the parameters.
     paramWords: Array!{u32}

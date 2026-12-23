@@ -18,7 +18,7 @@ namespace WorkbookCommands
     const Zoom        = "scope.xlsx.setZoom"
 }
 
-private struct SheetOptions
+struct SheetOptions
 {
     #[CommandLine.ArgParams(help: "Number of a visible sheet, from 1.")]
     sheet: u64
@@ -33,7 +33,7 @@ private struct FilterOptions
     select:  bool
 }
 
-private struct CellOptions
+struct CellOptions
 {
     #[CommandLine.ArgParams(help: "Address of the cell, with or without its sheet, or a defined name.")]
     address: String
@@ -54,13 +54,13 @@ internal func pivotArguments(pivot: u64, value: string = "", sheet: u64 = 0)->Ar
     var result: #returntype
     if sheet
     {
-        result.add(Format.toString("--sheet=%", sheet))
+        result.add(Format.toString("sheet: %", sheet))
     }
 
-    result.add(Format.toString("--pivot=%", pivot + 1))
+    result.add(Format.toString("pivot: %", pivot + 1))
     if value.count
     {
-        result.add(Format.toString("--value=%", value))
+        result.add(Format.toString("value: %", value))
     }
 
     return result
@@ -77,58 +77,65 @@ impl Panel
                                    .Filter,
                                    func|view = me|(args) { view.runFilterCommand(args) },
                                    disabled: not .grid,
-                                   argumentHelp: "Use --address with a filter header cell. Pass --value, --clear, or --select with zero-based --choices. Without a value, open the filter editor.")
+                                   argumentHelp: "Use address: with a filter header cell. Then pass value:, clear: true, or select: true with choices: and zero-based numbers. Without a value, open the filter editor.",
+                                   argumentType: FilterOptions)
         entries.addArgumentCommand(WorkbookCommands.Cell,
                                    local.cmd_GoToCell,
                                    .GoTo,
                                    func|view = me|(args) { view.goToCellCommand(args) },
                                    disabled: .visible.isEmpty(),
-                                   argumentHelp: "Use --address with a cell address, sheet-qualified address, or defined name.",
+                                   argumentHelp: "Use address: with a cell address, sheet-qualified address, or defined name.",
                                    argumentType: CellOptions)
         entries.addArgumentCommand(WorkbookCommands.Pivot,
                                    local.ui_PivotTable,
                                    .GoTo,
                                    func|view = me|(args) { view.runPivotCommand(WorkbookCommands.Pivot, args) },
                                    list: false,
-                                   argumentHelp: "Use --pivot with a one-based pivot number and optional one-based --sheet. An omitted sheet uses the current one.")
+                                   argumentHelp: "Use pivot: with a one-based pivot number, and sheet: with a one-based sheet number. Without a sheet, use the current one.",
+                                   argumentType: PivotOptions)
         entries.addArgumentCommand(WorkbookCommands.PivotGroup,
                                    local.ui_AllPivotGroups,
                                    .Filter,
                                    func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotGroup, args) },
                                    list: false,
-                                   argumentHelp: "Use --pivot and optional --sheet with one-based numbers, and --value with a zero-based group or all.")
+                                   argumentHelp: "Use pivot: and optional sheet: with one-based numbers, and value: with a zero-based group or all.",
+                                   argumentType: PivotOptions)
         entries.addArgumentCommand(WorkbookCommands.PivotColumn,
                                    local.ui_AllPivotColumns,
                                    .Filter,
                                    func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotColumn, args) },
                                    list: false,
-                                   argumentHelp: "Use --pivot and optional --sheet with one-based numbers, and --value with a zero-based column or all.")
+                                   argumentHelp: "Use pivot: and optional sheet: with one-based numbers, and value: with a zero-based column or all.",
+                                   argumentType: PivotOptions)
         entries.addArgumentCommand(WorkbookCommands.PivotStatus,
                                    local.ui_ChoosePivotValues,
                                    .Filter,
                                    func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotStatus, args) },
                                    disabled: .pivotLoad.started,
                                    list: false,
-                                   argumentHelp: "Use --pivot and optional --sheet with one-based numbers, and --value with a zero-based status or all.")
+                                   argumentHelp: "Use pivot: and optional sheet: with one-based numbers, and value: with a zero-based status or all.",
+                                   argumentType: PivotOptions)
         entries.addArgumentCommand(WorkbookCommands.PivotValues,
                                    local.ui_ChoosePivotValues,
                                    .Filter,
                                    func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotValues, args) },
                                    disabled: .pivotLoad.started,
                                    list: false,
-                                   argumentHelp: "Use --pivot and optional --sheet with one-based numbers to open the pivot value chooser.")
+                                   argumentHelp: "Use pivot: and optional sheet: with one-based numbers to open the pivot value chooser.",
+                                   argumentType: PivotOptions)
         entries.addArgumentCommand(WorkbookCommands.PivotPage,
                                    local.ui_ApplyFilter,
                                    .Filter,
                                    func|view = me|(args) { view.runPivotCommand(WorkbookCommands.PivotPage, args) },
                                    disabled: .pivotLoad.started,
                                    list: false,
-                                   argumentHelp: "Use --pivot and optional --sheet with one-based numbers. Pass --choices followed by zero-based saved value indices in separate tokens, or use --restore.")
+                                   argumentHelp: "Use pivot: and optional sheet: with one-based numbers. Then pass choices: with zero-based saved value indices, or restore: true.",
+                                   argumentType: PivotOptions)
     }
 
     mtd addSheetCommands(entries: *Viewer.LensEntries)
     {
-        entries.addArgumentCommand(WorkbookCommands.Sheet, appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|(args) { view.goToSheetCommand(args) }, list: false, argumentHelp: "Use --sheet with the one-based number of a visible sheet.", argumentType: SheetOptions)
+        entries.addArgumentCommand(WorkbookCommands.Sheet, appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|(args) { view.goToSheetCommand(args) }, list: false, argumentHelp: "Use sheet: with the one-based number of a visible sheet.", argumentType: SheetOptions)
         entries.add(appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|() { view.sheetStrip.showMore() }, disabled: not .sheetStrip.more.isLocallyVisible(), bindId: WorkbookCommands.MoreSheets)
         if entries.query.isEmpty() and entries.prefix == .None
         {
@@ -138,7 +145,7 @@ impl Panel
         for index in .visible
         {
             let name   = .workbook.sheets[index].name
-            let option = Format.toString("--sheet=%", index + 1)
+            let option = Format.toString("sheet: %", index + 1)
             entries.addInvocation(WorkbookCommands.Sheet, [option.toString()], name, .File, checked: .sheet == index)
         }
     }
@@ -146,7 +153,7 @@ impl Panel
     mtd goToSheetCommand(arguments: [..] const string)
     {
         var options: SheetOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         if options.sheet and Slice.contains(.visible.toSlice(), options.sheet - 1)
         {
             .showSheet(options.sheet - 1)
@@ -162,7 +169,7 @@ impl Panel
         }
 
         var options: CellOptions
-        discard catch CommandLine.parse(ref options, arguments) { return; }
+        discard catch Commands.parse(ref options, arguments) { return; }
         let target = catch .cellDestination(options.address)
         {
             let named = catch .definedCellDestination(options.address) { return; }
@@ -183,7 +190,7 @@ impl Panel
 
         let sheet   = unwrap grid.sheet
         var options: FilterOptions
-        let parsed  = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed  = catch Commands.parse(ref options, arguments) { return; }
         let address = parsed.isSet(ref options.address) ? catch Address.parse(options.address) { return; } : grid.selected
         let filter  = sheet.filterAt(address)
         if not filter
@@ -262,7 +269,7 @@ impl Panel
     mtd runPivotCommand(id: WndId, arguments: [..] const string)
     {
         var options: PivotOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if not options.pivot or (parsed.isSet(ref options.sheet) and not options.sheet)
         {
             return
@@ -344,7 +351,7 @@ func addPivotInvocation(entries: *Viewer.LensEntries, id: WndId, sheet, pivot: u
 func filterArguments(address: Address)->Array!{String}
 {
     var arguments: #returntype
-    arguments.add(Format.toString("--address=%", address.label()))
+    arguments.add(Format.toString("address: %", address.label()))
     return arguments
 }
 
@@ -352,7 +359,7 @@ func addChoiceArguments(arguments: *Array!{String}, choices: [..] const u32)
 {
     if choices.count
     {
-        arguments.add("--choices")
+        arguments.add("choices:")
         for choice in choices
         {
             arguments.add(Format.toString("%", choice))

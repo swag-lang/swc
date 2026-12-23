@@ -27,7 +27,7 @@ impl Decoder
         let d        = .slotOf(res)
         if glslOp == GlslOp.Fma
         {
-            .emitTyped(.HalfFma, [d, .slotOf(.word(at, 5)), .slotOf(.word(at, 6)), .slotOf(.word(at, 7)), .wordsOfValue(res)])
+            .emitTyped(.HalfFma, [d, .operand(at, 5), .operand(at, 6), .operand(at, 7), .wordsOfValue(res)])
             return
         }
 
@@ -105,13 +105,8 @@ impl Decoder
         let from  = .alloc(words)
         let both  = .alloc(words * 2)
         .emitConvert(.F16, .F32, from, .slotOf(a), words)
-        .op(.ExtInst)
-        .emit(both)
-        .emit(cast(u32, glslOp == GlslOp.Modf ? GlslOp.ModfStruct : GlslOp.FrexpStruct))
-        .emit(words * 2)
-        .emit(1)
-        .emit(from)
-        .emit(words)
+        .emitIns(.ExtInst, [both, cast(u32, glslOp == GlslOp.Modf ? GlslOp.ModfStruct : GlslOp.FrexpStruct), words * 2,
+                            1, from, words])
         .emitConvert(.F32, .F16, .slotOf(res), both, words)
         var second = both + words
         if glslOp == GlslOp.Modf

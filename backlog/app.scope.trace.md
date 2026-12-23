@@ -19,7 +19,7 @@ lifecycle, resource policy, and standalone delivery are covered by
 ### app.scope.trace.007 — Open a supported native Perfetto subset offline
 
 - Evidence: `.perfetto-trace` and `.pftrace` currently require `trace_processor_shell`. Its CSV
-  projection retains basic slices, CPU scheduling slices, and scalar counter samples. Scope's
+  projection retains basic slices, CPU scheduling slices, scalar counter samples, and flow links. Scope's
   release contract calls for an offline single executable with built-in readers.
   [Current Perfetto bridge](../bin/apps/modules/swagscope/src/viewers/trace/perfetto.swg)
   · [Perfetto packet schema](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/protos/perfetto/trace/trace_packet.proto)

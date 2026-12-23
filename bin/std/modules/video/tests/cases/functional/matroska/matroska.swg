@@ -138,8 +138,8 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 #test
 {
     var track: Matroska.Track
-    track.kind            = Matroska.AudioTrackType
-    track.codecId         = Matroska.OpusCodecId
+    track.kind            = Audio.Matroska.AudioTrackType
+    track.codecId         = "A_OPUS"
     track.sampleRate      = 8_000
     track.audioStart      = 0
     track.audioFrameCount = 48_000

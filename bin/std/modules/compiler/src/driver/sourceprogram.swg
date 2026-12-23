@@ -454,7 +454,7 @@ impl SourceProgram
             kept.add(entry.function)
         }
 
-        let moved = removeUnusedFunctions(ref .lowered.module, kept.toSlice())
+        let moved = removeUnusedFunctions(ref .lowered.module, kept.toSlice(), dropsData: true)
         for ref entry in .lowered.entries where entry.kind != other
         {
             entry.function = moved[entry.function]

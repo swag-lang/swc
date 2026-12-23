@@ -61,12 +61,10 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Evidence: every JCT-VC conformance stream up to twelve bits that FFmpeg decodes gives the same
   pictures here, unequal luma and chroma depths included. Refused: extended precision and sixteen-bit
   samples, the screen content extension, and separate colour planes, which neither HM nor FFmpeg decodes
-  and no known stream uses. The fields of an Annex B file are shown as whole pictures; those of a transport
-  stream, MP4 or Matroska file are still shown one by one.
-- Next: pair the fields of the containers from their picture timing messages, as `hevc/stream.swg` does
-  for Annex B files. Settle the output contract of std.video.046 before adding sixteen-bit planes.
+  and no known stream uses.
+- Next: decode extended precision first. `DeepFrame` already holds sixteen-bit planes.
 - Done when: redistributable fixtures match reference planes for each format added.
-- Related: std.video.005, std.video.046
+- Related: std.video.005
 
 ### std.video.013 — Reduce H.264 multi-slice scheduling waits
 
@@ -256,51 +254,17 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   [Save In demo AVIF](https://github.com/gyng/save-in/blob/cb9b8a3a4e59b7f88bc24e735dc945481db1e4fd/docs/store/assets/demo-photo.avif)
 - Done when: RGB and RGBA photos round-trip through dav1d within codec tolerance at a size close to
   libaom, and an image sequence plays.
-- Related: std.video.046, std.pixel.image.036, app.scope.viewers.009
-
-### std.video.046 — Preserve decoded precision and HDR color information
-
-- Evidence: `PlanarFrame` stores 8-bit samples with a range and matrix. H.264 and
-  H.265 decode higher precision internally and narrow it for the public frame. ProRes does the same with its 10 bits in
-  4:2:2 and 12 bits in 4:4:4. `PlanarFrame` has no alpha plane either: the alpha of ProRes 4444
-  reaches `Reader.decodeFrame` as 8-bit RGBA, and a player that draws planes shows the picture opaque.
-  HEIF and AVIF stills convert PQ and HLG to linear light, but video frames do not. The ISO-BMFF AVC reader
-  exposes the initially declared range, primaries, transfer and matrix from the AVC sequence
-  parameter set. FFmpeg publishes pixel format, primaries, transfer, matrix, range and coded side
-  data in decoded frames.
-  [FFmpeg frame contract](https://github.com/FFmpeg/FFmpeg/blob/master/libavutil/frame.h)
-- Next: add a high-depth planar output with optional alpha alongside existing 8-bit decoded frames.
-  Extend color declarations to each decoded frame and other codec/configuration sources. Carry
-  chroma location, mastering and content-light metadata through MP4, Matroska and Annex B and define
-  the conversion boundary with Pixel.
-- Done when: 10-bit PQ and HLG clips retain reference samples and declared color metadata, and
-  an SDR conversion matches a reference chart with documented defaults for unspecified values.
-- Related: std.video.009, std.pixel.001, std.pixel.003, app.scope.video.007
-
-### std.video.047 — Describe the tracks of every container before opening it
-
-- Evidence: `Reader.readTracks` lists the tracks of ISO BMFF and Matroska files and says which ones
-  play, and both open with their sound when no picture codec is supported. AVI, transport and program
-  streams do not describe their tracks. The probe judges the codec and the setup the container
-  keeps: a profile that the setup headers alone rule out is reported as playable. An unplayable
-  track gives no reason beyond its codec identifier, and MP4 Vorbis has the `mp4a` of AAC.
-  Swag Scope shows the sound of such a Matroska file, and still refuses such an MP4.
-  [FFmpeg demuxing API](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/avformat.h)
-- Next: let Swag Scope choose its viewer with `readTracks` for both containers. Then describe the
-  tracks of the program that a transport stream reader selects.
-- Done when: an MP4 with unsupported pictures plays its sound in Swag Scope with the reason, and
-  transport streams list their sound and subtitle tracks with codec and language.
-- Related: app.scope.video.020
+- Related: std.pixel.image.036, app.scope.viewers.009
 
 ### std.video.048 — Complete MPEG transport stream tracks and seeks in long captures
 
-- Evidence: TrueHD tracks that interleave AC-3, and AAC that FFmpeg stores as private data in `.m2ts`,
-  are not offered. The second MPEG audio track of `xdcam8mp2-1s_small.ts` and of the program stream
-  `t.mpg` is missing too. A recording whose program number or picture codec changes is refused.
+- Evidence: a recording whose program changes its picture codec is refused.
   `Reader.decodeFrameNear` reaches a time past the indexed part from the clocks around it, but a
   capture of more than 26.5 hours wraps its clock, and one part of it cannot tell which turn it is on.
-- Next: list the tracks of these files that are not offered, and read each of them in `mpegts/audio.swg`.
-- Done when: each of these files plays with every one of its tracks.
+- Next: open a second picture decoder where the codec changes, and count the turns of the clock between the
+  indexed part and the sought one.
+- Done when: a capture joined from two codecs plays through, and a time past 26.5 hours is reached before the whole
+  capture is indexed.
 - Related: std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
@@ -308,11 +272,9 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
   streams, AVI, Matroska and ISO-BMFF, checked against FFmpeg. Two conformance streams,
   `tcela-6.bits` and `hhi_burst_422_short.bits`, match it too; the rest of ISO/IEC 13818-4 has not
-  been decoded. A stream that changes its picture dimensions fails. The interlaced frames state no
-  field order to a consumer.
-- Next: run the other conformance streams, then publish the field order with the frame.
-- Done when: the conformance streams match their references, and a consumer
-  weaves or separates the fields of an interlaced frame in the stated order.
+  been decoded.
+- Next: run the other conformance streams.
+- Done when: the conformance streams match their references.
 - Related: std.video.048
 
 ### std.video.050 — Check ProRes decoding against Apple-encoded material
@@ -325,7 +287,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: decode redistributable Apple-encoded clips, progressive and interlaced, 4444 with alpha
   included. Read the field height rule in SMPTE RDD 36 before changing the row count.
 - Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
-- Related: std.video.046, std.video.047
 
 ### std.video.051 — Find Matroska chapters stored behind the media without a seek table
 
@@ -335,7 +296,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
 - Next: walk the top-level elements behind the media in such a file too, on the background thread.
 - Done when: a file with pictures alone and an unmentioned chapter list at its end lists its chapters.
-- Related: std.video.047
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
 
@@ -355,13 +315,11 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.053 — Read the remaining embedded subtitles
 
 - Evidence: the ruby placement and the images of TTML documents are left out, and so are Arabic and Hebrew
-  teletext pages. Closed
-  captions are read from the pictures of bare, program and transport streams, and not from those of MP4
-  (`c608` tracks included) and Matroska. The subpictures of a DVD program stream have
+  teletext pages. The subpictures of a DVD program stream have
   the neutral palette of VobSub units, because their own lies in another file of the disc. MP4 subtitles
   are read sample by sample at open, which costs one round trip per cue across a network share.
   [FFmpeg MOV demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/mov.c), [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: give the captions of the other containers to `subtitle/captions.swg` while their pictures are indexed.
+- Next: read the samples of MP4 subtitles in blocks, then place ruby text and right-to-left pages.
 - Done when: each kind above gives cues, or is described as a track without a decoder.
 - Related: std.video.052, app.scope.video.008
 
@@ -376,7 +334,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   requires capabilities the source lacks.
 - Done when: the same MP4 opens for metadata, pictures and sound through file, memory and a
   caller source with matched timestamps, predictable ownership and no full-file copy.
-- Related: std.video.002, std.video.047
+- Related: std.video.002
 
 ### std.video.056 — Write HEVC-coded HEIF still images
 
@@ -387,7 +345,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   Write one coded image and its decoder configuration before adding derived and alpha items.
 - Done when: independently maintained readers open the encoded HEIF still with the requested
   dimensions and color information, and native decode meets a declared quality and size target.
-- Related: std.video.046, app.scope.viewers.009
+- Related: app.scope.viewers.009
 
 ### std.video.058 — Cover the rest of the H.264 Baseline and Extended tools
 
@@ -395,7 +353,8 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   and separate colour planes are refused in interlaced streams, and raw macroblocks inside data
   partitions. FFmpeg decodes SP slices as P slices and reads no slice groups, so neither can serve as
   a reference. No official pictures were at hand for `FM1_BT_B`, `FM1_FT_E`, `FM2_SVA_B` and
-  `FM2_SVA_C`, which decode without errors.
+  `FM2_SVA_C`, which decode without errors. The JVT archives are on `itu.int`, which the machine that
+  wrote this entry could not reach.
 - Next: compare those four streams with the pictures of the JVT archives or of JM. Add the second
   transform of SP and SI slices once the same archives can check it.
 - Done when: the four streams match official pictures, and SP and SI slices match them or stay
@@ -411,7 +370,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   express keeps its stored order, and `SoundFile.hasUnmappedLayout` reports it. An edit list is followed to the
   sample: FFmpeg starts HE-AAC 128 frames earlier for `sbr_edit_end.mp4`.
 - Done when: a file with one of the refused codecs that people still have plays, or the codec is declined here.
-- Related: std.video.047, app.scope.video.020
 
 ### std.video.067 — Open long FLV and MXF files without reading every packet header
 
@@ -420,7 +378,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: measure the opening of a one-hour file of each format from a cold cache. Then read the `keyframes`
   table of FLV and the index table segments of MXF, and index the packets in between when a seek needs them.
 - Done when: the two files open in less than a second, and a file whose table lies still plays.
-- Related: std.video.047
 
 ### std.video.068 — Play the remaining content of MXF files
 
@@ -430,7 +387,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: give the audio module a packet layout for AES3 samples, and crop to the display rectangle of the
   picture descriptor. Expose two mono tracks as one stereo pair if Swag Scope cannot mix them.
 - Done when: FATE `mxf/C0023S01.mxf` and an IMX file play with their picture area and every sound.
-- Related: std.video.047, std.video.059
+- Related: std.video.059
 
 ### std.video.070 — Play VC-1 pictures of MXF files and of reduced size
 
@@ -440,4 +397,12 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: find or write an MXF file with VC-1 and map its container label to the track. Then predict from reference
   pictures scaled as annex B states.
 - Done when: such an MXF file and a stream with each value of `RESPIC` show their pictures.
-- Related: std.video.047
+
+### std.video.072 — Show the opacity of a film in players that draw planes
+
+- Evidence: `Reader.decodeFrame` gives the alpha of ProRes 4444 in its image and `DeepFrame` gives it
+  at full depth, but `PlanarFrame` has none and `IRenderer.addImage` takes no opacity beside planes.
+  Swag Scope therefore plays such a film opaque.
+- Next: add an optional opacity plane to `PlanarFrame` and to `Pixel.YuvPlanarView`, sampled by both renderers.
+- Done when: a 4444 film shows the background of Scope through its transparent parts at playback speed.
+- Related: std.pixel.001, app.scope.video.007

@@ -218,7 +218,7 @@ private func dolbyInMatroska(storage: PacketStorage)->Array!{u8} fail
 
         // A sound that moves takes its restoration with it.
         let copy  = sound
-        let voice = expect Voice.create(ref copy)
+        let voice = expect audioCreatePcm16Voice(ref copy)
         defer voice.destroy()
         let buffer = expect voice.readBuffer()
         Swag.require(buffer.size >= 1536 * 6 * #sizeof(s16))

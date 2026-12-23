@@ -48,27 +48,30 @@ func expectText(source, output: string, error = "", exitCode = 0_s32, caller = #
         """, "é€truefalse0")
 }
 
-// The rounding functions give the same bits as the intrinsics of this compiler, except `Swag.round`,
-// which is wrong there when adding one half is not exact.
+// The interpreter and the machine round to the same whole numbers, also where one half added to the
+// number is not exact, and for the numbers that a loop rounds together.
 #test
 {
     var module: IrModule
-    const Names: [4] string = ["Swag.Floor", "Swag.Ceil", "Swag.Round", "Swag.Trunc"]
-    for name, i in Names
+    const Operations: [4] IrOp = [.FloorF, .CeilF, .TruncF, .RoundF]
+    for type in [IrType.F64, IrType.F32]
     {
-        addHost(ref module, name, null, .F64, [.F64])
-        let b = IrWriter.start(ref module, "call", .F64, [.F64])
-        b.ret(b.call(.CallHost, .F64, cast(u32, i), [0_u32]))
+        for op in Operations
+        {
+            let b = IrWriter.start(ref module, "one", type, [type])
+            b.ret(b.op(op, type, 0))
+        }
     }
 
-    discard addNativeRuntime(ref module)
     Swag.require(verifyModule(ref module).isValid())
     optimizeModule(ref module)
     var interpreter: Interpreter
     Swag.require(interpreter.load(ref module).isValid())
 
     var values: Array!{f64}
-    values.add([0.0, -0.0, 0.5, -0.5, 0.49999999999999994, 1.5, -1.5, 2.5, 4503599627370495.5, 4503599627370497.0, 1e300, 5e-324])
+    values.add([0.0, -0.0, 0.5, -0.5, 0.49999999999999994, -0.49999999999999994, 1.5, -1.5, 2.5, 0.49999997, -0.49999997])
+    values.add([8388607.5, 8388609.0, -8388609.0, 4503599627370495.5, 4503599627370497.0, -4503599627370497.0, 1e300, 5e-324])
+    values.add([Swag.F64.Inf, -Swag.F64.Inf])
     var bits = 0x9E37_79B9_7F4A_7C15_u64
     for 500
     {
@@ -86,11 +89,21 @@ func expectText(source, output: string, error = "", exitCode = 0_s32, caller = #
         let whole    = Swag.trunc(x)
         let isFar    = Swag.abs(x - whole) >= 0.5
         let nearest  = isFar ? whole + (x < 0 ? -1.0 : 1.0) : whole
-        let expected = [Swag.floor(x), Swag.ceil(x), nearest, whole]
+        let expected = [Swag.floor(x), Swag.ceil(x), whole, nearest]
         for i in 4
         {
             let found = interpreter.call(cast(u32, i), [cast #bit (u64, x)])
-            Swag.require(found.value == cast #bit (u64, expected[i]), Names[i])
+            Swag.require(found.value == cast #bit (u64, expected[i]), nameOf(Operations[i]))
+        }
+
+        let short      = cast(f32, x)
+        let shortWhole = Swag.trunc(short)
+        let shortNear  = Swag.abs(short - shortWhole) >= 0.5 ? shortWhole + (short < 0 ? -1.0_f32 : 1.0_f32) : shortWhole
+        let expected32 = [Swag.floor(short), Swag.ceil(short), shortWhole, shortNear]
+        for i in 4
+        {
+            let found = interpreter.call(4 + cast(u32, i), [cast(u64, cast #bit (u32, short))])
+            Swag.require(found.value == cast #bit (u32, expected32[i]), nameOf(Operations[i]))
         }
     }
 }
@@ -131,10 +144,11 @@ func expectText(source, output: string, error = "", exitCode = 0_s32, caller = #
     module.data.resize(5)
     module.data.fill(7)
     addHost(ref module, "mine", null, .Void, [])
-    addHost(ref module, "Swag.Ceil", null, .F64, [.F64])
-    addHost(ref module, "Swag.Floor", null, .F64, [.F64])
-    let b = IrWriter.start(ref module, "first", .F64, [.F64])
-    b.ret(b.call(.CallHost, .F64, 1, [0_u32]))
+    addHost(ref module, "Swag.PrintSigned", null, .Void, [.I64, .I64])
+    addHost(ref module, "Swag.PrintUnsigned", null, .Void, [.I64, .I64])
+    let b = IrWriter.start(ref module, "first", .I64, [.I64, .I64])
+    discard b.call(.CallHost, .Void, 1, [0_u32, 1])
+    b.ret(0)
     let runtime = addNativeRuntime(ref module)
     Swag.require(module.functions[0].name == "first" and module.functions[0].code[0].op == .Call)
     Swag.require(module.hosts[0].name == "mine" and runtime.imports[0].library == null)
@@ -143,12 +157,12 @@ func expectText(source, output: string, error = "", exitCode = 0_s32, caller = #
         Swag.require(module.data[i] == 7)
     }
 
-    var hasFloor: bool
+    var hasUnsigned: bool
     for ref function in module.functions
     {
-        hasFloor = hasFloor or function.name == "Host.Floor"
+        hasUnsigned = hasUnsigned or function.name == "Host.PrintUnsigned"
         Swag.require(function.name != "Host.PrintFloat")
     }
 
-    Swag.require(hasFloor)
+    Swag.require(hasUnsigned)
 }

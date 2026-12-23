@@ -21,6 +21,10 @@ namespace Swag
     {
         first, path, pathCount, lines, lineCount: u32
     }
+    struct __TrapSources
+    {
+        count, end: u32
+    }
     struct __TrapMessage
     {
         text:     string
@@ -28,12 +32,26 @@ namespace Swag
     }
     struct __TrapTables
     {
-        sources:  maybe [..] const __TrapSource
+        sources:  maybe *const __TrapSources
         messages: maybe [..] const __TrapMessage
         texts:    maybe [..] const string
-        end:      u64
     }
     var __trapTables: __TrapTables
+
+    #[Swag.Safety(.All, false)]
+    func __readTrapNumber(from: [*] const u8, number: *u32)->[*] const u8
+    {
+        var at    = from
+        var shift = 0_u32
+        while true
+        {
+            let byte = at[0]
+            deref number |= (cast(u32, byte) & 127) << shift
+            shift += 7
+            at    += 1
+            if byte < 128 { return at }
+        }
+    }
 
     #[Swag.Safety(.All, false), Swag.NoInline]
     func __trapped(code, position: u32)
@@ -55,24 +73,30 @@ namespace Swag
         }
 
         var loc: SourceCodeLocation
-        for source in sources
+        if position < sources.end
         {
-            if position < source.first or position >= __trapTables.end { break }
-            let bytes = cast([*] const u8, sources.buffer)
-            let lines = cast([*] const u32, bytes + source.lines)
-            let place = position - source.first
-            var low   = 0_u32
-            var high  = source.lineCount
-            while high - low > 1
+            let bytes   = cast([*] const u8, sources)
+            let records = cast([*] const __TrapSource, bytes + #sizeof(__TrapSources))
+            var index   = 0_u32
+            while index + 1 < sources.count and position >= records[index + 1].first { index += 1 }
+
+            let source = records[index]
+            let place  = position - source.first
+            var at     = bytes + source.lines
+            var line, start = 0_u32
+            for source.lineCount
             {
-                let middle = (low + high) / 2
-                if lines[middle] <= place { low = middle }
-                else { high = middle }
+                var number, distance = 0_u32
+                at = __readTrapNumber(at, ref number)
+                at = __readTrapNumber(at, ref distance)
+                if start + distance > place { break }
+                line  += number
+                start += distance
             }
 
             loc.fileName = Swag.makeString(bytes + source.path, source.pathCount)
-            loc.lineStart, loc.lineEnd = low + 1
-            loc.colStart, loc.colEnd = place - lines[low] + 1
+            loc.lineStart, loc.lineEnd = line + 1
+            loc.colStart, loc.colEnd = place - start + 1
         }
 
         __callHook(message, loc)
@@ -105,35 +129,143 @@ func panicWith(body: *Body, message: Operand, node: NodeId)
 
 // Returns the paths of the sources and where their lines start, for what finds a position when a program stops.
 //
-// Each source has five numbers of 32 bits: the position of its first byte, the place of its path, its length, the
-// place of its lines, their number. The places count from the first record.
-func packSources(sources: [..] const LoweringSource)->Array!{u8}
+// It starts with the number of sources and the position after the last one, in 32 bits each. Each source then has
+// five numbers: the position of its first byte, the place of its path, its length, the place of its lines, their
+// number. The places count from the start of the table. A line is two numbers, what it adds to the index of the
+// previous one and to its place in the source, by groups of 7 bits, the lowest first, where the highest bit of a byte
+// tells that another one follows.
+//
+// Unless it is null, `positions` holds in ascending order the only ones that can be asked for.
+func packSources(sources: [..] const LoweringSource, positions: maybe [..] const u32 = null)->Array!{u8}
 {
-    const RecordSize = 20_u32
+    const HeadSize   = 8_u64
+    const RecordSize = 20_u64
 
-    var result, rest: Array!{u8}
-    var first = 0_u32
-    for ref source in sources
+    #[Swag.Macro]
+    func addNumber(rest: *Array!{u8}, number: u32)
     {
-        let lines = indexLines(source.file)
-        let base  = cast(u32, sources.count) * RecordSize
-        result.addLittleEndian(first)
-        result.addLittleEndian(cast(u32, base + rest.count + lines.count * 4))
-        result.addLittleEndian(cast(u32, source.file.path.count))
-        result.addLittleEndian(cast(u32, base + rest.count))
-        result.addLittleEndian(cast(u32, lines.count))
-        for line in lines
+        var left = number
+        while left >= 128
         {
-            rest.addLittleEndian(line)
+            rest.add(cast(u8, left & 127 | 128))
+            left >>= 7
         }
 
+        rest.add(cast(u8, left))
+    }
+
+    // Finds the sources first, since the places depend on their number.
+    var known: Array!{u32}     // Index of each source to write
+    var firsts, asked: Array!{u32}     // The position of its first byte, and its first position asked for
+    var first = 0_u32
+    var next  = 0_u32
+    for ref source, i in sources
+    {
+        let end   = first + cast(u32, source.file.count()) + 1
+        let start = next
+        if positions != null
+        {
+            while next < positions.count and positions[next] < end
+            {
+                next += 1
+            }
+        }
+
+        if positions == null or next != start
+        {
+            known.add(cast(u32, i))
+            firsts.add(first)
+            asked.add(start)
+        }
+
+        first = end
+    }
+
+    var result, rest: Array!{u8}
+    let base = cast(u32, HeadSize + known.count * RecordSize)
+    result.addLittleEndian(cast(u32, known.count))
+    result.addLittleEndian(known.isEmpty() ? 0_u32 : first)
+    for i in known.count
+    {
+        let source   = ref sources[known[i]]
+        let lines    = indexLines(source.file)
+        let place    = base + cast(u32, rest.count)
+        var count    = 0_u32
+        var previous = 0_u32
+        next = asked[i]
+        for line, k in lines
+        {
+            if positions != null
+            {
+                let end = k + 1 < lines.count ? firsts[i] + lines[k + 1] : firsts[i] + cast(u32, source.file.count()) + 1
+                let start = next
+                while next < positions.count and positions[next] < end
+                {
+                    next += 1
+                }
+
+                if next == start
+                {
+                    continue
+                }
+            }
+
+            addNumber(ref rest, cast(u32, k) - previous)
+            addNumber(ref rest, line - (count ? lines[previous] : 0))
+            previous = cast(u32, k)
+            count    += 1
+        }
+
+        result.addLittleEndian(firsts[i])
+        result.addLittleEndian(base + cast(u32, rest.count))
+        result.addLittleEndian(cast(u32, source.file.path.count))
+        result.addLittleEndian(place)
+        result.addLittleEndian(count)
         rest.add(cast([..] const u8, source.file.path.toString()))
-        rest.resize((rest.count + 3) & ~3_u64)
-        first += cast(u32, source.file.count()) + 1
     }
 
     result.add(rest.toSlice())
     return result
+}
+
+// Replaces the empty table of the sources by one that places what can stop the program, once nothing changes the
+// code any more. The table goes before the rest of the data. With `hasFaults`, any instruction can.
+func placeSources(module: *IrModule, sources: [..] const LoweringSource, hasFaults: bool)
+{
+    var positions: Array!{u32}
+    for ref function in module.functions
+    {
+        for ref inst in function.code where hasFaults or inst.op == .Trap or inst.op == .Breakpoint or traitsOf(inst.op) & .Divides
+        {
+            if inst.position != NoValue
+            {
+                positions.add(inst.position)
+            }
+        }
+    }
+
+    positions.sort()
+    let bytes = packSources(sources, positions.toSlice())
+    let shift = addDataBefore(module, bytes.count)
+    let empty = module.sources - 1
+    Memory.copy(module.data.storage(), bytes.storage(), bytes.count)
+
+    // The optimizer can have computed the address of the second number.
+    for ref function in module.functions
+    {
+        for ref inst in function.code where inst.op == .GlobalAddress and inst.imm - #wrap empty < 8
+        {
+            inst.imm -= empty
+        }
+    }
+
+    for ref it in module.relocations where not it.isFunction and it.target == empty
+    {
+        it.target = 0
+    }
+
+    module.sources = 1
+    Swag.assert(shift >= bytes.count)
 }
 
 // Writes what [[TrapText]] reads, once the whole program is known, and gives the function to the module.
@@ -142,24 +274,18 @@ func linkTraps(program: *Program, sources: [..] const LoweringSource)
     let symbol = program.find(runtimeScope(program), program.names.intern("__trapTables"))
     resolveSymbol(program, symbol)
     let table = program.symbols[symbol].value.bits
-    let bytes = packSources(sources)
-    let first = program.addData(bytes.count, 8)
+
+    // A file gets its table from [[placeSources]]. The empty one is a variable, to be equal to nothing else.
+    let bytes = packSources(program.isFile ? [] : sources)
+    let first = program.addData(bytes.count, 8, isVariable: true)
     for byte, i in bytes
     {
         program.module.data[first + i] = byte
     }
 
-    var base = 0_u64
-    for ref source in sources
-    {
-        base += source.file.count() + 1
-    }
-
     program.module.sources = first + 1
     program.relocate(table, first)
-    program.writeData(table + 8, 8, sources.count)
-    program.writeData(table + 48, 8, base)
-    let messages = addTable(program, table + 16, program.messages.count, 24)
+    let messages = addTable(program, table + 8, program.messages.count, 24)
     for item, i in program.messages
     {
         let place = messages + i * 24
@@ -169,7 +295,7 @@ func linkTraps(program: *Program, sources: [..] const LoweringSource)
     }
 
     // The number of a trap is the place of its text.
-    let texts = addTable(program, table + 32, #typeof(IrTrap).values!.count, 16)
+    let texts = addTable(program, table + 24, #typeof(IrTrap).values!.count, 16)
     for kind in IrTrap
     {
         let place = texts + cast(u64, cast(u8, kind)) * 16

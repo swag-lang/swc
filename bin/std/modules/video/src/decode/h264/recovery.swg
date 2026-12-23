@@ -53,24 +53,6 @@ impl RecoveryPoint
     }
 }
 
-// Reads a type or a size of a supplemental message, which a run of 255 extends.
-private func readSeiNumber(bytes: [..] const u8, offset: *u64)->u32
-{
-    var result = 0_u32
-    while deref offset < bytes.count
-    {
-        let value = bytes[deref offset]
-        deref offset += 1
-        result       += value
-        if value != 255
-        {
-            break
-        }
-    }
-
-    return result
-}
-
 // A picture that starts a gradual refresh: every picture shown from `ready` on is right when the
 // decode starts there, whatever the blocks not refreshed yet predict from.
 struct RefreshPoint

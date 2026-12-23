@@ -156,8 +156,16 @@ private impl Linker
         module.hosts.add(.runtime.hosts.toSlice())
         module.data.resize((module.data.count + 15) & ~15_u64)
         let data = module.data.count
-        module.values.add(data)
         module.data.add(.runtime.data.toSlice())
+        for ref it in .runtime.variables where not module.variables.isEmpty()
+        {
+            module.variables.add(IrVariable{data + it.offset, it.size, it.align, it.isConstant})
+        }
+
+        for offset in .runtime.distances
+        {
+            module.distances.add(data + offset)
+        }
 
         var copies: Array!{IrFunction}
         for var i = 0_u32; i < .needed.count; i += 1
@@ -197,13 +205,16 @@ private impl Linker
 // Writes what `Stop.report` reads about the sources, and the function that calls it.
 private func addTrapFunction(module: *IrModule, report: u32, sources: [..] const LoweringSource)->u32
 {
-    var table = module.sources
-    if table == 0
+    if module.sources == 0
     {
         module.data.resize((module.data.count + 15) & ~15_u64)
-        table = module.data.count + 1
-        module.values.add(table - 1)
+        module.sources = module.data.count + 1
         module.data.add(Semantic.packSources(sources).toSlice())
+        if not module.variables.isEmpty()
+        {
+            module.variables.add(IrVariable{module.sources - 1, module.data.count - module.sources + 2, 16})
+            module.data.add(0)
+        }
     }
 
     var function: IrFunction
@@ -213,13 +224,11 @@ private func addTrapFunction(module: *IrModule, report: u32, sources: [..] const
     let position = function.addValue(.I32)
     discard function.addValue(.I32)
     let address = function.addValue(.I64)
-    let count   = function.addValue(.I32)
     let block   = function.addBlock()
-    function.arguments.add([address, count, trap, position])
+    function.arguments.add([address, trap, position])
     function.beginBlock(block)
-    function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: table - 1})
-    function.emit(block, IrInst{op: .Const, type: .I32, dst: count, a: NoValue, b: NoValue, position: NoValue, imm: sources.count})
-    function.emit(block, IrInst{op: .Call, type: .Void, dst: NoValue, a: report, b: 0, position: NoValue, imm: 4})
+    function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: module.sources - 1})
+    function.emit(block, IrInst{op: .Call, type: .Void, dst: NoValue, a: report, b: 0, position: NoValue, imm: 3})
     function.emit(block, IrInst{op: .Return, type: .Void, dst: NoValue, a: NoValue, b: NoValue, position: NoValue})
     module.functions.add(#move function)
     return cast(u32, module.functions.count - 1)

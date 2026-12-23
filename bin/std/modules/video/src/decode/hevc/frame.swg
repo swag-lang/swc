@@ -74,6 +74,7 @@ struct Frame
     subHeightC:    u32
     matrix:        YuvMatrix
     studioRange:   bool
+    color:         FrameColor
 
     poc:          s32
     marking:      FrameMarking
@@ -117,6 +118,11 @@ impl Frame
         .subWidthC     = sps.subWidthC
         .subHeightC    = sps.subHeightC
         .studioRange   = not sps.fullRange
+        .color         = {range: not sps.hasVideoSignal ? .Unspecified : sps.fullRange ? .Full : .Limited,
+                          primaries: sps.colourPrimaries,
+                          transfer: sps.transferCharacteristics,
+                          matrix: sps.matrixCoefficients,
+                          chromaLocation: sps.chromaLocation}
         switch sps.matrixCoefficients
         {
         case 1:     .matrix = .Bt709
@@ -382,6 +388,34 @@ impl Frame
             Memory.set(target.chromaR.storage(), 128, target.chromaR.count)
         }
     }
+
+    // Copies the visible picture with every bit of its samples.
+    mtd const write(target: *DeepFrame)
+    {
+        let hasChroma   = .chromaWidth != 0
+        let chromaShift = hasChroma and .subWidthC == 1 ? 0_s32 : 1_s32
+        target.resize(cast(s32, .visibleWidth), cast(s32, .visibleHeight), chromaShift, hasChroma and chromaShift != 0 and .subHeightC == 1, .bitDepth, hasChroma ? .chromaDepth : .bitDepth)
+        target.studioRange = .studioRange
+        target.matrix      = .matrix
+
+        func origin(plane: [*] const u16, stride: u64, left, top: u32)->[*] const u16
+            => plane + (cast(u64, top) + FramePadding) * stride + left + FramePadding
+
+        let source = origin(.luma.storage(), .strideLuma, .cropLeft * .subWidthC, .cropTop * .subHeightC)
+        copyDeepPlane!{u16}(target.luma.storage(), target.strideLuma, source, .strideLuma, target.strideLuma, .visibleHeight)
+        if not hasChroma
+        {
+            target.clearChroma()
+            return
+        }
+
+        let width = target.strideChroma
+        let rows  = cast(u64, target.chromaHeight())
+        copyDeepPlane!{u16}(target.chromaB.storage(), width, origin(.chromaB.storage(), .strideChroma, .cropLeft, .cropTop), .strideChroma, width, rows)
+        copyDeepPlane!{u16}(target.chromaR.storage(), width, origin(.chromaR.storage(), .strideChroma, .cropLeft, .cropTop), .strideChroma, width, rows)
+    }
+
+    mtd const write(target: *PlanarFrame) => .writePlanar(target)
 
     // Reduces a visible tile directly into the destination grid, clipped to its edges.
     mtd const writePlanarTile(target: *PlanarFrame, x, y: s32)

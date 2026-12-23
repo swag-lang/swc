@@ -98,7 +98,7 @@ impl StreamIndex
     }
 
     // Whether the first start code opens a pack.
-    private mtd beginsWithPack(source: *ByteSource)->bool fail
+    mtd beginsWithPack(source: *ByteSource)->bool fail
     {
         const HeadBytes = 64 * 1024_u64
         let head  = try source.peek(Math.min(source.size(), HeadBytes))
@@ -107,14 +107,14 @@ impl StreamIndex
         return at < bytes.count and bytes[at + 3] == CodePack
     }
 
-    // Sorts the packets of the program into its streams.
-    private mtd readProgram(source: *ByteSource, cancel: maybe *u32) fail
+    // Sorts the packets of the program into its streams. Those that start past `limit` are left out.
+    mtd readProgram(source: *ByteSource, cancel: maybe *u32, limit = Swag.U64.Max) fail
     {
         var slots:  [256] u32
         var reader: PacketReader
         var packet: Packet
         var count = 0_u32
-        while try reader.next(source, ref packet)
+        while source.position() < limit and try reader.next(source, ref packet)
         {
             count += 1
             if count % CancelCheckPackets == 0
@@ -133,7 +133,7 @@ impl StreamIndex
         }
     }
 
-    private mtd videoLayout()->maybe *StreamLayout
+    mtd videoLayout()->maybe *StreamLayout
     {
         for ref layout in .layouts where layout.streamId >= CodeFirstVideo and layout.streamId <= CodeLastVideo
         {

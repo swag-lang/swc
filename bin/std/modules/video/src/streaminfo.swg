@@ -111,6 +111,11 @@ struct StreamInfo
         isoBmffFileType: IsoBmffFileType             // File-type declaration when the ISO-BMFF source supplies one.
         isoBmffColor:    IsoBmffColorDescription     // Numeric colour declaration of the selected ISO-BMFF visual sample entry.
 
+        // Colors the container declares for its pictures: the values of ISO-BMFF `colr`, `vpcC`, `mdcv` and
+        // `clli`, or of the Matroska `Colour` element. The color of each decoded frame completes what its
+        // own stream states with them.
+        color: FrameColor
+
         frameRate: FrameRate     // Exact playback rate.
 
         // Number of frames in the stream, or zero when the format cannot report it without decoding the whole stream.

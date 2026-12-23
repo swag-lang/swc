@@ -178,6 +178,10 @@ it, so discuss the contract before the code.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
   result of the caller. `packer.swg` relies on it to work on several fields of a result at once.
+- A module lists the values of its data. The ones that the program reaches decide which functions stay, and
+  `placeData` writes the constants first, then the variables, then what is all zeros. It runs before the
+  optimizer, which can compute an address outside of a value.
+- The table that gives the line of a trap is written once the code is final, for the lines that can stop only.
 - A module states which bytes at the start of its data never change. Only an executable can protect
   them when the rest of the data changes.
 

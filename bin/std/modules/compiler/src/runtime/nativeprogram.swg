@@ -82,7 +82,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     var result: CompiledProgram
     let module    = ref program.module
     let isWindows = options.native.format == .Pe
-    var runtime   = addNativeRuntime(module, sources, isWindows ? .Windows : .Linux, options.isTest and not isWindows)
+    var runtime   = addNativeRuntime(module, [], isWindows ? .Windows : .Linux, options.isTest and not isWindows)
     for i in runtime.imports.count
     {
         for ref it in options.hosts where module.hosts[i].name == it.name
@@ -172,9 +172,9 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         break
     }
 
-    dropUnused(module, ref native, ref exports, dropsData: true)
-    moveZeros(module)
     dropInterpreter(module)
+    dropUnused(module, ref native, ref exports, dropsData: true)
+    native.constantSize = placeData(module)
     optimizeModule(module, options.level, options.workers)
     if options.level != .None
     {
@@ -182,6 +182,9 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         dropUnused(module, ref native, ref exports)
     }
 
+    let size = module.data.count
+    Semantic.placeSources(module, sources, native.fault != NoValue)
+    native.constantSize += module.data.count - size
     result.bytes = try buildNative(module, native, options.workers)
     return result
 }
@@ -218,6 +221,8 @@ private func dropInterpreter(module: *IrModule)
             }
         }
     }
+
+    module.interpreted = 0
 }
 
 // Removes the functions that the program cannot reach, with the data if asked, and translates the indices of the others.

@@ -369,13 +369,13 @@ impl Layout
 
             with let info = result.emplaceInitAddress()
             {
-                .id         = track.uid
-                .codecId    = containerText(track.codecId.toSlice())
-                .title      = containerText(track.name.toSlice())
-                .language   = containerText(track.language.toSlice())
-                .isDefault  = track.isDefault
-                .isForced   = track.isForced
-                .isPlayable = track.isPlayable()
+                .id        = track.uid
+                .codecId   = containerText(track.codecId.toSlice())
+                .title     = containerText(track.name.toSlice())
+                .language  = containerText(track.language.toSlice())
+                .isDefault = track.isDefault
+                .isForced  = track.isForced
+                .setObstacle(track.obstacle())
                 switch track.kind
                 {
                 case VideoTrackType:    .kind = .Picture

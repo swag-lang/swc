@@ -145,8 +145,10 @@ ISO-BMFF and Matroska readers expose text tracks through [[Video.Reader.subtitle
 zero. Cue times are on the timeline of [[Video.Reader.frameTimestamp]]:
 [[Video.Subtitle.Track.presentationAt]] returns the text to draw over a picture. An ISO-BMFF
 reader reads its text at open. A file-backed Matroska reader publishes its tracks from the
-background, so their count can grow after the open. Bare video, program and transport stream readers expose the
-closed captions their pictures carry, CEA-608 and CEA-708, and the subtitle pages of teletext, once the whole stream is indexed. A reader opened with `pictureOnly` exposes no
+background, so their count can grow after the open. The closed captions that H.264, H.265 and MPEG-2 pictures
+carry, CEA-608 and CEA-708, are text tracks too in these files and in bare video, program and transport
+streams, and so are the `c608` tracks of QuickTime files. Transport streams also expose the subtitle pages of
+teletext. The tracks of streams come once the whole file is indexed. A reader opened with `pictureOnly` exposes no
 subtitle track and does not read any.
 
 ## Reading chapters, track descriptions and attachments

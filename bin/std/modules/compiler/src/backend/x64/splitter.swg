@@ -184,7 +184,13 @@ impl Allocator
             .intervals.add(Interval{range: .intervals[span].range, end: .intervals[span].end, active: .heads[reg]})
             .heads[reg] = holder
             .used       |= 1_u32 << reg
-            .locals.add(LocalPlace{use.value, reg})
+            var member = use.value
+            while member != NoValue
+            {
+                .locals.add(LocalPlace{member, reg})
+                member = .intervals[member].member
+            }
+
             .addTransfers(body, use, reg, first, last)
         }
 
@@ -229,9 +235,10 @@ impl Allocator
         return count
     }
 
-    private mtd const noteLoopUse(body: *const Body, value: u32, isWritten: bool, uses: [*] LoopUse, count: *u32)
+    private mtd const noteLoopUse(body: *const Body, use: u32, isWritten: bool, uses: [*] LoopUse, count: *u32)
     {
-        if .places[value] != SpillBase or body.values[value].remat or .intervals[value].isShared
+        let value = .ownerOf(use)
+        if .places[value] != SpillBase or body.values[value].remat
         {
             return
         }
@@ -350,6 +357,62 @@ impl Allocator
         return NoReg
     }
 
+    // Returns the value to read before a loop among those that share a place, which tells the size.
+    //
+    // The high half of a place only has a meaning when a value of 64 bits is alive there.
+    private mtd const loadedAt(body: *const Body, owner, from: u32)->u32
+    {
+        var result = owner
+        var member = owner
+        while member != NoValue
+        {
+            if .isLiveOut(member, from)
+            {
+                result = member
+                if body.values[member].type == .I64
+                {
+                    break
+                }
+            }
+
+            member = .intervals[member].member
+        }
+
+        return result
+    }
+
+    // Returns the widest of the values that share a place.
+    private mtd const widestOf(body: *const Body, owner: u32)->u32
+    {
+        var member = owner
+        while member != NoValue
+        {
+            if body.values[member].type == .I64
+            {
+                return member
+            }
+
+            member = .intervals[member].member
+        }
+
+        return owner
+    }
+
+    // Returns whether `value` is alive at the end of a block.
+    private mtd const isLiveOut(value, block: u32)->bool
+    {
+        let index = .intervals[value].crossing
+        if index == NoValue
+        {
+            return false
+        }
+
+        let group = ref .groups[index / 64]
+        return block >= group.first and
+               block <= group.last and
+               ((.liveOut[group.base + block - group.first] >> (index & 63)) & 1) != 0
+    }
+
     private mtd addTransfers(body: *const Body, use: LoopUse, reg: Reg, first, last: u32)
     {
         var edge = .edgeHead[first]
@@ -357,12 +420,13 @@ impl Allocator
         {
             if .edges[edge].from < first
             {
-                .addTransfer(.edges[edge].from, use.value, reg, true)
+                .addTransfer(.edges[edge].from, .loadedAt(body, use.value, .edges[edge].from), reg, true)
             }
 
             edge = .edges[edge].next
         }
 
+        let stored = .widestOf(body, use.value)
         for i in first until last + 1 where use.isWritten
         {
             let end = ref body.insts[body.blocks[i].end - 1]
@@ -377,11 +441,11 @@ impl Allocator
                 {
                     if .comesOnlyFrom(target, first, last)
                     {
-                        .addTransfer(target, use.value, reg, false)
+                        .addTransfer(target, stored, reg, false)
                     }
                     else if end.op == .Branch or target == end.a
                     {
-                        .addExit(i, target, use.value, reg)
+                        .addExit(i, target, stored, reg)
                     }
                 }
             }

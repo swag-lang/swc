@@ -34,7 +34,7 @@ the source files' licences.
 | Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
 | Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
 | Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka` |
-| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz`, `dae/tetrahedron.dae` |
+| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz`, `dae/tetrahedron.dae`, `3ds/tetrahedron.3ds` |
 | Documents | `txt/field-notes.txt`, `csv/sample.csv`, `json/document.json`, `srt/sample.srt`, `txt/comprehensive.txt` |
 | Store root | `md/sample.md` |
 
@@ -273,6 +273,10 @@ Its playable Opus tracks and picture track of an unregistered codec test the sou
 the Tracks element starts beyond the initial probe. SHA-256:
 `0cc735a0ae6b89ab584dd57c41021431c89808ac4569e21d41ba322491fca883`.
 
+`mov/ffmpeg-animation-aac.mov` is a byte-identical copy of the synthetic fixture in the same file. Its
+pictures have no decoder and its two AAC tracks have one. SHA-256:
+`0c420c8fdfbeaed3fe7252c12ac4bb47719b6770435e7633be47493b5a0636a0`.
+
 `stl/tetrahedron.stl` and `ply/tetrahedron.ply` are the same generated four-triangle tetrahedron as
 binary STL and ASCII PLY with vertex colors, written by a short Python script and covered by this
 repository's licence. SHA-256: `7e5d8d5f74a722f1da434e3f7d5af75b01297e00cad2bac7f3c5b9737f4d6733`
@@ -284,6 +288,8 @@ repository's licence. SHA-256: `7e5d8d5f74a722f1da434e3f7d5af75b01297e00cad2bac7
 `dae/tetrahedron.dae` is the same tetrahedron as a COLLADA 1.4.1 document with vertex colors, written by
 a short Python script and covered by this repository's licence. SHA-256:
 `48364ae279fbcd1b7873a7208c7f8f09420c8735f84196b52c45573c63aa371e`.
+`3ds/tetrahedron.3ds` is the same tetrahedron with one copper material, written the same way. SHA-256:
+`e5d6a471633426e4d18037871b9baed5636660505dba4b5085a7815c727e9b6b`.
 
 `mp4/synthetic-field.mp4` is a generated six-second 320×180 H.264 clip at 25 fps. FFmpeg's
 `lavfi` color source and animated drawboxes create three moving field markers, with synthetic

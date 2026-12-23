@@ -109,7 +109,9 @@ private impl Decoder
                 }
             }
 
+            let obstacle = isOpen ? TrackObstacle.None : track.isPlayable ? .Data : track.obstacle
             .container.tracks.add(TrackInfo{
+                obstacle: obstacle,
                 id: track.number,
                 kind: .Sound,
                 codecId: track.name,
@@ -146,7 +148,11 @@ impl IDecoder for Decoder
         {
             let isPlaying = isPlayable and stream.number == chosen!.number
             let codec     = isPlaying ? String.from(info.codecName) : pictureCodecName(stream.compression)
-            .container.tracks.add(TrackInfo{id: stream.number, kind: .Picture, codecId: codec, language: .languageOf(stream.language), isDefault: isPlaying, isPlayable: isPlaying})
+            let obstacle  = isPlaying ? TrackObstacle.None :
+                            stream.isEncrypted ? .Protection :
+                            not Video.isVc1FourCc(stream.compression) ? .Codec :
+                            isPlayable ? .Unselected : .Data
+            .container.tracks.add(TrackInfo{id: stream.number, kind: .Picture, codecId: codec, language: .languageOf(stream.language), isDefault: isPlaying, isPlayable: isPlaying, obstacle: obstacle})
             if unsupported.isEmpty()
             {
                 unsupported = codec

@@ -360,6 +360,62 @@ impl MapImages
         return {texture: index, transform: map.transform}
     }
 
+    // Records an image that the document itself holds, or returns `NoImage` when it cannot be read.
+    mtd addEmbedded(scene: *Scene, bytes: [..] const u8)->u32
+    {
+        let limits = .decodeLimits()
+        var image  = catch Pixel.Image.decode("", bytes, limits) { return NoImage }
+        let index  = cast(u32, scene.images.count)
+        scene.images.add(#move image)
+        if .options.deferImageFiles
+        {
+            scene.imageFiles.add({})
+        }
+        else if .options.textureCompression != .None
+        {
+            scene.compressedImages.add(Gltf.blockImage(bytes, .options.textureCompression, limits))
+        }
+
+        return index
+    }
+
+    // Returns `reference` read with the given wrap modes.
+    mtd wrapped(scene: *Scene, reference: TextureRef, wrapS, wrapT: TextureWrap)->TextureRef
+    {
+        if not reference.isPresent()
+        {
+            return reference
+        }
+
+        var sampler = NoSampler
+        if wrapS != .Repeat or wrapT != .Repeat
+        {
+            for known, index in scene.samplers where known.wrapS == wrapS and known.wrapT == wrapT
+            {
+                sampler = cast(u32, index)
+                break
+            }
+
+            if sampler == NoSampler
+            {
+                sampler = cast(u32, scene.samplers.count)
+                scene.samplers.add(Sampler{wrapS: wrapS, wrapT: wrapT})
+            }
+        }
+
+        var result = reference
+        let image  = scene.textures[reference.texture].image
+        for texture, index in scene.textures where texture.image == image and texture.sampler == sampler
+        {
+            result.texture = cast(u32, index)
+            return result
+        }
+
+        result.texture = cast(u32, scene.textures.count)
+        scene.textures.add({image: image, sampler: sampler})
+        return result
+    }
+
     // Records an image that is read as it is stored, left in its file when the options defer it.
     private mtd loadImage(scene: *Scene, path: string)->u32
     {

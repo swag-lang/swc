@@ -621,30 +621,27 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         }
     }
 
-    var best        = NoValue
-    var isAmbiguous = false
-    for index in fitting
+    var accepted: Array!{u32}
+    for index in fitting where acceptsArguments(body, site, index)
     {
-        if not acceptsArguments(body, site, index)
+        accepted.add(index)
+    }
+
+    // The one that no other fits better. Two that nothing tells apart can both be worse than a third one.
+    var best     = accepted.count != 0 ? accepted[0] : NoValue
+    var unbeaten = 0_u32
+    for index, i in accepted
+    {
+        var isBeaten = false
+        for other, j in accepted where not isBeaten and i != j
         {
-            continue
+            isBeaten = compareFunctions(body, site, other, index) > 0
         }
 
-        if best == NoValue
+        if not isBeaten
         {
-            best = index
-            continue
-        }
-
-        let order = compareFunctions(body, site, index, best)
-        if order > 0
-        {
-            best        = index
-            isAmbiguous = false
-        }
-        else if order == 0
-        {
-            isAmbiguous = true
+            best     = index
+            unbeaten += 1
         }
     }
 
@@ -655,7 +652,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         return Operand.error()
     }
 
-    if isAmbiguous
+    if unbeaten != 1
     {
         return body.reject(.SemaErrAmbiguousSymbol, site.calleeNode, {"what", "function name"}, {"sym", program.names.get(program.symbols[first].name)})
     }
@@ -908,6 +905,11 @@ func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool
         for j in order[i] to last
         {
             let type = params[i].isVariadic ? body.typeOf(params[i].type).element : params[i].type
+            if params[i].isMove and lendsAddress(body, site.arguments[j].value, type)
+            {
+                return false
+            }
+
             if not acceptsArgument(body, site, j, type, params[i].isVariadic and body.typeOf(params[i].type).flags & .Open != .Zero)
             {
                 return false
@@ -926,6 +928,29 @@ private func isForwarded(site: *const CallSite, first: u32, param: Parameter)->b
            first + 1 == site.arguments.count and
            site.arguments[first].isEvaluated and
            site.arguments[first].value.type == param.type
+}
+
+private func rejectLent(body: *Body, value: Operand, type: TypeId, node: NodeId, context: CastContext)->Operand
+{
+    let program = body.program
+    let goal    = Format.toString("#move %", program.typeName(type))
+    let index   = Format.toString("%", context.index)
+    return body.reject(.SemaErrCannotCast,
+                       node,
+                       {"type", program.typeName(value.type)},
+                       {"requested-type", goal},
+                       {"index", index},
+                       {"sym", program.names.get(context.callee)},
+                       {"param", program.names.get(context.name)})
+}
+
+// Returns whether a value is the address of what a parameter takes: nothing tells there that it is handed over.
+private func lendsAddress(body: *Body, value: Operand, type: TypeId)->bool
+{
+    return value.isValue() and
+           TypeTable.isAddress(body.kindOf(value.type)) and
+           not TypeTable.isAddress(body.kindOf(type)) and
+           body.isAggregate(type)
 }
 
 private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, type: TypeId, isOpen: bool)->bool
@@ -1025,8 +1050,10 @@ func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
             return first > second ? 1 : -1
         }
 
-        // A generic function takes a literal with the type it has when nothing asks for another.
-        if TypeTable.isLiteral(body.kindOf(argument.value.type)) and leftParam.type != rightParam.type
+        // A generic function takes a literal with the type it has when nothing asks for another. The types
+        // of floating point numbers are not told apart.
+        let given = body.kindOf(argument.value.type)
+        if TypeTable.isLiteral(given) and given != .FloatLiteral and leftParam.type != rightParam.type
         {
             let usual   = settle(body, argument.value, argument.node).type
             let isLeft  = program.function(left).bindings != 0 and leftParam.type == usual
@@ -1411,14 +1438,14 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         let made  = expandCall(body, index, site, ref order)
         if info.paramCount != 0
         {
-            forgetReceiver(body, given, program.params[info.firstParam].type, index)
+            forgetArgument(body, given, program.params[info.firstParam].type, index)
         }
 
         return made
     }
 
     var values, rest: Array!{Operand}
-    var lent:         Array!{u32}
+    var lent:         Array!{Lent}
     var isWrong = false
     let count   = info.paramCount
     values.resize(count)
@@ -1476,7 +1503,9 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             let number    = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
             let context   = CastContext{role: .Argument, isOpen: isOpen, name: param.name, callee: symbol.name, index: number}
             let hadErrors = program.errors
-            value = convert(body, value, param.type, argument.node, context)
+            value = param.isMove and lendsAddress(body, value, param.type)
+                    ? rejectLent(body, value, param.type, argument.node, context)
+                    : convert(body, value, param.type, argument.node, context)
             if value.isError() and
                program.errors != hadErrors and
                info.unit == body.unit and
@@ -1489,7 +1518,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
         if value.path != 0 and i >= (site.hasReceiver ? 1 : 0) and writesTarget(program, param.type)
         {
-            lent.add(value.path)
+            lent.add({value, param.type, place})
         }
 
         value = lendArray(body, passValue(body, value, ref param, argument.node))
@@ -1576,12 +1605,12 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     // What it changes is no longer known to be there.
     if site.hasReceiver and count != 0
     {
-        forgetReceiver(body, site.arguments[0].value, program.params[info.firstParam].type, index)
+        forgetArgument(body, site.arguments[0].value, program.params[info.firstParam].type, index)
     }
 
-    for path in lent
+    for ref item in lent
     {
-        forgetFields(body, path)
+        forgetArgument(body, item.value, item.type, index, item.param)
     }
 
     var givesClosure = site.target.isValue() and body.kindOf(site.target.type) == .Closure
@@ -2171,8 +2200,8 @@ func typeOfFunction(body: *Body, first: Symbol, node: NodeId)->TypeId
         flags |= param.isMe ? .Method : .Zero
     }
 
-    // A function with attributes has a description of its own.
-    var hasUses = info.attributes.uses != 0
+    // A function with attributes has a description of its own, and so does one made from a generic one.
+    var hasUses = info.attributes.uses != 0 or isInstance(program, first.index)
     for ref param in program.paramsOf(first.index)
     {
         hasUses = hasUses or param.uses != 0

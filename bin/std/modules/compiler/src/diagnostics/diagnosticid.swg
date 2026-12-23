@@ -305,6 +305,7 @@ enum DiagnosticId: u16
     SemaErrAttributeUsage
     SemaErrInvalidOffsetof
     SemaErrUsingNotScope
+    SemaErrUsingMemberType
     SemaErrCatchAsNamesVariable
     SemaErrCatchFallbackWithoutResult
     SemaErrCatchHandlerNeedsExit
@@ -433,6 +434,7 @@ enum DiagnosticId: u16
     SemaNoteAttributeDeclaredUsage
     SemaErrStaticSwitchCaseDuplicate
     SemaErrStaticSwitchMultipleDefault
+    SemaErrMissingEnumValue
 }
 
 // Holds the English text of one message.
@@ -819,6 +821,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrAttributeUsage,                       "sema_err_attribute_usage",                          .Error,   "'{sym}' does not accept {what}; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'"},
     {.SemaErrInvalidOffsetof,                      "sema_err_invalid_offsetof",                         .Error,   "'#offsetof' cannot be applied to '{sym}' because it is {a-sym-fam}, not a local variable, parameter, or struct field reference; [help] pass a variable or field name directly"},
     {.SemaErrInvalidOffsetof,                      "sema_err_invalid_offsetof",                         .Error,   "'#offsetof' cannot compute an offset for this expression; [help] pass a local variable, parameter, or struct field reference directly"},
+    {.SemaErrUsingMemberType, "sema_err_using_member_type", .Error, "'using' needs a struct value or pointer-to-struct, found '{type}'; [help] use a struct member, or a pointer to a struct"},
     {.SemaErrUsingNotScope,                        "sema_err_using_not_scope",                          .Error,   "'using' needs a namespace, struct, or enum, but '{sym}' is neither; [help] name a namespace, struct, or enum, or declare 'using' on a struct field"},
     {.SemaErrCatchAsNamesVariable,                 "sema_err_catch_as_names_variable",                  .Error,   "'as' gives the error a new name, but '{tok}' already names a variable; [help] write 'into {tok}' to retain the error in it, or choose another name"},
     {.SemaErrCatchFallbackWithoutResult,           "sema_err_catch_fallback_without_result",            .Error,   "the 'catch' operand has no result for 'orelse' to replace; [help] remove the 'orelse' value"},
@@ -964,4 +967,5 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrOperatorGenerationFieldUnsupported,   "sema_err_operator_generation_field_unsupported",    .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because field '{sym}' does not support it"},
     {.SemaNoteAttributeDeclaredUsage,              "sema_note_attribute_declared_usage",                .Note,    "the attribute declares what it accepts here"},
     {.SemaErrStaticSwitchCaseDuplicate,            "sema_err_static_switch_case_duplicate",             .Error,   "duplicate static case value '{value}'; [help] remove the duplicate case value"},
-    {.SemaErrStaticSwitchMultipleDefault,          "sema_err_static_switch_multiple_default",           .Error,   "static switch has more than one 'default' section; [help] keep one 'default' section"}]
+    {.SemaErrStaticSwitchMultipleDefault,          "sema_err_static_switch_multiple_default",           .Error,   "static switch has more than one 'default' section; [help] keep one 'default' section"},
+    {.SemaErrMissingEnumValue,                     "sema_err_missing_enum_value",                       .Error,   "enum value '{tok}' needs an explicit initializer for underlying type '{type}'; [help] assign a value to '{tok}'"}]

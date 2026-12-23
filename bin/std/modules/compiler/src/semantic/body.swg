@@ -371,7 +371,7 @@ impl Body
     mtd const isPair(type: TypeId)->bool => TypeTable.isPair(.program.types.storageKind(type))
 
     // Returns whether a type lives in memory.
-    mtd const isAggregate(type: TypeId)->bool => TypeTable.isAggregate(.kindOf(type))
+    mtd const isAggregate(type: TypeId)->bool => TypeTable.isAggregate(.program.types.storageKind(type))
 
     // Returns the bits a scalar constant has in a register or in memory.
     mtd const machineBits(value: Operand)->u64

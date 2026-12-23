@@ -504,6 +504,10 @@ func needsValue(body: *Body, type: TypeId)->bool
     case .Array:
         return record.count != 0 and needsValue(body, record.element)
 
+    case .Enum:
+        completeType(body.program, type)
+        return needsValue(body, body.typeOf(type).element)
+
     default:
         return TypeTable.acceptsMaybe(record.kind) and not (record.flags & .Maybe)
     }

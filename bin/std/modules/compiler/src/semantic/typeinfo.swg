@@ -505,7 +505,9 @@ private func completeInfo(program: *Program, key: u64)
     var flags     = Swag.TypeInfoFlags.CanCopy
     let isPointer = record.kind == .Pointer or record.kind == .BlockPointer
     let isStrict  = record.strict != 0 and not (record.flags & .Attribute)
-    flags |= record.flags & .Generic ? .Generic : .Zero
+    let isMade = record.kind == .Function and record.owner != 0 and isInstance(program, record.owner - 1) or
+                 record.kind == .Struct and isInstanceOf(program, type)
+    flags |= isMade or record.flags & .Generic != .Zero ? .Generic : .Zero
     flags |= record.flags & .Const and not isInfo ? .Const : .Zero
     flags |= record.flags & .Maybe ? .Nullable : .Zero
     flags |= isStrict ? .Strict : .Zero
@@ -785,11 +787,9 @@ private func writeField(program: *Program, offset: u64, field: *const Field, isB
 // Writes the declaration that an instance comes from, and its arguments.
 private func writeArguments(program: *Program, offset: u64, number: u32)
 {
-    const Size = cast(u64, #sizeof(Swag.TypeValue))
     let types    = ref program.types
     let instance = program.instances[number - 1]
     let index    = instance.generic
-    let count    = program.generics[index].paramCount
     let known    = program.infos.roots.tryFind(index)
     var root     = known != null ? known.value : 0_u32
     if known == null
@@ -802,8 +802,26 @@ private func writeArguments(program: *Program, offset: u64, number: u32)
     }
 
     program.relocate(offset + #offsetof(Swag.TypeInfoStruct.fromGeneric), describe(program, root))
-    let list = reserveList(program, offset + #offsetof(Swag.TypeInfoStruct.generics), count, Size)
-    var body = Body.forConstants(program, 0, RootSymbol)
+    writeGenericValues(program, offset + #offsetof(Swag.TypeInfoStruct.generics), number)
+}
+
+// Returns whether a struct was made by giving values to the parameters of a generic one.
+private func isInstanceOf(program: *const Program, type: TypeId)->bool
+{
+    let symbol = program.types.structOf(type).symbol
+    return symbol != 0 and program.symbols[symbol].kind == .Struct and program.symbols[symbol].index != 0
+}
+
+// Writes what an instance was made for, in the list of descriptions at `offset`.
+private func writeGenericValues(program: *Program, offset: u64, number: u32)
+{
+    const Size = cast(u64, #sizeof(Swag.TypeValue))
+    let types    = ref program.types
+    let instance = program.instances[number - 1]
+    let index    = instance.generic
+    let count    = program.generics[index].paramCount
+    let list     = reserveList(program, offset, count, Size)
+    var body     = Body.forConstants(program, 0, RootSymbol)
     for i in count
     {
         let value = program.genericArgs[instance.firstArg + i]
@@ -831,8 +849,11 @@ private func writeMethods(program: *Program, offset: u64, symbol: SymbolId)
     while i < program.symbols.count
     {
         let item = ref program.symbols[i]
-        if item.parent == symbol and item.kind == .Function
+        let isMethod = item.parent == symbol and item.kind == .Function
+        let isWhole  = isMethod and program.function(item.index).generic == 0
+        if isWhole and not (item.attributes.flags & (AttributeFlags.Macro | .Mixin))
         {
+            // One that is written again in each caller has no address.
             found.add(i)
         }
 
@@ -888,7 +909,7 @@ private func writeEnum(program: *Program, offset: u64, type: TypeId)
         let name   = program.names.get(member.name)
         let value  = program.addData(size, types.get(layout.underlying).align)
         let place  = list + i * Size
-        body.storeData(value, Operand.constant(layout.underlying, member.bits))
+        body.storeData(value, memberValue(layout.underlying, ref member))
         writeText(program, place + #offsetof(Swag.TypeEnumValue.name), name)
         program.relocate(place + #offsetof(Swag.TypeEnumValue.value), value)
         program.writeData(place + #offsetof(Swag.TypeEnumValue.crc), 4, checksumOf(name))
@@ -920,6 +941,11 @@ private func writeFunctionType(program: *Program, offset: u64, type: TypeId)
     if record.owner != 0
     {
         writeUses(program, offset + #offsetof(Swag.TypeInfoFunc.attributes), program.function(record.owner - 1).attributes.uses)
+        if isInstance(program, record.owner - 1)
+        {
+            let place = offset + #offsetof(Swag.TypeInfoFunc.generics)
+            writeGenericValues(program, place, program.function(record.owner - 1).bindings)
+        }
     }
 
     if record.element != Native.Void

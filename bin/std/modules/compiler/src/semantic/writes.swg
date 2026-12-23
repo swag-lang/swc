@@ -131,6 +131,14 @@ func forgetAliases(body: *Body, path: u32, isWhole: bool)
     }
 }
 
+// A pointer given to a function that can write what it points to.
+struct Lent
+{
+    value: Operand     // The argument
+    type:  TypeId      // Type of the parameter
+    param: u32         // Its number
+}
+
 // Returns whether a parameter of type `type` lets a function change what its argument points to.
 func writesTarget(program: *const Program, type: TypeId)->bool
 {
@@ -138,8 +146,8 @@ func writesTarget(program: *const Program, type: TypeId)->bool
     return (record.kind == .Pointer or record.kind == .BlockPointer) and not (record.flags & .Const)
 }
 
-// Forgets what a call can change through its receiver, whose parameter has the type `type`.
-func forgetReceiver(body: *Body, value: Operand, type: TypeId, function: u32)
+// Forgets what a call can change through the value of its parameter `index`, whose type is `type`.
+func forgetArgument(body: *Body, value: Operand, type: TypeId, function: u32, index = 0_u32)
 {
     let program = body.program
     if value.path == 0 or body.checked.isEmpty() or not writesTarget(program, type)
@@ -173,17 +181,17 @@ func forgetReceiver(body: *Body, value: Operand, type: TypeId, function: u32)
             continue
         }
 
-        if canWrite(program, function, ref place, count)
+        if canWrite(program, function, index, ref place, count)
         {
             body.checked.removeAt(i)
         }
     }
 }
 
-// Returns whether a function can change a place, whose first `count` names are those of its first argument.
+// Returns whether a function can change a place, whose first `count` names are those of its argument `index`.
 //
 // A proof is kept through a function whose code neither writes the place nor hands over what holds it.
-private func canWrite(program: *Program, function: u32, place: *const WrittenPlace, count: u64)->bool
+private func canWrite(program: *Program, function, index: u32, place: *const WrittenPlace, count: u64)->bool
 {
     if place.names.count == count
     {
@@ -191,27 +199,31 @@ private func canWrite(program: *Program, function: u32, place: *const WrittenPla
     }
 
     var seen: Array!{u32}
-    return reaches(program, function, place.names.toSlice()[count to], ref seen)
+    return reaches(program, function, index, place.names.toSlice()[count to], ref seen)
 }
 
-// Returns whether the code of a function writes one of the fields `names` of its first argument, or hands
-// over what holds them.
-private func reaches(program: *Program, function: u32, names: [..] const NameId, seen: *Array!{u32})->bool
+// Largest number of parameters that [[reaches]] tells apart.
+private const ParamLimit = 64_u32
+
+// Returns whether the code of a function writes one of the fields `names` of what its argument `index` points
+// to, or hands it over to code that does.
+private func reaches(program: *Program, function, index: u32, names: [..] const NameId, seen: *Array!{u32})->bool
 {
-    if seen.contains(function)
+    let key = function * ParamLimit + index
+    if index >= ParamLimit or seen.contains(key)
     {
-        return false
+        return index >= ParamLimit
     }
 
-    seen.add(function)
+    seen.add(key)
     let info = deref program.function(function)
-    if info.kind != .Normal or info.node == 0 or info.paramCount == 0
+    if info.kind != .Normal or info.node == 0 or index >= info.paramCount
     {
         return true
     }
 
     let tree = program.treeOf(info.unit)
-    let self = program.params[info.firstParam].name
+    let self = program.params[info.firstParam + index].name
     var nodes: Array!{u32}
     nodes.add(info.node)
     while not nodes.isEmpty()
@@ -243,18 +255,23 @@ private func reaches(program: *Program, function: u32, names: [..] const NameId,
             return true
         }
 
-        if kind == .SingleVarDecl and
-           tree.slot(node, 2) != 0 and
-           mentions(program, info.unit, tree.slot(node, 2), self, [])
+        if kind == .SingleVarDecl and namesSelf(program, info.unit, tree.slot(node, 2), self)
         {
             return true
         }
 
         if kind == .CallExpr
         {
-            for argument in tree.childList(node, Slot.CallExpr.Arguments)
+            for argument, i in tree.childList(node, Slot.CallExpr.Arguments)
             {
-                if mentions(program, info.unit, argument, self, [])
+                if not mentions(program, info.unit, argument, self)
+                {
+                    continue
+                }
+
+                let isWhole = tree.kindOf(argument) == .Identifier
+                let type    = program.params[info.firstParam + index].type
+                if not isWhole or givesReach(program, info.unit, node, cast(u32, i), type, names, seen)
                 {
                     return true
                 }
@@ -266,13 +283,13 @@ private func reaches(program: *Program, function: u32, names: [..] const NameId,
             if tree.kindOf(callee) == .MemberAccessExpr
             {
                 let left = tree.child(callee, Slot.MemberAccessExpr.Left)
-                isOwn = mentions(program, info.unit, left, self, [])
-                if mentions(program, info.unit, left, NoValue, names[0 until names.count - 1])
+                callee = tree.child(callee, Slot.MemberAccessExpr.Name)
+                isOwn  = mentions(program, info.unit, left, self)
+                if tree.kindOf(callee) == .Identifier and
+                   methodReaches(program, info.unit, left, program.nameOf(info.unit, tree.node(callee).token), self, names, seen)
                 {
                     return true
                 }
-
-                callee = tree.child(callee, Slot.MemberAccessExpr.Name)
             }
             else if tree.kindOf(callee) == .AutoMemberAccessExpr
             {
@@ -297,68 +314,149 @@ private func reaches(program: *Program, function: u32, names: [..] const NameId,
     return false
 }
 
+// Returns whether the function that a call names reaches the fields `names` of what its argument `position`
+// points to.
+private func givesReach(program: *Program, unit: u32, call: NodeId, position: u32, type: TypeId, names: [..] const NameId, seen: *Array!{u32})->bool
+{
+    let tree   = program.treeOf(unit)
+    var callee = tree.child(call, Slot.CallExpr.Callee)
+    var isOn   = false
+    if tree.kindOf(callee) == .MemberAccessExpr
+    {
+        isOn   = true
+        callee = tree.child(callee, Slot.MemberAccessExpr.Name)
+    }
+    else if tree.kindOf(callee) == .AutoMemberAccessExpr
+    {
+        isOn   = true
+        callee = tree.child(callee, Slot.AutoMemberAccessExpr.Name)
+    }
+
+    let name = tree.kindOf(callee) == .Identifier ? program.nameOf(unit, tree.node(callee).token) : 0_u32
+    return name == 0 or anyReaches(program, name, position, program.types.get(type).element, names, seen, isOn)
+}
+
+// Returns whether a function `name` reaches the fields `names` of what its argument `position` points to.
+//
+// The types around are not known here, so every function of this name counts. With `isOn`, a method takes its
+// receiver before these arguments. `target` is the type pointed to, or `Invalid` when it is not known.
+private func anyReaches(program: *Program, name: NameId, position: u32, target: TypeId, names: [..] const NameId, seen: *Array!{u32}, isOn = false)->bool
+{
+    var isKnown = false
+    for i in cast(u32, program.functions.count)
+    {
+        let symbol = program.function(i).symbol
+        if symbol == 0 or program.symbols[symbol].name != name
+        {
+            continue
+        }
+
+        resolveSignature(program, i)
+        let info  = deref program.function(i)
+        let index = position + (isOn and info.isMethod ? 1 : 0)
+        if index >= info.paramCount
+        {
+            continue
+        }
+
+        // An interface tells nothing: what implements it does.
+        isKnown = isKnown or info.kind != .Prototype
+        let given = program.params[info.firstParam + index].type
+        if info.kind == .Prototype or not writesTarget(program, given)
+        {
+            continue
+        }
+
+        if target != Native.Invalid and program.types.get(given).element != target or reaches(program, i, index, names, seen)
+        {
+            return true
+        }
+    }
+
+    return not isKnown
+}
+
+// The last field that an expression reads, before what its value points to.
+private struct OuterField
+{
+    name:     NameId     // Its name, or zero for a variable
+    isSelf:   bool       // It is the argument itself
+    isBehind: bool       // The expression goes on in what the field points to
+}
+
+private func outerField(program: *Program, unit: u32, root: NodeId, self: NameId)->OuterField
+{
+    let tree = program.treeOf(unit)
+    var node = root
+    var result: OuterField
+    for
+    {
+        let kind = tree.kindOf(node)
+        if kind == .ParenExpr or
+           kind == .IndexExpr or
+           kind == .IndexListExpr or
+           kind == .UnaryExpr or
+           kind == .ErrorManagementExpr
+        {
+            result.isBehind = result.isBehind or kind != .ParenExpr
+            node = tree.slot(node, 0)
+            continue
+        }
+
+        if kind == .MemberAccessExpr or kind == .AutoMemberAccessExpr
+        {
+            let word = kind == .MemberAccessExpr
+                       ? tree.child(node, Slot.MemberAccessExpr.Name)
+                       : tree.child(node, Slot.AutoMemberAccessExpr.Name)
+            result.isSelf = tree.kindOf(word) != .Identifier
+            result.name   = result.isSelf ? 0_u32 : program.nameOf(unit, tree.node(word).token)
+            return result
+        }
+
+        result.isSelf = mentions(program, unit, node, self)
+        return result
+    }
+}
+
 // Returns whether a write to the place `root` changes the last of the fields `names`, or what holds it.
 //
 // What the last one points to is somewhere else.
 private func writesName(program: *Program, unit: u32, root: NodeId, self: NameId, names: [..] const NameId)->bool
 {
-    let tree     = program.treeOf(unit)
-    var node     = root
-    var isBehind = false
-    for
-    {
-        var word = node
-        switch tree.kindOf(node)
-        {
-        case .ParenExpr:
-            node = tree.slot(node, 0)
-            continue
-
-        case .IndexExpr:
-            isBehind = true
-            node     = tree.slot(node, 0)
-            continue
-
-        case .UnaryExpr:
-            if program.tokenKind(unit, tree.node(node).token) != .KwdDeref
-            {
-                return true
-            }
-
-            isBehind = true
-            node     = tree.slot(node, 0)
-            continue
-
-        case .MemberAccessExpr:
-            word = tree.child(node, Slot.MemberAccessExpr.Name)
-
-        case .AutoMemberAccessExpr:
-            word = tree.child(node, Slot.AutoMemberAccessExpr.Name)
-
-        case .Identifier:
-            break
-
-        default:
-            return mentions(program, unit, node, self, names)
-        }
-
-        if tree.kindOf(word) != .Identifier
-        {
-            return true
-        }
-
-        let name = program.nameOf(unit, tree.node(word).token)
-        if name == names[names.count - 1]
-        {
-            return not isBehind
-        }
-
-        return name == self or isAmong(names, name)
-    }
+    let field  = outerField(program, unit, root, self)
+    let isLast = field.name == names[names.count - 1]
+    return field.isSelf or (isLast ? not field.isBehind : isAmong(names, field.name))
 }
 
-// Returns whether an expression reads one of some names, or `self` as a whole.
-private func mentions(program: *Program, unit: u32, root: NodeId, self: NameId, names: [..] const NameId)->bool
+// Returns whether a method called on `left` reaches one of the fields `names`.
+private func methodReaches(program: *Program, unit: u32, left: NodeId, method, self: NameId, names: [..] const NameId, seen: *Array!{u32})->bool
+{
+    let field = outerField(program, unit, left, self)
+    for name, i in names[0 until names.count - 1] where name == field.name
+    {
+        return anyReaches(program, method, 0, Native.Invalid, names[i + 1 to], seen)
+    }
+
+    return false
+}
+
+// Returns whether an expression is `self`, possibly under another type.
+private func namesSelf(program: *Program, unit: u32, root: NodeId, self: NameId)->bool
+{
+    let tree = program.treeOf(unit)
+    var node = root
+    while node != 0 and (tree.kindOf(node) == .ParenExpr or tree.kindOf(node) == .CastExpr)
+    {
+        node = tree.kindOf(node) == .ParenExpr ? tree.slot(node, 0) : tree.child(node, Slot.CastExpr.Value)
+    }
+
+    return node != 0 and
+           tree.kindOf(node) == .Identifier and
+           program.nameOf(unit, tree.node(node).token) == self
+}
+
+// Returns whether an expression reads `self` as a whole.
+private func mentions(program: *Program, unit: u32, root: NodeId, self: NameId)->bool
 {
     let tree = program.treeOf(unit)
     var nodes: Array!{u32}
@@ -367,25 +465,25 @@ private func mentions(program: *Program, unit: u32, root: NodeId, self: NameId, 
     {
         let node = nodes.back()
         nodes.removeBack()
-        if tree.kindOf(node) == .Identifier
+        if tree.kindOf(node) == .AutoMemberAccessExpr
         {
-            let name = program.nameOf(unit, tree.node(node).token)
-            if name == self or isAmong(names, name)
-            {
-                return true
-            }
+            continue
         }
 
         if tree.kindOf(node) == .MemberAccessExpr
         {
             let left = tree.child(node, Slot.MemberAccessExpr.Left)
-            nodes.add(tree.child(node, Slot.MemberAccessExpr.Name))
-            if tree.kindOf(left) != .Identifier or program.nameOf(unit, tree.node(left).token) != self
+            if tree.kindOf(left) != .Identifier
             {
                 nodes.add(left)
             }
 
             continue
+        }
+
+        if tree.kindOf(node) == .Identifier and program.nameOf(unit, tree.node(node).token) == self
+        {
+            return true
         }
 
         tree.children(node, ref nodes)
@@ -423,10 +521,10 @@ private func callReaches(program: *Program, info: FunctionInfo, name: NameId, na
                 continue
             }
 
-            if program.function(item.index).attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero or
-               isOwn and
-               writesFirst(program, item.index) and
-               reaches(program, item.index, names, seen)
+            // The code of a macro or of a mixin that is no method can name the receiver around the call.
+            let callee     = program.function(item.index)
+            let isExpanded = callee.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+            if isExpanded and not callee.isMethod or isOwn and writesFirst(program, item.index) and reaches(program, item.index, 0, names, seen)
             {
                 return true
             }
@@ -468,7 +566,7 @@ private func hasWriter(program: *Program, holder: TypeId, name: NameId, place: *
         symbol = item.next
         if item.kind == .Function and
            writesFirst(program, item.index) and
-           canWrite(program, item.index, place, count)
+           canWrite(program, item.index, 0, place, count)
         {
             return true
         }
@@ -556,14 +654,40 @@ func writesThrough(body: *Body, node: NodeId, place: *const WrittenPlace)->bool
         {
             return true
         }
+
+        // What a pointer points to changes, not the pointer.
+        let isSame = match == .Same
+        let holder = isSame ? holderOf(program, place.type) : Native.Invalid
+        if isSame and place.isCase and hasWriter(program, holder, name, place, place.names.count)
+        {
+            return true
+        }
+
+        // A function that is no method takes its receiver as well.
+        let symbol = findSymbol(body, name)
+        let isFree = symbol != 0 and
+                     program.symbols[symbol].kind == .Function and
+                     not program.function(program.symbols[symbol].index).isMethod and
+                     writesFirst(program, program.symbols[symbol].index)
+        if isFree and (not isSame or place.isCase or takesPlace(program, program.symbols[symbol].index, place.type))
+        {
+            return true
+        }
+
+        if isSame
+        {
+            return false
+        }
     }
 
-    // A function that is no method takes its receiver as well.
-    let symbol = findSymbol(body, name)
-    let isFree = symbol != 0 and
-                 program.symbols[symbol].kind == .Function and
-                 writesFirst(program, program.symbols[symbol].index)
-    return isMember and isFree or isWriter(program, place, name)
+    return isWriter(program, place, name)
+}
+
+// Returns whether the first parameter of a function is the address of a value of type `type`.
+private func takesPlace(program: *Program, function: u32, type: TypeId)->bool
+{
+    let info = deref program.function(function)
+    return info.paramCount != 0 and program.types.get(program.params[info.firstParam].type).element == type
 }
 
 // Returns whether something that holds a place has a function `name` that can change it.

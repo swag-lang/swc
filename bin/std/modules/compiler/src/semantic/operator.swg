@@ -1089,6 +1089,22 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
 }
 
 // Compares two values with a relational operator.
+// Returns whether an enum stores values that can be compared with those of a kind.
+private func holdsLike(body: *Body, type: TypeId, kind: TypeKind)->bool
+{
+    if body.kindOf(type) != .Enum
+    {
+        return false
+    }
+
+    let stored = body.kindOf(body.typeOf(type).element)
+    return TypeTable.isInteger(stored)
+           ? TypeTable.isInteger(kind) or kind == .IntegerLiteral
+           : TypeTable.isFloat(stored)
+           ? TypeTable.isFloat(kind) or TypeTable.isLiteral(kind)
+           : stored == kind and (kind == .Bool or kind == .String or kind == .Rune)
+}
+
 func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
 {
     if left.isError() or right.isError()
@@ -1186,17 +1202,14 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
         return compareNumbers(body, operator, left, right, node, leftNode, rightNode)
     }
 
-    // The value of an enum can be compared with a number, whatever name it has.
-    let isLeftEnum  = leftKind == .Enum and TypeTable.isInteger(body.kindOf(body.typeOf(left.type).element))
-    let isRightEnum = rightKind == .Enum and TypeTable.isInteger(body.kindOf(body.typeOf(right.type).element))
-    if isEquality and
-       (isLeftEnum and (TypeTable.isInteger(rightKind) or rightKind == .IntegerLiteral) or isRightEnum and (TypeTable.isInteger(leftKind) or leftKind == .IntegerLiteral))
+    // The value of an enum can be compared with one of the type that stores it, whatever name it has.
+    if isEquality and (holdsLike(body, left.type, rightKind) or holdsLike(body, right.type, leftKind))
     {
         var a = left
         var b = right
-        a.type = isLeftEnum ? body.typeOf(left.type).element : left.type
-        b.type = isRightEnum ? body.typeOf(right.type).element : right.type
-        return compareNumbers(body, operator, a, b, node, leftNode, rightNode)
+        a.type = leftKind == .Enum ? body.typeOf(left.type).element : left.type
+        b.type = rightKind == .Enum ? body.typeOf(right.type).element : right.type
+        return compareValues(body, operator, a, b, node, leftNode, rightNode)
     }
 
     if leftKind == .Enum and left.type == right.type
@@ -1205,7 +1218,9 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
         var b = right
         a.type = body.typeOf(left.type).element
         b.type = a.type
-        return compareNumbers(body, operator, a, b, node, leftNode, rightNode)
+        return TypeTable.isNumeric(body.kindOf(a.type))
+               ? compareNumbers(body, operator, a, b, node, leftNode, rightNode)
+               : compareValues(body, operator, a, b, node, leftNode, rightNode)
     }
 
     if not isEquality and not (TypeTable.isAddress(leftKind) and TypeTable.isAddress(rightKind))

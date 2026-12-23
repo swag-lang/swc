@@ -133,7 +133,7 @@ private enum AttributeEffect: u8
     Unsupported     // Has a meaning that this compiler does not implement
 }
 
-private struct KnownAttribute
+struct KnownAttribute
 {
     name:    string
     targets: AttributeTarget
@@ -141,7 +141,7 @@ private struct KnownAttribute
     flag:    AttributeFlags = .Zero
 }
 
-private const KnownAttributes: [?] KnownAttribute =
+const KnownAttributes: [?] KnownAttribute =
     [
         {"EnumFlags", .Enum, .Flag, .Flags},
         {"NoDuplicate", .Enum, .Flag, .Distinct},

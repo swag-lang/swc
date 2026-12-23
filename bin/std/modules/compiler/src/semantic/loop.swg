@@ -401,7 +401,7 @@ private func enumValues(body: *Body, type: TypeId)->Operand
     let offset = program.addData(size * layout.memberCount, Math.max(size, 1))
     for i in layout.memberCount
     {
-        body.storeData(offset + i * size, Operand.constant(type, program.types.members[layout.firstMember + i].bits))
+        body.storeData(offset + i * size, memberValue(type, ref program.types.members[layout.firstMember + i]))
     }
 
     return Operand.data(program.types.arrayOf(type, layout.memberCount), offset)

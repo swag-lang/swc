@@ -165,6 +165,7 @@ struct EnumMember
     token: TokenId     // Name in the source
     bits:  u64         // Value, or offset of a string in the module data
     count: u64         // Byte count of a string value
+    isData: bool       // Its value is in the data of the module
     uses:  u32         // Its attributes, as in [[Compiler.Semantic.Attributes]]
 }
 

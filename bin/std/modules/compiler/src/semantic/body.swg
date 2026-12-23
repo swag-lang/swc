@@ -98,6 +98,7 @@ struct Body
     addressed:      Array!{NameId}          // Names whose address is taken
     onAbsent:       u32                     // Block to go to when the value before `?.` is null
     boxed:          Array!{NameId}          // Names in registers that an `any` refers to, which need an address
+    qualified:      Operand                 // Value before the `.Interface` just read, or nothing
     subjects:       Array!{Operand}         // Values that a leading dot refers to, the innermost one last
     paths:          Array!{AccessPath}      // Places about which something was proven
     checked:        Array!{u32}             // Paths that are proven not to be null here
@@ -370,7 +371,7 @@ impl Body
 
         case .Data:
             let first     = .builder.compute(.GlobalAddress, .I64, imm: value.bits)
-            let isDynamic = .program.types.storageKind(value.type) == .Any
+            let isDynamic = TypeTable.isDynamic(.program.types.storageKind(value.type))
             return {first: first, second: .builder.compute(isDynamic ? .GlobalAddress : .Const, .I64, imm: value.count)}
 
         case .Value:
@@ -524,7 +525,7 @@ impl Body
         if .isPair(value.type)
         {
             .program.relocate(offset, value.bits)
-            if .kindOf(value.type) == .Any
+            if TypeTable.isDynamic(.kindOf(value.type))
             {
                 .program.relocate(offset + 8, value.count)
                 return

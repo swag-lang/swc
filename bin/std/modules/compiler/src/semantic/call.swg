@@ -170,12 +170,37 @@ private func findCallee(body: *Body, site: *CallSite, node: NodeId)->Operand
 
     let isOptional = tree.node(node).flags & NodeFlag.MemberOptional != 0
     let left       = isOptional ? requirePresent(body, node) : evaluate(body, tree.child(node, Slot.MemberAccessExpr.Left))
+    if left.kind == .Scope and
+       body.qualified.isValue() and
+       body.program.symbols[left.first].kind == .Implementation
+    {
+        return findImplemented(body, site, left.first, name)
+    }
+
     if left.isError() or not left.isValue()
     {
         return left.isError() ? left : memberOf(body, left, name)
     }
 
     return findMethod(body, site, left, name)
+}
+
+// Finds what `value.Interface.name(...)` calls, in the implementation of the interface or in the interface.
+private func findImplemented(body: *Body, site: *CallSite, place: SymbolId, node: NodeId)->Operand
+{
+    let program = body.program
+    let subject = body.qualified
+    let found   = findVisible(program, body.unit, place, body.nameOf(node))
+    body.qualified = {}
+    if found == 0
+    {
+        let value = convert(body, subject, goalOf(program, place), node)
+        return value.isError() ? value : findMethod(body, site, value, node)
+    }
+
+    site.arguments.add(CallArgument{value: subject, isEvaluated: true})
+    site.hasReceiver = true
+    return symbolOperand(body, found, node)
 }
 
 private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected: TypeId)->Operand
@@ -214,7 +239,7 @@ private func hasCallee(body: *Body, type: TypeId, name: NameId)->bool
     let record = body.typeOf(type)
     let target = TypeTable.isAddress(record.kind) ? record.element : type
     let owner  = ownerOf(body.program, target)
-    return owner != 0 and findVisible(body.program, body.unit, owner, name) != 0
+    return owner != 0 and findOwned(body, owner, name) != 0
 }
 
 // Returns the scope that holds the functions of a type, or zero.
@@ -233,26 +258,42 @@ private func findMethod(body: *Body, site: *CallSite, subject: Operand, node: No
 {
     let program = body.program
     let name    = body.nameOf(node)
+    let access  = body.tree().kindOf(site.calleeNode) == .MemberAccessExpr ? site.calleeNode : node
     var target  = subject
     if TypeTable.isAddress(body.kindOf(subject.type)) and body.kindOf(subject.type) != .Null
     {
-        target = followPointer(body, subject, node)
+        target = followPointer(body, subject, access)
         if target.isError()
         {
             return target
         }
     }
 
+    if body.kindOf(target.type) == .Interface
+    {
+        let method = memberOfInterface(body, target, node, access)
+        if method.kind == .Functions and program.symbols[program.symbols[method.first].parent].kind == .Interface
+        {
+            site.arguments.add(CallArgument{value: body.detach(target), isEvaluated: true})
+            site.hasReceiver = true
+            return method
+        }
+
+        return method.isError() or interfaceBase(program, target.type) == Native.Invalid
+               ? method
+               : findMethod(body, site, baseOfInterface(body, target), node)
+    }
+
     // The type itself, then the fields it lends with `using`.
     for depth in 8
     {
         let owner = ownerOf(program, target.type)
-        let found = owner == 0 ? 0 : findVisible(program, body.unit, owner, name)
+        let found = owner == 0 ? 0 : findOwned(body, owner, name)
         if found != 0
         {
             site.arguments.add(CallArgument{value: target, isEvaluated: true})
             site.hasReceiver = true
-            return symbolOperand(body, found, node)
+            return ownedOperand(body, owner, found, name, node)
         }
 
         let next = lender(body, target, name)
@@ -383,13 +424,26 @@ private func matchArguments(body: *Body, site: *const CallSite, function: u32, o
 private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
 {
     let program = body.program
+    if program.function(program.symbols[first].index).slot != 0 and not site.hasReceiver
+    {
+        // The methods of an interface have no name for the object they are called on.
+        let name = program.names.get(program.symbols[first].name)
+        if body.tree().kindOf(site.calleeNode) == .Identifier
+        {
+            return body.reject(.SemaErrUnknownSymbol, site.calleeNode, {"sym", name})
+        }
+
+        return site.arguments.count == 0
+               ? body.unsupported(site.node, "a method of an interface without its object")
+               : body.reject(.SemaErrTooManyArguments, site.arguments[0].node, {"sym", name}, {"what", countText(0)}, {"value", Format.toString("%", site.arguments.count)})
+    }
 
     // A function called on a type rather than on a value does not get a receiver.
     var candidates: Array!{u32}
     var fitting:    Array!{u32}
     var order:      Array!{u32}
     let place   = program.symbols[program.symbols[first].parent].kind
-    let isOwned = place == .Struct or place == .Enum
+    let isOwned = place == .Struct or place == .Enum or place == .Implementation or place == .Interface
     var symbol  = first
     while symbol != 0
     {
@@ -1043,6 +1097,11 @@ func countText(count: u64)->String
 private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
 {
     let record = body.typeOf(type)
+    if body.kindOf(value.type) == .Interface
+    {
+        return record.element == Native.Void
+    }
+
     if record.kind == .Pointer and record.element == value.type
     {
         return cast(bool, record.flags & .Const) or cast(bool, value.flags & .Mutable)
@@ -1056,6 +1115,11 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
 {
     let program = body.program
     let record  = deref body.typeOf(type)
+    if body.kindOf(value.type) == .Interface and record.element == Native.Void
+    {
+        return Operand.value(type, body.pair(value).first)
+    }
+
     if record.kind != .Pointer or record.element != value.type
     {
         return convert(body, value, type, node, {role: .Argument, name: program.names.intern("me"), callee: callee, index: 1})
@@ -1265,16 +1329,26 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         return Operand.error()
     }
 
+    // The table of an interface tells which function its object has.
+    let isSlot = info.slot != 0 and site.hasReceiver and body.kindOf(site.arguments[0].value.type) == .Interface
+    if info.kind == .Prototype and not isSlot
+    {
+        return body.unsupported(site.node, "a method of an interface without its object")
+    }
+
     body.isDiscardable = info.attributes.flags & .Discardable != .Zero
     if info.kind == .Foreign
     {
         return callForeign(body, index, ref values, rest.toSlice(), result, site)
     }
 
-    let op = info.kind == .Host ? IrOp.CallHost : IrOp.Call
+    let op     = isSlot ? IrOp.CallIndirect : info.kind == .Host ? IrOp.CallHost : IrOp.Call
+    let callee = isSlot
+                 ? body.builder.load(.I64, body.pair(site.arguments[0].value).second, cast(u64, info.slot) * 8)
+                 : targetOf(program, index)
     if not info.isFallible
     {
-        let value = emitCall(body, op, targetOf(program, index), values.toSlice(), result, site.destination, site.node)
+        let value = emitCall(body, op, callee, values.toSlice(), result, site.destination, site.node)
         endWhenNoReturn(body, info)
         return value
     }
@@ -1286,7 +1360,7 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         return Operand.error()
     }
 
-    let value = emitCall(body, op, targetOf(program, index), values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state)
+    let value = emitCall(body, op, callee, values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state)
     endWhenNoReturn(body, info)
     return value
 }
@@ -1745,8 +1819,10 @@ func typeOfFunction(body: *Body, first: Symbol, node: NodeId)->TypeId
 
     var types: Array!{TypeId}
     var names: Array!{NameId}
+    let isShape = program.types.kindOf(info.receiver) == .Interface
     var flags: TypeFlags = isNative(program, first.index) ? .Native : .Zero
-    for ref param in program.paramsOf(first.index)
+    flags |= isShape ? .Method : .Zero
+    for ref param in program.paramsOf(first.index) where not (isShape and param.isMe)
     {
         types.add(param.type)
         names.add(param.name)
@@ -1832,6 +1908,11 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
     if program.function(found).kind == .Host
     {
         return body.unsupported(node, "the address of a function of the host")
+    }
+
+    if program.function(found).slot != 0
+    {
+        return body.unsupported(node, "the address of a method of an interface")
     }
 
     if program.function(found).kind == .Foreign

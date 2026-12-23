@@ -175,7 +175,7 @@ private func resolveQualified(body: *Body, node: NodeId)->TypeId
         return inner
     }
 
-    let isView = kind == .Pointer or kind == .BlockPointer or kind == .Slice or kind == .Any
+    let isView = kind == .Pointer or kind == .BlockPointer or kind == .Slice or TypeTable.isDynamic(kind)
     if isConst ? isView or kind == .Array : TypeTable.acceptsMaybe(kind)
     {
         return types.withFlags(inner, isConst ? .Const : .Maybe)

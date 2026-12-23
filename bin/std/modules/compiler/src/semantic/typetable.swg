@@ -39,6 +39,7 @@ enum TypeKind: u8
     Function             // `func(A)->B`
     Code                 // `#code->T`, which only a macro can receive
     Variadic             // `T...`, an address and a count; the elements of `...` are any values
+    Interface            // A declared interface, the address of an object and that of a table of methods
 }
 
 // Numbers of the types that need no other type.
@@ -164,17 +165,30 @@ struct EnumLayout
     state:       ResolveState     // Whether the values are known
 }
 
+// Holds an interface.
+struct InterfaceLayout
+{
+    name:        NameId           // Name
+    symbol:      u32              // Declaration
+    type:        TypeId           // Its type
+    base:        TypeId           // Struct that starts what implements it, or `Invalid`
+    firstMethod: u32              // First of its methods in the functions of the program
+    methodCount: u32              // Number of methods
+    state:       ResolveState     // Whether the base is known
+}
+
 // Holds every type of a compilation, each one once.
 struct TypeTable
 {
-    records:         Array!{TypeRecord}       // Types
-    lists:           Array!{u32}              // Parameters of function types, and names and types of records
-    structs:         Array!{StructLayout}     // Structs, records included
-    fields:          Array!{Field}            // Fields of every struct
-    enums:           Array!{EnumLayout}       // Enums
-    members:         Array!{EnumMember}       // Values of every enum
-    infoType:        TypeId                   // Struct `Swag.TypeInfo`, or `Invalid` before it is known
-    private buckets: Array!{u32}              // Open-addressed table of types, whose count is a power of two
+    records:         Array!{TypeRecord}          // Types
+    lists:           Array!{u32}                 // Parameters of function types, and names and types of records
+    structs:         Array!{StructLayout}        // Structs, records included
+    fields:          Array!{Field}               // Fields of every struct
+    enums:           Array!{EnumLayout}          // Enums
+    members:         Array!{EnumMember}          // Values of every enum
+    interfaces:      Array!{InterfaceLayout}     // Interfaces
+    infoType:        TypeId                      // Struct `Swag.TypeInfo`, or `Invalid` before it is known
+    private buckets: Array!{u32}                 // Open-addressed table of types, whose count is a power of two
 }
 
 private struct NativeType
@@ -228,6 +242,7 @@ impl TypeTable
         .fields.clear()
         .enums.clear()
         .members.clear()
+        .interfaces.clear()
         .infoType = Native.Invalid
         .buckets.resize(InitialBuckets)
         .buckets.fill(0)
@@ -404,6 +419,19 @@ impl TypeTable
         return type
     }
 
+    // Adds a declared interface, whose methods come later.
+    mtd addInterface(name: NameId, symbol: u32)->TypeId
+    {
+        let type  = cast(u32, .records.count)
+        let index = cast(u32, .interfaces.count)
+        .records.add(TypeRecord{kind: .Interface, index: index, size: 16, align: 8})
+        .interfaces.add(InterfaceLayout{name: name, symbol: symbol, type: type})
+        return type
+    }
+
+    // Returns the layout of an interface.
+    mtd const interfaceOf(type: TypeId)->*const InterfaceLayout => ref .interfaces[.get(type).index]
+
     // Places the fields of a struct one after the other and sets the size of its type.
     mtd computeLayout(index: u32)
     {
@@ -521,6 +549,9 @@ impl TypeTable
         case .String:
             return record.flags & .Maybe ? Native.MaybeString : Native.String
 
+        case .Interface:
+            return record.flags == .Zero ? .interfaces[record.index].type : .search(ref record)
+
         case .Any:
             return record.flags == .Zero ? Native.Any : .search(ref record)
 
@@ -555,9 +586,9 @@ impl TypeTable
             return record.flags & .Maybe ? Native.MaybeString : Native.String
         }
 
-        if record.kind == .Any and record.flags == .Zero
+        if record.flags == .Zero and (record.kind == .Any or record.kind == .Interface)
         {
-            return Native.Any
+            return record.kind == .Any ? Native.Any : .interfaces[record.index].type
         }
 
         return .intern(record)
@@ -581,7 +612,10 @@ impl TypeTable
         func isNumeric(kind: TypeKind)->bool => kind >= .Rune and kind <= .FloatLiteral
 
         // Returns whether a kind is stored as an address and a count.
-        func isPair(kind: TypeKind)->bool => kind == .String or kind == .Slice or kind == .Any or kind == .Variadic
+        func isPair(kind: TypeKind)->bool => kind == .String or kind == .Slice or kind == .Variadic or isDynamic(kind)
+
+        // Returns whether a kind is stored as the address of a value and that of what tells its type.
+        func isDynamic(kind: TypeKind)->bool => kind == .Any or kind == .Interface
 
         // Returns whether a kind lives in memory rather than in values.
         func isAggregate(kind: TypeKind)->bool => kind >= .Array and kind <= .Record
@@ -686,6 +720,11 @@ impl TypeTable
 
         case .Enum:
             appendDeclared(text, .enums[record.index].name, .enums[record.index].symbol, names, owner)
+            return
+
+        case .Interface:
+            text.append(record.flags & .Const ? "const " : "")
+            appendDeclared(text, .interfaces[record.index].name, .interfaces[record.index].symbol, names, owner)
             return
 
         case .Record:
@@ -883,7 +922,7 @@ impl TypeTable
             return false
         }
 
-        let isNamed = left.kind == .Struct or left.kind == .Enum or left.kind == .Array
+        let isNamed = left.kind == .Struct or left.kind == .Enum or left.kind == .Array or left.kind == .Interface
         if isNamed and left.index != right.index
         {
             return false
@@ -908,8 +947,9 @@ impl TypeTable
         for id in cast(u32, NativeTypes.count) + 1 until cast(u32, .records.count)
         {
             // A declared type is never searched for.
-            let record = .get(id)
-            if record.strict == 0 and (record.kind == .Struct or record.kind == .Enum)
+            let record  = .get(id)
+            let isPlain = record.kind == .Struct or record.kind == .Enum or record.kind == .Interface and record.flags == .Zero
+            if record.strict == 0 and isPlain
             {
                 continue
             }

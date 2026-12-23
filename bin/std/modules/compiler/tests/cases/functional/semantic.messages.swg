@@ -61,13 +61,11 @@
 #test
 {
     let source =
-        """interface I { mtd f() }
+        """interface I!{T} { mtd f()->T }
            struct S { x: s32 }
-           impl I for S { mtd impl f() {} }
            #main {}"""
     let expected =
-        """1:1 sema_err_not_supported: an interface is not supported yet by this compiler
-           3:6 sema_err_not_supported: an interface is not supported yet by this compiler"""
+        """1:1 sema_err_not_supported: a generic interface is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 

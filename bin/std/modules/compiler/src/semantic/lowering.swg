@@ -282,7 +282,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Main: result.entries.add(LoweredEntry{.Main, info.target})
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
         case .Init: result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
-        case .Normal, .Host, .Foreign, .Drop, .Equal, .Preset, .View, .Hook, .Globals, .Compute: break
+        case .Normal, .Host, .Foreign, .Drop, .Equal, .Preset, .View, .Hook, .Globals, .Compute, .Prototype: break
         }
     }
 

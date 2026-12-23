@@ -347,13 +347,16 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
     case .Function:
         return {kind: .Functions, first: id}
 
+    case .Implementation:
+        return {kind: .Scope, first: id}
+
     case .Generic:
         return {kind: .Generic, first: id}
 
     case .Alias where symbol.value.first != 0:
         return symbolOperand(body, symbol.value.first, node)
 
-    case .Struct, .Enum, .Alias:
+    case .Struct, .Enum, .Interface, .Alias:
         return symbol.type == Native.Invalid ? Operand.error() : Operand.typeName(symbol.type)
 
     case .Constant:
@@ -581,7 +584,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
     if text == "count"
     {
         let kind = body.kindOf(left.type)
-        if kind == .Array or TypeTable.isPair(kind) and kind != .Any
+        if kind == .Array or TypeTable.isPair(kind) and not TypeTable.isDynamic(kind)
         {
             return countOf(body, left, node)
         }
@@ -609,6 +612,11 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         return body.unsupported(node, "the attributes of a type")
     }
 
+    if kind == .Interface
+    {
+        return memberOfInterface(body, subject, node, access != 0 ? access : node)
+    }
+
     if kind == .Struct or kind == .Record
     {
         let field = fieldOf(body, subject, name, node)
@@ -619,10 +627,17 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
 
         if kind == .Struct
         {
-            let method = findVisible(program, body.unit, program.types.structOf(subject.type).symbol, name)
+            let owner  = program.types.structOf(subject.type).symbol
+            let method = findOwned(body, owner, name)
             if method != 0
             {
-                return symbolOperand(body, method, node)
+                return ownedOperand(body, owner, method, name, node)
+            }
+
+            let place = implementationOf(body, subject, name)
+            if place.kind != .Nothing
+            {
+                return place
             }
         }
 
@@ -788,6 +803,10 @@ private func typeMember(body: *Body, type: TypeId, node: NodeId)->Operand
     {
         owner = program.types.structOf(type).symbol
     }
+    else if kind == .Interface
+    {
+        owner = program.types.interfaceOf(type).symbol
+    }
 
     let found = owner == 0 ? 0 : findVisible(program, body.unit, owner, name)
     if found != 0
@@ -795,7 +814,13 @@ private func typeMember(body: *Body, type: TypeId, node: NodeId)->Operand
         return symbolOperand(body, found, node)
     }
 
-    let what = kind == .Enum ? "enum" : kind == .Struct ? "struct" : "type"
+    let place = implementationOf(body, Operand.typeName(type), name)
+    if place.kind != .Nothing
+    {
+        return place
+    }
+
+    let what = kind == .Enum ? "enum" : kind == .Struct ? "struct" : kind == .Interface ? "interface" : "type"
     return body.reject(unknownMemberOf(body, type), node, {"what", what}, {"type", program.typeName(type)}, {"sym", text})
 }
 
@@ -918,7 +943,7 @@ func hasMember(body: *Body, subject: Operand, name: NameId)->bool
         }
     }
 
-    return layout.symbol != 0 and findVisible(program, body.unit, layout.symbol, name) != 0
+    return layout.symbol != 0 and (findOwned(body, layout.symbol, name) != 0 or hasImplementation(program, type, name))
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -947,7 +972,7 @@ func countOf(body: *Body, value: Operand, node: NodeId)->Operand
         return Operand.constant(Native.IntegerLiteral, elementCount(body, value.type))
     }
 
-    if TypeTable.isPair(kind) and kind != .Any
+    if TypeTable.isPair(kind) and not TypeTable.isDynamic(kind)
     {
         if value.kind == .Data
         {
@@ -991,7 +1016,7 @@ private func bufferOf(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     let isString = record.kind == .String
-    let element  = isString ? Native.U8 : record.kind == .Any ? Native.Void : record.element
+    let element  = isString ? Native.U8 : TypeTable.isDynamic(record.kind) ? Native.Void : record.element
     let isConst  = isString or record.flags & .Const
     let type     = types.blockPointerTo(element, (isConst ? TypeFlags.Const : TypeFlags.Zero) | (record.flags & .Maybe))
     if value.kind == .Data
@@ -1216,7 +1241,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let types   = ref program.types
     let tree    = body.tree()
     let record  = deref types.get(value.type)
-    let isValid = record.kind == .Array or TypeTable.isPair(record.kind) and record.kind != .Any and record.kind != .Variadic or record.kind == .BlockPointer
+    let isValid = record.kind == .Array or TypeTable.isPair(record.kind) and not TypeTable.isDynamic(record.kind) and record.kind != .Variadic or record.kind == .BlockPointer
     if not isValid
     {
         return body.reject(.SemaErrTypeNotIndexable, node, {"type", program.typeName(value.type)})
@@ -1252,9 +1277,9 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let isConst  = record.flags & .Const or record.kind == .Array and not value.lendsElements()
     let type     = isString ? Native.String : types.sliceOf(element, isConst ? .Const : .Zero)
     value = record.kind == .Array and not isConst ? body.lent(value) : value
-    let size     = body.sizeOf(element)
-    let isLong   = record.kind == .Array or value.kind == .Data and record.kind != .BlockPointer
-    let known    = record.kind == .Array ? record.count : value.count
+    let size   = body.sizeOf(element)
+    let isLong = record.kind == .Array or value.kind == .Data and record.kind != .BlockPointer
+    let known  = record.kind == .Array ? record.count : value.count
     if high.kind == .Nothing
     {
         if record.kind == .BlockPointer
@@ -1491,7 +1516,24 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
         return body.reject(.SemaErrOrelseNotNullableType, tree.child(node, Slot.NullCoalescingExpr.Left), {"type", body.program.typeName(value.type)})
     }
 
-    if value.kind == .Data or value.kind == .Function
+    if not types.allowsNull(value.type) and
+       value.kind != .Constant and
+       value.kind != .Data and
+       value.kind != .Function
+    {
+        // Nothing reaches the other side, which only has to be of this type.
+        let held  = body.detach(value)
+        let mark  = body.builder.mark()
+        let ends  = body.defers.count
+        let other = evaluateValue(body, right, value.type)
+        let last  = convert(body, other, types.withFlags(value.type, .Maybe), right)
+        body.builder.rewind(mark)
+        body.defers.resize(ends)
+        return last.isError() ? last : held
+    }
+
+    let isPresent = value.kind == .Constant and value.type != Native.Null and value.bits != 0
+    if value.kind == .Data or value.kind == .Function or isPresent
     {
         // The other side is only checked.
         let mark  = body.builder.mark()
@@ -1499,8 +1541,10 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
         let other = evaluateValue(body, right, value.type)
         body.builder.rewind(mark)
         body.defers.resize(ends)
-        let type = types.withoutFlags(value.type, .Maybe)
-        return convert(body, other, type, right).isError() ? Operand.error() : value
+        let isWrong = convert(body, other, types.withFlags(value.type, .Maybe), right).isError()
+        var result  = value
+        result.type = types.withoutFlags(value.type, .Maybe)
+        return isWrong ? Operand.error() : result
     }
 
     if value.kind == .Constant
@@ -1515,7 +1559,9 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
 
     // The fallback decides whether the result can still be null.
     let builder = ref body.builder
-    let plain   = types.withoutFlags(types.plainOf(value.type), .Maybe)
+    let strict  = types.get(value.type).strict
+    let isOpen  = strict != 0 and types.allowsNull(body.program.symbols[strict].type)
+    let plain   = types.withoutFlags(isOpen ? types.plainOf(value.type) : value.type, .Maybe)
     let present = builder.addBlock()
     let absent  = builder.addBlock()
     let after   = builder.addBlock()

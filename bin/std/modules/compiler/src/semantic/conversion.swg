@@ -50,6 +50,8 @@ enum CastStep: u8
     Fields             // Record or struct to another one with the same field names
     Box                // Value to an `any`
     Single             // Value to a struct that holds it in its only field
+    ToInterface        // Struct or its address to an interface it implements
+    FromInterface      // Interface to the address of what starts its object
 }
 
 // Holds the decision taken for a conversion.
@@ -203,6 +205,9 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
                       TypeTable.isNumeric(types.kindOf(source.element)) and
                       TypeTable.isNumeric(types.kindOf(result.element))
         return source.element == result.element ? plan(.Retype) : isWider ? plan(.Elements) : refuse()
+
+    case .Interface:
+        return planToInterface(program, value, target, context)
 
     case .Any:
         let isKept = source.kind == .Any and (result.flags & .Const or context.isOpen or not (source.flags & .Const))
@@ -501,6 +506,18 @@ private func planToPointer(program: *const Program, value: Operand, target: Type
         return source.flags & .Const and isWritable and not isArray ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
     }
 
+    if source.kind == .Interface
+    {
+        let base   = program.types.interfaceOf(value.type).base
+        var offset = 0_u64
+        if base == Native.Invalid or base != result.element and not findBase(program, base, result.element, ref offset)
+        {
+            return refuse()
+        }
+
+        return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.FromInterface)
+    }
+
     if source.kind == .Array
     {
         let isAlike = source.element == result.element or program.types.leafOf(value.type) == result.element
@@ -700,6 +717,25 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         return pointedBy(body, value, node)
     }
 
+    if decided.step == .ToInterface
+    {
+        let isKept = context.role != .Argument and context.role != .Explicit
+        if isKept and value.flags & .Owned and lifetimeOf(body.program, value.type) != .Zero
+        {
+            // The object ends with the statement.
+            return body.unsupported(node, "an interface to a temporary value that owns something")
+        }
+
+        return makeInterfaceOf(body, value, target, node)
+    }
+
+    if decided.step == .FromInterface
+    {
+        let base   = baseOfInterface(body, value)
+        let result = body.program.types.withFlags(base.type, body.typeOf(target).flags)
+        return result == target ? Operand.value(target, base.first) : convert(body, base, target, node, context)
+    }
+
     if decided.step == .Fill
     {
         return fillArray(body, value, target, node, context)
@@ -755,10 +791,19 @@ func rejectNonValue(body: *Body, value: Operand, node: NodeId)->Operand
 func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
 {
     let program = body.program
-    let source  = program.typeName(value.type)
     let result  = program.typeName(target)
-    let name    = program.names.get(context.name)
-    let callee  = program.names.get(context.callee)
+    var source  = program.typeName(value.type)
+    if problem == .SemaErrCannotCastConst and
+       program.types.kindOf(target) == .Interface and
+       program.types.kindOf(value.type) == .Struct and
+       context.role != .Argument
+    {
+        // Nothing in the type of the value tells that it is read-only.
+        source = Format.toString("const %", source)
+    }
+
+    let name   = program.names.get(context.name)
+    let callee = program.names.get(context.callee)
     if problem == .SemaErrBitCastSize
     {
         let left  = Format.toString("%", program.types.bitsOf(value.type))
@@ -1215,7 +1260,9 @@ func testNonZero(body: *Body, value: Operand)->Operand
 
     if body.isPair(value.type)
     {
-        let first = body.pair(value).first
+        // An interface can have a table without an object.
+        let parts = body.pair(value)
+        let first = body.kindOf(value.type) == .Interface ? parts.second : parts.first
         return Operand.value(Native.Bool, builder.compare(.Ne, .I64, first, builder.constant(.I64, 0)))
     }
 

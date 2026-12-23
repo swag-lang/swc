@@ -331,6 +331,18 @@ enum DiagnosticId: u16
     SemaErrMoveRefTypeContext
     SemaErrSpecOpOutsideImpl
     SemaErrFieldReadonly
+    SemaErrInterfaceMethodNotImplemented
+    SemaErrImplMethodNotInInterface
+    SemaErrImplMethodSignatureMismatch
+    SemaNoteInterfaceMethodDeclaredHere
+    SemaErrInterfaceAlreadyImplemented
+    SemaNoteOtherImplementation
+    SemaErrImplNotInterface
+    SemaErrMethodImplOutsideInterface
+    SemaErrSpecOpInImplFor
+    SemaErrInterfaceBaseNotStruct
+    SemaErrInterfaceBaseNotEmbedded
+    SemaErrCannotCastToInterface
     SemaErrAttributeInlineMacroMixinConflict
     SemaErrBlockAfterCallNotCode
     SemaErrCodeTypeRestricted
@@ -772,6 +784,19 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrMoveRefTypeContext,                   "sema_err_move_ref_type_context",                    .Error,   "a '#move' type is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site"},
     {.SemaErrSpecOpOutsideImpl,                    "sema_err_spec_op_outside_impl",                     .Error,   "operator overload '{tok}' is outside a struct implementation block; [help] declare it inside the struct's 'impl' block"},
     {.SemaErrFieldReadonly,                        "sema_err_field_readonly",                           .Error,   "field '{sym}' of '{type}' is read-only outside the type that declares it; [help] read it here, and write it from an 'impl {type}' or through a public method"},
+    {.SemaErrInterfaceMethodNotImplemented,      "sema_err_interface_method_not_implemented",      .Error,   "struct '{what}' does not implement method '{sym}' of interface '{value}'; [help] implement '{sym}' in this block, or give it a default body in the interface"},
+    {.SemaErrImplMethodNotInInterface,           "sema_err_impl_method_not_in_interface",          .Error,   "'{sym}' is marked 'impl', but interface '{value}' has no method '{sym}'; [help] check the method name, or remove 'impl' to declare an ordinary method"},
+    {.SemaErrImplMethodSignatureMismatch,        "sema_err_impl_method_signature_mismatch",        .Error,   "'{sym}' does not match the signature of interface method '{value}.{sym}'; [help] give it the same parameters and return type as the interface method"},
+    {.SemaNoteInterfaceMethodDeclaredHere,       "sema_note_interface_method_declared_here",       .Note,    "interface method '{sym}' is declared here"},
+    {.SemaErrInterfaceAlreadyImplemented,        "sema_err_interface_already_implemented",         .Error,   "interface '{sym}' is already implemented for struct '{what}'; [help] remove the duplicate implementation"},
+    {.SemaNoteOtherImplementation,               "sema_note_other_implementation",                 .Note,    "previous implementation is here"},
+    {.SemaErrImplNotInterface,                   "sema_err_impl_not_interface",                    .Error,   "implementation block needs an interface, but '{sym}' is {a-sym-fam}; [help] name an interface in the implementation header"},
+    {.SemaErrMethodImplOutsideInterface,         "sema_err_method_impl_outside_interface",         .Error,   "modifier 'impl' needs an interface implementation block; [help] move the method into 'impl <Interface> for <Type>', or remove 'impl' to declare an ordinary method"},
+    {.SemaErrSpecOpInImplFor,                    "sema_err_spec_op_in_impl_for",                   .Error,   "operator overload '{tok}' cannot be declared in an interface implementation block; [help] declare it in the struct's own 'impl' block instead"},
+    {.SemaErrInterfaceBaseNotStruct,             "sema_err_interface_base_not_struct",             .Error,   "the base of interface '{sym}' needs a struct, found '{type}'"},
+    {.SemaErrInterfaceBaseNotEmbedded,           "sema_err_interface_base_not_embedded",           .Error,   "interface '{sym}' needs its implementations to start with '{requested-type}', but '{type}' does not; [help] embed '{requested-type}' as the first field of '{type}' with 'using'"},
+    {.SemaErrCannotCastToInterface,              "sema_err_cannot_cast_to_interface",              .Error,   "argument {index} for call to '{sym}' cannot cast from '{type}' to interface '{requested-type}', because the struct does not implement it; [help] implement '{requested-type}' for '{type}', or use a different type"},
+    {.SemaErrCannotCastToInterface,              "sema_err_cannot_cast_to_interface",              .Error,   "cannot cast from '{type}' to interface '{requested-type}', because the struct does not implement it; [help] implement '{requested-type}' for '{type}', or use a different type"},
     {.SemaErrAttributeInlineMacroMixinConflict,    "sema_err_attribute_inline_macro_mixin_conflict",    .Error,   "'Swag.Inline', 'Swag.Macro', and 'Swag.Mixin' are mutually exclusive"},
     {.SemaErrBlockAfterCallNotCode,                "sema_err_block_after_call_not_code",                .Error,   "cannot pass this block to the preceding call, because the call takes no trailing code block; [help] write 'scope { ... }' to open a scope"},
     {.SemaErrCodeTypeRestricted,                   "sema_err_code_type_restricted",                     .Error,   "type '{type}' can only be used as a parameter of a #[Swag.Macro] or #[Swag.Mixin] function; [help] move it to a macro or mixin parameter"},

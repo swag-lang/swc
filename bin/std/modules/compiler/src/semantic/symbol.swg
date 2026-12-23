@@ -9,16 +9,18 @@ alias SymbolId = u32
 // Names what a declaration can introduce.
 enum SymbolKind: u8
 {
-    None          // Nothing
-    Namespace     // A namespace; the first one is the root that holds every source
-    Block         // The functions, types and constants declared in a function body
-    Struct        // A struct, which also holds the content of its `impl` blocks
-    Generic       // A generic struct, which its instances give a layout to
-    Enum          // An enum, likewise
-    Alias         // Another name of a type
-    Constant      // A constant
-    Global        // A global variable
-    Function      // A function; overloads follow each other
+    None               // Nothing
+    Namespace          // A namespace; the first one is the root that holds every source
+    Block              // The functions, types and constants declared in a function body
+    Struct             // A struct, which also holds the content of its `impl` blocks
+    Generic            // A generic struct, which its instances give a layout to
+    Enum               // An enum, likewise
+    Interface          // An interface, which holds its methods
+    Implementation     // The content of an `impl Interface for Struct`, in the struct
+    Alias              // Another name of a type
+    Constant           // A constant
+    Global             // A global variable
+    Function           // A function; overloads follow each other
 }
 
 // Holds one declaration that can be referred to by name.
@@ -58,6 +60,7 @@ enum FunctionKind: u8
     Equal       // Written by the compiler: tells whether two values of the type `receiver` are equal
     Hook        // Written by the compiler: runs the part `hook` of the lifetime of a value of the type `receiver`
     Globals     // Written by the compiler: ends the variables of the program, after `#drop`
+    Prototype     // A method that an interface declares without a body, and that nothing writes
 }
 
 // Holds one parameter.
@@ -94,6 +97,7 @@ struct FunctionInfo
     node:           NodeId            // Declaration
     before:         NodeId            // Node that precedes all of its own
     receiver:       TypeId            // Type whose `impl` holds it, or `Invalid`
+    slot:           u32               // Place in the methods of its interface plus one, or zero
     hook:           LifetimeFlags     // Part of a lifetime it runs
     firstParam:     u32               // First parameter in [[Compiler.Semantic.Program.params]]
     paramCount:     u32               // Number of parameters

@@ -101,7 +101,7 @@ private func lowerAlone(body: *Body, node: NodeId)
     case .CompilerIf:
         lowerStaticIf(body, node)
 
-    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .Impl:
+    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .Impl:
         lowerDeclaration(body, node)
 
     case .AttributeList:
@@ -310,7 +310,7 @@ private func lowerAttributed(body: *Body, node: NodeId)
 
     switch tree.kindOf(what)
     {
-    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .Impl:
+    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .Impl:
         lowerDeclaration(body, node)
         return
 
@@ -498,7 +498,8 @@ private func lowerIfVariable(body: *Body, node: NodeId)
             discard body.unsupported(init, "a binding of this test")
         }
 
-        var held = body.kindOf(found.type) == .Pointer ? body.detach(found) : Operand.error()
+        let isKept = body.kindOf(found.type) == .Pointer or body.kindOf(found.type) == .Interface
+        var held   = isKept ? body.detach(found) : Operand.error()
         held.flags |= .Let
         discard body.declareLocal(body.program.nameOf(body.unit, token), token, held)
     }

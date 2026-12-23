@@ -234,7 +234,12 @@ private func collectInto(program: *Program, owner: SymbolId, item: Postponed)
     var traits = item.traits
     traits.isLazy = true
     addImplementation(program, owner, item.unit)
-    collectAll(program, item.unit, owner, program.treeOf(item.unit).childList(item.node, Slot.Impl.Children), item.before, traits)
+    let tree  = program.treeOf(item.unit)
+    let place = tree.child(item.node, Slot.Impl.For) != 0 ? addInterfaceImpl(program, owner, item) : owner
+    if place != 0
+    {
+        collectAll(program, item.unit, place, tree.childList(item.node, Slot.Impl.Children), item.before, traits)
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -934,7 +939,7 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
 }
 
 // Returns whether the constraints of a function accept it.
-private func acceptsConstraints(body: *Body, index: u32, node: NodeId)->bool
+func acceptsConstraints(body: *Body, index: u32, node: NodeId)->bool
 {
     let program = body.program
     let info    = deref program.function(index)

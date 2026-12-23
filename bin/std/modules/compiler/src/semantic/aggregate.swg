@@ -275,7 +275,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     }
 
     // Everything that keeps its default value must be known before the first element is written.
-    writer.isPartial = children.count < layout.fieldCount or layout.fieldCount == 0
+    writer.isPartial = children.count < layout.fieldCount or layout.fieldCount == 0 or layout.isDynamic
     for child in children
     {
         let isNamed     = tree.kindOf(child) == .NamedArgument

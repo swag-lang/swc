@@ -51,7 +51,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
             return body.unsupported(child, "a named argument here")
         }
 
-        let takesType = kind == .MakeAny and values.count == 1 or kind == .TypeCmp
+        let takesType = kind == .MakeAny and values.count == 1 or kind == .MakeInterface and values.count != 0 or kind == .TypeCmp or kind == .TableOf
         values.add(body.detach(takesType ? evaluateItem(body, child) : evaluateValue(body, child, expected)))
         isWrong = isWrong or values.back().isError()
     }
@@ -82,10 +82,21 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .Rol, .Ror, .CountOnes, .TrailingZeros, .LeadingZeros, .ByteSwap: return lowerBits(body, kind, node, list, ref values)
     case .KindOf:  return lowerKindOf(body, values[0], list[0])
     case .MakeAny: return lowerMakeAny(body, values[0], values[1], list[0], list[1])
+    case .MakeInterface:            return lowerMakeInterface(body, values[0], values[1], values[2], list)
+    case .TableOf:                  return lowerTableOf(body, node, list, ref values)
     case .TypeCmp: return lowerTypeCmp(body, node, list, ref values)
     case .MulWide: return lowerMulWide(body, node, list, ref values)
     default:       return body.unsupported(node, "this intrinsic")
     }
+}
+
+// Evaluates `Swag.tableOf(type, Interface)`.
+private func lowerTableOf(body: *Body, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
+{
+    let type  = infoPointer(body.program)
+    let left  = convert(body, values[0], type, list[0])
+    let right = convert(body, values[1], type, list[1])
+    return left.isError() or right.isError() ? Operand.error() : callLibrary(body, "tableOf", [left, right], node)
 }
 
 // Evaluates `Swag.typeCmp(left, right, how)`.

@@ -288,6 +288,11 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
         i += 1
         if i == image.module.functions.count
         {
+            if not updateLate(body, image, node)
+            {
+                return false
+            }
+
             // Data can hold the address of any function.
             for j in program.module.relocations.count
             {
@@ -302,15 +307,43 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
         }
     }
 
-    // What looks for a type in others was written before all of them were met.
-    for target, i in image.sources where target != NoValue
+    return true
+}
+
+// Writes again what looks for a type in others, which depends on all those that were met.
+private func updateLate(body: *Body, image: *Image, node: NodeId)->bool
+{
+    let program = body.program
+    let count   = image.sources.count
+    for i in count
     {
-        let index  = program.owners[target]
-        let isView = program.function(index).kind == .View
-        if isView or program.texts == index + 1
+        let target = image.sources[i]
+        if target == NoValue
         {
-            writeFunction(program, index)
-            image.module.functions[i] = #copy program.module.functions[target]
+            continue
+        }
+
+        let index = program.owners[target]
+        if program.function(index).kind != .View and program.texts != index + 1
+        {
+            continue
+        }
+
+        writeFunction(program, index)
+        image.module.functions[i] = #copy program.module.functions[target]
+        for j in image.module.functions[i].code.count
+        {
+            let inst = image.module.functions[i].code[j]
+            if inst.op == .Call or inst.op == .FuncAddress
+            {
+                let place = include(body, image, inst.a, node)
+                if place == NoValue
+                {
+                    return false
+                }
+
+                image.module.functions[i].code[j].a = place
+            }
         }
     }
 
@@ -514,6 +547,9 @@ impl ResultReader
 
         case .Any:
             return .readDynamic(source, target)
+
+        case .Interface:
+            return .readAddress(.word(source), target) and .readAddress(.word(source + 8), target + 8)
 
         case .Function, .Pointer, .BlockPointer:
             return .readAddress(.word(source), target)

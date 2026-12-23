@@ -102,7 +102,13 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
     }
 
     body.locate(node)
-    let isWritable = isArray ? value.hasWritableElements() : cast(bool, value.flags & .Mutable)
+
+    // A parameter has its own copy of what is not shared with the caller.
+    let isOwn = value.flags & .Parameter and
+                value.local != 0 and
+                body.tree().kindOf(operand) == .Identifier and
+                not body.isAggregate(value.type)
+    let isWritable = isOwn or (isArray ? value.hasWritableElements() : cast(bool, value.flags & .Mutable))
     let flags      = isWritable ? TypeFlags.Zero : .Const
     let type       = isArray ? types.blockPointerTo(value.type, flags) : types.pointerTo(value.type, flags)
     return Operand.value(type, body.addressOf(value))
@@ -1490,6 +1496,11 @@ private func equalValues(body: *Body, left, right: Operand)->IrValue
         }
 
         return result
+
+    case .Interface:
+        let a = body.pair(left)
+        let b = body.pair(right)
+        return builder.compute(.And, .I8, builder.compare(.Eq, .I64, a.first, b.first), builder.compare(.Eq, .I64, a.second, b.second))
 
     default:
         let type    = body.irType(left.type)

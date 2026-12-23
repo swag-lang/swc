@@ -19,12 +19,16 @@ func lowerProgram(program: *Program)
     var i, next = 0_u64
     while i < program.functions.count or completeWaiting(program)
     {
-        if program.functions[i].target != NoValue and program.functions[i].kind != .View
+        if i < program.functions.count
         {
-            lowerFunction(program, cast(u32, i))
+            if program.functions[i].target != NoValue and program.functions[i].kind != .View
+            {
+                lowerFunction(program, cast(u32, i))
+            }
+
+            i += 1
         }
 
-        i += 1
         if i < program.functions.count
         {
             continue
@@ -93,7 +97,7 @@ func lowerFunction(program: *Program, index: u32)
 {
     resolveSignature(program, index)
     let info = deref program.function(index)
-    if info.bodyState != .Waiting or info.kind == .Host or info.kind == .Foreign
+    if info.bodyState != .Waiting or info.kind == .Host or info.kind == .Foreign or info.kind == .Prototype
     {
         return
     }

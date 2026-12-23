@@ -117,7 +117,7 @@ vec3 probeMeshSample(vec3 position, vec3 geometric, uvec2 draws, inout TraceRand
     if (distance <= 1e-6)
         return vec3(0.0);
     direction = delta / distance;
-    reach = uintBitsToFloat(floatBitsToUint(distance) - 16u);     // Short of the emitter itself.
+    reach = traceEmitterReach(start, distance);
     vec2 density = probeDensities(light, direction, distance, draws);
     if (density.y <= 0.0)
         return vec3(0.0);

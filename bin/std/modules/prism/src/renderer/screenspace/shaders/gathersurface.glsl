@@ -14,6 +14,8 @@
 // ones, then two entries a claim, the surface a ray met on the cell.
 PRISM_BUFFER(GatherSurfaceCache) { coherent uvec4 entries[]; } PRISM_BUFFER_INSTANCE(gatherSurfaceCaches);
 
+#extension GL_EXT_control_flow_attributes : enable
+
 #define gatherCell(index) prismBuffer(gatherSurfaceCaches, passExtra.y).entries[index]
 
 const uint  GatherCells        = 131072u;     // Entries of the table, a power of two.
@@ -154,44 +156,59 @@ uint gatherCellKey(TraceSurface s, inout TraceRandom random)
 // The caller ignores the contents when no slot is available (TraceNone).
 uint gatherCellFind(uint key, out uvec4 entry)
 {
-    uint free = TraceNone, owner = 0u;
-    for (uint i = 0u; i < GatherCellTries; i++)
+    // The loop has one exit, and the table is read behind branches: llvmpipe still runs the rest of
+    // a loop every lane has left, and reads null descriptors.
+    uint free = TraceNone, owner = 0u, result = TraceNone;
+    bool searching = true, reserve = true;
+    for (uint i = 0u; searching && i < GatherCellTries; i++)
     {
-        uint  index = (key + i) & (GatherCells - 1u);
+        uint index    = (key + i) & (GatherCells - 1u);
         uint observed = atomicAdd(gatherCell(index).x, 0u);
-        if (observed == TraceNone)
-            return TraceNone;
-        entry = gatherCell(index);
-        if (entry.x != observed)
-            return TraceNone;
-        if (entry.x == key)
-            return index;
-        if (free == TraceNone && (entry.x == 0u || gatherCellAge(entry.y) > GatherCellStale))
+        bool settled  = observed != TraceNone;
+        [[dont_flatten]] if (settled)
         {
-            free  = index;
-            owner = entry.x;
+            entry   = gatherCell(index);
+            settled = entry.x == observed;
         }
-        // Keys are replaced in place and never cleared during a table's lifetime.
-        // No later entry can hold this key past a never-used slot.
-        if (entry.x == 0u)
-            break;
+
+        if (!settled || entry.x == key)
+        {
+            result    = settled ? index : TraceNone;
+            reserve   = false;
+            searching = false;
+        }
+        else
+        {
+            if (free == TraceNone && (entry.x == 0u || gatherCellAge(entry.y) > GatherCellStale))
+            {
+                free  = index;
+                owner = entry.x;
+            }
+            // Keys are replaced in place and never cleared during a table's lifetime.
+            // No later entry can hold this key past a never-used slot.
+            searching = entry.x != 0u;
+        }
     }
 
-    if (free == TraceNone)
-        return TraceNone;
-    // Reserve the slot before initializing the stamp. Other lanes use the
-    // uncached result while it is reserved, without waiting on this wave.
-    uint found = atomicCompSwap(gatherCell(free).x, owner, TraceNone);
-    if (found == owner)
+    [[dont_flatten]] if (reserve && free != TraceNone)
     {
-        gatherCell(free).yzw = uvec3(((passExtra.z - 1u) & 0xffffffu) << 8u, 0u, 0u);
-        memoryBarrierBuffer();
-        atomicExchange(gatherCell(free).x, key);
+        // Reserve the slot before initializing the stamp. Other lanes use the
+        // uncached result while it is reserved, without waiting on this wave.
+        uint found = atomicCompSwap(gatherCell(free).x, owner, TraceNone);
+        if (found == owner)
+        {
+            gatherCell(free).yzw = uvec3(((passExtra.z - 1u) & 0xffffffu) << 8u, 0u, 0u);
+            memoryBarrierBuffer();
+            atomicExchange(gatherCell(free).x, key);
+        }
+
+        [[dont_flatten]] if (found == owner || found == key)
+        {
+            entry  = gatherCell(free);
+            result = free;
+        }
     }
-    else if (found != key)
-        return TraceNone;
-    entry = gatherCell(free);
-    return free;
+    return result;
 }
 
 // Returns the light of an entry, and the count of frames it averages: zero when it holds nothing.

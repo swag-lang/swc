@@ -1497,13 +1497,23 @@ float traceLightSegment(vec3 position, vec3 origin, inout TraceLightSample light
     return uintBitsToFloat(floatBitsToUint(distance) - 16u);
 }
 
+// Returns the reach of a ray from `origin` that stops short of an emitter `distance` away. The hit
+// distance of the emitter rounds with the coordinates of the segment as well as with its length: a
+// ray that stops a few units in the last place before it often meets it, and loses its light.
+float traceEmitterReach(vec3 origin, float distance)
+{
+    vec3  span  = abs(origin);
+    float error = max(distance * 1e-5, max(span.x, max(span.y, span.z)) * 9.53674316e-7);
+    return max(distance - error, 0.0);
+}
+
 // Keep the target relative to the receiver, even after shifting the ray origin.
 bool traceMeshVisible(vec3 position, vec3 geometric, vec3 delta)
 {
     vec3  origin   = traceOffset(position, geometric, delta);
     vec3  ray      = delta - (origin - position);
     float distance = length(ray);
-    return distance <= 1e-6 || !traceAny(origin, ray / distance, uintBitsToFloat(floatBitsToUint(distance) - 16u));
+    return distance <= 1e-6 || !traceAny(origin, ray / distance, traceEmitterReach(origin, distance));
 }
 
 // Edge of the closed form of a polygon's irradiance, over 2 Pi, between two unit directions. The arc over

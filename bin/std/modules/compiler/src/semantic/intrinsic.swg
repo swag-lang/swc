@@ -890,6 +890,8 @@ private func lowerView(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         return count
     }
 
-    let type = kind == .MakeString ? Native.String : types.sliceOf(record.element, record.kind == .CString ? .Const : record.flags & .Const)
-    return Operand.value(type, body.scalar(values[0]), body.scalar(count))
+    let type  = kind == .MakeString ? Native.String : types.sliceOf(record.element, record.kind == .CString ? .Const : record.flags & .Const)
+    let first = body.scalar(values[0])
+    checkElementRange(body, first, count, record.element == Native.Invalid ? 1_u64 : types.sizeOf(record.element))
+    return Operand.value(type, first, body.scalar(count))
 }

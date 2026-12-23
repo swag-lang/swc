@@ -138,16 +138,16 @@ in the `compiler.*` files.
 
 ### std.compiler.012 — Reach the generated code of the C++ backend
 
-- Evidence: `src/Backend/Micro` holds about 115000 lines of passes and tests of machine-level shapes.
-  The optimizer of this module works on the IR, and the emitter fuses instructions and vectorizes
-  loops. On 21 kernels written in Swag and compiled by both, without safety checks, the geometric mean
-  of the run times is 1.03 times that of `swc`, on a shared machine. The largest gaps were a recursive
-  `fib` at 1.17, a matrix product at 1.15 and a quicksort at 1.12.
-- Evidence: over 315 wider cases the ratio is 0.89, but 107 cases are above 1.05. The worst ones find the
-  index of an extremum (7 to 12), or mix element widths (2.8). `aoc2024_day10` and `aoc2024_day19` are at
-  4.3 and 3.2. The mathematical functions are between 0.89 and 1.27.
-- Next: run `bench/codegen-benchmark` on both compilers and take the largest gap first. Port the
-  transformation that closes it, not the pass that contains it.
+- Evidence: with `-bc release`, on a shared machine, the geometric mean of the run times against `swc` is
+  0.57 over 346 cases taken from `bin/unittests/native`, and about 0.8 over 30 programs written like real ones
+  (codecs, hashes, parsers, containers, images). On those 30, clang 18 `-O2` stays 1.12 times faster, mostly where it
+  vectorizes and this module does not: a color conversion, an image resize and ChaCha20.
+- Evidence: short loops over a few elements are still slower than with `swc`, up to 1.5, for the tests
+  made before the vector loop. A `switch` over a short sequence that repeats is at 1.5, as `swc` compares
+  where this module jumps through a table, which wins on other data.
+- Next: measure all of it again on a quiet machine, with the runs of the compilers interleaved: one
+  measure on a loaded machine is wrong by up to 40%. Then take the largest gap first, and port the transformation
+  that closes it, not the pass that contains it. Measure `core` as soon as this compiler builds it.
 - Done when: each program of `bench/codegen-benchmark` runs within 10% of the time of the C++
   Release build, or the entry of `compiler.optimization.md` that explains the gap is linked here.
 - Related: std.compiler.010

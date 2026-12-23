@@ -116,45 +116,206 @@ func warnUnreachable(body: *Body, last, next: NodeId)
     }
 }
 
-// Notes how the code can leave a block whose end must not be reached.
+// Notes how the code can leave a block whose end must not be reached, from the outer statement to the inner one.
 func noteFallthrough(body: *Body, block: NodeId)
 {
-    let tree = body.tree()
-    let kind = tree.kindOf(block)
-    switch kind
+    var node    = lastStatement(body, block)
+    var isNoted = false
+    while true
     {
-    case .EmbeddedBlock:
-        let statements = tree.listOf(block, 0)
-        if statements.count != 0
+        let exit = findExit(body, node)
+        if exit.node == 0
         {
-            noteFallthrough(body, statements[statements.count - 1])
+            break
+        }
+
+        if exit.note == .SemaNoteSwitchMissContinues
+        {
+            body.program.reportToken(body.unit, exit.note, body.tree().node(exit.node).token)
         }
         else
         {
-            body.report(.SemaNoteFunctionContinues, block)
+            body.report(exit.note, exit.node)
         }
 
-    case .AttributeList:
-        noteFallthrough(body, tree.child(block, Slot.AttributeList.Body))
+        isNoted = true
+        if exit.next == 0
+        {
+            return
+        }
 
-    case .ScopeStmt where tree.child(block, Slot.ScopeStmt.Name) == NoToken:
-        noteFallthrough(body, tree.child(block, Slot.ScopeStmt.Body))
+        node = lastStatement(body, exit.next)
+    }
 
+    if not isNoted
+    {
+        body.report(.SemaNoteFunctionContinues, node)
+    }
+}
+
+// Tells how the code goes past a statement.
+private struct FlowExit
+{
+    note: DiagnosticId     // What to say
+    node: NodeId           // Where, or zero when the statement just ends
+    next: NodeId           // Statement whose end is reached then, or zero
+}
+
+private func findExit(body: *Body, node: NodeId)->FlowExit
+{
+    let tree = body.tree()
+    let kind = tree.kindOf(node)
+    switch kind
+    {
     case .ScopeStmt:
-        let name = body.program.nameOf(body.unit, tree.child(block, Slot.ScopeStmt.Name))
-        let exit = findBreak(body, tree.child(block, Slot.ScopeStmt.Body), name)
-        body.report(.SemaNoteFunctionContinues, exit != 0 ? exit : block)
+        let name = body.program.nameOf(body.unit, tree.child(node, Slot.ScopeStmt.Name))
+        return {.SemaNoteFunctionContinues, findBreak(body, tree.child(node, Slot.ScopeStmt.Body), name), 0}
 
-    case .IfStmt where tree.child(block, Slot.IfStmt.Else) == 0:
-        body.report(.SemaNoteConditionFalseContinues, tree.child(block, Slot.IfStmt.Condition))
+    case .IfStmt:
+        let other = tree.child(node, Slot.IfStmt.Else)
+        let first = tree.child(node, Slot.IfStmt.Condition)
+        return continues(body, other) ? {.SemaNoteConditionFalseContinues, first, other} : {.SemaNoteConditionTrueContinues, first, tree.child(node, Slot.IfStmt.Then)}
 
-    case .InfiniteLoopStmt, .WhileStmt:
-        let exit = findBreak(body, tree.child(block, kind == .WhileStmt ? cast(u32, Slot.WhileStmt.Body) : cast(u32, Slot.InfiniteLoopStmt.Body)), 0)
-        body.report(exit != 0 ? .SemaNoteLoopBreakContinues : .SemaNoteFunctionContinues, exit != 0 ? exit : block)
+    case .IfVarDecl:
+        let other = tree.child(node, Slot.IfVarDecl.Else)
+        let first = tree.child(node, Slot.IfVarDecl.Var)
+        return continues(body, other) ? {.SemaNoteBindingMissContinues, first, other} : {.SemaNoteBindingMatchContinues, first, tree.child(node, Slot.IfVarDecl.Then)}
+
+    case .SwitchStmt:
+        for child in tree.childList(node, Slot.SwitchStmt.Cases)
+        {
+            let inner = tree.child(child, Slot.SwitchCaseStmt.Body)
+            if findBreak(body, inner, 0) != 0 or continues(body, inner)
+            {
+                return {.SemaNoteSwitchCaseContinues, child, inner}
+            }
+        }
+
+        return {.SemaNoteSwitchMissContinues, node, 0}
+
+    case .WhileStmt where not isTrueLiteral(body, tree.child(node, Slot.WhileStmt.Condition)):
+        return {.SemaNoteConditionFalseContinues, tree.child(node, Slot.WhileStmt.Condition), 0}
+
+    case .ForCStyleStmt where tree.child(node, Slot.ForCStyleStmt.Condition) != 0:
+        return {.SemaNoteConditionFalseContinues, tree.child(node, Slot.ForCStyleStmt.Condition), 0}
+
+    case .WhileStmt:
+        return {.SemaNoteLoopBreakContinues, findBreak(body, tree.child(node, Slot.WhileStmt.Body), 0), 0}
+
+    case .InfiniteLoopStmt:
+        return {.SemaNoteLoopBreakContinues, findBreak(body, tree.child(node, Slot.InfiniteLoopStmt.Body), 0), 0}
+
+    case .ForCStyleStmt:
+        return {.SemaNoteLoopBreakContinues, findBreak(body, tree.child(node, Slot.ForCStyleStmt.Body), 0), 0}
+
+    case .ForStmt:
+        return {.SemaNoteLoopFinishesContinues, tree.child(node, Slot.ForStmt.What), 0}
+
+    case .ForeachStmt:
+        return {.SemaNoteLoopFinishesContinues, tree.child(node, Slot.ForeachStmt.What), 0}
 
     default:
-        body.report(.SemaNoteFunctionContinues, block)
+        return {}
     }
+}
+
+// Returns the last statement of nested blocks, or the block when it is empty.
+private func lastStatement(body: *Body, block: NodeId)->NodeId
+{
+    let tree = body.tree()
+    var node = block
+    while true
+    {
+        switch tree.kindOf(node)
+        {
+        case .EmbeddedBlock, .SwitchCaseBody:
+            let statements = tree.listOf(node, 0)
+            if statements.count == 0
+            {
+                return node
+            }
+
+            node = statements[statements.count - 1]
+
+        case .AttributeList:
+            node = tree.child(node, Slot.AttributeList.Body)
+
+        case .ScopeStmt where tree.child(node, Slot.ScopeStmt.Name) == NoToken:
+            node = tree.child(node, Slot.ScopeStmt.Body)
+
+        default:
+            return node
+        }
+    }
+}
+
+// Returns whether the code can go past a statement, as far as its form tells.
+private func continues(body: *Body, block: NodeId)->bool
+{
+    if block == 0
+    {
+        return true
+    }
+
+    let tree = body.tree()
+    let node = lastStatement(body, block)
+    switch tree.kindOf(node)
+    {
+    case .ReturnStmt, .UnreachableStmt, .FailExpr, .ContinueStmt,
+         .BreakStmt, .ScopedBreakStmt, .FallThroughStmt:
+        return false
+
+    case .IntrinsicCall, .IntrinsicCallExpr:
+        return stopsFlow(body, node) == false
+
+    case .CallExpr:
+        return not callsNoReturn(body, tree.child(node, Slot.CallExpr.Callee))
+
+    case .IfStmt:
+        return continues(body, tree.child(node, Slot.IfStmt.Then)) or continues(body, tree.child(node, Slot.IfStmt.Else))
+
+    case .IfVarDecl:
+        return continues(body, tree.child(node, Slot.IfVarDecl.Then)) or continues(body, tree.child(node, Slot.IfVarDecl.Else))
+
+    case .SwitchStmt:
+        for child in tree.childList(node, Slot.SwitchStmt.Cases)
+        {
+            let inner = tree.child(child, Slot.SwitchCaseStmt.Body)
+            if findBreak(body, inner, 0) != 0 or continues(body, inner)
+            {
+                return true
+            }
+        }
+
+        return not isCompleteSwitch(body, node) and not body.wholeSwitches.contains(node)
+
+    case .ScopeStmt, .InfiniteLoopStmt, .WhileStmt, .ForCStyleStmt:
+        return findExit(body, node).node != 0
+
+    default:
+        return true
+    }
+}
+
+private func isTrueLiteral(body: *Body, node: NodeId)->bool
+{
+    let tree = body.tree()
+    return tree.kindOf(node) == .BoolLiteral and body.program.tokenText(body.unit, tree.node(node).token) == "true"
+}
+
+// Returns whether a callee is the name of a function that never comes back.
+private func callsNoReturn(body: *Body, callee: NodeId)->bool
+{
+    let tree = body.tree()
+    if tree.kindOf(callee) != .Identifier
+    {
+        return false
+    }
+
+    let symbol = findSymbol(body, body.program.nameOf(body.unit, tree.node(callee).token))
+    return symbol != 0 and
+           body.program.symbols[symbol].kind == .Function and
+           body.program.function(body.program.symbols[symbol].index).attributes.flags & .NoReturn != .Zero
 }
 
 // Returns the first `break` that leaves the loop around `node`, or the scope `name`, or zero.

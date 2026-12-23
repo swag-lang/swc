@@ -360,7 +360,7 @@ impl SourceProgram
             {
                 if kind == .Test
                 {
-                    .runTest(ref runner, name, entry.function, passed, refused)
+                    .runTest(ref runner, name, entry, passed, refused)
                 }
                 else
                 {
@@ -380,12 +380,12 @@ impl SourceProgram
     }
 
     // Runs one test between the lines that a tool reads to follow the run.
-    private mtd runTest(runner: *ProgramRunner, engine: string, function: u32, passed, refused: *u32)
+    private mtd runTest(runner: *ProgramRunner, engine: string, entry: LoweredEntry, passed, refused: *u32)
     {
-        let place = .placeOfTest(function)
+        let place = .placeOfTest(entry.position)
         let done  = deref passed + deref refused
         .writer.write(Format.toString("[swag.test] event=start executed=% failed=% name=%\n", done, deref refused, place))
-        let isPassed = .finishes(runner.call(function))
+        let isPassed = .finishes(runner.call(entry.function))
         if isPassed
         {
             deref passed += 1
@@ -408,54 +408,32 @@ impl SourceProgram
             return true
         }
 
-        const Id = "safety_err_runtime"
+        let id    = stop.id.name()
         let place = placeOfStop(.sources.toSlice(), ref stop)
         if not place.source
         {
-            .writer.error(Id, stop.message)
+            .writer.error(id, stop.message)
             return false
         }
 
         var text: String
         let file = cast #unconst (*SourceFile, place.source.file)
-        appendError(ref text, .options.directory, file, place.start, place.length, Id, stop.message)
+        appendError(ref text, .options.directory, file, place.start, place.length, id, stop.message)
         .writer.errorCount += 1
         .writer.write(text)
         return false
     }
 
     // Names a test by the file and the line of its `#test`.
-    private mtd placeOfTest(function: u32)->String
+    private mtd placeOfTest(position: u32)->String
     {
-        var first = NoValue
-        for ref inst in .lowered.module.functions[function].code where inst.position != 0
-        {
-            first = Math.min(first, inst.position)
-        }
-
-        let place = placeOf(.sources.toSlice(), first)
+        let place = placeOf(.sources.toSlice(), position)
         if not place.source
         {
             return "test"
         }
 
-        // The function holds no place of its own, so its word is the last one before its code.
-        let tokens = ref place.source.syntax.tokens
-        var start  = place.start
-        for token in tokens.items
-        {
-            if token.start > place.start
-            {
-                break
-            }
-
-            if token.kind == .CompilerFuncTest
-            {
-                start = token.start
-            }
-        }
-
-        let line = (cast #unconst (*SourceFile, place.source.file)).locationOf(start).line
+        let line = (cast #unconst (*SourceFile, place.source.file)).locationOf(place.start).line
         return Format.toString("%:%", Path.fileName(place.source.file.path), line)
     }
 

@@ -747,6 +747,21 @@ impl Program
         return text
     }
 
+    // Tells whether bytes of the module data are all zeros, and hold no address.
+    mtd isZeroData(offset, size: u64)->bool
+    {
+        // An address is always aligned.
+        for i in size
+        {
+            if .module.data[offset + i] != 0 or i % 8 == 0 and .relocated.tryFind(offset + i) != null
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Copies bytes of the module data with the addresses they hold.
     mtd copyData(target, source, size: u64)
     {
@@ -832,4 +847,11 @@ private func isConsequence(id: DiagnosticId)->bool
 
     default: return false
     }
+}
+
+// Returns the position of a node in the sources, as in [[Compiler.IrInst.position]].
+func positionOf(program: *const Program, unit: u32, node: NodeId)->u32
+{
+    let source = ref program.units[unit]
+    return source.base + source.syntax.tokens.items[source.syntax.tree.node(node).token].start
 }

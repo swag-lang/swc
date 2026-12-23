@@ -6,18 +6,22 @@ using Core
 // Holds the blocks of a loop being lowered.
 private struct Loop
 {
-    test:  u32             // Decides whether to go on
-    step:  u32             // Prepares the next iteration
-    after: u32             // Follows the loop
-    facts: Array!{u32}     // What is known before every iteration
+    test:    u32             // Decides whether to go on
+    step:    u32             // Prepares the next iteration
+    after:   u32             // Follows the loop
+    facts:   Array!{u32}     // What is known before every iteration
+    doubted: Array!{u32}     // Facts that could be asserted again around the loop
 }
 
 private func openLoop(body: *Body, nodes: NodeId...)->Loop
 {
     forgetChanged(body, nodes)
+    let doubted = body.doubted
+    doubtFacts(body, nodes)
     let builder = ref body.builder
     var loop    = Loop{test: builder.addBlock(), step: builder.addBlock(), after: builder.addBlock()}
-    loop.facts = saveFacts(body)
+    loop.facts   = saveFacts(body)
+    loop.doubted = doubted
     body.jumps.add(JumpScope{kind: .Loop, onBreak: loop.after, onContinue: loop.step, defers: body.defers.count})
     return loop
 }
@@ -27,6 +31,7 @@ private func closeLoop(body: *Body, loop: *const Loop)
     body.jumps.removeBack()
     beginAfter(ref body.builder, loop.after)
     restoreFacts(body, ref loop.facts)
+    body.doubted = loop.doubted
 }
 
 func lowerWhile(body: *Body, node: NodeId)
@@ -276,7 +281,7 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
 }
 
 // Lowers a loop over the numbers from `low` to `high`, which have the same type.
-private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low, high: Operand, isInclusive: bool)
+private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low, high: Operand, includesHigh: bool)
 {
     let builder  = ref body.builder
     let kind     = body.kindOf(low.type)
@@ -284,9 +289,19 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
     let isSigned = TypeTable.isSigned(kind)
     let mark     = openScope(body)
     let inner    = body.tree().slot(node, 3)
-    let last     = body.scalar(body.detach(high))
     let isNamed  = names.count != 0 and names[0] != NoToken
     let name     = isNamed ? body.program.nameOf(body.unit, names[0]) : 0_u32
+
+    // Stopping before the next number is simpler, when there is one and the counter cannot jump over it.
+    let highest     = maskOf(type) >> (isSigned ? 1 : 0)
+    let hasNext     = includesHigh and
+                      high.kind == .Constant and
+                      (high.bits & maskOf(type)) != highest and
+                      not (isNamed and changesCounter(body, inner, name))
+    let isInclusive = includesHigh and not hasNext
+    let last        = hasNext
+                      ? builder.constant(type, (high.bits + #wrap 1) & maskOf(type))
+                      : body.scalar(body.detach(high))
 
     // The body can change the counter itself, which then decides the next iteration.
     var held = variableStorage(body, name, low.type)
@@ -343,6 +358,14 @@ private func advance(body: *Body, counter: IrValue, type: IrType)
     builder.copyTo(counter, builder.compute(.Add, type, counter, builder.constant(type, 1)))
 }
 
+// Returns whether the body of a loop can change the counter called `name`.
+private func changesCounter(body: *Body, inner: NodeId, name: NameId)->bool
+{
+    var written = WrittenPlace{isLoose: true}
+    written.names.add(name)
+    return changesPlace(body, inner, ref written)
+}
+
 // Declares a name of a loop. The body gets its own copy of the counter only when it changes it.
 private func declareCounter(body: *Body, names: [..] const u32, place: u64, counter: Operand, inner: NodeId)
 {
@@ -351,11 +374,9 @@ private func declareCounter(body: *Body, names: [..] const u32, place: u64, coun
         return
     }
 
-    let name    = body.program.nameOf(body.unit, names[place])
-    var held    = counter
-    var written = WrittenPlace{isLoose: true}
-    written.names.add(name)
-    if changesPlace(body, inner, ref written)
+    let name = body.program.nameOf(body.unit, names[place])
+    var held = counter
+    if changesCounter(body, inner, name)
     {
         held = variableStorage(body, name, counter.type)
         body.store(held, counter)

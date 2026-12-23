@@ -75,6 +75,13 @@ private struct BlockJump
     isShort: bool
 }
 
+// Holds the use of the address of a table, written after the function too.
+private struct TableUse
+{
+    end:   u32     // Offset just past the displacement
+    table: u32
+}
+
 // Holds a jump to code that stops the program, written after the function.
 private struct ColdJump
 {
@@ -117,13 +124,25 @@ struct Emitter
         labels:     Array!{u32}
         jumps:      Array!{BlockJump}
         cold:       Array!{ColdJump}
+        tableUses:  Array!{TableUse}
+        tableAt:    Array!{u32}     // Offset of each table
         slots:      Array!{s32}     // Offset of each stack slot
         function:   u32
         block:      u32      // Block being written
         longJumps:  bool     // Write every forward jump with a 32-bit displacement
         jumpsFit:   bool
+        reach:      Array!{u32}     // Bytes that the code before each instruction should take
+        farJumps:   Array!{u32}     // Jumps that did not reach with a short displacement, in order
+        nextFar:    u32             // First of them that is not written yet
         isCopying:  bool     // The code of another block is being written
+
+        regionFirst: u32              // Blocks of the loop whose values are in registers for now
+        regionLast:  u32
+        regionLocal: u32              // First of these values
+        regionSlots: Array!{Place}     // Their places outside the loop
+
         isHalfStep: bool     // The step of a vector loop works on half registers
+        isFewer:    bool     // That step rather works on half of the registers of each wide value
         hasCalls:   bool
         atBody:     bool     // The prologue was just written
         moved:      bool     // The prologue moves the stack pointer by `frame`
@@ -180,13 +199,18 @@ impl Emitter
         let lines  = .map.lines.count
         .functions[index] = start
         .longJumps        = false
+        .farJumps.clear()
+        .guessSizes()
         .emitBody()
-        if not .jumpsFit
+
+        // Write the few jumps that go too far with a longer displacement, then all of them.
+        const MaxTries = 3
+        for i in MaxTries where not .jumpsFit
         {
             .asm.truncate(start, fixups)
             .map.truncate(frames, lines)
             .sites.count = sites
-            .longJumps   = true
+            .longJumps   = i == MaxTries - 1
             .emitBody()
         }
 
@@ -439,8 +463,10 @@ private impl Emitter
     mtd emitBody()
     {
         .jumpsFit = true
+        .nextFar  = 0
         .jumps.clear()
         .cold.clear()
+        .tableUses.clear()
         .labels.clear()
         .labels.resize(.body.blocks.count)
         .labels.fill(NoLabel)
@@ -464,15 +490,104 @@ private impl Emitter
 
             .labels[i] = .asm.size()
             .zeroEnd   = 0
+            .enterRegion(cast(u32, i))
+            .moveLocals(cast(u32, i), false)
             for k in block.first until block.end
             {
                 .noteLine(.body.insts[k].position)
+                if k == block.end - 1
+                {
+                    .moveLocals(cast(u32, i), true)
+                }
+
                 .emitInst(ref .body.insts[k], k)
             }
         }
 
+        .enterRegion(NoValue)
         .emitCold()
+        .emitTables()
         .bindJumps()
+    }
+
+    // Gives the values the places that they have in `block`.
+    mtd enterRegion(block: u32)
+    {
+        if .allocator.regions.isEmpty() or block >= .regionFirst and block <= .regionLast
+        {
+            return
+        }
+
+        // Go back to the places outside the loops.
+        for i in .regionSlots.count
+        {
+            .allocator.places[.allocator.locals[.regionLocal + i].value] = .regionSlots[i]
+        }
+
+        .regionSlots.clear()
+        .regionFirst = 1
+        .regionLast  = 0
+        var low  = 0_u64
+        var high = .allocator.regions.count
+        while low < high
+        {
+            let middle = (low + high) / 2
+            if .allocator.regions[middle].last < block
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        if low == .allocator.regions.count or block < .allocator.regions[low].first
+        {
+            return
+        }
+
+        let region = .allocator.regions[low]
+        .regionFirst = region.first
+        .regionLast  = region.last
+        .regionLocal = region.firstLocal
+        for i in region.localCount
+        {
+            let local = .allocator.locals[region.firstLocal + i]
+            .regionSlots.add(.allocator.places[local.value])
+            .allocator.places[local.value] = local.reg
+        }
+    }
+
+    // Moves the values that have a register in a loop, before the end of `block` or at its start.
+    mtd moveLocals(block: u32, isLoad: bool)
+    {
+        if .allocator.transfers.isEmpty()
+        {
+            return
+        }
+
+        var at = .allocator.transferOf[block]
+        while at != NoValue
+        {
+            let transfer = .allocator.transfers[at]
+            at = transfer.next
+            if transfer.isLoad != isLoad
+            {
+                continue
+            }
+
+            .asm.need(MaxInstruction)
+            if isLoad
+            {
+                let place = .allocator.places[transfer.value]
+                .loadOperand(transfer.reg, memOperand(.homeOf(place)), .typeOf(transfer.value))
+            }
+            else
+            {
+                .storePlace(transfer.value, transfer.reg)
+            }
+        }
     }
 
     // Chooses what the stack frame holds, from the stack pointer up: the stack arguments of the
@@ -821,6 +936,32 @@ private impl Emitter
         }
     }
 
+    // Writes the distance from each table to its targets, after the code of the function.
+    mtd emitTables()
+    {
+        .tableAt.clear()
+        for table in .body.tables
+        {
+            .asm.need(table.entryCount * 4 + 4)
+            while .asm.size() & 3
+            {
+                .asm.byte(0xCC)
+            }
+
+            let start = .asm.size()
+            .tableAt.add(start)
+            for k in table.entryCount
+            {
+                .asm.dword(.labels[.body.tableEntries[table.firstEntry + k]] - #wrap start)
+            }
+        }
+
+        for use in .tableUses
+        {
+            .patch(use.end, .tableAt[use.table])
+        }
+    }
+
     // Stops the program at trap site `site`, counted from one.
     mtd emitStop(site: u32)
     {
@@ -853,7 +994,7 @@ private impl Emitter
 
     mtd bindJumps()
     {
-        for jump in .jumps
+        for jump, i in .jumps
         {
             let target = .labels[jump.block]
             if not jump.isShort
@@ -863,12 +1004,17 @@ private impl Emitter
             else if target - jump.end > 127
             {
                 .jumpsFit = false
-                return
+                .farJumps.add(cast(u32, i))
             }
             else
             {
                 .asm.code.storage()[jump.end - 1] = cast(u8, target - jump.end)
             }
+        }
+
+        if not .jumpsFit
+        {
+            .farJumps.sort()
         }
     }
 }
@@ -1054,8 +1200,9 @@ private impl Emitter
 
     // Returns the memory operand for an address of the body.
     //
-    // It may need r11, and r10 too when [[needsBothScratch]] says so.
-    mtd addressOf(index: u32)->Mem
+    // It may need r11, and r10 too when [[needsBothScratch]] says so. The result only holds r10 when `isLast`
+    // tells that nothing else needs it.
+    mtd addressOf(index: u32, isLast = false)->Mem
     {
         let address = ref .body.addresses[index]
         var mem: Mem
@@ -1112,6 +1259,11 @@ private impl Emitter
 
         .load(R10, address.index)
         mem.index = R10
+        if isLast
+        {
+            return mem
+        }
+
         .asm.lea(true, R11, mem)
         return Mem{base: R11}
     }
@@ -1232,7 +1384,20 @@ private impl Emitter
             .emitAlu(inst, .Sub)
 
         case .And:
-            .emitAlu(inst, .And)
+            if inst.form == .AndNot
+            {
+                .emitAndNot(inst)
+            }
+            else if inst.form == .LowHalf
+            {
+                let target = .intTarget(inst.dst)
+                .asm.op(0, 0x8B, 0, target, .source(inst.a, target))
+                .storePlace(inst.dst, target)
+            }
+            else
+            {
+                .emitAlu(inst, .And)
+            }
 
         case .Or:
             .emitAlu(inst, .Or)
@@ -1254,13 +1419,27 @@ private impl Emitter
             }
 
         case .Shl:
-            .emitShift(inst, .Shl)
+            if inst.form == .Rotate
+            {
+                .emitRotate(inst)
+            }
+            else
+            {
+                .emitShift(inst, .Shl)
+            }
 
         case .ShrS:
             .emitShift(inst, .Sar)
 
         case .ShrU:
-            .emitShift(inst, .Shr)
+            if inst.form == .Rotate
+            {
+                .emitRotate(inst)
+            }
+            else
+            {
+                .emitShift(inst, .Shr)
+            }
 
         case .Neg:
             .emitUnary(inst, 3)
@@ -1390,7 +1569,14 @@ private impl Emitter
             .emitCall(inst)
 
         case .Jump:
-            .emitJump(inst.a, at)
+            if inst.form == .Table
+            {
+                .emitTableJump(inst, at)
+            }
+            else
+            {
+                .emitJump(inst.a, at)
+            }
 
         case .Branch:
             .emitBranch(inst, at)
@@ -1699,6 +1885,43 @@ private impl Emitter
             .asm.shiftBy(what, wide, target, .source(inst.a, R10), count)
         }
 
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitRotate(inst: *const Inst)
+    {
+        let wide   = inst.type == .I64
+        let target = .intTarget(inst.dst)
+        if not (inst.flags & .ImmB)
+        {
+            // The count goes in the only register that can hold it, once the value has left it.
+            let place = target == Rcx or .livesIn(inst.b, target) ? R10 : target
+            .load(place, inst.a)
+            .load(Rcx, inst.b)
+            .asm.rotateBy(inst.op == .Shl ? .Rol : .Ror, wide, place)
+            .storePlace(inst.dst, place)
+            return
+        }
+
+        let source = .source(inst.a, target)
+        let amount = cast(u8, inst.imm)
+        if source.reg == target
+        {
+            .asm.shiftImm(.Rol, wide, regOperand(target), amount)
+        }
+        else
+        {
+            .asm.rotateRight(wide, target, source, (wide ? 64_u8 : 32) - amount)
+        }
+
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitAndNot(inst: *const Inst)
+    {
+        let target = .intTarget(inst.dst)
+        .asm.andNot(inst.type == .I64, target, .registerOf(inst.a, R10), .second(inst))
+        .noteZeroFlag(target, inst.type == .I64)
         .storePlace(inst.dst, target)
     }
 
@@ -2191,8 +2414,78 @@ private impl Emitter
         return false
     }
 
+    // Adds a condition to an integer.
+    mtd emitCount(inst: *const Inst)
+    {
+        let wide       = inst.type == .I64
+        let target     = .intTarget(inst.dst)
+        let isInverted = (inst.flags & .Invert) == .Invert
+        if inst.flags & .Fused
+        {
+            let test = .emitCondition(inst)
+            if target != .regOf(inst.b)
+            {
+                .load(target, inst.b)
+            }
+
+            if test.cond == .Below
+            {
+                .asm.aluImm(.Adc, wide, regOperand(target), 0)
+            }
+            else if test.cond == .AboveEqual
+            {
+                .asm.aluImm(.Sbb, wide, regOperand(target), -1)
+            }
+            else
+            {
+                .asm.setcc(test.cond, R11)
+                .asm.extend(false, 0, false, R11, regOperand(R11))
+                .asm.alu(.Add, wide, target, regOperand(R11))
+            }
+
+            .storePlace(inst.dst, target)
+            return
+        }
+
+        // The truth value fills its register, unless something else left bits there.
+        let truth = .registerOf(inst.c, R11)
+        if isInverted
+        {
+            // The carry tells that it is zero.
+            .asm.compareImm(0, regOperand(truth), 1)
+            .load(target, inst.b)
+            .asm.aluImm(.Adc, wide, regOperand(target), 0)
+            .storePlace(inst.dst, target)
+            return
+        }
+
+        if .body.values[inst.c].dirty
+        {
+            .asm.extend(false, 0, false, R11, regOperand(truth))
+        }
+
+        let added = .body.values[inst.c].dirty ? R11 : truth
+        if added == target
+        {
+            .asm.alu(.Add, wide, target, .source(inst.b, R10))
+        }
+        else
+        {
+            .load(target, inst.b)
+            .asm.alu(.Add, wide, target, regOperand(added))
+        }
+
+        .storePlace(inst.dst, target)
+    }
+
     mtd emitSelect(inst: *const Inst)
     {
+        if inst.form == .Count
+        {
+            .emitCount(inst)
+            return
+        }
+
         var test = .emitCondition(inst)
         if isFloat(inst.type)
         {
@@ -2271,7 +2564,7 @@ private impl Emitter
 
     mtd emitJump(target: u32, at: u32)
     {
-        if target == .block + 1
+        if target == .block + #wrap 1
         {
             return
         }
@@ -2280,19 +2573,169 @@ private impl Emitter
         let block = .body.blocks[target]
         let last  = .body.insts[block.end - 1].op
         let limit = last == .Branch and target <= .block and target ? 8_u32 : last == .Return ? 3 : 0
-        if block.end - block.first <= limit and not .isCopying
+        if limit and not .isCopying and .codeCount(ref block, limit) <= limit
         {
             .isCopying = true
+            .enterRegion(target)
+            .moveLocals(target, false)
             for i in block.first until block.end
             {
+                if i == block.end - 1
+                {
+                    .moveLocals(target, true)
+                }
+
                 .emitInst(ref .body.insts[i], at)
             }
 
+            .enterRegion(.block)
             .isCopying = false
             return
         }
 
+        if not .isCopying and .copyDispatch(target, at)
+        {
+            return
+        }
+
         .jumpTo(target, at)
+    }
+
+    // Counts the instructions of `block` that write code, up to a little more than `limit`.
+    mtd const codeCount(block: *const Block, limit: u32)->u32
+    {
+        var count = 0_u32
+        for i in block.first until block.end where .body.insts[i].op != .Nop or (.body.insts[i].flags & .Vector)
+        {
+            count += 1
+            if count > limit
+            {
+                break
+            }
+        }
+
+        return count
+    }
+
+    // Writes in place the few instructions that lead from `target` to a jump through a table in a loop,
+    // and tells whether it did.
+    //
+    // An interpreter goes from one operation to the next without a jump between them, and the
+    // processor predicts the operation that follows each one apart.
+    mtd copyDispatch(target, at: u32)->bool
+    {
+        const MaxBlocks = 3_u64
+        const MaxInsts  = 16_u32
+        const MaxCopies = 64_u64
+
+        if not .body.tables.count or .tableUses.count >= MaxCopies
+        {
+            return false
+        }
+
+        var chain: [MaxBlocks] u32
+        var count = 0_u64
+        var insts = 0_u32
+        var block = target
+        while true
+        {
+            if count == MaxBlocks or not .body.blocks[block].depth
+            {
+                return false
+            }
+
+            let info = .body.blocks[block]
+            chain[count] = block
+            count        += 1
+            insts        += .codeCount(ref info, MaxInsts)
+            if insts > MaxInsts
+            {
+                return false
+            }
+
+            for i in info.first until info.end where isCall(.body.insts[i].op) or .body.insts[i].op == .MemCopy
+            {
+                return false
+            }
+
+            let last = ref .body.insts[info.end - 1]
+            if last.op == .Jump
+            {
+                if last.form == .Table
+                {
+                    break
+                }
+
+                block = last.a
+            }
+            else if last.op == .Branch
+            {
+                // The way that goes on in the loop is the one that ends it.
+                block = .body.blocks[last.a].depth > .body.blocks[last.b].depth ? last.a : last.b
+            }
+            else
+            {
+                return false
+            }
+        }
+
+        // Each block of the copy falls into the next one.
+        let current = .block
+        .isCopying = true
+        for i in count
+        {
+            let info = .body.blocks[chain[i]]
+            .block = i + 1 < count ? chain[i + 1] - #wrap 1 : current
+            for k in info.first until info.end
+            {
+                .emitInst(ref .body.insts[k], at)
+            }
+        }
+
+        .block     = current
+        .isCopying = false
+        return true
+    }
+
+    // Jumps where a table tells for an integer.
+    mtd emitTableJump(inst: *const Inst, at: u32)
+    {
+        let asm   = ref .asm
+        let table = .body.tables[inst.b]
+        let size  = sizeLog2(inst.type)
+        asm.need(128)
+        let value = .registerOf(inst.c, R10)
+        if table.first
+        {
+            asm.lea(size == 3, R10, Mem{base: value, disp: cast(s32, 0 - #wrap signExtend(inst.type, table.first))})
+        }
+
+        // The register can hold anything above the type.
+        var index = table.first ? R10 : value
+        if table.first or .body.values[inst.c].dirty
+        {
+            if size < 2
+            {
+                asm.extend(false, size, false, R10, regOperand(index))
+            }
+            else if index != R10
+            {
+                asm.mov(size == 3, R10, index)
+            }
+
+            index = R10
+        }
+
+        asm.aluImm(.Cmp, size == 3, regOperand(index), cast(s32, table.entryCount))
+        .jumpIf(.AboveEqual, inst.a, at)
+
+        // The distance to the table is known at the end of the function.
+        asm.lea(true, R11, Mem{fix: .Data})
+        discard asm.fixups.popBack()
+        .tableUses.add({asm.size(), inst.b})
+        asm.extendDword(R10, memOperand(Mem{base: R11, index: index, scale: 2}))
+        asm.alu(.Add, true, R10, regOperand(R11))
+        asm.rr(0, 0xFF, 0, 4, R10)
     }
 
     mtd emitBranch(inst: *const Inst, at: u32)
@@ -2306,7 +2749,7 @@ private impl Emitter
         var test = .emitCondition(inst)
         var yes  = inst.a
         var no   = inst.b
-        let next = .block + 1
+        let next = .block + #wrap 1
 
         // Fall into the next block, or else take a single jump to go around a loop.
         if yes == next or no != next and .isReturn(yes)
@@ -2417,10 +2860,59 @@ private impl Emitter
     }
 
     // Guesses whether `block`, not written yet, is close enough for a short jump.
-    mtd const isNear(block, at: u32)->bool
+    mtd isNear(block, at: u32)->bool
     {
-        const NearInstructions = 10_u32
-        return not .longJumps and .body.blocks[block].first - at <= NearInstructions
+        const NearBytes = 112_u32
+        if .longJumps
+        {
+            return false
+        }
+
+        // The jumps keep their order when the function is written again.
+        if .nextFar < .farJumps.count and .farJumps[.nextFar] == .jumps.count
+        {
+            .nextFar += 1
+            return false
+        }
+
+        return .reach[.body.blocks[block].first] - .reach[at] <= NearBytes
+    }
+
+    // Guesses the size of the code, to know which jumps are short.
+    mtd guessSizes()
+    {
+        .reach.clear()
+        .reach.resize(.body.insts.count + 1)
+        var total = 0_u32
+        for ref inst, i in .body.insts
+        {
+            .reach[i] = total
+            total     += .guessSize(inst)
+        }
+
+        .reach[.body.insts.count] = total
+    }
+
+    mtd const guessSize(inst: *const Inst)->u32
+    {
+        switch inst.op
+        {
+        case .Nop:                                                    return (inst.flags & .Vector) ? 160 : 0
+        case .Select:                                                 return 12
+        case .Branch:                                                 return 7
+        case .Return:                                                 return 12
+        case .Store:                                                  return (inst.flags & .ImmB) ? 7 : 4
+        case .Call, .CallHost, .CallIndirect:                         return 5 + 3 * cast(u32, inst.imm)
+        case .MemCopy:                                                return inst.imm > MaxInlineBytes ? 24 : 6 + cast(u32, inst.imm)
+        case .MemZero:                                                return inst.imm > MaxInlineBytes ? 24 : 8 + cast(u32, inst.imm / 2)
+        case .MemEqual:                                               return 20
+        case .DivS, .DivU, .RemS, .RemU:                              return 16
+        case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:       return 20
+        case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU, .EqF, .NeF, .LtF, .LeF: return (inst.flags & .Fused) ? 0 : 10
+        default:                                                      break
+        }
+
+        return (inst.flags & .Fused) ? 0 : 4
     }
 }
 
@@ -2614,7 +3106,7 @@ private impl Emitter
 {
     mtd emitLoad(inst: *const Inst)
     {
-        let mem = .addressOf(inst.c)
+        let mem = .addressOf(inst.c, isLast: true)
         if isFloat(inst.type)
         {
             let target = .floatTarget(inst.dst)
@@ -2625,6 +3117,11 @@ private impl Emitter
         {
             let target = .intTarget(inst.dst)
             .asm.loadZero(sizeLog2(inst.type), target, mem)
+            if inst.form == .SwapBytes
+            {
+                .asm.swapBytes(sizeLog2(inst.type), target)
+            }
+
             .storePlace(inst.dst, target)
         }
     }
@@ -3255,7 +3752,12 @@ private impl Emitter
                 continue
             }
 
-            if isRemat or .regOf(value) == NoReg
+            if isRemat and .body.definition(value).op == .Const and not isFloat(type)
+            {
+                // No call reads the flags.
+                .asm.movImm(reg, .body.definition(value).imm)
+            }
+            else if isRemat or .regOf(value) == NoReg
             {
                 .load(reg, value)
             }
@@ -3399,9 +3901,18 @@ private impl Emitter
         case .Step:
 
             // Without a copy, work on the low halves. The high ones are cleared, and add nothing to a total.
-            .isHalfStep = inst.position == 0
+            //
+            // When wide lanes are in order, their first registers hold the first lanes, and are whole.
+            let isHalf = inst.position == 0
+            .isFewer = isHalf
+            for i in loop.first until loop.end where .body.vectorOps[i].isInterleaved
+            {
+                .isFewer = false
+            }
+
             for i in loop.first until loop.end
             {
+                .isHalfStep = isHalf and not (.isFewer and .body.vectorOps[i].level > 0)
                 .emitVectorStep(ref .body.vectorOps[i], Math.max(inst.position, 1))
             }
 
@@ -3540,18 +4051,28 @@ private impl Emitter
         let asm = ref .asm
         let ops = .body.vectorOps.storage()
         var mem: Mem
-        if op.shape == .Load or op.shape == .Pick or op.shape == .Store
+        if op.shape == .Load or
+           op.shape == .Fetch or
+           op.shape == .Store or
+           (op.shape == .Pick and op.a == NoValue)
         {
+            // Nothing uses it any more.
+            if op.address == NoValue
+            {
+                return
+            }
+
             mem = .addressOf(op.address)
         }
 
+        let registers = op.registers(copies) >> (.isFewer and op.level ? 1_u32 : 0)
         if op.shape == .Store and op.from != op.type
         {
-            .emitNarrowStore(op, op.registers(copies), mem)
+            .emitNarrowStore(op, registers, mem)
             return
         }
 
-        for c in op.registers(copies)
+        for c in registers
         {
             let dst = op.regs[c]
             let a   = op.a == NoValue or op.shape == .Widen or op.shape == .Narrow ? NoReg : ops[op.a].register(c)
@@ -3583,14 +4104,40 @@ private impl Emitter
                 asm.byte((ops[op.c].register(c) - FirstXmm) << 4)
 
             case .Load:
-                .emitVectorLoad(op, dst, mem)
+                if op.c != NoValue
+                {
+                    let mask = ops[op.c].register(c)
+                    asm.vex(true, .P66, .Op0F38, 0x8C, dst, mask, memOperand(mem), w: sizeLog2(op.type) == 3)
+                }
+                else
+                {
+                    .emitVectorLoad(op, dst, mem)
+                }
+
                 mem.disp += cast(s32, VectorBytes >> (sizeLog2(op.type) - sizeLog2(op.from)))
 
             case .Pick:
-                .emitPick(op, c, op.registers(copies), mem)
+                if op.a == NoValue
+                {
+                    .emitFetch(op, c, op.registers(copies), mem)
+                }
+
+                .emitPick(op, c, op.registers(copies), op.a == NoValue ? dst : a)
+
+            case .Fetch:
+                .emitFetch(op, c, op.registers(copies), mem)
 
             case .Store:
-                asm.vex(not .isHalfStep, .None, .Op0F, 0x11, a, NoReg, memOperand(mem))
+                if op.c != NoValue
+                {
+                    let mask = ops[op.c].register(c)
+                    asm.vex(true, .P66, .Op0F38, 0x8E, a, mask, memOperand(mem), w: sizeLog2(op.type) == 3)
+                }
+                else
+                {
+                    asm.vex(not .isHalfStep, .None, .Op0F, 0x11, a, NoReg, memOperand(mem))
+                }
+
                 mem.disp += cast(s32, VectorBytes)
 
             case .Unary:
@@ -3710,27 +4257,47 @@ private impl Emitter
         }
     }
 
-    // Reads register `c` of `registers`. Each half takes its elements from 16 bytes.
-    mtd emitPick(op: *const VectorOp, c, registers: u32, mem: Mem)
+    // Reads the bytes of register `c` of `registers`. Each half takes its elements from 16 bytes.
+    mtd emitFetch(op: *const VectorOp, c, registers: u32, mem: Mem)
     {
         let asm    = ref .asm
         let dst    = op.regs[c]
-        let size   = 1_u32 << sizeLog2(op.from)
-        let stride = cast(u32, op.imm) * size
+        let stride = cast(u32, op.imm) << sizeLog2(op.from)
         let count  = 16_u32 >> sizeLog2(op.type)     // Elements in half a register
 
         // Find which halves the register holds. Packing joins the low halves of two registers.
         let group     = op.isInterleaved ? 1_u32 << op.level : 1
         let first     = (c & ~(group - 1)) * 2 + (c & (group - 1))
-        let last      = first + group == registers * 2 - 1
         var low, high = mem
         low.disp  += cast(s32, first * count * stride)
         high.disp += cast(s32, (first + group) * count * stride)
-        if last
+        if first + group == registers * 2 - 1
         {
-            // End with the last element, since the memory can end there too.
-            high.disp -= cast(s32, 16 - size - (count - 1) * stride)
+            high.disp -= cast(s32, spareBytes(op, op.shape == .Fetch ? op.offset : 0))
         }
+
+        asm.vex(false, .None, .Op0F, 0x10, dst, NoReg, memOperand(low))
+        asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high))
+        asm.byte(1)
+    }
+
+    // Returns how much sooner the last 16 bytes start, to end with the last element at `offset`, since
+    // the memory can end there too.
+    func spareBytes(op: *const VectorOp, offset: u8)->u32
+    {
+        let count = 16_u32 >> sizeLog2(op.type)
+        return 16 - offset - ((count - 1) * cast(u32, op.imm) + 1) * (1_u32 << sizeLog2(op.from))
+    }
+
+    // Takes the elements of register `c` of `registers` from the bytes in `from`.
+    mtd emitPick(op: *const VectorOp, c, registers: u32, from: Reg)
+    {
+        let size    = 1_u32 << sizeLog2(op.from)
+        let stride  = cast(u32, op.imm) * size
+        let group   = op.isInterleaved ? 1_u32 << op.level : 1
+        let first   = (c & ~(group - 1)) * 2 + (c & (group - 1))
+        let isLast  = first + group == registers * 2 - 1
+        let farther = op.a == NoValue ? 0_u8 : .body.vectorOps[op.a].offset
 
         // Each lane takes the bytes of one element, then zeros, whose number has its high bit set.
         var shuffle: [4] u64
@@ -3738,15 +4305,12 @@ private impl Emitter
         {
             let lane   = (i & 15) >> sizeLog2(op.type)
             let byte   = i & ((1_u32 << sizeLog2(op.type)) - 1)
-            let start  = last and i >= 16 ? 16 - size - (count - 1 - lane) * stride : lane * stride
+            let start  = lane * stride + op.offset + (isLast and i >= 16 ? spareBytes(op, farther) : 0)
             let number = byte < size ? start + byte : 0x80
             shuffle[i / 8] |= cast(u64, number) << ((i & 7) * 8)
         }
 
-        asm.vex(false, .None, .Op0F, 0x10, dst, NoReg, memOperand(low))
-        asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high))
-        asm.byte(1)
-        asm.vex(true, .P66, .Op0F38, 0x00, dst, dst, memOperand(.poolVector(shuffle)))
+        .asm.vex(true, .P66, .Op0F38, 0x00, op.regs[c], from, memOperand(.poolVector(shuffle)))
     }
 
     // Extends one register to two, `c` and the next one.
@@ -3768,8 +4332,12 @@ private impl Emitter
 
         let opcode = Starts[size] + (op.isSigned or op.isMask ? 0_u8 : 0x10)
         let high   = op.regs[c + 1]
-        .takeHighHalf(high, a)
-        asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, high, NoReg, regOperand(high))
+        if not .isFewer or op.level > 1
+        {
+            .takeHighHalf(high, a)
+            asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, high, NoReg, regOperand(high))
+        }
+
         asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, op.regs[c], NoReg, regOperand(a))
     }
 
@@ -3783,6 +4351,12 @@ private impl Emitter
         let from   = ref .body.vectorOps[op.a]
         let first  = from.regs[c * 2]
         let second = regOperand(from.regs[c * 2 + 1])
+        let isOne  = .isFewer and not op.level     // The second register has nothing
+        if isOne
+        {
+            .takeHighHalf(from.regs[1], first)
+        }
+
         switch op.type
         {
         case .I32:
@@ -3803,7 +4377,7 @@ private impl Emitter
             asm.vex(not .isHalfStep, .P66, .Op0F, op.isSigned ? 0x63 : 0x67, dst, first, second)
         }
 
-        if not op.isInterleaved
+        if not op.isInterleaved and not isOne
         {
             asm.vex(not .isHalfStep, .P66, .Op0F3A, 0x00, dst, NoReg, regOperand(dst), w: true)
             asm.byte(InOrder)

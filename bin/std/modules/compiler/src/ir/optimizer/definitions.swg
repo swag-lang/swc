@@ -15,6 +15,7 @@ struct Definitions
     writes:     Array!{u32}     // Number of definitions of each value, a parameter having one
     at:         Array!{u32}     // Index of the last definition in the code, `NoValue` for a parameter
     block:      Array!{u32}     // Block of that definition
+    isConstant: Array!{bool}     // Every definition writes the same constant
 }
 
 impl Definitions
@@ -28,9 +29,11 @@ impl Definitions
         reset(ref .writes, count, 0)
         reset(ref .at, count, NoValue)
         reset(ref .block, count, 0)
+        reset(ref .isConstant, count, true)
         for i in function.paramCount
         {
-            .writes[i] = 1
+            .writes[i]     = 1
+            .isConstant[i] = false
         }
 
         for ref block, i in function.blocks
@@ -40,6 +43,11 @@ impl Definitions
                 let inst = ref function.code[at]
                 if writesValue(inst)
                 {
+                    if inst.op != .Const or .at[inst.dst] != NoValue and function.code[.at[inst.dst]].imm != inst.imm
+                    {
+                        .isConstant[inst.dst] = false
+                    }
+
                     .writes[inst.dst] += 1
                     .at[inst.dst]     = at
                     .block[inst.dst]  = cast(u32, i)

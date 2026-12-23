@@ -111,6 +111,10 @@ func signedOf(bits: u64, type: IrType)->s64
     return cast #bit (s64, bits << unused) >> unused
 }
 
+// Tells whether `op` runs another function.
+#[Swag.Inline]
+func isCall(op: IrOp)->bool => op == .Call or op == .CallHost or op == .CallIndirect
+
 // Tells whether `op` accesses memory at once, for the other threads.
 #[Swag.Inline]
 func isAtomic(op: IrOp)->bool => op >= .AtomicLoad and op <= .AtomicCompare

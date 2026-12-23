@@ -140,7 +140,7 @@ private impl CallOrder
 //
 // Callees must be optimized before their callers, which [[Compiler.CallOrder]] gives. What comes
 // from a callee takes the position of the call, the only one that belongs to the source of the
-// caller.
+// caller. What can stop the program keeps its own, so that a stop is reported where it happens.
 struct Inliner
 {
     private
@@ -154,12 +154,17 @@ struct Inliner
         liveness:  CallLiveness
         total:     RecursionTotal
         shared:    u32 = NoValue     // Value of the callee that is one of the caller too
+
+        budget:      u64      // Instructions that the caller can still gain
+        asked:       u64      // The same, for the functions that ask to be copied
+        isCopied:    bool     // The calls to look at come from copies, for a part
+        bringsCalls: bool     // A function chosen in a loop makes calls
     }
 }
 
 private const MaxCalleeSize   = 24      // Instructions
 private const MaxLoopSize     = 48      // Instructions of a function called in a loop
-private const MaxOnlySize     = 120     // Instructions of a function called in one place
+private const MaxOnlySize     = 400     // Instructions of a function called in one place
 private const MaxCalleeSlots  = 128     // Bytes of stack variables
 private const MaxInlinedSize  = 400     // Instructions of a function that asks to be copied
 const MaxUnfoldedSize         = 160     // Instructions of a function that holds copies of itself
@@ -179,11 +184,35 @@ impl Inliner
             return false
         }
 
+        .budget   = Swag.max(function.code.count, MinGrowthBudget)
+        .asked    = Swag.max(function.code.count, MinAskedBudget)
+        .isCopied = false
         if not .chooseCalls(module, function, index, calls)
         {
             return false
         }
 
+        .replaceCalls(module, function)
+
+        // A copy can bring to a loop a call that its function made once.
+        if .bringsCalls
+        {
+            .isCopied = true
+            if .chooseCalls(module, function, index, calls)
+            {
+                .replaceCalls(module, function)
+            }
+        }
+
+        return true
+    }
+}
+
+private impl Inliner
+{
+    // Puts the functions chosen in the place of the calls.
+    mtd replaceCalls(module: *IrModule, function: *IrFunction)
+    {
         .code.clear()
         .blocks.clear()
         var call = 0_u32
@@ -212,7 +241,6 @@ impl Inliner
 
         swap(ref function.code, ref .code)
         swap(ref function.blocks, ref .blocks)
-        return true
     }
 }
 
@@ -336,11 +364,10 @@ private impl Inliner
         .newIndex.clear()
         .chosen.clear()
         .findLoops(function)
-        var budget = Swag.max(function.code.count, MinGrowthBudget)
-        var asked  = Swag.max(function.code.count, MinAskedBudget)
-        var count  = 0_u32
-        var found  = false
-        var depth  = 0_s32
+        .bringsCalls = false
+        var count = 0_u32
+        var found = false
+        var depth = 0_s32
         for ref block, i in function.blocks
         {
             depth += .loopEdges[i]
@@ -351,15 +378,20 @@ private impl Inliner
                 let target = function.code[at].a
                 let callee = ref module.functions[target]
                 let size   = callee.code.count
-                var chosen = target != index and
+
+                // Nothing tells how many times a call that comes from a copy is in the program.
+                let callers = .isCopied ? 2_u32 : calls.callers[target]
+                var chosen  = target != index and
                              not calls.isRecursive[target] and
                              not callee.isKept and
                              sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
-                             size <= sizeLimitOf(callee, calls.callers[target], depth > 0) and
+                             size <= sizeLimitOf(callee, callers, depth > 0) and
                              (function.isStrictFloat or not needsStrictFloat(callee))
                 if chosen and size > AlwaysInlined
                 {
-                    let left = callee.isInlined ? ref asked : ref budget
+                    // The copy of the only call adds no code to the program.
+                    let isMoved = callee.isLocal and callers == 1
+                    let left    = callee.isInlined or isMoved ? ref .asked : ref .budget
                     chosen = size <= deref left
                     if chosen
                     {
@@ -372,6 +404,10 @@ private impl Inliner
                 {
                     count += cast(u32, callee.blocks.count) + 1
                     found = true
+                    if depth > 0 and calls.firstCall[target] != calls.firstCall[target + 1]
+                    {
+                        .bringsCalls = true
+                    }
                 }
             }
         }
@@ -497,7 +533,11 @@ private impl Inliner
     mtd emit(call, inst: IrInst)
     {
         .code.add(inst)
-        .code.backPtr().position = call.position
+        let canStop = inst.op == .Trap or traitsOf(inst.op) & .Divides
+        if not canStop or inst.position == 0 or inst.position == NoValue
+        {
+            .code.backPtr().position = call.position
+        }
     }
 }
 

@@ -30,6 +30,16 @@ private struct PendingTrap
     position: u32
 }
 
+// Holds the array that the address of one of its elements comes from.
+struct ElementOrigin
+{
+    address: IrValue     // Address of the element
+    index:   IrValue     // Its index as a 64-bit number, or `NoValue` when `known` holds it
+    known:   u64         // Its index when it is a constant
+    count:   u64         // Number of elements of the array
+    size:    u64         // Size of one of them in bytes
+}
+
 // Writes the IR of one function.
 //
 // Code after a jump, a return or a trap cannot run, and is dropped until a block that something
@@ -40,6 +50,7 @@ struct FunctionBuilder
     position: u32            // Source position given to the next instructions
     block:    u32            // Current block
     isDead:   bool           // Whether the current position cannot be reached
+    origins:  Array!{ElementOrigin}     // What is known of the addresses of elements
 
     private
     {
@@ -58,6 +69,7 @@ impl FunctionBuilder
         .target.returnType = returnType
         .reached.clear()
         .traps.clear()
+        .origins.clear()
         .isDead   = false
         .position = 0
         .block    = .addBlock()
@@ -236,11 +248,28 @@ impl FunctionBuilder
         .target.arguments.resize(mark.arguments)
         .reached.resize(mark.blocks)
         .traps.resize(mark.traps)
+        while .origins.count != 0 and .origins.back().address >= mark.values
+        {
+            .origins.removeBack()
+        }
+
         .block  = mark.block
         .isDead = mark.isDead
         with .target.blocks[mark.block]
         {
             .count = cast(u32, mark.code) - .first
+        }
+    }
+
+    // Tells that `copy` is the address `address`, and never becomes another one.
+    mtd keepOrigin(address, copy: IrValue)
+    {
+        for i in .origins.count where .origins[i].address == address
+        {
+            var origin = .origins[i]
+            origin.address = copy
+            .origins.add(origin)
+            break
         }
     }
 

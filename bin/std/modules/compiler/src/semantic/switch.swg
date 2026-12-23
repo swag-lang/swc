@@ -28,6 +28,7 @@ func lowerSwitch(body: *Body, node: NodeId)
     let builder   = ref body.builder
     let valueNode = tree.child(node, Slot.SwitchStmt.Value)
     let cases     = tree.childList(node, Slot.SwitchStmt.Cases)
+    let isGuarded = body.has(.Switch) or not body.isFollowed
     var state     = SwitchState{node: node}
     state.value = Operand.nothing()
     if valueNode != 0
@@ -144,10 +145,18 @@ func lowerSwitch(body: *Body, node: NodeId)
     }
     else if checkComplete(body, ref state)
     {
-        // Only a value made by a cast can match nothing.
-        if not builder.isDead
+        body.wholeSwitches.add(node)
+
+        // Without its guard, a value that matches nothing goes on after the statement.
+        body.locate(node)
+        if not builder.isDead and isGuarded
         {
             builder.trap(.Unreachable)
+        }
+        else if not builder.isDead
+        {
+            body.isPast = not builder.isReached(state.after)
+            builder.jump(state.after)
         }
     }
     else

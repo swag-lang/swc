@@ -99,14 +99,14 @@
            #main { Swag.print(expect f(3))
             Swag.print(assume f(4))
             Swag.print(expect f(-3)) }"""
-    expectTrap(source, .Assert, 5, 13)
+    expectTrap(source, .Uncaught, 5, 13)
 }
 
 #test
 {
     let source =
         """#main { fail 3 }"""
-    expectTrap(source, .Assert, 1, 9)
+    expectTrap(source, .Uncaught, 1, 9)
 }
 
 #test

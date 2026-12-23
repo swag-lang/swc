@@ -1096,6 +1096,41 @@
     expectOutput("struct S { value: union { a: s32; b: u8; } }\n#main { let s: S = {{258}}; Swag.print(s.value.b) }", "2")
 }
 
+// The default value of a large struct is cleared or copied, for what it holds.
+#test
+{
+    let source =
+        """struct Zeros { a: [100] s32, b: maybe *s32 }
+           struct Last { a: [100] s32, b: s32 = 7 }
+           struct Text { a: [100] s32, b = "in" }
+           #[Swag.NoInline]
+           func sum(values: [..] const s32)->s32
+           {
+               var r = 0
+               for v in values { r += v }
+               return r
+           }
+
+           #main
+           {
+               for 2
+               {
+                   var z: Zeros
+                   var l: Last
+                   var t: Text
+                   var m: [3] Last
+                   Swag.print(sum(z.a), z.b == null, sum(l.a), l.b, sum(t.a), t.b, m[2].b, sum(m[1].a), ";")
+                   z.a[50] = 5
+                   l.a[99] = 6
+                   t.a[0]  = 8
+                   m[1].a[3] = 9
+                   m[2].b = 1
+                   Swag.print(sum(z.a), sum(l.a), sum(t.a), sum(m[1].a), ";")
+               }
+           }"""
+    expectOutput(source, "0true070in70;5689;0true070in70;5689;")
+}
+
 // The fields of an unnamed struct and of a tuple start with the default values of their types.
 #test
 {

@@ -153,16 +153,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: remaining prediction, residual, reconstruction and deblocking choices are
   measured, byte-exact, and fit the maintained pixel budget. Close if none is profitable.
 
-### std.video.038 — Index additional Annex B parameter changes across seeks
-
-- Evidence: H.264 streams whose sets change decode and seek, resolution changes included. H.265
-  streams still have to keep their SPS and VPS, and only replace their PPS at an access point.
-- Next: extend the H.265 index the way `h264/annexb.swg` lists every definition of a set with the
-  first picture it applies to, and verify fresh and nonmonotone seeks on both sides, preserving
-  the tested IDR/CRA/BLA, EOS and output-suppression behavior.
-- Done when: new configuration changes preserve stable display numbering and bounded reference
-  fixtures decode and seek exactly.
-
 ### std.video.039 — Reduce MPEG-4 Part 2 decode cost and check Xvid drift
 
 - Evidence: `bench/video-benchmark` measures four noisy 1080p I/P/B streams, one
@@ -315,7 +305,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   provisional rank, or none.
 - Next: decode a picture near a wanted time from the clock references around it.
 - Done when: a capture of several gigabytes shows a picture near its end without a full read.
-- Related: std.video.038, std.video.049, std.video.053
+- Related: std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
@@ -468,7 +458,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: when a track states no offset at all and a slice header needs reordering, order the pictures of each
   sequence by picture order count and give them the stated times in that order, as `mpegts/avc.swg` does.
 - Done when: the file shows its pictures in the order FFmpeg does, and still seeks.
-- Related: std.video.038
 
 ### std.video.067 — Open long FLV and MXF files without reading every packet header
 

@@ -37,16 +37,21 @@ impl Stream
         .packets.advance()
         return picture
     }
+}
 
-    mtd decodeNext(source: *ByteSource, target: *Image) fail
-    {
-        let view = try .decodePicture(source)
-        view.convertToRgb(target)
-    }
+internal impl IPictureDecoder for Stream
+{
+    mtd const impl geometry()->PictureGeometry => {.width, .height}
 
-    mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+    mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let view = try .decodePicture(source)
         target.copyView(ref view)
+    }
+
+    mtd impl decodeNext(source: *ByteSource, target: *Image) fail
+    {
+        let view = try .decodePicture(source)
+        view.convertToRgb(target)
     }
 }

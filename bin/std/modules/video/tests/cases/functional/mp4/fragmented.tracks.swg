@@ -6,8 +6,6 @@ const Names = ["ffmpeg-fragments-h264-aac-text", "ffmpeg-fragments-hevc-ac3", "f
 
 func fragmentBytes(name: string)->Array!{u8} => expect File.readAllBytes(videoFixturePath(Format.toString("%.mp4", name)))
 
-func pictureHashes(name: string)->Array!{u8} => expect File.readAllBytes(videoFixturePath(Format.toString("%.sha256", name)))
-
 func requirePicture(reader: *Reader, picture: *PlanarFrame, hashes: *const Array!{u8}, index: u64)
 {
     // Hashes the visible samples of a plane, whose rows may be longer.
@@ -60,7 +58,7 @@ func boxPayload(bytes: *const Array!{u8}, name: string, index: u64)->u64
 {
     for name in Names
     {
-        let hashes = pictureHashes(name)
+        let hashes = videoPictureHashes(name)
         var reader = expect Reader.open(videoFixturePath(Format.toString("%.mp4", name)))
         Swag.require(reader.frameCount() == 40 and hashes.count == 40 * 32)
         Swag.require(reader.width() == 96 and reader.height() == 64)
@@ -127,7 +125,7 @@ func boxPayload(bytes: *const Array!{u8}, name: string, index: u64)->u64
 // fragments no time of their own, and stores negative composition offsets in unsigned fields.
 #test
 {
-    let hashes = pictureHashes("fate-frag-recording-negative-cts")
+    let hashes = videoPictureHashes("fate-frag-recording-negative-cts")
     var reader = expect Reader.open(videoFixturePath("fate-frag-recording-negative-cts.mov"))
     Swag.require(reader.frameCount() == 20 and hashes.count == 20 * 32)
 
@@ -161,7 +159,7 @@ func boxPayload(bytes: *const Array!{u8}, name: string, index: u64)->u64
         Swag.require(reader.frameCount() == 24)
         let sound = unwrap reader.audioTrack(0)
         Swag.require(sound.durationInSeconds() > 0.9 and sound.durationInSeconds() < 1.1)
-        let hashes = pictureHashes(name)
+        let hashes = videoPictureHashes(name)
         var picture: PlanarFrame
         requirePicture(ref reader, ref picture, ref hashes, 23)
     }

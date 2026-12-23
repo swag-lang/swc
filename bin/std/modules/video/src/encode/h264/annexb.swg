@@ -107,10 +107,7 @@ impl AnnexBAccessUnit
 
             nals.add({start, cast(u32, size), kind})
 
-            result.bytes.add(cast(u8, size >> 24))
-            result.bytes.add(cast(u8, (size >> 16) & 0xFF))
-            result.bytes.add(cast(u8, (size >> 8) & 0xFF))
-            result.bytes.add(cast(u8, size & 0xFF))
+            result.bytes.addBigEndian(cast(u32, size))
             result.bytes.add(bytes[start until end])
         }
 
@@ -173,8 +170,7 @@ private impl AnnexBAccessUnit
                 fail UnsupportedFormatError{"H.264 parameter set exceeds the AVC configuration length range"}
             }
 
-            config.add(cast(u8, nal.size >> 8))
-            config.add(cast(u8, nal.size & 0xFF))
+            config.addBigEndian(cast(u16, nal.size))
             config.add(bytes[nal.offset until nal.offset + nal.size])
         }
 
@@ -186,8 +182,7 @@ private impl AnnexBAccessUnit
                 fail UnsupportedFormatError{"H.264 parameter set exceeds the AVC configuration length range"}
             }
 
-            config.add(cast(u8, nal.size >> 8))
-            config.add(cast(u8, nal.size & 0xFF))
+            config.addBigEndian(cast(u16, nal.size))
             config.add(bytes[nal.offset until nal.offset + nal.size])
         }
     }

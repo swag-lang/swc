@@ -2,14 +2,6 @@
 
 using Swag, Core, Core.Errors
 
-func writeEpsonEntry(writer: *ByteStream, tag, kind: u16, count, value: u32)
-{
-    writer.writeBigEndian(tag)
-    writer.writeBigEndian(kind)
-    writer.writeBigEndian(count)
-    writer.writeBigEndian(value)
-}
-
 func makeEpsonFixture(jpeg: [..] const u8, withRgb: bool, invalidPreview = false)->Array!{u8}
 {
     const Make = "SEIKO EPSON CORP.\0"
@@ -30,36 +22,36 @@ func makeEpsonFixture(jpeg: [..] const u8, withRgb: bool, invalidPreview = false
     writer.writeBigEndian(count)
     if withRgb
     {
-        writeEpsonEntry(ref writer, 256, 4, 1, 1)
-        writeEpsonEntry(ref writer, 257, 4, 1, 1)
-        writeEpsonEntry(ref writer, 258, 3, 3, bits)
-        writeEpsonEntry(ref writer, 259, 3, 1, 1 << 16)
-        writeEpsonEntry(ref writer, 262, 3, 1, 2 << 16)
+        writeBigTiffEntry(ref writer, 256, 4, 1, 1)
+        writeBigTiffEntry(ref writer, 257, 4, 1, 1)
+        writeBigTiffEntry(ref writer, 258, 3, 3, bits)
+        writeBigTiffEntry(ref writer, 259, 3, 1, 1)
+        writeBigTiffEntry(ref writer, 262, 3, 1, 2)
     }
 
-    writeEpsonEntry(ref writer, 271, 2, Make.count, make)
+    writeBigTiffEntry(ref writer, 271, 2, Make.count, make)
     if withRgb
     {
-        writeEpsonEntry(ref writer, 273, 4, 1, rgb)
+        writeBigTiffEntry(ref writer, 273, 4, 1, rgb)
     }
 
-    writeEpsonEntry(ref writer, 274, 3, 1, 6 << 16)
+    writeBigTiffEntry(ref writer, 274, 3, 1, 6)
     if withRgb
     {
-        writeEpsonEntry(ref writer, 277, 3, 1, 3 << 16)
-        writeEpsonEntry(ref writer, 279, 4, 1, 3)
+        writeBigTiffEntry(ref writer, 277, 3, 1, 3)
+        writeBigTiffEntry(ref writer, 279, 4, 1, 3)
     }
 
-    writeEpsonEntry(ref writer, 34665, 4, 1, exif)
+    writeBigTiffEntry(ref writer, 34665, 4, 1, exif)
     writer.writeBigEndian(0_u32)
     writer.writeBytes(cast([..] const u8, Make))
     writer.writeBigEndian(1_u16)
-    writeEpsonEntry(ref writer, 0x927C, 7, 26, note)
+    writeBigTiffEntry(ref writer, 0x927C, 7, 26, note)
     writer.writeBigEndian(0_u32)
     const Header: [8] u8 = ['E', 'P', 'S', 'O', 'N', 0, 1, 0]
     writer.writeBytes(Header)
     writer.writeBigEndian(1_u16)
-    writeEpsonEntry(ref writer, 0x0280, 1, jpegBytes, invalidPreview ? preview + 1 : preview)
+    writeBigTiffEntry(ref writer, 0x0280, 1, jpegBytes, invalidPreview ? preview + 1 : preview)
     writer.writeBigEndian(0_u32)
     if withRgb
     {

@@ -31,7 +31,7 @@ struct Decoder
 impl Decoder
 {
     // Indexes every frame. A last frame that the file cuts short is left out.
-    private mtd indexFrames(source: *ByteSource, first: u64, kind: u32, frames, undisplayed: *Array!{SampleEntry}) fail
+    private mtd indexFrames(source: *ByteSource, first: u64, kind: PictureKind, frames, undisplayed: *Array!{SampleEntry}) fail
     {
         var position = first
         var waiting  = 0_u32
@@ -65,9 +65,9 @@ impl Decoder
             var summary: PacketSummary
             switch kind
             {
-            case PictureVp9: summary = Vp9.summarizePacket(data[until size])
-            case PictureAv1: summary = Av1.summarizePacket(data[until size])
-            default:         summary = {showsPicture: (data[0] & 0x10) != 0, startsWithKey: (data[0] & 1) == 0}
+            case .Vp9: summary = Vp9.summarizePacket(data[until size])
+            case .Av1: summary = Av1.summarizePacket(data[until size])
+            default:   summary = {showsPicture: (data[0] & 0x10) != 0, startsWithKey: (data[0] & 1) == 0}
             }
 
             sample.isSync = summary.startsWithKey
@@ -118,20 +118,20 @@ impl IDecoder for Decoder
             fail InvalidFormatError{"IVF header is malformed"}
         }
 
-        var kind: u32
+        var kind: PictureKind
         var name: string
         switch codec
         {
         case CodecVp8:
-            kind = PictureVp8
+            kind = PictureKind.Vp8
             name = "VP8"
 
         case CodecVp9:
-            kind = PictureVp9
+            kind = PictureKind.Vp9
             name = "VP9"
 
         case CodecAv1:
-            kind = PictureAv1
+            kind = PictureKind.Av1
             name = "AV1"
 
         default:

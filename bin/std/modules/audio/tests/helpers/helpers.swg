@@ -74,3 +74,24 @@ private func testSourceRoot()->String
     let helpersDir = Path.directoryName(#curlocation.fileName)
     return unwrap Path.directoryName(helpersDir)
 }
+
+// Returns the power of one frequency in one channel of interleaved PCM16, measured by correlation.
+func audioTonePower(samples: [*] const s16,
+                    firstFrame,
+                    frameCount,
+                    channels,
+                    channel: u64,
+                    frequency: f64,
+                    sampleRate = 48_000.0_f64)->f64
+{
+    var real, imaginary: f64
+    for frame in frameCount
+    {
+        let angle = 2.0 * Math.ConstF64.Pi * frequency * cast(f64, frame) / sampleRate
+        let value = cast(f64, samples[(firstFrame + frame) * channels + channel])
+        real      += value * Math.cos(angle)
+        imaginary -= value * Math.sin(angle)
+    }
+
+    return real * real + imaginary * imaginary
+}

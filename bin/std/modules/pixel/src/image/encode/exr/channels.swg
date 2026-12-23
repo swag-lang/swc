@@ -295,7 +295,7 @@ public func encodeChannels(parts: [..] const PartSource)->ConcatBuffer fail
     {
         for ref block in job.blocks
         {
-            result.addNative(Math.nativeToLittleEndian(offset))
+            result.addLittleEndian(offset)
             offset += prefix + block.bytes.count
         }
     }

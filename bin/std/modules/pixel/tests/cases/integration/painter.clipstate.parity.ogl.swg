@@ -3,43 +3,6 @@
 
 using Swag, Core
 
-private func paintClipStateTransitionScene(painter: *Painter)
-{
-    painter.setColorMaskFull()
-    painter.setBlendingMode(.Copy)
-    painter.clear(Argb.Black)
-
-    painter.pushState()
-    painter.setClippingRect({2, 2, 10, 8})
-    painter.fillRect({0, 0, 48, 32}, Argb.Red)
-    painter.popState()
-    painter.fillRect({0, 0, 1, 1}, Argb.Blue)
-
-    painter.setClippingRect({16, 2, 12, 8})
-    painter.fillRect({0, 0, 48, 32}, Argb.Green)
-    painter.pushState()
-    painter.translateTransform(0.25, 0)
-    painter.popState()
-    painter.fillRect({17, 3, 2, 2}, Argb.Yellow)
-
-    painter.setClippingRect({28, 16, 8, 8})
-    painter.fillRect({0, 0, 48, 32}, Argb.White)
-    painter.pushState()
-    painter.resetClippingRect()
-    painter.popState()
-    painter.fillRect({29, 17, 2, 2}, Argb.Cyan)
-
-    painter.setClippingRect({36, 16, 8, 8})
-    var layer: Layer
-    layer.begin(painter, {width: 8, height: 8})
-    painter.fillRect({0, 0, 8, 8}, Argb.Magenta)
-    layer.end()
-    var draw: LayerDrawInfo
-    draw.dstRect = {36, 16, 8, 8}
-    layer.draw(draw)
-    painter.resetClippingRect()
-}
-
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {

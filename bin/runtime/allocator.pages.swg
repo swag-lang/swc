@@ -195,11 +195,6 @@ func atomicAddU64(addr: *u64, delta: u64) { discard Swag.atomicAdd(addr, delta) 
     {
         discard Swag.atomicAdd(addr, ~delta + 1)
     }
-
-    func atomicSubU32(addr: *u32, delta: u32)
-    {
-        discard Swag.atomicAdd(addr, ~delta + 1)
-    }
 }
 
 // Reserves address space without committing it, or returns null when the host refuses.
@@ -709,15 +704,13 @@ impl AllocatorPage
 
 impl AllocatorSegment
 {
-    mtd segmentBase()->u64 => cast(u64, me)
-
     // The committed extent of one page.
     //
     // The first page shares its unit with the header, which is committed for the segment's whole life, so only
     // the remainder is committed and decommitted.
     mtd pageCommitStart(index: u32)->u64
     {
-        let base  = .segmentBase()
+        let base  = cast(u64, me)
         let start = base + cast(u64, (index << .unitShift)) * AllocatorPageSize
         return Swag.max(start, base + AllocatorSegmentHeaderBytes)
     }
@@ -725,7 +718,7 @@ impl AllocatorSegment
     mtd pageCommitEnd(index: u32)->u64
     {
         let unitIndex = (index + 1) << .unitShift
-        return .segmentBase() + cast(u64, unitIndex) * AllocatorPageSize
+        return cast(u64, me) + cast(u64, unitIndex) * AllocatorPageSize
     }
 
     // Claims a free page for a size class.
@@ -845,53 +838,12 @@ impl AllocatorSegment
         }
     }
 
-    mtd setIdleBit(bit: u64)
-    {
-        var mask = .idleMask
-        while true
-        {
-            let seen = Swag.atomicCompareExchange(ref .idleMask, mask, mask | bit)
-            if seen == mask
-            {
-                return
-            }
-
-            mask = seen
-        }
-    }
+    mtd setIdleBit(bit: u64) { discard Swag.atomicOr(ref .idleMask, bit) }
 
     // Clears the idle bit of a page the caller has claimed, and reports whether it was set.
-    mtd takeIdleBit(bit: u64)->bool
-    {
-        var mask = .idleMask
-        while mask & bit
-        {
-            let seen = Swag.atomicCompareExchange(ref .idleMask, mask, mask & ~bit)
-            if seen == mask
-            {
-                return true
-            }
+    mtd takeIdleBit(bit: u64)->bool => Swag.atomicAnd(ref .idleMask, ~bit) & bit != 0
 
-            mask = seen
-        }
-
-        return false
-    }
-
-    mtd clearPageBit(bit: u64)
-    {
-        var mask = .pageMask
-        while true
-        {
-            let seen = Swag.atomicCompareExchange(ref .pageMask, mask, mask & ~bit)
-            if seen == mask
-            {
-                return
-            }
-
-            mask = seen
-        }
-    }
+    mtd clearPageBit(bit: u64) { discard Swag.atomicAnd(ref .pageMask, ~bit) }
 
     mtd isEmpty()->bool => atomicGet(ref .pageMask) == 0
 }

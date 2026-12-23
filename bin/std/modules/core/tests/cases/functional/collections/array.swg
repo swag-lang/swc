@@ -866,3 +866,16 @@ impl ArrayEmplaceOwned
         Swag.require(ArrayEmplaceDrops == 3)
     }
 }
+
+#test
+{
+    // A byte array takes numbers in a stated byte order, whatever the order of the host.
+    var bytes: Array!{u8}
+    bytes.addLittleEndian(0x1234_u16)
+    bytes.addBigEndian(0x1234_u16)
+    bytes.addLittleEndian(0x01020304_u32)
+    bytes.addBigEndian(0x0102030405060708_u64)
+
+    const Expected: [16] u8 = [0x34, 0x12, 0x12, 0x34, 4, 3, 2, 1, 1, 2, 3, 4, 5, 6, 7, 8]
+    Swag.require(Slice.equals(bytes.toSlice(), Expected))
+}

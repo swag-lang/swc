@@ -2,14 +2,6 @@
 
 using Swag, Core, Core.Errors
 
-func writePefField(writer: *ByteStream, tag, kind: u16, count, value: u32)
-{
-    writer.writeBigEndian(tag)
-    writer.writeBigEndian(kind)
-    writer.writeBigEndian(count)
-    writer.writeBigEndian(value)
-}
-
 func pefFixture(large, medium, small: [..] const u8, shortenNote = false)->Array!{u8}
 {
     const RootOffset         = 8_u32
@@ -30,13 +22,13 @@ func pefFixture(large, medium, small: [..] const u8, shortenNote = false)->Array
     writer.writeBigEndian(42_u16)
     writer.writeBigEndian(RootOffset)
     writer.writeBigEndian(3_u16)
-    writePefField(ref writer, 271, 2, 8, MakeOffset)
-    writePefField(ref writer, 274, 3, 1, 6_u32 << 16)
-    writePefField(ref writer, 34665, 4, 1, ExifOffset)
+    writeBigTiffEntry(ref writer, 271, 2, 8, MakeOffset)
+    writeBigTiffEntry(ref writer, 274, 3, 1, 6_u32)
+    writeBigTiffEntry(ref writer, 34665, 4, 1, ExifOffset)
     writer.writeBigEndian(smallIfd)
 
     writer.writeBigEndian(1_u16)
-    writePefField(ref writer, 37500, 7, noteLength - (shortenNote ? 1 : 0), NoteOffset)
+    writeBigTiffEntry(ref writer, 37500, 7, noteLength - (shortenNote ? 1 : 0), NoteOffset)
     writer.writeBigEndian(0_u32)
     writer.writeBytes(cast([..] const u8, "PENTAX\0\0"))
 
@@ -55,12 +47,12 @@ func pefFixture(large, medium, small: [..] const u8, shortenNote = false)->Array
     writer.writeBytes(medium)
 
     writer.writeBigEndian(2_u16)
-    writePefField(ref writer, 513, 4, 1, smallJpeg)
-    writePefField(ref writer, 514, 4, 1, cast(u32, small.count))
+    writeBigTiffEntry(ref writer, 513, 4, 1, smallJpeg)
+    writeBigTiffEntry(ref writer, 514, 4, 1, cast(u32, small.count))
     writer.writeBigEndian(largeIfd)
     writer.writeBigEndian(2_u16)
-    writePefField(ref writer, 513, 4, 1, largeJpeg)
-    writePefField(ref writer, 514, 4, 1, cast(u32, large.count))
+    writeBigTiffEntry(ref writer, 513, 4, 1, largeJpeg)
+    writeBigTiffEntry(ref writer, 514, 4, 1, cast(u32, large.count))
     writer.writeBigEndian(0_u32)
     writer.writeBytes(small)
     writer.writeBytes(large)

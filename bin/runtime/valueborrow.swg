@@ -78,44 +78,34 @@ private const ValueBorrowExtentKey   = 6_u32
 private var g_ValueBorrowRegistryAddress: u64
 private var g_ValueBorrowExtentAddress:   u64
 
+// Returns the process storage of 'key', whose address 'cache' keeps for the next calls. Mapped
+// storage survives a JIT compiler instance and a native artifact unloading.
 #[Swag.NoInline]
+private func valueBorrowStorage(cache: *u64, key, size: u32)->*void
+{
+    let known = Swag.atomicLoad(cache)
+    if known != 0
+    {
+        return cast(*void, known)
+    }
+
+    let shared = __hostProcessStorage(key, size)
+    if not shared
+    {
+        __exitError()
+    }
+
+    Swag.atomicStore(cache, cast(u64, shared))
+    return shared
+}
+
+#[Swag.Inline]
 private func valueBorrowRegistry()->*ValueBorrowRegistry
-{
-    let known = Swag.atomicLoad(ref g_ValueBorrowRegistryAddress)
-    if known != 0
-    {
-        return cast(*ValueBorrowRegistry, known)
-    }
+    => cast(*ValueBorrowRegistry, valueBorrowStorage(ref g_ValueBorrowRegistryAddress, ValueBorrowRegistryKey, #sizeof(ValueBorrowRegistry)))
 
-    // Mapped storage survives a JIT compiler instance and a native artifact unloading.
-    let shared = __hostProcessStorage(ValueBorrowRegistryKey, #sizeof(ValueBorrowRegistry))
-    if not shared
-    {
-        __exitError()
-    }
-
-    discard Swag.atomicExchange(ref g_ValueBorrowRegistryAddress, cast(u64, shared))
-    return cast(*ValueBorrowRegistry, shared)
-}
-
-#[Swag.NoInline]
+#[Swag.Inline]
 private func valueBorrowExtent()->*ValueBorrowExtent
-{
-    let known = Swag.atomicLoad(ref g_ValueBorrowExtentAddress)
-    if known != 0
-    {
-        return cast(*ValueBorrowExtent, known)
-    }
-
-    let shared = __hostProcessStorage(ValueBorrowExtentKey, #sizeof(ValueBorrowExtent))
-    if not shared
-    {
-        __exitError()
-    }
-
-    discard Swag.atomicExchange(ref g_ValueBorrowExtentAddress, cast(u64, shared))
-    return cast(*ValueBorrowExtent, shared)
-}
+    => cast(*ValueBorrowExtent, valueBorrowStorage(ref g_ValueBorrowExtentAddress, ValueBorrowExtentKey, #sizeof(ValueBorrowExtent)))
 
 #[Swag.NoInline]
 private func valueBorrowLock(lock: *u64)

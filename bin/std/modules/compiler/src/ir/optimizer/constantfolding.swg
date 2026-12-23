@@ -39,6 +39,11 @@ func foldBinary(op: IrOp, type: IrType, a, b: u64)->Folded
     case .Mul:
         return known(a * #wrap b, type)
 
+    case .MulHigh:
+        var high: u64
+        discard Swag.mulWide(a, b, ref high)
+        return known(high, type)
+
     case .And:
         return known(a & b, type)
 

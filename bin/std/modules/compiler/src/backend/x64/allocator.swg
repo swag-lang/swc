@@ -297,6 +297,9 @@ private impl Allocator
                 return (1_u32 << Rax) | (1_u32 << Rdx)
             }
 
+        case .MulHigh:
+            return 1_u32 << Rdx
+
         case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:
             return inst.dst == NoValue ? 0 : 1_u32 << Rax
 
@@ -652,6 +655,9 @@ private impl Allocator
             {
                 .intervals[inst.dst].hintValue = inst.a
             }
+
+        case .MulHigh:
+            .intervals[inst.a].hintReg = Rdx
 
         case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not,
              .AddF, .SubF, .MulF, .DivF, .NegF, .Select, .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:

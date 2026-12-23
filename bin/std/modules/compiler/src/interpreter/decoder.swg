@@ -590,6 +590,9 @@ private impl Decoder
                 .emitNarrow(d, type)
             }
 
+        case .MulHigh:
+            .emit(.MulHigh, d, inst.a, inst.b)
+
         case .CountOnes:
             .emit(.CountOnes, d, inst.a)
 

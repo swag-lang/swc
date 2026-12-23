@@ -169,6 +169,11 @@ struct Emitter
         flags:      FlagTest     // What the last comparison written left in the flags
         zeroReg:    Reg          // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
         zeroEnd:    u32
+        carryAt:    u32          // Sum or difference whose carry the flags tell, up to offset `carryEnd` of the code
+        carryEnd:   u32
+        isSum:      bool         // The instruction being written leaves the carry of its sum or difference
+        current:    u32          // Index of that instruction
+        lowDone:    u32          // Product that the instruction before it has written, or `NoValue`
         zeroSize:   u8
     }
 }
@@ -600,6 +605,8 @@ private impl Emitter
 
             .labels[i] = .asm.size()
             .zeroEnd   = 0
+            .carryEnd  = 0
+            .lowDone   = NoValue
             .enterRegion(cast(u32, i))
             .moveLocals(cast(u32, i), false)
             for k in block.first until block.end
@@ -1442,13 +1449,90 @@ private impl Emitter
     // Writes `inst`, and keeps track of what the zero flag tells.
     mtd emitInst(inst: *const Inst, at: u32)
     {
-        let isKnown = .zeroEnd == .asm.size()
+        let isKnown  = .zeroEnd == .asm.size()
+        let hasCarry = .carryEnd == .asm.size()
+        .isSum   = false
+        .current = at
         .writeInst(inst, at)
+        if .isSum
+        {
+            .carryAt  = at
+            .carryEnd = .asm.size()
+        }
+        else if hasCarry and .carryEnd != .asm.size() and .body.keepsFlags(inst)
+        {
+            // What it was computed from must stay too.
+            let sum = ref .body.insts[.carryAt]
+            let isLost = inst.dst != NoValue and (inst.dst == sum.dst or inst.dst == sum.a or inst.dst == sum.b)
+            .carryEnd = isLost ? 0_u32 : .asm.size()
+        }
+
         if isKnown and .zeroEnd != .asm.size() and (.body.keepsFlags(inst) or .isLea(inst))
         {
             let isLost = inst.dst != NoValue and .allocator.places[inst.dst] == .zeroReg
             .zeroEnd = isLost ? 0_u32 : .asm.size()
         }
+    }
+
+    // Returns whether the flags tell what `inst` compares: a sum with one of its terms, or the terms of a difference.
+    mtd const isCarryTest(inst: *const Inst)->bool
+    {
+        return .carryEnd == .asm.size() and .carryEnd != 0 and .testsCarry(inst, ref .body.insts[.carryAt])
+    }
+
+    mtd const testsCarry(inst, sum: *const Inst)->bool
+    {
+        if inst.op != .LtU or inst.form != .None or inst.type != sum.type or inst.flags & (.MemA | .MemB)
+        {
+            return false
+        }
+
+        // An exchanged comparison has the smaller side in `b`.
+        let isSwapped = inst.flags & .Swapped != .Zero
+        if inst.flags & .ImmB
+        {
+            return not isSwapped and sum.op == .Add and inst.a == sum.dst and sum.flags & .ImmB != .Zero and inst.imm == sum.imm
+        }
+
+        let less = isSwapped ? inst.b : inst.a
+        let more = isSwapped ? inst.a : inst.b
+        if sum.flags & .ImmB
+        {
+            return sum.op == .Add and less == sum.dst and more == sum.a and more != sum.dst
+        }
+
+        if sum.op == .Sub
+        {
+            return less == sum.a and more == sum.b and sum.dst != sum.a and sum.dst != sum.b
+        }
+
+        return less == sum.dst and more != sum.dst and (more == sum.a or more == sum.b)
+    }
+
+    // Returns whether what follows the sum at `at` wants its carry.
+    mtd const wantsCarry(sum: *const Inst, at: u32)->bool
+    {
+        const MaxDistance = 4_u32
+        for i in at + 1 until Swag.min(at + 1 + MaxDistance, cast(u32, .body.insts.count))
+        {
+            let inst = ref .body.insts[i]
+            if inst.op == .Branch
+            {
+                return (inst.flags & .Fused) and .testsCarry(ref .body.insts[inst.c], sum)
+            }
+
+            if .testsCarry(inst, sum)
+            {
+                return true
+            }
+
+            if not .body.keepsFlags(inst)
+            {
+                return false
+            }
+        }
+
+        return false
     }
 
     // Returns whether [[emitAlu]] writes the sum `inst` as an address, which leaves the flags alone.
@@ -1554,7 +1638,17 @@ private impl Emitter
             .emitAlu(inst, .Xor)
 
         case .Mul:
-            .emitMul(inst)
+            if .lowDone == at
+            {
+                .lowDone = NoValue
+            }
+            else
+            {
+                .emitMul(inst)
+            }
+
+        case .MulHigh:
+            .emitMulHigh(inst, at)
 
         case .DivS, .DivU, .RemS, .RemU:
             if inst.flags & .ImmB
@@ -1916,6 +2010,7 @@ private impl Emitter
         let dst   = .regOf(inst.dst)
         let left  = .regOf(inst.a)
         let place = .allocator.places[inst.dst]
+        .isSum = (what == .Add or what == .Sub) and inst.type >= .I32
         let same  = place == .allocator.places[inst.a] and not .body.values[inst.a].remat
         if inst.flags & .ImmB
         {
@@ -1927,8 +2022,9 @@ private impl Emitter
                 return
             }
 
-            if what == .Add and dst != NoReg and left != NoReg
+            if what == .Add and dst != NoReg and left != NoReg and not .wantsCarry(inst, .current)
             {
+                .isSum = false
                 .asm.lea(wide, dst, Mem{base: left, disp: imm})
                 return
             }
@@ -1963,8 +2059,9 @@ private impl Emitter
             return
         }
 
-        if what == .Add and dst != NoReg and left != NoReg and right.reg != NoReg and not same
+        if what == .Add and dst != NoReg and left != NoReg and right.reg != NoReg and not same and not .wantsCarry(inst, .current)
         {
+            .isSum = false
             .asm.lea(wide, dst, Mem{base: left, index: right.reg})
             return
         }
@@ -1974,6 +2071,41 @@ private impl Emitter
         .asm.alu(what, wide, target, right)
         .noteZeroFlag(target, wide)
         .storePlace(inst.dst, target)
+    }
+
+    // Writes the high half of a product, and the low one too when the next instruction is the one that wants it.
+    mtd emitMulHigh(inst: *const Inst, at: u32)
+    {
+        // One factor goes to rdx.
+        let isMemory = inst.flags & .MemB != .Zero
+        let isTurned = not isMemory and .regOf(inst.b) == Rdx and not .body.values[inst.b].remat
+        var factor   = isTurned ? .source(inst.a, R11) : .second(inst)
+        if isMemory and reads(factor, Rdx)
+        {
+            .asm.loadZero(3, R11, factor.mem)
+            factor = regOperand(R11)
+        }
+
+        .load(Rdx, isTurned ? inst.b : inst.a)
+        let target = .intTarget(inst.dst)
+        var low    = target
+        if at + 1 < .body.insts.count
+        {
+            let next    = ref .body.insts[at + 1]
+            let isProduct = next.op == .Mul and next.type == .I64 and next.flags == inst.flags and next.dst != NoValue
+            if isProduct and (next.a == inst.a and next.b == inst.b or next.a == inst.b and next.b == inst.a) and not isMemory and .regOf(next.dst) != target
+            {
+                low      = .regOf(next.dst) != NoReg ? .regOf(next.dst) : R11
+                .lowDone = at + 1
+            }
+        }
+
+        .asm.vex(false, .PF2, .Op0F38, 0xF6, target, low, factor, w: true)
+        .storePlace(inst.dst, target)
+        if .lowDone == at + 1
+        {
+            .storePlace(.body.insts[at + 1].dst, low)
+        }
     }
 
     mtd const placeOperand(place: Place)->Operand
@@ -2423,6 +2555,11 @@ private impl Emitter
             return FlagTest{inst.op == .Ne ? .Below : .AboveEqual, .Ignored}
         }
 
+        if .isCarryTest(inst)
+        {
+            return FlagTest{.Below, .Ignored}
+        }
+
         let size = sizeLog2(inst.type)
         let swap = (inst.flags & .Swapped) == .Swapped
         var left = (inst.flags & .MemA) ? memOperand(.addressOf(inst.c)) : .source(inst.a, R10)
@@ -2570,7 +2707,7 @@ private impl Emitter
     mtd emitTruth(inst: *const Inst)
     {
         let dst = .regOf(inst.dst)
-        if dst != NoReg and not .readsPlace(inst, dst) and not (traits(inst.op) & .Float)
+        if dst != NoReg and not .readsPlace(inst, dst) and not (traits(inst.op) & .Float) and not .isCarryTest(inst)
         {
             .asm.movImm(dst, 0)
             .flags = .emitCompare(inst)

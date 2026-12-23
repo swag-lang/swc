@@ -405,6 +405,9 @@ private impl IrVerifier
         case .Neg, .Not:
             return .requireInteger(type) and .require("dst", inst.dst, type) and .require("a", inst.a, type)
 
+        case .MulHigh:
+            return (type == .I64 or .fails("works on I64, not on %", nameOf(type))) and .checkBinary(inst, type)
+
         case .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
             return .requireInteger(type) and
                    (type == .I32 or type == .I64 or .fails("works on 32 or 64 bits, not on %", nameOf(type))) and

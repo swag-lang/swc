@@ -312,5 +312,5 @@ public impl Application
 private func shortcutUnavailable(chord: KeyShortcut)->Errors.InvalidFormatError
 {
     let name = Input.formatKeyShortcut(chord.modifiers, chord.key)
-    return {Format.toString(strings().shortcuts_Unavailable, name).toString()}
+    return {Errors.mkString(Format.toString(strings().shortcuts_Unavailable, name).toString())}
 }

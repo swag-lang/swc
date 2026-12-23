@@ -443,9 +443,10 @@ using Swag, Core, File
 {
     var host: Testing.HeadlessHost
     host.setup(1600, 460)
+    let temp = Env.getSpecialDirectory(.Temp)
     var opt: FileDlgOptions
     opt.mode = .SelectFile
-    opt.initialFolder = Env.getSpecialDirectory(.Temp).toString()
+    opt.initialFolder = temp.toString()
     let fb     = FileBrowserCtrl.create(ref host.root, opt, {0, 0, 1400, 300})
     let places = unwrap fb.placesBar
     let drives = expect Directory.drives()

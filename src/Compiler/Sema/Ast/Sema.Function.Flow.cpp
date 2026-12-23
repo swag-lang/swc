@@ -2005,6 +2005,8 @@ Result AstFailExpr::semaPostNode(Sema& sema) const
     if (!canPropagateFallibleResult(sema))
         return reportOutsideFallibleContext(sema, sema.curNodeRef(), DiagnosticId::sema_err_fail_outside_fallible_context);
 
+    SWC_RESULT(SemaEscape::checkRaisedError(sema, sema.curNodeRef(), nodeExprRef));
+
     // A failed value needs concrete storage and runtime type information, just
     // like a constant boxed into 'any'; unsized literals have no runtime size.
     if (exprView.hasConstant())

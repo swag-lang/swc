@@ -13,6 +13,9 @@ namespace SemaEscape
     Result applyAssignment(Sema& sema, AstNodeRef leftRef, AstNodeRef rightRef);
     Result checkReturn(Sema& sema, AstNodeRef returnRef, AstNodeRef exprRef, TypeRef returnTypeRef, const SymbolFunction* inlineSourceFn);
 
+    // Judge the value 'fail' hands to whichever caller handles the error.
+    Result checkRaisedError(Sema& sema, AstNodeRef failRef, AstNodeRef exprRef);
+
     void finalizeBorrowStores(Sema& sema, SymbolFunction& function, AstNodeRef bodyRef);
 
     void bindForeachAddressAlias(Sema& sema, const SymbolVariable& symVar, AstNodeRef exprRef);

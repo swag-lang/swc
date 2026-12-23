@@ -184,7 +184,7 @@ func windowMetadata(windows: Windows)->ImageMetadata
     {
         for coordinate in [window.xMin, window.yMin, window.xMax, window.yMax]
         {
-            bytes.addNative(Math.nativeToLittleEndian(cast #bit(u32, coordinate)))
+            bytes.addLittleEndian(cast #bit(u32, coordinate))
         }
     }
 

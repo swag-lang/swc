@@ -36,7 +36,8 @@ impl BackgroundBudget
     // Running bodies keep their slots. Contraction affects the next admission, never preempts work.
     mtd update(sample: WorkPressure, workers, running: u32)
     {
-        var target = workers == 0 ? 1_u32 : workers
+        let ceiling = Swag.max(workers, 1)
+        var target  = .limit
         if sample.cpuValid and
            .previous.cpuValid and
            sample.totalTicks > .previous.totalTicks and
@@ -46,20 +47,16 @@ impl BackgroundBudget
             let elapsed  = sample.totalTicks - .previous.totalTicks
             let idle     = sample.idleTicks - .previous.idleTicks
             let own      = sample.processTicks - .previous.processTicks
-            let busy     = idle < elapsed ? elapsed - idle : 0
-            let external = own < busy ? busy - own : 0
+            let external = remainingAfter(remainingAfter(elapsed, idle), own)
 
             // Exclude this process so productive background work does not throttle itself.
             // Leave one worker's worth of CPU for interactive work when there is room.
-            target = cast(u32, (cast(f64, elapsed - external) / cast(f64, elapsed)) * cast(f64, target))
+            let share = cast(f64, elapsed - external) / cast(f64, elapsed)
+            target = cast(u32, share * cast(f64, ceiling))
             if target > 1
             {
                 target -= 1
             }
-        }
-        else
-        {
-            target = .limit
         }
 
         if sample.memoryValid
@@ -67,44 +64,24 @@ impl BackgroundBudget
             // Keep an eighth of physical/commit capacity free. One additional body needs
             // 256 MiB of headroom; this is admission guidance, not an allocation guarantee.
             const PerBodyBytes = 256_u64 * 1024 * 1024
-            let physicalReserve = sample.physicalBytes / 8_u64
-            let commitReserve   = sample.commitBytes / 8_u64
-            let physical        = sample.availableBytes > physicalReserve ? sample.availableBytes - physicalReserve : 0
-            let commit          = sample.availableCommitBytes > commitReserve ? sample.availableCommitBytes - commitReserve : 0
-            let headroom        = physical < commit ? physical : commit
-            var memoryTarget    = cast(u64, running) + headroom / PerBodyBytes
-            if sample.availableBytes <= physicalReserve or sample.availableCommitBytes <= commitReserve
-            {
-                memoryTarget = 1
-            }
-
-            if memoryTarget < cast(u64, target)
-            {
-                target = cast(u32, memoryTarget)
-            }
+            let physical = remainingAfter(sample.availableBytes, sample.physicalBytes / 8)
+            let commit   = remainingAfter(sample.availableCommitBytes, sample.commitBytes / 8)
+            let headroom = Swag.min(physical, commit)
+            let bodies   = headroom != 0 ? cast(u64, running) + headroom / PerBodyBytes : 0_u64
+            target = cast(u32, Swag.min(bodies, cast(u64, target)))
         }
         else
         {
-            target = target < .limit ? target : .limit
-        }
-
-        if target == 0
-        {
-            target = 1
+            target = Swag.min(target, .limit)
         }
 
         // Recover gradually; a single idle sample must not release the entire backlog at once.
-        if target > .limit + 2_u32
-        {
-            target = .limit + 2_u32
-        }
-
-        if target > workers and workers != 0
-        {
-            target = workers
-        }
-
-        .limit    = target
+        // One body is always admitted, so background work progresses under any pressure.
+        target    = Swag.min(target, .limit + 2_u32)
+        .limit    = Swag.max(Swag.min(target, ceiling), 1)
         .previous = sample
     }
 }
+
+// Returns what `used` leaves of `total`, or zero when it exceeds it.
+private func remainingAfter(total, used: u64)->u64 => total > used ? total - used : 0

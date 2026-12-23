@@ -114,14 +114,10 @@ namespace
                 continue;
 
             const MicroInstrOperand* ops = inst.ops(operands);
-            if (ops)
+            for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
             {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t index = 0; index < modes.size(); ++index)
-                {
-                    if (modes[index] != MicroInstrRegMode::None && ops[index].reg.isVirtual())
-                        return true;
-                }
+                if (operand.reg.isVirtual())
+                    return true;
             }
 
             // Call ABI uses and clobbers are concrete registers; the call's
@@ -264,8 +260,7 @@ void MicroRegisterAllocationPass::coalesceLocalCopies() const
             continue;
         if (!dstReg.isSameClass(srcReg))
             continue;
-        if (context_->builder &&
-            (context_->builder->shouldPreserveVirtualCopy(dstReg) || context_->builder->shouldPreserveVirtualCopy(srcReg)))
+        if ((context_->builder->shouldPreserveVirtualCopy(dstReg) || context_->builder->shouldPreserveVirtualCopy(srcReg)))
             continue;
         // A partial integer copy does not make the registers equal: a 32-bit
         // move clears the upper half of the destination, a narrower one keeps
@@ -398,7 +393,7 @@ namespace
 // of the pass is stale.
 bool MicroRegisterAllocationPass::commuteCopiesTowardDyingOperand() const
 {
-    if (!context_->isFirstAllocationSweep || !context_->builder || !context_->builder->backendBuildCfg().optimizes())
+    if (!context_->isFirstAllocationSweep || !context_->builder->backendBuildCfg().optimizes())
         return false;
 
     const auto     instrRefs = controlFlowGraph_->instructionRefs();
@@ -506,7 +501,7 @@ bool MicroRegisterAllocationPass::commuteCopiesTowardDyingOperand() const
 // is stale.
 bool MicroRegisterAllocationPass::computeIntoCopyDestination() const
 {
-    if (!context_->isFirstAllocationSweep || !context_->builder || !context_->builder->backendBuildCfg().optimizes())
+    if (!context_->isFirstAllocationSweep || !context_->builder->backendBuildCfg().optimizes())
         return false;
 
     constexpr uint32_t   maxDistance = MicroOptimizationLimits::RegisterAllocation::K_COPY_DESTINATION_DISTANCE;
@@ -644,11 +639,10 @@ bool MicroRegisterAllocationPass::computeIntoCopyDestination() const
             MicroInstrOperand* ops = inst->ops(*operands_);
             if (!ops)
                 continue;
-            const auto modes = MicroInstr::info(inst->op).resolvedRegModes(ops);
-            for (size_t opIndex = 0; opIndex < modes.size(); ++opIndex)
+            for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
             {
-                if (modes[opIndex] != MicroInstrRegMode::None && ops[opIndex].reg == srcReg)
-                    ops[opIndex].reg = dstReg;
+                if (operand.reg == srcReg)
+                    operand.reg = dstReg;
             }
 
             // The temporary started as a copy of the old destination. A 32-bit
@@ -1175,8 +1169,8 @@ void MicroRegisterAllocationPass::computeGuardedCallPositions()
                     // unsupported fast-path index, then an absent cached value).
                     // A back edge, indirect entry or unconditional predecessor
                     // does not establish that same guarded-entry shape.
-                    regionIsGuard = !controlFlowGraph_->hasUnsupportedControlFlowForCfgLiveness() &&
-                                    std::ranges::find(controlFlowGraph_->addressTakenLabelIndices(), inner) == controlFlowGraph_->addressTakenLabelIndices().end();
+                    regionIsGuard            = !controlFlowGraph_->hasUnsupportedControlFlowForCfgLiveness() &&
+                                               !controlFlowGraph_->isAddressTaken(inner);
                     const auto& predecessors = controlFlowGraph_->predecessors(inner);
                     for (size_t predIndex = 0; regionIsGuard && predIndex < predecessors.size(); ++predIndex)
                     {
@@ -2436,36 +2430,14 @@ bool MicroRegisterAllocationPass::canEraseCoalescedCopy(const MicroInstrRef copy
     ++walker;
     for (; walker.current.isValid(); ++walker)
     {
-        const MicroInstr&    inst    = *walker;
-        const MicroInstrDef& info    = MicroInstr::info(inst.op);
-        bool                 defined = false;
-        if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-            (context_->encoder && info.flags.has(MicroInstrFlagsE::EncoderRegUseDef)))
-        {
-            const MicroInstrUseDef useDef = inst.collectUseDef(*operands_, context_->encoder);
-            if (microRegSpanContains(useDef.uses, dstReg))
-                return false;
-            defined = microRegSpanContains(useDef.defs, dstReg);
-        }
-        else if (hasExplicitRegisterOperands(info))
-        {
-            if (const MicroInstrOperand* ops = inst.ops(*operands_))
-            {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
-                {
-                    if (modes[i] == MicroInstrRegMode::None || ops[i].reg != dstReg)
-                        continue;
-                    if (modes[i] == MicroInstrRegMode::Use || modes[i] == MicroInstrRegMode::UseDef)
-                        return false;
-                    defined |= modes[i] == MicroInstrRegMode::Def;
-                }
-            }
-        }
-        if (defined)
+        const MicroInstr&                inst  = *walker;
+        const MicroPassHelpers::RegTouch touch = MicroPassHelpers::regTouch(inst, *operands_, dstReg, context_->encoder);
+        if (touch.use)
+            return false;
+        if (touch.def)
             return true;
         if (inst.op != MicroInstrOpcode::Label &&
-            !info.flags.has(MicroInstrFlagsE::IsCallInstruction) &&
+            !MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::IsCallInstruction) &&
             !MicroInstrInfo::isTerminatorInstruction(inst))
             continue;
 
@@ -5059,34 +5031,29 @@ namespace
     bool foldLocalStackBaseIntoStackPointer(MicroPassContext& context)
     {
         const MicroReg base = context.debugStackBaseVirtualReg;
-        if (!base.isValid() || !base.isVirtual() || context.keepLocalStackBase || !context.instructions || !context.operands)
+        if (!base.isValid() || !base.isVirtual() || context.keepLocalStackBase)
             return false;
 
         MicroStorage&        storage  = *context.instructions;
         MicroOperandStorage& operands = *context.operands;
         const MicroReg       stack    = CallConv::get(context.callConvKind).stackPointer;
 
-        std::vector<MicroInstrRef> refs;
-        refs.reserve(storage.count());
-        for (auto it = storage.view().begin(); it != storage.view().end(); ++it)
-            refs.push_back(it.current);
+        const auto view  = storage.view();
+        const auto endIt = view.end();
 
         // The frame release before a return: stack-pointer additions and pops up to the return.
-        size_t     cachedReleaseBegin = refs.size();
-        size_t     cachedReturnIndex  = refs.size();
-        const auto releasesFrame      = [&](size_t index) {
-            if (index >= cachedReleaseBegin && index < cachedReturnIndex)
+        // Once one is recognized, everything up to that return belongs to it.
+        bool       releasing     = false;
+        const auto releasesFrame = [&](auto cursor) {
+            if (releasing)
                 return true;
 
-            for (size_t cursor = index; cursor < refs.size(); ++cursor)
+            for (; cursor != endIt; ++cursor)
             {
-                const MicroInstr* inst = storage.ptr(refs[cursor]);
-                if (!inst)
-                    return false;
+                const MicroInstr* inst = &*cursor;
                 if (inst->op == MicroInstrOpcode::Ret)
                 {
-                    cachedReleaseBegin = index;
-                    cachedReturnIndex  = cursor;
+                    releasing = true;
                     return true;
                 }
                 if (inst->op == MicroInstrOpcode::Pop)
@@ -5113,11 +5080,10 @@ namespace
         std::vector<BaseUse> uses;
         MicroInstrUseDef     useDef;
         bool                 formsOtherAddress = false;
-        for (size_t index = 0; index < refs.size(); ++index)
+        for (auto it = view.begin(); it != endIt; ++it)
         {
-            MicroInstr* inst = storage.ptr(refs[index]);
-            if (!inst)
-                return false;
+            MicroInstr* inst = &*it;
+            releasing &= inst->op != MicroInstrOpcode::Ret;
             inst->collectUseDef(useDef, operands, context.encoder);
             bool defsBase  = false;
             bool defsStack = false;
@@ -5138,13 +5104,13 @@ namespace
                     distance = ops[3].valueU64;
                 else
                     return false;
-                defRef = refs[index];
+                defRef = it.current;
                 continue;
             }
             if (defsStack)
             {
                 // Before the copy, the frame allocation; after it, only the release.
-                if (defRef.isValid() && !releasesFrame(index))
+                if (defRef.isValid() && !releasesFrame(it))
                     return false;
                 continue;
             }
@@ -5161,32 +5127,31 @@ namespace
             if (!ops)
                 return false;
             const MicroInstrDef& info         = MicroInstr::info(inst->op);
-            const auto           modes        = info.resolvedRegModes(ops);
             size_t               explicitUses = 0;
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
             {
-                if (modes[i] == MicroInstrRegMode::None || ops[i].reg != base)
+                if (operand.reg != base)
                     continue;
-                if (modes[i] != MicroInstrRegMode::Use)
+                if (operand.mode != MicroInstrRegMode::Use)
                     return false;
 
-                BaseUse use{.ref = refs[index], .regIdx = static_cast<uint8_t>(i)};
+                BaseUse use{.ref = it.current, .regIdx = static_cast<uint8_t>(operand.index)};
                 if (distance)
                 {
                     MicroPassHelpers::AmcLayout layout;
-                    if (MicroPassHelpers::amcLayoutFor(layout, inst->op) && i == layout.baseIdx)
+                    if (MicroPassHelpers::amcLayoutFor(layout, inst->op) && operand.index == layout.baseIdx)
                     {
                         use.address   = true;
                         use.offsetIdx = layout.addIdx;
                     }
-                    else if (info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) && i == info.memBaseOperandIndex)
+                    else if (info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) && operand.index == info.memBaseOperandIndex)
                     {
                         use.address   = true;
                         use.offsetIdx = info.memOffsetOperandIndex;
                     }
                     // A copy becomes the address computation itself, which only an
                     // integer register can receive.
-                    else if (inst->op == MicroInstrOpcode::LoadRegReg && i == 1 && ops[2].opBits == MicroOpBits::B64 && ops[0].reg.isAnyInt())
+                    else if (inst->op == MicroInstrOpcode::LoadRegReg && operand.index == 1 && ops[2].opBits == MicroOpBits::B64 && ops[0].reg.isAnyInt())
                         use.copy = true;
                     else
                         return false;
@@ -5301,8 +5266,7 @@ Result MicroRegisterAllocationPass::run(MicroPassContext& context)
         if (!analyze())
             return Result::Continue;
     }
-    if (context.optimizerStats)
-        context.optimizerStats->observeBudget("register-join-rounds", rounds, K_MAX_JOIN_ROUNDS, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+    context.observeBudget("register-join-rounds", rounds, K_MAX_JOIN_ROUNDS, stopped);
     setupPools();
 
     // The gated interval path replaces everything below when it

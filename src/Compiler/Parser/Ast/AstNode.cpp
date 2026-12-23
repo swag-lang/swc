@@ -128,7 +128,15 @@ void AstNode::collectChildren(SmallVector<AstNodeRef>& out, std::initializer_lis
 
 void AstNode::collectChildrenFromAst(SmallVector<AstNodeRef>& out, const Ast& ast) const
 {
+    size_t kept = out.size();
     Ast::nodeIdInfos(id_).collectChildren(out, ast, *this);
+    for (size_t i = kept; i < out.size(); ++i)
+    {
+        if (out[i].isValid())
+            out[kept++] = out[i];
+    }
+
+    out.resize(kept);
 }
 
 SourceCodeRange AstNode::codeRange(const TaskContext& ctx) const

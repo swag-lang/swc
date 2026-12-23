@@ -4,15 +4,6 @@ using Swag, Core
 // changes the geometry, only the uniforms the renderer will bind, so these goldens are exactly
 // the contract between the painter and the shaders. See [[Testing.assertGolden]].
 
-// A texture handle is an opaque runtime value; the dump remaps it to 'tex#0' so the golden does
-// not depend on allocation order.
-private func makeTestTexture(handle: u64, w, h: s32)->Texture
-{
-    var result: #returntype
-    result.attach(cast(TextureHandle, handle), .BGRA8, w, h)
-    return result
-}
-
 // A solid brush must NOT emit a BindTexture0: it resets texture0 instead, which is what lets
 // solid fills batch together.
 #[Swag.TestTag("golden")]

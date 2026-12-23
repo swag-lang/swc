@@ -330,10 +330,7 @@ namespace
             }
         }
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
         {
             if (injectCloneDependsOnContext(sema, childRef, bindings, replacements))
                 return true;
@@ -381,8 +378,30 @@ namespace
         return true;
     }
 
-    bool shouldSkipMacroInjectPreResolveChild(Sema& sema, const AstNode& parentNode, AstNodeRef childRef)
+    // The code of a '#code' argument belongs to the expansion it was written in, which its context
+    // override names. A macro that forwards its own '#code' parameter puts that code one expansion
+    // or more above the macro that finally injects it. Return the payload whose caller wrote it.
+    const SemaInlinePayload* codeOriginPayload(const Sema& sema, AstNodeRef codeRef, const SemaInlinePayload* injectPayload)
     {
+        const auto* codeOverride = codeRef.isValid() ? sema.inlineContextOverride<SemaInlineContextOverride>(codeRef) : nullptr;
+        if (!codeOverride)
+            return injectPayload;
+
+        for (const SemaInlinePayload* payload = injectPayload; payload; payload = payload->parentInlinePayload)
+        {
+            if (payload->parentInlinePayload == codeOverride->targetInlinePayload)
+                return payload;
+        }
+
+        return injectPayload;
+    }
+
+    bool shouldSkipMacroInjectPreResolveChild(Sema& sema, const AstNode& parentNode, AstNodeRef childRef, const SemaInlinePayload& inlinePayload)
+    {
+        // Forwarded code resolves at its own '#inject', not in the expansion that forwards it.
+        if (codeOriginPayload(sema, childRef, &inlinePayload) != &inlinePayload)
+            return true;
+
         if (const auto* closureExpr = parentNode.safeCast<AstClosureExpr>())
             return childRef == closureExpr->nodeBodyRef;
 
@@ -473,7 +492,7 @@ namespace
 
         for (const AstNodeRef childRef : children)
         {
-            if (shouldSkipMacroInjectPreResolveChild(sema, parentNode, childRef))
+            if (shouldSkipMacroInjectPreResolveChild(sema, parentNode, childRef, inlinePayload))
                 continue;
 
             SWC_RESULT(preResolveMacroInjectCallerIdentifiers(sema, childRef, inlinePayload, nodeRef));
@@ -491,17 +510,9 @@ namespace
 
         // Macro-inject lookup overrides are bounded to the cloned subtree. Materialize
         // that node set once so later lookups do not need to rescan parent chains.
-        SmallVector<AstNodeRef> pending;
-        pending.push_back(rootRef);
-        while (!pending.empty())
-        {
-            const AstNodeRef nodeRef = pending.back();
-            pending.pop_back();
-            if (nodeRef.isInvalid() || !payload->nodeRefs.insert(nodeRef).second)
-                continue;
-
-            sema.node(nodeRef).collectChildrenFromAst(pending, sema.ast());
-        }
+        Ast::visit(sema.ast(), rootRef, [&](AstNodeRef nodeRef, const AstNode&) {
+            return payload->nodeRefs.insert(nodeRef).second ? Ast::VisitResult::Continue : Ast::VisitResult::Skip;
+        });
 
         return payload;
     }
@@ -613,6 +624,9 @@ namespace
                 isMacroInject = true;
             }
         }
+
+        if (isMacroInject)
+            inlinePayload = codeOriginPayload(sema, exprRef, inlinePayload);
 
         bool injectsVoidCode = false;
         if (const TypeRef exprTypeRef = sema.viewType(exprRef).typeRef(); exprTypeRef.isValid())
@@ -744,14 +758,8 @@ namespace
     {
         const AstNode& node = sema.node(nodeRef);
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
-        {
-            if (childRef.isValid())
-                SWC_RESULT(tryFoldCompilerTagConstExpr(sema, childRef));
-        }
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
+            SWC_RESULT(tryFoldCompilerTagConstExpr(sema, childRef));
 
         if (!node.is(AstNodeId::CallExpr) &&
             !node.is(AstNodeId::IntrinsicCallExpr))
@@ -786,12 +794,9 @@ namespace
             }
         }
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
         {
-            if (childRef.isValid() && hasNonConstExprCall(sema, childRef, outBadRef))
+            if (hasNonConstExprCall(sema, childRef, outBadRef))
                 return true;
         }
 

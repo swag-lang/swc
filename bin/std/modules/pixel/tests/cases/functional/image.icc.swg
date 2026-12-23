@@ -2,43 +2,38 @@
 
 using Swag, Core, Core.Errors
 
-func writeIccWord(buffer: [*] u8, offset: u64, value: u32)
-{
-    deref cast(*u32, buffer + offset) = Math.nativeToBigEndian(value)
-}
-
 func rgbMatrixProfile()->[280] u8
 {
     const Colorants:  [3][3] u32 = [[39961, 20390, 1276], [13451, 41003, 3989], [9778, 4143, 48800]]
     const MatrixTags: [3] u32    = [0x7258595A, 0x6758595A, 0x6258595A]
     const GammaTags:  [3] u32    = [0x72545243, 0x67545243, 0x62545243]
     var bytes: [280] u8
-    writeIccWord(bytes.buffer, 0, bytes.count)
+    putBigEndianWord(bytes.buffer, 0, bytes.count)
     bytes[8] = 2
-    writeIccWord(bytes.buffer, 16, 0x52474220)     // RGB
-    writeIccWord(bytes.buffer, 20, 0x58595A20)     // XYZ
-    writeIccWord(bytes.buffer, 36, 0x61637370)     // acsp
-    writeIccWord(bytes.buffer, 128, 6)
+    putBigEndianWord(bytes.buffer, 16, 0x52474220)     // RGB
+    putBigEndianWord(bytes.buffer, 20, 0x58595A20)     // XYZ
+    putBigEndianWord(bytes.buffer, 36, 0x61637370)     // acsp
+    putBigEndianWord(bytes.buffer, 128, 6)
     for component in 3_u32
     {
         let entry   = 132 + component * 12
         let payload = 204 + component * 20
-        writeIccWord(bytes.buffer, entry, MatrixTags[component])
-        writeIccWord(bytes.buffer, entry + 4, payload)
-        writeIccWord(bytes.buffer, entry + 8, 20)
-        writeIccWord(bytes.buffer, payload, 0x58595A20)
+        putBigEndianWord(bytes.buffer, entry, MatrixTags[component])
+        putBigEndianWord(bytes.buffer, entry + 4, payload)
+        putBigEndianWord(bytes.buffer, entry + 8, 20)
+        putBigEndianWord(bytes.buffer, payload, 0x58595A20)
         for channel in 3_u32
         {
-            writeIccWord(bytes.buffer, payload + 8 + channel * 4, Colorants[component][channel])
+            putBigEndianWord(bytes.buffer, payload + 8 + channel * 4, Colorants[component][channel])
         }
 
-        writeIccWord(bytes.buffer, entry + 36, GammaTags[component])
-        writeIccWord(bytes.buffer, entry + 40, 264)
-        writeIccWord(bytes.buffer, entry + 44, 14)
+        putBigEndianWord(bytes.buffer, entry + 36, GammaTags[component])
+        putBigEndianWord(bytes.buffer, entry + 40, 264)
+        putBigEndianWord(bytes.buffer, entry + 44, 14)
     }
 
-    writeIccWord(bytes.buffer, 264, 0x63757276)     // curv
-    writeIccWord(bytes.buffer, 272, 1)
+    putBigEndianWord(bytes.buffer, 264, 0x63757276)     // curv
+    putBigEndianWord(bytes.buffer, 272, 1)
     bytes[276] = 2
     bytes[277] = 51
     return bytes

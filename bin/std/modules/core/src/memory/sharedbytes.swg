@@ -1,12 +1,5 @@
 #global public
 
-private struct SharedByteStorage
-{
-    allocator:  maybe Swag.IAllocator
-    references: s64 = 1
-    bytes:      Array!{u8}
-}
-
 // Owns immutable bytes shared by copies of this value.
 //
 // A default value holds no bytes. Copies share the same storage. The allocator
@@ -15,7 +8,7 @@ private struct SharedByteStorage
 #[Swag.Opaque]
 struct SharedBytes
 {
-    private storage: maybe *SharedByteStorage
+    private bytes: Shared!{Array!{u8}}
 }
 
 impl SharedBytes
@@ -30,34 +23,13 @@ impl SharedBytes
             return {}
         }
 
-        let allocator = Swag.getContext().allocator
-        let storage   = Memory.new!{SharedByteStorage}(allocator)
-        storage.allocator = allocator
-        storage.bytes     = #move bytes
-        var result: #returntype
-        result.storage = storage
-        return #move result
-    }
-
-    mtd opPostCopy()
-    {
-        if let storage = .storage
-        {
-            Atomic.add(ref storage.references, 1)
-        }
-    }
-
-    mtd opDrop()
-    {
-        if let storage = .storage where Atomic.add(ref storage.references, -1) == 1
-        {
-            let allocator = storage.allocator
-            Memory.delete(storage, allocator)
-        }
-
-        .storage = null
+        return {Shared!{Array!{u8}}.create(#move bytes)}
     }
 
     // Returns a read-only view. The view is valid while any owner keeps the bytes alive.
-    mtd const toSlice()->[..] const u8 => .storage ? .storage.bytes.toSlice() : ""
+    mtd const toSlice()->[..] const u8
+    {
+        let bytes = .bytes.get()
+        return bytes ? bytes.toSlice() : ""
+    }
 }

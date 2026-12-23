@@ -902,6 +902,13 @@ dates.
 
 - SHA-256: `0ecc8ee30ee4a6c9a55c8cc8ae639e7bc4cd3060a88754b2f51bdd8c1d36682c`
 
+`ods/rules-gallery.ods` and `ods/sparklines-tables.ods` are the LibreOffice 24.2.7.2 conversions of
+the local `xlsx/rules-gallery.xlsx` and `xlsx/sparklines-tables.xlsx`, covered by this repository's
+licence. They carry the same rules and sparklines in Calc's own elements.
+
+- SHA-256 (`rules-gallery.ods`): `44dd55d130bf20e382253233a9297e5231d3eb8eb05d184c5ded18cbb4e3f201`
+- SHA-256 (`sparklines-tables.ods`): `895b274be8e0e080c1fcccf2b0074522935b2376e8b56d2950935247a9fa50e1`
+
 `ods/number-locales.ods` is an original single-sheet ODF 1.3 spreadsheet named `Names` of 19 rows
 and 13 columns. A Python 3 zipfile script writes `mimetype` (stored), `META-INF/manifest.xml`,
 `content.xml` and `styles.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate.
@@ -1415,6 +1422,8 @@ photograph from `pptx/pictures.pptx` and therefore keeps the source fixture's li
 | `pptx/table.pptx` | Repository-authored static table with a filled header, horizontal merge, and two-row vertical merge | `1bd7a2186d88a87f6e717174a894a32fd8d1b2de7bd6f0f827481731eacb222b` |
 | `ppsx/sample.ppsx` | Repository-authored macro-free PowerPoint Slide Show package | `e312bad5b5668efb1e3b18a9c43146ab1d0d3c04496b29f40f66e70a93d734dc` |
 | `pptm/macros.pptm` | Repository-authored macro-enabled package with inert placeholder VBA bytes | `cd3e781177d41bf65738b1cfd1dbcc6cfc1430b0bb2a50f04466ed5c4f6e2620` |
+| `docm/macros.docm` | Repository-authored macro-enabled document with inert placeholder VBA bytes | `069c12fac502309537c7e541a490a01988c5a642fb1126892f9e1a67a78572bc` |
+| `xlsm/macros.xlsm` | Repository-authored macro-enabled workbook with inert placeholder VBA bytes | `319c2bb7449c46ba44ad2793f29184b2ea1fbfbf393c7e78359e056995bc0b5a` |
 | `pptx/line-chart.pptx` | Repository-authored cached two-series line chart with direct series colors | `8bc1bd3c8005695ea83f706093ee30a6e3957443eb14552fc60cc75136c689be` |
 | `pptx/smooth-line-chart.pptx` | Repository-authored smoothed line chart for fallback coverage | `e7b2a42bb5586571b537c50ebd638dd27dc7114faa37ad011c90c70d0d5ea7f2` |
 | `pptx/area-chart.pptx` | Repository-authored cached two-series area chart with direct series colors | `56c9d1db55823e72838a1f7d09394560268104f92aa34e058458a1642f7515af` |
@@ -1827,6 +1836,15 @@ a `Page X of Y` footer; a table with a vertical and a horizontal merge, a red sh
 table; a footnote, a comment, a bookmark link, an address link, a boxed passage and a dotted tab leader.
 LibreOffice 24.2 lays out the same three pages, merged cells and edges.
 SHA-256 `3ab8bd0ca32c83f96c4af9347e04d82cc84760bf2bec6e0701b6c1fd666e6d12`.
+
+- License: same as this repository.
+
+## docx/equations/libreoffice-math.docx
+
+`docx/equations/libreoffice-math.docx` is a repository-authored document of 12 formulas saved by
+LibreOffice 24.2.7.2. It has a folder of its own because `viewer.docx.styles.encre` shows the number of
+files beside its document.
+SHA-256 `5aa20bc09b3e046a861bb7f41f346a7e73414cafaf5edd92f9e71f1544d17cee`.
 
 - License: same as this repository.
 

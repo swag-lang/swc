@@ -22,6 +22,7 @@ struct ViewerPrivacy
     batch:            Array!{String}
     musicChoices:     Array!{MusicChoice}
     folderViews:      Array!{ExplorerFolderState}
+    savedPins:        Array!{String}     // The pins that the settings already held when they were read.
     caption:          maybe *CaptionButton
     fileStoreCaption: maybe *CaptionButton
 }
@@ -436,6 +437,24 @@ impl ViewerPrivacy
     // Unresolved saved paths remain in memory, but cannot be persisted until their policy arrives.
     private mtd mayPersist(path: string)->bool => .knows(path) and not .forgetPrivatePath(path)
 
+    // A pin that the settings already hold stays there while its location is checked: writing it
+    // again records nothing new, and dropping it would lose the user's choice. A private location
+    // leaves the pins as soon as the check ends.
+    private mtd mayPersistPin(path: string)->bool
+    {
+        if .knows(path)
+        {
+            return not .forgetPrivatePath(path)
+        }
+
+        for ref saved in .savedPins where Path.equals(deref saved, path)
+        {
+            return true
+        }
+
+        return false
+    }
+
     private mtd queueSource(path: string)
     {
         if not .knows(path)
@@ -581,7 +600,7 @@ impl ViewerPrivacy
                 folders.removeAtOrdered(index)
             }
 
-            for index in reversed(pinned.count) where not .mayPersist(pinned[index])
+            for index in reversed(pinned.count) where not .mayPersistPin(pinned[index])
             {
                 pinned.removeAtOrdered(index)
             }
@@ -678,6 +697,7 @@ impl ViewerPrivacy
             window.resumePoints      = #move resume
             window.textBookmarkFiles = #move textBookmarkFiles
             window.exploredFolders   = #move folders
+            .savedPins               = pinned
             window.pinnedFolders     = #move pinned
             window.folderViews       = #move views
             window.musicChoices      = #move music

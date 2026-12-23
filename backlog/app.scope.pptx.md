@@ -161,13 +161,15 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 - Evidence: the lecture's title layout renders its own blue and gray freeforms and suppresses
   the master ornament group as authored. The blue silhouette overlaps Impress by 99.2% by
   intersection over union. Cropped and tiled bitmap fills, additional bitmap effects, and
-  gradient backgrounds remain outside the supported theme-fill path. A background written on the
-  slide, layout or master (`p:bgPr`) reads only its colors: a picture fill leaves the theme's plain
-  background and a gradient takes its last stop, and neither marks the slide simplified.
+  gradients remain outside the supported fills of the theme's background list. A background written on
+  the slide, layout or master (`p:bgPr`) draws its picture or gradient; a pattern fill, a picture
+  over the 2 MiB limit of the shared image catalog and an unreadable fill leave a plain background,
+  picture effects are left out and a rectangular path gradient is drawn as an ellipse, each with the
+  slide marked simplified.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
-- Next: draw the picture and gradient fills of `p:bgPr`, and name those left out. Then compare a deck
-  with a cropped or tiled inherited theme background and add its authored
-  fill geometry. Keep the lecture as a control for solid freeforms and master visibility.
+- Next: draw the theme's cropped, tiled and gradient background fills through the reader that `p:bgPr`
+  uses, compared on a deck that inherits one, then add pattern fills and larger pictures. Keep
+  the lecture as a control for solid freeforms and master visibility.
 - Done when: supported inherited and direct fills preserve their authored geometry and an unavailable
   decoration stays local to the slide.
 - Related: app.scope.pptx.002, app.scope.pptx.004, app.scope.pptx.008

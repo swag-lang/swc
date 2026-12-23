@@ -100,6 +100,33 @@ func hashPicture(digest: *Hash.Md5, picture: *const PlanarFrame)
     }
 }
 
+// A packet that shows no picture takes no place among the displayed ones.
+#test
+{
+    const HeaderSize = 32_u64
+    let bytes = expect File.readAllBytes(videoFixturePath("av1-aom-motion-field.ivf"))
+    let first = HeaderSize + 12 + cast(u64, cast([*] const u32, bytes.storage() + HeaderSize)[0])
+
+    // The frame header, with the time of the next picture, then a lone temporal delimiter.
+    var hidden: Array!{u8}
+    hidden.add(bytes.toSlice()[until first])
+    hidden.add([2, 0, 0, 0])
+    hidden.add(bytes.toSlice()[first + 4 until first + 12])
+    hidden.add([0x12, 0])
+    hidden.add(bytes.toSlice()[first until bytes.count])
+
+    var whole  = expect Reader.openMemory("whole.ivf", bytes.toSlice())
+    var reader = expect Reader.openMemory("hidden.ivf", hidden.toSlice())
+    Swag.require(reader.frameCount() == whole.frameCount())
+    var picture, expected: PlanarFrame
+    for index in whole.frameCount()
+    {
+        expect whole.decodeFramePlanesInto(ref expected, index)
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        Swag.require(picture.luma.toSlice() == expected.luma.toSlice())
+    }
+}
+
 // A recording that stops inside a frame keeps the complete ones, and a header that says nothing
 // useful is refused.
 #test

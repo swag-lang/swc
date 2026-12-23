@@ -2,37 +2,13 @@
 
 using Swag
 
-func aesXtsHexDigit(value: u8)->u8
-{
-    if value >= '0' and value <= '9'
-    {
-        return value - '0'
-    }
-
-    return (value - 'a') + 10
-}
-
-func aesXtsHexBytes(text: string)->Array!{u8}
-{
-    var result: #returntype
-    result.reserve(text.count / 2)
-    var index = 0_u64
-    while index + 1 < text.count
-    {
-        result.add(cast(u8, (aesXtsHexDigit(text[index]) << 4) | aesXtsHexDigit(text[index + 1])))
-        index += 2
-    }
-
-    return result
-}
-
 #test
 {
     // AES-128-XTS ciphertext stealing vector, cross-checked with OpenSSL EVP XTS.
-    let key       = aesXtsHexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
-    let tweak     = aesXtsHexBytes("000102030405060708090a0b0c0d0e0f")
-    let plaintext = aesXtsHexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e")
-    let expected  = aesXtsHexBytes("6893fb9867b3982bf0415031253b1cacb62412371f8d7cf1e27c05af1a83d9")
+    let key       = hexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+    let tweak     = hexBytes("000102030405060708090a0b0c0d0e0f")
+    let plaintext = hexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e")
+    let expected  = hexBytes("6893fb9867b3982bf0415031253b1cacb62412371f8d7cf1e27c05af1a83d9")
     var ciphertext: [31] u8
     expect Crypto.aesXtsCrypt(key.toSlice(), tweak.toSlice(), plaintext.toSlice(), ciphertext, false)
     Swag.require(Crypto.constantTimeEqual(ciphertext, expected.toSlice()))
@@ -43,10 +19,10 @@ func aesXtsHexBytes(text: string)->Array!{u8}
 #test
 {
     // AES-256-XTS verifies the other standard combined key size over full blocks.
-    let key      = aesXtsHexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f")
-    let tweak    = aesXtsHexBytes("000102030405060708090a0b0c0d0e0f")
-    let data     = aesXtsHexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
-    let expected = aesXtsHexBytes("b82298441f93d2a0ad34668c7df66e4c9ce4d6a936a41f0f8983a38c00a32efd")
+    let key      = hexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f")
+    let tweak    = hexBytes("000102030405060708090a0b0c0d0e0f")
+    let data     = hexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+    let expected = hexBytes("b82298441f93d2a0ad34668c7df66e4c9ce4d6a936a41f0f8983a38c00a32efd")
     var output: [32] u8
     expect Crypto.aesXtsCrypt(key.toSlice(), tweak.toSlice(), data.toSlice(), output, false)
     Swag.require(Crypto.constantTimeEqual(output, expected.toSlice()))
@@ -58,7 +34,7 @@ func aesXtsHexBytes(text: string)->Array!{u8}
 {
     // OpenSSL EVP XTS vector over two groups of four blocks and a stolen final byte.
     let key      = #stringof("0123456789abcdefghijklmnopqrstuv", "vutsrqponmlkjihgfedcba9876543210")
-    let expected = aesXtsHexBytes(#stringof(
+    let expected = hexBytes(#stringof(
         "6fdd01b99ad3db1052fbee3c26842937d6da671e360e5f32d5ba3ba463c2f25d",
         "a588ff2057d1b34357b82562a141b2e725bf347707d851508733c416adb9b122",
         "4c0e115d99478ed45c34238c1b6537e1e3b9f7b36ea225846393b9e432c2e2ff",
@@ -100,7 +76,7 @@ func aesXtsHexBytes(text: string)->Array!{u8}
 #test
 {
     // OpenSSL AES-128-XTS vector spanning eight-block groups, a single block and ciphertext stealing.
-    let key = aesXtsHexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
+    let key = hexBytes("000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f")
     let expected: Hash.Sha256.Digest = [0x409AAD0B, 0x63EEA71A, 0xCCBE094F, 0x78267DCA, 0xDAD2AE8F, 0xFF68499A, 0x27D1BE0C, 0x859130CC]
     var storage:  [4131] u8
     storage[0]    = 0xA5

@@ -232,7 +232,7 @@ impl ResolutionSettings
         if .maxPixels and pixels > .maxPixels
         {
             let budget = cast(f32, Math.sqrt(.maxPixels / pixels))
-            result.maxScale = Math.max(Math.min(Math.clamp(.maxScale, MinScale, 1), budget), MinScale)
+            result.maxScale = Math.clamp(Math.clamp(.maxScale, MinScale, 1), MinScale, budget)
         }
 
         return result

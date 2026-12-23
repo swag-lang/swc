@@ -4,6 +4,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -189,24 +190,11 @@ namespace
                 vecLoad = ops[2].opBits == MicroOpBits::B128;
                 break;
             case MicroInstrOpcode::VecUnaryRegMem:
-                // Widening reads eight bytes; other packed unary operations read sixteen.
+                // Widening reads the lanes it extends; other packed unary operations read the full width.
                 baseReg = ops[1].reg;
-                size    = K_MICRO_128_BIT_BYTES;
-                switch (ops[4].microOp)
-                {
-                    case MicroOp::VecWidenLoU8:
-                    case MicroOp::VecWidenLoU16:
-                    case MicroOp::VecWidenLoU32:
-                    case MicroOp::VecWidenLoS8:
-                    case MicroOp::VecWidenLoS16:
-                    case MicroOp::VecWidenLoS32:
-                        size = 8;
-                        break;
-                    default:
-                        break;
-                }
-                offset = ops[3].valueU64;
-                isRead = true;
+                size    = getNumBytes(ops[2].opBits) / std::max(vecWidenFactor(ops[4].microOp), 1u);
+                offset  = ops[3].valueU64;
+                isRead  = true;
                 break;
             case MicroInstrOpcode::LoadMemReg:
                 baseReg = ops[0].reg;
@@ -464,8 +452,9 @@ namespace
                 const MicroInstr* reader     = storage.ptr(instrRefs[access.instIndex]);
                 const auto*       readerOps  = reader ? reader->ops(operands) : nullptr;
                 const bool        isLaneRead = !access.isWrite && access.size == 8 &&
-                                        (access.offset == chunk.offset || access.offset == chunk.offset + 8) &&
-                                        reader && reader->op == MicroInstrOpcode::LoadRegMem && readerOps && readerOps[0].reg.isVirtualFloat();
+                                               (access.offset == chunk.offset || access.offset == chunk.offset + 8) &&
+                                               MicroMatch::isInstruction(reader, readerOps, MicroInstrOpcode::LoadRegMem) &&
+                                               readerOps[0].reg.isVirtualFloat();
                 if (!isChunkAccess && !isLaneRead)
                 {
                     clean = false;
@@ -577,9 +566,6 @@ Result MicroVecLoopPromotePass::run(MicroPassContext& context)
 {
     SWC_ASSERT(context.instructions != nullptr);
     SWC_ASSERT(context.operands != nullptr);
-    if (!context.builder)
-        return Result::Continue;
-
     MicroStorage&        storage  = *context.instructions;
     MicroOperandStorage& operands = *context.operands;
 
@@ -664,7 +650,7 @@ Result MicroVecLoopPromotePass::run(MicroPassContext& context)
         if (fn.firstCallIndex == K_INVALID && MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
             fn.firstCallIndex = i;
 
-        const auto recordDef = [&](const MicroReg reg) {
+        MicroPassHelpers::visitRegDefs(*inst, operands, context.encoder, [&](const MicroReg reg) {
             if (reg == stackPointer)
                 fn.stackPointerDefs.push_back(i);
             if (!reg.isVirtual())
@@ -673,24 +659,7 @@ Result MicroVecLoopPromotePass::run(MicroPassContext& context)
             info.defCount++;
             info.defRef   = instrRefs[i];
             info.defIndex = i;
-        };
-        const MicroInstrDef& info = MicroInstr::info(inst->op);
-        if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-            (context.encoder && info.flags.has(MicroInstrFlagsE::EncoderRegUseDef)))
-        {
-            const MicroInstrUseDef useDef = inst->collectUseDef(operands, context.encoder);
-            for (const MicroReg reg : useDef.defs)
-                recordDef(reg);
-        }
-        else if (const MicroInstrOperand* ops = inst->ops(operands))
-        {
-            const auto modes = info.resolvedRegModes(ops);
-            for (size_t operandIndex = 0; operandIndex < modes.size(); ++operandIndex)
-            {
-                if (modes[operandIndex] == MicroInstrRegMode::Def || modes[operandIndex] == MicroInstrRegMode::UseDef)
-                    recordDef(ops[operandIndex].reg);
-            }
-        }
+        });
     }
 
     // One loop per run, innermost first: the enclosing optimization loop

@@ -130,16 +130,3 @@ Reference product: [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG7
 - Done when: adding large unrelated sheets leaves first-grid projection and memory bounded,
   and sheet switching, search, printing and cancellation keep the same workbook revision.
 - Related: app.scope.xlsx.029, app.scope.viewers.004, app.scope.viewers.009
-
-### app.scope.ods.005 — Read Calc conditional formats, validation lists and sparklines
-
-- Evidence: the shared grid paints conditional formats, data bars, icon sets, sparklines and validation
-  lists for XLSX, but the ODS reader parses none of their definitions. A cell style that carries a
-  `style:map` only marks the sheet as simplified, and validation rules and sparklines leave no
-  notice.
-- Next: save the rules of `xlsx/rules-gallery.xlsx` and the sparklines of
-  `xlsx/sparklines-tables.xlsx` as ODS from Calc, then map `calcext:conditional-formats`,
-  `calcext:sparkline-groups` and `table:content-validations` onto the shared sheet model.
-- Done when: those ODS copies show the same rules, sparklines and list choices as the XLSX originals
-  from saved values, and unsupported rules are named.
-- Related: app.scope.xlsx.002, app.scope.xlsx.005, app.scope.xlsx.016

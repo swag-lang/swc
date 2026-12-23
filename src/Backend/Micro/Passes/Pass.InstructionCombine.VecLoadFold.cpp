@@ -307,24 +307,14 @@ namespace InstructionCombine
                 return;
             }
 
-            MicroInstrOperand ops[5] = {};
-            ops[0].reg               = fold.dst;
-            ops[1].reg               = address.base;
-            ops[2].opBits            = MicroOpBits::B128;
-            ops[3].valueU64          = address.offset + fold.extra;
-            ops[4].microOp           = fold.op;
-            ctx.emitRewrite(fold.ref, MicroInstrOpcode::VecUnaryRegMem, std::span<const MicroInstrOperand>(ops, 5), true);
+            const auto ops = MicroOperands::list(fold.dst, address.base, MicroOpBits::B128, address.offset + fold.extra, fold.op);
+            ctx.emitRewrite(fold.ref, MicroInstrOpcode::VecUnaryRegMem, ops, true);
         }
     }
 
     bool tryFoldVecLoadIntoWiden(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
 
         LoadAddress address;
         if (!readLoadAddress(address, loadInst, loadOps))
@@ -412,12 +402,9 @@ namespace InstructionCombine
 
     bool tryFoldVecLoadIntoFullUnary(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
         LoadAddress              address;
-        if (!loadOps || !readLoadAddress(address, loadInst, loadOps))
+        if (!readLoadAddress(address, loadInst, loadOps))
             return false;
 
         const MicroReg loaded = loadOps[0].reg;

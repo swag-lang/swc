@@ -683,29 +683,18 @@ namespace
 
     Result lowerAggregateTupleToBytesInternal(Sema& sema, std::span<std::byte> dstBytes, const TypeInfo& dstType, const std::vector<ConstantRef>& values)
     {
-        TaskContext& ctx    = sema.ctx();
-        uint64_t     offset = 0;
-        size_t       index  = 0;
-
-        for (const TypeRef elemTypeRef : dstType.payloadAggregate().types)
+        const auto&     elemTypes = dstType.payloadAggregate().types;
+        AggregateLayout layout;
+        for (size_t i = 0; i < std::min(values.size(), elemTypes.size()); ++i)
         {
-            const TypeInfo& elemType = sema.typeMgr().get(elemTypeRef);
-            const uint64_t  elemSize = elemType.sizeOf(ctx);
-            if (!elemSize)
+            const TypeInfo& elemType = sema.typeMgr().get(elemTypes[i]);
+            const auto      field    = layout.place(sema.ctx(), elemType);
+            if (!field.size)
                 continue;
 
-            const uint32_t align = std::max(elemType.alignOf(ctx), uint32_t{1});
-            offset               = Math::alignUpU64(offset, align);
-            assertByteRange(offset, elemSize, dstBytes.size());
-
-            if (index < values.size())
-            {
-                const ConstantRef elemCstRef = castAggregateElementConstant(sema, values[index], elemTypeRef);
-                SWC_RESULT(lowerConstantToBytes(sema, subBytes(dstBytes, offset, elemSize), elemType, elemCstRef));
-            }
-
-            offset += elemSize;
-            ++index;
+            assertByteRange(field.offset, field.size, dstBytes.size());
+            const ConstantRef elemCstRef = castAggregateElementConstant(sema, values[i], elemTypes[i]);
+            SWC_RESULT(lowerConstantToBytes(sema, subBytes(dstBytes, field.offset, field.size), elemType, elemCstRef));
         }
 
         return Result::Continue;
@@ -962,24 +951,18 @@ namespace
         SWC_UNREACHABLE();
     }
 
-    // Aggregate layouts are reconstructed here, so nested payloads reuse the same offset rules as lowering.
     Result materializeStaticAggregate(Sema& sema, DataSegment& segment, const TypeInfo& typeInfo, const StaticPayload& payload)
     {
-        TaskContext& ctx    = sema.ctx();
-        uint64_t     offset = 0;
-
+        AggregateLayout layout;
         for (const TypeRef elemTypeRef : typeInfo.payloadAggregate().types)
         {
             const TypeInfo& elemType = sema.typeMgr().get(elemTypeRef);
-            const uint64_t  elemSize = elemType.sizeOf(ctx);
-            if (!elemSize)
+            const auto      field    = layout.place(sema.ctx(), elemType);
+            if (!field.size)
                 continue;
 
-            const uint32_t align = std::max(elemType.alignOf(ctx), uint32_t{1});
-            offset               = Math::alignUpU64(offset, align);
-            assertByteRange(offset, elemSize, payload.dstBytes.size());
-            SWC_RESULT(materializeStaticSubPayload(sema, segment, elemTypeRef, elemType, payload, offset, elemSize));
-            offset += elemSize;
+            assertByteRange(field.offset, field.size, payload.dstBytes.size());
+            SWC_RESULT(materializeStaticSubPayload(sema, segment, elemTypeRef, elemType, payload, field.offset, field.size));
         }
 
         return Result::Continue;

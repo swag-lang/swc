@@ -1,13 +1,20 @@
-using Swag, Core, Core.Errors
+using Core, Core.Errors
 
 #static if #command == Swag.CompilerCommand.Test
 {
     var g_FailNextNoSoundPanForTest: bool
 }
 
+// What voices and buses of this backend start with, so that a handle of either gives its gain.
+struct NoSoundObject
+{
+    volume: f32 = 1
+}
+
 struct NoSoundVoice
 {
-    volume:         f32 = 1
+    using object: NoSoundObject
+
     pan:            f32
     frequencyRatio: f32 = 1
     isPlaying:      bool
@@ -18,195 +25,97 @@ struct NoSoundVoice
 
 struct NoSoundBus
 {
-    volume:      f32 = 1
+    using object: NoSoundObject
+
     numChannels: u32
     parent:      maybe *Bus
 }
 
-struct NoSoundDriverNative
+// Records what the engine asks for without playing it.
+//
+// Nothing feeds its voices in the background: a caller that wants one to advance calls
+// `Voice.updateNative`, which makes tests deterministic.
+struct NoSoundBackend
 {
-    outputVolume: f32 = 1
+    masterVolume: f32 = 1
 }
 
-impl NoSoundDriverNative
+internal impl IBackend for NoSoundBackend
 {
-    mtd createNoSound() fail { .outputVolume = 1 }
+    mtd impl create() fail { .masterVolume = 1 }
 
-    mtd destroyNoSound() { .outputVolume = 1 }
+    mtd impl destroy() {}
 
-    mtd setOutputVolumeNoSound(volume: f32) fail { .outputVolume = volume }
+    mtd impl stopEngine() {}
 
-    mtd outputVolumeNoSound()->f32 => .outputVolume
-}
+    mtd impl setOutputVolume(volume: f32) fail { .masterVolume = volume }
 
-impl Voice
-{
-    func createNoSound(voice: *Voice, _ = VoiceCreateFlags.Default) fail
+    mtd impl outputVolume()->f32 => .masterVolume
+
+    mtd impl outputChannels()->u32 => 2
+
+    mtd impl createVoice(voice: *Voice) fail
     {
-        voice.handle = cast(maybe *void, Memory.new!{NoSoundVoice}(voice.allocationAllocator))
-        let file = unwrap voice.file
-        switch file.encoding
+        voice.handle = Memory.new!{NoSoundVoice}(voice.allocationAllocator)
+        let encoding = voice.file!.encoding
+        switch encoding
         {
-        case .Pcm8, .Pcm16, .Pcm24, .Pcm32, .Float32: voice.requestedEncoding = file.encoding
+        case .Pcm8, .Pcm16, .Pcm24, .Pcm32, .Float32: voice.requestedEncoding = encoding
         default: voice.requestedEncoding = .Pcm16
         }
-
-        if not voice.handle
-        {
-            fail BadParameterError{"cannot create no-sound voice"}
-        }
     }
 
-    mtd destroyNoSound()
+    mtd impl destroyVoice(voice: *Voice)
     {
-        if not .handle
-        {
-            return
-        }
-
-        let allocator = .allocationAllocator
-        Memory.delete(cast(*NoSoundVoice, .handle), allocator)
-        .handle = null
+        Memory.delete(cast(*NoSoundVoice, unwrap voice.handle), voice.allocationAllocator)
     }
 
-    mtd updateNoSound()->bool fail
+    mtd impl feedVoice(voice: *Voice)->bool fail
     {
-        let handle = cast(maybe *NoSoundVoice, .handle)
-        if not handle or not handle.isPlaying
+        let handle = cast(*NoSoundVoice, unwrap voice.handle)
+        while handle.isPlaying
         {
-            return false
-        }
-
-        if .playFlags.has(.Loop)
-        {
-            let {buffer: _, size: sizeBuffer} = try .readBuffer()
-            handle.samplesPlayed += sizeBuffer / .decodedBytesPerFrame()
-            return sizeBuffer != 0
-        }
-
-        for
-        {
-            let {buffer: _, size: sizeBuffer} = try .readBuffer()
-            if not sizeBuffer
+            let {size} = try voice.readBuffer()
+            handle.samplesPlayed += size / voice.decodedBytesPerFrame()
+            if voice.playFlags.has(.Loop)
             {
-                break
+                return size != 0
             }
 
-            handle.samplesPlayed += sizeBuffer / .decodedBytesPerFrame()
+            handle.isPlaying = size != 0
         }
 
-        handle.isPlaying = false
         return false
     }
 
-    mtd playNoSound(_: u32 = 0) fail
+    mtd impl startVoice(voice: *Voice, _: u32) fail { cast(*NoSoundVoice, unwrap voice.handle).isPlaying = true }
+
+    mtd impl stopVoice(voice: *Voice, _: u32) fail { cast(*NoSoundVoice, unwrap voice.handle).isPlaying = false }
+
+    mtd impl flushVoice(voice: *Voice) fail { cast(*NoSoundVoice, unwrap voice.handle).isPlaying = false }
+
+    mtd impl playedFrames(voice: *Voice)->u64 => cast(*NoSoundVoice, unwrap voice.handle).samplesPlayed
+
+    mtd impl setFrequencyRatio(voice: *Voice, ratio: f32, _: u32) fail
     {
-        let handle = cast(maybe *NoSoundVoice, .handle)
-        if handle
+        cast(*NoSoundVoice, unwrap voice.handle).frequencyRatio = ratio
+    }
+
+    mtd impl frequencyRatio(voice: *Voice)->f32 => cast(*NoSoundVoice, unwrap voice.handle).frequencyRatio
+
+    mtd impl setRouting(voice: *Voice, buses: [..] const (*Bus)) fail
+    {
+        let handle = cast(*NoSoundVoice, unwrap voice.handle)
+        Memory.clear(ref handle.buses, #sizeof(handle.buses))
+        handle.busCount = cast(u32, buses.count)
+        for i in buses.count
         {
-            handle.isPlaying = true
+            handle.buses[i] = buses[i]
         }
     }
 
-    mtd stopNoSound(_: u32 = 0) fail
+    mtd impl setPan(voice: *Voice, pan: f32, _: u32) fail
     {
-        let handle = cast(maybe *NoSoundVoice, .handle)
-        if handle
-        {
-            handle.isPlaying = false
-        }
-    }
-
-    mtd resetNoSound() fail
-    {
-        let handle = cast(maybe *NoSoundVoice, .handle)
-        if handle
-        {
-            handle.isPlaying = false
-        }
-    }
-
-    mtd playedFramesNoSound()->u64
-    {
-        let handle = cast(maybe *NoSoundVoice, .handle)
-        return handle ? handle.samplesPlayed : 0
-    }
-}
-
-internal impl Voice
-{
-    // Sets the linear gain recorded by the no-sound backend.
-    mtd setVolumeNoSound(volume: f32, _: u32 = 0) fail
-    {
-        if not .handle
-        {
-            return
-        }
-
-        let handle = cast(*NoSoundVoice, .handle)
-        handle.volume = Math.clamp(volume, 0, 1)
-    }
-
-    // Returns the linear gain recorded by the no-sound backend.
-    mtd volumeNoSound()->f32 fail
-    {
-        if not .handle
-        {
-            return 0
-        }
-
-        let handle = cast(*NoSoundVoice, .handle)
-        return handle.volume
-    }
-
-    // Sets the frequency ratio recorded by the no-sound backend.
-    mtd setFrequencyRatioNoSound(ratio: f32, _: u32 = 0) fail
-    {
-        if not .handle
-        {
-            return
-        }
-
-        let handle = cast(*NoSoundVoice, .handle)
-        handle.frequencyRatio = ratio
-    }
-
-    // Returns the frequency ratio recorded by the no-sound backend.
-    mtd frequencyRatioNoSound()->f32 fail
-    {
-        if not .handle
-        {
-            return 0
-        }
-
-        let handle = cast(*NoSoundVoice, .handle)
-        return handle.frequencyRatio
-    }
-
-    mtd setPanNoSound(pan: f32, _: u32 = 0) fail
-    {
-        if not .handle
-        {
-            return
-        }
-
-        let file     = unwrap .file
-        let channels = file.numChannels()
-        if channels == 0 or channels > 2
-        {
-            fail BadParameterError{"stereo pan supports mono and stereo sources"}
-        }
-
-        let handle = cast(*NoSoundVoice, .handle)
-        for i in handle.busCount
-        {
-            let bus = unwrap handle.buses[i]
-            if bus.channelCount != 2
-            {
-                fail BadParameterError{"stereo pan requires a stereo output route"}
-            }
-        }
-
         #static if #command == Swag.CompilerCommand.Test
         {
             if g_FailNextNoSoundPanForTest
@@ -216,99 +125,23 @@ internal impl Voice
             }
         }
 
-        handle.pan = pan
+        cast(*NoSoundVoice, unwrap voice.handle).pan = pan
     }
 
-    // Validates and records no-sound bus routing without producing audio.
-    mtd setRoutingNoSound(buses: [..] const (*Bus)) fail
+    mtd impl createBus(bus: *Bus, channelCount: u32, parent: maybe *Bus) fail
     {
-        if not .handle
-        {
-            return
-        }
-
-        let handle = cast(*NoSoundVoice, .handle)
-        let count  = buses.count
-        if count > handle.buses.count
-        {
-            fail SystemError{"too many buses", errorID: count}
-        }
-
-        for bus in buses
-        {
-            if not bus.handle
-            {
-                fail BadParameterError{"bus invalid"}
-            }
-        }
-
-        for i in handle.busCount
-        {
-            if i >= count
-            {
-                handle.buses[i] = null
-            }
-        }
-
-        handle.busCount = cast(u32, count)
-        for i in count
-        {
-            handle.buses[i] = buses[i]
-        }
-    }
-}
-
-impl Bus
-{
-    func createNoSound(bus: *Bus, numChannels: u32, parent: maybe *Bus = null) fail
-    {
-        if parent and not parent.handle
-        {
-            fail BadParameterError{"parent bus invalid"}
-        }
-
         let handle = Memory.new!{NoSoundBus}(bus.allocationAllocator)
-        bus.handle         = cast(maybe *void, handle)
-        handle.numChannels = numChannels
+        handle.numChannels = channelCount
         handle.parent      = parent
+        bus.handle         = handle
     }
 
-    mtd destroyNoSound()
+    mtd impl destroyBus(bus: *Bus)
     {
-        if not .handle
-        {
-            return
-        }
-
-        let allocator = .allocationAllocator
-        Memory.delete(cast(*NoSoundBus, .handle), allocator)
-        .handle = null
-    }
-}
-
-internal impl Bus
-{
-    // Sets the linear bus gain recorded by the no-sound backend.
-    mtd setVolumeNoSound(volume: f32, _: u32 = 0) fail
-    {
-        if not .handle
-        {
-            return
-        }
-
-        let handle = cast(*NoSoundBus, .handle)
-        handle.volume = Math.clamp(volume, 0, 1)
+        Memory.delete(cast(*NoSoundBus, unwrap bus.handle), bus.allocationAllocator)
     }
 
-    // Returns the linear bus gain recorded by the no-sound backend.
-    mtd volumeNoSound()->f32 fail
-    {
-        if not .handle
-        {
-            return 0
-        }
+    mtd impl setVolume(handle: *void, volume: f32, _: u32) fail { cast(*NoSoundObject, handle).volume = volume }
 
-        let handle = cast(*NoSoundBus, .handle)
-        return handle.volume
-    }
+    mtd impl volume(handle: *void)->f32 => cast(*NoSoundObject, handle).volume
 }

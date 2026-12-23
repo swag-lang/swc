@@ -193,13 +193,11 @@ func tw16(cb: *ConcatBuffer, le: bool, v: u16)
 {
     if le
     {
-        cb.addNative(cast(u8, (v & 0xFF)))
-        cb.addNative(cast(u8, (v >> 8)))
+        cb.addLittleEndian(v)
     }
     else
     {
-        cb.addNative(cast(u8, (v >> 8)))
-        cb.addNative(cast(u8, (v & 0xFF)))
+        cb.addBigEndian(v)
     }
 }
 
@@ -207,17 +205,11 @@ func tw32(cb: *ConcatBuffer, le: bool, v: u32)
 {
     if le
     {
-        cb.addNative(cast(u8, (v & 0xFF)))
-        cb.addNative(cast(u8, ((v >> 8) & 0xFF)))
-        cb.addNative(cast(u8, ((v >> 16) & 0xFF)))
-        cb.addNative(cast(u8, ((v >> 24) & 0xFF)))
+        cb.addLittleEndian(v)
     }
     else
     {
-        cb.addNative(cast(u8, ((v >> 24) & 0xFF)))
-        cb.addNative(cast(u8, ((v >> 16) & 0xFF)))
-        cb.addNative(cast(u8, ((v >> 8) & 0xFF)))
-        cb.addNative(cast(u8, (v & 0xFF)))
+        cb.addBigEndian(v)
     }
 }
 
@@ -701,10 +693,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     var random = 0xA123_78B9_u32
     for i in Width
     {
-        random   ^= random << 13
-        random   ^= random >> 17
-        random   ^= random << 5
-        bytes[i] = cast(u8, (random & 255))
+        bytes[i] = cast(u8, nextRandom(ref random) & 255)
     }
 
     var compressed: Array!{u8}
@@ -1309,10 +1298,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     var random = 0xCA67_B123_u32
     for i in Count
     {
-        random  ^= random << 13
-        random  ^= random >> 17
-        random  ^= random << 5
-        data[i] = cast(u8, (random & 255))
+        data[i] = cast(u8, nextRandom(ref random) & 255)
     }
 
     var encoded: Array!{u8}

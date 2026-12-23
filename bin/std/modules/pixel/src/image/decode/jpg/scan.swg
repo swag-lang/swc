@@ -573,8 +573,18 @@ impl Decoder
                 .maxBlocksPerMcu += .compSampH[component] * .compSampV[component]
             }
 
-            let fastColorMap = not .mapCmyk or .adobeTransform != 2
-            .scanType    = maxSamplingH == 1 and maxSamplingV == 1 and fastColorMap and not .hasCmykColorKey ? CmykH1V1 : CmykGeneric
+            // Adobe writers store the light that each ink leaves, and the others store its amount.
+            if not .mapCmyk
+            {
+                let mask = .hasAdobeMarker ? 0_u8 : 255_u8
+                .simpleCmyk = true
+                .cmykMasks  = [mask, mask, mask, mask]
+            }
+
+            .scanType = maxSamplingH == 1 and
+                        maxSamplingV == 1 and
+                        .adobeTransform != 2 and
+                        not .hasCmykColorKey ? CmykH1V1 : CmykGeneric
             .maxMcuSizeX = maxSamplingH * 8
             .maxMcuSizeY = maxSamplingV * 8
         }

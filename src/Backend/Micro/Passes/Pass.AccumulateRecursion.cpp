@@ -246,9 +246,7 @@ namespace
         storage.ptr(plain.defRef)->ops(operands)[1].reg   = input;
         storage.moveBefore(entry, body);
 
-        MicroInstrOperand init[3] = {};
-        init[0].reg               = accumulator;
-        init[1].opBits            = MicroOpBits::B64;
+        const auto init = MicroOperands::list(accumulator, MicroOpBits::B64, MicroOperands::Unused{});
         storage.insertDerivedBefore(operands, body, MicroInstrOpcode::LoadRegImm, init);
         MicroInstrOperand label[1] = {};
         label[0].valueU64          = context.builder->createLabel().get();
@@ -279,7 +277,7 @@ namespace
 
 Result MicroAccumulateRecursionPass::run(MicroPassContext& context)
 {
-    if (!context.builder || !context.instructions || !context.operands || !context.encoder || !context.sanitizerFunction)
+    if (!context.encoder || !context.sanitizerFunction)
         return Result::Continue;
     if (!context.builder->backendBuildCfg().runsCostlyOptimizations())
         return Result::Continue;

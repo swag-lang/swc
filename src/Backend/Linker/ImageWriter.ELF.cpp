@@ -317,11 +317,6 @@ namespace
         } segments_[4], tls_;
     };
 
-    uint64_t alignTo(const uint64_t value, const uint64_t alignment)
-    {
-        return (value + alignment - 1) & ~(alignment - 1);
-    }
-
     // The image section an input joins. Compilers that give every function and object its own
     // section name it after the symbol ('.text._ZN...'): the suffix served the selection of
     // the input and would only add a section header and a name to the image. A section grouped
@@ -710,7 +705,7 @@ namespace
                 return fail(std::format("{}: shared ELF inputs do not accept preinitialization arrays", file.name));
             output.entrySize = 8;
         }
-        input.contribution = alignTo(output.size, alignment);
+        input.contribution = Math::alignUpU64(output.size, alignment);
         if (name == ".text" && output.size < input.contribution)
             textPadding_.emplace_back(output.size, input.contribution);
         output.size = input.contribution + input.size;
@@ -775,7 +770,7 @@ namespace
         OutputSection& output = sections_[input.output];
         if (!native)
         {
-            input.contribution = alignTo(output.size, input.align);
+            input.contribution = Math::alignUpU64(output.size, input.align);
             output.size        = input.contribution + input.size;
             if (output.size > UINT32_MAX)
                 return fail("ELF output section exceeds the image size limit");
@@ -1365,7 +1360,7 @@ namespace
             SWC_ASSERT(std::has_single_bit(std::max<uint64_t>(1, symbol.value)));
             target.section     = section(".bss", ELF::SHT_NOBITS, ELF::SHF_ALLOC | ELF::SHF_WRITE, std::max<uint64_t>(1, symbol.value));
             OutputSection& bss = sections_[target.section];
-            target.offset      = alignTo(bss.size, std::max<uint64_t>(1, symbol.value));
+            target.offset      = Math::alignUpU64(bss.size, std::max<uint64_t>(1, symbol.value));
             bss.size           = target.offset + symbol.size;
         }
         else if (!imported && symbol.section)
@@ -1488,7 +1483,7 @@ namespace
                             return fail(std::format("imported ELF data '{}' exceeds the image size or alignment range", target.name));
                         target.section     = section(".bss", ELF::SHT_NOBITS, ELF::SHF_ALLOC | ELF::SHF_WRITE, alignment);
                         OutputSection& bss = sections_[target.section];
-                        target.offset      = alignTo(bss.size, alignment);
+                        target.offset      = Math::alignUpU64(bss.size, alignment);
                         bss.size           = target.offset + target.size;
                         if (bss.size > UINT32_MAX)
                             return fail("ELF copy relocations exceed the image size limit");
@@ -1718,12 +1713,12 @@ namespace
             if (output.flags & ELF::SHF_ALLOC)
                 page_ = std::max(page_, output.align);
         }
-        base_           = shared_ ? 0 : alignTo(0x400000, page_);
+        base_           = shared_ ? 0 : Math::alignUpU64(0x400000, page_);
         uint64_t cursor = 64 + uint64_t{programCount()} * 56;
         for (size_t group = 0; group < 4; ++group)
         {
             if (group)
-                cursor = alignTo(cursor, page_);
+                cursor = Math::alignUpU64(cursor, page_);
             segments_[group].begin = group ? cursor : 0;
             for (const bool uninitialized : {false, true})
             {
@@ -1740,7 +1735,7 @@ namespace
                                                                                         : 0;
                     if (selected != group)
                         continue;
-                    cursor         = alignTo(cursor, output.align);
+                    cursor         = Math::alignUpU64(cursor, output.align);
                     output.offset  = cursor;
                     output.address = base_ + cursor;
                     cursor += output.size;
@@ -1749,7 +1744,7 @@ namespace
                 }
             }
             if (group == 2)
-                cursor = alignTo(cursor, page_);
+                cursor = Math::alignUpU64(cursor, page_);
             segments_[group].memoryEnd = cursor;
             segments_[group].end       = std::max(segments_[group].end, segments_[group].begin);
             if (group != 3)
@@ -1761,12 +1756,12 @@ namespace
             OutputSection& output = sections_[index];
             if (output.flags & ELF::SHF_ALLOC)
                 continue;
-            cursor         = alignTo(cursor, output.align);
+            cursor         = Math::alignUpU64(cursor, output.align);
             output.offset  = cursor;
             output.address = 0;
             cursor += output.size;
         }
-        fileEnd_ = alignTo(cursor, 8);
+        fileEnd_ = Math::alignUpU64(cursor, 8);
         if (fileEnd_ > UINT32_MAX || segments_[3].memoryEnd > UINT32_MAX || sections_.size() >= 0xff00)
             return fail("ELF image exceeds the supported size or section index range");
         return true;
@@ -1774,7 +1769,7 @@ namespace
 
     void ElfImageLink::layoutTls(uint64_t& cursor)
     {
-        cursor     = alignTo(cursor, tlsAlign_);
+        cursor     = Math::alignUpU64(cursor, tlsAlign_);
         tls_.begin = tls_.end = cursor;
         if (tdata_)
         {
@@ -1788,7 +1783,7 @@ namespace
         if (tbss_)
         {
             OutputSection& output = sections_[tbss_];
-            cursor                = alignTo(cursor, output.align);
+            cursor                = Math::alignUpU64(cursor, output.align);
             output.offset         = cursor;
             output.address        = base_ + cursor;
             cursor += output.size;

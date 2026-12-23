@@ -368,8 +368,7 @@ impl Tile
         {
             for column in block.column & ~(block.columns == 1 ? sequence.shiftX : 0) until block.column + 1
             {
-                let other = .state.grid.at(column, row)
-                if not other.usesReferences()
+                if not .state.grid.at(column, row).usesReferences()
                 {
                     return false
                 }

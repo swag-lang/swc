@@ -41,9 +41,9 @@ private const Mpeg2FourCcs: [7] u32 = [
 #[Swag.NoCopy]
 struct ElementaryTrack
 {
-    kind:   u32            // `PictureAvc`, `PictureHevc` or `PictureMpeg2`.
+    kind:   PictureKind             // `Avc`, `Hevc` or `Mpeg2`.
     layout: MpegPs.StreamLayout     // Where the bytes of the stream lie in the file.
-    source: ByteSource     // The stream, on its own.
+    source: ByteSource              // The stream, on its own.
     video:  PictureStream
     slots:  u64     // Slots of the declared rate, with or without a picture.
 }
@@ -51,20 +51,20 @@ struct ElementaryTrack
 impl ElementaryTrack
 {
     // Returns the kind of picture stream that four characters name, if it is one read here.
-    func kindOf(code: u32)->{ isKnown: bool, kind: u32 }
+    func kindOf(code: u32)->{ isKnown: bool, kind: PictureKind }
     {
         let upper = Video.upperFourCc(code)
         if Slice.contains(AvcFourCcs, upper)
         {
-            return {true, PictureAvc}
+            return {true, PictureKind.Avc}
         }
 
         if Slice.contains(HevcFourCcs, upper)
         {
-            return {true, PictureHevc}
+            return {true, PictureKind.Hevc}
         }
 
-        return {Slice.contains(Mpeg2FourCcs, upper), PictureMpeg2}
+        return {Slice.contains(Mpeg2FourCcs, upper), PictureKind.Mpeg2}
     }
 
     // Finds the pictures in the chunks `frames` lists, one for each slot.
@@ -74,11 +74,11 @@ impl ElementaryTrack
     {
         switch .kind
         {
-        case PictureAvc:
+        case .Avc:
             var parser: MpegTs.AvcParser
             try .index(source, frames, ref parser)
 
-        case PictureHevc:
+        case .Hevc:
             var parser: MpegTs.HevcParser
             try .index(source, frames, ref parser)
 

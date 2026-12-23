@@ -185,34 +185,6 @@ private func dtsScalarPacket(huffman = false, frameBytes = 32_u32, predictorHist
     return bits.bytes
 }
 
-private func dtsTonePower(samples: [*] const s16, firstFrame, frameCount, channels, channel: u64, frequency: f64)->f64
-{
-    var real, imaginary: f64
-    for frame in frameCount
-    {
-        let angle = 2.0 * Math.ConstF64.Pi * frequency * cast(f64, frame) / 48_000.0
-        let value = cast(f64, samples[(firstFrame + frame) * channels + channel])
-        real      += value * Math.cos(angle)
-        imaginary -= value * Math.sin(angle)
-    }
-
-    return real * real + imaginary * imaginary
-}
-
-private func dtsTonePowerAtRate(samples: [*] const s16, firstFrame, frameCount, channels, channel: u64, frequency, sampleRate: f64)->f64
-{
-    var real, imaginary: f64
-    for frame in frameCount
-    {
-        let angle = 2.0 * Math.ConstF64.Pi * frequency * cast(f64, frame) / sampleRate
-        let value = cast(f64, samples[(firstFrame + frame) * channels + channel])
-        real      += value * Math.cos(angle)
-        imaginary -= value * Math.sin(angle)
-    }
-
-    return real * real + imaginary * imaginary
-}
-
 private func dtsToneRms(samples: [*] const s16, firstFrame, frameCount, channels, channel: u64)->f64
 {
     var power: f64
@@ -249,8 +221,8 @@ private func dtsAssertNativeStream(fileName: string, packetBytes: u32)
     const Frequencies: [6] f64 = [300, 400, 500, 60, 700, 800]
     for channel in 6
     {
-        let wanted = dtsTonePower(samples, 2048, 2048, 6, channel, Frequencies[channel])
-        let other  = dtsTonePower(samples, 2048, 2048, 6, channel, Frequencies[(channel + 1) % 6])
+        let wanted = audioTonePower(samples, 2048, 2048, 6, channel, Frequencies[channel])
+        let other  = audioTonePower(samples, 2048, 2048, 6, channel, Frequencies[(channel + 1) % 6])
         Swag.require(wanted > 8.0 * other)
     }
 
@@ -508,10 +480,10 @@ private func dtsDecodePcm(path: string)->Array!{s16}
 
     // Analyze the center of the file so priming and end padding do not affect channel isolation.
     let samples    = decoded.storage()
-    let leftTone   = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 0, 440.0, SampleRate)
-    let leftOther  = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 0, 660.0, SampleRate)
-    let rightTone  = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 1, 660.0, SampleRate)
-    let rightOther = dtsTonePowerAtRate(samples, 4_000, 8_192, Channels, 1, 440.0, SampleRate)
+    let leftTone   = audioTonePower(samples, 4_000, 8_192, Channels, 0, 440.0, SampleRate)
+    let leftOther  = audioTonePower(samples, 4_000, 8_192, Channels, 0, 660.0, SampleRate)
+    let rightTone  = audioTonePower(samples, 4_000, 8_192, Channels, 1, 660.0, SampleRate)
+    let rightOther = audioTonePower(samples, 4_000, 8_192, Channels, 1, 440.0, SampleRate)
     Swag.require(leftTone > 1_000.0 * leftOther and rightTone > 1_000.0 * rightOther)
 }
 
@@ -552,11 +524,11 @@ private func dtsDecodePcm(path: string)->Array!{s16}
     let samples = decoded.storage()
     for channel in Channels
     {
-        let wantedPower = dtsTonePowerAtRate(samples, 2_048, 8_192, Channels, channel, Frequencies[channel], SampleRate)
+        let wantedPower = audioTonePower(samples, 2_048, 8_192, Channels, channel, Frequencies[channel], SampleRate)
         var otherPower: f64
         for other in Channels where other != channel
         {
-            otherPower = Math.max(otherPower, dtsTonePowerAtRate(samples, 2_048, 8_192, Channels, channel, Frequencies[other], SampleRate))
+            otherPower = Math.max(otherPower, audioTonePower(samples, 2_048, 8_192, Channels, channel, Frequencies[other], SampleRate))
         }
 
         Swag.require(wantedPower > 1_000.0 * otherPower)

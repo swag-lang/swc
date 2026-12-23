@@ -50,12 +50,12 @@ products.
 - Evidence: `bin/runtime/os.win32.swg` already provides named `__hostTls*`, thread-storage,
   `__hostThread*`, lock/condition, page-allocation, and image/debug-section hooks. The remaining
   boundary is not a missing host API from scratch: the leaf still combines those mechanisms with
-  command-line conversion, test exception recovery, and debug-section decoding policy.
+  test exception recovery, and debug-section decoding policy.
 - Next: specify the existing host operations and their ownership/failure contracts, then move
   target-independent policy out of the Windows leaf. Keep native context capture, image lookup,
   byte output, library loading, and process termination as explicit host mechanisms.
 - Done when: another host can implement the same documented operations without copying
-  command-line or debug-data parsing policy, and Windows runtime tests retain their behavior.
+  debug-data parsing policy, and Windows runtime tests retain their behavior.
 - Related: platform.portability.004
 
 ### platform.portability.004 — Define allocator release for allocations inherited across Linux fork
@@ -528,11 +528,10 @@ products.
 - Related: platform.portability.049, platform.portability.050
 - Done when: The chosen second-platform GUI displays composition and candidates, commits or cancels text correctly, and preserves caret and focus state in an integration test using the common input-method contract.
 
-### platform.portability.063 — Spatialization is coupled to an unused X3DAudio handle
+### platform.portability.063 — Spatialization has no portable model
 
-- `src/driver/xaudio2.swg` calls `X3DAudioInitialize` and stores the handle in `x3DInstance`. That
-  handle is never read again. The 3D engine is initialized on every engine creation and does
-  nothing.
+- No driver places a sound in space. `src/driver/native/xaudio2.swg` declares X3DAudio types that
+  nothing uses.
 - Next: define portable listener, source-position, distance-attenuation, and channel-matrix
   semantics, then lower them through X3DAudio in the Windows backend. Other backends may use their
   native spatializer or an explicitly supported common fallback.

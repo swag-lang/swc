@@ -26,6 +26,13 @@
 #assert(0x0000_FFFF == 65535)
 #assert(0xFF == 255)
 #assert(0x0 == 0)
+
+// A group of digits that starts like a floating suffix is still a group of digits.
+#assert(0xF654_F321 == 4132762401)
+#assert(0x1_F64 == 0x1F64)
+#assert(0xAB_f32a == 0xABF32A)
+#assert(0x10_f32 == 16.0)
+
 #assert(0x1 == 1)
 #assert(0xA == 10)
 #assert(0b1010 == 10)

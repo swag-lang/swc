@@ -56,6 +56,27 @@ namespace MicroPassHelpers
         return true;
     }
 
+    // Calls 'visit' with every register the instruction writes, those a call or the encoder adds
+    // included.
+    template<typename VISIT>
+    void visitRegDefs(const MicroInstr& inst, const MicroOperandStorage& operands, const Encoder* encoder, const VISIT& visit)
+    {
+        const MicroInstrFlags flags = MicroInstr::info(inst.op).flags;
+        if (flags.has(MicroInstrFlagsE::IsCallInstruction) || (encoder && flags.has(MicroInstrFlagsE::EncoderRegUseDef)))
+        {
+            const MicroInstrUseDef useDef = inst.collectUseDef(operands, encoder);
+            for (const MicroReg reg : useDef.defs)
+                visit(reg);
+            return;
+        }
+
+        for (const auto& operand : inst.regOperands(operands))
+        {
+            if (operand.writes() && operand.reg.isValid() && !operand.reg.isNoBase())
+                visit(operand.reg);
+        }
+    }
+
     struct RegTouch
     {
         bool use = false;
@@ -78,23 +99,17 @@ namespace MicroPassHelpers
         }
 
         RegTouch touch;
-        if (const MicroInstrOperand* ops = inst.ops(operands))
+        for (const auto& operand : inst.regOperands(operands))
         {
-            const auto modes = info.resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
+            if (operand.reg == reg)
             {
-                if (modes[i] == MicroInstrRegMode::None)
-                    continue;
-                if (ops[i].reg == reg)
-                {
-                    touch.use |= modes[i] == MicroInstrRegMode::Use || modes[i] == MicroInstrRegMode::UseDef;
-                    touch.def |= modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef;
-                }
-                if constexpr (IncludeAlsoDef)
-                {
-                    if (alsoDef.isValid() && ops[i].reg == alsoDef)
-                        touch.def |= modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef;
-                }
+                touch.use |= operand.reads();
+                touch.def |= operand.writes();
+            }
+            if constexpr (IncludeAlsoDef)
+            {
+                if (alsoDef.isValid() && operand.reg == alsoDef)
+                    touch.def |= operand.writes();
             }
         }
         return touch;

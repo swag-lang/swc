@@ -333,12 +333,9 @@ namespace
         if (!tryGetKnownReachingValue(threshold, context.ssa, context.values, context.flags, cmpOps[1].reg, cmpRef) || threshold.opBits != bits)
             return false;
         const MicroSsaState::ReachingDef valueDef = context.ssa.reachingDef(cmpOps[0].reg, cmpRef);
-        if (!valueDef.valid() || valueDef.isPhi || !valueDef.instRef.isValid())
+        if (!valueDef.isInstruction(MicroInstrOpcode::LoadAmcRegMem))
             return false;
-        const MicroInstr* load = valueDef.inst;
-        if (!load || load->op != MicroInstrOpcode::LoadAmcRegMem)
-            return false;
-        const MicroInstrOperand* loadOps = load->ops(operands);
+        const MicroInstrOperand* loadOps = valueDef.inst->ops(operands);
         const uint32_t           width   = getNumBits(bits) / 8;
         if (!loadOps || loadOps[0].reg != cmpOps[0].reg || !loadOps[1].reg.isVirtualInt() || loadOps[3].opBits != bits ||
             loadOps[4].opBits != MicroOpBits::B64 || loadOps[5].valueU64 != width || loadOps[6].valueU64 != 0)
@@ -1104,7 +1101,7 @@ Result MicroConstantFoldingPass::run(MicroPassContext& context)
     // The rewrite walk can only fold from known SSA values or constant-address
     // relocations. Avoid scanning every instruction when neither source exists.
     bool hasConstantAddress = false;
-    if (!hasKnownValues && context.builder && context.taskContext && context.taskContext->hasCompiler())
+    if (!hasKnownValues && context.hasCompiler())
     {
         for (const MicroRelocation& relocation : context.builder->codeRelocations())
         {
@@ -1128,7 +1125,7 @@ Result MicroConstantFoldingPass::run(MicroPassContext& context)
     memoryContext.taskContext                  = nullptr;
     memoryContext.addressSource                = nullptr;
     memoryContext.constantAddressByInstruction = {};
-    if (context.builder && !context.builder->codeRelocations().empty() && context.taskContext && context.taskContext->hasCompiler())
+    if (!context.builder->codeRelocations().empty() && context.hasCompiler())
     {
         memoryContext.taskContext   = context.taskContext;
         memoryContext.addressSource = context.builder;
@@ -1143,8 +1140,8 @@ Result MicroConstantFoldingPass::run(MicroPassContext& context)
     floatContext.knownValues  = &knownValues;
     floatContext.knownFlags   = &knownFlags;
     floatContext.passContext  = &context;
-    floatContext.noSignedZero = context.builder && context.builder->backendBuildCfg().math.noSignedZero;
-    floatContext.noNaN        = context.builder && context.builder->backendBuildCfg().math.noNaN;
+    floatContext.noSignedZero = context.builder->backendBuildCfg().math.noSignedZero;
+    floatContext.noNaN        = context.builder->backendBuildCfg().math.noNaN;
 
     auto& toErase = scratch.toErase;
     toErase.clear();

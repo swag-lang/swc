@@ -4,6 +4,7 @@
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstrInfo.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/Passes/Pass.InstructionCombine.Internal.h"
@@ -155,9 +156,6 @@ namespace InstructionCombine
 
     bool tryDropRepeatedGuard(Context& ctx, MicroInstrRef cmpRef, const MicroInstr&)
     {
-        if (!ctx.ssa || !ctx.builder)
-            return false;
-
         const MicroInstrRef jumpRef = ctx.nextRef(cmpRef);
         const MicroInstr*   jump    = jumpRef.isValid() ? ctx.instruction(jumpRef) : nullptr;
         if (!jump || ctx.isClaimed(jumpRef))
@@ -196,9 +194,8 @@ namespace InstructionCombine
                 return false;
             // The join is entered by the guard's jump, and by the report falling into it
             // unless the report ends in a trap.
-            const auto  addressTaken = cfg.addressTakenLabelIndices();
             const auto& incoming     = cfg.predecessors(joinIndex);
-            if (incoming.empty() || incoming.size() > 2 || std::ranges::find(addressTaken, joinIndex) != addressTaken.end())
+            if (incoming.empty() || incoming.size() > 2 || cfg.isAddressTaken(joinIndex))
                 return false;
             const uint32_t jumpIndex = incoming[0] == joinIndex - 1 ? incoming.back() : incoming[0];
             if (jumpIndex >= joinIndex - 1 || (incoming.size() == 2 && incoming[0] != joinIndex - 1 && incoming[1] != joinIndex - 1))
@@ -230,8 +227,7 @@ namespace InstructionCombine
         if (!ctx.claimAll({jumpRef}))
             return false;
 
-        MicroInstrOperand newOps[3] = {jumpOps[0], jumpOps[1], jumpOps[2]};
-        newOps[0].cpuCond           = MicroCond::Unconditional;
+        const auto newOps = MicroOperands::with<3>(jumpOps, 0, MicroCond::Unconditional);
         ctx.emitRewrite(jumpRef, MicroInstrOpcode::JumpCond, newOps);
         return true;
     }
@@ -396,11 +392,8 @@ namespace InstructionCombine
     // guard's jump over its report, so a proof that reads a guard's outcome stays a guard's.
     bool tryResolveDominatedOverflowGuard(Context& ctx, MicroInstrRef opRef, const MicroInstr& opInst)
     {
-        if (!ctx.ssa || !ctx.builder)
-            return false;
-
         const MicroInstrOperand* ops = opInst.ops(*ctx.operands);
-        if (!ops || opInst.op != MicroInstrOpcode::OpBinaryRegImm || !ops[0].reg.isVirtualInt() || ops[3].hasWideImmediateValue())
+        if (!ops[0].reg.isVirtualInt() || ops[3].hasWideImmediateValue())
             return false;
         const bool isAdd = ops[2].microOp == MicroOp::Add;
         if (!isAdd && ops[2].microOp != MicroOp::Subtract)
@@ -445,7 +438,7 @@ namespace InstructionCombine
             if (!def.valid())
                 break;
             valueIds.push_back(def.valueId);
-            if (def.isPhi || !def.inst || def.inst->op != MicroInstrOpcode::LoadRegReg)
+            if (!def.isInstruction(MicroInstrOpcode::LoadRegReg))
                 break;
             const MicroInstrOperand* copyOps = def.inst->ops(*ctx.operands);
             if (!copyOps || !copyOps[1].reg.isVirtualInt() || getNumBits(copyOps[2].opBits) < getNumBits(bits))
@@ -503,8 +496,7 @@ namespace InstructionCombine
         if (!proven || !ctx.claimAll({jumpRef}))
             return false;
 
-        MicroInstrOperand newOps[3] = {jumpOps[0], jumpOps[1], jumpOps[2]};
-        newOps[0].cpuCond           = MicroCond::Unconditional;
+        const auto newOps = MicroOperands::with<3>(jumpOps, 0, MicroCond::Unconditional);
         ctx.emitRewrite(jumpRef, MicroInstrOpcode::JumpCond, newOps);
         return true;
     }
@@ -625,7 +617,7 @@ namespace InstructionCombine
     // later, so nothing of it is left behind.
     bool tryDropFrameWriteGuard(Context& ctx, MicroInstrRef callRef, const MicroInstr& callInst)
     {
-        if (!callInst.frameWriteGuard || !ctx.ssa)
+        if (!callInst.frameWriteGuard)
             return false;
 
         // Address, size, source location and the module's extent cache.
@@ -668,7 +660,7 @@ namespace InstructionCombine
     // nothing but pure functions, so a call to it observes no borrow either.
     void runDropUnobservedBorrows(Context& ctx, const FlatKeyMap<uint32_t>& borrowArgs)
     {
-        if (borrowArgs.empty() || !ctx.builder || !ctx.passContext || !ctx.passContext->taskContext || !ctx.passContext->taskContext->hasCompiler())
+        if (borrowArgs.empty() || !ctx.passContext->hasCompiler())
             return;
 
         struct BorrowCall

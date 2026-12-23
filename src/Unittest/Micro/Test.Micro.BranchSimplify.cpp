@@ -3831,6 +3831,77 @@ SWC_TEST_BEGIN(BranchSimplify_FloatSelectOfComparedValues_BecomesMinMax)
 }
 SWC_TEST_END()
 
+// if (v > bound) v = bound is minss bound, v, whether the arm copies the compared register or loads the
+// constant again. A value that enters the line from elsewhere may be carried by a loop, and keeps its
+// branch, as does the test that equality passes.
+SWC_TEST_BEGIN(BranchSimplify_FloatClamp_BecomesMinMax)
+{
+    struct Shape
+    {
+        MicroCond skip;
+        bool      boundFirst;
+        bool      reloads;
+        uint64_t  armConstant;
+        bool      definesValue;
+        MicroOp   expected; // Move when the branch must stay
+    };
+    constexpr Shape shapes[] = {
+        {MicroCond::BelowOrEqual, false, false, 0, true, MicroOp::FloatMin},
+        {MicroCond::BelowOrEqual, true, false, 0, true, MicroOp::FloatMax},
+        {MicroCond::Above, false, false, 0, true, MicroOp::FloatMax},
+        {MicroCond::Above, true, false, 0, true, MicroOp::FloatMin},
+        {MicroCond::BelowOrEqual, false, true, 0x437F0000, true, MicroOp::FloatMin},
+        {MicroCond::BelowOrEqual, false, true, 0x437E0000, true, MicroOp::Move},
+        {MicroCond::Below, false, false, 0, true, MicroOp::Move},
+        {MicroCond::BelowOrEqual, false, false, 0, false, MicroOp::Move},
+    };
+    constexpr MicroReg value  = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg bound  = MicroReg::virtualFloatReg(2);
+    constexpr MicroReg loaded = MicroReg::virtualFloatReg(3);
+    const auto&        conv   = CallConv::get(CallConvKind::Swag);
+    for (const Shape& shape : shapes)
+    {
+        MicroBuilder builder(ctx);
+        const auto   join = builder.createLabel();
+        const auto   loop = builder.createLabel();
+        builder.emitLoadRegReg(value, conv.floatArgRegs[0], MicroOpBits::B32);
+        if (!shape.definesValue)
+            builder.placeLabel(loop);
+        builder.emitLoadRegImm(bound, ApInt(0x437F0000, 32), MicroOpBits::B32);
+        builder.emitCmpRegReg(shape.boundFirst ? bound : value, shape.boundFirst ? value : bound, MicroOpBits::B32);
+        builder.emitJumpToLabel(shape.skip, MicroOpBits::B32, join);
+        if (shape.reloads)
+            builder.emitLoadRegImm(loaded, ApInt(shape.armConstant, 32), MicroOpBits::B32);
+        builder.emitLoadRegReg(value, shape.reloads ? loaded : bound, MicroOpBits::B32);
+        builder.placeLabel(join);
+        if (!shape.definesValue)
+        {
+            builder.emitOpBinaryRegImm(conv.intArgRegs[1], ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, loop);
+        }
+        builder.emitLoadRegReg(conv.floatReturn, value, MicroOpBits::B32);
+        builder.emitRet();
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroBranchSimplifyPass>(builder));
+
+        MicroOp found = MicroOp::Move;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op != MicroInstrOpcode::OpBinaryRegRegReg)
+                continue;
+            found = ops[4].microOp;
+            // The first operand is the one a strict order keeps, and the second the answer to a NaN.
+            if (ops[0].reg != value || ops[1].reg != (shape.skip == MicroCond::Above ? value : bound))
+                return Result::Error;
+        }
+        const uint32_t jumps = (shape.expected == MicroOp::Move ? 1u : 0u) + (shape.definesValue ? 0u : 1u);
+        if (found != shape.expected || countConditionalJumps(builder) != jumps)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // x >= y ? x : y keeps x on equal values, which maxss would not.
 SWC_TEST_BEGIN(BranchSimplify_FloatSelectOnNonStrictTest_Kept)
 {

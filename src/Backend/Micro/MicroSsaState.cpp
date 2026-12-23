@@ -284,9 +284,6 @@ const MicroSsaState* MicroSsaState::ensureFor(const MicroPassContext& context, M
     {
         if (!context.ssaState->isValid())
         {
-            if (!context.builder || !context.instructions || !context.operands)
-                return nullptr;
-
             context.ssaState->build(*context.builder, *context.instructions, *context.operands, context.encoder);
             if (stats)
                 ++stats->ssaBuilds;
@@ -294,9 +291,6 @@ const MicroSsaState* MicroSsaState::ensureFor(const MicroPassContext& context, M
 
         return context.ssaState;
     }
-    if (!context.builder || !context.instructions || !context.operands)
-        return nullptr;
-
     if (!localState.isValid())
     {
         localState.build(*context.builder, *context.instructions, *context.operands, context.encoder);
@@ -431,7 +425,11 @@ bool MicroSsaState::sameValueAt(const MicroReg reg, const MicroInstrRef first, c
 
 MicroSsaState::ReachingDef MicroSsaState::reachingDef(const MicroReg reg, const MicroInstrRef beforeInstRef) const
 {
-    const uint32_t valueId = reachingValueId(reg, beforeInstRef);
+    return definition(reachingValueId(reg, beforeInstRef));
+}
+
+MicroSsaState::ReachingDef MicroSsaState::definition(const uint32_t valueId) const
+{
     if (valueId == K_INVALID_VALUE)
         return {};
 

@@ -158,12 +158,12 @@ private func sharedSegmentCount()->u64 fail
     let replacementFresh = expect source.grabInto(ref image, copyUnchanged: false)
     Swag.require(not replacementFresh and image.width == 320 and image.height == 240,
                  "a replacement target should receive the cached X11 frame")
-    Swag.require(Memory.compare(image.pixels.storage(), source.pictures[0].pixels.storage(), image.byteCount) == 0)
+    Swag.require(Memory.compare(image.pixels.storage(), source.last.pixels.storage(), image.byteCount) == 0)
 
     Memory.set(image.pixels.storage(), 0xA5, image.byteCount)
     let copiedFresh = expect source.grabInto(ref image)
     Swag.require(not copiedFresh and
-                 Memory.compare(image.pixels.storage(), source.pictures[0].pixels.storage(), image.byteCount) == 0,
+                 Memory.compare(image.pixels.storage(), source.last.pixels.storage(), image.byteCount) == 0,
                  "default unchanged grabs should copy the cached frame")
 
     let capture = source.sources[0].capture.nativeConnection()

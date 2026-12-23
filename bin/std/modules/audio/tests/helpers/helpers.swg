@@ -40,6 +40,20 @@ func audioTempPath(label, extension: string)->String
     return Path.combine(Env.getSpecialDirectory(.Temp), fileName)
 }
 
+// Tells the files of this test run from those of another one.
+private var g_TempRun: Guid128
+
+// Names the same file at each call of a test run, for a test that writes it again and again.
+func audioRunTempPath(label, extension: string)->String
+{
+    if g_TempRun == Guid128{}
+    {
+        g_TempRun = Guid128.random()
+    }
+
+    return Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("audio-%-%.%", label, g_TempRun, extension))
+}
+
 // Collects the complete interleaved PCM16 stream through the sound file decoder.
 func audioDecodeSoundPcm16(sound: *const SoundFile)->Array!{s16} fail
 {
@@ -73,4 +87,25 @@ private func testSourceRoot()->String
 {
     let helpersDir = Path.directoryName(#curlocation.fileName)
     return unwrap Path.directoryName(helpersDir)
+}
+
+// Returns the power of one frequency in one channel of interleaved PCM16, measured by correlation.
+func audioTonePower(samples: [*] const s16,
+                    firstFrame,
+                    frameCount,
+                    channels,
+                    channel: u64,
+                    frequency: f64,
+                    sampleRate = 48_000.0_f64)->f64
+{
+    var real, imaginary: f64
+    for frame in frameCount
+    {
+        let angle = 2.0 * Math.ConstF64.Pi * frequency * cast(f64, frame) / sampleRate
+        let value = cast(f64, samples[(firstFrame + frame) * channels + channel])
+        real      += value * Math.cos(angle)
+        imaginary -= value * Math.sin(angle)
+    }
+
+    return real * real + imaginary * imaginary
 }

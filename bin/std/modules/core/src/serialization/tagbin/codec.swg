@@ -215,9 +215,7 @@ namespace TagBin
     private func appendLittleEndian!{T}(output: *Array!{u8}, value: T) fail
     {
         try ensureOutputCapacity(output, #sizeof(T))
-        var stream = ByteStream.openWrite(output)
-        stream.setPosition(output.count)
-        stream.writeLittleEndian(value)
+        output.addLittleEndian(value)
     }
 
     // Writes scalars with known payload lengths; compound values keep the backpatch path.

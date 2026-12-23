@@ -134,6 +134,47 @@ namespace
         return false;
     }
 
+    // A struct whose lifecycle runs at least this many calls is dropped, copied and moved through
+    // its wrapper. Every place that ends the life of a value holds the whole expansion otherwise,
+    // and a function has one such place per exit. Below that, the wrapper costs as much as it saves.
+    constexpr uint32_t K_SHARED_LIFECYCLE_MIN_CALLS = 3;
+
+    // Counts the calls the expanded lifecycle of a type makes, up to K_SHARED_LIFECYCLE_MIN_CALLS.
+    uint32_t countLifecycleCalls(const TaskContext& ctx, TypeRef typeRef, const SpecOpKind kind)
+    {
+        if (typeRef.isInvalid())
+            return 0;
+
+        const TypeInfo& type = ctx.typeMgr().get(typeRef).unwrapAliasTypeOrSelf(ctx);
+        if (type.isArray())
+        {
+            const uint64_t elements = std::min<uint64_t>(type.arrayTotalElementCount(), K_SHARED_LIFECYCLE_MIN_CALLS);
+            const uint64_t calls    = elements ? elements * countLifecycleCalls(ctx, type.payloadArrayElemTypeRef(), kind) : 0;
+            return static_cast<uint32_t>(std::min<uint64_t>(calls, K_SHARED_LIFECYCLE_MIN_CALLS));
+        }
+
+        uint32_t calls = 0;
+        if (type.isAggregate())
+        {
+            for (const TypeRef fieldTypeRef : type.payloadAggregate().types)
+                calls = std::min(calls + countLifecycleCalls(ctx, fieldTypeRef, kind), K_SHARED_LIFECYCLE_MIN_CALLS);
+        }
+        else if (type.isStruct())
+        {
+            const SymbolStruct& ownerStruct = type.payloadSymStruct();
+            calls                           = hasDirectLifecycle(ctx, ownerStruct, kind) ? 1 : 0;
+            for (const SymbolVariable* field : ownerStruct.fields())
+            {
+                if (calls == K_SHARED_LIFECYCLE_MIN_CALLS)
+                    break;
+                if (field)
+                    calls = std::min(calls + countLifecycleCalls(ctx, field->typeRef(), kind), K_SHARED_LIFECYCLE_MIN_CALLS);
+            }
+        }
+
+        return calls;
+    }
+
     Result addTypeCallDependenciesRec(Sema& sema, TypeRef typeRef, const SpecOpKind kind, RefSet<TypeRef>& visited, const bool observesEffects = true)
     {
         // None denotes implicit default initialization, which has no special operator.
@@ -228,6 +269,11 @@ namespace
 
         if (direct && sema.isCurrentFunction())
             sema.currentFunction()->addLoweringDependency(direct, observesEffects);
+
+        // Lowering may call the wrapper in place of the operators, which stay the ones whose
+        // effects the caller observes.
+        if (!defaultInit && sema.isCurrentFunction())
+            sema.currentFunction()->addLoweringDependency(SemaSpecOp::sharedLifecycleWrapper(sema.ctx(), owner, kind), false);
 
         for (const SymbolVariable* field : owner.fields())
         {
@@ -511,9 +557,7 @@ namespace
         if (!node || node->nodeBodyRef.isInvalid())
             return;
 
-        SmallVector<AstNodeRef> children;
-        sema.node(node->nodeBodyRef).collectChildrenFromAst(children, sema.ast());
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node->nodeBodyRef))
             collectGeneratedOperatorFieldNamesFromNode(sema, childRef, outFields);
     }
 
@@ -1238,9 +1282,7 @@ namespace
             }
         }
 
-        SmallVector<AstNodeRef> children;
-        generatedSema.node(nodeRef).collectChildrenFromAst(children, generatedSema.ast());
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : generatedSema.ast().childrenOf(nodeRef))
             SWC_RESULT(attachDeclaredGeneratedImpls(sema, generatedSema, childRef, ownerStruct, outAttached));
 
         return Result::Continue;
@@ -1409,6 +1451,53 @@ bool SemaSpecOp::typeHasLifecycle(TaskContext& ctx, TypeRef typeRef, SpecOpKind 
 {
     WalkPath<TypeRef> visiting;
     return typeHasLifecycleRec(ctx, typeRef, kind, visiting);
+}
+
+const SymbolFunction* SemaSpecOp::sharedLifecycleWrapper(const TaskContext& ctx, const SymbolStruct& ownerStruct, const SpecOpKind kind)
+{
+    const SymbolFunction* direct  = nullptr;
+    const SymbolFunction* wrapper = nullptr;
+    switch (kind)
+    {
+        case SpecOpKind::OpDrop:
+            direct  = ownerStruct.opDrop();
+            wrapper = ownerStruct.effectiveOpDrop(ctx);
+            break;
+        case SpecOpKind::OpPostCopy:
+            direct  = ownerStruct.opPostCopy();
+            wrapper = ownerStruct.effectiveOpPostCopy(ctx);
+            break;
+        case SpecOpKind::OpPostMove:
+            direct  = ownerStruct.opPostMove();
+            wrapper = ownerStruct.effectiveOpPostMove(ctx);
+            break;
+        default:
+            SWC_UNREACHABLE();
+    }
+
+    // Without a field to run, the operator is its own wrapper.
+    if (!wrapper || wrapper == direct)
+        return nullptr;
+
+    uint32_t            calls     = direct ? 1 : 0;
+    uint32_t            members   = calls;
+    const SymbolStruct* onlyChild = nullptr;
+    for (const SymbolVariable* field : ownerStruct.fields())
+    {
+        const uint32_t fieldCalls = field ? countLifecycleCalls(ctx, field->typeRef(), kind) : 0;
+        if (!fieldCalls)
+            continue;
+
+        const TypeInfo& fieldType = ctx.typeMgr().get(field->typeRef()).unwrapAliasTypeOrSelf(ctx);
+        onlyChild                 = fieldType.isStruct() ? &fieldType.payloadSymStruct() : nullptr;
+        calls += fieldCalls;
+        members++;
+    }
+
+    // A struct that only holds another one runs the wrapper of that one.
+    if (calls < K_SHARED_LIFECYCLE_MIN_CALLS || (members == 1 && onlyChild && !ownerStruct.isTagged()))
+        return nullptr;
+    return wrapper;
 }
 
 Result SemaSpecOp::addLifecycleCallDependencies(Sema& sema, TypeRef typeRef, SpecOpKind kind)

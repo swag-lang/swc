@@ -7,8 +7,8 @@
 #include "Compiler/CodeGen/Core/CodeGenBinaryValueCall.h"
 #include "Compiler/CodeGen/Core/CodeGenCallHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenCompareHelpers.h"
-#include "Compiler/CodeGen/Core/CodeGenIntegerConversion.h"
 #include "Compiler/CodeGen/Core/CodeGenMemoryHelpers.h"
+#include "Compiler/CodeGen/Core/CodeGenScalarConversion.h"
 #include "Compiler/CodeGen/Core/CodeGenStructHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenTypeHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenVectorHelpers.h"
@@ -154,7 +154,7 @@ namespace
         const MicroOpBits srcBits = CodeGenTypeHelpers::compareBits(srcType, codeGen.ctx());
         const MicroOpBits dstBits = CodeGenTypeHelpers::compareBits(dstType, codeGen.ctx());
 
-        CodeGenIntegerConversion::tryConvertScalarOperand(codeGen, outReg, {&srcType, srcBits}, {&dstType, dstBits}, dstTypeRef);
+        CodeGenScalarConversion::tryConvertScalarOperand(codeGen, outReg, {&srcType, srcBits}, {&dstType, dstBits}, dstTypeRef);
     }
 
     void materializeCompareOperand(MicroReg& outReg, CodeGen& codeGen, const CodeGenNodePayload& operandPayload, TypeRef operandTypeRef, TypeRef compareTypeRef)
@@ -717,9 +717,7 @@ namespace
 
                 builder.emitOpBinaryRegImm(leftCursor.reg, ApInt(16, 64), MicroOp::Add, MicroOpBits::B64);
                 builder.emitOpBinaryRegImm(rightCursor.reg, ApInt(16, 64), MicroOp::Add, MicroOpBits::B64);
-                builder.emitOpBinaryRegImm(counterReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-                builder.emitCmpRegImm(counterReg, ApInt(0, 64), MicroOpBits::B64);
-                builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, loopLabel);
+                CodeGenMemoryHelpers::emitCountdownJump(builder, counterReg, loopLabel);
 
                 offset += chunkCount * 16;
             }
@@ -859,9 +857,7 @@ namespace
 
         builder.emitOpBinaryRegImm(leftCursor.reg, ApInt(part.size, 64), MicroOp::Add, MicroOpBits::B64);
         builder.emitOpBinaryRegImm(rightCursor.reg, ApInt(part.size, 64), MicroOp::Add, MicroOpBits::B64);
-        builder.emitOpBinaryRegImm(counterReg, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
-        builder.emitCmpRegImm(counterReg, ApInt(0, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, loopLabel);
+        CodeGenMemoryHelpers::emitCountdownJump(builder, counterReg, loopLabel);
         return Result::Continue;
     }
 

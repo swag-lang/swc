@@ -110,7 +110,7 @@ private func decodeFirstSequenceImage(bytes: [..] const u8, options: DecodeOptio
     defer Memory.delete(decoder)
     let reader: IDecoder = decoder
     let info = try reader.open(ref source)
-    if decoder.video.kind != PictureHevc
+    if decoder.video.kind != PictureKind.Hevc
     {
         fail UnsupportedFormatError{"HEIF image sequence requires an HEVC picture track"}
     }

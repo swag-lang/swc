@@ -196,28 +196,12 @@ CodeGenStructHelpers::StructLikeFieldLayout CodeGenStructHelpers::structLikeFiel
     if (fieldIndex < cursor.nextFieldIndex)
         cursor = {};
 
-    uint64_t offset = cursor.offset;
-    for (size_t i = cursor.nextFieldIndex; i <= fieldIndex; i++)
-    {
-        const TypeRef   fieldTypeRef = fieldTypes[i];
-        const TypeInfo& fieldType    = codeGen.typeMgr().get(fieldTypeRef);
-        const uint32_t  fieldAlign   = std::max<uint32_t>(fieldType.alignOf(codeGen.ctx()), 1);
-        const uint64_t  fieldSize    = fieldType.sizeOf(codeGen.ctx());
-        if (fieldSize)
-            offset = ((offset + static_cast<uint64_t>(fieldAlign) - 1) / static_cast<uint64_t>(fieldAlign)) * static_cast<uint64_t>(fieldAlign);
+    AggregateLayout::Field field;
+    while (cursor.nextFieldIndex <= fieldIndex)
+        field = cursor.layout.place(codeGen.ctx(), codeGen.typeMgr().get(fieldTypes[cursor.nextFieldIndex++]));
 
-        if (i == fieldIndex)
-        {
-            SWC_ASSERT(offset <= std::numeric_limits<uint32_t>::max());
-            cursor.nextFieldIndex = i + 1;
-            cursor.offset         = offset + fieldSize;
-            return {.typeRef = fieldTypeRef, .offset = static_cast<uint32_t>(offset)};
-        }
-
-        offset += fieldSize;
-    }
-
-    SWC_UNREACHABLE();
+    SWC_ASSERT(field.offset <= std::numeric_limits<uint32_t>::max());
+    return {.typeRef = fieldTypes[fieldIndex], .offset = static_cast<uint32_t>(field.offset)};
 }
 
 // Whether a destructured source is a named value that keeps its fields, rather than a temporary

@@ -6,6 +6,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/RuntimeAllocator.h"
 #include "Compiler/CodeGen/Core/CodeGen.h"
+#include "Compiler/CodeGen/Core/CodeGenConstantHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenExprView.h"
 #include "Compiler/CodeGen/Core/CodeGenFunctionHelpers.h"
 #include "Compiler/CodeGen/Core/CodeGenGlobalVariablePayload.h"
@@ -1444,11 +1445,8 @@ namespace
 
             builder.emitLoadMemReg(anyEntryReg, offsetof(Runtime::Any, value), valuePtrReg, MicroOpBits::B64);
 
-            const ConstantValue& typeInfoCst = codeGen.cstMgr().get(info.typeInfoCstRef);
-            SWC_ASSERT(typeInfoCst.isValuePointer());
-
             const MicroReg typeInfoReg = codeGen.nextVirtualIntRegister();
-            builder.emitLoadRegPtrReloc(typeInfoReg, typeInfoCst.getValuePointer(), info.typeInfoCstRef);
+            CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, typeInfoReg, info.typeInfoCstRef);
             builder.emitLoadMemReg(anyEntryReg, offsetof(Runtime::Any, type), typeInfoReg, MicroOpBits::B64);
         }
 

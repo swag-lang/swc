@@ -148,62 +148,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   and a stale file is refused.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.
 
-### compiler.frontend.021 — A macro local captures a name of the caller through a nested macro
-
-- Evidence: an `outer` macro that takes `stmt: #code(value: s32)`, declares `let hidden = "macro local"`
-  and forwards the block with `inner() #code(v) { #inject(stmt, value = v) }` makes the caller's
-  `outer() { let x: s32 = hidden + value }`, where `hidden` is an `s32` parameter of the caller, read
-  the string: `binary operator '+' cannot be applied to types 'string' and 's32'`. An `opVisit` that
-  forwards its block the same way fails too. Injecting the block without the inner macro is right.
-- Next: find why the caller scope of a `#code` payload is replaced by the outer macro's scope when
-  a second macro injects it, and add both forms to `bin/unittests/native/inline`.
-- Done when: names of a caller block resolve in the caller at any depth of macro forwarding.
-
-### compiler.frontend.022 — Explicit generic arguments stop at the first overload whose `where` fails
-
-- Evidence: `func bound!{T}(e: *const T)->*const T where #typeof(#type T).kind == .Struct` and
-  `func bound!{T}(e: *const T)->T where #typeof(#type T).kind != .Struct` exclude each other. The calls
-  `bound(ref a)` and `bound(ref s)`, which infer `T`, choose the right one. `bound!{s32}(ref a)` reports
-  `cannot use function 'bound' because its 'where' constraint evaluated to false`.
-- Next: treat a failed constraint as a rejected candidate when the generic arguments are written,
-  as inference does, and report it only when no candidate is left.
-- Done when: explicit and inferred arguments select the same overload.
-
-### compiler.frontend.023 — A value given as a generic type argument stops without a diagnostic
-
-- Evidence: with `func apply!{T}(value: T)->T => value`, the call `apply!(4_s32, 5)` ends on
-  `cmd_err_job_failed_silently` ("job 'Sema' returned an error without a diagnostic"), placed on the
-  callee, on every run. The same call without `!` is accepted or diagnosed normally. A function
-  literal among the arguments gives the same report.
-- Next: find where resolving explicit generic arguments returns `Result::Error` for a value in the
-  place of a type, and report the argument, the generic parameter it stands for, and the form that
-  passes values. Add a fixture under `bin/unittests/errors/sema`.
-- Done when: the call has one located diagnostic and no internal compiler error.
-- Related: compiler.frontend.015.
-
-### compiler.frontend.024 — An inlined receiver is resolved again in the caller in devmode
-
-- Evidence: in the devmode configuration, `if not .state.grid.at(column, 1).usesReferences()`, where
-  both methods are inline and `at` returns `.blocks.storage() + index`, reports
-  `sema_err_auto_scope_missing_struct_member: struct 'Tile' has no field 'blocks'` when the enclosing
-  loop variable is an argument of `at`. The release configuration accepts it, and `-j 1` changes
-  nothing. Small copies of the shape pass. A trace shows the receiver bound as an implicit cast around
-  the already inlined `at` in both failing calls of the AV1 decoder. The decoder stores the result of
-  `at` in a local first.
-- Next: in the receiver branch of the argument binding of `SemaInline.cpp`, rebuild the cast around the
-  original call as `bindingInlineArgumentRef` does for the other arguments, and check that the
-  receiver is still evaluated once. Reduce the AV1 shape to a test under `bin/unittests/native/inline`.
-- Done when: a chained inline call compiles alike in both configurations.
-
-### compiler.frontend.026 — Keep a bit cast passed to an inlined function
-
-- Evidence: `toInt(cast #bit(f32, Math.byteSwap(bits)))`, where `toInt(sample: f32)` is a small private
-  function and `bits` a `u32`, converts the integer value to `f32` instead of reinterpreting it: bytes
-  3F 00 00 00 give 32767 instead of 16384. Storing the swapped value in a variable first is correct.
-- Next: reduce the case without Core and check the substitution of an argument that is a bit cast of an
-  inlined call.
-- Done when: the direct and the stored form agree in JIT and native tests, in both configurations.
-
 ### compiler.frontend.027 — An inlined argument is sometimes not a value
 
 - Evidence: on 2026-12-22 one Release build of Prism on Windows, with four other builds running, stopped on
@@ -218,15 +162,51 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: make the diagnostic of this case print the payload kind and flags of the node, then repeat
   `sema --rebuild-module` on Prism with several `--num-cores` values until it occurs again.
 - Done when: the cause is found and a test forces the job order that exposes it.
-- Related: compiler.frontend.024, compiler.frontend.026.
 
-### compiler.frontend.028 — Give a mixed float array literal a type that does not depend on its values
+### compiler.frontend.029 — An anonymous record in a non-copyable generic struct is itself non-copyable
 
-- Evidence: `let c = [0.5_f32, 0.25]` holds `f32`, `let c = [0.5_f32, 0.35]` holds `f64`: an unsuffixed
-  literal takes the type of its neighbors only when `f32` holds it exactly. `0.5_f32 + 0.35` is `f32`
-  in both cases. `let x: f32 = c[1]` then fails with `sema_err_cannot_cast` for one value and
-  compiles for the other, and a loop over the literal may compute in `f64` unnoticed.
-- Next: type the elements of an array literal as the operands of a binary operation are, and state
-  the rule in the reference beside the deduction of array types.
-- Done when: the element type follows from the types of the elements alone, with a sema test on an
-  inexact value.
+- Evidence: in the Video module, `FrameLanes!{F, Capacity}`, marked `#[Swag.NoCopy]`, held a field
+  `queue: [Capacity] {lane: u32, rank: u64}`. `let oldest = .queue[.head]` was refused with
+  `sema_err_cannot_copy_nocopy`, naming the type `{lane: u32, rank: u64}`. A named private struct
+  with the same two fields compiles; `src/decode/framelanes.swg` uses `QueuedLane` for that reason.
+- Lead: six reductions outside the module all compiled, so the order of the semantic jobs may matter.
+  The attribute frame of the generic struct may still be current when its instantiation declares
+  the anonymous one; see the attribute handling in `Sema.Attributes.cpp` and `Sema.Struct.cpp`.
+- Impact: a correct program is rejected, and the message blames a type that has no attribute.
+- Next: put the anonymous record back in `framelanes.swg` to reproduce, then print the attribute flags of
+  the anonymous struct where it is declared.
+- Done when: the anonymous record compiles there and a native test covers the shape.
+
+### compiler.frontend.030 — A method named without a call crashes the compiler as a variadic argument
+
+- Evidence: the published Linux Release compiler stops with a segmentation fault after `sema ok` on this
+  program. Passed to a `u32` parameter, the same expression is refused with a diagnostic.
+
+  ```swag
+  struct Rate { value: u32 }
+  impl Rate { mtd const numerator()->u32 => .value }
+  func sink(values: ...)->u64 => values.count
+  #main { let rate: Rate; Swag.require(sink(rate.numerator) == 1) }
+  ```
+
+- Impact: forgetting the parentheses in a `Format.toString` argument crashes the build without a location.
+  Through `let x = rate.numerator`, the same argument compiles: `x` is a function that has lost `rate`,
+  and the program crashed when it formatted such a value.
+- Next: refuse a method reached through a value and not called as a variadic argument, and decide whether
+  an untyped `let` may drop the receiver without a message.
+- Done when: the program above gets a diagnostic that suggests the call, with a sema test.
+
+### compiler.frontend.031 — A returned conditional leaks the fields of its aggregate arm
+
+- Evidence: with `struct H { p: maybe *u32 }` counting its owners in `opPostCopy` and `opDrop`, and
+  `struct W { h: H }`, a function `=> e ? {} : {H.make(c)}` answers a value counted twice, and one
+  owner is never dropped. `return e ? W{} : W{H.make(c)}` and `e ? {} : {h}` with a local `h` do the
+  same. The count is right when the arm is a call, moves its field (`{#move h}`), when the
+  conditional initializes a local first, or when an `if` returns each value.
+- Lead: the arm is built in a temporary, copied into the return storage, and the temporary is left
+  without its drop.
+- Impact: silent leaks, and a shared owner that never looks unique again. `slidetheme.swg:99` of Swag
+  Scope has the shape.
+- Next: compare the lowering of the returned conditional with that of the initialized local, which is
+  correct.
+- Done when: a native test counts the owners of every form above, in both configurations.

@@ -108,6 +108,7 @@ public struct Voice
         decodedBuffers:    [NumDecodedBuffers] Array!{u8}     // Decoded buffers rotated while streaming.
         decodedBufferIdx:  u32                 // Buffer the mixing thread reads next.
         streamPacketIdx:   u64                 // Next compressed packet in playback order.
+        packetCodecEnd:    u64                 // First packet that `packetCodec` is not set up for.
         seekDiscardFrames: u32                 // Leading decoded frames omitted after a seek.
         decodedCapacity:   u64                 // Bytes each decoded buffer holds, enough for the largest packet.
 
@@ -130,11 +131,7 @@ impl Voice
         .streamPacketIdx   = 0
         .seekDiscardFrames = 0
         .decodedCapacity   = 0
-        for i in .routingBusCount
-        {
-            .routingBuses[i] = null
-        }
-
+        Memory.clear(ref .routingBuses, #sizeof(.routingBuses))
         .routingBusCount   = 0
         .playbackBaseFrame = 0
         .nativeFrameOrigin = 0
@@ -161,6 +158,72 @@ impl Voice
     {
         let oldState = Atomic.logicOr(cast(*u32, ref .state), cast(u32, VoiceState.PendingDestroy))
         return (oldState & cast(u32, VoiceState.PendingDestroy)) == 0
+    }
+
+    // The native part of the voice. A voice without a handle has none.
+
+    mtd createNative() fail => try g_Driver.backend!.createVoice(me)
+
+    mtd destroyNative()
+    {
+        if .handle
+        {
+            g_Driver.backend!.destroyVoice(me)
+            .handle = null
+        }
+    }
+
+    mtd updateNative()->bool fail
+    {
+        Sync.scopedLock(ref .dataMutex)
+        return try g_Driver.backend!.feedVoice(me)
+    }
+
+    mtd playNative() fail => try g_Driver.backend!.startVoice(me, 0)
+
+    mtd stopNative() fail => try g_Driver.backend!.stopVoice(me, 0)
+
+    // Discards backend buffers after a full stop. Pause deliberately does not call this.
+    mtd resetNative() fail => try g_Driver.backend!.flushVoice(me)
+
+    mtd playedFramesNative()->u64 => g_Driver.backend!.playedFrames(me)
+
+    // Returns the buses that receive this voice. An empty route is the mastering output.
+    mtd const route()->[..] const (*Bus) => Swag.makeSlice(cast([*] const (*Bus), .routingBuses.buffer), .routingBusCount)
+
+    // Checks that the voice can play with `pan` on `route`.
+    private mtd checkPan(pan: f32, route: [..] const (*Bus)) fail
+    {
+        if pan == 0
+        {
+            return
+        }
+
+        let sourceChannels = .file!.numChannels()
+        if sourceChannels == 0 or sourceChannels > 2
+        {
+            fail BadParameterError{"stereo pan supports mono and stereo sources"}
+        }
+
+        var isStereo = route.count != 0 or g_Driver.backend!.outputChannels() == 2
+        for bus in route where bus.channelCount != 2
+        {
+            isStereo = false
+        }
+
+        if not isStereo
+        {
+            fail BadParameterError{"stereo pan requires a stereo output route"}
+        }
+    }
+
+    // Applies `pan`, unless the voice is and stays centered.
+    private mtd applyPan(pan: f32, batchId: u32) fail
+    {
+        if pan != 0 or .panValue != 0
+        {
+            try g_Driver.backend!.setPan(me, pan, batchId)
+        }
     }
 }
 
@@ -225,7 +288,7 @@ public impl Voice
         voice.createFlags       = createFlags
         voice.seekDiscardFrames = cast(u32, file.leadingTrim)
 
-        try voice.createNative(createFlags)
+        try voice.createNative()
         g_Driver.updateVoice(voice, .Register)
 
         return voice
@@ -251,10 +314,16 @@ public impl Voice
     // [[Audio.VoicePlayFlags.DestroyOnStop]] for automatic cleanup, or call
     // [[Audio.Voice.destroy]] explicitly. Calling this while already playing
     // has no effect.
+    // Fails with [[Core.Errors.BadParameterError]] when the voice is not valid.
     mtd play(playFlags = VoicePlayFlags.None) fail
     {
         .dataMutex.lock()
         defer .dataMutex.unlock()
+        if not .handle
+        {
+            fail BadParameterError{"voice is not valid"}
+        }
+
         if .hasState(.Playing)
         {
             return
@@ -444,6 +513,37 @@ public impl Voice
     // Returns whether the voice is currently marked as playing.
     mtd isPlaying()->bool => .handle != null and .hasState(.Playing)
 
+    // Sets this voice's linear gain.
+    //
+    // Finite `volume` values are clamped to the range `0` through `1`; non-finite values fail
+    // with [[Core.Errors.BadParameterError]]. `batchId` is forwarded to backends that support
+    // deferred operation sets.
+    mtd setVolume(volume: f32, batchId: u32 = 0) fail
+    {
+        if not .handle
+        {
+            fail BadParameterError{"voice is not valid"}
+        }
+
+        if not Math.isFinite(volume)
+        {
+            fail BadParameterError{"voice volume must be finite"}
+        }
+
+        try g_Driver.backend!.setVolume(.handle, Math.clamp(volume, 0, 1), batchId)
+    }
+
+    // Returns this voice's current linear gain.
+    mtd volume()->f32 fail
+    {
+        if not .handle
+        {
+            fail BadParameterError{"voice is not valid"}
+        }
+
+        return g_Driver.backend!.volume(.handle)
+    }
+
     // Sets this voice's gain in decibels.
     //
     // `batchId` is forwarded to backends that support deferred operation sets.
@@ -471,8 +571,8 @@ public impl Voice
         }
 
         let clamped = Math.clamp(pan, -1, 1)
-        try .validatePanCurrentRouteNative(clamped)
-        try .setPanNative(clamped, batchId)
+        try .checkPan(clamped, .route())
+        try .applyPan(clamped, batchId)
         .panValue = clamped
     }
 
@@ -485,5 +585,79 @@ public impl Voice
         }
 
         return .panValue
+    }
+
+    // Sets the playback frequency ratio.
+    //
+    // `1` preserves the source pitch, values below `1` lower it, and values
+    // above `1` raise it. Create the voice with
+    // [[Audio.VoiceCreateFlags.PitchControl]] before changing this value.
+    // The ratio must be finite and greater than zero.
+    mtd setFrequencyRatio(ratio: f32, batchId: u32 = 0) fail
+    {
+        if not .handle
+        {
+            fail BadParameterError{"voice is not valid"}
+        }
+
+        if not Math.isFinite(ratio) or ratio <= 0
+        {
+            fail BadParameterError{"frequency ratio must be finite and greater than zero"}
+        }
+
+        if not .createFlags.has(.PitchControl)
+        {
+            fail BadParameterError{"voice was created without pitch control"}
+        }
+
+        try g_Driver.backend!.setFrequencyRatio(me, ratio, batchId)
+    }
+
+    // Returns the current playback frequency ratio.
+    mtd frequencyRatio()->f32 fail
+    {
+        if not .handle
+        {
+            fail BadParameterError{"voice is not valid"}
+        }
+
+        return g_Driver.backend!.frequencyRatio(me)
+    }
+
+    // Replaces the buses that receive this voice.
+    //
+    // An empty slice routes directly to the mastering output. Every bus must be
+    // valid and must outlive this routing relationship.
+    // If the backend installs the new route but fails while reapplying the current pan,
+    // the route remains changed and some destinations may have received the new pan. Retry
+    // [[Audio.Voice.setPan]] after handling the error to apply the current pan to every route.
+    mtd setRouting(buses: [..] const (*Bus)) fail
+    {
+        if not .handle
+        {
+            fail BadParameterError{"voice is not valid"}
+        }
+
+        for bus in buses where not bus.handle
+        {
+            fail BadParameterError{"routing contains an invalid bus"}
+        }
+
+        if buses.count > .routingBuses.count
+        {
+            fail BadParameterError{"too many output buses"}
+        }
+
+        try .checkPan(.panValue, buses)
+        try g_Driver.backend!.setRouting(me, buses)
+
+        Memory.clear(ref .routingBuses, #sizeof(.routingBuses))
+        .routingBusCount = cast(u32, buses.count)
+        for i in buses.count
+        {
+            .routingBuses[i] = buses[i]
+        }
+
+        try .applyPan(.panValue, 0)
     }
 }

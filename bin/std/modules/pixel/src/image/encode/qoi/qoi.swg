@@ -11,13 +11,7 @@ using Core, Core.Errors
 internal struct Encoder {}
 
 #[Swag.Inline]
-func writeU32BigEndian(result: *ConcatBuffer, value: u32)
-{
-    result.addNative(cast(u8, (value >> 24)))
-    result.addNative(cast(u8, (value >> 16)))
-    result.addNative(cast(u8, (value >> 8)))
-    result.addNative(cast(u8, value))
-}
+func writeU32BigEndian(result: *ConcatBuffer, value: u32) => result.addBigEndian(value)
 
 #[Swag.Inline]
 private func readPixel!{CHANNELS: u64, SWAP: bool}(source: [*] const u8)->u32

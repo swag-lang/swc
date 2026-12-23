@@ -320,7 +320,7 @@ private impl Toast
         let parentRect   = parent.clientRect()
         let bounds       = .placementBounds.isEmpty() ? parentRect : Math.Rectangle.intersect(parentRect, .placementBounds)
         let naturalWidth = Math.ceil(width)
-        width = Math.max(Math.min(naturalWidth, bounds.width - 2 * metrics.floating_Inset), 0)
+        width = Math.clamp(naturalWidth, 0, bounds.width - 2 * metrics.floating_Inset)
         var height = metrics.toast_Height
         .wrapped = .wrapText and width < naturalWidth
         if .wrapped

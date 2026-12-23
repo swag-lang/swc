@@ -238,7 +238,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         let isLoneName  = tree.kindOf(child) == .Identifier
         let isShorthand = isLoneName or isNamed and tree.node(child).flags & NodeFlag.ArgumentShorthand != 0
         let valueNode   = isNamed ? tree.child(child, Slot.NamedArgument.Value) : child
-        var index       = isNamed or isLoneName ? findField(program, layout, body.nameOf(child)) : layout.fieldCount
+        var index       = isNamed or isLoneName ? fieldNamed(program, layout, body.nameOf(child)) : layout.fieldCount
         if isShorthand and index < layout.fieldCount and not isTuple
         {
             // A lone name that is also a field gives this field, and still counts as a position.
@@ -305,12 +305,32 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
 // Returns whether zero is not a valid value of a type.
 func needsValue(body: *Body, type: TypeId)->bool
 {
-    let record = body.typeOf(type)
-    let kind   = record.kind
-    return (kind == .Pointer or kind == .BlockPointer or kind == .Function) and not (record.flags & .Maybe)
+    let record = deref body.typeOf(type)
+    switch record.kind
+    {
+    case .Struct, .Record:
+        let layout = deref body.program.types.structOf(type)
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            let field = deref ref body.program.types.fields[i]
+            if field.init == 0 and needsValue(body, field.type)
+            {
+                return true
+            }
+        }
+
+        return false
+
+    case .Array:
+        return record.count != 0 and needsValue(body, record.element)
+
+    default:
+        return TypeTable.acceptsMaybe(record.kind) and not (record.flags & .Maybe)
+    }
 }
 
-private func findField(program: *const Program, layout: StructLayout, name: NameId)->u64
+// Returns the position of a field in its struct, or their number when it has none of this name.
+private func fieldNamed(program: *const Program, layout: StructLayout, name: NameId)->u64
 {
     for i in layout.fieldCount
     {
@@ -375,7 +395,7 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
     var element = isSlice or isArray ? wanted.element : Native.Invalid
     var count   = cast(u64, children.count)
     var first   = Operand.nothing()
-    if children.count == 0
+    if children.count == 0 and not isSlice and not (isArray and wanted.count == 0)
     {
         body.destination = {}
         return body.reject(.SemaErrEmptyArrayLiteral, node)
@@ -404,6 +424,12 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
     }
 
     var placed = body.takeDestination(expected)
+    if isSlice and children.count == 0
+    {
+        // Nothing depends on the size of the elements.
+        return Operand.data(expected, 0)
+    }
+
     if element == Native.Invalid
     {
         element = commonElement(body, children, ref first)
@@ -438,63 +464,109 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
     return convert(body, result, expected, node)
 }
 
+// Returns the array type that holds the elements of two others of the same size, or `Invalid`.
+func joinArrays(body: *Body, left, right: TypeId)->TypeId
+{
+    let types  = ref body.program.types
+    let first  = deref types.get(left)
+    let second = deref types.get(right)
+    if first.kind != .Array or second.kind != .Array or first.count != second.count
+    {
+        return Native.Invalid
+    }
+
+    if first.element == second.element
+    {
+        return left
+    }
+
+    let isNumber = TypeTable.isNumeric(types.kindOf(first.element)) and
+                   TypeTable.isNumeric(types.kindOf(second.element))
+    let element = isNumber
+                  ? promote(body.program, first.element, second.element)
+                  : joinArrays(body, first.element, second.element)
+    return element == Native.Invalid ? element : types.arrayOf(element, first.count, first.flags)
+}
+
 // Finds the type of the elements of an array literal that has no type from its context.
 //
-// The elements are only looked at here, and written later.
+// They join as the operands of an operator do. The elements are only looked at here, and written
+// later.
 private func commonElement(body: *Body, children: [..] const u32, first: *Operand)->TypeId
 {
     let mark = body.builder.mark()
+    defer body.builder.rewind(mark)
     var type = Native.Invalid
+    var literals: Array!{Operand}
+    var nodes:    Array!{NodeId}
     for child, i in children
     {
-        let value = evaluateValue(body, child, type)
+        let isList = body.tree().kindOf(child) == .ArrayLiteral and body.kindOf(type) == .Array
+        let value  = evaluateValue(body, child, isList ? Native.Invalid : type)
         if value.isError()
         {
-            body.builder.rewind(mark)
             return Native.Invalid
         }
 
         if i == 0
         {
             deref first = value
-            type        = value.type
+        }
+
+        // A literal waits for the elements that have a type.
+        if TypeTable.isLiteral(body.kindOf(value.type))
+        {
+            literals.add(value)
+            nodes.add(child)
             continue
         }
 
-        if value.type == type
+        type = type == Native.Invalid ? value.type : joinElements(body, type, value, child)
+        if type == Native.Invalid
         {
-            continue
-        }
-
-        let isLiteral = TypeTable.isLiteral(body.kindOf(type)) and TypeTable.isNumeric(body.kindOf(value.type))
-        if isLiteral and (not TypeTable.isLiteral(body.kindOf(value.type)) or value.type == Native.FloatLiteral)
-        {
-            type = value.type
-        }
-        else if not accepts(body.program, value, type, {})
-        {
-            discard convert(body, value, type, child)
-            body.builder.rewind(mark)
-            return Native.Invalid
+            return type
         }
     }
 
-    body.builder.rewind(mark)
-    if not TypeTable.isLiteral(body.kindOf(type))
+    if not literals.isEmpty() and type != Native.Invalid and not TypeTable.isNumeric(body.kindOf(type))
+    {
+        discard convert(body, literals[0], type, nodes[0])
+        return Native.Invalid
+    }
+
+    // One that does not fit has the type it would have alone.
+    for literal, i in literals
+    {
+        if type == Native.Invalid or not accepts(body.program, literal, type, {})
+        {
+            let alone = settle(body, literal, nodes[i])
+            type = type == Native.Invalid ? alone.type : joinElements(body, type, alone, nodes[i])
+        }
+    }
+
+    return type
+}
+
+// Returns the type that holds both the elements met so far and `value`, or reports it.
+private func joinElements(body: *Body, type: TypeId, value: Operand, node: NodeId)->TypeId
+{
+    if value.type == type
     {
         return type
     }
 
-    // The widest default among the constants.
-    var result = Native.Invalid
-    for child in children
+    let isNumber = TypeTable.isNumeric(body.kindOf(type)) and TypeTable.isNumeric(body.kindOf(value.type))
+    let joined   = isNumber ? promote(body.program, type, value.type) : joinArrays(body, type, value.type)
+    if joined != Native.Invalid
     {
-        let value = settle(body, evaluateValue(body, child, type), child)
-        result = result == Native.Invalid or
-                 body.sizeOf(value.type) > body.sizeOf(result) or
-                 TypeTable.isFloat(body.kindOf(value.type)) ? value.type : result
+        return joined
     }
 
-    body.builder.rewind(mark)
-    return result
+    if not accepts(body.program, value, type, {})
+    {
+        discard convert(body, value, type, node)
+        return Native.Invalid
+    }
+
+    return type
 }

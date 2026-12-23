@@ -19,6 +19,7 @@ struct SafetyOptions
 struct LoweringOptions
 {
     public safety:  SafetyOptions     // Mistakes the code detects
+    public system:  Swag.TargetOs = #os     // Value of `#os`
     public context: u64     // First argument given to the host functions behind `Swag.print`
 }
 
@@ -90,10 +91,20 @@ enum RuntimeCall: u8
     Log10             // Logarithm in base ten
 }
 
-// The limits of the numeric types, which every program finds in the `Swag` namespace.
+// The limits of the numeric types and what the compiler words need, which every program finds in the
+// `Swag` namespace.
 private const LimitsText = """
 namespace Swag
 {
+    enum TargetOs { Windows, Linux }
+    enum TargetArch { X86_64 }
+    #[Swag.EnumFlags]
+    enum SafetyWhat: u16
+    {
+        BoundCheck = 0x0001, Overflow = 0x0002, Math = 0x0004, DynCast = 0x0008, Switch = 0x0010, Bool = 0x0020
+        NaN = 0x0040, Unreachable = 0x0080, Null = 0x0100, Memory = 0x0200, Expect = 0x0400, Lifecycle = 0x0800
+        Assert = 0x1000, Assume = 0x2000, ValueBorrow = 0x4000, None = 0x0000, All = 0xFFFF
+    }
     namespace S8  { const Min = -128_s8, Max = 127_s8 }
     namespace S16 { const Min = -32768_s16, Max = 32767_s16 }
     namespace S32 { const Min = -2147483648_s32, Max = 2147483647_s32 }
@@ -102,8 +113,18 @@ namespace Swag
     namespace U16 { const Min = 0_u16, Max = 65535_u16 }
     namespace U32 { const Min = 0_u32, Max = 4294967295_u32 }
     namespace U64 { const Min = 0_u64, Max = 18446744073709551615_u64 }
-    namespace F32 { const Min = -3.40282347e+38_f32, Max = 3.40282347e+38_f32 }
-    namespace F64 { const Min = -1.7976931348623157e+308_f64, Max = 1.7976931348623157e+308_f64 }
+    namespace F32
+    {
+        const Min = -3.40282347e+38_f32, Max = 3.40282347e+38_f32, MinNormal = 1.17549435082228750797e-38_f32
+        const NaN = cast #bit (f32, 0x7F800001), Inf = cast #bit (f32, 0x7F800000), NegInf = cast #bit (f32, 0xFF800000)
+        const MantBits = 23, ExpBits = 8, Bias = -127
+    }
+    namespace F64
+    {
+        const Min = -1.7976931348623157e+308_f64, Max = 1.7976931348623157e+308_f64, MinNormal = 2.2250738585072014e-308_f64
+        const NaN = cast #bit (f64, 0x7FF8000000000001), Inf = cast #bit (f64, 0x7FF0000000000000), NegInf = cast #bit (f64, 0xFFF0000000000000)
+        const MantBits = 52, ExpBits = 11, Bias = -1023
+    }
 }
 """
 
@@ -129,8 +150,9 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     var program: Semantic.Program
     var result:  LoweredProgram
     program.clear()
-    program.safety  = options.safety
+    program.checks  = Semantic.checksOf(options.safety)
     program.context = options.context
+    program.system  = options.system
 
     // The limits come first, so that declaring them again is an error in the source that does it.
     var base = 0_u32
@@ -152,7 +174,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
         case .Init: result.entries.add(LoweredEntry{.Init, info.target})
         case .Drop: result.entries.add(LoweredEntry{.Drop, info.target})
-        case .Normal, .Host: break
+        case .Normal, .Host, .Equal: break
         }
     }
 

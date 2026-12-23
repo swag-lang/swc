@@ -148,6 +148,12 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
 {
     let name       = body.program.nameOf(body.unit, token)
     let hasDefault = flags & NodeFlag.VarConst == 0 and body.kindOf(type) == .Struct
+    if flags & NodeFlag.VarConst != 0 and (body.kindOf(type) == .Struct or body.kindOf(type) == .Record)
+    {
+        declareConstant(body, token, defaultOf(body, type, token))
+        return
+    }
+
     if flags & (NodeFlag.VarLet | NodeFlag.VarConst) != 0 and not hasDefault
     {
         let id = flags & NodeFlag.VarLet != 0
@@ -158,7 +164,7 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
         return
     }
 
-    if type == Native.Void or not requireDefault(body, type, token)
+    if type == Native.Void
     {
         declareErrors(body, [token])
         return
@@ -172,7 +178,8 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
     }
     else
     {
-        body.store(place, body.isPair(type) ? Operand.data(type, 0) : Operand.constant(type, 0))
+        let isEmpty = body.isPair(type) and not body.program.types.allowsNull(type)
+        body.store(place, isEmpty ? Operand.data(type, 0) : Operand.constant(type, 0))
     }
 
     place.flags = place.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
@@ -182,7 +189,12 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
     }
 
     let local = body.declareLocal(name, token, place)
-    local.isUsed = body.isAggregate(type)
+    local.isUsed  = body.isAggregate(type)
+    local.isUnset = needsValue(body, type)
+    if local.isUnset and flags & NodeFlag.VarLet != 0
+    {
+        discard requireDefault(body, type, token)
+    }
 }
 
 // Reserves registers, or memory when something needs the address of the variable.
@@ -239,26 +251,19 @@ func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, pla
     held.flags = isLet ? .Let : held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
     held.local = 0
     discard body.declareLocal(name, token, held)
-    proveValue(body, cast(u32, body.locals.count), value)
+    if body.program.types.allowsNull(type) and isPresent(body, value)
+    {
+        body.checked.add(addPath(body, 0, cast(u32, body.locals.count)))
+    }
 }
 
-// Remembers that a `maybe` variable just received a value that is not null.
-private func proveValue(body: *Body, local: u32, value: Operand)
+// Returns whether a value is known not to be null.
+private func isPresent(body: *Body, value: Operand)->bool
 {
-    let types = ref body.program.types
-    if not types.allowsNull(body.locals[local - 1].value.type)
-    {
-        return
-    }
-
-    let isProven = value.flags & .Checked or
-                   value.kind == .Data or
-                   value.kind == .Function or
-                   not types.allowsNull(value.type)
-    if isProven and not body.checked.contains(local)
-    {
-        body.checked.add(local)
-    }
+    return cast(bool, value.flags & .Checked) or
+           value.kind == .Data or
+           value.kind == .Function or
+           not body.program.types.allowsNull(value.type)
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -406,11 +411,30 @@ func lowerAssignment(body: *Body, node: NodeId)
         if tree.node(left).flags & NodeFlag.PatternDestructuring != 0
         {
             // A tuple of variables is read before any of them is written.
-            unpack(body, left, settle(body, evaluateValue(body, right), right), 0)
+            var value = settle(body, evaluateValue(body, right), right)
+            if value.kind == .Place and value.flags & .Temporary == .Zero
+            {
+                let copy = body.addStorage(value.type)
+                body.store(copy, value)
+                value = copy
+            }
+
+            unpack(body, left, value, 0)
             return
         }
 
-        let value = body.detach(evaluateValue(body, right))
+        // A literal takes its type from the first place it is written in.
+        let first = tree.childList(left, Slot.AssignList.Children)[0]
+        var hint  = Native.Invalid
+        if tree.kindOf(first) != .AssignIgnore
+        {
+            let mark = body.builder.mark()
+            let peer = evaluateTarget(body, first)
+            body.builder.rewind(mark)
+            hint = peer.isValue() ? peer.type : hint
+        }
+
+        let value = body.detach(evaluateValue(body, right, hint))
         for child in tree.childList(left, Slot.AssignList.Children) where tree.kindOf(child) != .AssignIgnore
         {
             assign(body, child, value, right)
@@ -419,7 +443,7 @@ func lowerAssignment(body: *Body, node: NodeId)
         return
     }
 
-    let target = targetOf(body, left)
+    let target = targetOf(body, left, isPlain)
     if target.isError()
     {
         discard evaluateValue(body, right)
@@ -431,6 +455,7 @@ func lowerAssignment(body: *Body, node: NodeId)
         let value = evaluateValue(body, right, target.type)
         body.locate(node)
         write(body, target, value, right)
+        proveTarget(body, left, target, value)
         return
     }
 
@@ -486,6 +511,26 @@ private func assign(body: *Body, node: NodeId, value: Operand, valueNode: NodeId
     if not target.isError()
     {
         write(body, target, value, valueNode)
+        proveTarget(body, node, target, value)
+    }
+}
+
+// Remembers what a plain assignment tells about the place it writes.
+private func proveTarget(body: *Body, node: NodeId, target, value: Operand)
+{
+    forgetPath(body, target.path)
+    let tree   = body.tree()
+    let isName = tree.kindOf(node) == .Identifier
+    let root   = isName ? node : tree.kindOf(node) == .MemberAccessExpr ? tree.slot(node, 0) : 0_u32
+    let local  = root != 0 and tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0_u32
+    if local != 0 and body.locals[local - 1].isUnset
+    {
+        markAssigned(body, pathOf(body, node))
+    }
+
+    if not value.isError() and isPresent(body, value) and body.program.types.allowsNull(target.type)
+    {
+        addFact(body, node)
     }
 }
 
@@ -500,25 +545,30 @@ private func write(body: *Body, target, value: Operand, valueNode: NodeId)
     {
         body.store(target, result)
     }
+}
 
-    if target.local != 0 and
-       body.locals[target.local - 1].value.kind == target.kind and
-       body.locals[target.local - 1].value.bits == target.bits
+// Evaluates what an assignment writes, which can be a variable that has no value yet or its field.
+private func evaluateTarget(body: *Body, node: NodeId)->Operand
+{
+    let tree  = body.tree()
+    let isDot = tree.kindOf(node) == .MemberAccessExpr and tree.node(node).flags & NodeFlag.MemberOptional == 0
+    let root  = isDot ? tree.slot(node, 0) : node
+    let local = tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0_u32
+    if local == 0 or not body.locals[local - 1].isUnset
     {
-        forgetFact(body, target.local)
-        if not result.isError() and not value.isError()
-        {
-            proveValue(body, target.local, value)
-        }
+        return evaluate(body, node)
     }
+
+    let value = useLocal(body, local)
+    return isDot ? memberOf(body, value, tree.slot(node, 1), node) : value
 }
 
 // Returns the place an expression names, or reports that nothing can be assigned to it.
-private func targetOf(body: *Body, node: NodeId)->Operand
+private func targetOf(body: *Body, node: NodeId, isPlain = true)->Operand
 {
     let program = body.program
     let tree    = body.tree()
-    let target  = evaluate(body, node)
+    let target  = isPlain ? evaluateTarget(body, node) : evaluate(body, node)
     if target.isError()
     {
         return target

@@ -243,6 +243,11 @@ impl Model
     mtd build(source: *const SourceFile, tokens: *const TokenList, options: *const Options)
     {
         .options = deref options
+        if options.indentStyle == .Tabs
+        {
+            .options.tabWidth = options.indentWidth     // A tab is one level, or each measure of a line would indent it more
+        }
+
         .pieces.clear()
         .gaps.clear()
         .blocks.clear()

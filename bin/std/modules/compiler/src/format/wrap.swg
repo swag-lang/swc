@@ -112,9 +112,9 @@ func arrangeWraps(model: *Model)
 
     // The new breaks take part in the choice of the lists around them.
     let onOperator = options.breakBeforeBinaryOperators
-    let onLogical  = options.logicalOperatorBreakPosition
+    let onLogical  = wrapper.logicalStyle()
     wrapper.splitChains(model.bitwiseExpressions.toSlice(), options.bitwiseChainColumnLimit, onOperator, false)
-    wrapper.splitChains(model.logicalExpressions.toSlice(), options.logicalChainColumnLimit, onLogical == .Preserve ? onOperator : onLogical, true)
+    wrapper.splitChains(model.logicalExpressions.toSlice(), options.logicalChainColumnLimit, onLogical, true)
 
     wrapper.chooseModes()
     wrapper.prepareLists()
@@ -240,6 +240,17 @@ private impl Wrapper
             }
 
             .chains.add(LogicalChain{expression.first, expression.last, start, cast(u32, .boundaries.count) - start})
+        }
+    }
+
+    // Returns the side of `and` and `or` where new breaks go.
+    mtd const logicalStyle()->OperatorWrapStyle
+    {
+        switch .model.options.logicalOperatorBreakPosition
+        {
+        case .Before:   return .Before
+        case .After:    return .After
+        case .Preserve: return .model.options.breakBeforeBinaryOperators
         }
     }
 
@@ -1128,18 +1139,12 @@ private impl Wrapper
     // Returns whether the line breaks before the operator instead of after it.
     mtd const isBrokenBefore(boundary: Boundary)->bool
     {
-        let position = .model.options.logicalOperatorBreakPosition
-        if position == .Before or position == .After
-        {
-            return position == .Before
-        }
-
-        if .isBroken(boundary)
+        if .model.options.logicalOperatorBreakPosition == .Preserve and .isBroken(boundary)
         {
             return .model.hasBreak(boundary.operation)
         }
 
-        return .model.options.breakBeforeBinaryOperators == .Before
+        return .logicalStyle() == .Before
     }
 
     // Ties the lines of the operands to the first one, which alignment can still move.
@@ -1275,7 +1280,6 @@ private impl Wrapper
 
     mtd const wrapStyleOf(operation: u32)->OperatorWrapStyle
     {
-        let options = ref .model.options
         if .model.pieces[operation].has(.LogicalOp)
         {
             let chain = .chainOf(operation)
@@ -1286,14 +1290,11 @@ private impl Wrapper
                     return .None
                 }
 
-                if options.logicalOperatorBreakPosition == .Before or options.logicalOperatorBreakPosition == .After
-                {
-                    return options.logicalOperatorBreakPosition
-                }
+                return .logicalStyle()
             }
         }
 
-        return options.breakBeforeBinaryOperators
+        return .model.options.breakBeforeBinaryOperators
     }
 
     // Returns the index of the smallest chain that has `piece` as an operator or as an operand after one.

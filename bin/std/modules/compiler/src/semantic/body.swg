@@ -11,6 +11,7 @@ struct Local
     value:   Operand     // Where it is, or its value when it is constant
     isParam: bool        // Declared by the parameter list
     isUsed:  bool        // Read somewhere
+    isUnset: bool        // Declared without a value that its type needs
 }
 
 // Names what `break` and `continue` can leave.
@@ -28,6 +29,7 @@ struct JumpScope
     name:       NameId            // Name of a `scope`
     onBreak:    u32               // Block after the statement
     onContinue: u32               // Block of the next iteration
+    onNext:     u32 = NoValue     // Block of the next section of a `switch`, or `NoValue`
     defers:     u64               // Number of `defer` statements active outside
 }
 
@@ -55,6 +57,10 @@ struct Body
     isInferring:   bool                  // The first returned value gives the return type
     openNode:      NodeId                // Array type whose initial value gives the size, or zero
     isConstant:    bool                  // Only compile-time values are accepted
+    owner:         TypeId                // Enum whose values are being computed, or `Invalid`
+    looseFloat:    TypeId                // Type of a choice between float literals, or `Invalid` for the usual one
+    isDiscardable: bool                  // The last function called allows its result to be ignored
+    checks:        SafetyChecks          // Mistakes the code detects
     resultAddress: IrValue = NoValue     // Where to write a result that lives in memory
     builder:       FunctionBuilder       // Instructions
     locals:        Array!{Local}         // Names in scope
@@ -62,7 +68,8 @@ struct Body
     defers:        Array!{Deferred}      // Statements to run when their block is left
     addressed:     Array!{NameId}        // Names whose address is taken
     subjects:      Array!{Operand}       // Values that a leading dot refers to, the innermost one last
-    checked:       Array!{u32}           // Locals plus one that are proven not to be null here
+    paths:         Array!{AccessPath}    // Places about which something was proven
+    checked:       Array!{u32}           // Paths that are proven not to be null here
     destination:   Operand               // Place the next expression can build its result in
     hiddenFirst:   u64                   // First name a running `defer` cannot see
     hiddenLast:    u64                   // Name after the last one it cannot see
@@ -77,7 +84,7 @@ impl Body
     // Prepares the evaluation of constant expressions of a source.
     func forConstants(program: *Program, unit: u32, parent: SymbolId)->Body
     {
-        var result = Body{program: program, unit: unit, parent: parent, isConstant: true}
+        var result = Body{program: program, unit: unit, parent: parent, isConstant: true, checks: program.checks}
         result.builder.start("", .Void)
         return result
     }
@@ -90,6 +97,9 @@ impl Body
         // Returns the syntax of the source.
         mtd const tree()->*const SyntaxTree => .program.treeOf(.unit)
 
+        // Returns whether the code detects a mistake.
+        mtd const has(check: SafetyChecks)->bool => .checks & check != .Zero
+
         // Returns a type.
         mtd const typeOf(type: TypeId)->*const TypeRecord => .program.types.get(type)
 
@@ -98,6 +108,19 @@ impl Body
 
         // Returns the size of a type in bytes.
         mtd const sizeOf(type: TypeId)->u64 => .program.types.sizeOf(type)
+    }
+
+    // Returns whether a type is written `T...`.
+    mtd const isVariadicType(node: NodeId)->bool
+    {
+        let tree = .tree()
+        var item = node
+        while tree.kindOf(item) == .NamedType
+        {
+            item = tree.slot(item, 0)
+        }
+
+        return tree.kindOf(item) == .TypedVariadicType
     }
 
     // Returns the kind of the token of a node.
@@ -226,11 +249,9 @@ impl Body
         }
 
         .locals.resize(count)
-        var i = .checked.count
-        while i != 0
+        for i in reversed(.checked.count)
         {
-            i -= 1
-            if .checked[i] > count
+            if rootOf(me, .checked[i]) > count
             {
                 .checked.removeAt(i)
             }
@@ -262,7 +283,7 @@ impl Body
     mtd const machineBits(value: Operand)->u64
     {
         return .program.types.storageKind(value.type) == .F32
-               ? cast(u64, cast #bit (u32, cast(f32, value.toFloat())))
+               ? cast(u64, narrowBits(value.toFloat()))
                : value.bits
     }
 
@@ -428,11 +449,7 @@ impl Body
 
         if .isPair(value.type)
         {
-            if value.count != 0 or value.bits != 0
-            {
-                .program.relocate(offset, value.bits)
-            }
-
+            .program.relocate(offset, value.bits)
             .program.writeData(offset + 8, 8, value.count)
             return
         }
@@ -476,7 +493,7 @@ impl Body
         let kind = .program.types.storageKind(type)
         if kind == .F32
         {
-            return Operand.float(type, cast(f64, cast #bit (f32, cast(u32, bits))))
+            return Operand.float(type, widenBits(cast(u32, bits)))
         }
 
         return Operand.constant(type, TypeTable.isInteger(kind) ? canonicalBits(kind, bits) : bits)

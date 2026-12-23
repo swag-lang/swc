@@ -53,9 +53,7 @@ func lowerStatement(body: *Body, node: NodeId)
         lowerJump(body, node)
 
     case .FallThroughStmt:
-
-        // The one that ends a section is handled by its `switch`.
-        discard body.reject(insideSwitch(body) ? .SemaErrFallthroughNotLastStmt : .SemaErrFallthroughOutsideSwitchCase, node)
+        lowerFallThrough(body, node)
 
     case .UnreachableStmt:
         if not body.builder.isDead
@@ -91,10 +89,18 @@ func lowerStatement(body: *Body, node: NodeId)
     case .CompilerIf:
         lowerStaticIf(body, node)
 
-    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .Impl, .AttributeList:
+    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .Impl:
         lowerDeclaration(body, node)
 
-    case .CompilerFunc, .CompilerRunBlock, .UnionDecl, .UsingDecl, .FailExpr, .ErrorManagementStmt,
+    case .AttributeList:
+        lowerAttributed(body, node)
+
+    case .UsingDecl:
+        let program = body.program
+        program.waitingUsings.add({body.unit, blockSymbol(body), node})
+        applyUsings(program, true)
+
+    case .CompilerFunc, .CompilerRunBlock, .UnionDecl, .FailExpr, .ErrorManagementStmt,
          .ParallelForStmt, .CompilerInject, .CompilerSwitch, .CompilerCodeBlock:
         discard body.unsupported(node, "this statement")
 
@@ -106,7 +112,8 @@ func lowerStatement(body: *Body, node: NodeId)
 // Evaluates an expression for what it does.
 private func lowerExpression(body: *Body, node: NodeId)
 {
-    let tree  = body.tree()
+    let tree = body.tree()
+    body.isDiscardable = false
     let value = evaluate(body, node)
     if value.isError()
     {
@@ -129,6 +136,11 @@ private func lowerExpression(body: *Body, node: NodeId)
         }
 
         let name = body.program.tokenText(body.unit, tree.node(callee).token)
+        if kind == .CallExpr and body.isDiscardable
+        {
+            return
+        }
+
         discard body.rejectCall(.SemaErrReturnValueMustBeUsed, node, {"sym", name})
     }
 }
@@ -193,13 +205,59 @@ func closeScope(body: *Body, mark: ScopeMark)
     body.before     = mark.before
 }
 
+// Checks what follows a list of attributes in a body.
+private func lowerAttributed(body: *Body, node: NodeId)
+{
+    let tree = body.tree()
+    var what = tree.child(node, Slot.AttributeList.Body)
+    while tree.kindOf(what) == .AttributeList
+    {
+        what = tree.child(what, Slot.AttributeList.Body)
+    }
+
+    switch tree.kindOf(what)
+    {
+    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .Impl:
+        lowerDeclaration(body, node)
+        return
+
+    default:
+        break
+    }
+
+    let checks  = body.checks
+    let isLocal = tree.kindOf(what) == .SingleVarDecl or tree.kindOf(what) == .MultiVarDecl
+    let target  = isLocal ? AttributeTarget.Local : .Block
+    body.checks = readAttributes(body.program, body.unit, node, target, {checks: checks}).checks
+    lowerStatement(body, tree.child(node, Slot.AttributeList.Body))
+    body.checks = checks
+}
+
 // Declares a function, a type or an alias inside a body.
 private func lowerDeclaration(body: *Body, node: NodeId)
 {
     let program = body.program
-    let parent  = blockSymbol(body)
-    let first   = program.symbols.count
-    collectAll(program, body.unit, parent, [node], body.before, false)
+    let tree    = body.tree()
+    if tree.kindOf(node) == .AliasDecl
+    {
+        // Another name for a variable is not a declaration of the program.
+        var target = tree.child(node, Slot.AliasDecl.Target)
+        target = tree.kindOf(target) == .NamedType ? tree.slot(target, 0) : target
+        let index = tree.kindOf(target) == .Identifier ? body.findLocal(body.nameOf(target)) : 0_u32
+        if index != 0
+        {
+            let token = tree.child(node, Slot.AliasDecl.Name)
+            let value = useLocal(body, index)
+            let added = body.declareLocal(program.nameOf(body.unit, token), token, value)
+            added.value.local = index
+            added.isUsed      = true
+            return
+        }
+    }
+
+    let parent = blockSymbol(body)
+    let first  = program.symbols.count
+    collectAll(program, body.unit, parent, [node], body.before, {attributes: {checks: body.checks}})
     flushPostponed(program)
     for i in first until program.symbols.count
     {
@@ -317,11 +375,16 @@ private func lowerIfVariable(body: *Body, node: NodeId)
 
     let first = body.locals.count
     lowerVariables(body, decl)
+    if body.locals.count > first
+    {
+        // The binding itself tells something, even when nothing reads it.
+        body.locals.backPtr().isUsed = true
+    }
+
     let facts = saveFacts(body)
     let local = body.locals.count > first ? body.locals.back().value : Operand.error()
     if local.isValue() and body.program.types.allowsNull(local.type)
     {
-        // The name is only visible where the value is not null.
         let present = builder.addBlock()
         let test    = testNonZero(body, local)
         builder.branch(body.scalar(test), present, no)
@@ -348,15 +411,20 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         applyFacts(body, constraint, true)
     }
 
-    // The other branch does not see the name.
-    lowerStatement(body, tree.child(node, Slot.IfVarDecl.Then))
     let after = builder.addBlock()
-    closeScope(body, mark)
+    lowerStatement(body, tree.child(node, Slot.IfVarDecl.Then))
     builder.jump(after)
+    if local.isValue()
+    {
+        // The value can be null in the other branch, which sees the name too.
+        body.locals[first].value.type = local.type
+    }
+
     restoreFacts(body, ref facts)
     builder.begin(no)
     lowerStatement(body, tree.child(node, Slot.IfVarDecl.Else))
     beginAfter(builder, after)
+    closeScope(body, mark)
 }
 
 // Begins the block after a statement, which is dead when nothing reaches it.
@@ -439,6 +507,32 @@ private func lowerJump(body: *Body, node: NodeId)
     {
         body.report(insideSwitch(body) ? .SemaErrContinueNotInLoop : .SemaErrContinueOutsideBreakable, node)
     }
+}
+
+// Goes on in the next section of the innermost `switch`.
+private func lowerFallThrough(body: *Body, node: NodeId)
+{
+    var i = body.jumps.count
+    while i > body.jumpStart and body.jumps[i - 1].kind == .Named
+    {
+        i -= 1
+    }
+
+    if i == body.jumpStart or body.jumps[i - 1].kind == .Loop
+    {
+        body.report(.SemaErrFallthroughOutsideSwitchCase, node)
+        return
+    }
+
+    let target = body.jumps[i - 1]
+    if target.onNext == NoValue
+    {
+        body.report(.SemaErrFallthroughNotLastStmt, node)
+        return
+    }
+
+    runDefers(body, target.defers, false)
+    body.builder.jump(target.onNext)
 }
 
 // Returns `valueNode`, or nothing when it is zero.
@@ -649,17 +743,20 @@ private func lowerWith(body: *Body, node: NodeId)
     let tree  = body.tree()
     let what  = tree.slot(node, 0)
     let inner = tree.slot(node, 1)
-    let mark  = openScope(body)
+    let isDeclared = tree.kindOf(node) == .WithVarDecl
     var subject: Operand
-    if tree.kindOf(node) == .WithVarDecl
+    if isDeclared
     {
+        // The name stays visible after the block.
         lowerVariables(body, what)
         let local = body.locals.backPtr()
         local.isUsed  = true
         subject       = local.value
         subject.local = 0
     }
-    else
+
+    let mark = openScope(body)
+    if not isDeclared
     {
         subject = evaluate(body, what)
         if subject.kind == .Scope
@@ -685,6 +782,8 @@ private func lowerWith(body: *Body, node: NodeId)
         {
             subject = body.detach(subject)
         }
+
+        subject.path = subject.isError() ? 0 : pathOf(body, what)
     }
 
     if not subject.isError()

@@ -74,7 +74,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
 private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequired: bool)->Operand
 {
     let builder = ref body.builder
-    let isKept  = isRequired or body.program.safety.asserts
+    let isKept  = isRequired or body.has(.Assert)
     let mark    = builder.mark()
     let passed  = builder.addBlock()
     let failed  = builder.addBlock()
@@ -257,9 +257,7 @@ private func lowerAbs(body: *Body, node: NodeId, value: Operand)->Operand
 
         var wide = body.program.wideOf(number)
         wide.isNegative = false
-        return wide.fits(kind)
-               ? Operand.constant(number.type, wide.toBits())
-               : body.reject(.SafetyErrIntegerOverflow, node)
+        return Operand.constant(number.type, canonicalBits(kind, wide.toBits()))
     }
 
     let type = body.irType(number.type)
@@ -277,12 +275,7 @@ private func lowerAbs(body: *Body, node: NodeId, value: Operand)->Operand
         return number
     }
 
-    if body.program.safety.overflow
-    {
-        let least = builder.constant(type, 1_u64 << (bitWidth(kind) - 1))
-        builder.trapWhen(builder.compare(.Eq, type, bits, least), .Overflow)
-    }
-
+    // The least number has no opposite, and stays as it is.
     let isBelow = builder.compare(.LtS, type, bits, builder.constant(type, 0))
     return Operand.value(number.type, builder.compute(.Select, type, builder.compute(.Neg, type, bits), bits, isBelow))
 }
@@ -293,6 +286,44 @@ private func rejectArgument(body: *Body, value: Operand, node: NodeId)->Operand
     body.report(.SemaErrNoOverloadMatch, node, {"sym", Format.toString("Swag.%", name)})
     body.report(.SemaNoteOperandHasType, node, {"type", body.program.typeName(value.type)})
     return Operand.error()
+}
+
+// Computes a mathematical function of constants, as the code does at run time.
+private func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: bool)->f64
+{
+    let x = values[0].toFloat()
+    let y = values.count > 1 ? values[1].toFloat() : 0.0_f64
+    let z = values.count > 2 ? values[2].toFloat() : 0.0_f64
+    var result: f64
+    switch kind
+    {
+    case .Sqrt:   result = isShort ? cast(f64, Swag.sqrt(cast(f32, x))) : Swag.sqrt(x)
+    case .MulAdd: result = isShort
+                           ? cast(f64, cast(f32, x) * cast(f32, y) + cast(f32, z))
+                           : x * y + z
+    case .Floor:  result = Swag.floor(x)
+    case .Ceil:   result = Swag.ceil(x)
+    case .Round:  result = Swag.round(x)
+    case .Trunc:  result = Swag.trunc(x)
+    case .Pow:    result = Swag.pow(x, y)
+    case .Sin:    result = Swag.sin(x)
+    case .Cos:    result = Swag.cos(x)
+    case .Tan:    result = Swag.tan(x)
+    case .ASin:   result = Swag.asin(x)
+    case .ACos:   result = Swag.acos(x)
+    case .ATan:   result = Swag.atan(x)
+    case .ATan2:  result = Swag.atan2(x, y)
+    case .Sinh:   result = Swag.sinh(x)
+    case .Cosh:   result = Swag.cosh(x)
+    case .Tanh:   result = Swag.tanh(x)
+    case .Exp:    result = Swag.exp(x)
+    case .Exp2:   result = Swag.exp2(x)
+    case .Log:    result = Swag.log(x)
+    case .Log2:   result = Swag.log2(x)
+    default:      result = Swag.log10(x)
+    }
+
+    return isShort ? cast(f64, cast(f32, result)) : result
 }
 
 private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
@@ -318,15 +349,26 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
 
     var registers: Array!{IrValue}
     let machine = body.irType(type)
+    var isKnown = true
     for i in values.count
     {
-        let value = convert(body, values[i], type, list[i], {role: .Argument, index: cast(u32, i + 1)})
-        if value.isError()
+        values[i] = convert(body, values[i], type, list[i], {role: .Argument, index: cast(u32, i + 1)})
+        if values[i].isError()
         {
-            return value
+            return values[i]
         }
 
-        registers.add(body.scalar(value))
+        isKnown = isKnown and values[i].kind == .Constant
+    }
+
+    if isKnown
+    {
+        return Operand.float(type, foldMath(kind, values.toSlice(), machine == .F32))
+    }
+
+    for ref value in values
+    {
+        registers.add(body.scalar(deref value))
     }
 
     if kind == .Sqrt
@@ -379,6 +421,21 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     return Operand.value(type, machine == .F64 ? result : builder.compute(.FloatToFloat, .F32, result))
 }
 
+// Computes an operation on the bits of a constant of `width` bits.
+private func foldBits(kind: IntrinsicKind, bits, count: u64, width: u32)->u64
+{
+    let mask = width == 64 ? Swag.U64.Max : (1_u64 << width) - 1
+    switch kind
+    {
+    case .CountOnes:     return Swag.countOnes(bits)
+    case .TrailingZeros: return bits == 0 ? width : Swag.trailingZeros(bits)
+    case .LeadingZeros:  return bits == 0 ? width : Swag.leadingZeros(bits) - (64 - width)
+    case .ByteSwap:      return Swag.byteSwap(bits) >> (64 - width)
+    case .Rol:           return count == 0 ? bits : ((bits << count) | (bits >> (width - count))) & mask
+    default:             return count == 0 ? bits : ((bits >> count) | (bits << (width - count))) & mask
+    }
+}
+
 private func lowerBits(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
 {
     let builder = ref body.builder
@@ -389,12 +446,18 @@ private func lowerBits(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         return rejectArgument(body, value, node)
     }
 
+    if value.kind == .Constant and (values.count == 1 or values[1].kind == .Constant)
+    {
+        let count = values.count == 1 ? 0_u64 : values[1].bits & (bitWidth(family) - 1)
+        return Operand.constant(value.type, foldBits(kind, value.bits, count, bitWidth(family)))
+    }
+
     let type  = body.irType(value.type)
     let width = bitWidth(family)
     let bits  = body.scalar(value)
     if kind == .Rol or kind == .Ror
     {
-        let count = convert(body, values[1], Native.U8, list[1])
+        let count = convert(body, values[1], Native.U8, list[1], {role: .Explicit})
         if count.isError()
         {
             return count
@@ -412,7 +475,8 @@ private func lowerBits(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     switch kind
     {
     case .CountOnes:
-        return Operand.value(value.type, builder.compute(.Truncate, type, countOnes(body, wide)))
+        let count = countOnes(body, wide)
+        return Operand.value(value.type, type == .I64 ? count : builder.compute(.Truncate, type, count))
 
     case .TrailingZeros:
 

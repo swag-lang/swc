@@ -41,6 +41,13 @@ enum CastStep: u8
     ArrayToSlice       // Array to a view of its elements
     ArrayToPointer     // Array to the address of its first element
     PairToPointer      // String or slice to the address of its data
+    ToAddress          // Struct to its address
+    FromAddress        // Address of a struct or of an array to what it holds
+    ToBase             // Address of a struct to the address of what it lends with `using`
+    Elements           // Array to an array whose elements have another type
+    Fill               // Value of an element to an array that repeats it
+    Fields             // Record or struct to another one with the same field names
+    Single             // Value to a struct that holds it in its only field
 }
 
 // Holds the decision taken for a conversion.
@@ -52,6 +59,21 @@ struct CastPlan
 
 private func plan(step: CastStep)->CastPlan => {step, .SemaErrCannotCast}
 private func refuse(problem: DiagnosticId = .SemaErrCannotCast)->CastPlan => {.Fail, problem}
+
+// Decides how a value becomes one of a strict alias, or stops being one.
+//
+// Only a value that already has the type behind the alias takes it without a cast.
+private func planStrict(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+{
+    let types  = ref program.types
+    let plain  = types.plainOf(target)
+    var opened = value
+    opened.type = types.plainOf(value.type)
+    let isKept     = value.type == opened.type and value.type == plain
+    let isNullable = types.get(value.type).strict == types.get(target).strict
+    let isAllowed  = context.role == .Explicit or isKept or isNullable or value.type == Native.Null
+    return isAllowed ? planCast(program, opened, plain, context) : refuse()
+}
 
 // Decides how `value` can become a `target`, without writing anything.
 func planCast(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
@@ -65,6 +87,11 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
     let source   = types.get(value.type)
     let result   = types.get(target)
     let explicit = context.role == .Explicit
+    if source.strict != 0 or result.strict != 0
+    {
+        return planStrict(program, value, target, context)
+    }
+
     if source.kind == .Invalid or result.kind == .Invalid
     {
         return plan(.Retype)
@@ -78,6 +105,16 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
     if context.bits
     {
         return planBitCast(program, value.type, target)
+    }
+
+    // A pointer to a struct or to an array gives what it points at.
+    let isOpened = result.kind == .Struct or result.kind == .Record or result.kind == .Array
+    if isOpened and
+       (source.kind == .Pointer or source.kind == .BlockPointer) and
+       source.element == target and
+       (not (source.flags & .Maybe) or value.flags & .Checked)
+    {
+        return plan(.FromAddress)
     }
 
     // A value that can be null only fits where null is accepted.
@@ -104,7 +141,8 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
 
         let decided = planCast(program, value, result.element, context)
         let isKnown = value.isKnown()
-        return types.enumOf(target).isFlags or isKnown ? decided : refuse()
+        let layout  = types.enumOf(target)
+        return layout.isFlags or layout.isOpen or isKnown ? decided : refuse()
     }
 
     switch result.kind
@@ -130,15 +168,87 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
         return planToPointer(program, value, target, context)
 
     case .Function:
-        return planToFunction(program, value.type, target)
+        let isOpaque = (source.kind == .Pointer or source.kind == .BlockPointer) and source.element == Native.Void
+        return isOpaque and explicit ? plan(.Retype) : planToFunction(program, value.type, target)
+
+    case .Struct, .Record:
+        return planToFields(program, value, target, context)
 
     case .Array:
-        let isSame = source.kind == .Array and source.element == result.element and source.count == result.count
-        return isSame ? plan(.Retype) : refuse()
+        let isFilled = context.role == .Initial or context.role == .Field
+        if isFilled and source.kind != .Array and result.count != OpenCount
+        {
+            let decided = planCast(program, value, result.element, context)
+            return decided.step == .Fail ? refuse() : plan(.Fill)
+        }
+
+        if source.kind != .Array or source.count != result.count
+        {
+            return refuse()
+        }
+
+        // The arms of `?:` agree on a type that holds every element of both.
+        let isWider = explicit and
+                      TypeTable.isNumeric(types.kindOf(source.element)) and
+                      TypeTable.isNumeric(types.kindOf(result.element))
+        return source.element == result.element ? plan(.Retype) : isWider ? plan(.Elements) : refuse()
 
     default:
         return refuse()
     }
+}
+
+// A record becomes any struct or record with the same names, and a struct does when it is asked.
+private func planToFields(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+{
+    let types  = ref program.types
+    let source = types.get(value.type)
+    let result = types.get(target)
+    let isCast = source.kind == .Struct and result.kind == .Struct and context.role == .Explicit
+    let isOpen = source.kind == .Record or isCast
+    if result.kind == .Struct and source.kind != .Struct and source.kind != .Record
+    {
+        // A pointer is never taken for a value here: it would hide a missing `deref`.
+        let layout = types.structOf(target)
+        if layout.fieldCount != 1 or
+           context.role == .Argument or TypeTable.isAddress(source.kind) and source.element == target
+        {
+            return refuse()
+        }
+
+        let field = types.fields[layout.firstField].type
+        return planCast(program, value, field, {role: .Field}).step == .Fail ? refuse() : plan(.Single)
+    }
+
+    if not isOpen or cast(bool, (source.flags | result.flags) & .Tuple)
+    {
+        return refuse()
+    }
+
+    let first  = types.structOf(value.type)
+    let second = types.structOf(target)
+    if first.fieldCount != second.fieldCount
+    {
+        return refuse()
+    }
+
+    for i in second.fieldCount
+    {
+        let field = ref types.fields[second.firstField + i]
+        let from  = findField(types, first, field.name)
+        if from == NoValue or isCast and from != first.firstField + i
+        {
+            return refuse()
+        }
+
+        let piece = Operand.value(types.fields[from].type, 0)
+        if planCast(program, piece, field.type, {role: .Field}).step == .Fail
+        {
+            return refuse()
+        }
+    }
+
+    return plan(.Fields)
 }
 
 private func isIntegerLike(kind: TypeKind)->bool
@@ -298,7 +408,7 @@ private func planToSlice(program: *const Program, value: Operand, target: TypeId
             return refuse()
         }
 
-        if isWritable and (source.flags & .Const or not (value.flags & .Mutable))
+        if isWritable and (source.flags & .Const or not value.hasWritableElements())
         {
             return refuse(.SemaErrCannotCastConst)
         }
@@ -319,12 +429,21 @@ private func planToPointer(program: *const Program, value: Operand, target: Type
     let isWritable = not (result.flags & .Const) and not context.unconst
     if source.kind == .Pointer or source.kind == .BlockPointer
     {
-        // A block pointer can move, and a plain pointer cannot be trusted to.
-        let isSameKind = source.kind == result.kind or source.kind == .BlockPointer or explicit
-        let isView     = result.element == Native.Void or source.element == Native.Void and explicit
-        let pointed    = program.types.get(source.element)
-        let isFirst    = pointed.kind == .Array and pointed.element == result.element
-        if not isFirst and not (isSameKind and (source.element == result.element or isView or explicit))
+        let isView  = result.element == Native.Void or source.element == Native.Void
+        let pointed = program.types.get(source.element)
+        let isFirst = pointed.kind == .Array and
+                      (pointed.element == result.element or program.types.leafOf(source.element) == result.element)
+        let isAlike = source.element == result.element or pointsAlike(program, source.element, result.element)
+        if not isView and not isFirst and not isAlike and result.kind == .Pointer
+        {
+            var offset = 0_u64
+            if findBase(program, source.element, result.element, ref offset)
+            {
+                return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ToBase)
+            }
+        }
+
+        if not isView and not isFirst and not isAlike and not explicit
         {
             return refuse()
         }
@@ -343,13 +462,19 @@ private func planToPointer(program: *const Program, value: Operand, target: Type
 
     if source.kind == .Array
     {
-        if not explicit and source.element != result.element and result.element != Native.Void
+        let isAlike = source.element == result.element or program.types.leafOf(value.type) == result.element
+        if not explicit and not isAlike and result.element != Native.Void
         {
             return refuse()
         }
 
-        let isReadOnly = source.flags & .Const or not (value.flags & .Mutable)
+        let isReadOnly = source.flags & .Const or not value.hasWritableElements()
         return isReadOnly and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ArrayToPointer)
+    }
+
+    if source.kind == .Struct and (result.element == value.type or result.element == Native.Void)
+    {
+        return isWritable and not (value.flags & .Mutable) ? refuse(.SemaErrCannotCastConst) : plan(.ToAddress)
     }
 
     if not explicit
@@ -369,6 +494,54 @@ private func planToPointer(program: *const Program, value: Operand, target: Type
     }
 
     return isIntegerLike(source.kind) ? plan(.Integer) : refuse()
+}
+
+// Returns whether two pointed types are the same, but for the kind of the pointers they hold.
+//
+// A slot that accepts null is not seen as one that does not, nor the opposite.
+private func pointsAlike(program: *const Program, source, target: TypeId)->bool
+{
+    let left      = program.types.get(source)
+    let right     = program.types.get(target)
+    let isPointer = left.kind == .Pointer or left.kind == .BlockPointer
+    return isPointer and
+           (right.kind == .Pointer or right.kind == .BlockPointer) and
+           left.flags == right.flags and
+           (left.element == right.element or pointsAlike(program, left.element, right.element))
+}
+
+// Finds where a struct holds a `base` lent with `using`, directly or through another one.
+private func findBase(program: *const Program, type, base: TypeId, offset: *u64, depth = 0)->bool
+{
+    if program.types.kindOf(type) != .Struct or program.types.kindOf(base) != .Struct or depth > 16
+    {
+        return false
+    }
+
+    let layout = program.types.structOf(type)
+    for i in layout.firstField until layout.firstField + layout.fieldCount
+    {
+        let field = ref program.types.fields[i]
+        if not field.isUsing
+        {
+            continue
+        }
+
+        if field.type == base
+        {
+            deref offset = field.offset
+            return true
+        }
+
+        var inner = 0_u64
+        if findBase(program, field.type, base, ref inner, depth + 1)
+        {
+            deref offset = field.offset + inner
+            return true
+        }
+    }
+
+    return false
 }
 
 private func planToFunction(program: *const Program, source, target: TypeId)->CastPlan
@@ -429,6 +602,13 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         return value
     }
 
+    let source  = body.typeOf(value.type)
+    if TypeTable.isAddress(source.kind)
+    {
+        // A pointer to a struct can be used as a pointer to what the struct lends.
+        completeType(body.program, body.typeOf(value.type).element)
+    }
+
     let decided = planCast(body.program, value, target, context)
     if decided.step == .Fail
     {
@@ -436,19 +616,39 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
     }
 
     // An enum is converted through the type that stores it.
-    var source = value
+    var stored = value
     let from   = body.typeOf(value.type)
     if from.kind == .Enum and decided.step != .Retype
     {
-        source.type = from.element
+        stored.type = from.element
     }
 
-    if source.kind == .Constant
+    if decided.step == .FromAddress
     {
-        return convertConstant(body, source, target, decided.step, node, context)
+        return pointedBy(body, value, node)
     }
 
-    return convertValue(body, source, target, decided.step, context)
+    if decided.step == .Fill
+    {
+        return fillArray(body, value, target, node, context)
+    }
+
+    if decided.step == .Fields
+    {
+        return convertFields(body, value, target, node)
+    }
+
+    if decided.step == .Single
+    {
+        return wrapValue(body, value, target, node)
+    }
+
+    if stored.kind == .Constant
+    {
+        return convertConstant(body, stored, target, decided.step, node, context)
+    }
+
+    return convertValue(body, stored, target, decided.step, context)
 }
 
 // Reports that an expression names something that is not a value.
@@ -565,7 +765,7 @@ private func convertConstant(body: *Body, value: Operand, target: TypeId, step: 
         let kind = body.program.types.storageKind(target)
         if kind == .F32
         {
-            return Operand.float(target, cast(f64, cast #bit (f32, cast #wrap (u32, result.bits))))
+            return Operand.float(target, widenBits(cast #wrap (u32, result.bits)))
         }
 
         if TypeTable.isInteger(kind) or kind == .Rune
@@ -584,6 +784,33 @@ private func convertConstant(body: *Body, value: Operand, target: TypeId, step: 
     }
 
     return result
+}
+
+// Returns the wide float that stands for the bits of a 32-bit one. The kind of a `NaN` is kept, which
+// a conversion does not do.
+func widenBits(bits: u32)->f64
+{
+    let value = cast #bit (f32, bits)
+    if value == value
+    {
+        return cast(f64, value)
+    }
+
+    let sign = cast(u64, bits >> 31) << 63
+    return cast #bit (f64, sign | 0x7FF0_0000_0000_0000_u64 | (cast(u64, bits & 0x7F_FFFF) << 29))
+}
+
+// Returns the bits of a 32-bit float from the wide one that stands for it.
+func narrowBits(value: f64)->u32
+{
+    if value == value
+    {
+        return cast #bit (u32, cast(f32, value))
+    }
+
+    let bits  = cast #bit (u64, value)
+    let short = cast(u32, (bits >> 29) & 0x7F_FFFF)
+    return cast(u32, bits >> 63) << 31 | 0x7F80_0000_u32 | (short == 0 ? 0x40_0000_u32 : short)
 }
 
 private func roundTo(target: TypeId, value: f64)->Operand
@@ -708,12 +935,163 @@ private func convertValue(body: *Body, value: Operand, target: TypeId, step: Cas
                ? Operand.data(target, value.bits)
                : Operand.value(target, body.pair(value).first)
 
+    case .ToAddress:
+        return value.kind == .Data
+               ? Operand.data(target, value.bits)
+               : Operand.value(target, body.addressOf(value))
+
+    case .ToBase:
+        var offset = 0_u64
+        discard findBase(body.program, body.typeOf(value.type).element, body.typeOf(target).element, ref offset)
+        return value.kind == .Data
+               ? Operand.data(target, value.bits + offset)
+               : Operand.value(target, builder.addressAt(body.scalar(value), offset))
+
+    case .Elements:
+        return convertElements(body, value, target)
+
     default:
         var result = value
         result.type  = target
         result.flags &= ~OperandFlags.Checked
         return result
     }
+}
+
+// Makes an array whose elements all have the same value.
+private func fillArray(body: *Body, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
+{
+    let record = deref body.typeOf(target)
+    let size   = body.sizeOf(record.element)
+    let item   = convert(body, value, record.element, node, context)
+    if item.isError()
+    {
+        return item
+    }
+
+    if item.isKnown()
+    {
+        let offset = body.program.addData(record.size, record.align)
+        for i in record.count
+        {
+            body.storeData(offset + i * size, item)
+        }
+
+        return Operand.data(target, offset)
+    }
+
+    let builder  = ref body.builder
+    let held     = body.detach(item)
+    let result   = body.addStorage(target)
+    let distance = builder.newValue(.I64)
+    let next     = builder.addBlock()
+    let after    = builder.addBlock()
+    let limit    = builder.constant(.I64, record.size)
+    builder.copyTo(distance, builder.constant(.I64, 0))
+    if record.size == 0
+    {
+        builder.jump(after)
+    }
+
+    builder.begin(next)
+    body.store(Operand.place(record.element, builder.compute(.Add, .I64, result.first, distance)), held)
+    builder.copyTo(distance, builder.compute(.Add, .I64, distance, builder.constant(.I64, size)))
+    builder.branch(builder.compare(.LtU, .I64, distance, limit), next, after)
+    builder.begin(after)
+    return result
+}
+
+// Makes a struct with only one field from the value of this field.
+private func wrapValue(body: *Body, value: Operand, target: TypeId, node: NodeId)->Operand
+{
+    let program = body.program
+    let layout  = deref program.types.structOf(target)
+    let field   = deref ref program.types.fields[layout.firstField]
+    let item    = convert(body, value, field.type, node, {role: .Field, name: field.name, callee: layout.name})
+    if item.isError()
+    {
+        return item
+    }
+
+    if not item.isKnown()
+    {
+        let place = body.addStorage(target)
+        body.store(Operand.place(field.type, place.first, place.bits + field.offset), item)
+        return place
+    }
+
+    let record = deref body.typeOf(target)
+    let offset = program.addData(record.size, record.align)
+    body.storeData(offset + field.offset, item)
+    return Operand.data(target, offset)
+}
+
+// Makes a struct from the fields of another one that have the same names.
+private func convertFields(body: *Body, value: Operand, target: TypeId, node: NodeId)->Operand
+{
+    let program = body.program
+    let source  = deref program.types.structOf(value.type)
+    let layout  = deref program.types.structOf(target)
+    let isKnown = value.kind == .Data
+    let record  = deref body.typeOf(target)
+    let offset  = isKnown ? program.addData(record.size, record.align) : 0_u64
+    var place: Operand = isKnown ? Operand.data(target, offset) : body.addStorage(target)
+    for i in layout.fieldCount
+    {
+        let field = deref ref program.types.fields[layout.firstField + i]
+        let other = deref ref program.types.fields[findField(ref program.types, source, field.name)]
+        if (field.isPrivate or field.isReadOnly) and body.receiver != target
+        {
+            return body.reject(.SemaErrStructCastFieldAccess, node, {"requested-type", program.typeName(target)}, {"value", program.names.get(field.name)})
+        }
+
+        let context = CastContext{role: .Field, name: field.name, callee: layout.name}
+        let piece   = convert(body, placeOfField(body, value, ref other), field.type, node, context)
+        if piece.isError()
+        {
+            return piece
+        }
+
+        if isKnown
+        {
+            body.storeData(offset + field.offset, piece)
+        }
+        else
+        {
+            body.store(Operand.place(field.type, place.first, place.bits + field.offset), piece)
+        }
+    }
+
+    return place
+}
+
+// Copies an array with every element in a wider type.
+private func convertElements(body: *Body, value: Operand, target: TypeId)->Operand
+{
+    let source  = deref body.typeOf(value.type)
+    let result  = deref body.typeOf(target)
+    let size    = body.sizeOf(source.element)
+    let newSize = body.sizeOf(result.element)
+    let isKnown = value.kind == .Data
+    let offset  = isKnown ? body.program.addData(result.size, result.align) : 0_u64
+    var place: Operand = isKnown ? Operand.data(target, offset) : body.addStorage(target)
+    for i in source.count
+    {
+        let item  = isKnown
+                    ? body.loadData(source.element, value.bits + i * size)
+                    : Operand.place(source.element, value.first, value.bits + i * size)
+        let wider = convert(body, item, result.element, 0, {role: .Explicit})
+        if isKnown
+        {
+            body.storeData(offset + i * newSize, wider)
+        }
+        else
+        {
+            body.store(Operand.place(result.element, place.first, place.bits + i * newSize), wider)
+        }
+    }
+
+    return place
 }
 
 // Returns whether a string, a slice, an address or a number is not zero, as a `bool`.
@@ -790,7 +1168,7 @@ private func convertInteger(body: *Body, value: Operand, target: TypeId, context
     let width     = bitWidth(from)
     let newWidth  = bitWidth(result)
     let isSigned  = TypeTable.isSigned(from)
-    let isChecked = body.program.safety.overflow and not context.wraps and from != .Bool
+    let isChecked = body.has(.Overflow) and not context.wraps and from != .Bool
     if isChecked
     {
         let limit = TypeTable.isSigned(result) ? (1_u64 << (newWidth - 1)) - 1 : Swag.U64.Max >> (64 - newWidth)
@@ -825,7 +1203,7 @@ private func convertFloatToInteger(body: *Body, value: Operand, target: TypeId, 
     let isSigned = TypeTable.isSigned(kind)
     let width    = bitWidth(kind)
     let number   = body.scalar(value)
-    if body.program.safety.overflow and not context.wraps
+    if body.has(.Overflow) and not context.wraps
     {
         // Both limits are exact in 64-bit floats. The comparisons are false with a NaN.
         let power   = Math.pow(2.0_f64, cast(f64, isSigned ? width - 1 : width))

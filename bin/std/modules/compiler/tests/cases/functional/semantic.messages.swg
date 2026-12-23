@@ -75,9 +75,7 @@
     let source =
         """func f(x: s32...)->u64 => x.count
            #main { Swag.print(f(1, 2)) }"""
-    let expected =
-        """1:11 sema_err_not_supported: this type is not supported yet by this compiler"""
-    expectMessages(source, expected)
+    expectOutput(source, "2")
 }
 
 #test
@@ -87,7 +85,7 @@
            func f(x: s32) { discard x }
            #main { f(1) }"""
     let expected =
-        """1:3 sema_err_not_supported: this attribute is not supported yet by this compiler"""
+        """1:3 sema_err_not_supported: the attribute 'Swag.Macro' is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 
@@ -199,9 +197,7 @@
         """#[Swag.Align(16)]
            struct S { x: s32 }
            #main { Swag.print(#sizeof(S), #alignof(S)) }"""
-    let expected =
-        """1:3 sema_err_not_supported: this attribute is not supported yet by this compiler"""
-    expectMessages(source, expected)
+    expectOutput(source, "1616")
 }
 
 #test
@@ -215,9 +211,7 @@
            }
 
            #main { Swag.print(#sizeof(S)) }"""
-    let expected =
-        """4:5 sema_err_not_supported: this struct member is not supported yet by this compiler"""
-    expectMessages(source, expected)
+    expectOutput(source, "4")
 }
 
 #test
@@ -226,9 +220,7 @@
         """#[Swag.Safety(.Overflow, false)]
            func f(x: u8)->u8 => x + 200
            #main { Swag.print(f(100)) }"""
-    let expected =
-        """1:3 sema_err_not_supported: this attribute is not supported yet by this compiler"""
-    expectMessages(source, expected)
+    expectOutput(source, "44")
 }
 
 #test
@@ -253,9 +245,7 @@
         """namespace N { const A = 3 }
            using N
            #main { Swag.print(A) }"""
-    let expected =
-        """2:1 sema_err_not_supported: this declaration is not supported yet by this compiler"""
-    expectMessages(source, expected)
+    expectOutput(source, "3")
 }
 
 #test
@@ -264,25 +254,6 @@
         """#main { parallel for i in 3 { discard i } }"""
     let expected =
         """1:9 sema_err_not_supported: this statement is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """struct B { v: s32 }
-           struct A { b: maybe *B }
-           #main
-           {
-               var b = B{3}
-               var a = A{ref b}
-               if a.b != null
-               {
-                   Swag.print(a.b.v)
-               }
-           }"""
-    let expected =
-        """9:20 sema_err_nullable_member_access: member access through 'maybe *B' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
     expectMessages(source, expected)
 }
 
@@ -363,9 +334,7 @@
                discard a
                discard c
            }"""
-    let expected =
-        """5:14 sema_err_literal_overflow: literal '300' overflows type 'u8'"""
-    expectMessages(source, expected)
+    expectOutput(source, "[2] u16")
 }
 
 #test
@@ -938,5 +907,972 @@
            }"""
     let expected =
         """4:13 sema_err_array_num_dims: array access provides 3 indices, but the array needs 2"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { let a = 0
+            Swag.print(a orelse 4) }"""
+    let expected =
+        """2:13 sema_err_orelse_not_nullable_type: 'orelse' substitutes a missing value, but 's32' can never be null; [help] write an explicit condition for the fallback, for example 'value != 0 ? value : fallback' for a number"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct P { x: s32 }
+           func f(a: P) { a.x = 5 }
+           #main { var b = P{1}
+            f(b)
+            Swag.print(b.x) }"""
+    let expected =
+        """2:16 sema_err_assign_to_const: cannot modify read-only parameter 'a' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(a: *u8) { discard a }
+           #main { var a: s32 = 1
+            f(ref a) }"""
+    let expected =
+        """3:4 sema_err_cannot_cast: argument 1 for call to 'f' has type '*s32', but parameter 'a' needs '*u8'
+           3:4 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(a: s32)->s32 => a
+           #main { var a = 3
+            let p = ref a
+            Swag.print(f(p)) }"""
+    let expected =
+        """4:15 sema_err_cannot_cast: argument 1 for call to 'f' has type '*s32', but parameter 'a' needs 's32'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct P { x: s32 }
+           #main { var a = P{3}
+            let p = ref a
+            var b: P
+            b = p
+            Swag.print(b.x, b == p) }"""
+    let expected =
+        """6:20 sema_err_compare_operand_type: cannot compare 'P' with '*P' using '=='
+           6:18 sema_note_operand_has_type: operand has type 'P'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var a = [1, 2]
+            let p = ref a
+            Swag.print(p.count, (deref p)[1], #stringof(#typeof(deref p))) }"""
+    let expected =
+        """3:15 sema_err_unknown_symbol: type '[*] [2] s32' has no member 'count'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var a = [1, 2]
+            let p = ref a[0]
+            Swag.print(p[1]) }"""
+    let expected =
+        """3:13 sema_err_pointer_arithmetic_value_ptr: pointer arithmetic needs an arithmetic pointer, found value pointer '*s32'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var a = [1, 2]
+            let p = ref a[0]
+            let q = p + 1
+            Swag.print(deref q) }"""
+    let expected =
+        """3:12 sema_err_pointer_arithmetic_value_ptr: pointer arithmetic needs an arithmetic pointer, found value pointer '*s32'
+           3:10 sema_note_pointer_operand_has_type: pointer operand has type '*s32'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func g(x: s32) => x < 0 ? -1.5 : 1.5
+           func h(x: s32) => x < 0 ? 1.5 : 1
+           func k(x: s32) => 0.35
+           #main { let x = 1
+            let y = x < 0 ? -1.5 : 1.5
+            Swag.print(#stringof(#typeof(g(1))), #stringof(#typeof(h(1))), #stringof(#typeof(k(1))), #stringof(#typeof(y))) }"""
+    let expected =
+        """3:8 sema_err_unused_parameter: unused parameter 'x'; [help] name it '_', or keep the name with 'discard x'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """enum E { A = 4
+            B }
+           #main { let e = E.A
+            var x = 4
+            var y = 4_u64
+            Swag.print(e == x, x == e, e < 5, e == y) }"""
+    let expected =
+        """6:31 sema_err_compare_operand_type: cannot compare 'E' with 'integer' using '<'
+           6:29 sema_note_operand_has_type: operand has type 'E'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """enum E { A = 4
+            B }
+           func f(x: s32)->s32 => x
+           #main { let e = E.A
+            Swag.print(f(e)) }"""
+    let expected =
+        """5:15 sema_err_cannot_cast: argument 1 for call to 'f' has type 'E', but parameter 'x' needs 's32'
+           5:15 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct A { x: s32 }
+           struct B { y: s32
+            using a: A }
+           func f(p: A)->s32 => p.x
+           func g(p: *A)->s32 => p.x
+           #main { let b = B{y: 1, a: {4}}
+            var c = b
+            Swag.print(g(ref c), g(c)) }"""
+    let expected =
+        """8:25 sema_err_cannot_cast: argument 1 for call to 'g' has type 'B', but parameter 'p' needs '*A'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct A { x: s32 }
+           struct B { y: s32
+            using a: *A }
+           func g(p: *A)->s32 => p.x
+           #main { var a: A = {4}
+            var b = B{y: 1, a: ref a}
+            Swag.print(g(ref b)) }"""
+    let expected =
+        """7:15 sema_err_cannot_cast: argument 1 for call to 'g' has type '*B', but parameter 'p' needs '*A'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(p: [3] s32) { p = [4, 5, 6] }
+           #main { var a: [3] s32
+            f(a)
+            Swag.print(a[0]) }"""
+    let expected =
+        """1:22 sema_err_assign_to_const: cannot modify read-only parameter 'p' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(p: [3] const s32) { p[0] = 1 }
+           #main { var a: [3] s32
+            f(a)
+            Swag.print(a[0]) }"""
+    let expected =
+        """1:28 sema_err_assign_to_const: cannot assign to read-only storage"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { for i in 3 { switch i { case 0: defer Swag.print("d")
+            if i == 0 { fallthrough }
+            case 1: Swag.print("b")
+            default: if i == 2 { fallthrough }
+            Swag.print("c") } } }"""
+    let expected =
+        """4:23 sema_err_fallthrough_not_last_stmt: 'fallthrough' is not the last statement of a switch case; [help] move 'fallthrough' to the end of the case"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { let i = 0
+            switch i { case 0: for j in 3 { if j == 1 { fallthrough }
+            Swag.print(j) }
+            case 1: Swag.print("b")
+            default: Swag.print("c") } }"""
+    let expected =
+        """2:46 sema_err_fallthrough_outside_switch_case: 'fallthrough' is used outside a switch case; [help] use 'fallthrough' only as the last statement of a switch case"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { let i = 0
+            switch i { case 0: fallthrough
+            Swag.print("x")
+            case 1: Swag.print("b")
+            default: Swag.print("c") } }"""
+    let expected =
+        """2:21 sema_err_fallthrough_not_last_stmt: 'fallthrough' is not the last statement of a switch case; [help] move 'fallthrough' to the end of the case"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct N { p: maybe *N
+            v: s32 }
+           func g(n: *N) { n.p = null }
+           #main { var a: N
+            var b: N
+            b.p = ref a
+            g(ref b)
+            Swag.print(b.p.v) }"""
+    let expected =
+        """8:13 sema_err_nullable_member_access: member access through 'maybe *N' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct N { p: maybe *N
+            v: s32 }
+           impl N { mtd f()->s32 => .p ? .p.v : 3
+            mtd g()->s32 { if not .p { return 1 }
+            return .p.v }
+            mtd h()->s32 { unwrap .p
+            return 1 }
+            mtd k()->s32 { let q = .p!.v
+            return .p.v } }
+           #main { var a: N
+            var b: N
+            b.p = ref a
+            Swag.print(b.f(), a.f(), a.g(), b.g(), b.k()) }"""
+    let expected =
+        """8:21 sema_err_unused_variable: unused variable 'q'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct N { p: maybe *N
+            v: s32 }
+           impl N { mtd f()->s32 { if .p { for i in 3 { if i == 1 { .p = null }
+            return .p.v } }
+            return 1 } }
+           #main { var a: N
+            Swag.print(a.f()) }
+    """
+    let expected =
+        """4:9 sema_err_nullable_member_access: member access through 'maybe *N' dereferences a value that can still be null; [help] test the receiver against null, or use '?.' to skip the access. Use '!' only when null would break an invariant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var a: *s32
+            var v = 99
+            Swag.print(deref a, v) }"""
+    let expected =
+        """3:19 sema_err_definite_init_use: 'a' may be observed before it is definitely initialized; [help] assign it on every path before this use"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var a: *s32
+            var v = 99
+            if v == 99 { a = ref v }
+            Swag.print(deref a) }"""
+    let expected =
+        """4:19 sema_err_definite_init_use: 'a' may be observed before it is definitely initialized; [help] assign it on every path before this use"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var a: *s32
+            var v = 99
+            for i in 3 { if i == 0 { a = ref v }
+            deref a += 1 }
+            Swag.print(v) }"""
+    let expected =
+        """4:8 sema_err_definite_init_use: 'a' may be observed before it is definitely initialized; [help] assign it on every path before this use"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var a: string
+            Swag.print(a.count) }"""
+    let expected =
+        """2:13 sema_err_definite_init_use: 'a' may be observed before it is definitely initialized; [help] assign it on every path before this use"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(p: **s32) { discard p }
+           #main { var a: *s32
+            f(ref a) }"""
+    let expected =
+        """3:8 sema_err_definite_init_use: 'a' may be observed before it is definitely initialized; [help] assign it on every path before this use"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var a: *s32
+            var v = 1
+            while true { a = ref v
+            break }
+            Swag.print(deref a) }"""
+    let expected =
+        """5:19 sema_err_definite_init_use: 'a' may be observed before it is definitely initialized; [help] assign it on every path before this use"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var a: func()
+            var v = 1
+            for i in 3 { a = ref g
+            v += cast(s32, i) }
+            a()
+            Swag.print(v) }
+           func g() { Swag.print("g") }"""
+    let expected =
+        """5:2 sema_err_definite_init_use: 'a' may be observed before it is definitely initialized; [help] assign it on every path before this use"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { p: *s32
+            q: s32 }
+           #main { var a: S
+            Swag.print(a.q) }"""
+    let expected =
+        """4:13 sema_err_definite_init_field_use: field 'q' of 'a' may be observed before it is definitely initialized; [help] assign it on every path before this use"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """var g: string
+           #main { Swag.print(g.count) }"""
+    let expected =
+        """1:5 sema_err_type_requires_init: type 'string' needs complete initialization because it has no valid implicit default; [help] initialize every required value"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """var g: *s32
+           #main { Swag.print(1) }"""
+    let expected =
+        """1:5 sema_err_type_requires_init: type '*s32' needs complete initialization because it has no valid implicit default; [help] initialize every required value"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { p: string }
+           var g: S
+           #main { Swag.print(g.p.count) }"""
+    let expected =
+        """2:5 sema_err_type_requires_init: type 'S' needs complete initialization because it has no valid implicit default; [help] initialize every required value"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { p: string
+            q: maybe *s32 }
+           #main { var a: S
+            a.p = "ab"
+            Swag.print(a.p)
+            let b = a
+            Swag.print(b.p) }"""
+    let expected =
+        """6:10 sema_err_definite_init_use: 'a' may be observed before it is definitely initialized; [help] assign it on every path before this use"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { p: string }
+           #main { var s: S = undefined
+            s.p = "x"
+            Swag.print(s.p) }"""
+    let expected =
+        """2:20 sema_err_unknown_symbol: unknown name 'undefined'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var s: *s32
+            discard s }"""
+    let expected =
+        """2:10 sema_err_definite_init_use: 's' may be observed before it is definitely initialized; [help] assign it on every path before this use"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(v: u8, b: bool) { let x = (b ? 1 : 0) + v
+            Swag.print(x)
+            #assert(#typeof(x) == u8) }
+           #main { f(4, true) }"""
+    let expected =
+        """3:10 sema_err_compiler_assert: compile-time assertion evaluated to false"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(v: u8, b: bool) { let x = v + (b ? 1 : 300)
+            Swag.print(x)
+            }
+           #main { f(4, true) }"""
+    let expected =
+        """1:47 sema_err_literal_overflow: literal '300' overflows type 'u8'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(v: u8, b: bool) => v == (b ? 1 : 300)
+           #main { Swag.print(f(1, true)) }"""
+    let expected =
+        """1:41 sema_err_literal_overflow: literal '300' overflows type 'u8'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { let a = [1, 2]
+            a[0] = 5
+            Swag.print(a[0]) }"""
+    let expected =
+        """2:2 sema_err_assign_not_lvalue: cannot assign to this expression because it is not assignable; [help] assign to a variable, field, or index expression instead"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct P { x: s32 }
+           #main { let a: [2] P = [{1}, {2}]
+            let p: *s32 = ref a[1].x
+            Swag.print(deref p) }"""
+    let expected =
+        """3:16 sema_err_cannot_cast_const: cannot cast from '*const s32' to '*s32', because it would remove the 'const' qualifier"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """const A = [1, 2]
+           #main { let p: *s32 = ref A[1]
+            Swag.print(deref p) }"""
+    let expected =
+        """2:23 sema_err_cannot_cast_const: cannot cast from '*const s32' to '*s32', because it would remove the 'const' qualifier"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(p: *s32)->s32 => deref p
+           #main { let a = [1, 2]
+            Swag.print(f(ref a[1])) }"""
+    let expected =
+        """3:15 sema_err_cannot_cast_const: argument 1 for call to 'f' cannot cast from '*const s32' to '*s32', because it would remove the 'const' qualifier"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(p: *s32)->s32 => deref p
+           #main { let a: [2] s32 = [1, 2]
+            Swag.print(f(ref a[1])) }"""
+    let expected =
+        """3:15 sema_err_cannot_cast_const: argument 1 for call to 'f' cannot cast from '*const s32' to '*s32', because it would remove the 'const' qualifier"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(p: *s32)->s32 => deref p
+           #main { let a = 4
+            Swag.print(f(ref a)) }"""
+    let expected =
+        """3:15 sema_err_cannot_cast_const: argument 1 for call to 'f' cannot cast from '*const s32' to '*s32', because it would remove the 'const' qualifier"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { let a = [1, 2]
+            var p: *s32 = ref a[0]
+            for i in 2 { p = ref a[i]
+            Swag.print(deref p) } }"""
+    let expected =
+        """2:16 sema_err_cannot_cast_const: cannot cast from '*const s32' to '*s32', because it would remove the 'const' qualifier"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { a, b: s32 }
+           #main { let r = (1, 2)
+            let s = cast(S, r)
+            Swag.print(s.a, s.b) }"""
+    let expected =
+        """3:10 sema_err_cannot_cast: cannot cast from '(s32, s32)' to 'S'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { a, b: s32 }
+           #main { let r: S = {1, 2}
+            let s: (s32, s32) = r
+            Swag.print(s.item0, s.item1) }"""
+    let expected =
+        """3:22 sema_err_cannot_cast: 's' needs '(s32, s32)', but its initial value has type 'S'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(a: [2] s32)->s32 => a[1]
+           #main { Swag.print(f(5)) }"""
+    let expected =
+        """2:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'integer', but parameter 'a' needs '[2] s32'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var a: [2] s32
+            a = 4
+            Swag.print(a[1]) }"""
+    let expected =
+        """2:6 sema_err_cannot_cast: cannot cast from 'integer' to '[2] s32'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(b: bool) { let a = b ? 1.5 : 2.5
+            #assert(#typeof(a) == f64) }
+           #main { f(true) }"""
+    let expected =
+        """2:10 sema_err_compiler_assert: compile-time assertion evaluated to false"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(b: bool) { let a = b ? 1.5 : 1
+            #assert(#typeof(a) == f64) }
+           #main { f(true) }"""
+    let expected =
+        """2:10 sema_err_compiler_assert: compile-time assertion evaluated to false"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """const D = null orelse "d"
+           #assert(D == "d")
+           const C: maybe string = null
+           #assert((C orelse "d") == "d")
+           const E: string = "e"
+           #assert((E orelse "f") == "e")
+           #main {}"""
+    let expected =
+        """1:11 sema_err_orelse_not_nullable_type: 'orelse' substitutes a missing value, but 'null' can never be null; [help] write an explicit condition for the fallback, for example 'value != 0 ? value : fallback' for a number"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { x: string }
+           func f(s: S)->u64 => s.x.count
+           #main { Swag.print(f("abc")) }"""
+    let expected =
+        """3:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'string', but parameter 's' needs 'S'
+           3:22 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct S { x, y: s32 }
+           #main { let s: S = 5
+            Swag.print(s.x) }"""
+    let expected =
+        """2:20 sema_err_cannot_cast: 's' needs 'S', but its initial value has type 'integer'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { let c = [1_u8, 200_u16]
+            #assert(#typeof(c) == [2] u16)
+            let d = [1_u8, 200_s8]
+            #assert(#typeof(d) == [2] s16) }"""
+    let expected =
+        """3:17 sema_err_literal_overflow: literal '200' overflows type 's8'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(b: bool) { let a = b ? 1.5 : 2.5
+            #assert(#typeof(a) == f64)
+            Swag.print(a) }
+           #main { f(true) }"""
+    let expected =
+        """2:10 sema_err_compiler_assert: compile-time assertion evaluated to false"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(b: bool) => b ? 1.5 : 1
+           #main { #assert(#typeof(f(true)) == f32) }"""
+    let expected =
+        """2:17 sema_err_compiler_assert: compile-time assertion evaluated to false"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { var s: string
+            Swag.print(s == null) }
+    """
+    let expected =
+        """2:13 sema_err_definite_init_use: 's' may be observed before it is definitely initialized; [help] assign it on every path before this use"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """enum E: u8 { A, B }
+           #main { var x = 1_u32
+            let e = cast(E, x)
+            Swag.print(e == .B) }"""
+    let expected =
+        """3:10 sema_err_cannot_cast: cannot cast from 'u32' to 'E'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Toto]
+           func f() {}
+           #main { f() }"""
+    let expected =
+        """1:8 sema_err_unknown_symbol: namespace 'Swag' has no member 'Toto'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.EnumFlags]
+           func f() {}
+           #main { f() }"""
+    let expected =
+        """1:3 sema_err_attribute_usage: 'Swag.EnumFlags' does not accept a function; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Align(16)]
+           struct S { x: u8 }
+           struct T { a: u8
+            #[Swag.Align(8)] b: u8
+            c: S }
+           #main { Swag.print(#sizeof(S), " ", #alignof(S), " ", #offsetof(T.b), " ", #offsetof(T.c), " ", #sizeof(T))
+            #[Swag.Align(64)] var x: u8
+            Swag.print(cast(u64, ref x) % 64) }"""
+    let expected =
+        """7:4 sema_err_attribute_usage: 'Swag.Align' does not accept a local variable; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Offset("a")]
+           struct U { a: u32 }
+           #main {}"""
+    let expected =
+        """1:3 sema_err_attribute_usage: 'Swag.Offset' does not accept a struct; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Strict]
+           alias M = s32
+           #main { let a: M = 5
+            Swag.print(a)
+            let b: s32 = a }"""
+    let expected =
+        """3:20 sema_err_cannot_cast: 'a' needs 'M', but its initial value has type 'integer'
+           3:20 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Strict]
+           alias M = s32
+           #main { let a = cast(M, 5)
+            let c = a + 1_s32 }"""
+    let expected =
+        """4:6 sema_err_unused_variable: unused variable 'c'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Strict]
+           alias M = s32
+           #main { let a = cast(M, 5)
+            let c = a == 1_s32 }"""
+    let expected =
+        """4:6 sema_err_unused_variable: unused variable 'c'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Strict]
+           alias M = s32
+           #main { let a: M = 1_s32 }"""
+    let expected =
+        """3:13 sema_err_unused_variable: unused variable 'a'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Strict]
+           alias M = s32
+           #main { let v: s32 = 3
+            let a: M = v }"""
+    let expected =
+        """4:6 sema_err_unused_variable: unused variable 'a'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Strict]
+           alias P = *s32
+           #main { var v: s32 = 3
+            let a: P = ref v }"""
+    let expected =
+        """4:6 sema_err_unused_variable: unused variable 'a'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Strict]
+           alias M = s32
+           func f(x: M) { Swag.print(x) }
+           #main { f(4) }"""
+    let expected =
+        """4:11 sema_err_cannot_cast: argument 1 for call to 'f' has type 'integer', but parameter 'x' needs 'M'
+           4:11 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Strict]
+           alias M = s32
+           func f(x: s32) { Swag.print("s", x) }
+           #main { f(cast(M, 4)) }"""
+    let expected =
+        """4:11 sema_err_cannot_cast: argument 1 for call to 'f' has type 'M', but parameter 'x' needs 's32'
+           4:11 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#[Swag.Strict]
+           alias M = s32
+           #main { let a = cast(M, 5)
+            let b: s32 = a
+            Swag.print(b) }"""
+    let expected =
+        """4:15 sema_err_cannot_cast: 'b' needs 's32', but its initial value has type 'M'
+           4:15 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { print(3) }"""
+    let expected =
+        """1:9 sema_err_unknown_symbol: unknown name 'print'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """namespace N { const A = 5 }
+           namespace M { const A = 6 }
+           using N, M
+           #main { Swag.print(A) }"""
+    let expected =
+        """4:20 sema_err_ambiguous_symbol: ambiguous constant name 'A'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """using Z
+           #main {}"""
+    let expected =
+        """1:7 sema_err_unknown_symbol: unknown name 'Z'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """const Z = 5
+           using Z
+           #main {}"""
+    let expected =
+        """2:7 sema_err_using_not_scope: 'using' needs a namespace, struct, or enum, but 'Z' is neither; [help] name a namespace, struct, or enum, or declare 'using' on a struct field"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { Swag.print(A)
+            using N }
+           namespace N { const A = 5 }"""
+    let expected =
+        """1:20 sema_err_unknown_symbol: unknown name 'A'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """enum E { A, B }
+           enum F { A, C }
+           #main { using E, F
+            Swag.print(B == .B)
+            Swag.print(A == E.A) }"""
+    let expected =
+        """5:13 sema_err_ambiguous_symbol: ambiguous enum value name 'A'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """using Swag
+           func abs(x: s32)->s32 => 99
+           #main { print(abs(-1)) }"""
+    let expected =
+        """2:10 sema_err_unused_parameter: unused parameter 'x'; [help] name it '_', or keep the name with 'discard x'
+           3:9 sema_err_unknown_symbol: unknown name 'print'"""
     expectMessages(source, expected)
 }

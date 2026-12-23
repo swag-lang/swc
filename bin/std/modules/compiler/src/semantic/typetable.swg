@@ -86,6 +86,8 @@ struct TypeRecord
     index:   u32           // Place of the struct or of the enum in its table, of the parameters, or enum that indexes an array
     size:    u64           // Size in bytes
     count:   u64           // Number of elements, of parameters or of record fields
+    strict:  u32           // Declaration of the strict alias that makes the type distinct, or zero
+    strictName: NameId     // Its name
 }
 
 // Holds one field of a struct.
@@ -99,6 +101,8 @@ struct Field
     isUsing:    bool        // Lends its own fields to the struct
     isPrivate:  bool        // Only its type can use it
     isReadOnly: bool        // Only its type can write it
+    align:      u32         // Least alignment asked for, or zero
+    shares:     u32         // Field of the struct whose place it takes plus one, or zero
 }
 
 // States how far the resolution of a declaration went.
@@ -118,6 +122,8 @@ struct StructLayout
     type:         TypeId            // Its type
     firstField:   u32               // First field in [[Compiler.Semantic.TypeTable.fields]]
     fieldCount:   u32               // Number of fields
+    align:        u32               // Least alignment asked for, or zero
+    pack:         u32               // Largest alignment of the fields, or zero
     defaultValue: u32 = NoValue     // Offset of the default value in the module data, or `NoValue` for zeros
     state:        ResolveState      // Whether the fields are known
 }
@@ -141,6 +147,7 @@ struct EnumLayout
     firstMember: u32              // First value in [[Compiler.Semantic.TypeTable.members]]
     memberCount: u32              // Number of values
     isFlags:     bool             // Its values combine
+    isOpen:      bool             // Other values than its own are expected
     state:       ResolveState     // Whether the values are known
 }
 
@@ -358,14 +365,23 @@ impl TypeTable
     {
         let layout = deref ref .structs[index]
         var size   = 0_u64
-        var align  = 1_u32
+        var align  = Math.max(layout.align, 1)
         for i in layout.firstField until layout.firstField + layout.fieldCount
         {
             let record    = deref .get(.fields[i].type)
-            let alignment = Math.max(cast(u32, record.align), 1)
-            size  = Memory.align(size, alignment)
-            .fields[i].offset = size
-            size  += record.size
+            var alignment = Math.max(cast(u32, record.align), 1)
+            if layout.pack != 0
+            {
+                alignment = Math.min(alignment, layout.pack)
+            }
+
+            alignment = Math.max(alignment, .fields[i].align)
+            let shares = .fields[i].shares
+            let offset = shares != 0
+                         ? .fields[layout.firstField + shares - 1].offset
+                         : Memory.align(size, alignment)
+            .fields[i].offset = offset
+            size  = Math.max(size, offset + record.size)
             align = Math.max(align, alignment)
         }
 
@@ -408,11 +424,55 @@ impl TypeTable
         return .derived(type, record)
     }
 
+    // Returns the distinct type that a strict alias makes from `type`, whose size must be known.
+    mtd strictOf(type: TypeId, symbol: u32, name: NameId)->TypeId
+    {
+        var record = deref .get(type)
+        record.strict     = symbol
+        record.strictName = name
+        return .intern(record)
+    }
+
+    // Returns the type that a strict alias stands for, or `type` when it is not one.
+    mtd const plainOf(type: TypeId)->TypeId
+    {
+        var record = deref .get(type)
+        if record.strict == 0
+        {
+            return type
+        }
+
+        record.strict     = 0
+        record.strictName = 0
+        switch record.kind
+        {
+        case .Struct: return .structs[record.index].type
+        case .Enum:   return .enums[record.index].type
+        case .String: return record.flags & .Maybe ? Native.MaybeString : Native.String
+
+        case .Pointer, .BlockPointer, .Slice, .Array, .Record, .Function:
+            // It was made with the strict one.
+            return .search(ref record)
+
+        default:
+            return cast(u32, .nativeIndex(record.kind))
+        }
+    }
+
     private mtd derived(type: TypeId, record: TypeRecord)->TypeId
     {
         if record.flags == .get(type).flags
         {
             return type
+        }
+
+        if record.strict != 0
+        {
+            var plain = record
+            plain.strict     = 0
+            plain.strictName = 0
+            discard .derived(.plainOf(type), plain)
+            return .intern(record)
         }
 
         if record.kind == .String
@@ -483,6 +543,12 @@ impl TypeTable
         if record.flags & .Maybe
         {
             text.append("maybe ")
+        }
+
+        if record.strict != 0
+        {
+            text.append(names.get(record.strictName))
+            return
         }
 
         switch record.kind
@@ -617,6 +683,24 @@ impl TypeTable
         return result
     }
 
+    // Returns the type that has these particularities, or `Invalid`.
+    private mtd const search(record: *const TypeRecord)->TypeId
+    {
+        let mask = .buckets.count - 1
+        var slot = .hashOf(record) & mask
+        while .buckets[slot] != 0
+        {
+            if .isSame(.get(.buckets[slot]), record)
+            {
+                return .buckets[slot]
+            }
+
+            slot = (slot + 1) & mask
+        }
+
+        return Native.Invalid
+    }
+
     private mtd intern(record: TypeRecord)->TypeId
     {
         let hash = .hashOf(ref record)
@@ -648,7 +732,7 @@ impl TypeTable
     {
         const Prime = 0x9E37_79B1_u32
         var hash = cast(u32, cast(u8, record.kind)) * 256 + cast(u8, record.flags)
-        hash = (hash * #wrap Prime) ^ cast #wrap (u32, record.count)
+        hash = (hash * #wrap Prime) ^ cast #wrap (u32, record.count) ^ record.strict
         if record.kind != .Record
         {
             hash = (hash * #wrap Prime) ^ record.element
@@ -665,7 +749,7 @@ impl TypeTable
 
     private mtd const isSame(left, right: *const TypeRecord)->bool
     {
-        if left.kind != right.kind or left.flags != right.flags or left.count != right.count
+        if left.strict != right.strict or left.kind != right.kind or left.flags != right.flags or left.count != right.count
         {
             return false
         }
@@ -675,7 +759,8 @@ impl TypeTable
             return false
         }
 
-        if left.kind == .Array and left.index != right.index
+        let isNamed = left.kind == .Struct or left.kind == .Enum or left.kind == .Array
+        if isNamed and left.index != right.index
         {
             return false
         }
@@ -700,7 +785,7 @@ impl TypeTable
         {
             // A declared type is never searched for.
             let record = .get(id)
-            if record.kind == .Struct or record.kind == .Enum
+            if record.strict == 0 and (record.kind == .Struct or record.kind == .Enum)
             {
                 continue
             }

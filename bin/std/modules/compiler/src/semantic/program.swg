@@ -26,6 +26,30 @@ struct Postponed
     parent: SymbolId     // Scope that holds it
     node:   NodeId       // Statement
     before: NodeId       // Node that precedes all of its own
+    traits: Traits       // What the declarations inside inherit
+}
+
+// Lends the names of a scope to another one, for the code of one source.
+struct Using
+{
+    place: SymbolId     // Scope that receives the names
+    unit:  u32          // Source that can use them there
+    from:  SymbolId     // Namespace, struct or enum that has them
+}
+
+// Holds a `using` declaration whose targets are not known yet.
+struct WaitingUsing
+{
+    unit:  u32          // Source
+    place: SymbolId     // Scope that receives the names
+    node:  NodeId       // Declaration
+}
+
+// Holds what the declarations of a list inherit.
+struct Traits
+{
+    isPrivate:  bool           // Visible from their own source only
+    attributes: Attributes     // Attributes written around them
 }
 
 // Holds what is known about the whole program while it is analyzed and lowered.
@@ -39,14 +63,18 @@ struct Program
     params:       Array!{Parameter}        // Parameters of every function
     pending:      Array!{u32}              // Functions whose body must be lowered
     postponed:    Array!{Postponed}        // Declarations that need the others to be known
+    usings:       Array!{Using}            // Scopes whose names can be used from another one
+    waitingUsings: Array!{WaitingUsing}    // `using` declarations whose targets are not known yet
+    system:       Swag.TargetOs            // System the program is made for
     runtimeHosts: [RuntimeCall] u32        // Place of each one in the hosts plus one
     context:      u64                      // First argument of the printing functions
-    safety:       SafetyOptions            // Checks to generate
+    checks:       SafetyChecks             // Checks to generate, unless a source changes them
     module:       IrModule                 // Result
     depth:        u32                      // Weight of the expressions and declarations under way
     isTooDeep:    bool                     // An expression that nests too deeply was reported
     isPartial:    bool                     // Something unsupported was reported, and left out
     errors:       u32                      // Number of errors reported by the analysis
+    equalities:   HashTable!{u32, u32}     // Function that compares two values of each type that needs one
 
     private
     {
@@ -82,8 +110,11 @@ impl Program
         .params.clear()
         .pending.clear()
         .postponed.clear()
+        .usings.clear()
+        .waitingUsings.clear()
         .lookup.clear()
         .relocated.clear()
+        .equalities.clear()
         .literals.clear()
         .literalData.clear()
         .module    = {}
@@ -151,7 +182,10 @@ impl Program
         case .Bool:
             return value.bits != 0 ? "true" : "false"
 
-        case .F32, .F64, .FloatLiteral:
+        case .F32:
+            return Format.toString("%", cast(f32, value.toFloat()))
+
+        case .F64, .FloatLiteral:
             return Format.toString("%", value.toFloat())
 
         case .Null:

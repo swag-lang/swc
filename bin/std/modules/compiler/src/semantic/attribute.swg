@@ -1,0 +1,374 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Names the mistakes the code can detect. The values are those of `Swag.SafetyWhat`.
+#[Swag.EnumFlags]
+enum SafetyChecks: u16
+{
+    Zero        = 0x0000
+    BoundCheck  = 0x0001     // Indices and ranges
+    Overflow    = 0x0002     // Integer arithmetic, shifts and conversions
+    Math        = 0x0004     // Integer divisions by zero
+    DynCast     = 0x0008     // Conversions from a type known at run time
+    Switch      = 0x0010     // Values no section of a `switch` accepts
+    Bool        = 0x0020     // `bool` that is neither `true` nor `false`
+    NaN         = 0x0040     // Float operations on `NaN`
+    Unreachable = 0x0080     // `unreachable`
+    Null        = 0x0100     // Uses of a null pointer
+    Memory      = 0x0200     // Uses of memory that was released
+    Expect      = 0x0400     // `!` and `unwrap` applied to `null`
+    Lifecycle   = 0x0800     // Uses of a value that was moved
+    Assert      = 0x1000     // `Swag.assert`
+    Assume      = 0x2000     // `assume`
+    ValueBorrow = 0x4000     // Writes to a value that a call is using
+    All         = 0xFFFF
+}
+
+// The checks this compiler never generates, which a source cannot ask for.
+private const MissingChecks: SafetyChecks = .DynCast | .Switch | .Bool | .NaN | .Memory | .Lifecycle | .ValueBorrow
+
+// States what the attributes of a declaration change.
+#[Swag.EnumFlags]
+enum AttributeFlags: u8
+{
+    Zero        = 0x00
+    Flags       = 0x01     // `Swag.EnumFlags`
+    Strict      = 0x02     // `Swag.Strict`
+    Discardable = 0x04     // `Swag.Discardable`
+    Distinct    = 0x08     // `Swag.NoDuplicate`
+    Open        = 0x10     // `Swag.Incomplete`
+}
+
+// Holds the attributes of a declaration.
+struct Attributes
+{
+    flags:  AttributeFlags     // What the declaration alone receives
+    checks: SafetyChecks       // Checks of its code, which the declarations inside inherit
+    align:  u32                // Least alignment, or zero
+    pack:   u32                // Largest alignment of the fields, or zero
+    shares: NameId             // Field whose place a field takes, or zero
+}
+
+// Names what an attribute can be written in front of.
+#[Swag.EnumFlags]
+enum AttributeTarget: u16
+{
+    Zero      = 0x000
+    Enum      = 0x001
+    EnumValue = 0x002
+    Field     = 0x004
+    Global    = 0x008
+    Struct    = 0x010
+    Function  = 0x020
+    Constant  = 0x040
+    Alias     = 0x080
+    File      = 0x100
+    Block     = 0x200     // Statements, or a list of declarations
+    Other     = 0x400     // Any other declaration
+    Local     = 0x800     // A local variable
+    List      = 0x1000    // A list of declarations, each of which receives what it accepts
+    All       = 0x1FFF
+}
+
+// Names what an attribute does here.
+private enum AttributeEffect: u8
+{
+    None            // Nothing: it guides the optimizer, the documentation, or a check made elsewhere
+    Flag            // Sets a flag
+    Safety          // Changes the checks
+    Align           // Sets the least alignment
+    Pack            // Sets the largest alignment of the fields
+    Offset          // Places a field over another one
+    Convention      // Chooses how the machine code is called
+    Unsupported     // Has a meaning that this compiler does not implement
+}
+
+private struct KnownAttribute
+{
+    name:    string
+    targets: AttributeTarget
+    effect:  AttributeEffect
+    flag:    AttributeFlags = .Zero
+}
+
+private const KnownAttributes: [?] KnownAttribute =
+    [
+        {"EnumFlags",         .Enum,                                                           .Flag, .Flags},
+        {"NoDuplicate",       .Enum,                                                           .Flag, .Distinct},
+        {"Strict",            .Alias,                                                          .Flag, .Strict},
+        {"Discardable",       .Function,                                                       .Flag, .Discardable},
+        {"Safety",            .All,                                                            .Safety},
+        {"Align",             .Field | .Struct,                                                .Align},
+        {"Pack",              .Struct,                                                         .Pack},
+        {"Offset",            .Field,                                                          .Offset},
+        {"CallingConvention", .Function | .Struct | .Field | .Alias | .File | .Block,          .Convention},
+        {"Inline",            .Function,                                                       .None},
+        {"NoInline",          .Function,                                                       .None},
+        {"ConstExpr",         .Function | .Struct,                                             .None},
+        {"ReadOnly",          .Function,                                                       .None},
+        {"Implicit",          .Function,                                                       .None},
+        {"Commutative",       .Function,                                                       .None},
+        {"FullInit",          .Function,                                                       .None},
+        {"TestTag",           .Function,                                                       .None},
+        {"Incomplete",        .Enum | .File,                                                   .Flag, .Open},
+        {"Optimize",          .Function | .File | .Block,                                      .None},
+        {"Warning",           .All,                                                            .None},
+        {"Sanity",            .All,                                                            .None},
+        {"NoDoc",             .All,                                                            .None},
+        {"Opaque",            .Struct,                                                         .None},
+        {"ExportType",        .Struct,                                                         .None},
+        {"ReflectPublic",     .Struct,                                                         .None},
+        {"Compiler",          .Function | .Constant,                                           .None},
+        {"Named",             .Other,                                                          .Unsupported},
+        {"Compiler",          .Global,                                                         .Unsupported},
+        {"Macro",             .Function,                                                       .Unsupported},
+        {"Mixin",             .Function,                                                       .Unsupported},
+        {"CalleeReturn",      .Function,                                                       .Unsupported},
+        {"NoReturn",          .Function,                                                       .Unsupported},
+        {"Foreign",           .Function,                                                       .Unsupported},
+        {"BorrowSummary",     .Function,                                                       .Unsupported},
+        {"Propagate",         .Function,                                                       .Unsupported},
+        {"Deprecated",        .Function | .Struct | .Enum | .EnumValue,                        .Unsupported},
+        {"NoCopy",            .Struct,                                                         .Unsupported},
+        {"Signal",            .Struct,                                                         .Unsupported},
+        {"DynCast",           .Struct,                                                         .Unsupported},
+        {"Operators",         .Struct,                                                         .Unsupported},
+        {"OperatorIgnore",    .Field,                                                          .Unsupported},
+        {"Owns",              .Field,                                                          .Unsupported},
+        {"PrintMicro",        .Function | .Struct | .File,                                     .Unsupported},
+        {"PrintAst",          .Function | .Struct | .File,                                     .Unsupported},
+        {"AttrUsage",         .Other,                                                          .Unsupported},
+        {"AttrMulti",         .Other,                                                          .Unsupported}]
+
+// Converts the options of a program.
+func checksOf(options: SafetyOptions)->SafetyChecks
+{
+    var result = SafetyChecks.Unreachable
+    result |= options.overflow ? .Overflow : .Zero
+    result |= options.bounds ? .BoundCheck : .Zero
+    result |= options.math ? .Math : .Zero
+    result |= options.nullness ? SafetyChecks.Null | .Expect | .Assume : .Zero
+    result |= options.asserts ? .Assert : .Zero
+    return result
+}
+
+// Returns the bits of a value of `Swag.SafetyWhat`.
+func checksNamed(text: string, result: *SafetyChecks)->bool
+{
+    switch text
+    {
+    case "BoundCheck":  deref result = .BoundCheck
+    case "Overflow":    deref result = .Overflow
+    case "Math":        deref result = .Math
+    case "DynCast":     deref result = .DynCast
+    case "Switch":      deref result = .Switch
+    case "Bool":        deref result = .Bool
+    case "NaN":         deref result = .NaN
+    case "Unreachable": deref result = .Unreachable
+    case "Null":        deref result = .Null
+    case "Memory":      deref result = .Memory
+    case "Expect":      deref result = .Expect
+    case "Lifecycle":   deref result = .Lifecycle
+    case "Assert":      deref result = .Assert
+    case "Assume":      deref result = .Assume
+    case "ValueBorrow": deref result = .ValueBorrow
+    case "All":         deref result = .All
+    case "None":        deref result = .Zero
+    default:            return false
+    }
+
+    return true
+}
+
+// Reads a list of attributes, on top of those that the declaration inherits.
+func readAttributes(program: *Program, unit: u32, node: NodeId, target: AttributeTarget, base: Attributes)->Attributes
+{
+    let tree   = program.treeOf(unit)
+    var result = base
+    for item in tree.childList(node, Slot.AttributeList.Children)
+    {
+        var name = tree.kindOf(item) == .Attribute ? tree.child(item, Slot.Attribute.Call) : item
+        var call = 0_u32
+        if tree.kindOf(name) == .CallExpr
+        {
+            call = name
+            name = tree.child(name, Slot.CallExpr.Callee)
+        }
+
+        if tree.kindOf(name) == .MemberAccessExpr
+        {
+            name = tree.child(name, Slot.MemberAccessExpr.Name)
+        }
+
+        readAttribute(program, unit, item, name, call, target, ref result)
+    }
+
+    return result
+}
+
+private func readAttribute(program: *Program, unit: u32, item, name, call: NodeId, target: AttributeTarget, result: *Attributes)
+{
+    let tree  = program.treeOf(unit)
+    let text  = program.tokenText(unit, tree.node(name).token)
+    let full  = Format.toString("Swag.%", text)
+    var list: [..] const u32 = []
+    if call != 0
+    {
+        list = tree.childList(call, Slot.CallExpr.Arguments)
+    }
+
+    let isBuiltin = name != item and program.tokenText(unit, tree.node(name).token - 1) == "."
+    var known: maybe *const KnownAttribute = null
+    for ref attribute in KnownAttributes where attribute.name == text
+    {
+        known = attribute
+        if attribute.targets & target != .Zero
+        {
+            break
+        }
+    }
+
+    if known == null
+    {
+        if isBuiltin
+        {
+            program.report(unit, .SemaErrUnknownSymbol, name, {"what", "namespace"}, {"type", "Swag"}, {"sym", text})
+            return
+        }
+
+        let what = Format.toString("the attribute '%'", text)
+        program.report(unit, .SemaErrNotSupported, item, {"what", what})
+        return
+    }
+
+    if known.targets & target == .Zero and target != .List
+    {
+        program.report(unit, .SemaErrAttributeUsage, item, {"sym", full}, {"what", nameOfTarget(target)})
+        return
+    }
+
+    var isRead = true
+    switch known.effect
+    {
+    case .None:   break
+    case .Flag:   result.flags |= known.flag
+    case .Safety: isRead = readSafety(program, unit, list, result)
+
+    case .Convention:
+        isRead = list.count == 1 and program.tokenText(unit, lastToken(program, unit, list[0])) == "Swag"
+
+    case .Align, .Pack:
+        let value = list.count == 1 ? readNumber(program, unit, list[0]) : 0_u32
+        isRead = value != 0 and value <= 64 and value & (value - 1) == 0
+        if known.effect == .Align
+        {
+            result.align = value
+        }
+        else
+        {
+            result.pack = value
+        }
+
+    case .Offset:
+        isRead = list.count == 1 and tree.kindOf(list[0]) == .StringLiteral
+        if isRead
+        {
+            let quoted = program.tokenText(unit, tree.node(list[0]).token)
+            result.shares = program.names.intern(quoted[1 until quoted.count - 1])
+        }
+
+    case .Unsupported:
+        isRead = false
+    }
+
+    if not isRead
+    {
+        let what = Format.toString(list.count != 0 ? "the attribute '%' with these arguments" : "the attribute '%'", full)
+        program.report(unit, .SemaErrNotSupported, item, {"what", what})
+    }
+}
+
+private func nameOfTarget(target: AttributeTarget)->string
+{
+    switch target
+    {
+    case .Enum:      return "an enum"
+    case .EnumValue: return "an enum value"
+    case .Field:     return "a struct field"
+    case .Global:    return "a global variable"
+    case .Struct:    return "a struct"
+    case .Function:  return "a function"
+    case .Constant:  return "a constant"
+    case .Alias:     return "an alias"
+    case .File:      return "a file"
+    case .Block:     return "a block"
+    case .Local:     return "a local variable"
+    default:         return "this declaration"
+    }
+}
+
+// Returns the last token of a name such as `Swag.SafetyWhat.Overflow`.
+private func lastToken(program: *Program, unit: u32, node: NodeId)->TokenId
+{
+    let tree = program.treeOf(unit)
+    switch tree.kindOf(node)
+    {
+    case .MemberAccessExpr:     return tree.node(tree.child(node, Slot.MemberAccessExpr.Name)).token
+    case .AutoMemberAccessExpr: return tree.node(tree.child(node, Slot.AutoMemberAccessExpr.Name)).token
+    default:                    return tree.node(node).token
+    }
+}
+
+// Reads `Swag.Safety(what, isEnabled)`, whose arguments are written as names here.
+private func readSafety(program: *Program, unit: u32, list: [..] const u32, result: *Attributes)->bool
+{
+    let tree = program.treeOf(unit)
+    var what: SafetyChecks
+    if list.count != 2 or tree.kindOf(list[1]) != .BoolLiteral or not readChecks(program, unit, list[0], ref what)
+    {
+        return false
+    }
+
+    let isEnabled = program.tokenText(unit, tree.node(list[1]).token) == "true"
+    if isEnabled and what & MissingChecks != .Zero
+    {
+        return false
+    }
+
+    result.checks = isEnabled ? result.checks | what : result.checks & ~what
+    return true
+}
+
+// Reads the names of checks, joined with `|`.
+func readChecks(program: *Program, unit: u32, node: NodeId, result: *SafetyChecks)->bool
+{
+    let tree = program.treeOf(unit)
+    switch tree.kindOf(node)
+    {
+    case .ParenExpr:
+        return readChecks(program, unit, tree.slot(node, 0), result)
+
+    case .BinaryExpr:
+        return program.tokenKind(unit, tree.node(node).token) == .SymPipe and
+               readChecks(program, unit, tree.child(node, Slot.BinaryExpr.Left), result) and
+               readChecks(program, unit, tree.child(node, Slot.BinaryExpr.Right), result)
+
+    case .MemberAccessExpr, .AutoMemberAccessExpr:
+        var checks: SafetyChecks
+        let isKnown = checksNamed(program.tokenText(unit, lastToken(program, unit, node)), ref checks)
+        deref result |= checks
+        return isKnown
+
+    default:
+        return false
+    }
+}
+
+private func readNumber(program: *Program, unit: u32, node: NodeId)->u32
+{
+    var body  = Body.forConstants(program, unit, RootSymbol)
+    let value = convert(ref body, evaluateValue(ref body, node, Native.U32), Native.U32, node)
+    return value.kind == .Constant ? cast(u32, value.bits) : 0_u32
+}

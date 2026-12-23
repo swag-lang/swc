@@ -247,14 +247,13 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
     let mark     = openScope(body)
     let inner    = body.tree().slot(node, 3)
     let last     = body.scalar(body.detach(high))
-    let counter  = builder.newValue(type)
-    let index    = builder.newValue(.I64)
-    let hasIndex = names.count == 2 and names[1] != NoToken
-    builder.copyTo(counter, body.scalar(low))
-    if hasIndex
-    {
-        builder.copyTo(index, builder.constant(.I64, 0))
-    }
+    let isNamed  = names.count != 0 and names[0] != NoToken
+    let name     = isNamed ? body.program.nameOf(body.unit, names[0]) : 0_u32
+
+    // The body can change the counter itself, which then decides the next iteration.
+    var held = variableStorage(body, name, low.type)
+    held.flags = held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
+    body.store(held, low)
 
     var loop  = openLoop(body, inner)
     let enter = builder.addBlock()
@@ -263,20 +262,19 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
     if isInclusive
     {
         // The test after the first one happens before the step, which could pass the last number.
-        builder.branch(builder.compare(upTo, type, counter, last), loop.test, loop.after)
+        builder.branch(builder.compare(upTo, type, body.scalar(held), last), loop.test, loop.after)
         builder.begin(loop.test)
     }
     else
     {
         builder.begin(loop.test)
-        builder.branch(builder.compare(below, type, counter, last), enter, loop.after)
+        builder.branch(builder.compare(below, type, body.scalar(held), last), enter, loop.after)
         builder.begin(enter)
     }
 
-    declareCounter(body, names, 0, Operand.value(low.type, counter), inner)
-    if hasIndex
+    if isNamed
     {
-        declareCounter(body, names, 1, Operand.value(Native.U64, index), inner)
+        discard body.declareLocal(name, names[0], held)
     }
 
     lowerInside(body, node, ref loop)
@@ -284,15 +282,12 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
     if isInclusive
     {
         let next = builder.addBlock()
-        builder.branch(builder.compare(.Eq, type, counter, last), loop.after, next)
+        builder.branch(builder.compare(upTo, type, last, body.scalar(held)), loop.after, next)
         beginAfter(builder, next)
     }
 
-    advance(body, counter, type)
-    if hasIndex
-    {
-        advance(body, index, .I64)
-    }
+    let next = builder.compute(.Add, type, body.scalar(held), builder.constant(type, 1))
+    body.store(held, Operand.value(low.type, next))
 
     builder.jump(loop.test)
     if isInclusive

@@ -265,6 +265,11 @@ enum DiagnosticId: u16
     SemaNoteParameterDeclaredHere
     SemaErrNotSupported
     SemaErrFunctionNotCalled
+    SemaErrDefiniteInitFieldUse
+    SemaErrDefiniteInitUse
+    SemaErrAttributeUsage
+    SemaErrInvalidOffsetof
+    SemaErrUsingNotScope
 }
 
 // Holds the English text of one message.
@@ -610,4 +615,10 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteOverloadCandidateFailed,        "sema_note_overload_candidate_failed",           .Note,  "candidate '{sym}' stops here: {what}"},
     {.SemaNoteParameterDeclaredHere,          "sema_note_parameter_declared_here",             .Note,  "parameter '{param}' of '{sym}' is declared here"},
     {.SemaErrNotSupported,                    "sema_err_not_supported",                        .Error, "{what} is not supported yet by this compiler"},
-    {.SemaErrFunctionNotCalled,               "sema_err_function_not_called",                  .Error, "'{sym}' is a function, and only a call gives its value; [help] call it, as in '{sym}()'"}]
+    {.SemaErrFunctionNotCalled,               "sema_err_function_not_called",                  .Error, "'{sym}' is a function, and only a call gives its value; [help] call it, as in '{sym}()'"},
+    {.SemaErrDefiniteInitFieldUse, "sema_err_definite_init_field_use", .Error, "field '{value}' of '{sym}' may be observed before it is definitely initialized; [help] assign it on every path before this use"},
+    {.SemaErrDefiniteInitUse, "sema_err_definite_init_use", .Error, "'{sym}' may be observed before it is definitely initialized; [help] assign it on every path before this use"},
+    {.SemaErrAttributeUsage, "sema_err_attribute_usage", .Error, "'{sym}' does not accept {what}; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'"},
+    {.SemaErrInvalidOffsetof, "sema_err_invalid_offsetof", .Error, "'#offsetof' cannot be applied to '{sym}' because it is {a-sym-fam}, not a local variable, parameter, or struct field reference; [help] pass a variable or field name directly"},
+    {.SemaErrInvalidOffsetof, "sema_err_invalid_offsetof", .Error, "'#offsetof' cannot compute an offset for this expression; [help] pass a local variable, parameter, or struct field reference directly"},
+    {.SemaErrUsingNotScope, "sema_err_using_not_scope", .Error, "'using' needs a namespace, struct, or enum, but '{sym}' is neither; [help] name a namespace, struct, or enum, or declare 'using' on a struct field"}]

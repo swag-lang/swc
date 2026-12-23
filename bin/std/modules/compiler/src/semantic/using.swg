@@ -1,0 +1,231 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Tells what a name refers to.
+struct Found
+{
+    symbol: SymbolId     // Declaration, or zero
+    other:  SymbolId     // Functions of the same name that another scope lends, or zero
+    owner:  TypeId       // Enum that has a value of this name, or `Invalid`
+    name:   NameId       // Name
+    isMany: bool         // Several scopes lend the name for different things
+}
+
+// Finds what a name refers to in the scopes around the code.
+//
+// A scope is searched before those that lend it their names, and both before the scope around.
+func findName(body: *Body, name: NameId)->Found
+{
+    let program = body.program
+    var result  = Found{name: name}
+    var parent  = body.parent
+    while parent != 0
+    {
+        let symbol = ref program.symbols[parent]
+        let own    = findVisible(program, body.unit, parent, name)
+        if symbol.hasUsing
+        {
+            let lent = findLent(program, body.unit, parent, name)
+            if own == 0 and (lent.symbol != 0 or lent.owner != Native.Invalid)
+            {
+                return lent
+            }
+
+            let isShared = own != 0 and
+                           program.symbols[own].kind == .Function and
+                           lent.symbol != 0 and
+                           program.symbols[lent.symbol].kind == .Function
+            result.other = isShared ? lent.symbol : 0_u32
+        }
+
+        if own != 0
+        {
+            result.symbol = own
+            return result
+        }
+
+        parent = program.symbols[parent].parent
+    }
+
+    return result
+}
+
+// Finds a name among those lent to a scope.
+func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Found
+{
+    var result = Found{name: name}
+    if not program.symbols[place].hasUsing
+    {
+        return result
+    }
+
+    for i in program.usings.count
+    {
+        let item = program.usings[i]
+        if item.place != place or item.unit != unit
+        {
+            continue
+        }
+
+        let type   = program.symbols[item.from].type
+        let isEnum = program.symbols[item.from].kind == .Enum
+        if isEnum
+        {
+            completeType(program, type)
+        }
+
+        let found    = findVisible(program, unit, item.from, name)
+        let hasValue = isEnum and enumValue(program, type, name).kind != .Nothing
+        if found == 0 and not hasValue
+        {
+            continue
+        }
+
+        if result.symbol == 0 and result.owner == Native.Invalid
+        {
+            result.symbol = hasValue ? 0_u32 : found
+            result.owner  = hasValue ? type : Native.Invalid
+            continue
+        }
+
+        let isOverload = result.symbol != 0 and
+                         found != 0 and
+                         program.symbols[found].kind == .Function and
+                         program.symbols[result.symbol].kind == .Function
+        if isOverload and result.other == 0
+        {
+            result.other = found
+        }
+        else
+        {
+            result.isMany = true
+        }
+    }
+
+    return result
+}
+
+// Returns the operand of a name that was found.
+func foundOperand(body: *Body, found: Found, node: NodeId)->Operand
+{
+    let program = body.program
+    if found.isMany
+    {
+        let kind = found.owner != Native.Invalid ? SymbolKind.Enum : program.symbols[found.symbol].kind
+        var what = "name"
+        switch kind
+        {
+        case .Enum:     what = found.owner != Native.Invalid ? "enum value name" : "enum name"
+        case .Constant: what = "constant name"
+        case .Function: what = "function name"
+        case .Struct:   what = "struct name"
+        case .Alias:    what = "alias name"
+        case .Global:   what = "variable name"
+        default:        break
+        }
+
+        return body.reject(.SemaErrAmbiguousSymbol, node, {"what", what}, {"sym", program.names.get(found.name)})
+    }
+
+    if found.owner != Native.Invalid
+    {
+        return enumValue(program, found.owner, found.name)
+    }
+
+    var result = symbolOperand(body, found.symbol, node)
+    if result.kind == .Functions and result.second == 0
+    {
+        result.second = found.other
+    }
+
+    return result
+}
+
+// Applies the `using` declarations met since the last time.
+//
+// One whose target is not known yet waits for the conditions of the program, unless `isLast` tells
+// that there is nothing left to wait for.
+func applyUsings(program: *Program, isLast: bool)
+{
+    var i = 0_u64
+    while i < program.waitingUsings.count
+    {
+        let item = program.waitingUsings[i]
+        if applyUsing(program, item, isLast)
+        {
+            program.waitingUsings.removeAt(i)
+            i = 0
+            continue
+        }
+
+        i += 1
+    }
+}
+
+private func applyUsing(program: *Program, item: WaitingUsing, isLast: bool)->bool
+{
+    let tree = program.treeOf(item.unit)
+    let list = tree.childList(item.node, Slot.UsingDecl.Children)
+    var body = Body.forConstants(program, item.unit, item.place)
+    for child in list
+    {
+        var first = child
+        while tree.kindOf(first) == .MemberAccessExpr
+        {
+            first = tree.slot(first, 0)
+        }
+
+        // The error waits until every name is known.
+        let isKnown = tree.kindOf(first) != .Identifier or findSymbol(ref body, body.nameOf(first)) != 0
+        if not isKnown and not isLast
+        {
+            return false
+        }
+
+        let target = evaluate(ref body, child)
+        var from   = 0_u32
+        if target.kind == .Scope
+        {
+            from = target.first
+        }
+        else if target.kind == .Type
+        {
+            switch program.types.kindOf(target.type)
+            {
+            case .Struct: from = program.types.structOf(target.type).symbol
+            case .Enum:   from = program.types.enumOf(target.type).symbol
+            default:      break
+            }
+        }
+
+        if from == 0
+        {
+            if not target.isError()
+            {
+                let name = program.tokenText(item.unit, tree.node(child).token)
+                program.report(item.unit, .SemaErrUsingNotScope, child, {"sym", name})
+            }
+
+            continue
+        }
+
+        addUsing(program, {item.place, item.unit, from})
+    }
+
+    return true
+}
+
+private func addUsing(program: *Program, item: Using)
+{
+    for ref known in program.usings where known.place == item.place and
+                                          known.unit == item.unit and
+                                          known.from == item.from
+    {
+        return
+    }
+
+    program.symbols[item.place].hasUsing = true
+    program.usings.add(item)
+}

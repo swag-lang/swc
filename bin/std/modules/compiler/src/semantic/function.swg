@@ -48,6 +48,12 @@ func lowerFunction(program: *Program, index: u32)
         return
     }
 
+    if info.kind == .Equal
+    {
+        lowerEquality(program, index)
+        return
+    }
+
     program.depth += DeclarationWeight
     defer program.depth -= DeclarationWeight
     if program.depth > DepthLimit
@@ -70,7 +76,11 @@ func lowerFunction(program: *Program, index: u32)
         parent: info.container,
         receiver: info.receiver,
         returnType: info.returnType,
+        checks: info.attributes.checks,
         before: info.before}
+
+    // Without a declared type, a choice between float literals is the widest one.
+    body.looseFloat = info.isInferred ? Native.F64 : Native.Invalid
 
     findAddressed(ref body, info.before, node)
     if info.isInferred and info.returnType == Native.Invalid

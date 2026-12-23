@@ -136,6 +136,14 @@ enum LogicalLayout: u8
     HangingAlign      // Continuations under the first operand
 }
 
+// Selects where a logical expression breaks.
+enum LogicalBreakStyle: u8
+{
+    Preserve
+    Before     // Before `and` or `or`
+    After      // After `and` or `or`
+}
+
 // Distributes the operands of a logical expression over several lines.
 enum LogicalPacking: u8
 {
@@ -270,7 +278,7 @@ struct Options
         forceSingleLineLogicalExpressions: Toggle = .No     // Place editable logical expressions on one line, regardless of the column limit
         sourceSelectsLogicalExpressionLayout: Toggle = .Yes     // Let the first two logical operands select single-line or multiline layout
         logicalExpressionLayout: LogicalLayout = .HangingAlign     // Alignment of multiline logical expressions
-        logicalOperatorBreakPosition: OperatorWrapStyle = .After     // Side of `and` / `or` that owns the line break
+        logicalOperatorBreakPosition: LogicalBreakStyle = .After     // Side of `and` / `or` that owns the line break
         logicalOperandPacking: LogicalPacking = .OnePerLine     // Packing of operands in multiline logical expressions
 
         braceStyle: BraceStyle = .Allman     // Opening brace placement policy
@@ -406,9 +414,10 @@ impl Options
     // Applies the `name = value` lines of a `.swc-format` file, given as its text.
     //
     // The names are these of the fields, written `indent-width` for `indentWidth`, and so are the
-    // values of an enum. A `style` line first replaces every option, wherever it stands. `#` starts
-    // a comment. The options keep views of `text`, which must outlive them. Fails with [[Compiler.Formatting.ConfigError]] at the first line that is wrong; the
-    // lines before it are applied.
+    // values of an enum. A `style` line first replaces every option, wherever it stands. `#` starts a
+    // comment. The options keep views of `text`, which must outlive them.
+    // Fails with [[Compiler.Formatting.ConfigError]] at the first line that is wrong. The lines before
+    // it are applied.
     mtd load(text: string) fail
     {
         var styles = ConfigReader{text, 0, "", ""}

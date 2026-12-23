@@ -42,6 +42,7 @@ struct Operand
     first:  u32              // First register, base address, scope or function
     second: u32              // Second register
     local:  u32              // Local variable it reads plus one, or zero
+    path:   u32              // Path it was read from, or zero when nothing is known about it
     bits:   u64              // Constant bits, or byte offset
     count:  u64              // Byte or element count of a constant string or slice
 }
@@ -94,6 +95,14 @@ impl Operand
 
         // Returns whether the expression has a value, rather than being a name of something else.
         mtd const isValue()->bool => .kind >= .Constant and .kind <= .Place
+
+        // Returns whether the elements of an array can be written.
+        //
+        // A parameter that is an array gives access to the one of the caller.
+        mtd const hasWritableElements()->bool
+        {
+            return cast(bool, .flags & .Mutable) or cast(bool, .flags & .Parameter) and .local != 0
+        }
 
         // Returns the value of a float constant.
         mtd const toFloat()->f64 => cast #bit (f64, .bits)

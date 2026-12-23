@@ -74,6 +74,20 @@ func resolveType(body: *Body, node: NodeId)->TypeId
 
         return element == Native.Invalid ? element : types.sliceOf(element)
 
+    case .TypedVariadicType:
+        let element = resolveType(body, tree.child(node, Slot.TypedVariadicType.Type))
+        completeType(body.program, element)
+        return element == Native.Invalid ? element : types.sliceOf(element, .Const)
+
+    case .CurrentReturnType:
+        if body.function != NoValue and body.returnType != Native.Invalid
+        {
+            return body.returnType
+        }
+
+        discard body.unsupported(node, "'#returntype' here")
+        return Native.Invalid
+
     case .ArrayType:
         return resolveArray(body, node)
 

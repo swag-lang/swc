@@ -5,8 +5,9 @@ using Core
 
 // Returns whether the code under `node` can change the local variable `name`.
 //
-// It looks at names alone, so another variable of the same name counts too.
-func changesName(body: *Body, node: NodeId, name: NameId, depth = 0_u32)->bool
+// It looks at names alone, so another variable of the same name counts too. The name zero stands for
+// whatever a leading dot refers to.
+func changesName(body: *Body, node: NodeId, name: NameId, isWhole = false, depth = 0_u32)->bool
 {
     let tree = body.tree()
     if node == 0
@@ -20,14 +21,14 @@ func changesName(body: *Body, node: NodeId, name: NameId, depth = 0_u32)->bool
     }
 
     let kind = tree.kindOf(node)
-    if kind == .AssignStmt and namesTarget(body, tree.child(node, Slot.AssignStmt.Left), name)
+    if kind == .AssignStmt and namesTarget(body, tree.child(node, Slot.AssignStmt.Left), name, isWhole)
     {
         return true
     }
 
     if kind == .UnaryExpr and
        body.operatorOf(node) == .KwdRef and
-       namesTarget(body, tree.slot(node, 0), name)
+       namesTarget(body, tree.slot(node, 0), name, isWhole)
     {
         return true
     }
@@ -38,7 +39,7 @@ func changesName(body: *Body, node: NodeId, name: NameId, depth = 0_u32)->bool
         switch layout.slots[i]
         {
         case .Node:
-            if changesName(body, tree.slot(node, i), name, depth + 1)
+            if changesName(body, tree.slot(node, i), name, isWhole, depth + 1)
             {
                 return true
             }
@@ -46,7 +47,7 @@ func changesName(body: *Body, node: NodeId, name: NameId, depth = 0_u32)->bool
         case .List:
             for child in tree.listOf(node, i)
             {
-                if changesName(body, child, name, depth + 1)
+                if changesName(body, child, name, isWhole, depth + 1)
                 {
                     return true
                 }
@@ -60,7 +61,7 @@ func changesName(body: *Body, node: NodeId, name: NameId, depth = 0_u32)->bool
     return false
 }
 
-private func namesTarget(body: *Body, node: NodeId, name: NameId)->bool
+private func namesTarget(body: *Body, node: NodeId, name: NameId, isWhole: bool)->bool
 {
     let tree = body.tree()
     switch tree.kindOf(node)
@@ -68,13 +69,19 @@ private func namesTarget(body: *Body, node: NodeId, name: NameId)->bool
     case .Identifier:
         return body.nameOf(node) == name
 
-    case .ParenExpr, .MemberAccessExpr, .IndexExpr, .IndexListExpr:
-        return namesTarget(body, tree.slot(node, 0), name)
+    case .AutoMemberAccessExpr:
+        return name == 0
+
+    case .ParenExpr:
+        return namesTarget(body, tree.slot(node, 0), name, isWhole)
+
+    case .MemberAccessExpr, .IndexExpr, .IndexListExpr:
+        return not isWhole and namesTarget(body, tree.slot(node, 0), name, false)
 
     case .AssignList:
         for child in tree.childList(node, Slot.AssignList.Children)
         {
-            if namesTarget(body, child, name)
+            if namesTarget(body, child, name, isWhole)
             {
                 return true
             }
@@ -87,17 +94,301 @@ private func namesTarget(body: *Body, node: NodeId, name: NameId)->bool
     }
 }
 
+// ------------------------------------------------------------------------------------------------
+// What is known not to be null
+
+// Names a variable, or a field reached from one, about which something is proven.
+//
+// The paths of a function are numbered from one.
+struct AccessPath
+{
+    parent: u32     // Path of what holds the field, or zero for a variable
+    name:   u32     // Name of the field, or number of the variable
+}
+
+// Returns the number of a path met before, or zero.
+func findPath(body: *const Body, parent, name: u32)->u32
+{
+    for ref known, i in body.paths
+    {
+        if known.name == name and known.parent == parent
+        {
+            return cast(u32, i + 1)
+        }
+    }
+
+    return 0
+}
+
+func addPath(body: *Body, parent, name: u32)->u32
+{
+    let known = findPath(body, parent, name)
+    if known != 0
+    {
+        return known
+    }
+
+    body.paths.add({parent, name})
+    return cast(u32, body.paths.count)
+}
+
+// Returns the number of the variable a path starts from.
+func rootOf(body: *const Body, path: u32)->u32
+{
+    var item = path
+    while body.paths[item - 1].parent != 0
+    {
+        item = body.paths[item - 1].parent
+    }
+
+    return body.paths[item - 1].name
+}
+
+// Returns the path of the place an expression names, or zero when it is not followed.
+func pathOf(body: *Body, node: NodeId)->u32
+{
+    let tree = body.tree()
+    switch tree.kindOf(node)
+    {
+    case .ParenExpr:
+        return pathOf(body, tree.slot(node, 0))
+
+    case .Identifier:
+        let local = body.findLocal(body.nameOf(node))
+        return local == 0 ? 0 : addPath(body, 0, local)
+
+    case .MemberAccessExpr:
+        let name   = tree.child(node, Slot.MemberAccessExpr.Name)
+        let parent = tree.kindOf(name) == .Identifier
+                     ? pathOf(body, tree.child(node, Slot.MemberAccessExpr.Left))
+                     : 0_u32
+        return parent == 0 ? 0 : addPath(body, parent, body.nameOf(name))
+
+    case .AutoMemberAccessExpr:
+        let name = body.nameOf(tree.child(node, Slot.AutoMemberAccessExpr.Name))
+        for i in reversed(body.subjects.count)
+        {
+            let subject = body.subjects[i]
+            if hasMember(body, subject, name)
+            {
+                return subject.path == 0 ? 0 : addPath(body, subject.path, name)
+            }
+        }
+
+        let self = body.findLocal(body.program.names.intern("me"))
+        return self == 0 ? 0 : addPath(body, addPath(body, 0, self), name)
+
+    default:
+        return 0
+    }
+}
+
+// Returns `value` with what is known about the path it was read from.
+func withPath(body: *const Body, value: Operand, path: u32)->Operand
+{
+    var result = value
+    result.path = path
+    if path != 0 and body.checked.contains(path)
+    {
+        result.flags |= .Checked
+    }
+
+    return result
+}
+
+// Returns the paths proven not to be null at the current position.
+func saveFacts(body: *Body)->Array!{u32}
+{
+    return body.checked
+}
+
+// Goes back to what was known when `facts` were saved.
+func restoreFacts(body: *Body, facts: *const Array!{u32})
+{
+    if body.checked.count != 0 or facts.count != 0
+    {
+        body.checked = deref facts
+    }
+}
+
+// Keeps only what is also in `facts`, where two paths meet or where a region ends.
+func mergeFacts(body: *Body, facts: *const Array!{u32})
+{
+    for i in reversed(body.checked.count)
+    {
+        if not facts.contains(body.checked[i])
+        {
+            body.checked.removeAt(i)
+        }
+    }
+}
+
+// Forgets what was known about a path that receives a new value, and about its fields.
+func forgetPath(body: *Body, path: u32)
+{
+    if path == 0
+    {
+        return
+    }
+
+    for i in reversed(body.checked.count)
+    {
+        var item = body.checked[i]
+        let isMark = body.paths[item - 1].name == AssignedName
+        while item != 0 and item != path
+        {
+            item = body.paths[item - 1].parent
+        }
+
+        if not isMark and item != 0
+        {
+            body.checked.removeAt(i)
+        }
+    }
+}
+
+// Adds what the outcome of a condition proves.
+func applyFacts(body: *Body, node: NodeId, isTrue: bool)
+{
+    let tree = body.tree()
+    switch tree.kindOf(node)
+    {
+    case .ParenExpr:
+        applyFacts(body, tree.slot(node, 0), isTrue)
+
+    case .UnaryExpr:
+        if body.operatorOf(node) == .KwdNot
+        {
+            applyFacts(body, tree.slot(node, 0), not isTrue)
+        }
+
+    case .LogicalExpr:
+        if (body.operatorOf(node) == .KwdAnd) == isTrue
+        {
+            applyFacts(body, tree.slot(node, 0), isTrue)
+            applyFacts(body, tree.slot(node, 1), isTrue)
+        }
+
+    case .RelationalExpr:
+        let operator = body.operatorOf(node)
+        let left     = tree.slot(node, 0)
+        let right    = tree.slot(node, 1)
+        let isLeft   = tree.kindOf(right) == .NullLiteral
+        if (isLeft or tree.kindOf(left) == .NullLiteral) and
+           operator == (isTrue ? TokenKind.SymBangEqual : TokenKind.SymEqualEqual)
+        {
+            addFact(body, isLeft ? left : right)
+        }
+
+    case .Identifier, .MemberAccessExpr, .AutoMemberAccessExpr:
+        if isTrue
+        {
+            addFact(body, node)
+        }
+
+    default:
+        break
+    }
+}
+
+// Remembers that the place an expression names is not null.
+func addFact(body: *Body, node: NodeId)
+{
+    let path = pathOf(body, node)
+    if path != 0 and not body.checked.contains(path)
+    {
+        body.checked.add(path)
+    }
+}
+
+// Name of a path that tells its parent received its first value.
+private const AssignedName = NoValue
+
+// Remembers that a place declared without a value has one.
+func markAssigned(body: *Body, path: u32)
+{
+    let mark = path == 0 ? 0 : addPath(body, path, AssignedName)
+    if mark != 0 and not body.checked.contains(mark)
+    {
+        body.checked.add(mark)
+    }
+}
+
+private func isAssigned(body: *const Body, path: u32)->bool
+{
+    let mark = path == 0 ? 0 : findPath(body, path, AssignedName)
+    return mark != 0 and body.checked.contains(mark)
+}
+
+// Reports the use of a variable that can still have no value, or of its field `name`.
+//
+// A struct has a value once each of its fields received one.
+func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
+{
+    let local = body.locals[index - 1]
+    let path  = findPath(body, 0, index)
+    if not local.isUnset or isAssigned(body, path)
+    {
+        return true
+    }
+
+    let text = body.program.names.get(local.name)
+    if name != 0
+    {
+        if path != 0 and isAssigned(body, findPath(body, path, name))
+        {
+            return true
+        }
+
+        body.report(.SemaErrDefiniteInitFieldUse, node, {"value", body.program.names.get(name)}, {"sym", text})
+        return false
+    }
+
+    let kind = body.kindOf(local.value.type)
+    if path != 0 and (kind == .Struct or kind == .Record)
+    {
+        let layout  = deref body.program.types.structOf(local.value.type)
+        let isTuple = body.typeOf(local.value.type).flags & .Tuple
+        var isWhole = layout.fieldCount != 0
+        for i in layout.fieldCount
+        {
+            let field = isTuple
+                        ? body.program.names.intern(Format.toString("item%", i))
+                        : body.program.types.fields[layout.firstField + i].name
+            let known = findPath(body, path, field)
+            isWhole = isWhole and known != 0 and isAssigned(body, known)
+        }
+
+        if isWhole
+        {
+            return true
+        }
+    }
+
+    body.report(.SemaErrDefiniteInitUse, node, {"sym", text})
+    return false
+}
+
 // Forgets what is known about the variables that a loop changes, before it is entered.
 func forgetChanged(body: *Body, nodes: NodeId...)
 {
-    var i = body.checked.count
-    while i != 0
+    for i in reversed(body.checked.count)
     {
-        i -= 1
-        let name = body.locals[body.checked[i] - 1].name
+        // A block that writes through a leading dot can change any field, but not a local `let`.
+        let path  = body.checked[i]
+        if body.paths[path - 1].name == AssignedName
+        {
+            // What received a first value only gets others.
+            continue
+        }
+
+        let local = body.locals[rootOf(body, path) - 1]
+
+        // Writing through a pointer does not change the variable that holds it.
+        let isWhole = body.paths[path - 1].parent == 0
         for node in nodes
         {
-            if changesName(body, node, name)
+            if changesName(body, node, local.name, isWhole) or not isWhole and changesName(body, node, 0)
             {
                 body.checked.removeAt(i)
                 break

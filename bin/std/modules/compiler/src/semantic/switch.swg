@@ -62,7 +62,12 @@ func lowerSwitch(body: *Body, node: NodeId)
                 body.report(.SemaNotePreviousDefaultCase, cases[other])
             }
 
+            // It takes what reaches it: the sections written after it are never tested.
             other = cast(u32, i)
+            builder.jump(state.entries[i])
+            lowerSection(body, ref state, cases, i)
+            beginAfter(builder, builder.addBlock())
+            restoreFacts(body, ref state.facts)
             continue
         }
 
@@ -80,9 +85,6 @@ func lowerSwitch(body: *Body, node: NodeId)
         {
             body.report(.SemaErrSwitchCompleteHasDefault, cases[other])
         }
-
-        builder.jump(state.entries[other])
-        lowerSection(body, ref state, cases, other)
     }
     else if checkComplete(body, ref state)
     {
@@ -135,23 +137,23 @@ private func lowerSection(body: *Body, state: *SwitchState, cases: [..] const u3
     let tree     = body.tree()
     let builder  = ref body.builder
     let children = tree.listOf(tree.child(cases[index], Slot.SwitchCaseStmt.Body), 0)
+    let isLast   = index + 1 == cases.count
     let falls    = children.count != 0 and tree.kindOf(children[children.count - 1]) == .FallThroughStmt
-    beginAfter(builder, state.entries[index])
-    lowerBlock(body, falls ? children[0 until children.count - 1] : children)
-    if not falls
+    for child, i in children where tree.kindOf(child) == .FallThroughStmt and i + 1 != children.count
     {
-        mergeSection(body, state)
-        builder.jump(state.after)
-        return
+        body.report(.SemaErrFallthroughNotLastStmt, child)
     }
 
-    if index + 1 == cases.count
+    if isLast and falls
     {
         body.report(.SemaErrFallthroughInLastCase, children[children.count - 1])
-        return
     }
 
-    builder.jump(state.entries[index + 1])
+    beginAfter(builder, state.entries[index])
+    body.jumps.backPtr().onNext = isLast ? NoValue : state.entries[index + 1]
+    lowerBlock(body, isLast and falls ? children[0 until children.count - 1] : children)
+    mergeSection(body, state)
+    builder.jump(state.after)
 }
 
 // Goes to `entry` when a section matches, or to `next`.

@@ -25,7 +25,9 @@ struct Symbol
 {
     kind:      SymbolKind       // What it is
     state:     ResolveState     // Whether `type` and `value` are known
-    isPrivate: bool             // Visible from its own source only
+    isPrivate:  bool             // Visible from its own source only
+    hasUsing:   bool             // Another scope lends it its names
+    attributes: Attributes       // What its attributes change
     name:      NameId           // Name
     parent:    SymbolId         // Scope that holds it
     next:      SymbolId         // Next declaration of the same name in the same scope
@@ -47,6 +49,7 @@ enum FunctionKind: u8
     Run        // `#run`
     Init       // `#init`
     Drop       // `#drop`
+    Equal      // Written by the compiler: tells whether two values of the type `receiver` are equal
 }
 
 // Holds one parameter.
@@ -57,6 +60,7 @@ struct Parameter
     type:    TypeId      // Type
     init:    NodeId      // Default value, or zero
     isMe:    bool        // The receiver of a method
+    isVariadic: bool     // Holds every remaining argument
     isConst: bool        // The receiver cannot be written
 }
 
@@ -79,4 +83,5 @@ struct FunctionInfo
     returnType:     TypeId           // Type of its result
     target:         u32              // Index in the functions of the module, or in its hosts
     bindings:       u32              // Generic arguments plus one, or zero
+    attributes:     Attributes       // What its attributes change
 }

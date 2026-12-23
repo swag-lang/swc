@@ -3,6 +3,23 @@
 #test
 {
     let source =
+        """struct B { v: s32 }
+           struct A { b: maybe *B }
+           #main
+           {
+               var b = B{3}
+               var a = A{ref b}
+               if a.b != null
+               {
+                   Swag.print(a.b.v)
+               }
+           }"""
+    expectOutput(source, "3")
+}
+
+#test
+{
+    let source =
         """struct P { x: s32, y: s32 }
            #main
            {

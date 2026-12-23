@@ -355,7 +355,8 @@ private impl Inliner
                              not calls.isRecursive[target] and
                              not callee.isKept and
                              sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
-                             size <= sizeLimitOf(callee, calls.callers[target], depth > 0)
+                             size <= sizeLimitOf(callee, calls.callers[target], depth > 0) and
+                             (function.isStrictFloat or not needsStrictFloat(callee))
                 if chosen and size > AlwaysInlined
                 {
                     let left = callee.isInlined ? ref asked : ref budget
@@ -501,6 +502,20 @@ private impl Inliner
 }
 
 private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call and inst.a == index
+
+// Tells whether a caller that is not strict could round once a product and a sum of `callee`, which are
+// rounded one after the other in it.
+private func needsStrictFloat(callee: *const IrFunction)->bool
+{
+    var hasProduct, hasSum: bool
+    for ref inst in callee.code where callee.isStrictFloat
+    {
+        hasProduct = hasProduct or inst.op == .MulF
+        hasSum     = hasSum or inst.op == .AddF or inst.op == .SubF
+    }
+
+    return hasProduct and hasSum
+}
 
 // Returns how many instructions a function can have to be copied in place of one of its calls.
 private func sizeLimitOf(callee: *const IrFunction, callers: u32, isInLoop: bool)->u64

@@ -477,7 +477,7 @@ private func runFile(options: *const Options, sources: [..] const LoweringSource
         lowering: {safety: safetyOf(options.configuration, isTest)},
         level: levelOf(options.configuration),
         isTest: isTest,
-        native: {output: .Executable}}
+        native: {output: .Executable, contractFloats: contractsFloats(options.configuration)}}
     let program = catch compileProgram(sources, choices)
     {
         return "the program cannot be built"

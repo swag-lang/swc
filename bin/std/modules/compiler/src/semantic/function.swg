@@ -167,6 +167,7 @@ func lowerFunction(program: *Program, index: u32)
         checks: info.attributes.checks,
         isNative: cast(bool, info.attributes.flags & .Native),
         warnings: info.attributes.warnings,
+        isStrictFloat: info.attributes.flags & .StrictFloat != .Zero,
         before: info.before}
 
     let expansion = program.expansion
@@ -314,6 +315,7 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
     let builder = ref body.builder
     builder.start(name.toString(), type)
     body.resultAddress = inMemory ? builder.newValue(.I64) : NoValue
+    builder.target.hasNewResult = inMemory
 
     // Parameters are the first values: all of them are made before any other instruction.
     let first = body.locals.count

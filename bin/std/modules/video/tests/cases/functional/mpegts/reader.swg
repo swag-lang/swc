@@ -519,3 +519,58 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
         size += 401
     }
 }
+
+// A stream with gradual refresh has one key picture. A decode that starts later, or after lost bytes,
+// shows the pictures that follow the end of the next refresh.
+#test
+{
+    const RefreshName = "ffmpeg-ts-h264-gradual-refresh"
+    let bytes = fixtureBytes(RefreshName)
+    var whole = expect Reader.openMemory("stream.ts", bytes.toSlice())
+    var originals: Array!{PlanarFrame}
+    originals.resize(whole.frameCount())
+    Swag.require(originals.count == 75)
+    for index in originals.count
+    {
+        expect whole.decodeFramePlanesInto(ref originals[index], index)
+    }
+
+    const Counts: [5] u64 = [43, 43, 44, 51, 60]
+    for form in Counts.count
+    {
+        var damaged: Array!{u8}
+        var first = 0_u64
+        switch form
+        {
+        case 0, 1:
+
+            // The program tables come before every few pictures.
+            damaged.add(bytes.toSlice()[packetOf(bytes.toSlice(), 0, 1 + form * 2) until bytes.count])
+            first = 32
+
+        default:
+            let at = packetOf(bytes.toSlice(), PicturePid, 10 + form * 25)
+            damaged.add(bytes.toSlice()[until at])
+            damaged.add(bytes.toSlice()[at + Packet until bytes.count])
+        }
+
+        var reader = expect Reader.openMemory("stream.ts", damaged.toSlice())
+        let count  = reader.frameCount()
+        Swag.require(count == Counts[form])
+        var last = 0_u64
+        for step in count * 2
+        {
+            let index = step < count ? step : count * 2 - 1 - step
+            let time  = reader.frameTimestamp(index) - reader.frameTimestamp(0)
+            let rank  = first + cast(u64, Math.round(time * 25))
+            var picture: PlanarFrame
+            expect reader.decodeFramePlanesInto(ref picture, index)
+            Swag.require(Slice.equals(picture.luma.toSlice(), originals[rank].luma.toSlice()))
+            Swag.require(Slice.equals(picture.chromaB.toSlice(), originals[rank].chromaB.toSlice()))
+            Swag.require(Slice.equals(picture.chromaR.toSlice(), originals[rank].chromaR.toSlice()))
+            last = Math.max(last, rank)
+        }
+
+        Swag.require(last == 74)
+    }
+}

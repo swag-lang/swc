@@ -516,6 +516,15 @@ impl Decoder
         let weighted   = .header.hasWeights and ((.header.sliceType == SliceTypeP and .activePps!.weightedPred) or (.header.sliceType == SliceTypeB and .activePps!.weightedBipred))
         let components = sps.chromaArrayType ? 3_u32 : 1_u32
 
+        for list in ListCount where (cast(u32, motion.predFlags) & (1_u32 << list)) != 0
+        {
+            if not .refList.frames[list, cast(u32, motion.refIdx[list])]
+            {
+                .usesMissingReference = true
+                return
+            }
+        }
+
         // A picture decoded beside its references waits here for the rows this block reads: the
         // last line the luma filter touches is four below the block, and the chroma filter stays
         // inside that. Any other picture found its references complete before it started.

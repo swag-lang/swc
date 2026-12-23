@@ -2,6 +2,9 @@
 
 using Swag, Core, Core.Errors
 
+// Bytes before the first sample, which include the room for 64-bit sizes.
+const HeaderBytes = 80_u32
+
 // Flushed mono and stereo prefixes decode exactly, including the minimum PCM value.
 #test
 {
@@ -10,14 +13,14 @@ using Swag, Core, Core.Errors
         let path = audioTempPath(Format.toString("writer-%", channels), "wav")
         defer discard catch File.delete(path)
         var writer = expect Wav.Writer.create(path.toString(), channels, 44_100)
-        Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == 44)
+        Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == HeaderBytes)
 
         const Samples: [4] s16 = [Swag.S16.Min, -1, 0, Swag.S16.Max]
         expect writer.addFrames(Swag.makeSlice(ref Samples[0], 2))
         expect writer.flush()
         expect writer.addFrames(Swag.makeSlice(ref Samples[2], 2))
         expect writer.flush()
-        Swag.require(writer.sampleFrameCount() == 4 / channels and writer.writtenByteCount() == 52)
+        Swag.require(writer.sampleFrameCount() == 4 / channels and writer.writtenByteCount() == HeaderBytes + 8)
         expect writer.end()
         expect writer.end()
         let complete = expect SoundFile.load(path.toString(), preloadData: false)
@@ -72,7 +75,7 @@ using Swag, Core, Core.Errors
     var writer = expect Wav.Writer.create(path.toString(), 2, 48_000)
     const Partial: [3] s16 = [1, 2, 3]
     requireError(try writer.addFrames(Swag.makeSlice(ref Partial[0], 3)), BadParameterError)
-    Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == 44)
+    Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == HeaderBytes)
     expect writer.end()
     requireError(try writer.addFrames(Swag.makeSlice(ref Partial[0], 2)), BadParameterError)
 }
@@ -109,14 +112,14 @@ using Swag, Core, Core.Errors
     var tail = expect ByteSink.openAppendFile(path.toString())
     expect tail.writeByte(0xAA)
     expect tail.close()
-    Swag.require((expect File.info(path)).size == 49)
+    Swag.require((expect File.info(path)).size == HeaderBytes + 5)
 
     var resumed = expect Wav.Writer.resume(path.toString())
-    Swag.require(resumed.sampleFrameCount() == 2 and resumed.writtenByteCount() == 48)
+    Swag.require(resumed.sampleFrameCount() == 2 and resumed.writtenByteCount() == HeaderBytes + 4)
     expect resumed.addFrames(Swag.makeSlice(ref Lost[0], 1))
     expect resumed.end()
     var complete = expect Wav.Writer.resume(path.toString())
-    Swag.require(complete.sampleFrameCount() == 3 and complete.writtenByteCount() == 50)
+    Swag.require(complete.sampleFrameCount() == 3 and complete.writtenByteCount() == HeaderBytes + 6)
     expect complete.end()
     let sound = expect SoundFile.load(path.toString())
     Swag.require(sound.sampleFrameCount() == 3)
@@ -151,7 +154,7 @@ using Swag, Core, Core.Errors
     defer discard catch File.delete(path)
     var writer = expect Wav.Writer.create(path.toString(), 2, 48_000)
     requireError(try writer.addSilence(Swag.U64.Max), OverflowError)
-    Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == 44)
+    Swag.require(writer.sampleFrameCount() == 0 and writer.writtenByteCount() == HeaderBytes)
     const First: [2] s16 = [123, -123]
     const Last:  [2] s16 = [456, -456]
     expect writer.addFrames(Swag.makeSlice(ref First[0], 2))
@@ -187,13 +190,13 @@ using Swag, Core, Core.Errors
     var interrupted = expect ByteSink.openAppendFile(path.toString())
     expect interrupted.writeLittleEndian(300_s16)
     expect interrupted.writeLittleEndian(400_s16)
-    var nextRiffSize = Math.nativeToLittleEndian(44_u32)
+    var nextRiffSize = Math.nativeToLittleEndian(HeaderBytes)
     expect interrupted.patch(4, Swag.makeSlice(cast([*] const u8, ref nextRiffSize), 4))
     expect interrupted.close()
-    Swag.require((expect File.info(path)).size == 52)
+    Swag.require((expect File.info(path)).size == HeaderBytes + 8)
 
     var resumed = expect Wav.Writer.resume(path.toString())
-    Swag.require(resumed.sampleFrameCount() == 2 and resumed.writtenByteCount() == 48)
+    Swag.require(resumed.sampleFrameCount() == 2 and resumed.writtenByteCount() == HeaderBytes + 4)
     expect resumed.addFrames([500_s16])
     expect resumed.end()
     let sound = expect SoundFile.load(path.toString())
@@ -205,4 +208,24 @@ using Swag, Core, Core.Errors
         return true
     })
     Swag.require(Slice.equals(decoded.toSlice(), [100_s16, 200, 500]))
+}
+
+// A plain file of another writer continues in its own header, which has no room for 64-bit sizes.
+#test
+{
+    let path = audioTempPath("writer-plain", "wav")
+    defer discard catch File.delete(path)
+    let source = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
+    expect File.writeAllBytes(path, source.toSlice())
+    var writer = expect Wav.Writer.resume(path.toString())
+    let frames = writer.sampleFrameCount()
+    Swag.require(writer.writtenByteCount() == 44 + 4 * frames)
+    requireError(try writer.addSilence(0x4000_0000), OverflowError)
+    expect writer.addFrames([5_s16, -5])
+    expect writer.end()
+    let sound = expect SoundFile.load(path.toString())
+    Swag.require(sound.sampleFrameCount() == frames + 1 and not sound.isIncomplete())
+    var last: [2] s16
+    expect sound.decodePcm16(frames, last)
+    Swag.require(Slice.equals(last, [5_s16, -5]))
 }

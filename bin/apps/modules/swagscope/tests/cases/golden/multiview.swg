@@ -353,6 +353,15 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
 
     workspace.playScene()
     Swag.require(workspace.anyMediaPlaying())
+
+    // Loading a view fires the timers of the others, so a slow one alone decides whether their floating
+    // commands are gone. Only the cell under the pointer shows them here.
+    for ref view in scene.views
+    {
+        holdVideoClock(unwrap ScenePlayer.from(view.document).film)
+        view.document?.concealViewerBar()
+    }
+
     var pointer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
     host.surface.surfaceToScreen(ref pointer)
     host.moveMouse(pointer)

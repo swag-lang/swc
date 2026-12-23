@@ -115,7 +115,7 @@ func layeredGroups(pids, methods: string)->String
 }
 
 // Layers blend into vertex colors. An opaque texture hides the layers below it, a multiplied one
-// is tinted by them, and one mixed through its transparency is left out and recorded.
+// is tinted by them, and one mixed through its transparency is a surface over them.
 #test
 {
     let opaque      = solidImage({r: 10, g: 20, b: 30, a: 255})
@@ -135,10 +135,37 @@ func layeredGroups(pids, methods: string)->String
     let tint   = tinted.meshes[0].primitives[0]
     Swag.require(isNear(tint.colors[1], {1, 0, 0, 1}) and tint.texCoords()[1].y == 0.75)
 
-    let skipped = expect loadColored(layeredGroups("5 7", "mix"), ref transparent)
-    let plain   = skipped.meshes[0].primitives[0]
-    Swag.require(isNear(plain.colors[1], {1, 0, 0, 1}) and plain.texCoords().count == 0)
-    Swag.require(skipped.ignoredExtensions.count == 1)
+    let covering = expect loadColored(layeredGroups("5 7", "mix"), ref transparent)
+    let parts    = ref covering.meshes[0].primitives
+    Swag.require(parts.count == 2 and covering.ignoredExtensions.isEmpty())
+    Swag.require(isNear(parts[0].colors[1], {1, 0, 0, 1}) and parts[0].texCoords().count == 0)
+    Swag.require(covering.materials[parts[0].material].alphaMode == .Opaque)
+    Swag.require(isNear(parts[1].colors[1], {1, 1, 1, 1}) and parts[1].texCoords()[1].y == 0.75)
+    Swag.require(covering.materials[parts[1].material].alphaMode == .Blend)
+    Swag.require(parts[1].positions[1] == parts[0].positions[1])
+}
+
+// Colors over a texture are a surface with their alpha, and those that multiply apply to every surface
+// below them. A second texture cannot multiply the first.
+#test
+{
+    let transparent = solidImage({r: 10, g: 20, b: 30, a: 100})
+    let groups      = """%<m:colorgroup id="8"><m:color color="#0000ff80"/><m:color color="#ff000080"/></m:colorgroup>
+                         <m:colorgroup id="10"><m:color color="#ffff00"/></m:colorgroup>
+                         <m:multiproperties id="9" pids="%" blendmethods="%">
+                           <m:multi pindices="0 0 0 0"/><m:multi pindices="0 1 1 0"/><m:multi pindices=""/>
+                         </m:multiproperties>"""
+    let share       = 128 / 255_f32
+    let scene       = expect loadColored(Format.toString(groups, TextureGroup, "5 7 8 10", "mix mix multiply"), ref transparent)
+    let parts       = ref scene.meshes[0].primitives
+    Swag.require(parts.count == 3 and scene.ignoredExtensions.isEmpty())
+    Swag.require(isNear(parts[0].colors[1], {1, 0, 0, 1}))
+    Swag.require(isNear(parts[1].colors[1], {1, 1, 0, 1}) and parts[1].texCoords()[1].y == 0.75)
+    Swag.require(isNear(parts[2].colors[0], {0, 0, 0, share}) and isNear(parts[2].colors[1], {1, 0, 0, share}))
+    Swag.require(parts[2].texCoords().count == 0)
+
+    let lost = expect loadColored(Format.toString(groups, TextureGroup, "5 7 7 10", "mix multiply multiply"), ref transparent)
+    Swag.require(lost.meshes[0].primitives.count == 2 and lost.ignoredExtensions.count == 1)
 }
 
 // A multiproperties list layers property groups. An image is none: only a group of coordinates over

@@ -1,26 +1,33 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) edit lists.
-//! Role: This file reads an edit list into movie segments for tracks whose samples are placed one by one.
+//! Supported: Empty edits, 32- and 64-bit times, and a last edit without a duration.
+//! Not supported: More than 1,024 edits.
+//! Role: This file reads an edit list into segments of the movie timeline. Its names are public for the video module and left out of the documentation.
 //
 #global namespace Mp4
-#global internal
+#global public
 
 using Core, Core.Errors
 
 private const MaxEditSegments = 1_024_u32
 
 // One stretch of the movie timeline, in seconds.
+#[Swag.NoDoc]
 struct EditSegment
 {
-    movieStart: f64
-    duration:   f64
-    mediaStart: f64      // Media time shown at `movieStart`, in seconds.
-    isEmpty:    bool     // The track shows nothing for the whole segment.
-    isPaced:    bool     // Media time runs at the speed of the movie.
+    public
+    {
+        movieStart: f64
+        duration:   f64
+        mediaStart: f64      // Media time shown at `movieStart`, in seconds.
+        isEmpty:    bool     // The track shows nothing for the whole segment.
+        isPaced:    bool     // Media time runs at the speed of the movie.
+    }
 }
 
 // Reads the segments of an edit list, in movie order.
 //
 // A track without an edit list has none, and shows its media from the start of the movie.
+#[Swag.NoDoc]
 func readEditSegments(source: *ByteSource, box: Box, movieTimescale, mediaTimescale: u32)->Array!{EditSegment} fail
 {
     var result: #returntype

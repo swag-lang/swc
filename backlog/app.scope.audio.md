@@ -172,7 +172,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
   original ID3v2 frames, the FLAC vendor string, MP4 and Ogg FLAC tags, codec profile, container,
   trim and interpreted ReplayGain/R128 facts.
-  Sound plays AAC in `.m4a` and `.m4b`, and the default track of `.mka`. It also
+  Sound plays `.m4a`, `.m4b`, and the default track of `.mka`. It also
   opens `.mkv` and `.webm` when their picture codec is unavailable, reports that codec,
   and keeps the playback position when switching sound tracks.
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
@@ -185,7 +185,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded
   and opens in Image, technical stream facts include provenance, suspicious or malformed metadata
   warns, and no tag is rewritten.
-- Related: app.scope.viewers.006, app.scope.viewers.009, std.audio.025
+- Related: app.scope.viewers.006, app.scope.viewers.009
 
 ### app.scope.audio.009 — Explain audible trim and play compatible tracks gaplessly
 

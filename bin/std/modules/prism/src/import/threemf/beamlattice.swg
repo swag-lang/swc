@@ -54,6 +54,8 @@ struct BeamLattice
     group:          u32     // Property group of the beams and balls that name none, or `NoResource`.
     property:       u32
     representation: u32     // Object that shows the lattice instead of its beams, or `NoResource`.
+    clipMode:       ClipMode
+    clipMesh:       u32     // Object that clips the beams and balls, or `NoResource`.
     beams:          Array!{Beam}
     balls:          Array!{Ball}     // Balls listed.
 }
@@ -196,7 +198,14 @@ impl BeamTessellator
         return {.circle.count * .rings + 1, .circle.count * (6 * cast(u64, .rings) - 3)}
     }
 
-    private mtd const beamSize(beam: BeamShape)->SurfaceSize
+    mtd const ballSize()->SurfaceSize
+    {
+        var result = .hemisphereSize()
+        result.add(result)
+        return result
+    }
+
+    mtd const beamSize(beam: BeamShape)->SurfaceSize
     {
         let sides = .circle.count
         var result: #returntype = {sides * 2, sides * 6}
@@ -281,6 +290,57 @@ impl BeamTessellator
         for side in 1 until cast(u32, .circle.count - 1)
         {
             addFace(primitive, first, first + side, first + side + 1, isForward)
+        }
+    }
+
+    // Lists the planes of the solid between the ends of `beam`, without its caps.
+    mtd const listBeamPlanes(beam: BeamShape, planes: *Array!{ClipPlane})
+    {
+        planes.clear()
+        let along  = beam.ends[1] - beam.ends[0]
+        let length = along.length()
+        let frame  = RoundFrame.around(along * (1 / length))
+        planes.add({beam.ends[0], -frame.axis})
+        planes.add({beam.ends[1], frame.axis})
+
+        // A side goes from an edge of one end to the parallel edge of the other.
+        for direction, side in .circle
+        {
+            let next   = .circle[(side + 1) % .circle.count]
+            let middle = frame.radial((direction + next) * 0.5)
+            let slope  = (beam.radii[0] - beam.radii[1]) / length * middle.lengthSquared()
+            let end    = beam.radii[0] > beam.radii[1] ? 0_u32 : 1_u32
+            planes.add({beam.ends[end] + middle * beam.radii[end], (middle + frame.axis * slope).normalized()})
+        }
+    }
+
+    // Lists the planes of the cap that `addCap` gives to the end `end` of `beam`, or of its inner half.
+    mtd const listCapPlanes(beam: BeamShape, end: u32, isInner: bool, planes: *Array!{ClipPlane})
+    {
+        let along = beam.ends[1] - beam.ends[0]
+        let frame = RoundFrame.around(along * (1 / along.length()))
+        .listHemispherePlanes(beam.ends[end], beam.radii[end], frame, (end == 1) != isInner, planes)
+    }
+
+    // Lists the planes of one half of the ball that `addBall` appends.
+    mtd const listBallPlanes(center: Vector3, radius: f32, isForward: bool, planes: *Array!{ClipPlane})
+    {
+        .listHemispherePlanes(center, radius, RoundFrame.around({0, 0, 1}), isForward, planes)
+    }
+
+    private mtd const listHemispherePlanes(center: Vector3, radius: f32, frame: RoundFrame, isForward: bool, planes: *Array!{ClipPlane})
+    {
+        planes.clear()
+        planes.add({center, isForward ? -frame.axis : frame.axis})
+        var surface: Primitive
+        .addHemisphere(ref surface, center, radius, frame, isForward)
+        for triangle in surface.triangleCount()
+        {
+            let a      = surface.positions[surface.indices[triangle * 3]]
+            let b      = surface.positions[surface.indices[triangle * 3 + 1]]
+            let c      = surface.positions[surface.indices[triangle * 3 + 2]]
+            let normal = (b - a).cross(c - a).normalizedOrZero()
+            planes.add({a, normal})
         }
     }
 

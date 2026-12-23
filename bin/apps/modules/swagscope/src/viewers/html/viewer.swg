@@ -109,13 +109,59 @@ private impl Panel
             g_ZoomPercent = .zoomPercent
         }
 
+        .view.setDocumentStyle(.documentStyle())
+        .zoomLabel.setText(Viewer.zoomText(.zoomPercent))
+    }
+
+    // Returns the style of the page at the current zoom.
+    internal mtd documentStyle()->HtmlStyle
+    {
         var style = HtmlStyle.theme()
         style.bodyFontSize    = cast(u32, Math.max(Math.round(16.0 * cast(f32, .zoomPercent) / 100), 1))
         style.codeFontSize    = cast(u32, Math.max(Math.round(14.0 * cast(f32, .zoomPercent) / 100), 1))
         style.pageOwnsWidth   = true
         style.maxContentWidth = Math.round(ReadingColumn * cast(f32, .zoomPercent) / 100)
-        .view.setDocumentStyle(style)
-        .zoomLabel.setText(Viewer.zoomText(.zoomPercent))
+        return style
+    }
+
+    // Tells the host what a new layout of the page can change: its canvas, the page a link led to,
+    // and the head the information sheet reads.
+    internal mtd documentChanged()
+    {
+        let loading = .view.isLoading()
+        let color   = .view.authoredCanvasBackground()
+        if .canvasColor != color
+        {
+            .canvasColor = color
+            .services.informationChanged(me)
+        }
+
+        // Matches belong to one page. Another one is searched again once it has arrived.
+        if not loading and .pageName != .view.sourceFileName()
+        {
+            .pageName = .view.sourceFileName()
+            .services.searchChanged(me)
+        }
+
+        // A head read once the page has streamed in changes what the information sheet says.
+        //
+        // Only a page still arriving, or a newly followed one, can change its head; reading the facts
+        // walks every node, so the relayouts of a loaded page for zoom or width do not read them again.
+        if .factsFinal and not loading
+        {
+            return
+        }
+
+        .factsFinal = not loading
+
+        let facts = .view.documentFacts()
+        if facts.title != .shownFacts.title or
+           facts.language != .shownFacts.language or
+           facts.description != .shownFacts.description
+        {
+            .shownFacts = facts
+            .services.informationChanged(me)
+        }
     }
 
     // Gives the lens the reading mode and zoom of the page.
@@ -233,20 +279,27 @@ private impl Panel
 // Creates the integrated reusable HTML view.
 func createViewer(host: Viewer.Host)
 {
-    with let result = Wnd.create!{Panel}(host.contentParent(), "scope.html")
+    let parent      = host.contentParent()
+    with let result = Wnd.create!{Panel}(parent, parent.paddedClientRect(), "scope.html")
     {
         .backgroundStyle = .View
         .fileName        = host.fileName()
         .pageName        = host.fileName()
+        .zoomPercent     = Viewer.clampZoom(g_ZoomPercent)
     }
 
+    // The page opens in a view that already has its place and its style: every later change of
+    // either lays its first screens out again.
     // Host air remains separate from authored page margins and responsive CSS.
     let inset = result.themeMetrics().floating_Inset
-    with result.view = HtmlView.createFile(result, result.fileName)
+    with result.view = HtmlView.createText(result, "", result.documentStyle(), progressive: true)
     {
         .dockStyle = .Center
         .margin    = {inset, 0, inset, 0}
     }
+
+    result.applyLayout()
+    result.view.openFile(result.fileName)
 
     if not result.view.failureReason.isEmpty()
     {
@@ -256,47 +309,12 @@ func createViewer(host: Viewer.Host)
     }
 
     result.createZoomControl(host.createInfoGroup(Viewer.ZoomSlotWidth))
+    result.zoomLabel.setText(Viewer.zoomText(result.zoomPercent))
     result.hookZoomKeys()
 
-    // A head read once the page has streamed in changes what the information sheet says.
-    //
-    // Only a page still arriving, or a newly followed one, can change its head; reading the facts
-    // walks every node, so the relayouts of a loaded page for zoom or width do not read them again.
     let services = host.services()
     result.services = services
-    result.view.sigDocumentChanged += func|result|(_)
-    {
-        let loading = result.view.isLoading()
-        let color   = result.view.authoredCanvasBackground()
-        if result.canvasColor != color
-        {
-            result.canvasColor = color
-            result.services.informationChanged(result)
-        }
-
-        // Matches belong to one page. Another one is searched again once it has arrived.
-        if not loading and result.pageName != result.view.sourceFileName()
-        {
-            result.pageName = result.view.sourceFileName()
-            result.services.searchChanged(result)
-        }
-
-        if result.factsFinal and not loading
-        {
-            return
-        }
-
-        result.factsFinal = not loading
-
-        let facts = result.view.documentFacts()
-        if facts.title != result.shownFacts.title or
-           facts.language != result.shownFacts.language or
-           facts.description != result.shownFacts.description
-        {
-            result.shownFacts = facts
-            result.services.informationChanged(result)
-        }
-    }
+    result.view.sigDocumentChanged += func|result|(_) { result.documentChanged() }
 
     if services.reportFailure
     {
@@ -305,7 +323,7 @@ func createViewer(host: Viewer.Host)
     }
 
     result.applyLayout()
-    result.setZoom(g_ZoomPercent)
+    result.documentChanged()
     host.attachView(result)
     result.outline = DocumentOutline.create(host)
 

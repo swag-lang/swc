@@ -651,3 +651,20 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: find how the end of a function decides that it failed: the error of the handled block seems
   to be read as its own. Save it before the handler runs, or decide from the call's own state.
 - Done when: a native and a JIT case hold the example above, with `#fail` and `#nofail`.
+
+### compiler.codegen.048 — Keep every lane when a 256-bit product meets a reloaded operand
+
+- Evidence: `ReloadedAccumulation::match` in `Pass.PostRAPeephole.FloatThreeOperand.cpp` refuses
+  accumulations of `B128` but not of `B256`. The two rewrites that use it build scalar fused
+  operations only, so `x * splat(a) + splat(b)` on `#simd [8] f32`, with a spilled splat reloaded
+  between the product and the addition, becomes `vfmadd231ss`. Lane 0 is right, lanes 1 to 7 are
+  wrong, and nothing is reported.
+- Evidence: seen natively in Release on Linux, in a function of eight-lane floats with many live
+  splats. The same expression alone in a function compiles correctly: it takes register pressure.
+  Refusing `B256` in `match` as well made every lane of that function correct. No other test ran
+  with that change.
+- Next: write a native case with enough register pressure to fail, for `f32` and `f64`, then refuse
+  `B256` or emit the packed fused operations under the `noNaN` condition of `tryFuseFloatProduct`.
+  Check whether the bootstrapped compiler carries the same rewrite.
+- Done when: the case checks every lane, fails without the fix and passes with it, and the SIMD
+  tests still pass.

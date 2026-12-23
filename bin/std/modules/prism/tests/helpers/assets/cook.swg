@@ -2,6 +2,10 @@
 
 using Swag
 
+// Milliseconds a test waits for a shared tier it expects an answer from. The tier reads on a
+// background thread, which a loaded machine can keep waiting for seconds.
+const PatientTimeout = 60_000_u32
+
 // A temporary directory of a test, deleted with its content when dropped.
 struct CookDirectory
 {

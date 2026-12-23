@@ -6,7 +6,7 @@
 #global namespace Mp4
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio, Audio.Mp4
 
 const SubtitleHandlerId    = fourCc('s'_u32, 'b'_u32, 't'_u32, 'l'_u32)
 const TextHandlerId        = fourCc('t'_u32, 'e'_u32, 'x'_u32, 't'_u32)
@@ -318,8 +318,9 @@ impl Track
             try source.seek(entry.end)
         }
 
-        .textDescriptionCount = count
-        .hasDescription       = true
+        .descriptionCount = count
+        .hasEmptySamples  = true
+        .hasDescription   = true
     }
 
     // Lists the samples with the time each one is shown, in media ticks.

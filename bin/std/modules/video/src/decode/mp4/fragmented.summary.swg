@@ -6,7 +6,7 @@
 #global namespace Mp4
 #global export
 
-using Core
+using Core, Audio, Audio.Mp4
 
 // Counts one fragmented MP4 track on its own integer clock.
 //

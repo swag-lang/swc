@@ -97,6 +97,8 @@ struct ListItem
         horzAlign = StringHorzAlignment.Left     // Cell content alignment.
         mono:       bool       // Whether the cell is a measure — a date, a size — set in the fixed-width face.
 
+        keys:       bool       // Whether the cell is a keyboard shortcut, drawn as key caps.
+
         matchStart: u32     // Byte offset of the first highlighted label byte.
         matchCount: u32     // Number of label bytes to highlight; zero means none.
     }
@@ -1498,6 +1500,12 @@ private impl ListView
                     let top    = layout.content.vertCenter() - font.height * 0.5
                     painter.fillRect(Math.Rectangle{Math.round(left + before), Math.round(top), Math.round(after - before), font.height}, colors.highlight)
                 }
+            }
+
+            if item.keys
+            {
+                paintKeyCaps(me, painter, layout.content.x, layout.content.vertCenter(), item.name.text, colorFg)
+                continue
             }
 
             Theme.drawIconText(painter, layout.content, layout.icon, ref item.name, format, metrics.iconText_Margin)

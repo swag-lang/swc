@@ -253,11 +253,18 @@ duplicating screenshots.
   as the home of a vault or of Swag Scope does.
 - `Ctrl+Space` opens the lens from any focused control. The window handles it before the focused
   viewer or field, even when that control also uses `Space`.
-- Keys are named the same way everywhere — a keycap, the foot of the lens, the
-  end of a menu or lens row: `Space`, `Esc`, `Tab`, `↵` for Enter, and a chord as its keys
-  separated by spaces (`Ctrl K`, `Ctrl ↵`, `Ctrl Shift S`), written by `Input.formatKeyShortcut`
-  and the key names of `Gui.strings()`. What a key does is a few lowercase words after it
-  ("compile", "views, stages, examples").
+- **A keyboard shortcut is always drawn as keys.** Each key stands in its own small cap, an even
+  hairline ring on the chip corner, the keys of a chord side by side. The shape is a tile of the
+  theme atlas, `keycap_Border`. One drawing does it everywhere: `Gui.paintKeyCaps`, which menus,
+  option sheets, the lens, tooltips, hints, dialogs, shortcut lists and anything an application
+  paints itself all call. A shortcut is never plain text: not in parentheses after a name, not in faint mono, not spelled inside a sentence.
+- Code passes a shortcut as the text `Input.formatKeyShortcut` writes, its keys separated by spaces
+  (`Ctrl Shift S`), through the field made for it: `shortcut` in a menu, an option sheet, a lens row or
+  a command state, `Wnd.setToolTip` and `Wnd.addToolTipHint` for a tooltip, `HintLine` and `HintLabel`
+  for keys with what they do. The drawing translates the names and turns arrow names into arrows.
+- What a key does is a few lowercase words after it ("compile", "views, stages, examples").
+- Only text that cannot hold a drawing names a key in words: an accessibility name, a log, a
+  system message, the content of an opened document.
 
 ## Motion
 
@@ -317,7 +324,7 @@ light text; results grouped under section labels (In this file, Symbol, Open, Vi
 by family); rows of 38–40 px with a leading glyph or number, matched characters highlighted,
 the chosen row on the Arc selection ground. Selecting a row never shifts its shortcut or detail.
 Enter is taught once in the footer, not repeated beside the selection. The footer lists the keys
-(`↑↓` choose, `↵` go) and clickable source links (`:` line, `/` files, `>` actions) for sources
+(`↑` `↓` choose, `↵` go) and clickable source links (`:` line, `/` files, `>` actions) for sources
 the application actually supports. Clicking a source preserves the query and narrows its scope;
 clicking Actions with an empty input browses all commands. `Esc` clears a query, then closes.
 
@@ -335,7 +342,7 @@ the reader is:
   source selection remains available when the reader knows which kind of result they want.
 - An action that cannot run now stays listed, in the disabled ink and with its matches faded,
   so the reader learns it exists; it cannot be chosen.
-- Every action shows its shortcut in faint mono at the end of its row, so the lens also teaches
+- Every action shows its shortcut as key caps at the end of its row, so the lens also teaches
   the keys it stands in for. An action rendered by a provider keeps its glyph and shortcut too;
   alternate title painting changes only how the searchable title is drawn.
 - Exclusive choices sit together in child `ComboBox` widgets, using the same segmented control as
@@ -347,16 +354,23 @@ the reader is:
   navigation order. An inline row is for one exclusive choice, not unrelated action shortcuts.
 - A section label is always `Gui.SectionLabel` — small spaced semibold capitals in the faint ink —
   whether a component, an application header or a painted list draws it; nobody shapes its own.
+  The console is the one exception: its rows are all text of one kind, so its section titles are small words in Arc.
 - Without a prefix, a command row speaks to the reader: its title and what it is for, never its
   canonical name. A command the application already lists is not listed again by the document in hand.
-- `>` opens the console, where the real command counts: a row is headed by its canonical name in mono
-  type, then its arguments, and a second line says what it is for. Choices drawn as one control spread over rows,
-  one command to a row. The title still finds the command. The footer names this prefix `console`.
+- `>` opens the console, where the real command counts. Each part of a row has its own look: the
+  family of the command in faint mono, its own name in strong mono, its arguments in Arc, its
+  shortcut as key caps at the right, and a second line in the soft ink that says what it is for. The
+  highlight stands exactly on the letters found. A command that cannot run keeps a readable name, and
+  its second line says why in the caution ink ("Unavailable: nothing selected"). Choices drawn as one
+  control spread over rows, one command to a row. The title still finds the command. The footer names
+  this prefix `console`. A command a document adds only because the window already offers it is not
+  listed: its whole name still runs it.
+- A search of the console that finds one command opens its help page at once.
 - In the console, a first word that spells a command's canonical name
   turns the query into a command line: the words that follow are its argument tokens, read by
   `Core.CommandLine.tokenize`. The lens then becomes the help page of that command, on one left edge:
   the command, what it is for, a rule, then one row for each argument with its name, its value or the
-  values it takes, and its explanation. An argument already given steps back to the faint ink; the one
+  values it takes, and its explanation. An argument already given shows its value in the text ink; the one
   being typed lists its values under it. Nothing is said twice: the general argument help shows only
   when the arguments do not explain themselves. The window's examples follow as mono lines. A line that cannot run stays listed
   and says why: arguments needed, an open quote, or the command's own reason. Enter runs it by
@@ -633,8 +647,8 @@ its failure tone; the status words remain in body ink. Both follow the current p
   turn when a branch opens. The Places tree of Swag Scope alone has rows of 26, the height of a
   condensed property row. Dates, sizes and counts in faint mono; the name column takes the room
   the others leave. A list with no row says so in one faint sentence where its rows would be.
-- **Menus**: raised ground, corner 10, 6 px padding, rows 30, hover/selection Arc ground, shortcuts in
-  mono faint at the right, `✓` in Arc, `›` for submenus, separators of one hairline inset 10.
+- **Menus**: raised ground, corner 10, 6 px padding, rows 30, hover/selection Arc ground, shortcuts as
+  key caps at the right, `✓` in Arc, `›` for submenus, separators of one hairline inset 10.
   A noninteractive note keeps body-text contrast without a hover state; an unavailable command
   stays faint.
   Anchored menus leave 6 px of clear space from their opener and 8 px from window edges.
@@ -949,7 +963,7 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/tests/case
   the entries whose file is gone, with their count, the entries older than a month — and, apart
   and in critical ink, clearing everything, which asks first. Beside a history, **Open** is the
   first section of the places, level with the card's label: **Open File…** and **Explore Folder**
-  as rows of the list, their glyph, their name and their shortcut in faint mono where a place shows
+  as rows of the list, their glyph, their name and their shortcut in key caps where a place shows
   its detail, and under them, faint on the edge of their names, the line that invites a file or
   folder drop. The card keeps its one action alone. In a narrow page the invitation and the two
   actions, as buttons, share one line between the card and the recent tiles. Without any history the reading

@@ -54,7 +54,8 @@ struct Entry
     public
     {
         title:  String     // Words of the row; the characters the query matched are highlighted.
-        detail: String     // Faint reading at the end of the row: a line, a path, a shortcut.
+        detail: String     // Faint reading at the end of the row: a line, a path, a reason.
+        shortcut: String   // Keys that run the row, drawn as caps at its trailing edge, after the detail.
         about:  String     // What the command is for, faint after the title when the row has room for it.
         lead:   String     // Mono reading leading the row, such as a line number; shown instead of the glyph.
         glyph:  Icon       // Glyph leading the row when it has no lead reading.
@@ -65,7 +66,7 @@ struct Entry
         // Width of the alternate painted content in logical units; zero measures `title`.
         paintWidth: f32
         monoTitle:  bool                     // Whether the title is code or a measure, set in the fixed-width face.
-        monoDetail: bool                     // Whether the detail is a measure or a shortcut, set in the fixed-width face.
+        monoDetail: bool                     // Whether the detail is a measure, set in the fixed-width face.
         pathDetail: bool                     // Places the detail in the path column, left-aligned and shortened in the middle when needed.
         disabled:   bool                     // Whether the row is shown faint and cannot be chosen.
         critical:   bool                     // Whether the command removes content and uses the theme critical ink while enabled.
@@ -86,6 +87,7 @@ struct Entry
     score:           s32        // How well the query answered the title; the lens ranks the rows by it.
     catalogTarget:   String     // Catalog target that runs the command `bindId` names, for a row of a module command.
     signature:       String     // Arguments the command takes, shown after its name in the console.
+    declined:        bool             // The owner of the command refuses to run it now, for the reason in `detail`.
     completesOption: bool       // The row names an option of the typed command line, which it completes rather than runs.
     argument:        ArgumentRole     // Part the row plays in the arguments of the typed command line.
 }
@@ -149,6 +151,7 @@ struct Section
         inline:       bool                // Whether the rows show side by side as the segments of one row, for an exclusive choice.
         inlineGlyphs: bool                // Whether inline segments with a glyph display it in place of their text. The title still names the choice.
         note:         String              // Faint sentences under the label, wrapped to the lens, such as the arguments a command takes; empty for none.
+        reason:     String     // Why the command of a help page cannot run, as its lines show it.
     }
 
     order:      Array!{u64}     // Rows the lens shows, by index into `entries`, in the order it shows them.
@@ -306,6 +309,15 @@ impl Results
         }
 
         return result
+    }
+
+    // Removes the first `count` sections, which those added after them replace.
+    internal mtd dropSections(count: u64)
+    {
+        for count
+        {
+            .sections.deleteAt(0)
+        }
     }
 
     internal mtd reset(query: string, prefix: Prefix, collectingShortcuts = false, collectingCommands = false)

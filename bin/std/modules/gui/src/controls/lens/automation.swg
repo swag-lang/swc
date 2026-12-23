@@ -1218,10 +1218,12 @@ impl View
             why = strings().lens_NeedsArguments
         }
 
-        if why.count > 0
+        // A command may be unavailable without saying why.
+        if declined or why.count > 0
         {
             result.disabled = true
             result.detail   = why
+            result.declined = declined and failure.value() == null
         }
 
         return result
@@ -1242,16 +1244,17 @@ impl View
             .bindId    = info.name
             .target    = target
             .signature = typed.hint
+            .checkable = state.updatedFields.has(.Checked)
+            .checked   = state.updatedFields.has(.Checked) and state.checked
+            .critical  = state.updatedFields.has(.RenderingHint) and state.renderingHint.has(.Critical)
             if state.updatedFields.has(.Icon)
             {
                 .glyph = state.icon
             }
 
-            // A line that cannot run says why instead of the key that would run its command.
-            if not .disabled and state.updatedFields.has(.Shortcut)
+            if state.updatedFields.has(.Shortcut)
             {
-                .detail     = state.shortcut
-                .monoDetail = true
+                .shortcut = state.shortcut
             }
         }
 
@@ -1595,6 +1598,13 @@ impl View
         }
 
         .tabCycle.clear()
+        if .foundCommand
+        {
+            // The page answers a search: its command is written whole before its arguments.
+            .setQuery(.completionOf(.results.sections[0]!.entries[0]))
+            return true
+        }
+
         if not .showsCommandLine()
         {
             return .completeSearch()

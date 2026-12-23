@@ -12,12 +12,13 @@ using Core, Core.Errors
 private const LoasHeaderBytes = 3_u64
 
 // Bytes of an element read to index it: its header and any configuration in front of the audio.
-private const LoasProbeBytes = 32_u64
+private const LoasProbeBytes = 512_u64
 
 // Describes the element at the start of `bytes`.
 //
 // Only some elements carry the configuration. The others leave the sample rate and the channel
-// count at zero. Both are those of the coded channels, before HE-AAC adds to them.
+// count at zero, and the duration is then a guess. All of them are those of the coded channels, before
+// HE-AAC adds to them.
 func latmElementaryFrame(bytes: [..] const u8)->ElementaryFrame fail
 {
     if bytes.count <= LoasHeaderBytes
@@ -46,8 +47,10 @@ func latmElementaryFrame(bytes: [..] const u8)->ElementaryFrame fail
     {
         var config: LatmConfig
         try config.parse(ref reader)
-        result.sampleRate = config.audio.coreRate()
-        result.channels   = config.audio.coreChannels()
+        result.sampleRate   = config.audio.coreRate()
+        result.channels     = config.audio.coreChannels()
+        result.sampleFrames = config.audio.frameSamples
+        result.speakerMask  = config.audio.program.speakerMask
     }
 
     return result
@@ -129,6 +132,11 @@ func openLatmFile(path: string)->SoundFile fail
     if not shape.sampleRate
     {
         fail InvalidFormatError{"file carries no complete LATM element with a configuration"}
+    }
+
+    for ref packet in packets
+    {
+        packet.sampleFrameCount = shape.sampleFrames
     }
 
     source.close()

@@ -1,5 +1,5 @@
 //! Format: MPEG-4 AAC in an Audio Data Transport Stream.
-//! Supported: Native `.aac` files: ADTS frames of Low Complexity and HE-AAC audio, with or without the frame checksum, indexed by walking their headers. ID3 tags and damaged bytes between frames are skipped.
+//! Supported: Native `.aac` files: ADTS frames of Low Complexity and HE-AAC audio, with or without the frame checksum, whose channels the header or a program configuration describes, indexed by walking their headers. ID3 tags and damaged bytes between frames are skipped.
 //! Not supported: Audio Data Interchange Format, profiles other than Low Complexity, and writing ADTS.
 //! Role: This file owns ADTS traversal, the decoder configuration it implies, and the streamed packet sound it builds.
 //
@@ -11,6 +11,9 @@ using Core, Core.Errors
 // Bytes the longest ADTS header spans: seven, or nine with the frame checksum. The walk peeks
 // at that many at each frame.
 private const HeaderBytes = 9_u64
+
+// Bytes read from a frame to find its program configuration.
+private const ProgramProbeBytes = 512_u64
 
 // The sampling frequencies an ADTS header names by index, clause 1.6.2.4.
 const AdtsRates: [13] u32 = [
@@ -69,13 +72,9 @@ private func readAdtsHeader(bytes: [..] const u8)->AdtsHeader fail
 
     result.sampleRate = AdtsRates[cast(u64, result.rateIndex)]
 
+    // Zero leaves the channels to a program configuration inside the frames.
     result.channelIndex = (cast(u32, (bytes[2] & 1)) << 2) | (cast(u32, (bytes[3] >> 6)) & 3)
-    if not result.channelIndex
-    {
-        fail UnsupportedFormatError{"ADTS stream has no channel configuration, which is not supported"}
-    }
-
-    result.channels = configuredChannels(result.channelIndex)
+    result.channels     = configuredChannels(result.channelIndex)
 
     result.frameBytes = (cast(u64, (bytes[3] & 3)) << 11) | (cast(u64, bytes[4]) << 3) | (cast(u64, bytes[5]) >> 5)
     result.blocks     = (cast(u32, bytes[6]) & 3) + 1
@@ -87,7 +86,29 @@ private func readAdtsHeader(bytes: [..] const u8)->AdtsHeader fail
     return result
 }
 
+// Returns the configuration that the frame at the start of `bytes` states, whose program is empty when the
+// channels are described in another frame.
+private func frameConfig(header: AdtsHeader, bytes: [..] const u8)->AudioConfig fail
+{
+    var result = AudioConfig{rateIndex: header.rateIndex, channelIndex: header.channelIndex}
+    if header.channelIndex or header.headerBytes > bytes.count
+    {
+        return result
+    }
+
+    let end    = Math.min(bytes.count, header.frameBytes)
+    var reader = BitReader.create(bytes.buffer + header.headerBytes, end - header.headerBytes)
+    if reader.get(3) == ProgramElement
+    {
+        result.program = try Program.read(ref reader, 8 * (end - header.headerBytes))
+    }
+
+    return result
+}
+
 // Describes one ADTS frame to a reader that finds it outside an `.aac` file.
+//
+// A frame whose channels another one describes leaves the sample rate and the channel count at zero.
 internal func elementaryFrame(bytes: [..] const u8)->ElementaryFrame fail
 {
     let header = try readAdtsHeader(bytes)
@@ -101,19 +122,27 @@ internal func elementaryFrame(bytes: [..] const u8)->ElementaryFrame fail
         fail InvalidFormatError{"ADTS frame carries no audio"}
     }
 
+    let config = try frameConfig(header, bytes)
     return {
         byteSize: cast(u32, header.frameBytes),
         headerSize: cast(u32, header.headerBytes),
-        sampleFrames: 1024,
-        sampleRate: header.sampleRate,
-        channels: header.channels}
+        sampleFrames: FrameSamples,
+        sampleRate: config.coreChannels() ? header.sampleRate : 0,
+        channels: config.coreChannels(),
+        speakerMask: config.program.speakerMask}
 }
 
 // Returns the configuration the packets of an ADTS stream need, read from one of its headers.
 internal func elementaryConfig(bytes: [..] const u8)->Array!{u8} fail
 {
     let header = try readAdtsHeader(bytes)
-    return lowComplexityConfig(header.rateIndex, header.channelIndex)
+    let config = try frameConfig(header, bytes)
+    if not config.coreChannels()
+    {
+        fail InvalidFormatError{"ADTS frame does not describe its channels"}
+    }
+
+    return config.toRecord()
 }
 
 internal func matchesFileHeader(file: [..] const u8)->bool
@@ -224,6 +253,7 @@ internal func openFile(path: string)->SoundFile fail
     var totalFrames  = 0_u64
     var sampleRate   = 0_u32
     var channelCount = 0_u32
+    var channelIndex = 0_u32
     var windowStart  = 0_u64
     var window:     [..] const u8 = []
     var incomplete: bool
@@ -268,10 +298,14 @@ internal func openFile(path: string)->SoundFile fail
         if not packets.count
         {
             sampleRate   = header.sampleRate
-            channelCount = header.channels
-            config       = lowComplexityConfig(header.rateIndex, header.channelIndex)
+            channelIndex = header.channelIndex
+            if channelIndex
+            {
+                channelCount = header.channels
+                config       = lowComplexityConfig(header.rateIndex, header.channelIndex)
+            }
         }
-        else if header.sampleRate != sampleRate or header.channels != channelCount
+        else if header.sampleRate != sampleRate or header.channelIndex != channelIndex
         {
             incomplete = true
             break
@@ -280,6 +314,20 @@ internal func openFile(path: string)->SoundFile fail
         if header.frameBytes > Swag.U32.Max
         {
             fail InvalidFormatError{"ADTS frame is larger than a packet may be"}
+        }
+
+        // Not all frames repeat the program configuration. The decoder needs the first one from the start.
+        if not channelCount
+        {
+            try source.seek(byteOffset)
+            window      = try source.peek(Math.min(ProgramProbeBytes, header.frameBytes))
+            windowStart = byteOffset
+            let found = try frameConfig(header, window)
+            if found.coreChannels()
+            {
+                channelCount = found.coreChannels()
+                config       = found.toRecord()
+            }
         }
 
         // The transport header belongs to the file, not to the access unit: the codec is handed
@@ -304,6 +352,11 @@ internal func openFile(path: string)->SoundFile fail
     if not packets.count
     {
         fail InvalidFormatError{"file carries no ADTS frame"}
+    }
+
+    if not channelCount
+    {
+        fail InvalidFormatError{"ADTS stream does not describe its channels"}
     }
 
     source.close()

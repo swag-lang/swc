@@ -74,8 +74,11 @@ func mp4AssertCues(track: *const Subtitle.Track, expected: [..] const Mp4Expecte
 {
     var reader = expect Reader.open(videoFixturePath("h264-text-trimmed.mp4"))
     Swag.require(reader.subtitleTrackCount() == 2 and reader.frameCount() == 19)
-    mp4AssertCues(unwrap reader.subtitleTrack(0), [Mp4ExpectedCue{0.3, 0.8, "Placed on the movie"}])
-    mp4AssertCues(unwrap reader.subtitleTrack(1), [Mp4ExpectedCue{0, 0.55, "Trimmed with the pictures"}])
+
+    // The cut falls between two pictures, and the timeline starts with the second one.
+    const LeadSeconds = 0.05
+    mp4AssertCues(unwrap reader.subtitleTrack(0), [Mp4ExpectedCue{0.3 - LeadSeconds, 0.8 - LeadSeconds, "Placed on the movie"}])
+    mp4AssertCues(unwrap reader.subtitleTrack(1), [Mp4ExpectedCue{0, 0.55 - LeadSeconds, "Trimmed with the pictures"}])
 
     // Without that edit, the movie starts before the first picture, which waits for its reordering.
     const ReorderSeconds = 0.2

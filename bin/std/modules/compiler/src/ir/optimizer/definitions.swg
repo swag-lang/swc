@@ -9,12 +9,12 @@ using Core
 // the first kind too. A variable needs merges, the places where its value depends on the path taken.
 struct Definitions
 {
+    hasVariables: bool     // Tells whether a value is a variable
+
     isVariable: Array!{bool}
     writes:     Array!{u32}     // Number of definitions of each value, a parameter having one
     at:         Array!{u32}     // Index of the last definition in the code, `NoValue` for a parameter
     block:      Array!{u32}     // Block of that definition
-
-    hasVariables: bool     // Tells whether a value is a variable
 }
 
 impl Definitions
@@ -22,12 +22,12 @@ impl Definitions
     // Classes every value of `function`. `graph` must be built.
     mtd build(function: *IrFunction, graph: *const FlowGraph)
     {
+        .hasVariables = false
         let count = function.values.count
         reset(ref .isVariable, count, false)
         reset(ref .writes, count, 0)
         reset(ref .at, count, NoValue)
         reset(ref .block, count, 0)
-        .hasVariables = false
         for i in function.paramCount
         {
             .writes[i] = 1

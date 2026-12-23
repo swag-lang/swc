@@ -126,6 +126,67 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
     }
 }
 
+// Compares ranges of every size, with a size known or not, and a difference at each place in turn.
+#test
+{
+    const MaxSize = 300_u64
+
+    // What stands for the first range, the second one and the size: the registers of the parameters are
+    // the ones that the comparison uses.
+    const Orders: [3] [3] u32 = [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
+
+    var b: IrBuilder
+    for order in Orders
+    {
+        discard b.begin("equal", .I64, [IrType.I64, IrType.I64, IrType.I64])
+        let same = b.emit(.MemEqual, .I8, .I8, order[0], order[1], order[2])
+        let sum  = b.binary(.Add, .I64, b.binary(.Add, .I64, 0, 1), 2)
+        b.ret(.I64, b.binary(.Add, .I64, sum, b.emit(.ExtendU, .I64, .I64, same)))
+    }
+
+    for size in MaxSize + 1
+    {
+        discard b.begin("equal", .I64, [IrType.I64, IrType.I64])
+        let same = b.emit(.MemEqual, .I8, .I8, 0, 1, b.constant(.I64, size))
+        b.ret(.I64, b.binary(.Add, .I64, b.binary(.Add, .I64, 0, 1), b.emit(.ExtendU, .I64, .I64, same)))
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for size in MaxSize + 1
+        {
+            var left, right: [MaxSize + 16] u8
+            for i in left.count
+            {
+                left[i]  = cast(u8, ((i * 0x9E37) >> 8) & 0xFF)
+                right[i] = i >= 7 and i < 7 + size ? left[i] : ~left[i]
+            }
+
+            // The first and the last one are out of the range.
+            let first  = cast(u64, ref left[7])
+            let second = cast(u64, ref right[7])
+            for at in size + 2
+            {
+                let isInside = at != 0 and at <= size
+                right[6 + at] ^= 0x10
+                for order, k in Orders
+                {
+                    var given: [3] u64
+                    given[order[0]] = first
+                    given[order[1]] = second
+                    given[order[2]] = size
+                    let result = variant.call(cast(u32, k), given[0], given[1], given[2], 0)
+                    Swag.require(result == first + second + size + (isInside ? 0_u64 : 1))
+                }
+
+                Swag.require(variant.call(3 + cast(u32, size), first, second, 0, 0) == first + second + (isInside ? 0_u64 : 1))
+                right[6 + at] ^= 0x10
+            }
+        }
+    }
+}
+
 // Aligns the stack slots, in a function that calls nothing and in one that calls.
 #test
 {

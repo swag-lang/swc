@@ -61,7 +61,7 @@ enum IrOp: u8
     ExtendU           // d: T = a zero-extended from its own type
     Truncate          // d: T = low bits of a
     IntToFloatS       // d: T = signed integer a
-    IntToFloatU       // d: T = unsigned integer a
+    IntToFloatU       // d: T = unsigned integer a; from I64 to F32, it is first rounded to F64
     FloatToIntS       // d: T = float a toward zero, signed
     FloatToIntU       // d: T = float a toward zero, unsigned
     FloatToFloat      // d: T = float a of the other width
@@ -74,6 +74,7 @@ enum IrOp: u8
     HostAddress       // d = address of host function a of the module
     MemCopy           // copies imm bytes from b to a; the ranges do not overlap
     MemZero           // clears imm bytes at a
+    MemEqual          // d: I8 = the value `imm`: I64 bytes at a and b are the same; it can read all of them
     Call              // d = function a of the module (args at b, imm of them)
     CallHost          // d = host function a of the module (args at b, imm of them), C convention
     CallIndirect      // d = the function whose address is value a (args at b, imm of them), C convention
@@ -134,15 +135,16 @@ struct IrSlot
 // one with [[Compiler.IrFunction.beginBlock]]. Block zero is the entry.
 struct IrFunction
 {
-    public name:       String              // Full name, such as `Module.Type.method`
-    public returnType: IrType              // Type of the result
-    public paramCount: u32                 // Number of parameters
-    public values:     Array!{IrType}      // Type of every value, parameters first
-    public slots:      Array!{IrSlot}      // Stack variables
-    public blocks:     Array!{IrBlock}     // Blocks
-    public code:       Array!{IrInst}      // Instructions of every block
-    public arguments:  Array!{IrValue}     // Arguments of the calls
-    public isKept:     bool                // The optimizer does not copy the code in its callers
+    public name:          String              // Full name, such as `Module.Type.method`
+    public returnType:    IrType              // Type of the result
+    public paramCount:    u32                 // Number of parameters
+    public values:        Array!{IrType}      // Type of every value, parameters first
+    public slots:         Array!{IrSlot}      // Stack variables
+    public blocks:        Array!{IrBlock}     // Blocks
+    public code:          Array!{IrInst}      // Instructions of every block
+    public arguments:     Array!{IrValue}     // Arguments of the calls
+    public isKept:        bool                // The optimizer does not copy the code in its callers
+    public isStrictFloat: bool                // Floats round after each operation, whatever the options of the backend allow
 }
 
 impl IrFunction

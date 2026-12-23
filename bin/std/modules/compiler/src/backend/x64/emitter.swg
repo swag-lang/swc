@@ -159,7 +159,7 @@ impl Emitter
     mtd emit(index: u32)
     {
         .function = index
-        .body.contractFloats = .contractFloats
+        .body.contractFloats = .contractFloats and not .module.functions[index].isStrictFloat
         .body.build(.module, index)
         .allocator.run(ref .body, ref .abi)
         .emitStub()
@@ -1229,6 +1229,9 @@ private impl Emitter
 
         case .MemZero:
             .emitMemZero(inst)
+
+        case .MemEqual:
+            .emitMemEqual(inst)
 
         case .Call, .CallHost, .CallIndirect:
             .emitCall(inst)
@@ -2651,6 +2654,182 @@ private impl Emitter
         }
     }
 
+    // Compares two ranges with the widest pieces that fit, the last one over the end of the one before.
+    // `Rsi` and `Rdi` hold the ranges, and `Rcx` their size when it is not known.
+    mtd emitMemEqual(inst: *const Inst)
+    {
+        const MaxUnrolled = 4 * VectorBytes
+
+        let asm     = ref .asm
+        let isKnown = cast(bool, inst.flags & .ImmB)
+        .load(R10, inst.a)
+        .load(R11, inst.b)
+        if not isKnown
+        {
+            .load(Rcx, inst.c)
+        }
+
+        asm.mov(true, Rsi, R10)
+        asm.mov(true, Rdi, R11)
+        if isKnown
+        {
+            let size = inst.imm
+            if size > MaxUnrolled
+            {
+                let last = cast(s64, size - VectorBytes)
+                asm.movImm(Rcx, cast #bit (u64, -last))
+                .addTo(Rsi, last)
+                .addTo(Rdi, last)
+                .patchHere(.emitEqualVectors())
+            }
+            else if size >= VectorBytes
+            {
+                .emitEqualMask(R10, true, 0)
+                var at = cast(s32, VectorBytes)
+                while at < cast(s32, size)
+                {
+                    .emitEqualMask(R11, true, Swag.min(at, cast(s32, size - VectorBytes)))
+                    asm.alu(.And, false, R10, regOperand(R11))
+                    at += cast(s32, VectorBytes)
+                }
+
+                asm.aluImm(.Cmp, false, regOperand(R10), -1)
+            }
+            else if not size
+            {
+                asm.alu(.Cmp, true, Rcx, regOperand(Rcx))
+            }
+            else
+            {
+                var log2 = 4_u8
+                while log2 and (1_u64 << log2) > size
+                {
+                    log2 -= 1
+                }
+
+                .emitEqualEnds(log2, Mem{base: Rsi, disp: cast(s32, size) - (1 << log2)}, Mem{base: Rdi, disp: cast(s32, size) - (1 << log2)})
+            }
+        }
+        else
+        {
+            asm.aluImm(.Cmp, true, regOperand(Rcx), cast(s32, VectorBytes))
+            let isSmall = asm.skipIf(.Below)
+            asm.lea(true, Rsi, Mem{base: Rsi, index: Rcx, disp: -cast(s32, VectorBytes)})
+            asm.lea(true, Rdi, Mem{base: Rdi, index: Rcx, disp: -cast(s32, VectorBytes)})
+            asm.op(0, 0xF7, 0x48, 3, regOperand(Rcx))
+            asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, VectorBytes))
+            let differs = .emitEqualVectors()
+            asm.byte(0xE9)
+            asm.dword(0)
+            let done = asm.size()
+            asm.bind(isSmall)
+            var ends: [5] u32
+            for k in 5
+            {
+                let log2 = cast(u8, 4 - k)
+                let size = 1_s32 << log2
+                asm.aluImm(.Cmp, true, regOperand(Rcx), size)
+                let next = asm.skipIf(.Below)
+                .emitEqualEnds(log2, Mem{base: Rsi, index: Rcx, disp: -size}, Mem{base: Rdi, index: Rcx, disp: -size})
+                asm.byte(0xE9)
+                asm.dword(0)
+                ends[k] = asm.size()
+                asm.bind(next)
+            }
+
+            // Nothing to compare.
+            asm.alu(.Cmp, true, Rcx, regOperand(Rcx))
+            for end in ends
+            {
+                .patchHere(end)
+            }
+
+            .patchHere(done)
+            .patchHere(differs)
+        }
+
+        if not isKnown or inst.imm >= VectorBytes
+        {
+            asm.clearHighVectors()
+        }
+
+        let target = .intTarget(inst.dst)
+        asm.setcc(.Equal, target)
+        asm.extend(false, 0, false, target, regOperand(target))
+        .storePlace(inst.dst, target)
+    }
+
+    mtd patchHere(end: u32) { .patch(end, .asm.size()) }
+
+    mtd addTo(reg: Reg, amount: s64)
+    {
+        if amount <= Swag.S32.Max
+        {
+            .asm.aluImm(.Add, true, regOperand(reg), cast(s32, amount))
+        }
+        else
+        {
+            .asm.movImm(R10, cast #bit (u64, amount))
+            .asm.alu(.Add, true, reg, regOperand(R10))
+        }
+    }
+
+    // Compares vectors up to the last ones, at `Rsi` and `Rdi`. `Rcx` is the offset of the first ones from
+    // them, zero or less. Returns the jump to take when two of them differ; the flags tell it.
+    mtd emitEqualVectors()->u32
+    {
+        let asm   = ref .asm
+        let start = asm.size()
+        .emitEqualMask(R10, true, 0, Rcx)
+        asm.aluImm(.Cmp, false, regOperand(R10), -1)
+        asm.byte(0x0F)
+        asm.byte(0x80 | cast(u8, Cond.NotEqual))
+        asm.dword(0)
+        let differs = asm.size()
+        asm.aluImm(.Add, true, regOperand(Rcx), cast(s32, VectorBytes))
+        let end = asm.skipIf(.Less)
+        asm.code.storage()[end - 1] = cast #bit (u8, cast(s8, cast(s32, start) - cast(s32, end)))
+        .emitEqualMask(R10, true, 0)
+        asm.aluImm(.Cmp, false, regOperand(R10), -1)
+        return differs
+    }
+
+    // Sets one bit of `dst` for each byte that is the same.
+    mtd emitEqualMask(dst: Reg, isWide: bool, disp: s32, index: Reg = NoReg)
+    {
+        .emitEqualMask(dst, isWide, Mem{base: Rsi, index: index, disp: disp}, Mem{base: Rdi, index: index, disp: disp})
+    }
+
+    mtd emitEqualMask(dst: Reg, isWide: bool, left, right: Mem)
+    {
+        let scratch = .abi.floatScratch
+        .asm.vex(isWide, .None, .Op0F, 0x10, scratch, NoReg, memOperand(left))
+        .asm.vex(isWide, .P66, .Op0F, 0x74, scratch, scratch, memOperand(right))
+        .asm.vex(isWide, .P66, .Op0F, 0xD7, dst, NoReg, regOperand(scratch))
+    }
+
+    // Compares `1 << log2` bytes at the start of the ranges and at `left` and `right`.
+    mtd emitEqualEnds(log2: u8, left, right: Mem)
+    {
+        let asm = ref .asm
+        if log2 == 4
+        {
+            .emitEqualMask(R10, false, 0)
+            .emitEqualMask(R11, false, left, right)
+            asm.alu(.And, false, R10, regOperand(R11))
+            asm.aluImm(.Cmp, false, regOperand(R10), 0xFFFF)
+            return
+        }
+
+        asm.loadZero(log2, R10, Mem{base: Rsi})
+        asm.loadZero(log2, R11, left)
+        asm.loadZero(log2, Rsi, Mem{base: Rdi})
+        asm.loadZero(log2, Rcx, right)
+        asm.alu(.Xor, true, R10, regOperand(Rsi))
+        asm.alu(.Xor, true, R11, regOperand(Rcx))
+        asm.alu(.Or, true, R10, regOperand(R11))
+    }
+
     mtd emitMemZero(inst: *const Inst)
     {
         let asm = ref .asm
@@ -3077,6 +3256,12 @@ private impl Emitter
             mem = .addressOf(op.address)
         }
 
+        if op.shape == .Store and op.from != op.type
+        {
+            .emitNarrowStore(op, copies, mem)
+            return
+        }
+
         for c in copies
         {
             let dst = op.regs[c]
@@ -3100,6 +3285,20 @@ private impl Emitter
             case .Binary, .Accumulate:
                 asm.vex(true, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].regs[c]))
 
+            case .MulHigh:
+
+                // The products of the even lanes, then of the odd ones.
+                let multiply = op.isSigned ? VectorCode{.P66, .Op0F38, 0x28} : VectorCode{.P66, .Op0F, 0xF4}
+                let factor   = regOperand(ops[op.b].regs[c])
+                asm.vex(true, multiply.prefix, multiply.map, cast(u8, multiply.opcode), op.temp, a, factor)
+                asm.vex(true, .P66, .Op0F, 0x73, 2, dst, regOperand(a))
+                asm.byte(32)
+                asm.vex(true, multiply.prefix, multiply.map, cast(u8, multiply.opcode), dst, dst, factor)
+                asm.vex(true, .P66, .Op0F, 0x73, 2, op.temp, regOperand(op.temp))
+                asm.byte(32)
+                asm.vex(true, .P66, .Op0F3A, 0x02, dst, dst, regOperand(op.temp))
+                asm.byte(0x55)
+
             case .MulAdd:
                 .emitVectorMulAdd(op, dst, a, ops[op.b].regs[c], ops[op.c].regs[c])
 
@@ -3116,6 +3315,91 @@ private impl Emitter
                 asm.byte((ops[op.c].regs[c] - FirstXmm) << 4)
             }
         }
+    }
+
+    // Stores the low bits of each lane, two vectors at a time.
+    mtd emitNarrowStore(op: *const VectorOp, copies: u32, mem: Mem)
+    {
+        const InOrder = 0xD8_u8     // Swaps the two middle quarters, since a vector packs each half apart
+
+        let asm    = ref .asm
+        let ops    = .body.vectorOps.storage()
+        let first  = op.regs[0]
+        let second = op.regs[1]
+        let isLong = op.type == .I64
+        let isPair = op.type == .I32 and op.from == .I8     // Packed twice
+        var into   = mem
+        var c      = 0_u32
+        while c < copies
+        {
+            let isWide = c + 1 < copies
+            var a      = ops[op.a].regs[c]
+            var b      = isWide ? ops[op.a].regs[c + 1] : second
+            if not isLong
+            {
+                let mask = ops[op.b].regs[0]
+                asm.vex(true, .P66, .Op0F, 0xDB, first, a, regOperand(mask))
+                a = first
+                if isWide
+                {
+                    asm.vex(true, .P66, .Op0F, 0xDB, second, b, regOperand(mask))
+                    b = second
+                }
+            }
+
+            if not isWide
+            {
+                .takeHighHalf(second, a)
+            }
+
+            if isLong
+            {
+                asm.vex(isWide, .None, .Op0F, 0xC6, first, a, regOperand(b))
+                asm.byte(0x88)
+            }
+            else if op.type == .I32
+            {
+                asm.vex(isWide, .P66, .Op0F38, 0x2B, first, a, regOperand(b))
+            }
+            else
+            {
+                asm.vex(isWide, .P66, .Op0F, 0x67, first, a, regOperand(b))
+            }
+
+            if isWide
+            {
+                asm.vex(true, .P66, .Op0F3A, 0x00, first, NoReg, regOperand(first), w: true)
+                asm.byte(InOrder)
+            }
+
+            if isPair
+            {
+                if isWide
+                {
+                    .takeHighHalf(second, first)
+                }
+
+                asm.vex(false, .P66, .Op0F, 0x67, first, first, regOperand(isWide ? second : first))
+            }
+
+            if isPair and not isWide
+            {
+                asm.vex(false, .P66, .Op0F, 0xD6, first, NoReg, memOperand(into))
+            }
+            else
+            {
+                asm.vex(isWide and not isPair, .None, .Op0F, 0x11, first, NoReg, memOperand(into))
+            }
+
+            into.disp += cast(s32, (VectorBytes * (isWide ? 2_u32 : 1)) >> (sizeLog2(op.type) - sizeLog2(op.from)))
+            c         += 2
+        }
+    }
+
+    mtd takeHighHalf(dst, source: Reg)
+    {
+        .asm.vex(true, .P66, .Op0F3A, 0x39, source, NoReg, regOperand(dst))
+        .asm.byte(1)
     }
 
     // Computes `a * b + c`, in place of one of them when `dst` holds it.

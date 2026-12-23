@@ -207,7 +207,10 @@ private impl LoopInvariantMover
     mtd isValidAddress(function: *IrFunction, inst: *const IrInst)->bool
     {
         let at = .definitions.at[inst.a]
-        if .definitions.writes[inst.a] != 1 or at == NoValue or function.code[at].op != .SlotAddress
+        if inst.op != .Load or
+           .definitions.writes[inst.a] != 1 or
+           at == NoValue or
+           function.code[at].op != .SlotAddress
         {
             return false
         }

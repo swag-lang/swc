@@ -355,5 +355,18 @@ func fused(type: IrType, a, b, c: u64)->u64
             Swag.require(cast(Ternary, exact.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
             Swag.require(cast(Ternary, contract.address(i))(x, x, y) == rest)
         }
+
+        // A strict function does as if nothing was allowed.
+        var strict = b.module
+        for ref function in strict.functions
+        {
+            function.isStrictFloat = true
+        }
+
+        let program = expect JitProgram.compile(ref strict, JitOptions{contractFloats: true})
+        for i in 5_u32
+        {
+            Swag.require(cast(Ternary, program.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
+        }
     }
 }

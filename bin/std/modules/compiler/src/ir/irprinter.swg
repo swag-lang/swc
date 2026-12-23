@@ -142,6 +142,9 @@ private func appendInstruction(buffer: *ConcatBuffer, module: *const IrModule, f
     case .MemCopy:
         Format.append(buffer, " [v%], [v%], % bytes", inst.a, inst.b, inst.imm)
 
+    case .MemEqual:
+        Format.append(buffer, " [v%], [v%], v% bytes", inst.a, inst.b, inst.imm)
+
     case .MemZero:
         Format.append(buffer, " [v%], % bytes", inst.a, inst.imm)
 

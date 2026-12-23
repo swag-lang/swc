@@ -1458,32 +1458,36 @@ private func equalValues(body: *Body, left, right: Operand)->IrValue
     }
 }
 
-// Compares `count` elements one by one, or byte by byte when that is the same.
+// Compares `count` elements one by one, or all their bytes at once when that is the same.
 private func equalElements(body: *Body, element: TypeId, left, right, count: IrValue)->IrValue
 {
     let builder = ref body.builder
-    let isBytes = isBitwise(body, element)
-    let size    = isBytes ? 1_u64 : Math.max(body.sizeOf(element), 1)
-    let factor  = isBytes ? body.sizeOf(element) : size
-    let type    = isBytes ? Native.U8 : element
-    let total   = factor == 1 ? count : builder.compute(.Mul, .I64, count, builder.constant(.I64, factor))
-    let offset  = builder.newValue(.I64)
-    let result  = builder.newValue(.I8)
-    let test    = builder.addBlock()
-    let next    = builder.addBlock()
-    let step    = builder.addBlock()
-    let after   = builder.addBlock()
+    let size    = body.sizeOf(element)
+    if isBitwise(body, element)
+    {
+        let bytes = size == 1 ? count : builder.compute(.Mul, .I64, count, builder.constant(.I64, size))
+        return builder.compute(.MemEqual, .I8, left, right, bytes)
+    }
+
+    let stride = Math.max(size, 1)
+    let total  = stride == 1 ? count : builder.compute(.Mul, .I64, count, builder.constant(.I64, stride))
+    let offset = builder.newValue(.I64)
+    let result = builder.newValue(.I8)
+    let test   = builder.addBlock()
+    let next   = builder.addBlock()
+    let step   = builder.addBlock()
+    let after  = builder.addBlock()
     builder.copyTo(offset, builder.constant(.I64, 0))
     builder.copyTo(result, builder.constant(.I8, 1))
     builder.begin(test)
     builder.branch(builder.compare(.LtU, .I64, offset, total), next, after)
     builder.begin(next)
-    let a = Operand.place(type, builder.compute(.Add, .I64, left, offset))
-    let b = Operand.place(type, builder.compute(.Add, .I64, right, offset))
-    if body.kindOf(type) == .Struct
+    let a = Operand.place(element, builder.compute(.Add, .I64, left, offset))
+    let b = Operand.place(element, builder.compute(.Add, .I64, right, offset))
+    if body.kindOf(element) == .Struct
     {
         // A struct can hold a slice of itself, whose depth is only known at run time.
-        let function = equalityOf(body.program, type)
+        let function = equalityOf(body.program, element)
         builder.copyTo(result, builder.call(.Call, .I8, function, [a.first, b.first]))
     }
     else
@@ -1493,7 +1497,7 @@ private func equalElements(body: *Body, element: TypeId, left, right, count: IrV
 
     builder.branch(result, step, after)
     builder.begin(step)
-    builder.copyTo(offset, builder.compute(.Add, .I64, offset, builder.constant(.I64, size)))
+    builder.copyTo(offset, builder.compute(.Add, .I64, offset, builder.constant(.I64, stride)))
     builder.jump(test)
     builder.begin(after)
     return result

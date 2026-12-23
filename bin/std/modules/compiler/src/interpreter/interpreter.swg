@@ -974,6 +974,19 @@ private impl Interpreter
                     Swag.memmove(cast([*] void, destination), cast([*] const void, source), size)
                 }
 
+            case .MemEqual:
+                let size  = registers[inst[1].a]
+                let left  = registers[inst.a]
+                let right = registers[inst.b]
+                let into  = inst.d
+                inst += 1
+                if size != 0 and (not .canAccess(left, size) or not .canAccess(right, size))
+                {
+                    return .stopOnAddress(.canAccess(left, size) ? right : left, inst, function)
+                }
+
+                registers[into] = size == 0 or Swag.memcmp(cast([*] const void, left), cast([*] const void, right), size) == 0 ? 1 : 0
+
             case .MemZero:
                 let size        = inst[1].wide()
                 let destination = registers[inst.a]

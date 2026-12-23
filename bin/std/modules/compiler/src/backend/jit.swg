@@ -31,7 +31,7 @@ struct JitOptions
     // Lets a multiplication and the addition that follows round once instead of twice.
     //
     // It is faster, and more precise, but the result differs from the one of the same program run
-    // elsewhere.
+    // elsewhere. A function with [[Compiler.IrFunction.isStrictFloat]] is not concerned.
     public contractFloats: bool
 }
 

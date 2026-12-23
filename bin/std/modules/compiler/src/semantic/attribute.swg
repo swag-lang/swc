@@ -34,15 +34,16 @@ private const MissingChecks: SafetyChecks = .DynCast | .Switch | .Bool | .NaN | 
 enum AttributeFlags: u16
 {
     Zero        = 0x00
-    Flags       = 0x01     // `Swag.EnumFlags`
-    Strict      = 0x02     // `Swag.Strict`
-    Discardable = 0x04     // `Swag.Discardable`
-    Distinct    = 0x08     // `Swag.NoDuplicate`
-    Open        = 0x10     // `Swag.Incomplete`
-    Propagate   = 0x20     // `Swag.Propagate`
-    NoInline    = 0x40     // `Swag.NoInline`
-    NoCopy      = 0x80     // `Swag.NoCopy`
-    Inline      = 0x100    // `Swag.Inline`
+    Flags       = 0x01      // `Swag.EnumFlags`
+    Strict      = 0x02      // `Swag.Strict`
+    Discardable = 0x04      // `Swag.Discardable`
+    Distinct    = 0x08      // `Swag.NoDuplicate`
+    Open        = 0x10      // `Swag.Incomplete`
+    Propagate   = 0x20      // `Swag.Propagate`
+    NoInline    = 0x40      // `Swag.NoInline`
+    NoCopy      = 0x80      // `Swag.NoCopy`
+    Inline      = 0x100     // `Swag.Inline`
+    StrictFloat = 0x200     // `Swag.StrictFloat`, which the declarations inside inherit
 }
 
 // Holds the attributes of a declaration.
@@ -121,7 +122,7 @@ private const KnownAttributes: [?] KnownAttribute =
         {"TestTag", .Function, .None},
         {"Incomplete", .Enum | .File, .Flag, .Open},
         {"Optimize", .Function | .File | .Block, .Switch},
-        {"StrictFloat", .Function | .File | .Block, .None},
+        {"StrictFloat", .Function | .File | .Block, .Flag, .StrictFloat},
         {"Warning", .All, .Warning},
         {"Sanity", .All, .None},
         {"NoDoc", .All, .None},

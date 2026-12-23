@@ -57,6 +57,7 @@ impl IrInterpreter
             {
             case .Load, .Store: isValid = isInside(base, memory.count, values[inst.a] + #wrap inst.imm, widthOf(type))
             case .MemCopy:      isValid = isInside(base, memory.count, values[inst.a], inst.imm) and isInside(base, memory.count, values[inst.b], inst.imm)
+            case .MemEqual:     isValid = isInside(base, memory.count, values[inst.a], values[inst.imm]) and isInside(base, memory.count, values[inst.b], values[inst.imm])
             case .MemZero:      isValid = isInside(base, memory.count, values[inst.a], inst.imm)
             case .DivS, .DivU, .RemS, .RemU: isValid = values[inst.b] != 0
             default:            break
@@ -105,6 +106,15 @@ impl IrInterpreter
 
             case .MemCopy:
                 Memory.copy(cast([*] u8, values[inst.a]), cast([*] const u8, values[inst.b]), inst.imm)
+
+            case .MemEqual:
+                var isSame = true
+                for i in values[inst.imm]
+                {
+                    isSame = isSame and cast([*] const u8, values[inst.a])[i] == cast([*] const u8, values[inst.b])[i]
+                }
+
+                values[inst.dst] = isSame ? 1 : 0
 
             case .MemZero:
                 Memory.clear(cast([*] u8, values[inst.a]), inst.imm)

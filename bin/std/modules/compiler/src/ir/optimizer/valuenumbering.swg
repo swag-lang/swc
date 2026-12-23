@@ -452,6 +452,9 @@ private impl ValueNumbering
                 .forgetMemory()
             }
 
+        case .MemEqual:
+            .visitMemEqual(inst)
+
         case .Call, .CallHost:
             .visitCall(inst)
 
@@ -461,6 +464,35 @@ private impl ValueNumbering
         default:
             .visitComputation(inst)
         }
+    }
+
+    // Compares one scalar when the bytes make one.
+    mtd visitMemEqual(inst: *IrInst)
+    {
+        let size = .constantOf(.numberOf(cast(u32, inst.imm)))
+        if (size.isKnown and size.bits == 0) or .numberOf(inst.a) == .numberOf(inst.b)
+        {
+            .define(inst.dst, .numberOfConstant(.I8, 1))
+            return
+        }
+
+        if size.isKnown and size.bits <= 8 and Math.isPowerOf2(size.bits)
+        {
+            const Types = [IrType.I8, .I16, .I32, .I64]
+            let type  = Types[Math.trailingZeros(size.bits)]
+            var left  = IrInst{op: .Load, type: type, dst: .function!.addValue(type), a: inst.a}
+            var right = IrInst{op: .Load, type: type, dst: .function.addValue(type), a: inst.b}
+            .current.add(NoValue)
+            .current.add(NoValue)
+            .visitLoad(ref left)
+            .visitLoad(ref right)
+            var equal = IrInst{op: .Eq, type: type, dst: inst.dst, a: left.dst, b: right.dst}
+            .visit(ref equal)
+            return
+        }
+
+        .emit(deref inst)
+        .defineUnknown(inst.dst)
     }
 
     mtd forgetMemory()
@@ -864,6 +896,14 @@ private impl ValueNumbering
                 return fact.a
             }
 
+        case .IntToFloatU:
+
+            // The machine converts signed numbers. An unsigned one of 64 bits rounds twice to become an `F32`.
+            if (from != .I64 or inst.type == .F64) and .isNotNegative(fact)
+            {
+                inst.op = .IntToFloatS
+            }
+
         case .BitCast:
             if from == inst.type
             {
@@ -907,6 +947,23 @@ private impl ValueNumbering
         }
 
         return NoValue
+    }
+
+    // Returns whether the first bit of an integer is known to be zero.
+    mtd isNotNegative(fact: Fact)->bool
+    {
+        switch fact.op
+        {
+        case .ExtendU:
+            return true
+
+        case .And, .ShrU:
+            let right = .constantOf(fact.b)
+            return right.isKnown and (fact.op == .ShrU ? right.bits != 0 : signedOf(right.bits, fact.result) >= 0)
+
+        default:
+            return false
+        }
     }
 
     mtd simplifyBinary(inst: *IrInst)->u32

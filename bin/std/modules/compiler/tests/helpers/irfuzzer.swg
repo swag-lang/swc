@@ -342,6 +342,10 @@ impl IrFuzzer
         b.raw(.MemZero, .Void, NoValue, other, NoValue, 200)
         b.raw(.MemCopy, .Void, NoValue, other, into, size)
         b.raw(.MemCopy, .Void, NoValue, .address(.I8), other, size)
+
+        // The ranges are the same, unless the last copy changed what the first one read.
+        .keep(b.emit(.MemEqual, .I8, .I8, into, other, .random(2) ? b.constant(.I64, size) : b.binary(.And, .I64, .pick(.I64), b.constant(.I64, 31))))
+        .keep(b.emit(.MemEqual, .I8, .I8, .address(.I8), into, b.constant(.I64, .random(50))))
     }
 
     private mtd call()

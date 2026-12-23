@@ -267,6 +267,12 @@ private func lowerAttributed(body: *Body, node: NodeId)
     let read     = readAttributes(body.program, body.unit, node, target, {checks: checks, warnings: warnings})
     body.checks   = read.checks
     body.warnings = read.warnings
+    if read.flags & .StrictFloat
+    {
+        // The machine code follows one rule in a whole function.
+        body.builder.target.isStrictFloat = true
+    }
+
     lowerStatement(body, tree.child(node, Slot.AttributeList.Body))
     body.checks   = checks
     body.warnings = warnings

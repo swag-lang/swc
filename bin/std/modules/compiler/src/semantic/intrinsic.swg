@@ -674,6 +674,12 @@ private func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [
     let after  = builder.addBlock()
     builder.copyTo(index, builder.constant(.I64, 0))
     builder.copyTo(result, builder.constant(.I32, 0))
+    if kind == .MemCmp
+    {
+        // Look for the difference only when there is one.
+        builder.branch(builder.compute(.MemEqual, .I8, first, second, count), after, test)
+    }
+
     builder.begin(test)
     builder.branch(builder.compare(.LtU, .I64, index, count), next, after)
     builder.begin(next)

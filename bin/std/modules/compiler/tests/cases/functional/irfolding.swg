@@ -189,3 +189,43 @@ private const Integers: [..] const IrType = [.I8, .I16, .I32, .I64]
     let infinite = cast #bit (u64, Swag.F64.Inf)
     Swag.require(not foldMulAdd(.F64, 0, infinite, 0).isKnown)
 }
+
+// Converting a number known to be positive rounds as if nothing was known, next to the middle of two floats too.
+#test
+{
+    const Middles = [0x4000_0040_0000_0000_u64, 0x4000_00C0_0000_0000, 0x8000_0080_0000_0000, 0x0100_0001, 0x0100_0003, 0x20_0000_0000_0001]
+
+    var b: IrBuilder
+    for type in [IrType.F32, .F64]
+    {
+        let integer = type == .F32 ? IrType.I32 : .I64
+        for k in 3
+        {
+            discard b.begin("convert", .I64, [IrType.I64, IrType.I64, IrType.I64, IrType.I64])
+            let value = k == 0 ? b.binary(.ShrU, .I64, 0, b.constant(.I64, 1))
+                        : k == 1 ? b.binary(.And, .I64, 0, b.constant(.I64, 0x7FFF_FFFF_FFFF_FFFF))
+                        : b.emit(.ExtendU, .I64, .I64, b.emit(.Truncate, .I32, .I32, 0))
+            let bits = b.emit(.BitCast, integer, integer, b.emit(.IntToFloatU, type, type, value))
+            b.ret(.I64, type == .F32 ? b.emit(.ExtendU, .I64, .I64, bits) : bits)
+        }
+    }
+
+    var fast = b.module
+    optimizeModule(ref fast, .Full)
+    for v in VariantCount
+    {
+        let plain   = compileVariant(ref b.module, v)
+        let variant = compileVariant(ref fast, v)
+        for i in cast(u32, b.module.functions.count)
+        {
+            for middle in Middles
+            {
+                for offset in 5_u64
+                {
+                    let input = middle + offset - 2
+                    Swag.require(variant.call(i, input, 0, 0, 0) == plain.call(i, input, 0, 0, 0))
+                }
+            }
+        }
+    }
+}

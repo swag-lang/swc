@@ -471,6 +471,10 @@ impl IrRandomizer
 
             let swaps = .dice.chance(50)
             b.emit({op: .MemCopy, dst: NoValue, a: swaps ? second : first, b: swaps ? first : second, imm: .dice.below(9) * 4})
+            if .dice.chance(60)
+            {
+                .keep(b.op(.MemEqual, .I8, first, second, b.integer(.I64, .dice.below(37))))
+            }
         }
     }
 

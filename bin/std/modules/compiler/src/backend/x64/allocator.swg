@@ -259,6 +259,9 @@ private impl Allocator
                 return 1_u32 << Rcx
             }
 
+        case .MemEqual:
+            return (1_u32 << Rcx) | (1_u32 << Rsi) | (1_u32 << Rdi)
+
         case .MemCopy, .MemZero:
             if inst.imm > MaxInlineBytes
             {

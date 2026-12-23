@@ -33,6 +33,7 @@ private func traitsOf(op: IrOp)->OpTrait
     case .FuncAddress, .HostAddress:           return .Pure | .Address
     case .Store, .MemCopy, .MemZero:           return .Writes
     case .Call, .CallHost, .CallIndirect:      return .Writes
+    case .MemEqual:                            return .Zero
     case .Nop, .Jump, .Branch, .Return, .Trap: return .Zero
     default:                                   return .Pure
     }
@@ -112,6 +113,7 @@ enum InstForm: u8
 //
 // - `Load`, `Store`, `MemZero` and `SlotAddress` work on address `c`, and `MemCopy` reads from
 //   address `a`. `Store` keeps `imm` for its value.
+// - `MemEqual` compares `c` bytes, or `imm` of them with `ImmB`.
 // - `Branch` and `Select` test `c`, a value or a fused comparison.
 // - A part of a vector loop reads `imm` values from argument `b`, like a call.
 struct Inst
@@ -292,6 +294,14 @@ impl Body
             if not (inst.flags & .ImmB)
             {
                 uses.add(inst.b)
+            }
+
+        case .MemEqual:
+            uses.add(inst.a)
+            uses.add(inst.b)
+            if not (inst.flags & .ImmB)
+            {
+                uses.add(inst.c)
             }
 
         case .MemCopy:
@@ -653,7 +663,7 @@ private impl Body
             .values[copy.b].uses += 1
             .values[copy.c].uses += 1
 
-        case .Select:
+        case .Select, .MemEqual:
             copy.c = cast(u32, inst.imm)
             .values[copy.a].uses += 1
             .values[copy.b].uses += 1
@@ -977,7 +987,7 @@ private impl Body
             .forward(ref inst.a)
             .forward(ref inst.b)
 
-        case .Select:
+        case .Select, .MemEqual:
             .forward(ref inst.a)
             .forward(ref inst.b)
             .forward(ref inst.c)
@@ -1013,6 +1023,16 @@ private impl Body
 
         case .MemZero:
             inst.c = .foldAddress(inst.a, 0)
+
+        case .MemEqual:
+            var size: u64
+            if .constantOf(inst.c, ref size)
+            {
+                .release(inst.c)
+                inst.flags |= .ImmB
+                inst.c     = NoValue
+                inst.imm   = size
+            }
 
         case .MemCopy:
             inst.c = .foldAddress(inst.a, 0)

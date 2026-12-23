@@ -98,6 +98,10 @@ struct NativeOptions
     // is zero, and one byte follows each of them. An instruction at position zero has no line of its own.
     public sources: [..] const NativeSource = []
 
+    // Lets a multiplication and the addition that follows round once instead of twice, except in the functions
+    // with [[Compiler.IrFunction.isStrictFloat]]. It is faster, but the result depends on it.
+    public contractFloats: bool
+
     // Tell how to leave each function, for the exceptions of other languages, for `backtrace` and for a
     // debugger.
     public hasUnwind: bool = true
@@ -144,7 +148,7 @@ func buildNative(module: *const IrModule, options: NativeOptions)->Array!{u8} fa
         hasUnwind: options.hasUnwind,
         sources: options.sources}
     let systemCalls = try collectSystemCalls(module, options.imports)
-    program.code         = try X64.generateNative(module, X64.abiOf(.SystemV), options.trap, options.entry == NoValue ? null : ref start, systemCalls.toSlice())
+    program.code         = try X64.generateNative(module, X64.abiOf(.SystemV), options.trap, options.entry == NoValue ? null : ref start, systemCalls.toSlice(), options.contractFloats)
     program.constantSize = options.constantSize
     program.hasSymbols   = options.hasSymbols
     try collectSymbols(ref program, options)

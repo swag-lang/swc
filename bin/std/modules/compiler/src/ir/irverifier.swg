@@ -364,6 +364,12 @@ private impl IrVerifier
         case .MemZero:
             return .require("a", inst.a, .I64)
 
+        case .MemEqual:
+            return .require("dst", inst.dst, .I8) and
+                   .require("a", inst.a, .I64) and
+                   .require("b", inst.b, .I64) and
+                   .require("imm", cast(u32, inst.imm), .I64)
+
         case .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress:
             return .require("dst", inst.dst, .I64) and .checkAddress(inst)
 

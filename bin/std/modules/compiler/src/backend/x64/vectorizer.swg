@@ -18,11 +18,12 @@ enum VectorShape: u8
     Broadcast       // The scalar `scalar` in every lane, through the loop
     Accumulator     // Partial results that `Accumulate` operations add to; starts with `scalar`
     Load            // Reads `from` lanes at address `address`, extended to `type`
-    Store           // Writes `a` at address `address`
+    Store           // Writes `a` at address `address`, the low `from` of each lane; `b` is the mask of these bits
     Unary           // `code` on `a`
     Binary          // `code` on `a` and `b`
     Compare         // `code` on `a` and `b` with predicate `imm`
     Shift           // `code` on `a` by `imm`, with opcode extension `b`
+    MulHigh         // High half of the 64-bit products of `a` and `b`, which is the same in every lane
     MulAdd          // `code` on the product of `a` and `b`, and on `c`
     Blend           // The lanes of `a` where mask `c` is set, those of `b` elsewhere
     Accumulate      // `code` on accumulator `a` and `b`
@@ -42,7 +43,7 @@ struct VectorOp
     shape:    VectorShape
     type:     IrType     // Type of a lane
     from:     IrType     // Type of a lane in memory
-    isSigned: bool       // `Load`: the extension keeps the sign
+    isSigned: bool       // `Load`: the extension keeps the sign; `MulHigh`: the lanes are signed
     isRead:   bool       // Another operation has it as an operand
     isSplit:  bool       // `Accumulator`: the start counts once, not in every lane
     code:     VectorCode
@@ -55,6 +56,7 @@ struct VectorOp
     fields:   u32     // Bit set of the fields it computes
     last:     u32     // Last operation that reads it
     regs:     [MaxCopies] Reg
+    temp:     Reg     // `MulHigh`: a register it can change
 }
 
 // Holds one vector loop.
@@ -463,9 +465,20 @@ private impl Vectorizer
             let inst = ref .body().insts[i]
             switch inst.op
             {
-            case .Call, .CallHost, .CallIndirect, .MemCopy, .MemZero, .DivS, .DivU, .RemS, .RemU: return false
-            case .Store: .hasStore = true
-            default:     break
+            case .Call, .CallHost, .CallIndirect, .MemCopy, .MemZero:
+                return false
+
+            case .DivS, .DivU, .RemS, .RemU:
+                if not (inst.flags & .ImmB) or (inst.type != .I32 and inst.type != .I16)
+                {
+                    return false
+                }
+
+            case .Store:
+                .hasStore = true
+
+            default:
+                break
             }
 
             if inst.op == .Nop or ((inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select)
@@ -794,6 +807,11 @@ private impl Vectorizer
             break
         }
 
+        if inst.op >= .DivS and inst.op <= .RemU
+        {
+            return .classifyDivision(inst, at)
+        }
+
         let traits = traits(inst.op)
         if not (traits & .Pure) or (traits & .Compare)
         {
@@ -1033,8 +1051,44 @@ private impl Vectorizer
     mtd classifyStore(inst: *const Inst, at: u32)->bool
     {
         let value = .storedOperand(inst, at)
+        if value == NoValue
+        {
+            return .classifyNarrowStore(inst, at)
+        }
+
         let store = VectorOp{shape: .Store, type: inst.type, from: inst.type, a: value}
-        return value != NoValue and .accessOp(store, inst.c, at) != NoValue
+        return .accessOp(store, inst.c, at) != NoValue
+    }
+
+    // Stores the low bits of lanes that are wider than the elements in memory.
+    mtd classifyNarrowStore(inst: *const Inst, at: u32)->bool
+    {
+        if inst.flags & .ImmB
+        {
+            return false
+        }
+
+        let fact = .factOf(inst.b, at)
+        if fact.kind != .Vector or not .setField(fact.field)
+        {
+            return false
+        }
+
+        let op   = ref .body().vectorOps[fact.index]
+        let type = op.type
+        if isFloat(type) or
+           isFloat(inst.type) or
+           sizeLog2(type) <= sizeLog2(inst.type) or
+           (type == .I64 and inst.type != .I32)
+        {
+            return false
+        }
+
+        // Taking one half of the bits of a pair of lanes needs no mask.
+        op.isRead = true
+        let mask  = type == .I64 ? NoValue : .constantOp(type, Swag.U64.Max >> (64 - (8_u32 << sizeLog2(inst.type))))
+        let store = VectorOp{shape: .Store, type: type, from: inst.type, a: fact.index, b: mask}
+        return .accessOp(store, inst.c, at) != NoValue
     }
 
     mtd storedOperand(inst: *const Inst, at: u32)->u32
@@ -1049,6 +1103,18 @@ private impl Vectorizer
         case .ExtendS, .ExtendU:
             return .classifyExtension(inst, at)
 
+        case .Truncate:
+
+            // The lanes keep all the bits, and only a store can take the low ones.
+            let fact = .factOf(inst.a, at)
+            if (inst.flags & .MemA) or fact.kind != .Vector or not .setField(fact.field)
+            {
+                return false
+            }
+
+            .body().vectorOps[fact.index].isRead = true
+            return .setVector(inst.dst, fact.index)
+
         case .Shl, .ShrS, .ShrU:
             let size = cast(u16, sizeLog2(inst.type))
             if not (inst.flags & .ImmB) or not size or (size == 3 and inst.op == .ShrS)
@@ -1056,11 +1122,8 @@ private impl Vectorizer
                 return false
             }
 
-            let field = inst.op == .Shl ? 6_u32 : inst.op == .ShrS ? 4 : 2
-            let code  = VectorCode{.P66, .Op0F, 0x70 + size}
-            let a     = .operand(inst.a, inst.type, at)
-            return a != NoValue and
-                   .setVector(inst.dst, .addOp(VectorOp{shape: .Shift, type: inst.type, code: code, a: a, b: field, imm: inst.imm}))
+            let a = .operand(inst.a, inst.type, at)
+            return a != NoValue and .setVector(inst.dst, .shiftOp(inst.op, inst.type, a, inst.imm))
 
         case .Neg:
             let a = .operand(inst.a, inst.type, at)
@@ -1119,6 +1182,80 @@ private impl Vectorizer
         let a = .firstOperand(inst, at)
         let b = .secondOperand(inst, at)
         return a != NoValue and b != NoValue and .addBinary(inst.dst, inst.type, inst.op, a, b)
+    }
+
+    // Divides by a constant like the scalar code: through the high half of a product.
+    mtd classifyDivision(inst: *const Inst, at: u32)->bool
+    {
+        let type = inst.type
+        if (inst.flags & .MemA) or .factOf(inst.a, at).kind != .Vector
+        {
+            return false
+        }
+
+        let a = .operand(inst.a, type, at)
+        if a == NoValue
+        {
+            return false
+        }
+
+        let isSigned = inst.op == .DivS or inst.op == .RemS
+        let bits     = 8_u32 << sizeLog2(type)
+        let divisor  = isSigned ? cast #bit (u64, signExtend(type, inst.imm)) : zeroExtend(type, inst.imm)
+        if isSigned and (divisor == 1 or divisor == Swag.U64.Max)
+        {
+            return false
+        }
+
+        let magic    = isSigned ? signedMagic(divisor, bits) : unsignedMagic(divisor, bits)
+        let factor   = .constantOp(type, magic.factor)
+        var quotient = type == .I32
+                       ? .addOp(VectorOp{shape: .MulHigh, type: type, isSigned: isSigned, a: a, b: factor})
+                       : .addOp(VectorOp{shape: .Binary, type: type, code: VectorCode{.P66, .Op0F, isSigned ? 0xE5 : 0xE4}, a: a, b: factor})
+        if isSigned
+        {
+            let isDivisorNegative = cast #bit (s64, divisor) < 0
+            let isFactorNegative  = signExtend(type, magic.factor) < 0
+            if isDivisorNegative != isFactorNegative
+            {
+                quotient = .binaryOp(isFactorNegative ? .Add : .Sub, type, quotient, a)
+            }
+
+            quotient = .shiftOp(.ShrS, type, quotient, magic.shift)
+
+            // Add one to a negative quotient, to round toward zero.
+            quotient = .binaryOp(.Add, type, quotient, .shiftOp(.ShrU, type, quotient, bits - 1))
+        }
+        else if magic.needsAdd
+        {
+            // ((n - high) / 2 + high) >> (shift - 1)
+            let half = .shiftOp(.ShrU, type, .binaryOp(.Sub, type, a, quotient), 1)
+            quotient = .shiftOp(.ShrU, type, .binaryOp(.Add, type, half, quotient), magic.shift - 1)
+        }
+        else
+        {
+            quotient = .shiftOp(.ShrU, type, quotient, magic.shift)
+        }
+
+        if inst.op == .RemS or inst.op == .RemU
+        {
+            quotient = .binaryOp(.Sub, type, a, .binaryOp(.Mul, type, quotient, .constantOp(type, divisor)))
+        }
+
+        return .setVector(inst.dst, quotient)
+    }
+
+    mtd binaryOp(op: IrOp, type: IrType, a, b: u32)->u32
+    {
+        return .addOp(VectorOp{shape: .Binary, type: type, code: vectorCodeOf(op, type), a: a, b: b})
+    }
+
+    // Shifts each lane of `a` by `amount` bits.
+    mtd shiftOp(op: IrOp, type: IrType, a: u32, amount: u64)->u32
+    {
+        let field = op == .Shl ? 6_u32 : op == .ShrS ? 4 : 2
+        let code  = VectorCode{.P66, .Op0F, 0x70 + cast(u16, sizeLog2(type))}
+        return amount == 0 ? a : .addOp(VectorOp{shape: .Shift, type: type, code: code, a: a, b: field, imm: amount})
     }
 
     mtd classifyMulAdd(inst: *const Inst, at: u32)->bool
@@ -1523,6 +1660,33 @@ private impl Vectorizer
         for i in .firstOp until count
         {
             let op = ref ops[i]
+            if op.shape == .Store and op.from != op.type
+            {
+                // Packing takes two registers, only here.
+                for c in 2
+                {
+                    if not .take(op, c, ref free, ref used)
+                    {
+                        return false
+                    }
+                }
+
+                for c in 2
+                {
+                    free |= 1_u32 << (op.regs[c] - FirstXmm)
+                }
+            }
+
+            if op.shape == .MulHigh
+            {
+                if not .take(op, 0, ref free, ref used)
+                {
+                    return false
+                }
+
+                op.temp = op.regs[0]
+            }
+
             for c in copies
             {
                 for operand in [op.a, op.shape == .Shift ? NoValue : op.b, op.c]
@@ -1566,6 +1730,11 @@ private impl Vectorizer
                         free |= 1_u32 << (op.regs[c] - FirstXmm)
                     }
                 }
+            }
+
+            if op.shape == .MulHigh
+            {
+                free |= 1_u32 << (op.temp - FirstXmm)
             }
         }
 

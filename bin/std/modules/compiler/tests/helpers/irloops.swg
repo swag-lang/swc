@@ -48,6 +48,7 @@ private const Kinds:        [4] ArrayKind = [.Integers, .Integers, .Floats, .Dou
 private const LaneTypes:    [4] IrType    = [.I8, .I16, .I32, .I64]
 private const IntegerOps:   [6] IrOp      = [.Add, .Sub, .And, .Or, .Xor, .Mul]
 private const ShiftOps:     [3] IrOp      = [.Shl, .ShrS, .ShrU]
+private const DivideOps:    [4] IrOp      = [.DivS, .DivU, .RemS, .RemU]
 private const FloatOps:     [4] IrOp      = [.AddF, .SubF, .MulF, .DivF]
 private const ReduceOps:    [6] IrOp      = [.Add, .Sub, .And, .Or, .Xor, .Mul]
 private const IntegerTests: [6] IrOp      = [.LtS, .LeS, .LtU, .LeU, .Eq, .Ne]
@@ -508,6 +509,15 @@ private impl IrLoopWriter
         if array
         {
             var offset: u64
+            if .kind == .Integers and size > 1 and .dice.chance(25)
+            {
+                // The low bits, in a narrower lane.
+                let narrow  = LaneTypes[.dice.below(Math.trailingZeros(cast(u64, size)))]
+                let address = .laneAddress(array, laneSize(narrow), into, ref offset)
+                .builder.store(narrow, address, .builder.op(.Truncate, narrow, value), offset)
+                return
+            }
+
             let address = .laneAddress(array, size, into, ref offset)
             .builder.store(.type, address, value, offset)
         }
@@ -570,6 +580,22 @@ private impl IrLoopWriter
         }
 
         var offset: u64
+        let source = .type == .F32 and .dice.chance(25) ? .pickArray(.Integers) : null
+        if source
+        {
+            // A small number.
+            let narrow  = LaneTypes[.dice.below(3)]
+            let address = .laneAddress(source, laneSize(narrow), into, ref offset)
+            var lane    = b.op(.Load, narrow, address, imm: offset)
+            if narrow != .I32
+            {
+                lane = b.op(.dice.chance(50) ? .ExtendU : .ExtendS, .I32, lane)
+            }
+
+            .values.add(b.op(.dice.chance(50) ? .IntToFloatU : .IntToFloatS, .F32, lane))
+            return
+        }
+
         if .kind == .Integers and size > 1 and .dice.chance(30)
         {
             // A narrower lane.
@@ -646,6 +672,14 @@ private impl IrLoopWriter
             if isFloat
             {
                 .values.add(b.op(.AddF, .type, x, y))
+                return
+            }
+
+            if .dice.chance(25)
+            {
+                // Any divisor but zero, small ones more often.
+                let bits = .dice.next() >> .dice.below(64)
+                .values.add(b.op(.dice.pick(DivideOps), .type, x, b.integer(.type, cast #bit (s64, (bits | 1) << .dice.below(4)))))
                 return
             }
 

@@ -348,7 +348,7 @@ func collectBody(program: *Program, id: SymbolId, traits: Traits)
     let content = tree.child(symbol.node, Slot.StructDecl.Body)
     if content != 0
     {
-        let inner = Traits{traits.isPrivate, {checks: traits.attributes.checks, warnings: traits.attributes.warnings}, traits.isLazy}
+        let inner = Traits{traits.isPrivate, {flags: traits.attributes.flags & .StrictFloat, checks: traits.attributes.checks, warnings: traits.attributes.warnings}, traits.isLazy}
         collectMembers(program, symbol.unit, id, tree.childList(content, Slot.AggregateBody.Children), symbol.node, inner)
     }
 }

@@ -615,6 +615,10 @@ private impl Decoder
             .emit(.MemCopy, 0, inst.a, inst.b)
             .emitConstant(0, inst.imm)
 
+        case .MemEqual:
+            .emit(.MemEqual, d, inst.a, inst.b)
+            .emit(.Move, 0, cast(u32, inst.imm))
+
         case .MemZero:
             .emit(.MemZero, 0, inst.a)
             .emitConstant(0, inst.imm)

@@ -1457,20 +1457,31 @@ Result Sema::waitSemaCompleted(const Symbol* symbol, const SourceCodeRef& codeRe
     return waitSemaCompletedNoLazy(symbol, codeRef);
 }
 
+// A released wait stays released: the node that asked runs again from its start, and may wait for
+// several symbols. Were each release to serve once, two of them would answer each other forever.
+void Sema::releaseOptionalWait()
+{
+    const Symbol* symbol = ctx().state().symbol;
+    SWC_ASSERT(symbol);
+    if (!isOptionalWaitReleased(symbol))
+        releasedOptionalWaits_.push_back(symbol);
+}
+
+bool Sema::isOptionalWaitReleased(const Symbol* symbol) const
+{
+    return std::ranges::find(releasedOptionalWaits_, symbol) != releasedOptionalWaits_.end();
+}
+
 Result Sema::waitSemaCompletedOptional(const Symbol* symbol, const SourceCodeRef& codeRef, bool& outReleased)
 {
     outReleased = false;
     if (!symbol || symbol->isSemaCompleted())
-    {
-        optionalWaitReleased_ = false;
         return Result::Continue;
-    }
 
     // A failed or released dependency only means the optimization is not taken.
-    if (symbol->isIgnored() || optionalWaitReleased_)
+    if (symbol->isIgnored() || isOptionalWaitReleased(symbol))
     {
-        optionalWaitReleased_ = false;
-        outReleased           = true;
+        outReleased = true;
         return Result::Continue;
     }
 
@@ -1489,14 +1500,11 @@ Result Sema::waitSemaCompletedOptional(const Symbol* symbol, const SourceCodeRef
 Result Sema::waitPostCopyDecided(TypeRef typeRef, const SourceCodeRef& codeRef)
 {
     const SymbolFunction* undecided = nullptr;
-    if (!optionalWaitReleased_ && TypeGen::lifecycleFlagsOfTypeRef(ctx(), typeRef).canCopy)
+    if (TypeGen::lifecycleFlagsOfTypeRef(ctx(), typeRef).canCopy)
         undecided = TypeGen::undecidedPostCopy(ctx(), typeRef);
 
-    if (!undecided)
-    {
-        optionalWaitReleased_ = false;
+    if (!undecided || isOptionalWaitReleased(undecided))
         return Result::Continue;
-    }
 
     const Result result = waitTyped(undecided, codeRef);
     if (result == Result::Pause)

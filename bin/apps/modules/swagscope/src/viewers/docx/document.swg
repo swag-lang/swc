@@ -572,6 +572,7 @@ struct Document
     commentsSimplified:      bool
     linksSimplified:         bool
     fieldsSimplified:        bool
+    equationsSimplified:     bool     // A formula has parts that read as plain text in place of their layout.
     properties:              Package.DocumentProperties     // What the package says of the document.
     sectionElements:         Array!{SectionPageElements}
 }
@@ -677,6 +678,11 @@ impl Document
         if .fieldsSimplified
         {
             result += texts().ui_FieldsSimplified
+        }
+
+        if .equationsSimplified
+        {
+            result += texts().ui_EquationsSimplified
         }
 
         if .changes.count

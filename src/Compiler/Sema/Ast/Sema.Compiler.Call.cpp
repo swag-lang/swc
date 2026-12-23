@@ -378,8 +378,30 @@ namespace
         return true;
     }
 
-    bool shouldSkipMacroInjectPreResolveChild(Sema& sema, const AstNode& parentNode, AstNodeRef childRef)
+    // The code of a '#code' argument belongs to the expansion it was written in, which its context
+    // override names. A macro that forwards its own '#code' parameter puts that code one expansion
+    // or more above the macro that finally injects it. Return the payload whose caller wrote it.
+    const SemaInlinePayload* codeOriginPayload(const Sema& sema, AstNodeRef codeRef, const SemaInlinePayload* injectPayload)
     {
+        const auto* codeOverride = codeRef.isValid() ? sema.inlineContextOverride<SemaInlineContextOverride>(codeRef) : nullptr;
+        if (!codeOverride)
+            return injectPayload;
+
+        for (const SemaInlinePayload* payload = injectPayload; payload; payload = payload->parentInlinePayload)
+        {
+            if (payload->parentInlinePayload == codeOverride->targetInlinePayload)
+                return payload;
+        }
+
+        return injectPayload;
+    }
+
+    bool shouldSkipMacroInjectPreResolveChild(Sema& sema, const AstNode& parentNode, AstNodeRef childRef, const SemaInlinePayload& inlinePayload)
+    {
+        // Forwarded code resolves at its own '#inject', not in the expansion that forwards it.
+        if (codeOriginPayload(sema, childRef, &inlinePayload) != &inlinePayload)
+            return true;
+
         if (const auto* closureExpr = parentNode.safeCast<AstClosureExpr>())
             return childRef == closureExpr->nodeBodyRef;
 
@@ -470,7 +492,7 @@ namespace
 
         for (const AstNodeRef childRef : children)
         {
-            if (shouldSkipMacroInjectPreResolveChild(sema, parentNode, childRef))
+            if (shouldSkipMacroInjectPreResolveChild(sema, parentNode, childRef, inlinePayload))
                 continue;
 
             SWC_RESULT(preResolveMacroInjectCallerIdentifiers(sema, childRef, inlinePayload, nodeRef));
@@ -602,6 +624,9 @@ namespace
                 isMacroInject = true;
             }
         }
+
+        if (isMacroInject)
+            inlinePayload = codeOriginPayload(sema, exprRef, inlinePayload);
 
         bool injectsVoidCode = false;
         if (const TypeRef exprTypeRef = sema.viewType(exprRef).typeRef(); exprTypeRef.isValid())

@@ -24,10 +24,11 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
-    constexpr uint32_t K_MAX_TRACKED_VARS = 48;
-    constexpr uint32_t K_MAX_NODES        = 200000;
-    constexpr uint32_t K_MAX_ERRORS       = 8;
-    constexpr uint64_t K_ALL_BITS         = ~0ull;
+    constexpr uint32_t K_MAX_TRACKED_VARS   = 48;
+    constexpr uint32_t K_MAX_TRACKED_FIELDS = 63;
+    constexpr uint32_t K_MAX_NODES          = 200000;
+    constexpr uint32_t K_MAX_ERRORS         = 8;
+    constexpr uint64_t K_ALL_BITS           = ~0ull;
 
     bool nullableTypeRefForCheck(Sema& sema, TypeRef typeRef)
     {
@@ -69,7 +70,7 @@ namespace
     }
 
     // Track safe defaults that may be elided and storage that requires proof before use.
-    // Struct fields use individual bits (up to 63); other types use a single slot.
+    // Struct fields use individual bits (up to K_MAX_TRACKED_FIELDS); other types use a single slot.
     struct TrackedVar
     {
         SymbolVariable*     sym         = nullptr;
@@ -78,11 +79,10 @@ namespace
 
         uint64_t fullMask = 1;
         uint64_t dropMask = 0; // bits of fields with a drop lifecycle
-        uint64_t lateMask = 0; // bits of 'late' fields ('lateOnly' tracking)
+        uint64_t lateMask = 0; // bits of 'late' fields, whose storage starts unset and is checked when read
 
         bool typeHasDrop          = false;
         bool isRetVal             = false;
-        bool lateOnly             = false; // tracked only for its 'late' fields: regular zero-initialized storage
         bool defaultInitCandidate = false;
         bool needsDefiniteInit    = false;
         bool fullInitReceiver     = false;
@@ -92,6 +92,9 @@ namespace
 
         uint32_t blockDepth = 0;
         uint32_t loopDepth  = 0;
+
+        // The bits a use of the whole variable needs: a 'late' field may stay unset.
+        uint64_t requiredMask() const { return fullMask & ~lateMask; }
     };
 
     // Per-path bitsets parallel to the tracked variables: 'must' means initialized on every
@@ -466,7 +469,7 @@ namespace
             int32_t varIndex    = -1;
             int32_t fieldIndex  = -1; // -1 => whole variable
             bool    indexed     = false;
-            bool    nestedField = false; // access goes deeper than the first-level field
+            bool    nestedField = false; // access goes deeper than the first-level field, or names one that has no bit
         };
 
         // Extracts (root var, first-level field) from an lvalue-ish expression.
@@ -494,7 +497,7 @@ namespace
                         if (!fieldChain.empty())
                         {
                             out.fieldIndex  = fieldIndexOf(vars_[idx], fieldChain.back());
-                            out.nestedField = fieldChain.size() > 1;
+                            out.nestedField = fieldChain.size() > 1 || out.fieldIndex < 0;
                         }
 
                         return true;
@@ -532,7 +535,8 @@ namespace
                         const SemaNodeView view       = sema_->viewSymbol(identRef);
                         const Symbol*      fieldSym   = view.hasSymbol() ? view.singleSymbol() : nullptr;
 
-                        out.fieldIndex = fieldIndexOf(vars_[out.varIndex], fieldSym);
+                        out.fieldIndex  = fieldIndexOf(vars_[out.varIndex], fieldSym);
+                        out.nestedField = out.fieldIndex < 0;
                         return true;
                     }
 
@@ -561,7 +565,7 @@ namespace
 
             const auto& fields = var.fieldStruct->fields();
 
-            for (uint32_t i = 0; i < fields.size() && i < 63; i++)
+            for (uint32_t i = 0; i < fields.size() && i < K_MAX_TRACKED_FIELDS; i++)
             {
                 if (fields[i] == fieldSym)
                     return static_cast<int32_t>(i);
@@ -663,7 +667,7 @@ namespace
             {
                 // Whole assignment: the source's 'late' fields may legally be
                 // unset, so the copy proves nothing for them.
-                state.set(path.varIndex, var.fullMask & ~var.lateMask, var.fullMask);
+                state.set(path.varIndex, var.requiredMask(), var.fullMask);
             }
         }
 
@@ -675,6 +679,10 @@ namespace
                 // An unknown callee may read through the address before writing to it.
                 // Taking an address alone does not establish an output-parameter contract.
                 checkRead(state, atRef, path);
+
+                // The callee may set the 'late' fields it can reach.
+                const uint64_t reached = path.fieldIndex >= 0 ? 1ull << path.fieldIndex : var.fullMask;
+                state.set(path.varIndex, state.getMust(path.varIndex), state.getMay(path.varIndex) | (reached & var.lateMask));
                 return;
             }
 
@@ -697,7 +705,7 @@ namespace
                     state.add(path.varIndex, bit);
             }
             else
-                state.set(path.varIndex, state.getMust(path.varIndex) | (var.fullMask & ~var.lateMask), var.fullMask);
+                state.set(path.varIndex, state.getMust(path.varIndex) | var.requiredMask(), var.fullMask);
         }
 
         // Pointer-like fields dereference external storage on a nested write; other fields
@@ -780,11 +788,11 @@ namespace
                 const uint64_t bits = state.getMust(path.varIndex);
                 if (path.fieldIndex >= 0 && (bits & (1ull << path.fieldIndex)))
                     return;
-                if (path.fieldIndex < 0 && (bits & var.fullMask) == var.fullMask)
+                if (path.fieldIndex < 0 && (bits & var.requiredMask()) == var.requiredMask())
                     return;
 
                 reportDefiniteInitUse(atRef, var, path.fieldIndex);
-                state.set(path.varIndex, var.fullMask, var.fullMask);
+                state.set(path.varIndex, var.requiredMask(), var.fullMask);
                 return;
             }
 
@@ -815,7 +823,7 @@ namespace
             if (var.needsDefiniteInit)
             {
                 reportDefiniteInitDrop(atRef, var);
-                state.set(varIndex, var.fullMask, var.fullMask);
+                state.set(varIndex, var.requiredMask(), var.fullMask);
                 return;
             }
 
@@ -1015,7 +1023,7 @@ namespace
 
             SymbolVariable*     receiver = sym_->parameters().front();
             const SymbolStruct* owner    = sym_->ownerStruct();
-            if (!receiver || !owner || !owner->isSemaCompleted() || owner->fields().empty() || owner->fields().size() > 63)
+            if (!receiver || !owner || !owner->isSemaCompleted() || owner->fields().empty() || owner->fields().size() > K_MAX_TRACKED_FIELDS)
                 return;
 
             TrackedVar var;
@@ -1062,11 +1070,9 @@ namespace
             if (!needsDefiniteInit && hasInitExpr)
                 return;
 
-            if (vars_.size() >= K_MAX_TRACKED_VARS)
-            {
-                aborted_ = true;
+            // Beyond the limit a variable keeps its default. One that has none must stay proven.
+            if (!needsDefiniteInit && vars_.size() >= K_MAX_TRACKED_VARS)
                 return;
-            }
 
             SWC_UNUSED(declRef);
 
@@ -1105,7 +1111,7 @@ namespace
             if (storageType.isStruct())
             {
                 const SymbolStruct& symStruct = storageType.payloadSymStruct();
-                if (!symStruct.isSemaCompleted() || symStruct.fields().empty() || symStruct.fields().size() > 63)
+                if (!symStruct.isSemaCompleted() || symStruct.fields().empty() || symStruct.fields().size() > K_MAX_TRACKED_FIELDS)
                     return;
 
                 var.fieldStruct = &symStruct;
@@ -1142,10 +1148,12 @@ namespace
                     // The null sentinel of a late field is observable through a
                     // comparison with null, so it remains normally initialized.
                     var.defaultInitCandidate = false;
-                    var.lateOnly             = true;
                     var.lateMask             = lateMask;
                     var.dropMask &= ~lateMask;
-                    presetBits = var.fullMask & ~lateMask;
+
+                    // The other fields have their default unless the type has none to give.
+                    if (!var.needsDefiniteInit)
+                        presetBits = var.requiredMask();
                 }
             }
             else
@@ -1274,7 +1282,7 @@ namespace
                     if (vars_[idx].defaultInitCandidate)
                         disqualifyDefaultInitElision(state, static_cast<uint32_t>(idx));
                     else
-                        state.set(idx, state.getMust(idx) | (vars_[idx].fullMask & ~vars_[idx].lateMask), vars_[idx].fullMask);
+                        state.set(idx, state.getMust(idx) | vars_[idx].requiredMask(), vars_[idx].fullMask);
                 }
 
                 const int32_t localIdx = indexOfVariable(nullableLocals_, symVar);
@@ -2176,10 +2184,10 @@ namespace
                 {
                     // Partial writes cannot prove initialization of storage without a default.
                     // They are safe only after every path initialized the containing variable.
-                    if ((mustBits & var.fullMask) != var.fullMask)
+                    if ((mustBits & var.requiredMask()) != var.requiredMask())
                         reportDefiniteInitUse(assignRef, var, path.fieldIndex);
 
-                    state.set(path.varIndex, var.fullMask, var.fullMask);
+                    state.set(path.varIndex, mustBits | var.requiredMask(), mayBits | var.requiredMask());
                     return FlowExit::Normal;
                 }
 

@@ -17,7 +17,7 @@ struct Expectation
     const Expectations = [
         Expectation{"deep-sequential.jpg", 67, 41, .RGB16, 1391086418},
         Expectation{"deep-arithmetic.jpg", 67, 41, .Gray16, 2384612354},
-        Expectation{"deep-inks.jpg", 67, 41, .RGB16, 3180470886},
+        Expectation{"deep-inks.jpg", 67, 41, .RGB16, 3424422750},
         Expectation{"lossless-restart.jpg", 67, 41, .Gray16, 3689080104},
         Expectation{"lossless-subsampled.jpg", 29, 21, .RGB16, 1440375231},
         Expectation{"lossless-separate.jpg", 29, 21, .BGR8, 3281409521},

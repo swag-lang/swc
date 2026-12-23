@@ -65,46 +65,6 @@ namespace
         return AstNodeRef::invalid();
     }
 
-    AstNodeRef aggregateFieldValueNodeRef(const Sema& sema, AstNodeRef nodeRef)
-    {
-        while (nodeRef.isValid() && sema.ast().hasNode(nodeRef))
-        {
-            const AstNode& node = sema.node(nodeRef);
-            if (node.is(AstNodeId::NamedArgument))
-            {
-                nodeRef = node.cast<AstNamedArgument>().nodeArgRef;
-                continue;
-            }
-
-            if (node.is(AstNodeId::InitializerExpr))
-            {
-                nodeRef = node.cast<AstInitializerExpr>().nodeExprRef;
-                continue;
-            }
-
-            return nodeRef;
-        }
-
-        return AstNodeRef::invalid();
-    }
-
-    // Named arguments inherit their value before field conversion. A later
-    // runtime cast can leave a stale constant on the wrapper, causing codegen
-    // to skip the converted child. Refresh from the substituted value.
-    void refreshNamedArgumentPayload(Sema& sema, AstNodeRef fieldNodeRef)
-    {
-        if (fieldNodeRef.isInvalid() || !sema.ast().hasNode(fieldNodeRef))
-            return;
-
-        AstNode& fieldNode = sema.node(fieldNodeRef);
-        if (fieldNode.isNot(AstNodeId::NamedArgument))
-            return;
-
-        const AstNodeRef resolvedArgRef = sema.resolvedNodeRef(fieldNode.cast<AstNamedArgument>().nodeArgRef);
-        sema.inheritPayload(fieldNode, resolvedArgRef);
-        sema.copyResolvedCallArguments(fieldNodeRef, resolvedArgRef);
-    }
-
     const Token* safeToken(const Sema& sema, const SourceCodeRef& codeRef, const SourceView** outSrcView = nullptr)
     {
         SourceCodeRange codeRange;
@@ -278,7 +238,7 @@ namespace
     {
         // Target the wrapped value so nested literal casts can retarget child
         // storage and report failures at the innermost field expression.
-        const AstNodeRef valueNodeRef = aggregateFieldValueNodeRef(*args.sema, fieldNodeRef);
+        const AstNodeRef valueNodeRef = CastElementHelpers::fieldValueNodeRef(*args.sema, fieldNodeRef);
         const bool       ownValue     = valueNodeRef.isValid() && fieldNodeRef != args.castRequest->errorNodeRef;
 
         CastRequest elemCtx(args.castRequest->kind);
@@ -298,7 +258,7 @@ namespace
         if (res != Result::Continue)
             return res;
 
-        const AstNodeRef valueNodeRef = aggregateFieldValueNodeRef(*args.sema, fieldNodeRef);
+        const AstNodeRef valueNodeRef = CastElementHelpers::fieldValueNodeRef(*args.sema, fieldNodeRef);
         if (valueNodeRef.isInvalid())
             return Result::Continue;
         if (args.castRequest->probing || srcElemType == dstElemType)
@@ -320,7 +280,7 @@ namespace
         // Materialize each field conversion through the same path as an ordinary initializer.
         SemaNodeView valueView(*args.sema, valueNodeRef, SemaNodeViewPartE::Node | SemaNodeViewPartE::Type | SemaNodeViewPartE::Constant | SemaNodeViewPartE::Symbol);
         SWC_RESULT(Cast::castIfNeeded(*args.sema, valueView, dstElemType, elemCtx.kind, elemCtx.flags));
-        refreshNamedArgumentPayload(*args.sema, fieldNodeRef);
+        CastElementHelpers::refreshNamedArgumentPayload(*args.sema, fieldNodeRef);
 
         return Result::Continue;
     }

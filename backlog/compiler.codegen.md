@@ -622,20 +622,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a view of a temporary argument that a call returns is either consumed by the statement
   or reported, with and without `try`, and no operand outlives its statement.
 
-### compiler.codegen.040 — Copy the owned fields of a record literal beside an untyped constant
-
-- Evidence: `let r = {owned: value, rank: 1}`, where `value` has `opPostCopy` and `opDrop`, leaves
-  the reference count one short, and `{owned: call(), rank: 1}` drops the call result while the
-  record still holds it. Both sizes of struct do it, in Release and DevMode, in the JIT and natively.
-- Evidence: `{owned: value}`, `{owned: value, rank: 1_u8}`, `{owned: value, rank: call()}`, the tuple
-  `(value, 1)` and a declaration with an explicit record type all balance. Only a field of an
-  unsized constant type makes `concretizeAggregateLiteralType` convert the literal, and that
-  conversion owns a temporary whose drop is still pending once the variable took its value.
-- Next: follow the pending drop registered by the record conversion in `emitNumericCast`
-  (`CodeGen.Cast.cpp`) into the initialization of the variable, which should cancel it.
-- Done when: a native case holds the count of an owned field through every shape above.
-- Related: compiler.codegen.037.
-
 ### compiler.codegen.041 — Run the hooks of a narrow struct returned by the Windows C convention
 
 - Evidence: the Swag convention returns every struct with a lifecycle hook through caller storage,
@@ -647,43 +633,3 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: reproduce it on Windows, then either give the register path a stack slot for the hook, as
   the System V path has, or refuse the signature with a diagnostic.
 - Done when: a Windows case holds the count of such a result, or the declaration is rejected.
-
-### compiler.codegen.042 — A large local struct can lose its field defaults when it grows
-
-- Evidence: in `bin/apps/modules/swagscope/src/viewers/ods/workbook.swg`, append two `string` fields
-  after `rowHasChart` in the private `Reader`, without using them. In Release on Linux,
-  `apps test swagscope --test-file functional/viewers/ods` then fails at `charts.swg:65`, where the text of
-  a cell is no longer read; the unchanged source passes. An earlier compiler showed `noteDepth` at 0 in
-  place of `Swag.U64.Max` after `var reader: Reader`, and memory faults followed.
-- Evidence: the compiler was built from e177d68e3b. Later code generation fixes were not tried. The
-  reader avoids the failure by keeping its drawing strings in a separate `DrawingReader`.
-- Next: repeat it with the current compiler and in DevMode, then reduce it to a struct with a
-  512-entry array, owned strings and scalar defaults, and compare the emitted initialization.
-- Done when: the cause is known, a native case holds the defaults of such a struct at several sizes,
-  and the two extra fields leave the ODS tests passing.
-
-### compiler.codegen.044 — Drop once the value `catch` takes from an expression around a `try`
-
-- Evidence: `catch` around an expression that is not itself a call drops its value twice. A handle
-  that counts its live values reports a second drop, native Release, for
-  `(catch Pair{first: try make(ok)} orelse {}).first.read()` and
-  `let v = catch (ok ? try make(ok) : build()) orelse {}`. After a failure,
-  `let v = catch Pair{first: try make(ok)} orelse Pair{second: build()}` does the same.
-- Evidence: `catch list[try position(ok)] orelse build()` never drops the fallback.
-- Next: decide in one place whether the slot of `catch` owns its value when the operand is a literal,
-  a conditional or a place, instead of asking whether the operand is a call. Move or copy the operand
-  and the fallback into the slot by the same rule.
-- Done when: a native case counts the live values of each form on success and on failure.
-- Related: compiler.codegen.037.
-
-### compiler.codegen.045 — Drop the temporary an expanded call or a conditional branch leaves
-
-- Evidence: the owned result of a `#[Swag.Inline]` function is never dropped when the statement does
-  not keep it: `borrow(buildInline())`, `buildInline().read()`, `target[1] = buildInline()`,
-  `discard (buildInline())`. The same functions without the attribute leave nothing.
-- Evidence: a branch of `?:` that joins an owned value with a named one leaks the owned one, as in
-  `borrow(ok ? other : catch make(ok) orelse build())` when that branch runs.
-- Next: register the drop of an expanded result like that of an emitted call, and keep the owner of a
-  result whose view the statement stores.
-- Done when: a native case counts the live values of each form.
-- Related: compiler.codegen.037.

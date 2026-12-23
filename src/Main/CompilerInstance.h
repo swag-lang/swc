@@ -374,7 +374,6 @@ public:
     std::array<uint8_t, 32> sourceFileChecksum(const SourceFile& file) const;
     void                    registerInMemoryFile(fs::path path, std::string_view content);
     static Sema*            tryGetJobSema(Job* job);
-    static const Sema*      tryGetJobSema(const Job* job);
 
     SourceFile& addFile(fs::path path, FileFlags flags);
     SourceFile& addLoadedFile(fs::path path, FileFlags flags, std::string_view content);

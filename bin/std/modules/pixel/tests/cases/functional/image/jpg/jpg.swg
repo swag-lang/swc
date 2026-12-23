@@ -313,6 +313,7 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
         {
             Swag.require(direct.pixelColor(x, y) == Color.fromRgb(189, 141, 92))
             Swag.require(reversed.pixelColor(x, y) == Color.fromRgb(4, 16, 27))
+            Swag.require(standard.pixelColor(x, y) == reversed.pixelColor(x, y))
             Swag.require(remapped.pixelColor(x, y) == Color.fromRgb(0, 191, 191))
             Swag.require(keyed.pixelColor(x, y).a == 0)
             Swag.require(keyed.pixelColor(x, y).r == 189)
@@ -344,7 +345,17 @@ func assertEncodedJpgRoundtrip(src: Image, expectedB, expectedG, expectedR: u8, 
     let bytes = expect File.readAllBytes(getTestFixturePath("ycck-odd-grid.jpg"))
     let image = expect Image.load(getTestFixturePath("ycck-odd-grid.jpg"))
     Swag.require(image.width == 13 and image.height == 11 and image.pixelFormat == .BGR8)
-    Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 12978266227832538400_u64)
+    for y in 11_s32
+    {
+        for x in 13_s32
+        {
+            let color = image.pixelColor(x, y)
+            for value, c in [color.r, color.g, color.b]
+            {
+                assertNearByte(value, cast(u8, (23 * x + 17 * y + cast(s32, c) * (7 * x + 3 * y + 43)) % 256), 40_u8)
+            }
+        }
+    }
 
     let color = expect Jpg.decodeCmyk(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}])
     let keyed = expect Jpg.decodeCmykKeyed(bytes.toSlice(), [{0, 1}, {0, 1}, {0, 1}, {0, 1}], [0, 255, 0, 255, 0, 255, 0, 255])

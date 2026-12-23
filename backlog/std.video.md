@@ -418,15 +418,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   committed.
 - Related: std.video.047, app.scope.video.020
 
-### std.video.066 — Order the FLV pictures whose offsets are all zero
-
-- Evidence: FATE `Enigma_Principles_of_Lust-part.flv` holds H.264 pictures in decoding order, some of which are
-  predicted from later ones, and states a composition offset of zero for all of them. The reader shows
-  them in the order it finds them, which goes back and forth. FFmpeg reorders them by picture order count.
-- Next: when a track states no offset at all and a slice header needs reordering, order the pictures of each
-  sequence by picture order count and give them the stated times in that order, as `mpegts/avc.swg` does.
-- Done when: the file shows its pictures in the order FFmpeg does, and still seeks.
-
 ### std.video.067 — Open long FLV and MXF files without reading every packet header
 
 - Evidence: `flv/index.swg` and `mxf/index.swg` read the header of each tag or KLV packet when the file opens.

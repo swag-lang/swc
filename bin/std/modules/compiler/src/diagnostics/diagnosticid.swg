@@ -353,6 +353,21 @@ enum DiagnosticId: u16
     SemaErrInjectRequiresCode
     SemaErrLocalFunctionExpansionParameter
     SemaErrLocalFunctionOuterScopeVariable
+    SemaErrClosureCaptureDuplicate
+    SemaErrClosureCaptureInvalid
+    SemaErrClosureCaptureLifecycle
+    SemaErrClosureCaptureLetByRef
+    SemaErrClosureCaptureMissing
+    SemaErrClosureCaptureNocopy
+    SemaErrClosureCaptureTooLarge
+    SemaErrClosureCaptureVarByRef
+    SemaErrAssignToCapture
+    SemaErrUnusedCapture
+    SemaErrLambdaParameterCount
+    SemaErrLambdaParameterTypeNotInferred
+    SemaNotePreviousCapture
+    SemaNoteCaptureSourceDeclaredHere
+    SemaNoteCaptureDeclaredHere
     SemaNoteExpansionInvokedHere
     SemaErrAttributePropagateMacroMixinConflict
     SemaErrForeignCannotHaveBody
@@ -787,19 +802,19 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrMoveRefTypeContext,                   "sema_err_move_ref_type_context",                    .Error,   "a '#move' type is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site"},
     {.SemaErrSpecOpOutsideImpl,                    "sema_err_spec_op_outside_impl",                     .Error,   "operator overload '{tok}' is outside a struct implementation block; [help] declare it inside the struct's 'impl' block"},
     {.SemaErrFieldReadonly,                        "sema_err_field_readonly",                           .Error,   "field '{sym}' of '{type}' is read-only outside the type that declares it; [help] read it here, and write it from an 'impl {type}' or through a public method"},
-    {.SemaErrInterfaceMethodNotImplemented,      "sema_err_interface_method_not_implemented",      .Error,   "struct '{what}' does not implement method '{sym}' of interface '{value}'; [help] implement '{sym}' in this block, or give it a default body in the interface"},
-    {.SemaErrImplMethodNotInInterface,           "sema_err_impl_method_not_in_interface",          .Error,   "'{sym}' is marked 'impl', but interface '{value}' has no method '{sym}'; [help] check the method name, or remove 'impl' to declare an ordinary method"},
-    {.SemaErrImplMethodSignatureMismatch,        "sema_err_impl_method_signature_mismatch",        .Error,   "'{sym}' does not match the signature of interface method '{value}.{sym}'; [help] give it the same parameters and return type as the interface method"},
-    {.SemaNoteInterfaceMethodDeclaredHere,       "sema_note_interface_method_declared_here",       .Note,    "interface method '{sym}' is declared here"},
-    {.SemaErrInterfaceAlreadyImplemented,        "sema_err_interface_already_implemented",         .Error,   "interface '{sym}' is already implemented for struct '{what}'; [help] remove the duplicate implementation"},
-    {.SemaNoteOtherImplementation,               "sema_note_other_implementation",                 .Note,    "previous implementation is here"},
-    {.SemaErrImplNotInterface,                   "sema_err_impl_not_interface",                    .Error,   "implementation block needs an interface, but '{sym}' is {a-sym-fam}; [help] name an interface in the implementation header"},
-    {.SemaErrMethodImplOutsideInterface,         "sema_err_method_impl_outside_interface",         .Error,   "modifier 'impl' needs an interface implementation block; [help] move the method into 'impl <Interface> for <Type>', or remove 'impl' to declare an ordinary method"},
-    {.SemaErrSpecOpInImplFor,                    "sema_err_spec_op_in_impl_for",                   .Error,   "operator overload '{tok}' cannot be declared in an interface implementation block; [help] declare it in the struct's own 'impl' block instead"},
-    {.SemaErrInterfaceBaseNotStruct,             "sema_err_interface_base_not_struct",             .Error,   "the base of interface '{sym}' needs a struct, found '{type}'"},
-    {.SemaErrInterfaceBaseNotEmbedded,           "sema_err_interface_base_not_embedded",           .Error,   "interface '{sym}' needs its implementations to start with '{requested-type}', but '{type}' does not; [help] embed '{requested-type}' as the first field of '{type}' with 'using'"},
-    {.SemaErrCannotCastToInterface,              "sema_err_cannot_cast_to_interface",              .Error,   "argument {index} for call to '{sym}' cannot cast from '{type}' to interface '{requested-type}', because the struct does not implement it; [help] implement '{requested-type}' for '{type}', or use a different type"},
-    {.SemaErrCannotCastToInterface,              "sema_err_cannot_cast_to_interface",              .Error,   "cannot cast from '{type}' to interface '{requested-type}', because the struct does not implement it; [help] implement '{requested-type}' for '{type}', or use a different type"},
+    {.SemaErrInterfaceMethodNotImplemented,        "sema_err_interface_method_not_implemented",         .Error,   "struct '{what}' does not implement method '{sym}' of interface '{value}'; [help] implement '{sym}' in this block, or give it a default body in the interface"},
+    {.SemaErrImplMethodNotInInterface,             "sema_err_impl_method_not_in_interface",             .Error,   "'{sym}' is marked 'impl', but interface '{value}' has no method '{sym}'; [help] check the method name, or remove 'impl' to declare an ordinary method"},
+    {.SemaErrImplMethodSignatureMismatch,          "sema_err_impl_method_signature_mismatch",           .Error,   "'{sym}' does not match the signature of interface method '{value}.{sym}'; [help] give it the same parameters and return type as the interface method"},
+    {.SemaNoteInterfaceMethodDeclaredHere,         "sema_note_interface_method_declared_here",          .Note,    "interface method '{sym}' is declared here"},
+    {.SemaErrInterfaceAlreadyImplemented,          "sema_err_interface_already_implemented",            .Error,   "interface '{sym}' is already implemented for struct '{what}'; [help] remove the duplicate implementation"},
+    {.SemaNoteOtherImplementation,                 "sema_note_other_implementation",                    .Note,    "previous implementation is here"},
+    {.SemaErrImplNotInterface,                     "sema_err_impl_not_interface",                       .Error,   "implementation block needs an interface, but '{sym}' is {a-sym-fam}; [help] name an interface in the implementation header"},
+    {.SemaErrMethodImplOutsideInterface,           "sema_err_method_impl_outside_interface",            .Error,   "modifier 'impl' needs an interface implementation block; [help] move the method into 'impl <Interface> for <Type>', or remove 'impl' to declare an ordinary method"},
+    {.SemaErrSpecOpInImplFor,                      "sema_err_spec_op_in_impl_for",                      .Error,   "operator overload '{tok}' cannot be declared in an interface implementation block; [help] declare it in the struct's own 'impl' block instead"},
+    {.SemaErrInterfaceBaseNotStruct,               "sema_err_interface_base_not_struct",                .Error,   "the base of interface '{sym}' needs a struct, found '{type}'"},
+    {.SemaErrInterfaceBaseNotEmbedded,             "sema_err_interface_base_not_embedded",              .Error,   "interface '{sym}' needs its implementations to start with '{requested-type}', but '{type}' does not; [help] embed '{requested-type}' as the first field of '{type}' with 'using'"},
+    {.SemaErrCannotCastToInterface,                "sema_err_cannot_cast_to_interface",                 .Error,   "argument {index} for call to '{sym}' cannot cast from '{type}' to interface '{requested-type}', because the struct does not implement it; [help] implement '{requested-type}' for '{type}', or use a different type"},
+    {.SemaErrCannotCastToInterface,                "sema_err_cannot_cast_to_interface",                 .Error,   "cannot cast from '{type}' to interface '{requested-type}', because the struct does not implement it; [help] implement '{requested-type}' for '{type}', or use a different type"},
     {.SemaErrAttributeInlineMacroMixinConflict,    "sema_err_attribute_inline_macro_mixin_conflict",    .Error,   "'Swag.Inline', 'Swag.Macro', and 'Swag.Mixin' are mutually exclusive"},
     {.SemaErrBlockAfterCallNotCode,                "sema_err_block_after_call_not_code",                .Error,   "cannot pass this block to the preceding call, because the call takes no trailing code block; [help] write 'scope { ... }' to open a scope"},
     {.SemaErrCodeTypeRestricted,                   "sema_err_code_type_restricted",                     .Error,   "type '{type}' can only be used as a parameter of a #[Swag.Macro] or #[Swag.Mixin] function; [help] move it to a macro or mixin parameter"},
@@ -810,6 +825,25 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrInjectRequiresCode,                   "sema_err_inject_requires_code",                     .Error,   "'#inject' needs a value of type '#code', found '{type}'; [help] pass a '#code' value or captured code fragment"},
     {.SemaErrLocalFunctionExpansionParameter,      "sema_err_local_function_expansion_parameter",       .Error,   "local function cannot reference parameter '{sym}' of the function being expanded; [help] pass the value as an argument of the local function"},
     {.SemaErrLocalFunctionOuterScopeVariable,      "sema_err_local_function_outer_scope_variable",      .Error,   "local function cannot reference outer-scope variable '{sym}'; [help] use a closure expression if you need to capture outer locals"},
+    {.SemaErrClosureCaptureDuplicate,              "sema_err_closure_capture_duplicate",                .Error,   "closure capture '{sym}' is specified more than once"},
+    {.SemaErrClosureCaptureInvalid,                "sema_err_closure_capture_invalid",                  .Error,   "cannot capture '{sym}' because it is {a-sym-fam}, not a variable from an outer scope"},
+    {.SemaErrClosureCaptureInvalid,                "sema_err_closure_capture_invalid",                  .Error,   "closure capture needs a variable from an outer scope"},
+    {.SemaErrClosureCaptureLifecycle,              "sema_err_closure_capture_lifecycle",                .Error,   "cannot capture a value of type '{type}' by value because it defines 'opDrop', 'opPostCopy', or 'opPostMove'; [help] capture it by reference with 'ref' if the source outlives the closure"},
+    {.SemaErrClosureCaptureLetByRef,               "sema_err_closure_capture_let_by_ref",               .Error,   "cannot capture 'let' variable '{sym}' by reference; [help] remove 'ref' to capture it by value, or declare it with 'var'"},
+    {.SemaErrClosureCaptureMissing,                "sema_err_closure_capture_missing",                  .Error,   "closure does not capture outer variable '{sym}'; [help] capture it by value with 'func|{sym}| ...', or use 'ref {sym}' when the closure needs to modify the outer variable"},
+    {.SemaErrClosureCaptureMissing,                "sema_err_closure_capture_missing",                  .Error,   "closure does not capture this outer-scope identifier"},
+    {.SemaErrClosureCaptureNocopy,                 "sema_err_closure_capture_nocopy",                   .Error,   "cannot capture a value of non-copyable type '{type}'; [help] capture it by reference with 'ref' if the source outlives the closure"},
+    {.SemaErrClosureCaptureTooLarge,               "sema_err_closure_capture_too_large",                .Error,   "closure capture of type '{type}' exceeds the fixed capture buffer size of {value} bytes"},
+    {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "capture '{sym}' is already writable because 'ref' captures the source variable itself; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
+    {.SemaErrClosureCaptureVarByRef,               "sema_err_closure_capture_var_by_ref",               .Error,   "a capture taken by reference is already writable; [help] remove 'var', or remove 'ref' to give the closure a writable copy"},
+    {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to read-only capture '{sym}'; [help] capture it as 'var {sym}' to give the closure a writable copy, or as 'ref {sym}' to write the outer variable"},
+    {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to a read-only capture; [help] capture it with 'var' to give the closure a writable copy, or with 'ref' to write the outer variable"},
+    {.SemaErrUnusedCapture,                        "sema_err_unused_capture",                           .Error,   "unused closure capture '{sym}'; [help] remove it from the capture list"},
+    {.SemaErrLambdaParameterCount,                 "sema_err_lambda_parameter_count",                   .Error,   "lambda parameter count is {value}, but its expected function type requires {count}; [help] make the parameter lists agree"},
+    {.SemaErrLambdaParameterTypeNotInferred,       "sema_err_lambda_parameter_type_not_inferred",       .Error,   "cannot infer the type of this lambda parameter; [help] write its type or give the lambda a function type"},
+    {.SemaNotePreviousCapture,                     "sema_note_previous_capture",                        .Note,    "previous capture of '{tok}' is here"},
+    {.SemaNoteCaptureSourceDeclaredHere,           "sema_note_capture_source_declared_here",            .Note,    "outer-scope variable '{sym}' is declared here"},
+    {.SemaNoteCaptureDeclaredHere,                 "sema_note_capture_declared_here",                   .Note,    "capture '{sym}' is declared here"},
     {.SemaNoteExpansionInvokedHere,                "sema_note_expansion_invoked_here",                  .Note,    "{what} '{sym}' was expanded from this call"},
     {.SemaErrAttributePropagateMacroMixinConflict, "sema_err_attribute_propagate_macro_mixin_conflict", .Error,   "'Swag.Propagate' conflicts with 'Swag.Macro' and 'Swag.Mixin'; [help] remove 'Swag.Propagate': a macro or mixin body follows the error handling of the code it expands into"},
     {.SemaErrForeignCannotHaveBody,                "sema_err_foreign_cannot_have_body",                 .Error,   "a function marked with '#[Swag.Foreign]' cannot have a body"},

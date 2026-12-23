@@ -129,7 +129,7 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     case .CompilerLiteral:
         return evaluateCompilerLiteral(body, node)
 
-    case .FunctionExpr:
+    case .FunctionExpr, .ClosureExpr:
         return evaluateLambda(body, node, expected)
 
     case .IsTypeExpr:

@@ -779,11 +779,11 @@
     let source =
         """#main
            {
-               let f = func(x: s32)->s32 => x + 1
+               let f: mtd||(s32)->s32
                Swag.print(f(2))
            }"""
     let expected =
-        """3:13 sema_err_not_supported: a function value is not supported yet by this compiler"""
+        """3:12 sema_err_not_supported: this function type is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 

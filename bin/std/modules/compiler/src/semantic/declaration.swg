@@ -1617,7 +1617,7 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             }
             else if param.init != 0
             {
-                param.type = settle(body, evaluate(body, param.init), param.init).type
+                param.type = settle(body, valueOfType(body, evaluate(body, param.init)), param.init).type
             }
 
             completeType(program, param.type)
@@ -1656,7 +1656,7 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
     }
 }
 
-private func parameterName(body: *Body, token: TokenId)->NameId
+func parameterName(body: *Body, token: TokenId)->NameId
 {
     let isUnnamed = body.program.tokenKind(body.unit, token) == .KwdUnnamed
     return isUnnamed ? 0 : body.program.nameOf(body.unit, token)

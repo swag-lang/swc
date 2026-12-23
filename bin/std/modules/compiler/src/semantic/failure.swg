@@ -74,7 +74,7 @@ private func rejectOutside(body: *Body, id: DiagnosticId, node: NodeId)->Operand
     return Operand.error()
 }
 
-private func noteFunction(body: *Body, info: FunctionInfo)
+func noteFunction(body: *Body, info: FunctionInfo)
 {
     let symbol = deref ref body.program.symbols[info.symbol]
     if symbol.unit == body.unit

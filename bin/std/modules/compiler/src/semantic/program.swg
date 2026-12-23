@@ -87,7 +87,7 @@ struct Program
     errors:         u32                                // Number of errors reported by the analysis
     equalities:     HashTable!{u32, u32}               // Function that compares two values of each type that needs one
     views:          HashTable!{u32, u32}               // Function that finds a value of each type a program looks for in an `any`
-    interfaces:    InterfaceTable                     // Implementations of the interfaces
+    interfaces:     InterfaceTable                     // Implementations of the interfaces
     infos:          TypeInfoTable                      // Descriptions of the types that the program can look at
     lifetimes:      HashTable!{u32, LifetimeFlags}     // What the lifetime of the values of a type involves
     hooks:          HashTable!{u64, u32}               // Function that runs a part of the lifetime of the values of a type
@@ -98,6 +98,8 @@ struct Program
     generics:       Array!{GenericDecl}                // Generic declarations
     mixins:         Array!{MixinName}                  // Macros and mixins
     captures:       Array!{Capture}                    // Names around the functions declared in others
+    lambdas:        Array!{Lambda}                     // Functions made from the function values
+    lambdaPlaces:   HashTable!{u64, u32}               // Last one made from each node, plus one
     expansionCalls: Array!{ExpansionCall}              // Calls replaced by the code of a macro, by number
     genericParams:  Array!{GenericParam}               // Parameters of every generic declaration
     genericArgs:    Array!{Operand}                    // Arguments of every instance
@@ -169,6 +171,8 @@ impl Program
         .generics.clear()
         .mixins.clear()
         .captures.clear()
+        .lambdas.clear()
+        .lambdaPlaces.clear()
         .expansionCalls.clear()
         .genericParams.clear()
         .genericArgs.clear()

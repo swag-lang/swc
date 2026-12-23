@@ -398,24 +398,52 @@ private func collectMembers(body: *Body, children: [..] const u32, fields: *Arra
 private func resolveLambda(body: *Body, node: NodeId)->TypeId
 {
     let tree = body.tree()
-    if tree.node(node).flags & (NodeFlag.FuncClosure | NodeFlag.FuncFallible) != 0
+    if tree.node(node).flags & NodeFlag.FuncClosure != 0
     {
         discard body.unsupported(node, "this function type")
         return Native.Invalid
     }
 
-    var params: Array!{TypeId}
+    var params:   Array!{TypeId}
+    var names:    Array!{NameId}
+    var defaults: Array!{u32}
+    var hasNames, hasDefaults: bool
     for child in tree.childList(node, Slot.LambdaType.Params)
     {
-        let isParam = tree.kindOf(child) == .LambdaParam
-        params.add(resolveType(body, isParam ? tree.child(child, Slot.LambdaParam.Type) : child))
+        let isParam  = tree.kindOf(child) == .LambdaParam
+        let typeNode = isParam ? tree.child(child, Slot.LambdaParam.Type) : child
+        let init     = isParam ? tree.child(child, Slot.LambdaParam.Default) : 0_u32
+        let isNamed  = isParam and tree.node(child).flags & NodeFlag.LambdaParamNamed != 0
+        params.add(typeNode != 0 ? resolveType(body, typeNode) : settle(body, valueOfType(body, evaluate(body, init)), init).type)
         completeType(body.program, params.back())
+        names.add(isNamed ? parameterName(body, tree.node(child).token) : 0)
+        defaults.add(init)
+        hasNames    = hasNames or names.back() != 0
+        hasDefaults = hasDefaults or init != 0
+    }
+
+    if hasDefaults
+    {
+        defaults.add(body.unit)
+        defaults.add(body.parent)
     }
 
     let resultNode = tree.child(node, Slot.LambdaType.ReturnType)
     let result     = resultNode == 0 ? Native.Void : resolveType(body, resultNode)
     completeType(body.program, result)
-    return body.program.types.functionOf(params.toSlice(), result, body.isNative ? .Native : .Zero)
+    var flags: TypeFlags = tree.node(node).flags & NodeFlag.FuncFallible ? .Fail : .Zero
+    if body.isNative and flags & .Fail
+    {
+        discard body.unsupported(node, "a C function that can fail")
+        return Native.Invalid
+    }
+
+    flags |= body.isNative ? .Native : .Zero
+    return body.program.types.functionOf(params.toSlice(),
+                                         result,
+                                         flags,
+                                         hasNames ? names.toSlice() : [],
+                                         hasDefaults ? defaults.toSlice() : [])
 }
 
 // Evaluates an initial value for a declared type, or for the type it has when `type` is `Invalid`.

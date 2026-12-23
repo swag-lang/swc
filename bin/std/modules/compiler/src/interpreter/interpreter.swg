@@ -102,6 +102,7 @@ struct Interpreter
         lists:        Array!{u32}
         functions:    Array!{ByteFunction}
         paramTypes:   Array!{IrType}     // Types of the parameters of the hosts
+        shorter:      Array!{u32}        // Signature without the last address of each one, or `NoValue`
         hosts:        Array!{Host}
         foreignHosts: u32     // First of the ones that `addForeignHosts` made
         ranges:       Array!{MemoryRange}
@@ -192,6 +193,7 @@ impl Interpreter
         .lists.clear()
         .functions.clear()
         .paramTypes.clear()
+        .shorter.clear()
         .hosts.clear()
     }
 
@@ -224,7 +226,8 @@ impl Interpreter
             code: ref .code,
             positions: ref .positions,
             lists: ref .lists,
-            functions: ref .functions}
+            functions: ref .functions,
+            shorter: ref .shorter}
 
         for ref host in module.hosts
         {
@@ -438,7 +441,15 @@ private impl Interpreter
         let index = .functionAt(address)
         if index != NoValue
         {
-            return {.functions[index].signature == signature ? index : NoValue, NoValue}
+            // A function ignores the last addresses that a call gives when it does not take them.
+            let known = .functions[index].signature
+            var given = signature
+            while given != known and given != NoValue
+            {
+                given = .shorter[given]
+            }
+
+            return {given == known ? index : NoValue, NoValue}
         }
 
         for ref host, i in .hosts

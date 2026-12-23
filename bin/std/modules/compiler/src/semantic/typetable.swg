@@ -73,17 +73,19 @@ namespace Native
 enum TypeFlags: u16
 {
     Zero    = 0x00
-    Const   = 0x01      // The pointed values or the elements are read-only
-    Maybe   = 0x02      // Can be `null`
-    Joined  = 0x04      // Array whose elements are arrays indexed in the same brackets
-    Tuple   = 0x08      // Record whose fields have a position rather than a name
-    Method  = 0x10      // Function type declared with `mtd`
-    Unnamed = 0x20      // Array literal whose elements still adapt to their context
-    Open    = 0x40      // Remaining arguments of any type, written `...`
-    Generic = 0x100     // Struct that waits for its generic arguments, which only has a description
-    Named   = 0x80      // Type of a declared function, with the names of its parameters
-    Native  = 0x200     // Function type that follows the C convention
-    Union   = 0x400     // Record whose fields all start at the same place
+    Const   = 0x01       // The pointed values or the elements are read-only
+    Maybe   = 0x02       // Can be `null`
+    Joined  = 0x04       // Array whose elements are arrays indexed in the same brackets
+    Tuple   = 0x08       // Record whose fields have a position rather than a name
+    Method  = 0x10       // Function type declared with `mtd`
+    Unnamed = 0x20       // Array literal whose elements still adapt to their context
+    Open    = 0x40       // Remaining arguments of any type, written `...`
+    Generic = 0x100      // Struct that waits for its generic arguments, which only has a description
+    Named   = 0x80       // Type of a declared function, with the names of its parameters
+    Native  = 0x200      // Function type that follows the C convention
+    Union   = 0x400      // Record whose fields all start at the same place
+    Fail    = 0x800      // Function type whose calls can fail
+    Default = 0x1000     // Function type with the default values of its parameters
 }
 
 // Holds one type.
@@ -335,12 +337,14 @@ impl TypeTable
     //
     // `names` are those of the parameters: this type only describes a function, and [[TypeTable.unnamed]]
     // gives the one of its value.
-    mtd functionOf(params: [..] const TypeId, result: TypeId, flags: TypeFlags = .Zero, names: [..] const NameId = [])->TypeId
+    //
+    // `defaults` holds the default value of each parameter, or zero, then the source and the scope of these.
+    mtd functionOf(params: [..] const TypeId, result: TypeId, flags: TypeFlags = .Zero, names: [..] const NameId = [], defaults: [..] const u32 = [])->TypeId
     {
         let first  = cast(u32, .lists.count)
         let record = TypeRecord{
             kind: .Function,
-            flags: flags | (names.count != 0 ? .Named : .Zero),
+            flags: flags | (names.count != 0 ? .Named : .Zero) | (defaults.count != 0 ? .Default : .Zero),
             element: result,
             index: first,
             count: params.count,
@@ -349,6 +353,7 @@ impl TypeTable
 
         .lists.add(params)
         .lists.add(names)
+        .lists.add(defaults)
         return .internList(record)
     }
 
@@ -363,7 +368,7 @@ impl TypeTable
 
         var params: Array!{TypeId}
         params.add(.lists.toSlice()[record.index until record.index + record.count])
-        return .functionOf(params.toSlice(), record.element, record.flags & ~.Named)
+        return .functionOf(params.toSlice(), record.element, record.flags & ~(TypeFlags.Named | .Default))
     }
 
     // Returns the type of a tuple or of a record.
@@ -807,7 +812,7 @@ impl TypeTable
                 text.append(", ")
             }
 
-            if record.flags & .Named
+            if record.flags & .Named and .lists[record.index + record.count + i] != 0
             {
                 text.append(names.get(.lists[record.index + record.count + i]))
                 text.append(": ")
@@ -822,12 +827,20 @@ impl TypeTable
             text.append("->")
             .appendName(text, record.element, names, owner)
         }
+
+        text.append(record.flags & .Fail ? " fail" : "")
     }
 
     // Returns the number of items a record owns in `lists`.
     private func listCount(record: *const TypeRecord)->u64
     {
-        return record.kind == .Record ? record.count * 2 : record.kind == .Function ? record.count : 0
+        if record.kind == .Function
+        {
+            let hasDefaults = record.flags & .Default != .Zero
+            return record.count * (record.flags & .Named ? 2_u64 : 1_u64) + (hasDefaults ? record.count + 2 : 0)
+        }
+
+        return record.kind == .Record ? record.count * 2 : 0
     }
 
     // Keeps the list just added to `lists` only when it makes a new type.

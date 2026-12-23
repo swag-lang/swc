@@ -719,8 +719,11 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         if type != Native.Void and type != Native.Invalid
         {
             body.report(.SemaErrReturnMissingValue, node, {"requested-type", program.typeName(type)})
-            let declared = body.tree().child(info.node, Slot.FunctionDecl.ReturnType)
-            body.report(.SemaNoteFunctionReturnTypeDeclaredHere, declared, {"requested-type", program.typeName(type)})
+            let declared = resultNodeOf(program, info)
+            if declared != 0
+            {
+                body.report(.SemaNoteFunctionReturnTypeDeclaredHere, declared, {"requested-type", program.typeName(type)})
+            }
         }
 
         runDefers(body, 0, false)

@@ -46,20 +46,20 @@ struct Symbol
 // Names the roles a function can have.
 enum FunctionKind: u8
 {
-    Normal      // Called by name
-    Host        // Provided by the program that embeds the engine
-    Foreign     // Held by a shared library
-    Test        // `#test`
-    Main        // `#main`
-    Run         // `#run`
-    Init        // `#init`
-    Drop        // `#drop`
-    Compute     // `#run { ... }` as a value, which only the compiler runs
-    View        // Written by the compiler: finds a value of the type `receiver` in an `any`
-    Preset      // Written by the compiler: gives a value of the type `receiver` its default value
-    Equal       // Written by the compiler: tells whether two values of the type `receiver` are equal
-    Hook        // Written by the compiler: runs the part `hook` of the lifetime of a value of the type `receiver`
-    Globals     // Written by the compiler: ends the variables of the program, after `#drop`
+    Normal        // Called by name
+    Host          // Provided by the program that embeds the engine
+    Foreign       // Held by a shared library
+    Test          // `#test`
+    Main          // `#main`
+    Run           // `#run`
+    Init          // `#init`
+    Drop          // `#drop`
+    Compute       // `#run { ... }` as a value, which only the compiler runs
+    View          // Written by the compiler: finds a value of the type `receiver` in an `any`
+    Preset        // Written by the compiler: gives a value of the type `receiver` its default value
+    Equal         // Written by the compiler: tells whether two values of the type `receiver` are equal
+    Hook          // Written by the compiler: runs the part `hook` of the lifetime of a value of the type `receiver`
+    Globals       // Written by the compiler: ends the variables of the program, after `#drop`
     Prototype     // A method that an interface declares without a body, and that nothing writes
 }
 
@@ -89,6 +89,7 @@ struct FunctionInfo
     isFallible:     bool              // Declared with `fail`
     isWritable:     bool              // The value it finds in an `any` can be written
     isLazy:         bool              // Written only when something calls it
+    isLambda:       bool              // A function value, which has no name
     hasConstraints: bool              // Has a `where`
     verdict:        ResolveState      // Whether its constraints were checked, and accept it
     symbol:         SymbolId          // Name, or zero

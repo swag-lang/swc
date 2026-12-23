@@ -34,6 +34,7 @@ struct CallSite
     rejected:    Array!{Rejection}        // Generic functions that refused the call
     given:       Operand                  // Generic argument that an operator gives
     isCommuted:  bool                     // The receiver is written after the other operand
+    target:      Operand                  // The function value that is called, or nothing for a declared function
 }
 
 func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
@@ -127,7 +128,7 @@ func evaluateQuietly(body: *Body, node: NodeId)->Operand
 {
     switch body.tree().kindOf(node)
     {
-    case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr:
+    case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr:
         return Operand.error()
 
     case .CompilerCodeBlock, .CompilerCodeExpr, .EmbeddedBlock:
@@ -718,12 +719,12 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
             continue
         }
 
-        switch body.tree().kindOf(argument.node)
+        switch body.tree().kindOf(insideParens(body.tree(), argument.node))
         {
         case .AutoMemberAccessExpr where not isAroundMember(body, argument.node):
             break
 
-        case .StructLiteral, .ArrayLiteral, .FunctionExpr:
+        case .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr:
             break
 
         default:
@@ -828,7 +829,9 @@ private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, typ
     if not argument.isEvaluated
     {
         // The shape of a literal rules out most types.
-        return switchContextual(body, argument.node, body.kindOf(type))
+        return isLambda(body, argument.node)
+               ? fitsLambda(body, argument.node, type)
+               : switchContextual(body, insideParens(body.tree(), argument.node), body.kindOf(type))
     }
 
     if index == 0 and site.hasReceiver
@@ -941,7 +944,7 @@ private func fitOf(body: *Body, argument: *const CallArgument, param: Parameter)
     let isBare  = not argument.isEvaluated or isFresh(value)
     let isTaken = value.flags & .Moved or param.isForward and isBare
     let isAsked = param.isMove == isTaken
-    let isSame  = argument.isEvaluated and isExact(body, value, param.type)
+    let isSame  = argument.isEvaluated ? isExact(body, value, param.type) : isExactLambda(body, argument.node, param.type)
     return isAsked ? isSame ? 3 : 2 : isSame ? 1 : 0
 }
 
@@ -954,6 +957,11 @@ func isExact(body: *Body, value: Operand, type: TypeId)->bool
 
     // The address of the receiver is taken without converting it.
     let record = body.typeOf(type)
+    if record.kind == .Function
+    {
+        return body.typeOf(value.type).flags & .Fail == record.flags & .Fail and hasSameSignature(ref body.program.types, value.type, type)
+    }
+
     return record.kind == .Pointer and
            record.element == value.type and
            not (record.flags & .Const and value.flags & .Mutable)
@@ -1374,8 +1382,9 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     }
 
     // The table of an interface tells which function its object has.
-    let isSlot = info.slot != 0 and site.hasReceiver and body.kindOf(site.arguments[0].value.type) == .Interface
-    if info.kind == .Prototype and not isSlot
+    let isSlot  = info.slot != 0 and site.hasReceiver and body.kindOf(site.arguments[0].value.type) == .Interface
+    let isValue = site.target.isValue()
+    if info.kind == .Prototype and not isSlot and not isValue
     {
         return body.unsupported(site.node, "a method of an interface without its object")
     }
@@ -1386,11 +1395,34 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         return callForeign(body, index, ref values, rest.toSlice(), result, site)
     }
 
-    let op     = isSlot ? IrOp.CallIndirect : info.kind == .Host ? IrOp.CallHost : IrOp.Call
-    let callee = isSlot
+    var op      = isSlot ? IrOp.CallIndirect : info.kind == .Host ? IrOp.CallHost : IrOp.Call
+    var callee  = 0_u32
+    var canFail = info.isFallible
+    if isValue
+    {
+        // A known function does not need its address, nor to be called as one that can fail.
+        let isKnown = site.target.kind == .Function
+        op      = isKnown ? .Call : .CallIndirect
+        callee  = isKnown ? site.target.first : body.scalar(site.target)
+        canFail = canFail and (not isKnown or program.function(program.owners[site.target.first]).isFallible)
+        if info.isFallible and not canFail
+        {
+            if not requireHandler(body, info, site.node)
+            {
+                return Operand.error()
+            }
+
+            body.failures += 1
+        }
+    }
+    else
+    {
+        callee = isSlot
                  ? body.builder.load(.I64, body.pair(site.arguments[0].value).second, cast(u64, info.slot) * 8)
                  : targetOf(program, index)
-    if not info.isFallible
+    }
+
+    if not canFail
     {
         let value = emitCall(body, op, callee, values.toSlice(), result, site.destination, site.node)
         endWhenNoReturn(body, info)
@@ -1708,7 +1740,7 @@ private func reportMismatch(body: *Body, index: u32, site: *const CallSite, orde
     let needed       = isExactCount ? least : Format.toString("at least %", least.toString())
     for ref param, i in params
     {
-        if order[i] == NoValue and param.init == 0
+        if order[i] == NoValue and param.init == 0 and param.name != 0
         {
             return body.rejectCall(.SemaErrTooFewArguments,
                                    site.node,
@@ -1732,10 +1764,16 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
         return body.reject(.SemaErrNullableCall, site.calleeNode, {"type", program.typeName(target.type)})
     }
 
+    let isNative = record.flags & .Native != .Zero and target.kind != .Function
+    if not isNative
+    {
+        site.target = body.detach(target)
+        return callFunction(body, describeCallee(body, target, site.calleeNode), site)
+    }
+
     let given      = Format.toString("%", site.arguments.count)
-    let isNative   = record.flags & .Native != .Zero and target.kind != .Function
     let last       = record.count != 0 ? program.types.paramOf(target.type, record.count - 1) : Native.Void
-    let isVariadic = isNative and body.typeOf(last).flags & .Open != .Zero
+    let isVariadic = body.typeOf(last).flags & .Open != .Zero
     let isAccepted = isVariadic ? site.arguments.count + 1 >= record.count : site.arguments.count == record.count
     if not isAccepted
     {
@@ -1767,18 +1805,7 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
         return Operand.error()
     }
 
-    // A known function does not need its address.
-    if target.kind == .Function
-    {
-        return emitCall(body, .Call, target.first, values.toSlice(), record.element, site.destination, site.node)
-    }
-
-    if isNative
-    {
-        return emitNativeCall(body, NoValue, body.scalar(target), values.toSlice(), isVariadic ? record.count - 1 : record.count, record.element, site.destination, site.node)
-    }
-
-    return emitCall(body, .CallIndirect, body.scalar(target), values.toSlice(), record.element, site.destination, site.node)
+    return emitNativeCall(body, NoValue, body.scalar(target), values.toSlice(), isVariadic ? record.count - 1 : record.count, record.element, site.destination, site.node)
 }
 
 // Writes a call whose arguments are ready.
@@ -1800,11 +1827,6 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
         registers.add(body.addressOf(storage))
     }
 
-    if state != NoValue
-    {
-        registers.add(state)
-    }
-
     for ref value in values
     {
         if body.isPair(value.type)
@@ -1821,6 +1843,11 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
         {
             registers.add(body.scalar(deref value))
         }
+    }
+
+    if state != NoValue
+    {
+        registers.add(state)
     }
 
     body.locate(node)
@@ -1855,19 +1882,14 @@ func typeOfFunction(body: *Body, first: Symbol, node: NodeId)->TypeId
     }
 
     resolveSignature(program, first.index)
-    let result = returnTypeOf(body, first.index, node)
-    let info   = deref program.function(first.index)
-    if info.isFallible
-    {
-        discard body.unsupported(node, "the type of a function that can fail")
-        return Native.Invalid
-    }
-
+    let result  = returnTypeOf(body, first.index, node)
+    let info    = deref program.function(first.index)
     var types: Array!{TypeId}
     var names: Array!{NameId}
     let isShape = program.types.kindOf(info.receiver) == .Interface
     var flags: TypeFlags = isNative(program, first.index) ? .Native : .Zero
     flags |= isShape ? .Method : .Zero
+    flags |= info.isFallible ? .Fail : .Zero
     for ref param in program.paramsOf(first.index) where not (isShape and param.isMe)
     {
         types.add(param.type)
@@ -1916,6 +1938,7 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
     var found   = NoValue
     var type    = Native.Invalid
     var count   = 0
+    var best    = 0
     let choices = functionsNamed(body, value.first)
     for symbol in choices
     {
@@ -1928,18 +1951,22 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
             params.add(param.type)
         }
 
-        let flags    = isNative(program, item.index) ? TypeFlags.Native : .Zero
+        // One that cannot fail also stands for one that can.
+        var flags = isNative(program, item.index) ? TypeFlags.Native : .Zero
+        flags |= program.function(item.index).isFallible ? .Fail : .Zero
         let itemType = program.types.functionOf(params.toSlice(), result, flags)
-        let isWanted = body.kindOf(expected) == .Function and
-                       itemType == program.types.withoutFlags(expected, .Maybe)
-        if found == NoValue or isWanted
+        let isAlike  = expected != Native.Invalid and hasSameSignature(ref program.types, itemType, program.types.withoutFlags(expected, .Maybe))
+        let isSame   = flags & .Fail == body.typeOf(expected).flags & .Fail
+        let rank     = not isAlike or (not isSame and flags & .Fail) ? 0 : isSame ? 2 : 1
+        count = rank > best ? 1 : rank == best ? count + 1 : count
+        if found == NoValue or rank > best
         {
             found = item.index
             type  = itemType
+            best  = rank
         }
 
-        count = isWanted ? 1 : count + 1
-        if isWanted
+        if rank == 2
         {
             break
         }
@@ -1977,16 +2004,5 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         return body.unsupported(node, "the address of a C function that takes or returns a structure")
     }
 
-    if program.function(found).isFallible
-    {
-        return body.unsupported(node, "the address of a function that can fail")
-    }
-
     return {kind: .Function, type: type, first: targetOf(program, found)}
-}
-
-func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
-{
-    discard expected
-    return body.unsupported(node, "a function value")
 }

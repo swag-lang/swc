@@ -41,35 +41,35 @@ struct NameView
 // The first one is the function itself, whose fields are written when something else is expanded.
 struct Expansion
 {
-    function:     u32            // Function record
-    unit:         u32            // Source that holds the code
-    receiver:     TypeId         // Type whose `impl` holds it
-    returnType:   TypeId         // Type of the result
-    looseFloat:   TypeId         // Type of a choice between float literals
-    returnedName: NameId         // Variable that every `return` names
-    propagates:   bool           // Every failure goes to the caller
-    instance:     u32            // Generic instance that holds the code
-    number:       u32            // Tells `#uniq0` from the one of the other expansions
-    caller:       u32            // Expansion that holds the call
-    target:       u32            // Expansion that `return` leaves
-    site:         CodeSite       // Where the call is
-    isMixin:      bool           // Shares the names of the caller
-    hasLeft:      bool           // A `return` was met
-    exit:         u32            // Block after the code
-    result:       Operand        // Where `return` writes the value
-    defers:       u64            // Number of `defer` statements active outside
-    facts:        Array!{u32}    // What is known at every `return`
+    function:     u32             // Function record
+    unit:         u32             // Source that holds the code
+    receiver:     TypeId          // Type whose `impl` holds it
+    returnType:   TypeId          // Type of the result
+    looseFloat:   TypeId          // Type of a choice between float literals
+    returnedName: NameId          // Variable that every `return` names
+    propagates:   bool            // Every failure goes to the caller
+    instance:     u32             // Generic instance that holds the code
+    number:       u32             // Tells `#uniq0` from the one of the other expansions
+    caller:       u32             // Expansion that holds the call
+    target:       u32             // Expansion that `return` leaves
+    site:         CodeSite        // Where the call is
+    isMixin:      bool            // Shares the names of the caller
+    hasLeft:      bool            // A `return` was met
+    exit:         u32             // Block after the code
+    result:       Operand         // Where `return` writes the value
+    defers:       u64             // Number of `defer` statements active outside
+    facts:        Array!{u32}     // What is known at every `return`
 }
 
 // Holds what a function declared in another one can say about the names around it.
 struct Capture
 {
-    unit:       u32                     // Source of the declaration
-    node:       NodeId                  // Declaration
-    container:  SymbolId                // Scope that holds it
-    expansion:  u32                     // Macro that holds the declaration, or zero
-    number:     u32                     // Number of its expansion
-    view:       u32                     // Names it could see
+    unit:       u32          // Source of the declaration
+    node:       NodeId       // Declaration
+    container:  SymbolId     // Scope that holds it
+    expansion:  u32          // Macro that holds the declaration, or zero
+    number:     u32          // Number of its expansion
+    view:       u32          // Names it could see
     locals:     Array!{Local}
     views:      Array!{NameView}
     expansions: Array!{Expansion}
@@ -131,13 +131,13 @@ func enterExpansion(body: *Body, index: u32)
     known.returnType   = body.returnType
     known.returnedName = body.returnedName
     let next = ref body.expansions[index]
-    body.expansion    = index
-    body.unit         = next.unit
-    body.receiver     = next.receiver
-    body.returnType   = next.returnType
-    body.looseFloat   = next.looseFloat
-    body.returnedName = next.returnedName
-    body.propagates   = next.propagates
+    body.expansion         = index
+    body.unit              = next.unit
+    body.receiver          = next.receiver
+    body.returnType        = next.returnType
+    body.looseFloat        = next.looseFloat
+    body.returnedName      = next.returnedName
+    body.propagates        = next.propagates
     body.program.instance  = next.instance
     body.program.expansion = next.number
 }
@@ -264,13 +264,13 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     // The names it gives are declared here, with values that only this side sees.
-    let code   = body.codes[target.first]
-    let site   = siteOf(body)
-    let none: [..] const u32 = []
-    let names  = isShort ? none : tree.childList(node, Slot.CompilerInject.BindingNames)
-    let values = isShort ? none : tree.childList(node, Slot.CompilerInject.Bindings)
-    let params = paramsOfCode(body, ref code)
-    let source = program.treeOf(body.expansions[code.site.expansion].unit)
+    let code                    = body.codes[target.first]
+    let site                    = siteOf(body)
+    let none:    [..] const u32 = []
+    let names                   = isShort ? none : tree.childList(node, Slot.CompilerInject.BindingNames)
+    let values                  = isShort ? none : tree.childList(node, Slot.CompilerInject.Bindings)
+    let params                  = paramsOfCode(body, ref code)
+    let source                  = program.treeOf(body.expansions[code.site.expansion].unit)
     var binders: [..] const u32 = []
     binders = code.binders != 0 ? source.list(code.binders) : binders
     if binders.count > params.count
@@ -454,7 +454,9 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
     var outer = body.expansion
     while true
     {
-        if outer != 0 and body.expansions[outer].function == index and body.expansions[outer].number != 0
+        if outer != 0 and
+           body.expansions[outer].function == index and
+           body.expansions[outer].number != 0
         {
             let what = Format.toString("the macro '%', which expands itself,", program.names.get(program.symbols[info.symbol].name))
             return body.unsupported(node, what)
@@ -595,7 +597,7 @@ private func bindParam(body: *Body, param: Parameter, value: Operand, isMixin: b
     let local = body.declareLocal(param.name, param.token, held)
     local.isParam    = not isMixin
     local.isExpanded = true
-    local.isUsed  = true
+    local.isUsed     = true
     if value.isValue() and value.flags & .Checked
     {
         body.checked.add(addPath(body, 0, cast(u32, body.locals.count)))
@@ -887,7 +889,7 @@ func nextMixin(body: *Body, node: NodeId, start: u64)->u64
     {
     case .MemberAccessExpr:     callee = tree.child(callee, Slot.MemberAccessExpr.Name)
     case .AutoMemberAccessExpr: callee = tree.child(callee, Slot.AutoMemberAccessExpr.Name)
-    default:                    break
+    default: break
     }
 
     let name = tree.kindOf(callee) == .Identifier ? body.nameOf(callee) : 0_u32
@@ -946,9 +948,9 @@ func captureNames(body: *Body, node: NodeId, container: SymbolId)
     {
         // A value that is known has no place in a function.
         let isKept = local.value.kind == .Code or local.value.isKnown() and local.value.flags & (OperandFlags.Constant | .Parameter)
-        local.isOuter = not isKept
-        local.isOwner = false
-        local.isUsed  = true
+        local.isOuter         = not isKept
+        local.isOwner         = false
+        local.isUsed          = true
         body.locals[i].isUsed = body.locals[i].isUsed or isKept
     }
 
@@ -1016,7 +1018,7 @@ func openCapture(body: *Body, info: FunctionInfo)
     body.expansions.add(first)
     for ref item, j in body.expansions
     {
-        item.caller = item.caller == 0 and j != last ? last : item.caller
+        item.caller         = item.caller == 0 and j != last ? last : item.caller
         item.site.expansion = item.site.expansion == 0 ? last : item.site.expansion
 
         // Whatever leaves the code around can only leave this function.
@@ -1036,7 +1038,7 @@ func openCapture(body: *Body, info: FunctionInfo)
     }
 
     // An error in the code of a macro tells where the macro was called.
-    program.expansion = known.number
+    program.expansion  = known.number
     body.expansions[0] = Expansion{
         function: body.function,
         unit: body.unit,
@@ -1053,7 +1055,17 @@ func rejectOuter(body: *Body, index: u32, node: NodeId)->Operand
 {
     let local   = ref body.locals[index - 1]
     let id      = local.isParam and local.isExpanded ? DiagnosticId.SemaErrLocalFunctionExpansionParameter : .SemaErrLocalFunctionOuterScopeVariable
-    return body.reject(id, node, {"sym", body.program.names.get(local.name)})
+    let name    = body.program.names.get(local.name)
+    let isMacro = id == .SemaErrLocalFunctionExpansionParameter
+    let token   = local.token
+    body.report(id, node, {"sym", name})
+    if not isMacro and token != NoToken
+    {
+        noteFunction(body, body.program.function(body.function))
+        body.program.reportToken(body.unit, .SemaNoteCaptureSourceDeclaredHere, token, {"sym", name})
+    }
+
+    return Operand.error()
 }
 
 // Adds to an error the calls to the macros whose code it is in.
@@ -1067,10 +1079,10 @@ func noteExpansions(program: *Program)
             return
         }
 
-        let call   = program.expansionCalls[next - 1]
-        let info   = ref program.functions[call.function]
-        let what   = info.attributes.flags & .Mixin ? "mixin" : "macro"
-        let name   = program.names.get(program.symbols[info.symbol].name)
+        let call        = program.expansionCalls[next - 1]
+        let info        = ref program.functions[call.function]
+        let what        = info.attributes.flags & .Mixin ? "mixin" : "macro"
+        let name        = program.names.get(program.symbols[info.symbol].name)
         var first, last = 0_u32
         program.extentOf(call.unit, call.node, ref first, ref last)
         program.note(call.unit, .SemaNoteExpansionInvokedHere, first, last, {"what", what}, {"sym", name})

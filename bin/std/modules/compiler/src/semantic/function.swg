@@ -97,7 +97,10 @@ func lowerFunction(program: *Program, index: u32)
 {
     resolveSignature(program, index)
     let info = deref program.function(index)
-    if info.bodyState != .Waiting or info.kind == .Host or info.kind == .Foreign or info.kind == .Prototype
+    if info.bodyState != .Waiting or
+       info.kind == .Host or
+       info.kind == .Foreign or
+       info.kind == .Prototype
     {
         return
     }
@@ -149,8 +152,10 @@ func lowerFunction(program: *Program, index: u32)
     let isWhere = tree.kindOf(info.node) == .ConstraintBlock
     let node    = isWhere
                   ? info.node
-                  : isEntry ? tree.slot(info.node, 0) : tree.child(info.node, Slot.FunctionDecl.Body)
-    let isShort   = not isEntry and tree.node(info.node).flags & NodeFlag.FuncShort != 0
+                  : isEntry ? tree.slot(info.node, 0) : bodyOf(program, info)
+    let isShort = info.isLambda
+                  ? tree.kindOf(node) != .EmbeddedBlock
+                  : not isEntry and tree.node(info.node).flags & NodeFlag.FuncShort != 0
     let hadErrors = program.errors
     var body      = Body{
         program: program,
@@ -307,8 +312,6 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
     builder.start(name.toString(), type)
     body.resultAddress = inMemory ? builder.newValue(.I64) : NoValue
 
-    body.errorAddress = info.isFallible ? builder.newValue(.I64) : NoValue
-
     // Parameters are the first values: all of them are made before any other instruction.
     let first = body.locals.count
     for i in info.paramCount
@@ -338,6 +341,9 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         local.isParam = true
         local.isUsed  = param.name == 0 or param.isMe or param.type == Native.Invalid
     }
+
+    // It comes last, so that a function that cannot fail can be called as one that can.
+    body.errorAddress = info.isFallible ? builder.newValue(.I64) : NoValue
 
     builder.target.paramCount = cast(u32, builder.target.values.count)
     for i in first until body.locals.count
@@ -395,9 +401,9 @@ private func closeFunction(body: *Body, info: FunctionInfo)
     if body.returnType != Native.Void and body.returnType != Native.Invalid
     {
         let program = body.program
-        let type    = body.tree().child(info.node, Slot.FunctionDecl.ReturnType)
+        let type    = resultNodeOf(program, info)
         let name    = program.names.get(program.symbols[info.symbol].name)
-        body.report(.SemaErrMissingReturn, type != 0 ? type : info.node, {"sym", name}, {"requested-type", program.typeName(body.returnType)})
+        body.report(.SemaErrMissingReturn, type != 0 ? type : info.isLambda ? bodyOf(program, info) : info.node, {"sym", name}, {"requested-type", program.typeName(body.returnType)})
         body.builder.trap(.Unreachable)
         return
     }

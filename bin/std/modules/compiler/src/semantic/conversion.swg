@@ -608,27 +608,50 @@ func findBase(program: *const Program, type, base: TypeId, offset: *u64, depth =
 
 private func planToFunction(program: *const Program, source, target: TypeId)->CastPlan
 {
-    let types   = ref program.types
-    let from    = types.get(source)
-    let result  = types.get(target)
-    let isAlike = from.flags & .Native == result.flags & .Native
-    if from.kind != .Function or
-       not isAlike or
-       from.count != result.count or
-       from.element != result.element
+    let types  = ref program.types
+    let from   = types.get(source)
+    let result = types.get(target)
+    return from.flags & .Fail and not (result.flags & .Fail) or not hasSameSignature(types, source, target)
+           ? refuse()
+           : plan(.Retype)
+}
+
+// Returns whether two function types have the same parameters and result, whatever the names of the
+// parameters are and whether a call can fail.
+func hasSameSignature(types: *const TypeTable, left, right: TypeId)->bool
+{
+    // A name inside the type of a parameter changes nothing either.
+    func isAlike(types: *const TypeTable, left, right: TypeId)->bool
     {
-        return refuse()
+        let a = types.get(left)
+        let b = types.get(right)
+        return left == right or
+               a.kind == .Function and
+               (a.flags ^ b.flags) & (TypeFlags.Maybe | .Fail) == .Zero and
+               hasSameSignature(types, left, right)
+    }
+
+    let from   = types.get(left)
+    let result = types.get(right)
+    if from.kind != .Function or
+       result.kind != .Function or
+       from.strict != result.strict or
+       (from.flags ^ result.flags) & .Native != .Zero or
+       from.count != result.count or
+       not isAlike(types, from.element, result.element)
+    {
+        return false
     }
 
     for i in from.count
     {
-        if types.paramOf(source, i) != types.paramOf(target, i)
+        if not isAlike(types, types.paramOf(left, i), types.paramOf(right, i))
         {
-            return refuse()
+            return false
         }
     }
 
-    return plan(.Retype)
+    return true
 }
 
 // Returns whether `value` is accepted for a `target`, its constant value included.

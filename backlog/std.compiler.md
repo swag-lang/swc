@@ -200,9 +200,16 @@ in the `compiler.*` files.
   had never linked there. One fault was in the module: the text of the Windows runtime had an unused parameter,
   which the analysis refuses. `lowerRuntime` only asserts that its text has no error, so `swcs` in Release hid it.
 - Evidence: on 2026-12-23, on almost the same sources, `swcs suite` passes 401 sources of `bin/unittests/jit` on
-  Windows 11 and 405 on Linux. The names of the sources that differ were not recorded.
-- Next, on Windows: list the sources of `bin/unittests/jit` that pass on Linux and not there, with the first
-  message of each.
+  Windows 11 and 405 on Linux.
+- Evidence: on 2026-12-23, Windows 11 and Ubuntu 24.04 compared on the same sources. Four sources pass on Linux
+  only, and none on Windows only. All four hold `#global if #os == Swag.TargetOs.Windows`, so Linux passes them
+  without reading them. No source that both systems compile gives two results.
+- Evidence: `functions/call_constexpr_foreign.swg:10:15`, `callback_windows.swg:60:27` and `foreign_link.swg:9:20`
+  give `sema_err_compiler_error`, `it calls a function that only the running program has`: each calls a foreign
+  function at compile time. `foreign.swg:34:20` is refused with `the call of a foreign function that does not follow
+  the C convention is not supported yet by this compiler`: the default convention of `Swag.Foreign`, at compile time.
+- Next: load the library of a foreign function when the compile-time evaluation calls it, on both systems. Then
+  let the suite count apart a source that its `#global if` leaves out.
 - Done when: the tests of the module pass on Windows in Release and in `devmode`, the same sources pass on both
   systems, and a trap in JIT code returns to the host on Windows 11.
 - Related: std.compiler.010
@@ -213,7 +220,9 @@ in the `compiler.*` files.
   Windows program builds a second generation, which builds an identical third one.
 - Evidence: on 2026-12-23, on Windows 11, the `swcs` that `swc` builds makes a first generation, and the first,
   the second and the third generations are identical files. Each build takes 0.5 s.
-- Next: add this check to the repository health campaign.
+- Evidence: the `swcs` that swc builds is not equal to its next generations. Its evaluation at compile time uses the
+  code that swc generates, so it repeats the defect of compiler.codegen.060, and its first generation does not.
+- Next: add this check to the repository health campaign, and run the suites with the first generation too.
 - Done when: the second and the third generation are identical files on each host, and that check is
   part of the repository health campaign.
 - Evidence: the module uses only what `core` and the language offer, so it is its own first large

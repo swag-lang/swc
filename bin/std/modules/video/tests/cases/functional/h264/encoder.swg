@@ -95,17 +95,6 @@ private impl Nv12Frame
         }
     }
 
-    mtd encoderTint(deltaU, deltaV: s32)
-    {
-        let start = cast(u64, .width) * cast(u64, .height)
-        for index in (.bytes.count - start) / 2
-        {
-            let offset = start + index * 2
-            .bytes[offset]     = cast(u8, cast(s32, .bytes[offset]) + deltaU)
-            .bytes[offset + 1] = cast(u8, cast(s32, .bytes[offset + 1]) + deltaV)
-        }
-    }
-
     mtd encoderChangeFirstChroma(delta: s32 = 1)
     {
         let start = cast(u64, .width) * cast(u64, .height)
@@ -159,8 +148,8 @@ private impl Nv12Frame
     let base     = expect encoderFrame(32, 32)
     var tint     = expect encoderFrame(32, 32)
     var reversed = expect encoderFrame(32, 32)
-    tint.encoderTint(1, -1)
-    reversed.encoderTint(-1, 1)
+    tint.tintChroma(1, -1)
+    reversed.tintChroma(-1, 1)
     var encoder = expect H264.Encoder.create(32, 32)
     var writer  = expect Mp4.FragmentedWriter.create(path, 32, 32, 90_000, encoder.decoderConfig())
     let key     = expect encoder.encode(ref base, 0, 3_000)
@@ -191,7 +180,7 @@ private impl Nv12Frame
     let base       = expect h264TiledFrame(32, 32, 0)
     var mixed      = expect h264TiledFrame(32, 32, 1)
     var nonuniform = expect h264TiledFrame(32, 32, 1)
-    mixed.encoderTint(2, -2)
+    mixed.tintChroma(2, -2)
     nonuniform.encoderChangeFirstChroma()
     var encoder = expect H264.Encoder.create(32, 32)
     var writer  = expect Mp4.FragmentedWriter.create(path, 32, 32, 90_000, encoder.decoderConfig())

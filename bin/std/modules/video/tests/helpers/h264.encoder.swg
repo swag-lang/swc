@@ -132,3 +132,18 @@ impl Nv12Frame
         }
     }
 }
+
+impl Nv12Frame
+{
+    // Adds `deltaU` and `deltaV` to every chroma sample.
+    mtd tintChroma(deltaU, deltaV: s32)
+    {
+        let start = cast(u64, .width) * cast(u64, .height)
+        for index in (.bytes.count - start) / 2
+        {
+            let offset = start + index * 2
+            .bytes[offset]     = cast(u8, cast(s32, .bytes[offset]) + deltaU)
+            .bytes[offset + 1] = cast(u8, cast(s32, .bytes[offset + 1]) + deltaV)
+        }
+    }
+}

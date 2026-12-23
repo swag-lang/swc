@@ -52,15 +52,7 @@ using Core, Core.Errors, Pixel
     Swag.require(sps.sampleAspectWidth == 768 and sps.sampleAspectHeight == 512)
 }
 
-private func assertInvalidPocLsbMinus4(payload: [..] const u8)
-{
-    var reader: BitReader
-    reader.init(payload)
-    var sps: Hevc.Sps
-    requireError(try sps.read(ref reader), Errors.InvalidFormatError)
-}
-
-private func assertInvalidSpsCrop(payload: [..] const u8)
+private func assertInvalidSps(payload: [..] const u8)
 {
     var reader: BitReader
     reader.init(payload)
@@ -225,8 +217,8 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
     expect valid.read(ref validReader)
     Swag.require(valid.valid and valid.log2MaxPocLsb == 8)
 
-    assertInvalidPocLsbMinus4(PocLsbTooWide)
-    assertInvalidPocLsbMinus4(PocLsbOverflow)
+    assertInvalidSps(PocLsbTooWide)
+    assertInvalidSps(PocLsbOverflow)
 }
 
 // The conformance window is rejected before oversized crop values can wrap picture dimensions.
@@ -243,8 +235,8 @@ private func assertInvalidTilePps(payload: [..] const u8, widthInCtbs, heightInC
                                       0xE6, 0x80, 0x80, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x0C,
                                       0x84]
 
-    assertInvalidSpsCrop(CropLeftOverflow)
-    assertInvalidSpsCrop(CropTopOverflow)
+    assertInvalidSps(CropLeftOverflow)
+    assertInvalidSps(CropTopOverflow)
 }
 
 // Prediction-weight chroma offsets stay in their eight-bit syntax domain for Main 10. The

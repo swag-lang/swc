@@ -32,17 +32,6 @@ func requireStressPicture(source: *const Nv12Frame, decoded: *const PlanarFrame)
 
 private impl Nv12Frame
 {
-    mtd stressTint(deltaU, deltaV: s32)
-    {
-        let start = cast(u64, .width) * cast(u64, .height)
-        for index in (.bytes.count - start) / 2
-        {
-            let offset = start + index * 2
-            .bytes[offset]     = cast(u8, cast(s32, .bytes[offset]) + deltaU)
-            .bytes[offset + 1] = cast(u8, cast(s32, .bytes[offset + 1]) + deltaV)
-        }
-    }
-
     mtd stressSparseChroma(delta: s32)
     {
         let width = cast(u64, .width)
@@ -205,7 +194,7 @@ private impl Nv12Frame
     defer discard catch File.delete(path)
     let base   = expect h264TiledFrame(1920, 1080, 0)
     var tinted = expect h264TiledFrame(1920, 1080, 0)
-    tinted.stressTint(1, -1)
+    tinted.tintChroma(1, -1)
     var encoder = expect H264.Encoder.create(1920, 1080)
     var writer  = expect Mp4.FragmentedWriter.create(path, 1920, 1080, 90_000, encoder.decoderConfig())
     let key     = expect encoder.encode(ref base, 0, 1_500)

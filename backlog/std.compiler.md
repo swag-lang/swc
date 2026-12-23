@@ -231,10 +231,15 @@ in the `compiler.*` files.
 
 ### std.compiler.020 — Ship this compiler and retire the C++ sources
 
-- Next: run every suite, every application and `bench/` with both compilers, and record the build
-  time, the peak memory and the speed of the programs of each.
-- Done when: `bin/published/` holds this compiler for one release without a return to the previous
-  one, and `src/` is removed with its tools and its rules in `.agents/skills/`.
+- Evidence: decision of the owner: `master` moves to `swcs` as soon as every application of `bin/apps` works when
+  `swcs` compiles it, tried on Linux first. Debug information, `new`, `fix`, `info`, `smoke`, the sanity analysis
+  and the wording of the errors can follow the switch. `swagvault` and `swagscope` start, draw their first window
+  and end properly under Xvfb. `swagcapture` waits for std.compiler.031.
+- Next: run the tests of the three applications and of `std`, build them for Windows, then point `tools/tool.py`
+  at `swcs`. Decide where the first `swcs` comes from once `src/` is gone, since the repository holds no
+  executable: a release of the repository can hold one for each system.
+- Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and
+  a clean checkout builds `swcs` and every workspace.
 - Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019
 
 ### std.compiler.022 — Report the errors that need the values of a program
@@ -339,3 +344,22 @@ in the `compiler.*` files.
 - Next: make the lowering of the first part cheaper.
 - Done when: the window of `chess.swgs` is drawn less than 500 ms after a change.
 - Related: std.compiler.022, std.compiler.023, std.compiler.024
+
+### std.compiler.031 — Give a macro parameter the type that its argument proves
+
+- Evidence: `bin/apps/modules/swagcapture/src/forms/formimage.swg:99` gives a value that is never null to a
+  parameter `maybe *void` of `visitPixels`, and casts it in the block. `swc` accepts the cast; `swcs` asks for `try`.
+- Next: merge the correction, which exists in the tree of its author.
+- Done when: `swcs build -w bin/apps -m swagcapture` succeeds without a change in the application.
+- Related: std.compiler.020
+
+### std.compiler.032 — Say what ends the global variables of a program
+
+- Evidence: neither compiler runs `opDrop` for a global variable. The runtime has `__dropGlobalVariables`, which
+  reads `Swag.globalsToDrop()`, but nothing calls it, and the reference only promises the `#drop` functions. `swcs`
+  ran them after every `#drop` until it broke the end of the applications: `Application.opDrop` hid its windows
+  after `gui` had closed its connection.
+- Next: choose one rule. Either remove `Swag.globalsToDrop()` and state that `#drop` is the only end, or run
+  `opDrop` module by module, the importing module first, each one after its own `#drop`.
+- Done when: the reference states the rule, and a test has a global variable whose type has `opDrop` in two modules.
+- Related: std.compiler.020

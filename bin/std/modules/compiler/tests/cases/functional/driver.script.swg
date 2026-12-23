@@ -32,8 +32,8 @@ const Library = """
     work.require("--nothing a.swgs", "error[cmd_err_invalid_arg]: unknown command-line argument '--nothing'\nhelp: run 'help <command>' to list the options for the command\n")
 }
 
-// A script imports modules as a `module.swg` does. Their global variables end with the program, even when only the
-// body of a function uses them.
+// A script imports modules as a `module.swg` does. Their global variables end without `opDrop`, as those of the
+// script.
 #test
 {
     var work: DriverWorkspace
@@ -46,8 +46,8 @@ const Library = """
         """)
     work.add("b.swgs", "#import(\"lib\", location: \"modules\")\n#main { Lib.hidden() }\n")
     work.add("c.swgs", "#import(\"other\", location: \"modules\")\n#main { }\n")
-    work.require("a.swgs", "42\ndrop 21\nexit 0\n")
-    work.require("run -f a.swgs -s -e interpreter", "42\ndrop 21\nexit 0\n")
+    work.require("a.swgs", "42\nexit 0\n")
+    work.require("run -f a.swgs -s -e interpreter", "42\nexit 0\n")
     let refused = work.run("b.swgs")
     Swag.require(Utf8.contains(cast([..] const u8, refused), "'hidden'") and refused.toString().count != 0, refused.toString())
     let missing = work.run("c.swgs")

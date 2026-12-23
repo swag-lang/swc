@@ -88,15 +88,21 @@
     expectOutput(source, "4.0 0.00000018 4.0")
 }
 
+// The slices and the `any` of an error stay views, and its texts are copied.
 #test
 {
     let source =
-        """struct E2 { a: [..] const s32 }
-           func f1() fail { var x = [1,2,3]; x[0] = 4; fail E2{x} }
-           #main { catch f1() {} }"""
-    let expected =
-        """2:50 sema_err_not_supported: a slice or an 'any' that is not constant in an error value is not supported yet by this compiler"""
-    expectMessages(source, expected)
+        """struct E2 { a: [..] const s32, what: maybe any, text: string }
+           var Kept: [3] s32 = [1, 2, 3]
+           func f1(list: [..] const s32, what: any) fail { fail E2{list, what, "t"} }
+           #main
+           {
+               catch { try f1(Kept, Kept[2]) } as error
+               {
+                   if error is E2 as e { Swag.print(e.a.count, e.a[1], " ", unwrap e.what, e.text) }
+               }
+           }"""
+    expectOutput(source, "32 3t")
 }
 
 #test

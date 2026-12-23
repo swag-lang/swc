@@ -248,9 +248,13 @@ private func collectInto(program: *Program, owner: SymbolId, item: Postponed)
 // Evaluates `Name!{arguments}` that is not called.
 func evaluateSpecialized(body: *Body, node: NodeId)->Operand
 {
+    return specialize(body, evaluate(body, body.tree().child(node, Slot.GenericArgListExpr.What)), node)
+}
+
+// Gives the arguments of the node `node` to the generic struct `root`.
+func specialize(body: *Body, root: Operand, node: NodeId)->Operand
+{
     let tree = body.tree()
-    let what = tree.child(node, Slot.GenericArgListExpr.What)
-    let root = evaluate(body, what)
     if root.isError()
     {
         return root

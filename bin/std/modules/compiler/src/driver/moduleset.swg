@@ -298,6 +298,22 @@ private func modulePaths(directory: string)->Array!{String}
     return result
 }
 
+// Returns whether sources are those of a runtime, the directory `runtime` beside the standard library.
+func isRuntimeSource(paths: [..] const String)->bool
+{
+    for path in paths
+    {
+        let directory = Path.directoryName(path.toString()) orelse ""
+        let above     = Path.directoryName(directory) orelse ""
+        if Path.fileName(directory) != "runtime" or not Directory.exists(Path.combine(above, "std", "modules"))
+        {
+            return false
+        }
+    }
+
+    return paths.count != 0
+}
+
 // Returns the directory that holds the runtime and the standard library, from the ones where a program and its user are.
 //
 // It is one of those directories, one above them, or the `bin` of one of these. It is empty when there is none.

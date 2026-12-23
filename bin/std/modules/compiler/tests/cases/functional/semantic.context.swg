@@ -406,3 +406,24 @@
     let result  = lowerSources(sources.sources.toSlice())
     Swag.require(result.errorCount == 0)
 }
+
+// The program can report an error or a warning of the compiler, which does nothing once it runs.
+#test
+{
+    expectMessages("""func f(n: s32)->s32
+        {
+            Swag.compilerWarning("careful", #curlocation)
+            if n > 1 { Swag.compilerError("too big", #curlocation) }
+            return n
+        }
+        const A = #run f(1), B = #run f(2)
+        #main { Swag.print(A, B, f(3)) }""",
+                   """3:33 sema_warn_compiler_warning: compile-time warning: careful
+                      4:42 sema_err_compiler_error: compile-time error: too big""")
+    expectOutput("""func same(a, b: maybe string)->bool => Swag.stringCmp(a, b)
+        #main
+        {
+            Swag.compilerError("not reported", #curlocation)
+            Swag.print(same("ab", "ab"), same("ab", "ac"), same(null, ""), same(null, "a"))
+        }""", "truefalsetruefalse")
+}

@@ -235,13 +235,7 @@ func lowerFail(body: *Body, node: NodeId)
             return
         }
 
-        // A constant lives as long as the program. The rest can view what the function leaves.
-        if not value.isKnown() and viewsElements(program, value.type)
-        {
-            discard body.unsupported(valueNode, "a slice or an 'any' that is not constant in an error value")
-            return
-        }
-
+        // The texts are copied with the value. A slice and an `any` stay views of what they were made from.
         let word = body.builder.compute(.GlobalAddress, .I64, imm: describe(program, value.type))
         if value.isKnown() or textsOf(program, value.type, 0) == 0
         {
@@ -263,35 +257,6 @@ func lowerFail(body: *Body, node: NodeId)
     }
 
     leaveFailed(body, state)
-}
-
-// Returns whether a value of type `type` holds a slice or an `any`.
-private func viewsElements(program: *const Program, type: TypeId)->bool
-{
-    let record = program.types.get(type)
-    switch record.kind
-    {
-    case .Slice, .Any:
-        return true
-
-    case .Array:
-        return viewsElements(program, record.element)
-
-    case .Struct, .Record:
-        let layout = program.types.structOf(type)
-        for i in layout.fieldCount
-        {
-            if viewsElements(program, program.types.fields[layout.firstField + i].type)
-            {
-                return true
-            }
-        }
-
-        return false
-
-    default:
-        return false
-    }
 }
 
 // Returns which words of an error value of type `type` are the address of a string, one bit each.
@@ -362,8 +327,8 @@ func lowerTexts(program: *Program, index: u32)
     program.function(index).bodyState     = .Done
 }
 
-// Returns the type `Swag.Error`.
-private func errorType(program: *Program)->TypeId => libraryType(program, "Error")
+// Returns the type that holds an error in flight, which is `Swag.Error` without the sources of the runtime.
+private func errorType(program: *Program)->TypeId => libraryType(program, program.hasRuntime ? "__Failure" : "Error")
 
 // Returns a type the compiler declares in the `Swag` namespace.
 func libraryType(program: *Program, name: string)->TypeId
@@ -438,7 +403,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     body.errors.removeBack()
     let hasFailure = body.failures != failures
     body.failures = failures
-    var isWrong = value.isError()
+    var isWrong   = value.isError()
     let isAssumed = guard.word == .KwdAssume and tree.kindOf(insideParens(tree, guard.operand)) == .CastExpr
     if not isWrong and not hasFailure and not isAssumed
     {

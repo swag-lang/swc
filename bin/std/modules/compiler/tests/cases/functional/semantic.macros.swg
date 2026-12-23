@@ -1035,3 +1035,24 @@
            }"""
     expectOutput(source, "nH")
 }
+
+// The arguments of a mixin come before the names of the runtime, such as the attribute `Swag.Offset`.
+#test
+{
+    let source =
+        """#[Swag.Mixin]
+           func pick!{V, Offset: u64}(target: *V, list: *const ([4] V)) { deref target += (deref list)[Offset + 1] }
+           #[Swag.Macro]
+           func guarded!{what: Swag.SafetyWhat}()->bool => #safety(what)
+           #[Swag.Safety(.Math, false)]
+           func none()->bool => guarded!{Swag.SafetyWhat.Math}()
+           #main
+           {
+               var sum = 0
+               let list: [4] s32 = [1, 2, 3, 4]
+               pick!{s32, 0}(ref sum, ref list)
+               pick!{s32, 2}(ref sum, ref list)
+               Swag.print(sum, " ", guarded!{Swag.SafetyWhat.Math}(), " ", none())
+           }"""
+    expectOutput(source, "6 true false")
+}

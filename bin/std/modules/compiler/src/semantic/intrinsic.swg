@@ -3,6 +3,15 @@
 
 using Core
 
+// Compares two strings. A null one is equal to an empty one.
+private func lowerStringCmp(body: *Body, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
+{
+    let type  = body.program.types.withFlags(Native.String, .Maybe)
+    let left  = convert(body, values[0], type, list[0])
+    let right = convert(body, values[1], type, list[1])
+    return left.isError() or right.isError() ? Operand.error() : callLibrary(body, "equalTexts", [left, right], node)
+}
+
 // Checks a call written `Swag.name(...)` and writes the code it stands for.
 func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
@@ -11,7 +20,16 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     let list   = isWide
                  ? tree.childList(node, Slot.IntrinsicCallExpr.Arguments)
                  : tree.childList(node, Slot.IntrinsicCall.Arguments)
-    let kind     = IntrinsicKind.fromName(body.program.tokenText(body.unit, tree.node(node).token))
+    let kind  = IntrinsicKind.fromName(body.program.tokenText(body.unit, tree.node(node).token))
+    let known = runtimeFunction(body.program, kind, body.program.tokenText(body.unit, tree.node(node).token))
+    if known != 0
+    {
+        var site = CallSite{node: node, calleeNode: node, destination: body.destination}
+        body.destination = {}
+        addValues(body, ref site, list)
+        return callFunctions(body, known, 0, ref site)
+    }
+
     let isJudged = kind == .Assert or kind == .Require
     body.destination = {}
     if isJudged
@@ -98,6 +116,9 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .X64CpuId, .X64ReadXcr0:                                               return lowerCpu(body, kind, node, list, ref values)
     case .MulWide:                                                              return lowerMulWide(body, node, list, ref values)
     case .GetContext, .SetContext, .ProcessInfo, .Args, .Jit, .RtFlags, .Panic: return lowerContext(body, kind, node, list, ref values)
+    case .Compiler, .Modules, .GlobalsToDrop where body.program.hasRuntime:     return lowerContext(body, kind, node, list, ref values)
+    case .CompilerError, .CompilerWarning:                                      return lowerContext(body, kind, node, list, ref values)
+    case .StringCmp:                                                            return lowerStringCmp(body, node, list, ref values)
     default:                                                                    return body.unsupported(node, "this intrinsic")
     }
 }

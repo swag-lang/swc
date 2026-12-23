@@ -340,6 +340,12 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
     var found = findName(body, name)
     if found.symbol == 0 and found.owner == Native.Invalid
     {
+        let outside = evaluateOutside(body, node)
+        if outside.kind != .Nothing
+        {
+            return outside
+        }
+
         // Every source sees the names of the runtime.
         discard loadReflection(body.program)
         found = findName(body, name)
@@ -354,8 +360,7 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
         return foundOperand(body, found, node)
     }
 
-    let outside = evaluateOutside(body, node)
-    if outside.kind == .Nothing and body.bareEnum != Native.Invalid
+    if body.bareEnum != Native.Invalid
     {
         completeType(body.program, body.bareEnum)
         let value = enumValue(body.program, body.bareEnum, name)
@@ -365,9 +370,7 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
         }
     }
 
-    return outside.kind != .Nothing
-           ? outside
-           : body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
+    return body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
 }
 
 // Evaluates a field of the receiver named alone.
@@ -528,6 +531,12 @@ private func evaluateMember(body: *Body, node: NodeId)->Operand
         return left
     }
 
+    if tree.kindOf(name) == .GenericArgListExpr
+    {
+        let what = tree.child(name, Slot.GenericArgListExpr.What)
+        return specialize(body, memberOf(body, left, what, node), name)
+    }
+
     if tree.kindOf(name) != .Identifier
     {
         return body.unsupported(name, "this member access")
@@ -624,6 +633,7 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
         builder.jump(after)
         builder.begin(after)
         restoreFacts(body, ref facts)
+        forgetChanged(body, inner, other)
         return value
     }
 
@@ -642,6 +652,7 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
     body.store(result, kept)
     builder.jump(after)
     restoreFacts(body, ref facts)
+    forgetChanged(body, inner)
     builder.begin(absent)
     if result.kind == .Place
     {
@@ -666,6 +677,7 @@ private func evaluateChain(body: *Body, chain, other: NodeId, expected: TypeId)-
 
     builder.begin(after)
     restoreFacts(body, ref facts)
+    forgetChanged(body, inner, other)
     return isWrong ? Operand.error() : result
 }
 
@@ -758,7 +770,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         let field = fieldOf(body, subject, name, node)
         if field.kind != .Nothing
         {
-            return subject.path == 0 ? field : withPath(body, field, findPath(body, subject.path, name))
+            return subject.path == 0 ? field : withPath(body, field, pathOfField(body, subject.path, name))
         }
 
         if kind == .Struct
@@ -1244,7 +1256,7 @@ private func bufferOf(body: *Body, value: Operand, node: NodeId)->Operand
     let isString = record.kind == .String
     let element  = isString or isText ? Native.U8 : TypeTable.isDynamic(record.kind) ? Native.Void : record.element
     let isConst  = isString or isText or record.flags & .Const
-    let type     = types.blockPointerTo(element, (isConst ? TypeFlags.Const : TypeFlags.Zero) | (record.flags & .Maybe))
+    let type     = types.blockPointerTo(element, (isConst ? TypeFlags.Const : TypeFlags.Zero) | (types.get(provenType(body, value)).flags & .Maybe))
     if value.kind == .Data
     {
         return Operand.data(type, value.bits)
@@ -1990,6 +2002,7 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
     let leftEnds = setAside(body, mark)
     let thenEnd  = builder.addBlock()
     builder.jump(thenEnd)
+    let passed = saveFacts(body)
     restoreFacts(body, facts)
     body.isConstant = wasConstant and not (known.isKnown() and known.bits != 0)
     builder.begin(onElse)
@@ -1998,7 +2011,8 @@ private func evaluateConditional(body: *Body, node: NodeId, expected: TypeId)->O
     let hint   = expected != 0 or left.isError() or isBare ? expected : left.type
     var right  = proven(body, body.detach(evaluateGivenItem(body, elseNode, hint)))
     body.isConstant = wasConstant
-    restoreFacts(body, facts)
+    mergeFacts(body, passed)
+    mergeFacts(body, facts)
     if left.isError() or right.isError()
     {
         builder.jump(after)
@@ -2198,9 +2212,24 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
 
     case .CompilerSafety:
         var checks: SafetyChecks
-        return readChecks(program, body.unit, argument, ref checks)
-               ? Operand.boolean(body.checks & checks == checks)
-               : body.unsupported(argument, "this set of checks")
+        if not readChecks(program, body.unit, argument, ref checks)
+        {
+            // Another constant, such as the argument of a macro.
+            let value = evaluateConstant(body, argument, Native.Invalid, 0)
+            if value.isError()
+            {
+                return value
+            }
+
+            if not value.isKnown() or body.kindOf(value.type) != .Enum
+            {
+                return body.unsupported(argument, "this set of checks")
+            }
+
+            checks = cast(SafetyChecks, cast(u16, value.bits & 0xFFFF))
+        }
+
+        return Operand.boolean(body.checks & checks == checks)
 
     case .CompilerHasTag:
         return hasTag(body, argument)
@@ -2353,6 +2382,39 @@ private func isIncomplete(program: *Program, type: TypeId)->bool
 }
 
 // Tells whether the program has a tag. The only one known here is the order of bytes.
+// Returns whether the compiler gives a tag to every program, or to this one.
+private func isTag(program: *const Program, name: string)->bool
+{
+    switch name
+    {
+    case "Swag.Endian": return true
+    case "Swag.AllocatorSafety", "Swag.AllocatorDiagnostics": return program.isDevmode
+    default: return false
+    }
+}
+
+// Evaluates `#gettag(name, type, value)`, where the value is for a tag that does not exist.
+private func readTag(body: *Body, node: NodeId)->Operand
+{
+    let program = body.program
+    let list    = body.tree().childList(node, Slot.CompilerCall.Children)
+    let name    = convert(body, evaluateConstant(body, list[0], Native.Invalid, 0), Native.String, list[0])
+    let type    = resolveType(body, list[1])
+    if name.isError() or type == Native.Invalid
+    {
+        return Operand.error()
+    }
+
+    let other = convert(body, evaluateConstant(body, list[2], type, 0), type, list[2])
+    if other.isError() or not isTag(program, program.dataText(name))
+    {
+        return other
+    }
+
+    let value = program.dataText(name) == "Swag.Endian" ? program.stringOperand("little") : Operand.boolean(true)
+    return convert(body, value, type, node)
+}
+
 private func hasTag(body: *Body, argument: NodeId)->Operand
 {
     let value = evaluateConstant(body, argument, Native.Invalid, 0)
@@ -2362,7 +2424,7 @@ private func hasTag(body: *Body, argument: NodeId)->Operand
         return text
     }
 
-    return Operand.boolean(body.program.dataText(text) == "Swag.Endian")
+    return Operand.boolean(isTag(body.program, body.program.dataText(text)))
 }
 
 private func isDefined(body: *Body, node: NodeId)->Operand
@@ -2487,6 +2549,11 @@ private func offsetOf(body: *Body, node: NodeId)->Operand
 private func evaluateStringOf(body: *Body, node: NodeId)->Operand
 {
     let program = body.program
+    if body.operatorOf(node) == .CompilerGetTag
+    {
+        return readTag(body, node)
+    }
+
     if body.operatorOf(node) != .CompilerStringOf
     {
         return body.unsupported(node, "this compiler instruction")
@@ -2598,6 +2665,9 @@ private func evaluateCompilerLiteral(body: *Body, node: NodeId)->Operand
 
     case .CompilerOs:
         return namedConstant(body, node, "TargetOs", program.system == .Windows ? "Windows" : "Linux")
+
+    case .CompilerCommand:
+        return namedConstant(body, node, "CompilerCommand", program.hasTests ? "Test" : "Build")
 
     case .CompilerArch:
         return namedConstant(body, node, "TargetArch", "X86_64")

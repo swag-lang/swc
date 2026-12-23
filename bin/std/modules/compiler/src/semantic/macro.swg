@@ -387,7 +387,15 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
         body.builder.begin(chosen)
         applyFacts(body, code.condition, true)
         lowerStatement(body, code.node)
-        restoreFacts(body, ref facts)
+        if body.builder.isDead
+        {
+            restoreFacts(body, ref facts)
+        }
+        else
+        {
+            mergeFacts(body, ref facts)
+        }
+
         beginAfter(body.builder, after)
     }
     else if code.result == Native.Void

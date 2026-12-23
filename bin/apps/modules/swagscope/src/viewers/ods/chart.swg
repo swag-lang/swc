@@ -413,6 +413,12 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
                 chart.scatter = .LinesAndMarkers
             }
 
+            for style in styles where style.name == token.attribute("style-name") and not style.stroke
+            {
+                chart.frame = 0
+                break
+            }
+
             if (not chart.line and not bars and not scatter and not chart.area and not round) or token.empty
             {
                 return {}
@@ -420,6 +426,16 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
         }
         else if started
         {
+            if token.isElement("wall")
+            {
+                for style in styles where style.name == token.attribute("style-name") and style.fill
+                {
+                    // The grid lines of the painter would vanish on a wall of their own gray.
+                    chart.plotFill = style.fill == 0xFFD9D9D9 ? 0 : style.fill
+                    break
+                }
+            }
+
             if afterPlot and (token.isElement("line") or token.isElement("frame"))
             {
                 var callout: Xlsx.ChartCallout

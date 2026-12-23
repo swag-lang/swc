@@ -306,17 +306,16 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 - Evidence: a long capture shows its first picture from its first 8 MiB, and a background pass indexes
   the rest. A seek past the part already read waits for that pass, which on a network share costs
-  the reading time of everything before the target. HE-AAC sound plays its AAC-LC core when the
-  stream signals the extension implicitly, and is left out when it does so explicitly. TrueHD tracks
-  that interleave AC-3, and AAC that FFmpeg stores as private data in `.m2ts`, are not offered. The
-  second MPEG audio track of `xdcam8mp2-1s_small.ts` and of the program stream `t.mpg` is missing too. A
-  program that changes its sequence parameters or picture track plays up to the change in a long
-  file, and fails to open in a short one.
+  the reading time of everything before the target. TrueHD tracks that interleave AC-3, and AAC that
+  FFmpeg stores as private data in `.m2ts`, are not offered. The second MPEG audio track of
+  `xdcam8mp2-1s_small.ts` and of the program stream `t.mpg` is missing too. A program that changes its
+  sequence parameters or picture track plays up to the change in a long file, and fails to open in a
+  short one.
 - Next: decode a picture near a wanted time from the clock references around it, before its rank is
   known. Then start a new decoder where the sequence parameters change.
 - Done when: a capture of several gigabytes shows a picture near its end without a full read, and a
   recording that changes its sequence parameters plays through.
-- Related: std.video.038, std.video.049, std.video.053, std.audio.022
+- Related: std.video.038, std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 

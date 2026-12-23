@@ -216,6 +216,68 @@ impl Gradient
 
 impl Gradient
 {
+    // The gradient as an SVG definition named `paint`, in the coordinates of a box of `size`.
+    mtd const svg(size: Math.Vector2)->String
+    {
+        func stop(offset: f32, color: string)->String => Format.toString("<stop offset=\"%{f4}\" stop-color=\"#%\"/>", offset / 100, color)
+
+        if .start.isEmpty() or .end.isEmpty()
+        {
+            return {}
+        }
+
+        let first  = scaledColor(.start.toString(), .startIntensity)
+        let second = scaledColor(.end.toString(), .endIntensity)
+        var result: #returntype
+        switch .kind.toString()
+        {
+        case "linear", "axial":
+            let turn   = (180 - .angle) * Math.ConstF32.Pi / 180
+            let sine   = Math.sin(turn)
+            let cosine = Math.cos(turn)
+            let half   = (Math.abs(size.x * sine) + Math.abs(size.y * cosine)) / 2
+            result = Format.toString("<defs><linearGradient id=\"paint\" gradientUnits=\"userSpaceOnUse\" x1=\"%{f3}\" y1=\"%{f3}\" x2=\"%{f3}\" y2=\"%{f3}\">",
+                                     size.x / 2 - sine * half,
+                                     size.y / 2 + cosine * half,
+                                     size.x / 2 + sine * half,
+                                     size.y / 2 - cosine * half)
+            if .kind == "linear"
+            {
+                result += stop(0, first)
+                result += stop(.border, first)
+                result += stop(100, second)
+            }
+            else
+            {
+                result += stop(.border / 2, second)
+                result += stop(50, first)
+                result += stop(100 - .border / 2, second)
+            }
+
+            result += "</linearGradient></defs>"
+
+        case "radial":
+            let radius = Math.sqrt(size.x * size.x + size.y * size.y) / 2
+            result = Format.toString("<defs><radialGradient id=\"paint\" gradientUnits=\"userSpaceOnUse\" cx=\"%{f3}\" cy=\"%{f3}\" r=\"%{f3}\">",
+                                     size.x * .centerX / 100,
+                                     size.y * .centerY / 100,
+                                     radius)
+            result += stop(0, second)
+            result += stop(100 - .border, first)
+            result += "</radialGradient></defs>"
+        }
+
+        return result
+    }
+
+    mtd const middle()->String
+    {
+        return mixedColor(scaledColor(.start.toString(), .startIntensity), scaledColor(.end.toString(), .endIntensity), 0.5)
+    }
+}
+
+impl Gradient
+{
     // HtmlView paints only linear gradients, so the square, rectangular, radial and ellipsoid forms
     // are stacked polygons from the outer start color to the inner end color, laid out as Impress
     // does: the square keeps its larger side, the rotation widens the extent, and the border keeps

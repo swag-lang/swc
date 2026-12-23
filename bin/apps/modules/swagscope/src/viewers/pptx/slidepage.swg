@@ -122,56 +122,24 @@ impl SlidePage
                 {
                     inBodyStyle = not token.empty
                 }
-                else if inBodyStyle and (token.isElement("lvl1pPr") or token.isElement("lvl2pPr"))
+                else if inBodyStyle and drawingParagraphLevel(ref token) < 9
                 {
                     inBodyParagraphProperties = not token.empty
-                    bodyParagraphStyleLevel   = token.isElement("lvl1pPr") ? 0 : 1
-                    let style = result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel)
-                    if let marginLeft = token.attribute("marL")
-                    {
-                        style.marginLeft    = catch StrConv.toU64(marginLeft) orelse 0
-                        style.hasMarginLeft = true
-                    }
-
-                    if let indent = token.attribute("indent")
-                    {
-                        style.indent    = catch StrConv.toS64(indent) orelse 0
-                        style.hasIndent = true
-                    }
+                    bodyParagraphStyleLevel   = drawingParagraphLevel(ref token)
+                    result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel).readLayout(ref token)
                 }
-                else if inBodyParagraphProperties and token.isElement("buChar")
+                else if inBodyParagraphProperties and result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel).readBullet(ref token)
                 {
-                    let style = result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel)
-                    style.hasBulletSetting = true
-                    style.bullet = String.from(token.attribute("char") orelse "")
-                }
-                else if inBodyParagraphProperties and token.isElement("buNone")
-                {
-                    let style = result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel)
-                    style.hasBulletSetting = true
-                    style.bullet.clear()
-                }
-                else if inBodyParagraphProperties and token.isElement("buFont")
-                {
-                    let style = result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel)
-                    style.bulletFont    = String.from(token.attribute("typeface") orelse "")
-                    style.hasBulletFont = true
-                }
-                else if inBodyParagraphProperties and token.isElement("buSzPct")
-                {
-                    let style = result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel)
-                    style.bulletSizePercent    = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
-                    style.hasBulletSizePercent = true
+                    // The bullet is part of the level's style.
                 }
                 else if inBodyParagraphProperties and token.isElement("buClr")
                 {
                     inBulletColor = not token.empty
                 }
-                else if inBulletColor and (token.isElement("srgbClr") or token.isElement("schemeClr"))
+                else if inBulletColor and SlideTheme.isColorElement(ref token)
                 {
-                    let value = token.attribute("val") orelse ""
-                    let color = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
-                    if Package.isRgbHex(color)
+                    let color = theme.colorElement(ref token)
+                    if not color.isEmpty()
                     {
                         let style = result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel)
                         style.bulletColor    = color
@@ -258,7 +226,7 @@ impl SlidePage
 
                 backgroundRefStart = Swag.U64.Max
             }
-            else if token.kind == .End and (token.isElement("lvl1pPr") or token.isElement("lvl2pPr"))
+            else if token.kind == .End and drawingParagraphLevel(ref token) < 9
             {
                 inBodyParagraphProperties = false
             }
@@ -366,6 +334,11 @@ impl SlidePage
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
+        if images and images.simplified
+        {
+            result.simplify(SlideOmission.Picture)
+        }
+
         result.updateFittedWithOmissions()
         return result
     }
@@ -400,21 +373,15 @@ impl SlidePage
             }
         }
 
-        var masterImages        = try slideImageCatalog(parts, masterPath)
-        var layoutImages        = try slideImageCatalog(parts, layoutPath)
-        var master              = try SlidePage.parse(masterSource, ref theme, ref masterImages, pageWidth)
-        var layout              = try SlidePage.parse(layoutSource, ref theme, ref layoutImages, pageWidth)
-        var bodyParagraphStyles = master.bodyParagraphStyles
+        var masterImages = try slideImageCatalog(parts, masterPath)
+        var layoutImages = try slideImageCatalog(parts, layoutPath)
+        var master       = try SlidePage.parse(masterSource, ref theme, ref masterImages, pageWidth)
+        var layout       = try SlidePage.parse(layoutSource, ref theme, ref layoutImages, pageWidth)
         for ref shape in layout.shapes
         {
-            if let parent = shape.placeholderIn(master.shapes.toSlice())
+            if let parent = shape.placeholderIn(master.shapes.toSlice(), inMaster: true)
             {
                 shape.inherit(parent)
-            }
-
-            if shape.placeholderKind == "obj" and shape.placeholderIndex == 1
-            {
-                bodyParagraphStyles.merge(ref shape.paragraphStyles)
             }
         }
 
@@ -459,10 +426,10 @@ impl SlidePage
         else if result.backgroundRefIndex and result.backgroundRefIndex != 1000
         {
             let input = theme.transformedColor(result.backgroundRef, linearTintShade: true)
-            let fill  = cache.resolve(parts, themePath, themeSource, result.backgroundRefIndex, input, ref theme)
+            let fill  = cache.resolve(parts, themePath, themeSource, result.backgroundRefIndex, input, ref theme, {pageWidth, pageHeight})
             result.background = fill.color
             result.themeBackgroundHtml = fill.picture
-            backgroundOmitted = fill.color.isEmpty() and not fill.picture.toSlice().count
+            backgroundOmitted = fill.simplified or (fill.color.isEmpty() and not fill.picture.toSlice().count)
         }
 
         if result.background.isEmpty()
@@ -477,14 +444,15 @@ impl SlidePage
                 shape.inherit(parent)
             }
 
-            if let parent = shape.placeholderIn(master.shapes.toSlice())
+            if let parent = shape.placeholderIn(master.shapes.toSlice(), inMaster: true)
             {
                 shape.inherit(parent)
             }
 
             if not shape.fontSize
             {
-                shape.fontSize = shape.isTitle() ? theme.titleSize : theme.bodySize
+                // A text box takes the size of other text, not the size of the body placeholder.
+                shape.fontSize = shape.isTitle() ? theme.titleSize : shape.isBody() ? theme.bodySize : theme.otherSize
             }
 
             shape.applyMasterTextStyle(ref theme)
@@ -493,15 +461,17 @@ impl SlidePage
                 shape.textColor = theme.color("tx1")
             }
 
-            // The shape's own list style wins over what its layout and master give the body placeholder.
+            // The shape's own list style, which holds what its layout and master placeholders add, wins over
+            // the master's body text.
             var shapeStyles: SlideParagraphStyles
-            if shape.placeholderKind == "obj" and shape.placeholderIndex == 1
+            if shape.isBody()
             {
-                shapeStyles = bodyParagraphStyles
+                shapeStyles = master.bodyParagraphStyles
             }
 
             shapeStyles.merge(ref shape.paragraphStyles)
-            shape.applyParagraphStyles(ref shapeStyles, pageWidth, ref theme)
+            shape.applyFontFamily(ref theme)
+            shape.applyParagraphStyles(ref shapeStyles, pageWidth)
 
             if not shape.positioned and not shape.html.isEmpty()
             {
@@ -558,7 +528,8 @@ impl SlidePage
                 shape.textColor = theme.color("tx1")
             }
 
-            shape.applyParagraphStyles(null, pageWidth, ref theme)
+            shape.applyFontFamily(ref theme)
+            shape.applyParagraphStyles(ref shape.paragraphStyles, pageWidth)
 
             if not shape.positioned and not shape.html.isEmpty()
             {
@@ -643,7 +614,7 @@ impl SlidePage
         result.replace("</span>", "")
 
         // Paragraph spacing is part of the canvas; the text view spaces its own paragraphs.
-        for name in ["padding-top:", "padding-bottom:", "line-height:"]
+        for name in ["padding-top:", "padding-bottom:", "margin-top:", "margin-bottom:", "line-height:"]
         {
             var at = 0_u64
             while at < result.count
@@ -655,7 +626,7 @@ impl SlidePage
                     break
                 }
 
-                let end = Utf8.indexOf(source[at + found to], ';'_rune)
+                let end = Utf8.indexOf(source[at + found + name.count to], ';'_rune)
                 if end == Swag.U64.Max
                 {
                     break
@@ -663,7 +634,7 @@ impl SlidePage
 
                 var next: String
                 next   += source[0 until at + found]
-                next   += source[at + found + end + 1 to]
+                next   += source[at + found + name.count + end + 1 to]
                 result = next
                 at     += found
             }
@@ -735,6 +706,11 @@ impl SlidePage
                                       bounds.height / height * 100)
             let fontPixels = cast(f32, Math.clamp(shape.fontSize, 100_u32, 40000)) * cast(f32, shape.fontScale) / 100_000 / 100 * 96 / 72
             result += Format.toString("font-size:%{f4}vw;color:#%;", fontPixels / width * 100, shape.textColor)
+            if not shape.fontFamily.isEmpty()
+            {
+                result += Format.toString("font-family:'%';", shape.fontFamily)
+            }
+
             if shape.textBold
             {
                 result += "font-weight:700;"
@@ -751,6 +727,7 @@ impl SlidePage
                 result += Format.toString("--swag-line-height:%{f4};", lineHeight)
             }
 
+            let turned = shape.isTextTurned()
             if shape.textAlign.count
             {
                 let alignment = shape.textAlign == "start" ? "left" : shape.textAlign == "end" ? "right" : shape.textAlign
@@ -762,7 +739,7 @@ impl SlidePage
                not shape.lineShape and
                not shape.plainText.isEmpty()
             {
-                let inset = shape.textInset()
+                let inset = turned ? Math.Vector4{} : shape.textInset()
                 result += Format.toString("padding:%{f4}vw %{f4}vw %{f4}vw %{f4}vw;",
                                           inset.y / width * 100,
                                           inset.z / width * 100,
@@ -772,6 +749,16 @@ impl SlidePage
                 {
                     // Clipping would also cut the outer half of an evaluated outline's stroke.
                     result += shape.vector ? "white-space:pre;" : "white-space:pre;overflow:hidden;"
+                }
+                else if Utf8.contains(shape.html, "\t") or Utf8.contains(shape.html, "  ")
+                {
+                    // Slides keep repeated spaces; a tab without a stop of its own advances by one inch.
+                    result += "white-space:pre-wrap;"
+                }
+
+                if Utf8.contains(shape.html, "\t")
+                {
+                    result += Format.toString("tab-size:%{f4}vw;", 96 / width * 100)
                 }
             }
 
@@ -900,7 +887,11 @@ impl SlidePage
                 result += "border:1px dashed #8A8A8A;color:#8A8A8A;font-size:1.4vw;text-align:center;"
             }
 
-            if shape.centered or shape.omissionFrame
+            if turned
+            {
+                // The turned text box carries its own alignment.
+            }
+            else if shape.centered or shape.omissionFrame
             {
                 result += "display:flex;flex-direction:column;justify-content:center;"
             }
@@ -956,43 +947,6 @@ impl SlidePage
             }
 
             result += shape.strokeHtml
-            if (shape.connector or shape.lineShape) and not shape.line.isEmpty()
-            {
-                let angle = Math.toDegrees(Math.atan2(shape.bounds.height, shape.bounds.width))
-                if shape.connectorReverse
-                {
-                    if shape.lineHead
-                    {
-                        result += Format.toString("<span style=\"position:absolute;right:0;top:0;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(50%%,-50%%) rotate(%{f2}deg)\"></span>",
-                                                  shape.line,
-                                                  360 - angle)
-                    }
-
-                    if shape.lineTail
-                    {
-                        result += Format.toString("<span style=\"position:absolute;left:0;bottom:0;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(-50%%,50%%) rotate(%{f2}deg)\"></span>",
-                                                  shape.line,
-                                                  180 - angle)
-                    }
-                }
-                else
-                {
-                    if shape.lineHead
-                    {
-                        result += Format.toString("<span style=\"position:absolute;left:0;top:0;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(-50%%,-50%%) rotate(%{f2}deg)\"></span>",
-                                                  shape.line,
-                                                  180 + angle)
-                    }
-
-                    if shape.lineTail
-                    {
-                        result += Format.toString("<span style=\"position:absolute;right:0;bottom:0;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(50%%,50%%) rotate(%{f2}deg)\"></span>",
-                                                  shape.line,
-                                                  angle)
-                    }
-                }
-            }
-
             if shape.wedgeRectCallout and not shape.calloutImage.isEmpty()
             {
                 // The body and its pointer lie in one bitmap, which may reach beyond the box.
@@ -1041,8 +995,12 @@ impl SlidePage
             }
             else if not shape.omissionOnly
             {
-                var html = shape.html
-                if not shape.fillLayers.isEmpty() or not shape.strokeHtml.isEmpty() or shape.vector
+                var html = turned ? shape.turnedTextHtml(width, height) : shape.html
+                if turned
+                {
+                    // The turned box is positioned above the layers already.
+                }
+                else if not shape.fillLayers.isEmpty() or not shape.strokeHtml.isEmpty() or shape.vector
                 {
                     // Positioned layers paint above plain text, so the text rises above them.
                     html = Format.toString("<div style=\"position:relative;z-index:1\">%</div>", html)

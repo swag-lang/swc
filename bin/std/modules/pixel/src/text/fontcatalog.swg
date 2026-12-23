@@ -26,8 +26,8 @@ public impl FontFileFace
 //
 // Add files with [[Pixel.FontCatalog.addFile]], list families with
 // [[Pixel.FontCatalog.familyNames]], then select a face with [[Pixel.FontCatalog.findFace]].
-// File contents are read only when adding a new path; clear and rebuild to refresh the snapshot.
-// Families use typographic names when present; legacy names remain available for lookup.
+// Only the name and style tables of a new path are read; clear and rebuild to refresh the snapshot.
+// Families use typographic names when present; legacy and localized names remain available for lookup.
 //
 // ```swag
 // var catalog: Pixel.FontCatalog
@@ -64,6 +64,60 @@ private func compareFontCatalogFaces(a, b: FontFileFace)->s32
     }
 
     return a.faceIndex <=> b.faceIndex
+}
+
+// The names a family lookup tries, in this order: a kind answers only when the ones before it do not.
+private enum FontCatalogNameKind
+{
+    Typographic
+    Legacy
+    Localized
+}
+
+private const FontCatalogNameKinds: [3] FontCatalogNameKind = [.Typographic, .Legacy, .Localized]
+
+private func fontCatalogFaceNamed(face: *const FontFileFace, family: string, kind: FontCatalogNameKind)->bool
+{
+    switch kind
+    {
+    case .Typographic:
+        return Utf8.compare(face.metadata.typographicFamilyName.toString(), family, .UnicodeNoCase) == 0
+
+    case .Legacy:
+        return Utf8.compare(face.metadata.familyName.toString(), family, .UnicodeNoCase) == 0
+
+    case .Localized:
+        for ref name in face.metadata.localizedFamilyNames
+        {
+            if Utf8.compare(name.toString(), family, .UnicodeNoCase) == 0
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+}
+
+internal func isFontCatalogFile(path: string)->bool
+{
+    let extension = Path.lowercaseExtension(path)
+    return extension == ".ttf" or extension == ".otf" or extension == ".ttc" or extension == ".otc"
+}
+
+// The absolute paths of the font files a directory tree holds, by extension.
+internal func fontFilesIn(directory: string)->Array!{String} fail
+{
+    var result: #returntype
+    for ref entry in try Directory.enumerate(directory, {recurse: true, wantDirectories: false})
+    {
+        if isFontCatalogFile(entry.fullName)
+        {
+            result.add(try Path.absolute(entry.fullName))
+        }
+    }
+
+    return result
 }
 
 internal func fontCatalogStyleScore(face: *const FontFileFace, style: FontFamilyStyle)->u32
@@ -117,18 +171,23 @@ public impl FontCatalog
             return 0
         }
 
-        let bytes = try File.readAllBytes(absolute.toString())
-        let count = try Face.countFaces(bytes.toSlice())
-        var pending: Array!{FontFileFace}
-        for index in count
+        return try .appendNewFile(absolute.toString())
+    }
+
+    // Appends the faces of an absolute path the catalog does not hold yet, without sorting.
+    internal mtd appendNewFile(path: string)->u32 fail
+    {
+        let faces = try Face.readFileMetadata(path)
+        for ref metadata, index in faces
         {
-            let metadata = try Face.metadataAt(bytes.toSlice(), index)
-            pending.add({path: absolute, faceIndex: index, metadata: metadata})
+            .entries.add({path: String.from(path), faceIndex: cast(u32, index), metadata: deref metadata})
         }
 
-        .entries.add(pending.toSlice())
-        return count
+        return cast(u32, faces.count)
     }
+
+    // Restores the stable order after files were appended.
+    internal mtd sortFaces() => .entries.sort(ref compareFontCatalogFaces)
 
     // Adds supported font files from a directory tree and returns the number of faces added.
     //
@@ -138,20 +197,10 @@ public impl FontCatalog
     // enumeration failure leaves this catalog unchanged. Repeated paths add no duplicate faces.
     mtd addDirectory(path: string)->u64 fail
     {
-        let entries = try Directory.enumerate(path, {recurse: true, wantDirectories: false})
-        var added   = 0_u64
-        for ref entry in entries
+        var added = 0_u64
+        for ref file in try fontFilesIn(path)
         {
-            let extension = Path.lowercaseExtension(entry.fullName)
-            if extension != ".ttf" and
-               extension != ".otf" and
-               extension != ".ttc" and
-               extension != ".otc"
-            {
-                continue
-            }
-
-            added += catch .appendFileFaces(entry.fullName) { continue }
+            added += catch .appendFileFaces(file.toString()) { continue }
         }
 
         if added
@@ -194,40 +243,32 @@ public impl FontCatalog
     // Borrows the closest available face of a family, or returns `null` if it is absent.
     //
     // Matches typographic family names with Unicode simple case folding. If no such family
-    // exists, searches legacy family names instead. Prefers the requested slant, then
+    // exists, searches legacy family names, then the names of other languages. Prefers the requested slant, then
     // normal width, then the nearest weight (300 light, 400 regular, 600 semibold, 700 bold).
     // Ties follow the catalog's stable ordering, independently of insertion order. No synthetic
     // style is applied. The pointer remains valid until this catalog is mutated or destroyed.
     mtd const findFace(family: string, style = FontFamilyStyle.Regular)->maybe *const FontFileFace
     {
-        var useTypographicName = false
-        for ref face in .entries
+        for kind in FontCatalogNameKinds
         {
-            if Utf8.compare(face.metadata.typographicFamilyName.toString(), family, .UnicodeNoCase) == 0
+            var result: maybe *const FontFileFace
+            var score = 0xFFFFFFFF_u32
+            for ref face in .entries where fontCatalogFaceNamed(face, family, kind)
             {
-                useTypographicName = true
-                break
+                let candidate = fontCatalogStyleScore(face, style)
+                if candidate < score
+                {
+                    result = face
+                    score  = candidate
+                }
+            }
+
+            if result
+            {
+                return result
             }
         }
 
-        var result: maybe *const FontFileFace
-        var score = 0xFFFFFFFF_u32
-        for ref face in .entries
-        {
-            let name = useTypographicName ? face.metadata.typographicFamilyName.toString() : face.metadata.familyName.toString()
-            if Utf8.compare(name, family, .UnicodeNoCase) != 0
-            {
-                continue
-            }
-
-            let candidate = fontCatalogStyleScore(face, style)
-            if candidate < score
-            {
-                result = face
-                score  = candidate
-            }
-        }
-
-        return result
+        return null
     }
 }

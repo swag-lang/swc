@@ -101,7 +101,7 @@ impl SlideShape
     // bitmap over the bounds of its turned frame; a filled shape keeps its box and gets the fill bitmap.
     mtd bakePicture(images: *Package.ImageCatalog)
     {
-        if .blipId.isEmpty() or not .positioned or .bounds.width < 1 or .bounds.height < 1
+        if not .hasPictureFill() or not .positioned or .bounds.width < 1 or .bounds.height < 1
         {
             return
         }
@@ -156,11 +156,22 @@ impl SlideShape
     {
         var result:    #returntype
         var mediaType: string = ""
-        var main = images.encoded(.blipId.toString(), ref mediaType)
         var natural:   Math.Vector2
-        var dataUri:   String
-        let w    = cast(f64, .bounds.width)
-        let h    = cast(f64, .bounds.height)
+        var main:      Array!{u8}
+        if .patternTile.isEmpty()
+        {
+            main = images.encoded(.blipId.toString(), ref mediaType, ref natural)
+        }
+        else
+        {
+            main      = .patternTile
+            mediaType = "image/png"
+            natural   = {cast(f32, PatternTileSize), cast(f32, PatternTileSize)}
+        }
+
+        var dataUri: String
+        let w = cast(f64, .bounds.width)
+        let h = cast(f64, .bounds.height)
         if not .svgId.isEmpty()
         {
             var vectorType: string = ""
@@ -192,7 +203,11 @@ impl SlideShape
                 fail Errors.UnsupportedFormatError{texts().err_Invalid}
             }
 
-            natural = intrinsicSize(main.toSlice(), mediaType)
+            if natural.x <= 0
+            {
+                natural = intrinsicSize(main.toSlice(), mediaType)
+            }
+
             dataUri = Format.toString("data:%;base64,%", mediaType, Base64.encode(main.toSlice()))
         }
 

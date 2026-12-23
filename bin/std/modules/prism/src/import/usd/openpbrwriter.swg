@@ -461,8 +461,16 @@ private impl OpenPbrWriter
             return .outputOf(reader)
         }
 
+        var source = reader
+        if reference.transform.skew != 0
+        {
+            source = .addNode(Format.toString("%Turn", textureName), "ND_UsdTransform2d", "float2")
+            .setInput(source, "in", "float2", .outputOf(reader))
+            .writer.layer.prims[source].authorTurn(reference.transform)
+        }
+
         let node = .addNode(Format.toString("%Transform", textureName), "ND_UsdTransform2d", "float2")
-        .setInput(node, "in", "float2", .outputOf(reader))
+        .setInput(node, "in", "float2", .outputOf(source))
         .writer.layer.prims[node].authorTransform(reference.transform)
         return .outputOf(node)
     }

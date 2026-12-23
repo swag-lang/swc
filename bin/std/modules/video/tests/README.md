@@ -3753,6 +3753,23 @@ The `.pcm` file holds the first 24,000 samples of FFmpeg's decode of the second 
 | `ffmpeg-h264-vorbis-aac.mp4` | 13,584 | `199b3e30b9363f4ea36f2582379c8a08c250ee2d34fdcbf0c393d7ff0c06b267` |
 | `ffmpeg-animation-aac.pcm` | 48,000 | `ceebaadc3a01e5c26cedb867d9eca88ebd680247fdf1fe266ffd15c3fed9666b` |
 
+## HE-AAC sound alone
+
+The `he-aac-v2-32000` files hold the 24 packets of `he-aac-v2-20-32000.aac` from the audio tests, whose
+`README.md` describes them. FFmpeg 6.1.1 remuxed them with `-c copy`, and wrote the `-edit` file with
+`-ss 0.1` from the MP4 file. The first `.pcm` file
+is the one of the audio tests, and the other holds sample frames 13,184 to 17,279 of FFmpeg's decode of
+the `-edit` file.
+
+| File | Bytes | SHA-256 |
+|---|---:|---|
+| `he-aac-v2-32000.mp4` | 7,556 | `b8de1e7303c237dc3ec3b79d9552f57e01ebece753ed86a3d48b67f4d0efb065` |
+| `he-aac-v2-32000-edit.mp4` | 7,176 | `39f816a6c00f94ae364d0645f8fe0e15b430055bd1df2d6e32edd2e975a5e219` |
+| `he-aac-v2-32000.mka` | 7,663 | `6995ab640001353d199abdb8e2db5b5be225c08d74f33229457488db630b15f3` |
+| `he-aac-v2-32000.ts` | 9,212 | `34897974fb892ce219523ad584496edc5a3d97fea2dffa6b8d2038c022e48173` |
+| `he-aac-v2-32000.pcm` | 32,768 | `01daac0b87c4a7512b2745acd588995fbba7b7d8d695507c7e56319283228fc3` |
+| `he-aac-v2-32000-edit.pcm` | 16,384 | `809207bcf97dcd6196c281acf712b3f6ed96437686fe8a6eff7be5e2cd0660ee` |
+
 ## Start-code-delimited pictures in AVI
 
 Generated for this repository from the synthetic FFmpeg source `testsrc2=s=64x48:r=25`, 15 pictures each:

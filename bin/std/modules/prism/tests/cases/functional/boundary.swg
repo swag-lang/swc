@@ -114,8 +114,8 @@ func graphicsApiNamed(source: string)->string
 // Only backend implementation code may name a graphics API; portable renderer code may not.
 #test
 {
-    let moduleRoot = unwrap Path.directoryName(testSourceRoot())
-    let sourceRoot = Path.combine(moduleRoot, "src")
+    let testRoot   = testSourceRoot()
+    let sourceRoot = Path.combine(unwrap Path.directoryName(testRoot), "src")
     var files      = expect Directory.enumerateFiles(sourceRoot, ".swg", recurse: true)
     Swag.require(files.count > 10)
     for file in files

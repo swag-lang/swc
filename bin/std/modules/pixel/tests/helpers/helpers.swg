@@ -311,3 +311,77 @@ func fallbackTestFace(symbols: bool)->*TypeFace fail
     let bytes = try makeFallbackTestBytes(symbols)
     return try TypeFace.create(symbols ? "pixel-fallback-symbol-fixture" : "pixel-fallback-primary-fixture", bytes.toSlice())
 }
+
+// Writes a copy of the font fixture with its own names, and a Japanese family name when one is given.
+func makeNamedFontFile(family, style, typographicFamily, typographicStyle: string, weight: u16, localizedFamily = "")->String
+{
+    func read32(bytes: *Array!{u8}, offset: u64)->u32 => cast(u32, bytes[offset]) << 24 |
+                                                         cast(u32, bytes[offset + 1]) << 16 |
+                                                         cast(u32, bytes[offset + 2]) << 8 |
+                                                         bytes[offset + 3]
+
+    func write16(bytes: *Array!{u8}, offset: u64, value: u16)
+    {
+        bytes[offset]     = cast(u8, value >> 8)
+        bytes[offset + 1] = cast(u8, value & 255)
+    }
+
+    func write32(bytes: *Array!{u8}, offset: u64, value: u32)
+    {
+        for index in 4
+        {
+            bytes[offset + index] = cast(u8, (value >> ((3 - index) * 8)) & 255)
+        }
+    }
+
+    var names: Array!{u8}
+    const Ids       = [1_u16, 2, 16, 17, 1]
+    const Languages = [0x409_u16, 0x409, 0x409, 0x409, 0x411]
+    const Strings   = 6 + Ids.count * 12
+    names.resize(Strings)
+    write16(ref names, 2, cast(u16, Ids.count))
+    write16(ref names, 4, cast(u16, Strings))
+    for text, index in [family, style, typographicFamily, typographicStyle, localizedFamily]
+    {
+        let record = 6 + index * 12
+        write16(ref names, record, 3)
+        write16(ref names, record + 2, 1)
+        write16(ref names, record + 4, Languages[index])
+        write16(ref names, record + 6, Ids[index])
+        let units = Utf16.fromUtf8(text)
+        write16(ref names, record + 8, cast(u16, units.count * 2))
+        write16(ref names, record + 10, cast(u16, names.count - Strings))
+        for unit in units
+        {
+            names.add(cast(u8, unit >> 8))
+            names.add(cast(u8, unit & 255))
+        }
+    }
+
+    var bytes      = expect File.readAllBytes(getTestFixturePath("segoeui.ttf"))
+    let tableCount = cast(u32, bytes[4]) << 8 | bytes[5]
+    var foundNames, foundWeight: bool
+    for table in tableCount
+    {
+        let record = 12_u64 + table * 16
+        let offset = read32(ref bytes, record + 8)
+        let tag    = read32(ref bytes, record)
+        if tag == 0x6E616D65
+        {
+            write32(ref bytes, record + 8, cast(u32, bytes.count))
+            write32(ref bytes, record + 12, cast(u32, names.count))
+            bytes.add(names.toSlice())
+            foundNames = true
+        }
+        else if tag == 0x4F532F32
+        {
+            write16(ref bytes, offset + 4, weight)
+            foundWeight = true
+        }
+    }
+
+    Swag.require(foundNames and foundWeight)
+    let path = makeTempImagePath(".ttf")
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+    return path
+}

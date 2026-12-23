@@ -4,6 +4,9 @@ using Core, Core.Math
 
 private const MaxPropertiesScanned = 1024_u32     // Properties of one object searched for a name.
 
+// The name of what a layer of textures over another one loses.
+const IgnoredLayers = "FBX texture layers"
+
 // Object zero of an [[ObjectGraph]]: the scene, which files refer to by identifier zero.
 const SceneRoot = 0_u32
 
@@ -55,10 +58,11 @@ private struct LinkTable
 #[Swag.NoCopy]
 struct ObjectGraph
 {
-    document: *const Document
-    objects:  Array!{Object}
-    children: LinkTable     // Objects connected into each object.
-    parents:  LinkTable     // Objects each object is connected into.
+    document:      *const Document
+    objects:       Array!{Object}
+    children:      LinkTable     // Objects connected into each object.
+    parents:       LinkTable     // Objects each object is connected into.
+    hidesTextures: bool          // Whether a mesh lays a texture over another, which was left out.
 }
 
 struct Connection
@@ -340,7 +344,7 @@ impl ObjectGraph
 }
 
 // Keeps a name readable when an old exporter wrote it in the code page of its host.
-private func validName(name: string)->String
+func validName(name: string)->String
 {
     var result = String.from(name)
     if not Utf8.isValid(name)

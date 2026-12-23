@@ -1,5 +1,5 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3, VP9 and AV1 picture tracks, the last three with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; UTF-8 or ASS/SSA subtitle tracks, and PGS, VobSub, or DVB subtitle pictures, with cues, codec delay, and discard padding.
+//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3, VP9 and AV1 picture tracks, the last three with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, HE-AAC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; UTF-8 or ASS/SSA subtitle tracks, and PGS, VobSub, or DVB subtitle pictures, with cues, codec delay, and discard padding.
 //! Not supported: Other picture codecs, laced video without declared timing, WebVTT and DVB teletext subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
@@ -1824,6 +1824,18 @@ private impl Layout
         {
             fail InvalidFormatError{"Matroska track has no codec identifier"}
         }
+
+        // Packets are timed with the coded channels of HE-AAC, which writers describe or not.
+        if track.soundEncoding() == .AacLc
+        {
+            var unread: ByteSource
+            let format = catch Audio.aacFormat(track.codecPrivate.toSlice(), ref unread, []) orelse {}
+            if format.coreSampleRate
+            {
+                track.sampleRate = format.coreSampleRate
+                track.channels   = format.coreChannels
+            }
+        }
     }
 
     // Reads what was done to the frames of a track before they were stored.
@@ -3073,7 +3085,7 @@ private func buildSoundIndex(index: *FileIndex) fail
     publishFullSound(index, ref tracks, ref subtitles, ref pictures)
 }
 
-// Reads Matroska files carrying supported picture tracks and AAC-LC, AC-3, E-AC-3, DTS Core,
+// Reads Matroska files carrying supported picture tracks and AAC, AC-3, E-AC-3, DTS Core,
 // FLAC, or MPEG Layer II or III sound tracks.
 //
 // Opening reads seek, track, and cue metadata plus the first audio-bearing cluster. Decoding

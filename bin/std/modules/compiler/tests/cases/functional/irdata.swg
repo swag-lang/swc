@@ -209,6 +209,96 @@ func isSame(left, right: *const IrModule)->bool => compileVariant(left, 0).call(
     Swag.require(module.data[code[2].imm] == 5 and module.data[code[3].imm] == 6 and module.relocations[0].target == code[0].imm)
 }
 
+// Returns the place that each value of 16 bytes has once the data is placed, for values that start with a number,
+// and whose second word can hold an address: a place in the data, or a function from 1000 on.
+func placesOf(module: *IrModule, numbers: [..] const u8, targets: [..] const u64, variable: u64)->Array!{u64}
+{
+    module.functions.clear()
+    for i in 2
+    {
+        var leaf = IrWriter.start(module, "leaf", .I64)
+        leaf.ret(leaf.integer(.I64, i))
+    }
+
+    var b = IrWriter.start(module, "main", .I64)
+    for number, i in numbers
+    {
+        let offset = i * 32
+        module.data.resize(offset + 32)
+        module.data[offset] = number
+        module.variables.add(IrVariable{offset, 17, 8, i != variable})
+        discard b.op(.GlobalAddress, .I64, imm: offset)
+        if targets[i] != Swag.U64.Max
+        {
+            let isFunction = targets[i] >= 1000
+            module.relocations.add(IrRelocation{offset + 8, isFunction, isFunction ? targets[i] - 1000 : targets[i]})
+        }
+    }
+
+    b.ret(b.integer(.I64, 0))
+    discard placeData(module)
+    Swag.require(verifyModule(module).isValid())
+    var result: Array!{u64}
+    for ref inst in module.functions[2].code where inst.op == .GlobalAddress
+    {
+        result.add(inst.imm)
+    }
+
+    return result
+}
+
+#test
+{
+    // Constants that lead to the same places are equal, even when these places only become the same.
+    const None = Swag.U64.Max
+    var module: IrModule
+    let numbers = [5_u8, 5, 6, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 1]
+    let targets = [None, None, None, 0, 32, 64, 4, 1000, 1000, 1001, 0, 3 * 32, 4 * 32, None]
+    let places  = placesOf(ref module, numbers, targets, 10)
+    Swag.require(places[0] == places[1] and places[0] != places[2])
+    Swag.require(places[3] == places[4] and places[7] == places[8] and places[11] == places[12])
+    for i in places.count
+    {
+        for j in i where places[i] == places[j]
+        {
+            Swag.require(i == 1 or i == 4 or i == 8 or i == 12, Format.toString("% %", i, j).toString())
+        }
+    }
+
+    // One address stays for each constant that does, and the variable has its own.
+    Swag.require(module.relocations.count == 7)
+}
+
+#test
+{
+    // A distance is a part of a constant, and two constants of the same bytes lead to different places.
+    var module: IrModule
+    module.data.resize(80)
+    for i in 5_u64
+    {
+        module.variables.add(IrVariable{i * 16, 9, 8, true})
+    }
+
+    module.data[0]  = 1
+    module.data[32] = 2
+    var b   = IrWriter.start(ref module, "main", .I64)
+    var sum = b.integer(.I64, 0)
+    for i in 2_u64
+    {
+        module.data[16 + i * 32] = 12
+        module.distances.add(16 + i * 32)
+        let address  = b.op(.GlobalAddress, .I64, imm: 16 + i * 32)
+        let distance = b.op(.ExtendS, .I64, b.op(.Load, .I32, address))
+        sum = b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 10)), b.op(.Load, .I64, b.op(.Add, .I64, address, distance), imm: 4))
+    }
+
+    module.data[64] = 3
+    b.ret(sum)
+    Swag.require(runOnce(ref module, 0, []).value == 23)
+    Swag.require(placeData(ref module) != 0)
+    Swag.require(runOnce(ref module, 0, []).value == 23)
+}
+
 #test
 {
     // A function that only unreached data refers to leaves, and one that reached data leads to stays.

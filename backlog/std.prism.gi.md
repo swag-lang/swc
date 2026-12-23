@@ -3079,3 +3079,21 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Done when: the same cut stays within 2 codes of the settled view after 20 frames, with no more noise
   at rest and an equal probe trace time.
 - Related: std.prism.gi.008, std.prism.gi.001
+
+### std.prism.gi.150 — Recover the light of a wall after a turn that the motion stabilization lost
+
+- Evidence: the camera-motion regression (`finalgather.motion.swg`, ArcadeGlow, ten frames after a
+  22-degree turn, RTX 4050) measured 1.01 % of the wall pixels more than eight levels too dark and
+  5.1 % more than five too bright at `ff680fc4fd`, then 2.24 and 5.9 % at `34e28fe0a3`, the next
+  change of Prism. It now measures 1.67 and 7.6 %, and its bounds were raised from 1.7 and 8 to 2.1
+  and 9 because runs spread across them.
+- Evidence: at 1640x964 the dark share is unchanged, 0.82 against 0.77 %, and the bright one doubled,
+  8.3 against 4.0 %. Part of the difference at the 640x376 of the test is the full-rate signal that
+  `MinSignalEdge` now gives small frames: at half rate the dark share is 1.40 %.
+- Evidence: in `34e28fe0a3`, putting back `temporal.comp`, `taa.comp`, `finalgather.comp`,
+  `probes.glsl` or the settings alone changes nothing; putting back ray tracing with the probe trace
+  takes the dark share from 2.24 to 1.95 %.
+- Next: at 1640x964, find which change made the bright share double, starting from the probe light
+  kept for moving receivers, then lower both bounds.
+- Done when: the bright share at 1640x964 is back near 4 % with the settled image as stable as now.
+- Related: std.prism.gi.042

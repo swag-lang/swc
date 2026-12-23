@@ -67,8 +67,7 @@ ships; history lives in Git, not here.
   against libjxl before adding adaptive transform sizes.
 - Done when: RGB, grayscale and alpha files written by Pixel open in libjxl at the requested
   fidelity with a measured size.
-- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064,
-  std.pixel.image.076
+- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064
 
 ### std.pixel.image.036 — Include decoder indexes and scratch in the image memory budget
 
@@ -331,19 +330,6 @@ ships; history lives in Git, not here.
 - Done when: signed normal maps and one wide ASTC texture upload unchanged, and their rendered
   samples agree with the CPU fallback at the same face and mip level.
 - Related: std.pixel.002, std.pixel.image.042
-
-### std.pixel.image.076 — Decode JPEG XL float mantissas, HDR transfers and CMYK
-
-- Evidence: the decoder covers the modular and VarDCT tools of libjxl 0.7. It refuses modular
-  samples beyond 20 bits, which excludes most lossless 32-bit float pictures, PQ and HLG
-  transfers, black extra channels, and primaries other than sRGB without an ICC profile.
-  [libjxl](https://github.com/libjxl/libjxl/blob/main/README.md)
-- Next: widen the modular predictors for 32-bit samples and measure the cost on ordinary
-  pictures. Define how PQ, HLG and CMYK pictures reach the shared pixel formats before
-  accepting them.
-- Done when: the added sample ranges and color encodings match the reference and predictive
-  stills keep their decoding time.
-- Related: std.pixel.image.027, std.pixel.image.036
 
 ### std.pixel.image.077 — Resolve portable fonts for SVG text
 

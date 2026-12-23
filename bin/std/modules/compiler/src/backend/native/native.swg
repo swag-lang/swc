@@ -134,12 +134,15 @@ struct NativeOptions
 // symbols have the same name, when an executable has no entry or imports a function from no library,
 // or when the program does not fit in two gigabytes.
 //
+// At most `workers` threads take part, or one per processor when it is zero. The bytes do not depend on
+// their number.
+//
 // ```swag
 // let options = NativeOptions{output: .Executable, entry: 0}
 // let bytes   = try buildNative(ref module, options)
 // discard try File.writeAllBytes("program", bytes.toSlice())
 // ```
-func buildNative(module: *const IrModule, options: NativeOptions)->Array!{u8} fail
+func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u32)->Array!{u8} fail
 {
     try checkOptions(module, options)
 
@@ -158,7 +161,7 @@ func buildNative(module: *const IrModule, options: NativeOptions)->Array!{u8} fa
     let systemCalls = try collectSystemCalls(module, options)
     let isWindows   = options.format == .Pe
     let hasStart    = options.entry != NoValue or (isWindows and options.output == .SharedLibrary)
-    program.code         = try X64.generateNative(module, X64.abiOf(isWindows ? .Windows : .SystemV), options.trap, hasStart ? ref start : null, systemCalls.toSlice(), options.contractFloats)
+    program.code         = try X64.generateNative(module, X64.abiOf(isWindows ? .Windows : .SystemV), options.trap, hasStart ? ref start : null, systemCalls.toSlice(), options.contractFloats, workers)
     program.constantSize = options.constantSize
     program.hasSymbols   = options.hasSymbols
     program.hasWindow    = options.hasWindow

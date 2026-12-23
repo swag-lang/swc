@@ -130,8 +130,9 @@ using Core
 #test
 {
     // Common computations, constants, identities and memory that is known.
-    var module:    IrModule
-    var optimizer: Optimizer
+    var module:     IrModule
+    var signatures: Signatures
+    var optimizer:  Optimizer
     var b   = IrWriter.start(ref module, "numbers", .I64, [.I64, .I64])
     let yes = b.addBlock()
     let no  = b.addBlock()
@@ -148,7 +149,8 @@ using Core
     b.ret(b.op(.Add, .I64, b.op(.DivU, .I64, twice, b.integer(.I64, 8)), b.op(.Or, .I64, shift, b.op(.Mul, .I64, 0, b.integer(.I64, 0)))))
     optimizer.graph.build(b.function())
     optimizer.webs.definitions.build(b.function(), ref optimizer.graph)
-    optimizer.numbers.run(ref module, b.function(), ref optimizer.graph, ref optimizer.webs.definitions)
+    signatures.start(ref module)
+    optimizer.numbers.run(ref module, b.function(), ref optimizer.graph, ref optimizer.webs.definitions, ref signatures)
     optimizer.deadCode.run(b.function())
     discard optimizer.cfg.run(b.function())
     optimizer.deadCode.compact(b.function())

@@ -42,7 +42,7 @@ private struct MovedInst
 impl LoopInvariantMover
 {
     // Moves what can be moved, and tells whether something was. `graph` must know the loops.
-    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
         if graph.loops.count == 0
         {
@@ -64,7 +64,7 @@ impl LoopInvariantMover
                     certain = false
                 }
 
-                if loop != NoValue
+                if loop != NoValue and not .isFreeTest(function, inst, block)
                 {
                     .move(graph, inst, loop)
                 }
@@ -83,9 +83,9 @@ impl LoopInvariantMover
 
 private impl LoopInvariantMover
 {
-    mtd prepare(function: *IrFunction, graph: *const FlowGraph)
+    mtd prepare(function: *IrFunction, graph: *FlowGraph)
     {
-        .definitions.build(function, graph)
+        graph.describeValues(function, ref .definitions)
         reset(ref .firstWriter, function.values.count, NoValue)
         reset(ref .home, function.values.count, NoValue)
         reset(ref .isChanging, graph.loops.count, false)
@@ -272,6 +272,32 @@ private impl LoopInvariantMover
         .move(graph, ref sum, target)
     }
 
+    // Tells whether `inst` is a comparison that only the end of its block reads.
+    //
+    // The machine compares and jumps in one operation, as it does for a truth value. Before the loop, the
+    // comparison would hold one more register, unless its operands are of no other use.
+    mtd isFreeTest(function: *IrFunction, inst: *const IrInst, block: u32)->bool
+    {
+        if not (traitsOf(inst.op) & .Compares)
+        {
+            return false
+        }
+
+        let last = function.terminatorOf(block)
+        if last.op != .Branch or last.dst != inst.dst or .countReads(function, inst.dst) != 1
+        {
+            return false
+        }
+
+        let at = .definitions.at[inst.b]
+        if .definitions.writes[inst.b] == 1 and at != NoValue and function.code[at].op == .Const
+        {
+            return true
+        }
+
+        return .countReads(function, inst.a) > 1 and .countReads(function, inst.b) > 1
+    }
+
     mtd countReads(function: *IrFunction, value: u32)->u32
     {
         if .reads.count == 0
@@ -369,7 +395,7 @@ private impl LoopInvariantMover
                 var at = .firstMoved[loop]
                 while at != NoValue
                 {
-                    .code.add(.moved[at].inst)
+                    deref append(ref .code) = .moved[at].inst
                     at = .moved[at].next
                 }
 
@@ -380,7 +406,7 @@ private impl LoopInvariantMover
 
             for at in block.first until block.first + block.count where function.code[at].op != .Nop
             {
-                .code.add(function.code[at])
+                deref append(ref .code) = function.code[at]
             }
 
             let last = .code.backPtr()

@@ -243,6 +243,16 @@ impl Interpreter
         .options = options
         .allocate(module, dataSize, fill)
 
+        var count = 2_u64
+        for ref function in module.functions
+        {
+            count += function.code.count + 1
+        }
+
+        .code.reserve(count)
+        .positions.reserve(count)
+        .functions.reserve(module.functions.count)
+
         // A call that is refused something goes on after the first instruction, which ends it.
         .code.add(ByteInst{op: .Move})
         .code.add(ByteInst{op: .Stop})

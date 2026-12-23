@@ -8,6 +8,7 @@ struct DataMap
 {
     starts:    Array!{u64}     // Offset of each value, in ascending order
     addresses: Array!{u64}     // One bit for each 8 bytes: an address or a distance starts there
+    links:     Array!{u64}     // The same, for the addresses alone
     distances: Array!{u64}     // One bit for each 4 bytes: a distance is there
     marks:     Array!{u32}     // Number of the last search that found each value
     search:    u32             // Number of the last search
@@ -20,13 +21,18 @@ impl DataMap
     {
         .starts.clear()
         .addresses.clear()
+        .links.clear()
         .distances.clear()
         .marks.clear()
         .search = 0
     }
 
     // Notes that the data holds an address at `offset`.
-    mtd noteAddress(offset: u64) { mark(ref .addresses, offset / 8) }
+    mtd noteAddress(offset: u64)
+    {
+        mark(ref .addresses, offset / 8)
+        mark(ref .links, offset / 8)
+    }
 
     // Notes that the data holds at `offset` a distance to other data.
     mtd noteDistance(offset: u64)
@@ -36,13 +42,18 @@ impl DataMap
     }
 
     // Returns the first multiple of 8 from `offset` on where an address or a distance can start in the 8 bytes,
-    // or `U64.Max` without one before `end`: large tables without any can follow.
-    mtd const nextWord(offset, end: u64)->u64
+    // or `U64.Max`. It can give any larger number when there is none before `end`.
+    mtd const nextWord(offset, end: u64)->u64 => nextMark(ref .addresses, offset, end)
+
+    // Returns the same for an address alone.
+    mtd const nextLink(offset, end: u64)->u64 => nextMark(ref .links, offset, end)
+
+    private func nextMark(bits: *const Array!{u64}, offset, end: u64)->u64
     {
         var word = offset / 8
-        while word * 8 < end and word / 64 < .addresses.count
+        while word < end / 8 + 1 and word / 64 < bits.count
         {
-            let rest = .addresses[word / 64] >> cast(u32, word % 64)
+            let rest = bits[word / 64] >> cast(u32, word % 64)
             if rest != 0
             {
                 return (word + Swag.trailingZeros(rest)) * 8
@@ -91,7 +102,7 @@ impl Program
     // Returns where the first address of the module data starts from `offset` on, or `end` without one before it.
     mtd const nextAddress(offset, end: u64)->u64
     {
-        var word = .dataMap.nextWord(offset, end)
+        var word = .dataMap.nextLink(offset, end)
         while word < end
         {
             for place in Math.max(word, offset) until Math.min(word + 8, end) where .relocationAt(place) != null
@@ -99,7 +110,7 @@ impl Program
                 return place
             }
 
-            word = .dataMap.nextWord(word + 8, end)
+            word = .dataMap.nextLink(word + 8, end)
         }
 
         return end

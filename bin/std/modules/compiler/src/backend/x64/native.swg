@@ -26,18 +26,20 @@ struct ProcessStart
 //
 // `systemCalls` gives the number of the Linux system call that each host function is, or
 // [[Compiler.NoValue]] for the function of a library.
-func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe *const ProcessStart, systemCalls: [..] const u32, contractFloats = false)->Native.Code fail
+//
+// At most `workers` threads take part, or one per processor when it is zero. The result does not depend
+// on their number.
+func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe *const ProcessStart, systemCalls: [..] const u32, contractFloats = false, workers = 0_u32)->Native.Code fail
 {
     var emitter = Emitter{module: module, abi: abi, isNative: true, hasPlaces: true, trap: trap, contractFloats: contractFloats}
     var result: #returntype
     emitter.begin()
     result.trap = Native.Range{0, emitter.asm.size()}
+    emitFunctions(ref emitter, workers)
     result.functions.reserve(module.functions.count)
-    for i in cast(u32, module.functions.count)
+    for i in module.functions.count
     {
-        emitter.emit(i)
-        let start = emitter.functions[i]
-        result.functions.add(Native.Range{start, emitter.asm.size() - start})
+        result.functions.add(Native.Range{emitter.functions[i], emitter.sizes[i]})
     }
 
     if process and abi.kind == .Windows
@@ -68,6 +70,66 @@ func generateNative(module: *const IrModule, abi: Abi, trap: u32, process: maybe
     result.text      = #move emitter.asm.code
     result.constants = #move emitter.pool
     return result
+}
+
+// Writes every function in order.
+//
+// The code of a function is cut in parts that threads write, then joined.
+private func emitFunctions(emitter: *Emitter, workers: u32)
+{
+    // Instructions of a part: enough to be worth a turn of a thread.
+    const PartSize = 2000_u64
+
+    let module = emitter.module
+    var bounds: Array!{u32}
+    var size = PartSize
+    for ref function, i in module.functions
+    {
+        if size >= PartSize
+        {
+            bounds.add(cast(u32, i))
+            size = 0
+        }
+
+        size += function.code.count
+    }
+
+    let threads = workers ? workers : Hardware.processorCount()
+    if threads < 2 or bounds.count < 2
+    {
+        for i in cast(u32, module.functions.count)
+        {
+            emitter.emit(i)
+        }
+
+        return
+    }
+
+    bounds.add(cast(u32, module.functions.count))
+    var parts: Array!{CodePart}
+    parts.resize(bounds.count - 1)
+    var next: Swag.AtomicValue!{u64}
+    Driver.forEachIndex(threads, threads, func|ref parts, ref bounds, ref next, emitter|(_: u64)
+    {
+        var writer = Emitter{module: emitter.module, abi: emitter.abi, isNative: true, isPart: true, trap: emitter.trap, contractFloats: emitter.contractFloats}
+        writer.functions.resize(emitter.module.functions.count)
+        writer.sizes.resize(emitter.module.functions.count)
+        for
+        {
+            let index = next.add(1)
+            if index >= parts.count
+            {
+                break
+            }
+
+            parts[index].build(ref writer, bounds[index], bounds[index + 1])
+        }
+    })
+
+    for ref part in parts
+    {
+        part.join(emitter)
+    }
 }
 
 // Writes the entry of a process, which gives its arguments to the entry function and exits with what

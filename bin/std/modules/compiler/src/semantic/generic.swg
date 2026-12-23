@@ -374,6 +374,11 @@ func bareStruct(body: *Body, symbol: SymbolId, node: NodeId)->TypeId
 // An argument of the same name is preferred, then the next one of the same nature for a struct.
 private func fillFromContext(program: *const Program, index: u32, binding: *Binding, place: SymbolId, isStruct: bool)
 {
+    if not isMissing(binding, program.generics[index].paramCount)
+    {
+        return
+    }
+
     // The functions come first.
     var functions, structs: Array!{u32}
     var next = instanceOf(program, place)
@@ -408,8 +413,24 @@ private func fillFromContext(program: *const Program, index: u32, binding: *Bind
     }
 }
 
+// Returns whether one of the first `count` arguments is not known.
+private func isMissing(binding: *const Binding, count: u32)->bool
+{
+    for i in count where binding.values[i].kind == .Nothing
+    {
+        return true
+    }
+
+    return false
+}
+
 private func fillFrom(program: *const Program, index: u32, binding: *Binding, item: u32, acceptsAny: bool)
 {
+    if not isMissing(binding, program.generics[index].paramCount)
+    {
+        return
+    }
+
     let instance = program.instances[item]
     let decl     = ref program.generics[index]
     let given    = ref program.generics[instance.generic]

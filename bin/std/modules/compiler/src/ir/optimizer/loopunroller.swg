@@ -65,7 +65,7 @@ impl LoopUnroller
     // Unrolls loops, and tells whether there was one. `graph` must know the loops.
     //
     // A loop inside of an unrolled one stays in each copy. Its turns are constant there, for another run.
-    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
         if graph.loops.count == 0
         {
@@ -113,10 +113,10 @@ impl LoopUnroller
 // Turns.
 private impl LoopUnroller
 {
-    mtd prepare(function: *IrFunction, graph: *const FlowGraph)
+    mtd prepare(function: *IrFunction, graph: *FlowGraph)
     {
         let count = graph.loops.count
-        .definitions.build(function, graph)
+        graph.describeValues(function, ref .definitions)
         reset(ref .counters, count, Counter{})
         reset(ref .sizes, count, 0)
         reset(ref .isBranched, count, false)

@@ -25,6 +25,7 @@ struct ProgramOptions
     public exports:      [..] const FunctionExport = []        // Functions that other files can call
     public hasDebugInfo: bool                                  // Let a debugger show the lines of the sources
     public isTest:       bool                                  // Run the `#test` functions in place of `#main`
+    public workers:      u32                                   // Largest number of threads, or zero for one per processor; the bytes do not depend on it
 
     // Kind of file, and the names in it.
     //
@@ -172,14 +173,14 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
 
     dropUnused(module, ref native, ref exports)
     moveZeros(module)
-    optimizeModule(module, options.level)
+    optimizeModule(module, options.level, options.workers)
     if options.level != .None
     {
         // Some functions are now copied in all their callers.
         dropUnused(module, ref native, ref exports)
     }
 
-    result.bytes = try buildNative(module, native)
+    result.bytes = try buildNative(module, native, options.workers)
     return result
 }
 

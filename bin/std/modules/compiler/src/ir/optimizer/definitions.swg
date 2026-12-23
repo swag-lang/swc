@@ -12,10 +12,16 @@ struct Definitions
     hasVariables: bool     // Tells whether a value is a variable
 
     isVariable: Array!{bool}
-    writes:     Array!{u32}     // Number of definitions of each value, a parameter having one
-    at:         Array!{u32}     // Index of the last definition in the code, `NoValue` for a parameter
-    block:      Array!{u32}     // Block of that definition
-    isConstant: Array!{bool}     // Every definition writes the same constant
+    writes:     Array!{u32}      // Number of definitions of each value, a parameter having one
+    at:         Array!{u32}      // Index of the last definition in the code, `NoValue` for a parameter
+    block:      Array!{u32}      // Block of that definition, meaningless for a value that is not in the code
+    isConstant: Array!{bool}     // There is a definition, and each one writes the same constant
+
+    private
+    {
+        early:  Array!{u32}      // Values read before any definition was seen
+        isOpen: Array!{bool}     // The values that `update` classes again
+    }
 }
 
 impl Definitions
@@ -28,66 +34,194 @@ impl Definitions
         reset(ref .isVariable, count, false)
         reset(ref .writes, count, 0)
         reset(ref .at, count, NoValue)
-        reset(ref .block, count, 0)
-        reset(ref .isConstant, count, true)
+        reset(ref .block, count, NoValue)
+        reset(ref .isConstant, count, false)
+        .early.clear()
+
+        // The entry block, which dominates every read, writes the parameters.
         for i in function.paramCount
         {
-            .writes[i]     = 1
-            .isConstant[i] = false
+            .writes[i] = 1
+            .block[i]  = 0
         }
 
-        for ref block, i in function.blocks
+        // A definition that dominates a read comes before it in this order.
+        let homes = .block.storage()
+        for index in graph.order
         {
+            let block = function.blocks[index]
             for at in block.first until block.first + block.count
             {
                 let inst = ref function.code[at]
+                visitReads(function, inst)
+                {
+                    let home = homes[deref operand]
+                    if home != index and (home == NoValue or not graph.dominates(home, index))
+                    {
+                        .readFar(deref operand, home)
+                    }
+                }
+
                 if writesValue(inst)
                 {
-                    if inst.op != .Const or .at[inst.dst] != NoValue and function.code[.at[inst.dst]].imm != inst.imm
-                    {
-                        .isConstant[inst.dst] = false
-                    }
-
-                    .writes[inst.dst] += 1
-                    .at[inst.dst]     = at
-                    .block[inst.dst]  = cast(u32, i)
+                    .define(function, inst, index, at)
                 }
             }
         }
 
-        for value in count where .writes[value] > 1
+        .closeEarly()
+    }
+
+    // Classes again the variables of `function` that `build` found, once their uses are split between
+    // them and new values.
+    //
+    // `touching` lists the instructions that mention one of them, the ones of a block from its place
+    // in `touched` on. They are at the same place as for `build`.
+    mtd update(function: *IrFunction, graph: *const FlowGraph, touching, touched: *const Array!{u32})
+    {
+        let known = .writes.count
+        let added = function.values.count - known
+        assign(ref .isOpen, ref .isVariable)
+        for added
         {
-            .isVariable[value] = true
-            .hasVariables      = true
+            .isOpen.add(true)
+            .isVariable.add(false)
+            .writes.add(0)
+            .at.add(NoValue)
+            .block.add(NoValue)
+            .isConstant.add(false)
         }
 
-        for ref block, i in function.blocks
+        for value in known where .isOpen[value]
         {
-            for at in block.first until block.first + block.count
+            let isParameter = value < function.paramCount
+            .isVariable[value] = false
+            .writes[value]     = isParameter ? 1 : 0
+            .at[value]         = NoValue
+            .block[value]      = isParameter ? 0 : NoValue
+            .isConstant[value] = false
+        }
+
+        .hasVariables = false
+        .early.clear()
+        for index in graph.order
+        {
+            for i in touched[index] until touched[index + 1]
             {
-                visitReads(function, ref function.code[at])
+                let at   = touching[i]
+                let inst = ref function.code[at]
+                visitReads(function, inst)
                 {
-                    if not .isAvailable(graph, deref operand, cast(u32, i), at)
+                    let home = .block[deref operand]
+                    if home != index and
+                       .isOpen[deref operand] and
+                       (home == NoValue or not graph.dominates(home, index))
                     {
-                        .isVariable[deref operand] = true
-                        .hasVariables = true
+                        .readFar(deref operand, home)
                     }
                 }
+
+                if writesValue(inst) and .isOpen[inst.dst]
+                {
+                    .define(function, inst, index, at)
+                }
+            }
+        }
+
+        .closeEarly()
+    }
+
+    private mtd closeEarly()
+    {
+        // What nothing writes holds anything everywhere.
+        for value in .early
+        {
+            if .writes[value] == 0
+            {
+                .isVariable[value] = false
+                .block[value]      = 0
+            }
+            else
+            {
+                .hasVariables = true
             }
         }
     }
 
-    // Tells whether the definition of `value` comes before instruction `at` of `block` on every path.
-    #[Swag.Inline]
-    private mtd const isAvailable(graph: *const FlowGraph, value, block, at: u32)->bool
+    // Becomes the same as `other`.
+    mtd copy(other: *const Definitions)
     {
-        let definition = .at[value]
-        if definition == NoValue
+        .hasVariables = other.hasVariables
+        assign(ref .isVariable, ref other.isVariable)
+        assign(ref .writes, ref other.writes)
+        assign(ref .at, ref other.at)
+        assign(ref .block, ref other.block)
+        assign(ref .isConstant, ref other.isConstant)
+    }
+
+    // Tells whether both class the values that something writes in the same way.
+    mtd const isSame(other: *const Definitions)->bool
+    {
+        return .hasVariables == other.hasVariables and
+               .isVariable == other.isVariable and
+               .writes == other.writes and
+               .at == other.at and
+               .block == other.block and
+               .isConstant == other.isConstant
+    }
+
+    private func assign!{T}(target: *Array!{T}, source: *const Array!{T})
+    {
+        target.clear()
+        target.add(rangeOf(source, 0, source.count))
+    }
+
+    // Takes note of a read that the only definition seen so far, if any, does not always come before.
+    private mtd readFar(value, home: u32)
+    {
+        if home != NoValue
         {
-            return true
+            .hasVariables = true
+        }
+        else if not .isVariable[value]
+        {
+            .early.add(value)
         }
 
-        return .block[value] == block ? definition < at : graph.dominates(.block[value], block)
+        .isVariable[value] = true
+    }
+
+    #[Swag.Inline]
+    private mtd define(function: *IrFunction, inst: *const IrInst, block, at: u32)
+    {
+        let value  = inst.dst
+        let writes = .writes[value]
+        .writes[value] = writes + 1
+        if writes == 0
+        {
+            .at[value]    = at
+            .block[value] = block
+            if inst.op == .Const
+            {
+                .isConstant[value] = true
+            }
+
+            return
+        }
+
+        .isVariable[value] = true
+        .hasVariables      = true
+        let known = .at[value]
+        if .isConstant[value] and (inst.op != .Const or function.code[known].imm != inst.imm)
+        {
+            .isConstant[value] = false
+        }
+
+        if known == NoValue or known < at
+        {
+            .at[value]    = at
+            .block[value] = block
+        }
     }
 }
 
@@ -141,8 +275,8 @@ impl MergePlacer
             return
         }
 
-        .definitionHead[variable] = cast(u32, .definitions.count)
-        .definitions.add(Merge{block, head})
+        .definitionHead[variable]      = cast(u32, .definitions.count)
+        deref append(ref .definitions) = Merge{block, head}
     }
 
     // States that `block` reads the value that `variable` has when it starts.
@@ -151,8 +285,8 @@ impl MergePlacer
         let head = .readHead[variable]
         if head == NoValue or .reads[head].value != block
         {
-            .readHead[variable] = cast(u32, .reads.count)
-            .reads.add(Merge{block, head})
+            .readHead[variable]      = cast(u32, .reads.count)
+            deref append(ref .reads) = Merge{block, head}
         }
     }
 
@@ -170,8 +304,8 @@ impl MergePlacer
             {
                 let block = .definitions[definition].value
                 .queued[block] = variable
-                .work.add(block)
-                definition = .definitions[definition].next
+                deref append(ref .work) = block
+                definition     = .definitions[definition].next
             }
 
             // A merge that nothing needs only takes some room, so the search can give up.
@@ -184,12 +318,12 @@ impl MergePlacer
                     if .placed[target] != variable and (not isPruned or .live[target] == variable)
                     {
                         .placed[target] = variable
-                        .merges.add(Merge{variable, .head[target]})
-                        .head[target] = cast(u32, .merges.count - 1)
+                        deref append(ref .merges) = Merge{variable, .head[target]}
+                        .head[target]   = cast(u32, .merges.count - 1)
                         if .queued[target] != variable
                         {
-                            .queued[target] = variable
-                            .work.add(target)
+                            .queued[target]         = variable
+                            deref append(ref .work) = target
                         }
                     }
                 }
@@ -211,9 +345,9 @@ impl MergePlacer
         while read != NoValue
         {
             .live[.reads[read].value] = variable
-            .work.add(.reads[read].value)
-            read   = .reads[read].next
-            visits += VisitsForRead
+            deref append(ref .work)   = .reads[read].value
+            read                      = .reads[read].next
+            visits                    += VisitsForRead
         }
 
         while .work.count > first
@@ -230,7 +364,7 @@ impl MergePlacer
                 if .live[block] != variable and .queued[block] != variable
                 {
                     .live[block] = variable
-                    .work.add(block)
+                    deref append(ref .work) = block
                 }
             }
         }

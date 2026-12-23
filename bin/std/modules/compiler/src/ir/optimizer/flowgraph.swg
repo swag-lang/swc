@@ -26,6 +26,8 @@ struct FlowGraph
 
     private
     {
+        definitions:      Definitions     // What `describeValues` found last
+        hasDefinitions:   bool
         successors:       Array!{u32}     // Two for each block, `NoValue` standing for none
         hasFrontiers:     bool
         hasLoops:         bool
@@ -117,10 +119,17 @@ impl FlowGraph
 
     // Finds the predecessors, the order of the blocks and the dominator tree.
     //
+    // As long as the definitions of the values are known, the function is the same.
     // They only depend on the successors of the blocks, so nothing has to be done when these are the
     // ones of the previous call.
     mtd build(function: *IrFunction)
     {
+        if .hasDefinitions
+        {
+            Swag.assert(not .readSuccessors(function), "a pass changed the blocks without a call to forgetValues")
+            return
+        }
+
         if not .readSuccessors(function)
         {
             return
@@ -146,6 +155,32 @@ impl FlowGraph
 
         .numberTree()
     }
+
+    // Gives the definitions of the values of `function`, for which the graph is built.
+    //
+    // They are found once for all the passes that leave the code as it is. After any other change of
+    // `function`, [[Compiler.FlowGraph.forgetValues]] must be called.
+    mtd describeValues(function: *IrFunction, result: *Definitions)
+    {
+        if not .hasDefinitions or .definitions.isVariable.count != function.values.count
+        {
+            .definitions.build(function, me)
+            .hasDefinitions = true
+        }
+        else
+        {
+            #static if #safety(Swag.SafetyWhat.Assert)
+            {
+                result.build(function, me)
+                Swag.assert(result.isSame(ref .definitions), "a pass changed the code without a call to forgetValues")
+            }
+        }
+
+        result.copy(ref .definitions)
+    }
+
+    // States that the code of the function has changed.
+    mtd forgetValues() { .hasDefinitions = false }
 
     // Finds the natural loops of a graph that is built.
     mtd findLoops()
@@ -236,7 +271,7 @@ impl FlowGraph
                     }
 
                     .frontierHead[at] = cast(u32, .frontier.count)
-                    .frontier.add(Merge{block, head})
+                    deref append(ref .frontier) = Merge{block, head}
                     at = .dominator[at]
                 }
             }
@@ -328,45 +363,59 @@ private impl FlowGraph
 
         reset(ref .number, count, NoValue)
         reset(ref .parent, count, 0)
-        .order.clear()
-        .visited.clear()
-        .stack.clear()
-        .stack.add(0)
-        while .stack.count != 0
+        let order   = emplace(ref .order, count)
+        let visited = emplace(ref .visited, count)
+        let number  = .number.storage()
+
+        // A visit adds up to three entries.
+        let stack        = emplace(ref .stack, count * 3 + 1)
+        var depth        = 1_u64
+        var finishCount  = 0_u64
+        var visitedCount = 0_u32
+        stack[0] = 0
+        while depth != 0
         {
-            let top = .stack.popBack()
+            depth -= 1
+            let top = stack[depth]
             if top & Finished
             {
-                .order.add(top & ~Finished)
+                order[finishCount] = top & ~Finished
+                finishCount        += 1
                 continue
             }
 
-            if .number[top] != NoValue
+            if number[top] != NoValue
             {
                 continue
             }
 
-            .number[top] = cast(u32, .visited.count)
-            .visited.add(top)
-            .stack.add(top | Finished)
+            number[top]  = visitedCount
+            visited[visitedCount] = top
+            visitedCount += 1
+            stack[depth] = top | Finished
+            depth        += 1
 
             // The first successor is walked last, so it follows its block in the final order. The
             // last block to add another one is the one that reaches it first.
             let first  = .successors[top * 2]
             let second = .successors[top * 2 + 1]
-            if first != NoValue and .number[first] == NoValue
+            if first != NoValue and number[first] == NoValue
             {
                 .parent[first] = top
-                .stack.add(first)
+                stack[depth]   = first
+                depth          += 1
             }
 
-            if second != NoValue and .number[second] == NoValue
+            if second != NoValue and number[second] == NoValue
             {
                 .parent[second] = top
-                .stack.add(second)
+                stack[depth]    = second
+                depth           += 1
             }
         }
 
+        .order.resize(finishCount)
+        .visited.resize(visitedCount)
         Slice.reverse(.order.toSlice())
     }
 
@@ -376,21 +425,18 @@ private impl FlowGraph
     // Blocks are named by their number in the depth-first walk here.
     mtd findDominators()
     {
-        let count = cast(u32, .visited.count)
-        .ancestor.clear()
-        .semi.clear()
-        .label.clear()
+        let count    = cast(u32, .visited.count)
+        let ancestor = emplace(ref .ancestor, count)
+        let closest  = emplace(ref .closest, count)
+        let semi     = emplace(ref .semi, count)
+        let label    = emplace(ref .label, count)
         for block, i in .visited
         {
-            .ancestor.add(.number[.parent[block]])
-            .semi.add(cast(u32, i))
-            .label.add(cast(u32, i))
-        }
-
-        reset(ref .closest, count, 0)
-        for i in count
-        {
-            .closest[i] = .ancestor[i]
+            let parent = .number[.parent[block]]
+            ancestor[i] = parent
+            closest[i]  = parent
+            semi[i]     = cast(u32, i)
+            label[i]    = cast(u32, i)
         }
 
         // The semidominator is the earliest block that reaches this one through later ones only.
@@ -401,8 +447,9 @@ private impl FlowGraph
             let block = .visited[at]
             for i in .predecessorStart[block] until .predecessorStart[block + 1]
             {
-                let label = .earliestLabel(.number[.predecessors[i]], at + 1)
-                best = Swag.min(best, .semi[label])
+                let start = .number[.predecessors[i]]
+                let from  = .ancestor[start] < at + 1 ? .label[start] : .earliestLabel(start, at + 1)
+                best = Swag.min(best, .semi[from])
             }
 
             .semi[at] = best
@@ -430,7 +477,7 @@ private impl FlowGraph
         .stack.clear()
         while .ancestor[at] >= firstDone
         {
-            .stack.add(at)
+            deref append(ref .stack) = at
             at = .ancestor[at]
         }
 
@@ -499,14 +546,43 @@ private impl FlowGraph
     }
 }
 
+// Gives `array` `count` elements that the caller must write before it reads them.
+#[Swag.Inline]
+func emplace!{T}(array: *Array!{T}, count: u64)->[*] T
+{
+    array.clear()
+    return array.emplaceAddress(cast(u32, count))
+}
+
+// Adds one element to `array`, that the caller must write before it reads it.
+#[Swag.Inline]
+func append!{T}(array: *Array!{T})->*T
+{
+    if array.count == array.capacity
+    {
+        array.grow(array.count + 1)
+    }
+
+    array.count += 1
+    return unwrap array.buffer + array.count - 1
+}
+
 // Gives `array` `count` elements equal to `value`.
 #[Swag.Inline]
 func reset!{T}(array: *Array!{T}, count: u64, value: T)
 {
-    // The new elements need no default value: every one is written below.
-    array.clear()
-    discard array.emplaceAddress(cast(u32, count))
-    array.fill(value)
+    let first = emplace(array, count)
+    #static if T == bool
+    {
+        if count
+        {
+            Memory.set(first, cast(u8, value), count)
+        }
+    }
+    else
+    {
+        array.fill(value)
+    }
 }
 
 // Walks the dominator tree, entering each block before the ones it dominates and leaving it after.
@@ -539,7 +615,7 @@ impl TreeWalk
 
         if not .leaves
         {
-            .stack.add(Merge{.block, .mark})
+            deref append(ref .stack) = Merge{.block, .mark}
             let child = graph.firstChild[.block]
             if child != NoValue
             {

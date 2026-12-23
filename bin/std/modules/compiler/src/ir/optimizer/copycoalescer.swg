@@ -25,7 +25,7 @@ struct CopyCoalescer
 impl CopyCoalescer
 {
     // Rewrites `function`. `graph` must be built.
-    mtd run(function: *IrFunction, graph: *const FlowGraph)
+    mtd run(function: *IrFunction, graph: *FlowGraph)
     {
         if not hasCopy(function)
         {
@@ -33,7 +33,7 @@ impl CopyCoalescer
         }
 
         let count = function.values.count
-        .definitions.build(function, graph)
+        graph.describeValues(function, ref .definitions)
         reset(ref .reads, count, 0)
         reset(ref .seen, count, 0)
         reset(ref .lastRead, count, 0)

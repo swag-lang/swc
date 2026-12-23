@@ -504,7 +504,7 @@ impl SourceProgram
             entry.function = moved[entry.function]
         }
 
-        optimizeModule(ref .lowered.module, levelOf(.options.configuration))
+        optimizeModule(ref .lowered.module, levelOf(.options.configuration), .options.workers)
         if .cache != null and engine == .Jit and not isTest
         {
             .runAndKeep()
@@ -737,6 +737,7 @@ impl SourceProgram
             exports: exports.toSlice(),
             hasDebugInfo: .options.configuration == .DevMode,
             isTest: artifact == .Test,
+            workers: .options.workers,
             native: native}
 
         // The tests can have run already with another engine, which changes the program.

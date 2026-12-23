@@ -1,0 +1,632 @@
+#global internal
+#global namespace X64
+
+using Core
+
+// Machine registers have one number space: 0 to 15 are the general ones, 16 to 31 the vector ones.
+alias Reg = u8
+
+const Rax      = 0_u8
+const Rcx      = 1_u8
+const Rdx      = 2_u8
+const Rbx      = 3_u8
+const Rsp      = 4_u8
+const Rbp      = 5_u8
+const Rsi      = 6_u8
+const Rdi      = 7_u8
+const R8       = 8_u8
+const R9       = 9_u8
+const R10      = 10_u8
+const R11      = 11_u8
+const R12      = 12_u8
+const R13      = 13_u8
+const R14      = 14_u8
+const R15      = 15_u8
+const Xmm0     = 16_u8
+const NoReg    = 0xFF_u8
+const FirstXmm = 16_u8
+
+// Names the condition codes, with the numbers the processor gives them.
+enum Cond: u8
+{
+    Overflow     = 0x0
+    NoOverflow   = 0x1
+    Below        = 0x2
+    AboveEqual   = 0x3
+    Equal        = 0x4
+    NotEqual     = 0x5
+    BelowEqual   = 0x6
+    Above        = 0x7
+    Sign         = 0x8
+    NoSign       = 0x9
+    Parity       = 0xA
+    NoParity     = 0xB
+    Less         = 0xC
+    GreaterEqual = 0xD
+    LessEqual    = 0xE
+    Greater      = 0xF
+}
+
+private const Inverted: [16] Cond = [
+    .NoOverflow, .Overflow, .AboveEqual, .Below, .NotEqual, .Equal, .Above, .BelowEqual,
+    .NoSign, .Sign, .NoParity, .Parity, .GreaterEqual, .Less, .Greater, .LessEqual]
+
+func invert(cond: Cond)->Cond => Inverted[cast(u8, cond)]
+
+// Names the integer operations that share one encoding, with their opcode extension.
+enum Alu: u8
+{
+    Add = 0
+    Or  = 1
+    And = 4
+    Sub = 5
+    Xor = 6
+    Cmp = 7
+}
+
+// Names the shifts, with their opcode extension.
+enum Shift: u8
+{
+    Shl = 4
+    Shr = 5
+    Sar = 7
+}
+
+// Names what a displacement is relative to when only the whole program knows it.
+enum FixupKind: u8
+{
+    None         // Nothing: the displacement is final
+    Function     // The body of a function
+    Stub         // The entry of a function for a caller of unknown origin
+    Label        // A runtime routine, by index
+    Pool         // A constant, by byte offset in the pool
+    Context      // A field of the program context, by byte offset
+    Data         // A byte of the module data
+    CodeSize     // Not a displacement: the size of the code
+}
+
+// Asks for a 32-bit displacement to be made relative to the end of its instruction.
+//
+// The bytes at `at` hold the addend.
+struct Fixup
+{
+    at:     u32
+    target: u32
+    trail:  u8     // Bytes of the instruction that follow the displacement
+    kind:   FixupKind
+}
+
+// Describes a memory operand: `[base + index << scale + disp]`, or a place known at link time.
+struct Mem
+{
+    base:   Reg       = NoReg
+    index:  Reg       = NoReg
+    scale:  u8
+    fix:    FixupKind = .None
+    disp:   s32
+    target: u32
+}
+
+// Describes an operand that is either a register or a place in memory.
+struct Operand
+{
+    reg: Reg     // The register, or `NoReg` for the memory operand
+    mem: Mem
+}
+
+func regOperand(reg: Reg)->Operand => Operand{reg: reg}
+func memOperand(mem: Mem)->Operand => Operand{reg: NoReg, mem: mem}
+
+func isXmm(reg: Reg)->bool => reg >= FirstXmm and reg != NoReg
+
+// Returns whether a sign-extended 32-bit field can hold `value`.
+#[Swag.Inline]
+func fits32(value: s64)->bool => value == cast(s64, cast #wrap(s32, value))
+
+#[Swag.Inline]
+func fits8(value: s64)->bool => value >= -128 and value <= 127
+
+// Writes x86-64 instructions one after the other.
+//
+// The width of an integer operation is a `wide` flag: 64 bits, or else 32. [[Assembler.need]] must
+// have reserved the bytes: the methods write without checking.
+struct Assembler
+{
+    code:   Array!{u8}
+    at:     u64     // Address of the next byte to write
+    fixups: Array!{Fixup}
+}
+
+// The longest instruction the processor accepts.
+const MaxInstruction = 15_u64
+
+impl Assembler
+{
+    // Forgets everything and keeps the storage.
+    mtd clear()
+    {
+        .code.reserve(65536)
+        .code.count = 0
+        .at         = .start()
+        .fixups.clear()
+    }
+
+    // Makes room for `bytes` more bytes.
+    mtd need(bytes: u64)
+    {
+        let used = cast(u64, .size())
+        if used + bytes > .code.capacity
+        {
+            .code.count = used
+            .code.grow(used + bytes)
+            .at = .start() + used
+        }
+    }
+
+    // Publishes the written bytes in `code`.
+    mtd finish() { .code.count = .size() }
+
+    // Goes back to an earlier size, forgetting what follows.
+    mtd truncate(size: u32, fixups: u64)
+    {
+        .at = .start() + size
+        .fixups.count = fixups
+    }
+
+    #[Swag.Inline]
+    {
+        mtd const start()->u64 => cast(u64, .code.storage())
+        mtd const size()->u32  => cast(u32, .at - .start())
+
+        mtd byte(value: u8)
+        {
+            deref cast(*u8, .at) = value
+            .at += 1
+        }
+
+        mtd dword(value: u32)
+        {
+            deref cast(*u32, .at) = value
+            .at += 4
+        }
+
+        mtd qword(value: u64)
+        {
+            deref cast(*u64, .at) = value
+            .at += 8
+        }
+    }
+
+    // Writes the prefixes and the opcode. An opcode above 0xFF belongs to the 0F map.
+    private mtd head(prefix: u8, opcode: u32, rex: u8)
+    {
+        if prefix
+        {
+            .byte(prefix)
+        }
+
+        if rex
+        {
+            .byte(rex)
+        }
+
+        if opcode > 0xFF
+        {
+            .byte(0x0F)
+        }
+
+        .byte(cast #wrap(u8, opcode))
+    }
+
+    // Writes an instruction whose operands are the field `reg` and the register `rm`.
+    //
+    // `rex` holds the forced prefix bits: 0x48 for a 64-bit operation, 0x40 for a byte register.
+    mtd rr(prefix: u8, opcode: u32, rex: u8, reg, rm: Reg)
+    {
+        let high = ((reg & 8) >> 1) | ((rm & 8) >> 3)
+        .head(prefix, opcode, (rex or high) ? rex | 0x40 | high : 0)
+        .byte(0xC0 | ((reg & 7) << 3) | (rm & 7))
+    }
+
+    // Writes an instruction whose operands are the field `reg` and a place in memory.
+    //
+    // `trail` counts the immediate bytes the caller writes after it.
+    mtd rm(prefix: u8, opcode: u32, rex: u8, reg: Reg, mem: Mem, trail: u8 = 0)
+    {
+        let field = (reg & 7) << 3
+        let highR = (reg & 8) >> 1
+        if mem.fix != .None
+        {
+            .head(prefix, opcode, (rex or highR) ? rex | 0x40 | highR : 0)
+            .byte(field | 5)
+            .fixups.add(Fixup{.size(), mem.target, trail, mem.fix})
+            .dword(cast #bit(u32, mem.disp))
+            return
+        }
+
+        let base     = mem.base
+        let hasIndex = mem.index != NoReg
+        var high     = highR
+        if base != NoReg
+        {
+            high |= (base & 8) >> 3
+        }
+
+        if hasIndex
+        {
+            high |= (mem.index & 8) >> 2
+        }
+
+        .head(prefix, opcode, (rex or high) ? rex | 0x40 | high : 0)
+
+        // Without a base, the displacement always takes four bytes.
+        if base == NoReg
+        {
+            let index = hasIndex ? (mem.index & 7) : 4_u8
+            .byte(field | 4)
+            .byte((mem.scale << 6) | (index << 3) | 5)
+            .dword(cast #bit(u32, mem.disp))
+            return
+        }
+
+        // rbp and r13 have no form without a displacement.
+        let low      = base & 7
+        let mode: u8 = not mem.disp and low != 5 ? 0 : fits8(mem.disp) ? 0x40 : 0x80
+        if hasIndex
+        {
+            .byte(mode | field | 4)
+            .byte((mem.scale << 6) | ((mem.index & 7) << 3) | low)
+        }
+        else if low == 4
+        {
+            .byte(mode | field | 4)
+            .byte(0x24)
+        }
+        else
+        {
+            .byte(mode | field | low)
+        }
+
+        switch mode
+        {
+        case 0x40: .byte(cast #wrap(u8, mem.disp))
+        case 0x80: .dword(cast #bit(u32, mem.disp))
+        }
+    }
+
+    // Writes an instruction whose second operand is a register or a place in memory.
+    mtd op(prefix: u8, opcode: u32, rex: u8, reg: Reg, operand: Operand, trail: u8 = 0)
+    {
+        if operand.reg != NoReg
+        {
+            .rr(prefix, opcode, rex, reg, operand.reg)
+        }
+        else
+        {
+            .rm(prefix, opcode, rex, reg, operand.mem, trail)
+        }
+    }
+
+    // `dst = src` over all the bits an integer of 32 or 64 bits holds.
+    mtd mov(wide: bool, dst, src: Reg) { .rr(0, 0x8B, wide ? 0x48 : 0, dst, src) }
+
+    // `dst = value`, leaving the flags alone when `keepFlags` is set.
+    mtd movImm(dst: Reg, value: u64, keepFlags = false)
+    {
+        if not value and not keepFlags
+        {
+            .rr(0, 0x33, 0, dst, dst)
+        }
+        else if value <= Swag.U32.Max
+        {
+            if dst & 8
+            {
+                .byte(0x41)
+            }
+
+            .byte(0xB8 | (dst & 7))
+            .dword(cast(u32, value))
+        }
+        else if fits32(cast #bit(s64, value))
+        {
+            .rr(0, 0xC7, 0x48, 0, dst)
+            .dword(cast #wrap(u32, value))
+        }
+        else
+        {
+            .byte(0x48 | (dst >> 3))
+            .byte(0xB8 | (dst & 7))
+            .qword(value)
+        }
+    }
+
+    // `dst = address of mem`.
+    mtd lea(wide: bool, dst: Reg, mem: Mem) { .rm(0, 0x8D, wide ? 0x48 : 0, dst, mem) }
+
+    // `dst op= src`.
+    mtd alu(what: Alu, wide: bool, dst: Reg, src: Operand)
+    {
+        .op(0, 0x03 | (cast(u32, what) << 3), wide ? 0x48 : 0, dst, src)
+    }
+
+    // `dst op= src`, where `dst` is in memory.
+    mtd aluStore(what: Alu, wide: bool, dst: Mem, src: Reg)
+    {
+        .rm(0, 0x01 | (cast(u32, what) << 3), wide ? 0x48 : 0, src, dst)
+    }
+
+    // Compares an integer of `1 << sizeLog2` bytes.
+    mtd compare(sizeLog2: u8, a: Reg, b: Operand)
+    {
+        let needsRex = not sizeLog2 and (a >= 4 or (b.reg != NoReg and b.reg >= 4))
+        let rex: u8  = sizeLog2 == 3 ? 0x48 : needsRex ? 0x40 : 0
+        .op(sizeLog2 == 1 ? 0x66 : 0, sizeLog2 ? 0x3B : 0x3A, rex, a, b)
+    }
+
+    mtd compareImm(sizeLog2: u8, a: Operand, imm: s32)
+    {
+        let prefix: u8 = sizeLog2 == 1 ? 0x66 : 0
+        if not sizeLog2
+        {
+            .op(0, 0x80, a.reg != NoReg and a.reg >= 4 ? 0x40 : 0, 7, a, 1)
+            .byte(cast #wrap(u8, imm))
+        }
+        else if fits8(imm) or sizeLog2 >= 2
+        {
+            if prefix
+            {
+                .op(prefix, 0x83, 0, 7, a, 1)
+                .byte(cast #wrap(u8, imm))
+            }
+            else
+            {
+                .aluImm(.Cmp, sizeLog2 == 3, a, imm)
+            }
+        }
+        else
+        {
+            .op(prefix, 0x81, 0, 7, a, 2)
+            .byte(cast #wrap(u8, imm))
+            .byte(cast #wrap(u8, imm >> 8))
+        }
+    }
+
+    // Tests an integer of `1 << sizeLog2` bytes against zero.
+    mtd testSelf(sizeLog2: u8, reg: Reg)
+    {
+        let rex: u8 = sizeLog2 == 3 ? 0x48 : not sizeLog2 and reg >= 4 ? 0x40 : 0
+        .rr(sizeLog2 == 1 ? 0x66 : 0, sizeLog2 ? 0x85 : 0x84, rex, reg, reg)
+    }
+
+    // `dst op= imm`.
+    mtd aluImm(what: Alu, wide: bool, dst: Operand, imm: s32)
+    {
+        let rex: u8 = wide ? 0x48 : 0
+        if fits8(imm)
+        {
+            .op(0, 0x83, rex, cast(u8, what), dst, 1)
+            .byte(cast #wrap(u8, imm))
+        }
+        else if dst.reg == Rax
+        {
+            if wide
+            {
+                .byte(0x48)
+            }
+
+            .byte(0x05 | (cast(u8, what) << 3))
+            .dword(cast #bit(u32, imm))
+        }
+        else
+        {
+            .op(0, 0x81, rex, cast(u8, what), dst, 4)
+            .dword(cast #bit(u32, imm))
+        }
+    }
+
+    // `dst op= amount`, a count below the width.
+    mtd shiftImm(what: Shift, wide: bool, dst: Operand, amount: u8)
+    {
+        let rex: u8 = wide ? 0x48 : 0
+        if amount == 1
+        {
+            .op(0, 0xD1, rex, cast(u8, what), dst)
+        }
+        else
+        {
+            .op(0, 0xC1, rex, cast(u8, what), dst, 1)
+            .byte(amount)
+        }
+    }
+
+    // `dst op= cl`.
+    mtd shiftCl(what: Shift, wide: bool, dst: Operand) { .op(0, 0xD3, wide ? 0x48 : 0, cast(u8, what), dst) }
+
+    // `test a, b`.
+    mtd test(wide: bool, a, b: Reg) { .rr(0, 0x85, wide ? 0x48 : 0, b, a) }
+
+    // `dst = src * imm`.
+    mtd imulImm(wide: bool, dst: Reg, src: Operand, imm: s32)
+    {
+        let rex: u8 = wide ? 0x48 : 0
+        if fits8(imm)
+        {
+            .op(0, 0x6B, rex, dst, src, 1)
+            .byte(cast #wrap(u8, imm))
+        }
+        else
+        {
+            .op(0, 0x69, rex, dst, src, 4)
+            .dword(cast #bit(u32, imm))
+        }
+    }
+
+    // `dst *= src`.
+    mtd imul(wide: bool, dst: Reg, src: Operand) { .op(0, 0x1AF, wide ? 0x48 : 0, dst, src) }
+
+    // Writes one of the operations of opcode F7 over `operand`, such as `neg`.
+    mtd unary(extension: u8, wide: bool, operand: Operand) { .op(0, 0xF7, wide ? 0x48 : 0, extension, operand) }
+
+    // Loads an integer of `1 << sizeLog2` bytes, clearing the rest of the register.
+    mtd loadZero(sizeLog2: u8, dst: Reg, mem: Mem)
+    {
+        switch sizeLog2
+        {
+        case 0:  .rm(0, 0x1B6, 0, dst, mem)
+        case 1:  .rm(0, 0x1B7, 0, dst, mem)
+        case 2:  .rm(0, 0x8B, 0, dst, mem)
+        default: .rm(0, 0x8B, 0x48, dst, mem)
+        }
+    }
+
+    // Stores the low `1 << sizeLog2` bytes of `src`.
+    mtd store(sizeLog2: u8, mem: Mem, src: Reg)
+    {
+        switch sizeLog2
+        {
+        case 0:  .rm(0, 0x88, src >= 4 ? 0x40 : 0, src, mem)
+        case 1:  .rm(0x66, 0x89, 0, src, mem)
+        case 2:  .rm(0, 0x89, 0, src, mem)
+        default: .rm(0, 0x89, 0x48, src, mem)
+        }
+    }
+
+    // Stores an immediate, sign-extended to `1 << sizeLog2` bytes.
+    mtd storeImm(sizeLog2: u8, mem: Mem, imm: s32)
+    {
+        switch sizeLog2
+        {
+        case 0:
+            .rm(0, 0xC6, 0, 0, mem, 1)
+            .byte(cast #wrap(u8, imm))
+
+        case 1:
+            .rm(0x66, 0xC7, 0, 0, mem, 2)
+            .byte(cast #wrap(u8, imm))
+            .byte(cast #wrap(u8, imm >> 8))
+
+        default:
+            .rm(0, 0xC7, sizeLog2 == 3 ? 0x48 : 0, 0, mem, 4)
+            .dword(cast #bit(u32, imm))
+        }
+    }
+
+    // `dst = src` extended from one or two bytes to 64 bits when `sign` is set, to 32 or 64 otherwise.
+    mtd extend(sign: bool, sizeLog2: u8, wide: bool, dst: Reg, src: Operand)
+    {
+        let byteRex: u8 = not sizeLog2 and src.reg != NoReg and src.reg >= 4 ? 0x40 : 0
+        .op(0, 0x1B6 + (sign ? 8_u32 : 0) + sizeLog2, wide ? 0x48 : byteRex, dst, src)
+    }
+
+    // `dst = src` sign-extended from 32 to 64 bits.
+    mtd extendDword(dst: Reg, src: Operand) { .op(0, 0x63, 0x48, dst, src) }
+
+    // `dst = cond`, one byte.
+    mtd setcc(cond: Cond, dst: Reg) { .rr(0, 0x190 | cast(u32, cond), dst >= 4 ? 0x40 : 0, 0, dst) }
+
+    // `if cond do dst = src`.
+    mtd cmov(cond: Cond, wide: bool, dst: Reg, src: Operand)
+    {
+        .op(0, 0x140 | cast(u32, cond), wide ? 0x48 : 0, dst, src)
+    }
+
+    mtd push(reg: Reg)
+    {
+        if reg & 8
+        {
+            .byte(0x41)
+        }
+
+        .byte(0x50 | (reg & 7))
+    }
+
+    mtd pop(reg: Reg)
+    {
+        if reg & 8
+        {
+            .byte(0x41)
+        }
+
+        .byte(0x58 | (reg & 7))
+    }
+
+    mtd ret() { .byte(0xC3) }
+
+    // Writes a call or a jump to a place of the program.
+    mtd branchTo(opcode: u8, kind: FixupKind, target: u32)
+    {
+        .byte(opcode)
+        .fixups.add(Fixup{.size(), target, 0, kind})
+        .dword(0)
+    }
+
+    mtd callTo(kind: FixupKind, target: u32) { .branchTo(0xE8, kind, target) }
+    mtd jumpTo(kind: FixupKind, target: u32) { .branchTo(0xE9, kind, target) }
+
+    // Jumps to a place of the program when `cond` holds.
+    mtd jumpTo(cond: Cond, kind: FixupKind, target: u32)
+    {
+        .byte(0x0F)
+        .branchTo(0x80 | cast(u8, cond), kind, target)
+    }
+
+    mtd callOperand(operand: Operand) { .op(0, 0xFF, 0, 2, operand) }
+    mtd jumpOperand(operand: Operand) { .op(0, 0xFF, 0, 4, operand) }
+
+    // Jumps ahead by less than 128 bytes. Give the result to [[bind]] at the destination.
+    mtd skipIf(cond: Cond)->u32
+    {
+        .byte(0x70 | cast(u8, cond))
+        .byte(0)
+        return .size()
+    }
+
+    mtd skip()->u32
+    {
+        .byte(0xEB)
+        .byte(0)
+        return .size()
+    }
+
+    // Makes a jump written by [[skipIf]] or [[skip]] arrive here.
+    mtd bind(from: u32)
+    {
+        .code.storage()[from - 1] = cast(u8, .size() - from)
+    }
+
+    // Writes a scalar float operation, whose prefix selects the width.
+    mtd sse(double: bool, opcode: u32, dst: Reg, src: Operand)
+    {
+        .op(double ? 0xF2 : 0xF3, 0x100 | opcode, 0, dst, src)
+    }
+
+    // `dst = src`, one float.
+    mtd movFloat(double: bool, dst: Reg, src: Operand)
+    {
+        if src.reg == NoReg
+        {
+            .rm(double ? 0xF2 : 0xF3, 0x110, 0, dst, src.mem)
+        }
+        else if src.reg != dst
+        {
+            .rr(0, 0x128, 0, dst, src.reg)
+        }
+    }
+
+    mtd storeFloat(double: bool, mem: Mem, src: Reg) { .rm(double ? 0xF2 : 0xF3, 0x111, 0, src, mem) }
+
+    mtd clearFloat(dst: Reg) { .rr(0, 0x157, 0, dst, dst) }
+
+    // Compares two floats and sets the flags as for unsigned integers, all three with a NaN.
+    mtd ucomis(double: bool, a: Reg, b: Operand) { .op(double ? 0x66 : 0, 0x12E, 0, a, b) }
+
+    // Moves the bits of a general register or memory to a vector register.
+    mtd movToFloat(wide: bool, dst: Reg, src: Operand) { .op(0x66, 0x16E, wide ? 0x48 : 0, dst, src) }
+
+    // Moves the bits of a vector register to a general register or memory.
+    mtd movFromFloat(wide: bool, dst: Operand, src: Reg) { .op(0x66, 0x17E, wide ? 0x48 : 0, src, dst) }
+
+    // Moves sixteen bytes that need no alignment.
+    mtd loadVector(dst: Reg, mem: Mem) { .rm(0, 0x110, 0, dst, mem) }
+    mtd storeVector(mem: Mem, src: Reg) { .rm(0, 0x111, 0, src, mem) }
+}

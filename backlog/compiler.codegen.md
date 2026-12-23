@@ -687,3 +687,17 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   result whose view the statement stores.
 - Done when: a native case counts the live values of each form.
 - Related: compiler.codegen.037.
+
+### compiler.codegen.046 — Accept an integer literal cast to a pointer as a field default
+
+- Evidence: the program below ends with "internal compiler error: job 'CodeGen' returned an error
+  without a diagnostic".
+
+  ```swag
+  struct S { at: [*] u8 = cast([*] u8, 1_u64) }
+  #main { var s: S; Swag.assert(s.at == cast([*] u8, 1_u64)) }
+  ```
+
+- Next: find how the default value of the struct is materialized, and emit the address as plain data
+  without a relocation.
+- Done when: the program runs, and a native case covers it beside a null default.

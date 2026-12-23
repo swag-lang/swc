@@ -101,7 +101,7 @@ in the `compiler.*` files.
   the system linker and run it. Then add COFF and the internal link of the C++ backend.
 - Done when: `bin/unittests/native` passes from executables and shared libraries emitted on Linux and
   Windows.
-- Evidence: the IR already separates code, data and relocations, but the only planned consumer of
+- Evidence: the IR already separates code, data and relocations, but the only consumer of
   machine code is the JIT.
 - Related: std.compiler.009, std.compiler.011
 

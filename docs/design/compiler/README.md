@@ -36,7 +36,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Semantic | none | Types, symbols, constants | Planned |
 | IR | `src/ir/ir.swg` | `IrModule` | Data exists, lowering, verifier and optimizer planned |
 | Interpreter | none | A result, from an `IrModule` | Planned |
-| x64 JIT | none | Executable memory, from an `IrModule` | Planned |
+| x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux, never built for Windows |
 
 The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:
 it runs on every target, and a program that behaves differently in the two shows a defect of one.

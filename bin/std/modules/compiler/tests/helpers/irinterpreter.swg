@@ -1,0 +1,321 @@
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+
+using Core
+
+// Runs IR one instruction at a time, as the reference the compiled code is checked against.
+struct IrInterpreter
+{
+    module: *const IrModule
+    trap:   u32 = NoValue       // Code of the trap that stopped it
+    steps:  u64 = 1_000_000     // Instructions left before it gives up, with trap `GaveUp`
+}
+
+const GaveUp = 0x100_u32
+
+impl IrInterpreter
+{
+    mtd run(index: u32, args: [..] const u64)->u64
+    {
+        let function = ref .module.functions[index]
+        var values: Array!{u64}
+        values.resize(function.values.count)
+        for arg, i in args
+        {
+            values[i] = clip(function.values[i], arg)
+        }
+
+        var memory: Array!{u8}
+        var starts: Array!{u64}
+        for slot in function.slots
+        {
+            starts.add(memory.count)
+            memory.resize(memory.count + ((slot.size + 15) & ~15_u32))
+        }
+
+        memory.reserve(memory.count + 16)
+        let base = (cast(u64, memory.storage()) + 15) & ~15_u64
+
+        var block = 0_u32
+        var at    = 0_u32
+        for
+        {
+            let inst = ref function.code[function.blocks[block].first + at]
+            let type = inst.type
+            at += 1
+            if not .steps
+            {
+                .trap = GaveUp
+                return 0
+            }
+
+            .steps -= 1
+
+            // A program reduced from another one can compute an address outside its slots.
+            func isInside(first, count, address, size: u64)->bool => address - #wrap first <= count and address - #wrap first + size <= count
+            var isValid = true
+            switch inst.op
+            {
+            case .Load, .Store: isValid = isInside(base, memory.count, values[inst.a] + #wrap inst.imm, sizeOf(type))
+            case .MemCopy:      isValid = isInside(base, memory.count, values[inst.a], inst.imm) and isInside(base, memory.count, values[inst.b], inst.imm)
+            case .MemZero:      isValid = isInside(base, memory.count, values[inst.a], inst.imm)
+            case .DivS, .DivU, .RemS, .RemU: isValid = values[inst.b] != 0
+            default:            break
+            }
+
+            if not isValid
+            {
+                .trap = GaveUp
+                return 0
+            }
+
+            switch inst.op
+            {
+            case .Jump:
+                block = inst.a
+                at    = 0
+
+            case .Branch:
+                block = values[inst.dst] ? inst.a : inst.b
+                at    = 0
+
+            case .Return:
+                return type == .Void ? 0 : values[inst.a]
+
+            case .Trap:
+                .trap = cast(u32, inst.imm)
+                return 0
+
+            case .Nop:
+                break
+
+            case .Const:
+                values[inst.dst] = clip(type, inst.imm)
+
+            case .Load:
+                let from = cast([*] const u8, values[inst.a] + #wrap inst.imm)
+                var bits: u64
+                Memory.copy(ref bits, from, sizeOf(type))
+                values[inst.dst] = bits
+
+            case .Store:
+                Memory.copy(cast([*] u8, values[inst.a] + #wrap inst.imm), ref values[inst.b], sizeOf(type))
+
+            case .SlotAddress:
+                values[inst.dst] = (base + starts[inst.a]) + #wrap inst.imm
+
+            case .MemCopy:
+                Memory.copy(cast([*] u8, values[inst.a]), cast([*] const u8, values[inst.b]), inst.imm)
+
+            case .MemZero:
+                Memory.clear(cast([*] u8, values[inst.a]), inst.imm)
+
+            case .Call:
+                var passed: Array!{u64}
+                for i in cast(u32, inst.imm)
+                {
+                    passed.add(values[function.arguments[inst.b + i]])
+                }
+
+                let result = .run(inst.a, passed.toSlice())
+                if .trap != NoValue
+                {
+                    return 0
+                }
+
+                if inst.dst != NoValue
+                {
+                    values[inst.dst] = clip(function.values[inst.dst], result)
+                }
+
+            case .Select:
+                values[inst.dst] = values[inst.imm] ? values[inst.a] : values[inst.b]
+
+            case .GlobalAddress, .FuncAddress, .HostAddress, .CallHost, .CallIndirect:
+                Swag.panic("not interpreted", #curlocation)
+
+            default:
+                let b = inst.b != NoValue ? values[inst.b] : 0
+                values[inst.dst] = clip(function.values[inst.dst], compute(inst.op, type, function.values[inst.a], values[inst.a], b))
+            }
+        }
+    }
+}
+
+func sizeOf(type: IrType)->u64 => 1_u64 << X64.sizeLog2(type)
+func clip(type: IrType, bits: u64)->u64 => X64.zeroExtend(type, bits)
+
+private func asF32(bits: u64)->f32 => cast #bit(f32, cast(u32, bits))
+private func asF64(bits: u64)->f64 => cast #bit(f64, bits)
+
+private func toS64(value: f64)->s64
+{
+    if value >= -9223372036854775808.0 and value < 9223372036854775808.0
+    {
+        return cast(s64, value)
+    }
+
+    return Swag.S64.Min
+}
+
+private func toS32(value: f64)->s64
+{
+    if value > -2147483649.0 and value < 2147483648.0
+    {
+        return cast(s64, value)
+    }
+
+    return Swag.S32.Min
+}
+
+// Computes one operation on values of type `from`, with the bits of the operands above their type clear.
+func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
+{
+    let sa   = X64.signExtend(type, a)
+    let sb   = X64.signExtend(type, b)
+    let bits = cast(u32, sizeOf(type) * 8)
+    let mask = Swag.U64.Max
+    switch op
+    {
+    case .Copy, .BitCast, .ExtendU, .Truncate:
+        return a
+
+    case .ExtendS:
+        return cast #bit(u64, X64.signExtend(from, a))
+
+    case .Add:
+        return a + #wrap b
+
+    case .Sub:
+        return a - #wrap b
+
+    case .Mul:
+        return a * #wrap b
+
+    case .DivU:
+        return a / b
+
+    case .RemU:
+        return a % b
+
+    case .DivS:
+        return sb == -1 ? 0 - #wrap a : cast #bit(u64, sa / sb)
+
+    case .RemS:
+        return sb == -1 ? 0 : cast #bit(u64, sa % sb)
+
+    case .And:
+        return a & b
+
+    case .Or:
+        return a | b
+
+    case .Xor:
+        return a ^ b
+
+    case .Shl:
+        return a << (cast(u32, b) & (bits - 1))
+
+    case .ShrU:
+        return a >> (cast(u32, b) & (bits - 1))
+
+    case .ShrS:
+        return cast #bit(u64, sa >> (cast(u32, b) & (bits - 1)))
+
+    case .Neg:
+        return 0 - #wrap a
+
+    case .Not:
+        return a ^ mask
+
+    case .Eq:
+        return a == b ? 1 : 0
+
+    case .Ne:
+        return a != b ? 1 : 0
+
+    case .LtS:
+        return sa < sb ? 1 : 0
+
+    case .LeS:
+        return sa <= sb ? 1 : 0
+
+    case .LtU:
+        return a < b ? 1 : 0
+
+    case .LeU:
+        return a <= b ? 1 : 0
+
+    case .IntToFloatS:
+        let value = X64.signExtend(from, a)
+        return type == .F64 ? cast #bit(u64, cast(f64, value)) : cast #bit(u32, cast(f32, value))
+
+    case .IntToFloatU:
+        return type == .F64 ? cast #bit(u64, cast(f64, a)) : cast #bit(u32, cast(f32, a))
+
+    case .FloatToIntS, .FloatToIntU:
+        let value = from == .F64 ? asF64(a) : cast(f64, asF32(a))
+        if op == .FloatToIntU and type == .I64 and value >= 9223372036854775808.0
+        {
+            return cast #bit(u64, toS64(value - 9223372036854775808.0)) ^ 0x8000_0000_0000_0000
+        }
+
+        if type == .I64 or (op == .FloatToIntU and type == .I32)
+        {
+            return cast #bit(u64, toS64(value))
+        }
+
+        return cast #bit(u64, toS32(value))
+
+    case .FloatToFloat:
+        if type == from
+        {
+            return a
+        }
+
+        return type == .F64 ? cast #bit(u64, cast(f64, asF32(a))) : cast #bit(u32, cast(f32, asF64(a)))
+
+    default:
+        break
+    }
+
+    if type == .F32
+    {
+        let x = asF32(a)
+        let y = asF32(b)
+        switch op
+        {
+        case .AddF:  return cast #bit(u32, x + y)
+        case .SubF:  return cast #bit(u32, x - y)
+        case .MulF:  return cast #bit(u32, x * y)
+        case .DivF:  return cast #bit(u32, x / y)
+        case .NegF:  return a ^ 0x8000_0000
+        case .SqrtF: return cast #bit(u32, Swag.sqrt(x))
+        case .EqF:   return x == y ? 1 : 0
+        case .NeF:   return x != y ? 1 : 0
+        case .LtF:   return x < y ? 1 : 0
+        case .LeF:   return x <= y ? 1 : 0
+        default:     break
+        }
+    }
+    else
+    {
+        let x = asF64(a)
+        let y = asF64(b)
+        switch op
+        {
+        case .AddF:  return cast #bit(u64, x + y)
+        case .SubF:  return cast #bit(u64, x - y)
+        case .MulF:  return cast #bit(u64, x * y)
+        case .DivF:  return cast #bit(u64, x / y)
+        case .NegF:  return a ^ 0x8000_0000_0000_0000
+        case .SqrtF: return cast #bit(u64, Swag.sqrt(x))
+        case .EqF:   return x == y ? 1 : 0
+        case .NeF:   return x != y ? 1 : 0
+        case .LtF:   return x < y ? 1 : 0
+        case .LeF:   return x <= y ? 1 : 0
+        default:     break
+        }
+    }
+
+    Swag.panic("operation not interpreted", #curlocation)
+}

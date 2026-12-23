@@ -26,9 +26,9 @@ enum IrOp: u8
     Add               // d = a + b, wrapping
     Sub               // d = a - b, wrapping
     Mul               // d = a * b, wrapping
-    DivS              // d = a / b, signed
+    DivS              // d = a / b, signed; the most negative value over -1 wraps
     DivU              // d = a / b, unsigned
-    RemS              // d = a % b, signed
+    RemS              // d = a % b, signed; the most negative value over -1 gives 0
     RemU              // d = a % b, unsigned
     And               // d = a & b
     Or                // d = a | b
@@ -180,6 +180,8 @@ impl IrFunction
 }
 
 // Describes a function of the host program that the module calls.
+//
+// An integer narrower than 64 bits reaches it zero-extended: the types here hold no sign.
 struct IrHostFunction
 {
     public name:       String                // Name the source refers to it by

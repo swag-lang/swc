@@ -1,0 +1,2638 @@
+#global internal
+#global namespace X64
+
+using Core
+
+// Lays out the state that compiled code shares with the host, just before the module data.
+struct Context
+{
+    entry:      u64     // Stack pointer of the innermost call from the host, or zero
+    stackLimit: u64     // Lowest stack address the outermost call may use
+    stackSize:  u64     // Stack the outermost call may use
+    pending:    u32     // Index of the trap that stopped the program plus one, or zero
+    padding:    [36] u8
+}
+
+#assert(#sizeof(Context) == 64)
+
+// States why compiled code stopped before returning.
+enum StopReason: u8
+{
+    Trap     // It ran a `Trap`
+    StackOverflow     // It used more stack than the host allows
+}
+
+// Tells where compiled code can stop.
+struct TrapSite
+{
+    reason:   StopReason
+    code:     u8     // Operand of the `Trap`
+    function: u32
+    position: u32     // Byte offset in the source
+}
+
+// Names the routines every program holds.
+enum Routine: u8
+{
+    Enter      // Calls the function at `rax` for the host, with `r11` stack arguments
+    Trap       // Stops with trap `eax`
+    Unwind     // Goes back to the innermost call from the host
+}
+
+// The entry of a function for a caller of unknown origin takes this many bytes before its body.
+const StubSize = 18_u32
+
+const NoLabel = Swag.U32.Max
+
+// Stands for the first byte of the program among the routines.
+const CodeStart = Swag.U32.Max
+
+// Bit masks at the start of the constant pool, which `xorps` reads to negate a float.
+const NegateF32 = 0_s32
+const NegateF64 = 16_s32
+
+// Tells when a flag test holds. A float comparison also needs the parity flag, set by a NaN.
+struct FlagTest
+{
+    cond:   Cond
+    parity: ParityRule
+}
+
+enum ParityRule: u8
+{
+    Ignored
+    AndClear     // `cond` and no parity
+    OrSet        // `cond` or parity
+}
+
+private struct BlockJump
+{
+    end:     u32     // Offset just past the displacement
+    block:   u32
+    isShort: bool
+}
+
+// Holds a jump to code that stops the program, written after the function.
+private struct ColdJump
+{
+    end:  u32
+    site: u32
+}
+
+// Collects the register moves that must happen at once.
+struct MoveList
+{
+    from:  [16] Reg
+    dst:   [16] Reg
+    count: u32
+}
+
+// Writes the machine code of the functions of a module, one after the other.
+struct Emitter
+{
+    module:     *const IrModule
+    abi:        Abi
+    asm:        Assembler
+    pool:       Array!{u64}     // Constants, 16-byte aligned
+    sites:      Array!{TrapSite}
+    functions:  Array!{u32}     // Offset of the body of each function
+    routines:   [3] u32         // Offset of each [[Routine]]
+    checkStack: bool
+
+    private
+    {
+        body:      Body
+        allocator: Allocator
+        labels:    Array!{u32}
+        jumps:     Array!{BlockJump}
+        cold:      Array!{ColdJump}
+        slots:     Array!{s32}     // Offset of each stack slot
+        function:  u32
+        block:     u32      // Block being written
+        longJumps: bool     // Write every forward jump with a 32-bit displacement
+        jumpsFit:  bool
+        isCopying: bool     // The code of another block is being written
+        hasCalls:  bool
+        moved:     bool     // The prologue moves the stack pointer by `frame`
+        frame:     s32
+        saved:     u32     // Callee-saved registers to restore
+        saveBase:  s32     // Offset of the saved vector registers
+        spillBase: s32
+        incoming:  s32     // Offset of the first stack argument of the function
+    }
+}
+
+impl Emitter
+{
+    // Writes the shared routines and forgets any earlier program.
+    mtd begin()
+    {
+        .asm.clear()
+        .pool.clear()
+        .pool.add(0x8000_0000_u64)
+        .pool.add(0_u64)
+        .pool.add(0x8000_0000_0000_0000_u64)
+        .pool.add(0_u64)
+        .sites.clear()
+        .functions.clear()
+        .functions.resize(.module.functions.count)
+        .emitRoutines()
+    }
+
+    // Writes function `index` of the module.
+    mtd emit(index: u32)
+    {
+        .function = index
+        .body.build(.module, index)
+        .allocator.run(ref .body, ref .abi)
+        .emitStub()
+
+        let start  = .asm.size()
+        let fixups = .asm.fixups.count
+        let sites  = .sites.count
+        .functions[index] = start
+        .longJumps        = false
+        .emitBody()
+        if not .jumpsFit
+        {
+            .asm.truncate(start, fixups)
+            .sites.count = sites
+            .longJumps   = true
+            .emitBody()
+        }
+    }
+
+    // Returns the offset of the entry of `function` that any code can call.
+    mtd const stubOf(function: u32)->u32 => .functions[function] - StubSize
+}
+
+// Program entry and exit.
+private impl Emitter
+{
+    func contextMem(offset: s32)->Mem => Mem{fix: .Context, disp: offset}
+
+    mtd emitRoutines()
+    {
+        const EntryAt   = cast(s32, #offsetof(Context.entry))
+        const LimitAt   = cast(s32, #offsetof(Context.stackLimit))
+        const SizeAt    = cast(s32, #offsetof(Context.stackSize))
+        const PendingAt = cast(s32, #offsetof(Context.pending))
+
+        let asm         = ref .asm
+        let savedInts   = .abi.calleeSaved & 0xFFFF
+        let savedFloats = .abi.calleeSaved >> 16
+        let vectorBytes = cast(s32, Math.countOnes(savedFloats)) * 16
+        asm.need(1024)
+
+        // Save what the host expects to find unchanged, and link this call to the enclosing one.
+        .routines[cast(u8, Routine.Enter)] = asm.size()
+        for i in 16 where savedInts & (1_u32 << i)
+        {
+            asm.push(cast(u8, i))
+        }
+
+        if Math.countOnes(savedInts) & 1
+        {
+            asm.push(Rax)
+        }
+
+        asm.loadZero(3, R10, contextMem(EntryAt))
+        asm.push(R10)
+        asm.testSelf(3, R10)
+        let nested = asm.skipIf(.NotEqual)
+        asm.mov(true, R10, Rsp)
+        asm.alu(.Sub, true, R10, memOperand(contextMem(SizeAt)))
+        asm.store(3, contextMem(LimitAt), R10)
+        asm.storeImm(2, contextMem(PendingAt), 0)
+        asm.bind(nested)
+        .moveVectors(savedFloats, vectorBytes, true)
+        asm.store(3, contextMem(EntryAt), Rsp)
+
+        // Pass the stack arguments again, the last one first.
+        asm.testSelf(2, R11)
+        let noStack = asm.skipIf(.Equal)
+        asm.mov(true, R10, Rsp)
+        asm.op(0, 0xF6, 0, 0, regOperand(R11), 1)
+        asm.byte(1)
+        let isEven = asm.skipIf(.Equal)
+        asm.push(Rax)
+        asm.bind(isEven)
+        let saves = cast(s32, Math.countOnes(savedInts) + (Math.countOnes(savedInts) & 1)) * 8
+        let loop  = asm.size()
+        asm.rm(0, 0xFF, 0, 6, Mem{base: R10, index: R11, scale: 3, disp: vectorBytes + 8 + saves + 8 + cast(s32, .abi.shadow) - 8})
+        asm.aluImm(.Sub, false, regOperand(R11), 1)
+        asm.byte(0x75)
+        asm.byte(cast #wrap(u8, loop - #wrap (asm.size() + 1)))
+        asm.bind(noStack)
+        if .abi.shadow
+        {
+            asm.aluImm(.Sub, true, regOperand(Rsp), cast(s32, .abi.shadow))
+        }
+
+        asm.callOperand(regOperand(Rax))
+
+        let leave = asm.size()
+        asm.loadZero(3, Rsp, contextMem(EntryAt))
+        .moveVectors(savedFloats, vectorBytes, false)
+        asm.pop(R10)
+        asm.store(3, contextMem(EntryAt), R10)
+        if Math.countOnes(savedInts) & 1
+        {
+            asm.pop(R10)
+        }
+
+        for i in 16
+        {
+            let reg = cast(u8, 15 - i)
+            if savedInts & (1_u32 << reg)
+            {
+                asm.pop(reg)
+            }
+        }
+
+        asm.ret()
+
+        // The first trap is the one to report.
+        .routines[cast(u8, Routine.Trap)] = asm.size()
+        asm.compareImm(2, memOperand(contextMem(PendingAt)), 0)
+        let known = asm.skipIf(.NotEqual)
+        asm.store(2, contextMem(PendingAt), Rax)
+        asm.bind(known)
+        .routines[cast(u8, Routine.Unwind)] = asm.size()
+        asm.movImm(Rax, 0)
+        asm.clearFloat(Xmm0)
+        asm.byte(0xE9)
+        asm.dword(leave - #wrap (asm.size() + 4))
+    }
+
+    mtd moveVectors(mask: u32, bytes: s32, isSave: bool)
+    {
+        if not mask
+        {
+            return
+        }
+
+        if isSave
+        {
+            .asm.aluImm(.Sub, true, regOperand(Rsp), bytes)
+        }
+
+        var disp = 0_s32
+        for i in 16 where mask & (1_u32 << i)
+        {
+            let mem = Mem{base: Rsp, disp: disp}
+            let reg = FirstXmm + cast(u8, i)
+            if isSave
+            {
+                .asm.storeVector(mem, reg)
+            }
+            else
+            {
+                .asm.loadVector(reg, mem)
+            }
+
+            disp += 16
+        }
+
+        if not isSave
+        {
+            .asm.aluImm(.Add, true, regOperand(Rsp), bytes)
+        }
+    }
+
+    // Writes the entry of the function for the host, which ends where the body starts.
+    mtd emitStub()
+    {
+        let function = ref .module.functions[.function]
+        var cursor: ArgumentCursor
+        for i in function.paramCount
+        {
+            discard cursor.next(ref .abi, function.values[i])
+        }
+
+        .asm.need(64)
+        while (.asm.size() + StubSize) & 15
+        {
+            .asm.byte(0xCC)
+        }
+
+        // lea rax, [body]; mov r11d, count; jmp Enter
+        .asm.byte(0x48)
+        .asm.byte(0x8D)
+        .asm.byte(0x05)
+        .asm.dword(StubSize - 7)
+        .asm.byte(0x41)
+        .asm.byte(0xBB)
+        .asm.dword(cursor.stack)
+        .asm.jumpTo(.Label, cast(u8, Routine.Enter))
+    }
+}
+
+// Function frame.
+private impl Emitter
+{
+    mtd emitBody()
+    {
+        .jumpsFit = true
+        .jumps.clear()
+        .cold.clear()
+        .labels.clear()
+        .labels.resize(.body.blocks.count)
+        .labels.fill(NoLabel)
+        .layFrame()
+        .emitPrologue()
+
+        for i in .body.blocks.count
+        {
+            let block = .body.blocks[i]
+            .block     = cast(u32, i)
+            .labels[i] = .asm.size()
+            for k in block.first until block.end
+            {
+                .emitInst(ref .body.insts[k], k)
+            }
+        }
+
+        .emitCold()
+        .bindJumps()
+    }
+
+    // Chooses what the stack frame holds, from the stack pointer up: the stack arguments of the
+    // calls, the spilled values, the stack slots and the saved vector registers.
+    mtd layFrame()
+    {
+        let function = ref .module.functions[.function]
+        var stack    = 0_u32
+        .hasCalls = false
+        for ref inst in .body.insts where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        {
+            var cursor: ArgumentCursor
+            .hasCalls = true
+            for i in cast(u32, inst.imm)
+            {
+                discard cursor.next(ref .abi, .typeOf(.body.arguments[inst.b + i]))
+            }
+
+            stack = Math.max(stack, cursor.stack)
+        }
+
+        var size = .hasCalls ? cast(s32, .abi.shadow + stack * 8) : 0
+        .spillBase = size
+        size       += cast(s32, .allocator.spillCount) * 8
+
+        // The small slots come first, where their offsets are short.
+        var align = .hasCalls ? 16_s32 : 8
+        .slots.clear()
+        .slots.resize(function.slots.count)
+        for isLarge in 2
+        {
+            for slot, i in function.slots where (slot.size > 64) == (isLarge == 1)
+            {
+                let wanted = cast(s32, Math.max(slot.align, 1_u32))
+                align     = Math.max(align, wanted)
+                size      = (size + wanted - 1) & ~(wanted - 1)
+                .slots[i] = size
+                size      += cast(s32, slot.size)
+            }
+        }
+
+        .saved    = .allocator.used & .abi.calleeSaved
+        size      = (size + 7) & ~7_s32
+        .saveBase = size
+        size      += cast(s32, Math.countOnes(.saved >> 16)) * 16
+
+        // The return address and the saved registers are above the frame.
+        let above = 8 + cast(s32, Math.countOnes(.saved & 0xFFFF)) * 8
+        if align == 16 and (size + above) & 15
+        {
+            size += 8
+        }
+
+        // A function that calls nothing can use the 128 bytes below the stack pointer on System V.
+        .frame = size
+        .moved = size and (.hasCalls or .abi.kind == .Windows or size > 128)
+        if not .moved
+        {
+            .spillBase -= size
+            .saveBase  -= size
+            for i in .slots.count
+            {
+                .slots[i] -= size
+            }
+        }
+
+        .incoming = (.moved ? size : 0) + above + cast(s32, .abi.shadow)
+    }
+
+    mtd emitPrologue()
+    {
+        const PageSize = 4096_s32
+
+        let asm = ref .asm
+        asm.need(512)
+        if .checkStack and (.hasCalls or .frame >= PageSize)
+        {
+            let limit = memOperand(contextMem(cast(s32, #offsetof(Context.stackLimit))))
+            if .frame >= PageSize
+            {
+                asm.lea(true, R11, Mem{base: Rsp, disp: -.frame})
+                asm.alu(.Cmp, true, R11, limit)
+            }
+            else
+            {
+                asm.alu(.Cmp, true, Rsp, limit)
+            }
+
+            .stopIf(.Below, .StackOverflow, 0, 0)
+        }
+
+        for i in 16 where .saved & (1_u32 << i)
+        {
+            asm.push(cast(u8, i))
+        }
+
+        if .moved
+        {
+            // Touch each page in order: the system only grows the stack one page at a time.
+            if .frame >= PageSize
+            {
+                asm.lea(true, R11, Mem{base: Rsp, disp: -(.frame & ~(PageSize - 1))})
+                let loop = asm.size()
+                asm.aluImm(.Sub, true, regOperand(Rsp), PageSize)
+                asm.rm(0, 0x85, 0, Rsp, Mem{base: Rsp})
+                asm.alu(.Cmp, true, Rsp, regOperand(R11))
+                asm.byte(0x75)
+                asm.byte(cast #wrap(u8, loop - #wrap (asm.size() + 1)))
+            }
+
+            let rest = .frame >= PageSize ? .frame & (PageSize - 1) : .frame
+            if rest
+            {
+                asm.aluImm(.Sub, true, regOperand(Rsp), rest)
+            }
+        }
+
+        .moveSavedVectors(true)
+        .receiveParameters()
+    }
+
+    mtd emitEpilogue()
+    {
+        .moveSavedVectors(false)
+        if .moved
+        {
+            .asm.aluImm(.Add, true, regOperand(Rsp), .frame)
+        }
+
+        for i in 16
+        {
+            let reg = cast(u8, 15 - i)
+            if .saved & (1_u32 << reg)
+            {
+                .asm.pop(reg)
+            }
+        }
+
+        .asm.ret()
+    }
+
+    mtd moveSavedVectors(isSave: bool)
+    {
+        var disp = .saveBase
+        for i in 16 where .saved & (0x10000_u32 << i)
+        {
+            let mem = Mem{base: Rsp, disp: disp}
+            let reg = FirstXmm + cast(u8, i)
+            if isSave
+            {
+                .asm.storeVector(mem, reg)
+            }
+            else
+            {
+                .asm.loadVector(reg, mem)
+            }
+
+            disp += 16
+        }
+    }
+
+    // Moves the parameters from where the caller left them to where they live.
+    mtd receiveParameters()
+    {
+        let function = ref .module.functions[.function]
+        var cursor: ArgumentCursor
+        var moves:  MoveList
+        .asm.need(64 * MaxInstruction + function.paramCount * 2 * MaxInstruction)
+        for i in function.paramCount
+        {
+            let type  = function.values[i]
+            let reg   = cursor.next(ref .abi, type)
+            let place = .allocator.places[i]
+            if reg == NoReg or place == NoPlace or not .allocator.isLiveAtEntry(i)
+            {
+                continue
+            }
+
+            if place < 32
+            {
+                addMove(ref moves, reg, cast(u8, place))
+            }
+            else
+            {
+                .storePlace(i, reg)
+            }
+        }
+
+        .moveAll(ref moves)
+
+        cursor = {}
+        for i in function.paramCount
+        {
+            let type  = function.values[i]
+            let reg   = cursor.next(ref .abi, type)
+            let place = .allocator.places[i]
+            if reg == NoReg and place < 32 and .allocator.isLiveAtEntry(i)
+            {
+                let mem = Mem{base: Rsp, disp: .incoming + (cast(s32, cursor.stack) - 1) * 8}
+                .loadOperand(cast(u8, place), memOperand(mem), type)
+            }
+        }
+    }
+
+    func addMove(moves: *MoveList, from, dst: Reg)
+    {
+        if from != dst
+        {
+            moves.from[moves.count] = from
+            moves.dst[moves.count]  = dst
+            moves.count += 1
+        }
+    }
+
+    // Does all the moves as if at once, through a scratch register when they form a cycle.
+    mtd moveAll(moves: *MoveList)
+    {
+        while moves.count
+        {
+            var sources = 0_u32
+            for i in moves.count
+            {
+                sources |= 1_u32 << moves.from[i]
+            }
+
+            var hasMoved = false
+            var i        = 0_u32
+            while i < moves.count
+            {
+                let dst = moves.dst[i]
+                if sources & (1_u32 << dst)
+                {
+                    i += 1
+                    continue
+                }
+
+                .moveReg(dst, moves.from[i])
+                moves.count   -= 1
+                moves.from[i] = moves.from[moves.count]
+                moves.dst[i]  = moves.dst[moves.count]
+                hasMoved      = true
+            }
+
+            // Every destination is still to be read: set one aside.
+            if not hasMoved and moves.count
+            {
+                let dst     = moves.dst[0]
+                let scratch = isXmm(dst) ? .abi.floatScratch : R10
+                .moveReg(scratch, dst)
+                for k in moves.count where moves.from[k] == dst
+                {
+                    moves.from[k] = scratch
+                }
+            }
+        }
+    }
+
+    mtd moveReg(dst, src: Reg)
+    {
+        if isXmm(dst)
+        {
+            .asm.movFloat(true, dst, regOperand(src))
+        }
+        else
+        {
+            .asm.mov(true, dst, src)
+        }
+    }
+
+    // Records that the program stops when `cond` holds.
+    mtd stopIf(cond: Cond, reason: StopReason, code: u8, position: u32)
+    {
+        .asm.byte(0x0F)
+        .asm.byte(0x80 | cast(u8, cond))
+        .asm.dword(0)
+        .cold.add(ColdJump{.asm.size(), .addSite(reason, code, position)})
+    }
+
+    mtd addSite(reason: StopReason, code: u8, position: u32)->u32
+    {
+        .sites.add(TrapSite{reason, code, .function, position})
+        return cast(u32, .sites.count)
+    }
+
+    mtd emitCold()
+    {
+        .asm.need(.cold.count * 16)
+        for jump in .cold
+        {
+            .patch(jump.end, .asm.size())
+            .asm.movImm(Rax, jump.site)
+            .asm.jumpTo(.Label, cast(u8, Routine.Trap))
+        }
+    }
+
+    // Makes the 32-bit displacement that ends at `end` reach `target`.
+    mtd patch(end, target: u32)
+    {
+        deref cast(*u32, .asm.code.storage() + end - 4) = target - #wrap end
+    }
+
+    mtd bindJumps()
+    {
+        for jump in .jumps
+        {
+            let target = .labels[jump.block]
+            if not jump.isShort
+            {
+                .patch(jump.end, target)
+            }
+            else if target - jump.end > 127
+            {
+                .jumpsFit = false
+                return
+            }
+            else
+            {
+                .asm.code.storage()[jump.end - 1] = cast(u8, target - jump.end)
+            }
+        }
+    }
+}
+
+// Operands.
+private impl Emitter
+{
+    #[Swag.Inline]
+    mtd const typeOf(value: u32)->IrType => .body.values[value].type
+
+    // Returns the register of `value`, or `NoReg` when it is in memory or recomputed.
+    #[Swag.Inline]
+    mtd const regOf(value: u32)->Reg
+    {
+        let place = .allocator.places[value]
+        return place < 32 ? cast(u8, place) : NoReg
+    }
+
+    mtd const homeOf(place: Place)->Mem
+    {
+        if place >= IncomingBase
+        {
+            return Mem{base: Rsp, disp: .incoming + cast(s32, place - IncomingBase) * 8}
+        }
+
+        return Mem{base: Rsp, disp: .spillBase + cast(s32, place - SpillBase) * 8}
+    }
+
+    // Returns where `value` is. A recomputed value is put in `scratch`, or read from the pool.
+    mtd source(value: u32, scratch: Reg)->Operand
+    {
+        if .body.values[value].remat
+        {
+            let inst = .body.definition(value)
+            if isFloat(inst.type) and inst.op == .Const
+            {
+                return memOperand(.poolMem(inst.imm))
+            }
+
+            .recompute(scratch, value)
+            return regOperand(scratch)
+        }
+
+        let place = .allocator.places[value]
+        return place < 32 ? regOperand(cast(u8, place)) : memOperand(.homeOf(place))
+    }
+
+    // Puts a recomputed value in `dst`, leaving the flags alone.
+    mtd recompute(dst: Reg, value: u32)
+    {
+        let inst = .body.definition(value)
+        switch inst.op
+        {
+        case .Const:       .loadConst(dst, inst.type, inst.imm)
+        case .SlotAddress: .asm.lea(true, dst, .addressOf(inst.c))
+        case .FuncAddress: .asm.lea(true, dst, Mem{fix: .Stub, target: inst.a})
+        case .HostAddress: .asm.loadZero(3, dst, .hostMem(inst.a))
+        default:           break
+        }
+    }
+
+    mtd loadConst(dst: Reg, type: IrType, bits: u64)
+    {
+        if not isFloat(type)
+        {
+            .asm.movImm(dst, bits, true)
+        }
+        else if bits
+        {
+            .asm.movFloat(type == .F64, dst, memOperand(.poolMem(bits)))
+        }
+        else
+        {
+            .asm.clearFloat(dst)
+        }
+    }
+
+    mtd hostMem(index: u32)->Mem => .poolMem(cast(u64, .module.hosts[index].address))
+
+    // Returns the place of a constant in the pool.
+    mtd poolMem(bits: u64)->Mem
+    {
+        // The first entries are the masks. Only the recent ones are worth searching.
+        var i = .pool.count
+        while i > 4 and i + 64 > .pool.count
+        {
+            i -= 1
+            if .pool[i] == bits
+            {
+                return Mem{fix: .Pool, disp: cast(s32, i * 8)}
+            }
+        }
+
+        .pool.add(bits)
+        return Mem{fix: .Pool, disp: cast(s32, (.pool.count - 1) * 8)}
+    }
+
+    // Moves an operand to a register, over the width of `type`.
+    mtd loadOperand(dst: Reg, operand: Operand, type: IrType)
+    {
+        if isXmm(dst)
+        {
+            .asm.movFloat(type == .F64, dst, operand)
+        }
+        else if operand.reg == NoReg
+        {
+            .asm.loadZero(type == .I64 ? 3 : 2, dst, operand.mem)
+        }
+        else if operand.reg != dst
+        {
+            .asm.mov(type == .I64, dst, operand.reg)
+        }
+    }
+
+    // Puts `value` in `dst`, leaving the flags alone.
+    mtd load(dst: Reg, value: u32)
+    {
+        if .body.values[value].remat
+        {
+            .recompute(dst, value)
+        }
+        else
+        {
+            .loadOperand(dst, .source(value, dst), .typeOf(value))
+        }
+    }
+
+    // Puts `src` where `value` lives.
+    mtd storePlace(value: u32, src: Reg)
+    {
+        let place = .allocator.places[value]
+        if place == NoPlace
+        {
+            return
+        }
+
+        if place < 32
+        {
+            .moveReg2(cast(u8, place), src, .typeOf(value))
+        }
+        else if isXmm(src)
+        {
+            .asm.storeFloat(.typeOf(value) == .F64, .homeOf(place), src)
+        }
+        else
+        {
+            .asm.store(.typeOf(value) == .I64 ? 3 : 2, .homeOf(place), src)
+        }
+    }
+
+    mtd moveReg2(dst, src: Reg, type: IrType)
+    {
+        if dst != src
+        {
+            .loadOperand(dst, regOperand(src), type)
+        }
+    }
+
+    // Returns the memory operand for an address of the body.
+    //
+    // It may need r11, and r10 too when [[needsBothScratch]] says so.
+    mtd addressOf(index: u32)->Mem
+    {
+        let address = ref .body.addresses[index]
+        var mem: Mem
+        if not fits32(address.disp)
+        {
+            // Only a plain value has such an offset.
+            .asm.movImm(R11, cast #bit(u64, address.disp), true)
+            .asm.alu(.Add, true, R11, .source(address.base, R10))
+            return Mem{base: R11}
+        }
+
+        mem.disp = cast(s32, address.disp)
+        switch address.kind
+        {
+        case .Slot:
+            mem.base = Rsp
+            mem.disp += .slots[address.base]
+
+        case .Data:
+            mem.fix = .Data
+            if address.index != NoValue
+            {
+                .asm.lea(true, R11, mem)
+                mem = Mem{base: R11}
+            }
+
+        case .Value:
+            mem.base = .regOf(address.base)
+            if mem.base == NoReg
+            {
+                .load(R11, address.base)
+                mem.base = R11
+            }
+        }
+
+        if address.index == NoValue
+        {
+            return mem
+        }
+
+        mem.scale = address.scale
+        mem.index = .regOf(address.index)
+        if mem.index != NoReg
+        {
+            return mem
+        }
+
+        if mem.base != R11
+        {
+            .load(R11, address.index)
+            mem.index = R11
+            return mem
+        }
+
+        .load(R10, address.index)
+        mem.index = R10
+        .asm.lea(true, R11, mem)
+        return Mem{base: R11}
+    }
+
+    // Returns whether [[addressOf]] also destroys r10.
+    mtd const needsBothScratch(index: u32)->bool
+    {
+        let address = ref .body.addresses[index]
+        if not fits32(address.disp)
+        {
+            return true
+        }
+
+        return address.index != NoValue and
+               .regOf(address.index) == NoReg and
+               (address.kind == .Data or (address.kind == .Value and .regOf(address.base) == NoReg))
+    }
+
+    func reads(operand: Operand, reg: Reg)->bool
+    {
+        return operand.reg == reg or (operand.reg == NoReg and (operand.mem.base == reg or operand.mem.index == reg))
+    }
+}
+
+// Instructions.
+private impl Emitter
+{
+    mtd emitInst(inst: *const Inst, at: u32)
+    {
+        if inst.op == .Nop or ((inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select)
+        {
+            return
+        }
+
+        .asm.need(40 * MaxInstruction)
+        switch inst.op
+        {
+        case .Nop:
+            return
+
+        case .Const:
+            let reg = .regOf(inst.dst)
+            if reg != NoReg
+            {
+                if isFloat(inst.type)
+                {
+                    .loadConst(reg, inst.type, inst.imm)
+                }
+                else
+                {
+                    .asm.movImm(reg, inst.imm)
+                }
+            }
+            else
+            {
+                .emitSpilledConst(inst)
+            }
+
+        case .Copy:
+            .emitCopy(inst.dst, inst.a)
+
+        case .Add:
+            .emitAlu(inst, .Add)
+
+        case .Sub:
+            .emitAlu(inst, .Sub)
+
+        case .And:
+            .emitAlu(inst, .And)
+
+        case .Or:
+            .emitAlu(inst, .Or)
+
+        case .Xor:
+            .emitAlu(inst, .Xor)
+
+        case .Mul:
+            .emitMul(inst)
+
+        case .DivS, .DivU, .RemS, .RemU:
+            if inst.flags & .ImmB
+            {
+                .emitDivideByConst(inst)
+            }
+            else
+            {
+                .emitDivide(inst)
+            }
+
+        case .Shl:
+            .emitShift(inst, .Shl)
+
+        case .ShrS:
+            .emitShift(inst, .Sar)
+
+        case .ShrU:
+            .emitShift(inst, .Shr)
+
+        case .Neg:
+            .emitUnary(inst, 3)
+
+        case .Not:
+            .emitUnary(inst, 2)
+
+        case .AddF:
+            .emitFloat(inst, 0x58)
+
+        case .MulF:
+            .emitFloat(inst, 0x59)
+
+        case .SubF:
+            .emitFloat(inst, 0x5C)
+
+        case .DivF:
+            .emitFloat(inst, 0x5E)
+
+        case .NegF:
+            .emitNegateFloat(inst)
+
+        case .SqrtF:
+            let target = .floatTarget(inst.dst)
+            .asm.sse(inst.type == .F64, 0x51, target, .source(inst.a, R11))
+            .storePlace(inst.dst, target)
+
+        case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU, .EqF, .NeF, .LtF, .LeF:
+            .emitTruth(inst)
+
+        case .Select:
+            .emitSelect(inst)
+
+        case .ExtendS:
+            .emitExtendSigned(inst)
+
+        case .ExtendU:
+            .emitExtendUnsigned(inst)
+
+        case .Truncate:
+            .emitTruncate(inst)
+
+        case .IntToFloatS, .IntToFloatU:
+            .emitIntToFloat(inst)
+
+        case .FloatToIntS, .FloatToIntU:
+            .emitFloatToInt(inst)
+
+        case .FloatToFloat:
+            let target = .floatTarget(inst.dst)
+            if .typeOf(inst.a) == inst.type
+            {
+                .load(target, inst.a)
+            }
+            else
+            {
+                .asm.sse(inst.type == .F32, 0x5A, target, .source(inst.a, R11))
+            }
+
+            .storePlace(inst.dst, target)
+
+        case .BitCast:
+            .emitBitCast(inst)
+
+        case .Load:
+            .emitLoad(inst)
+
+        case .Store:
+            .emitStore(inst)
+
+        case .SlotAddress, .GlobalAddress:
+            .emitAddress(inst)
+
+        case .FuncAddress, .HostAddress:
+
+            // A value written only once is recomputed: this one has several definitions.
+            let target = .intTarget(inst.dst)
+            if inst.op == .FuncAddress
+            {
+                .asm.lea(true, target, Mem{fix: .Stub, target: inst.a})
+            }
+            else
+            {
+                .asm.loadZero(3, target, .hostMem(inst.a))
+            }
+
+            .storePlace(inst.dst, target)
+
+        case .MemCopy:
+            .emitMemCopy(inst)
+
+        case .MemZero:
+            .emitMemZero(inst)
+
+        case .Call, .CallHost, .CallIndirect:
+            .emitCall(inst)
+
+        case .Jump:
+            .emitJump(inst.a, at)
+
+        case .Branch:
+            .emitBranch(inst, at)
+
+        case .Return:
+            if inst.a != NoValue
+            {
+                .load(isFloat(.typeOf(inst.a)) ? Xmm0 : Rax, inst.a)
+            }
+
+            .emitEpilogue()
+
+        case .Trap:
+            .asm.movImm(Rax, .addSite(.Trap, cast(u8, inst.imm), inst.position))
+            .asm.jumpTo(.Label, cast(u8, Routine.Trap))
+        }
+    }
+
+    // Returns the register to compute `value` in.
+    mtd const intTarget(value: u32)->Reg
+    {
+        let reg = .regOf(value)
+        return reg == NoReg ? R10 : reg
+    }
+
+    mtd const floatTarget(value: u32)->Reg
+    {
+        let reg = .regOf(value)
+        return reg == NoReg ? .abi.floatScratch : reg
+    }
+
+    mtd emitSpilledConst(inst: *const Inst)
+    {
+        let place = .allocator.places[inst.dst]
+        if place == NoPlace
+        {
+            return
+        }
+
+        let wide  = sizeLog2(inst.type) == 3
+        let value = wide ? cast #bit(s64, inst.imm) : signExtend(.I32, inst.imm)
+        if fits32(value)
+        {
+            .asm.storeImm(wide ? 3 : 2, .homeOf(place), cast(s32, value))
+        }
+        else
+        {
+            .asm.movImm(R10, inst.imm)
+            .asm.store(3, .homeOf(place), R10)
+        }
+    }
+
+    mtd emitCopy(dst, src: u32)
+    {
+        let isRemat = .body.values[src].remat
+        if not isRemat and .allocator.places[dst] == .allocator.places[src]
+        {
+            return
+        }
+
+        let srcReg = isRemat ? NoReg : .regOf(src)
+        if srcReg != NoReg
+        {
+            .storePlace(dst, srcReg)
+            return
+        }
+
+        let target = isFloat(.typeOf(dst)) ? .floatTarget(dst) : .intTarget(dst)
+        .load(target, src)
+        .storePlace(dst, target)
+    }
+
+    // Reads the second operand of a binary operation.
+    mtd second(inst: *const Inst)->Operand
+    {
+        if inst.flags & .MemB
+        {
+            return memOperand(.addressOf(inst.c))
+        }
+
+        return .source(inst.b, isFloat(inst.type) ? .abi.floatScratch + 1 : R11)
+    }
+
+    mtd emitAlu(inst: *const Inst, what: Alu)
+    {
+        let wide  = inst.type == .I64
+        let dst   = .regOf(inst.dst)
+        let left  = .regOf(inst.a)
+        let place = .allocator.places[inst.dst]
+        let same  = place == .allocator.places[inst.a] and not .body.values[inst.a].remat
+        if inst.flags & .ImmB
+        {
+            let imm = cast(s32, cast #bit(s64, inst.imm))
+            if same
+            {
+                .asm.aluImm(what, wide, .placeOperand(place), imm)
+                return
+            }
+
+            if what == .Add and dst != NoReg and left != NoReg
+            {
+                .asm.lea(wide, dst, Mem{base: left, disp: imm})
+                return
+            }
+
+            let target = .intTarget(inst.dst)
+            if what == .And and (imm == 0xFF or imm == 0xFFFF) and not .body.values[inst.a].remat
+            {
+                .asm.extend(false, imm == 0xFF ? 0 : 1, false, target, .source(inst.a, R11))
+            }
+            else
+            {
+                .load(target, inst.a)
+                .asm.aluImm(what, wide, regOperand(target), imm)
+            }
+
+            .storePlace(inst.dst, target)
+            return
+        }
+
+        let right = .second(inst)
+        if same and dst == NoReg and right.reg != NoReg
+        {
+            .asm.aluStore(what, wide, .homeOf(place), right.reg)
+            return
+        }
+
+        if dst != NoReg and right.reg == dst and what != .Sub and not same
+        {
+            .asm.alu(what, wide, dst, .source(inst.a, R11))
+            return
+        }
+
+        if what == .Add and dst != NoReg and left != NoReg and right.reg != NoReg and not same
+        {
+            .asm.lea(wide, dst, Mem{base: left, index: right.reg})
+            return
+        }
+
+        let target = dst != NoReg and (same or not reads(right, dst)) ? dst : R10
+        .load(target, inst.a)
+        .asm.alu(what, wide, target, right)
+        .storePlace(inst.dst, target)
+    }
+
+    mtd const placeOperand(place: Place)->Operand
+    {
+        return place < 32 ? regOperand(cast(u8, place)) : memOperand(.homeOf(place))
+    }
+
+    mtd emitMul(inst: *const Inst)
+    {
+        let wide = inst.type == .I64
+        let dst  = .regOf(inst.dst)
+        if inst.flags & .ImmB
+        {
+            let imm    = cast(s32, cast #bit(s64, inst.imm))
+            let target = .intTarget(inst.dst)
+            let left   = .source(inst.a, R11)
+            if left.reg != NoReg and (imm == 3 or imm == 5 or imm == 9)
+            {
+                .asm.lea(wide, target, Mem{base: left.reg, index: left.reg, scale: imm == 3 ? 1 : imm == 5 ? 2 : 3})
+            }
+            else
+            {
+                .asm.imulImm(wide, target, left, imm)
+            }
+
+            .storePlace(inst.dst, target)
+            return
+        }
+
+        let right = .second(inst)
+        if dst != NoReg and right.reg == dst
+        {
+            .asm.imul(wide, dst, .source(inst.a, R11))
+            return
+        }
+
+        let same   = dst != NoReg and .regOf(inst.a) == dst
+        let target = dst != NoReg and (same or not reads(right, dst)) ? dst : R10
+        .load(target, inst.a)
+        .asm.imul(wide, target, right)
+        .storePlace(inst.dst, target)
+    }
+
+    // Loads a value of 8 or 16 bits as one of 32, or a wider one as it is.
+    mtd loadExtended(dst: Reg, value: u32, sign: bool)
+    {
+        let type = .typeOf(value)
+        if type == .I8 or type == .I16
+        {
+            .asm.extend(sign, sizeLog2(type), false, dst, .source(value, dst))
+        }
+        else
+        {
+            .load(dst, value)
+        }
+    }
+
+    mtd emitShift(inst: *const Inst, what: Shift)
+    {
+        let wide = inst.type == .I64
+        let dst  = .regOf(inst.dst)
+        if inst.flags & .ImmB
+        {
+            let left   = .regOf(inst.a)
+            let amount = cast(u8, inst.imm)
+            if what == .Shl and amount <= 3 and dst != NoReg and left != NoReg and dst != left
+            {
+                .asm.lea(wide, dst, amount == 1 ? Mem{base: left, index: left} : Mem{index: left, scale: amount})
+                return
+            }
+
+            let target = .intTarget(inst.dst)
+            .loadShifted(target, inst, what)
+            .asm.shiftImm(what, wide, regOperand(target), amount)
+            .storePlace(inst.dst, target)
+            return
+        }
+
+        // The count goes in cl once nothing else is to be read there.
+        let count  = .body.values[inst.b].remat ? NoReg : .regOf(inst.b)
+        let target = dst == NoReg or dst == Rcx or dst == count ? R10 : dst
+        .loadShifted(target, inst, what)
+        if count != Rcx
+        {
+            .load(Rcx, inst.b)
+        }
+
+        .asm.shiftCl(what, wide, regOperand(target))
+        .storePlace(inst.dst, target)
+    }
+
+    mtd loadShifted(target: Reg, inst: *const Inst, what: Shift)
+    {
+        if what == .Shl
+        {
+            .load(target, inst.a)
+        }
+        else
+        {
+            .loadExtended(target, inst.a, what == .Sar)
+        }
+    }
+
+    mtd emitUnary(inst: *const Inst, extension: u8)
+    {
+        let target = .intTarget(inst.dst)
+        .load(target, inst.a)
+        .asm.unary(extension, inst.type == .I64, regOperand(target))
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitDivide(inst: *const Inst)
+    {
+        let asm        = ref .asm
+        let isSigned   = inst.op == .DivS or inst.op == .RemS
+        let isQuotient = inst.op == .DivS or inst.op == .DivU
+        let isNarrow   = inst.type == .I8 or inst.type == .I16
+        let wide       = inst.type == .I64
+
+        // The divisor lives through the instruction, so it is not in rax or rdx.
+        var divisor = regOperand(R11)
+        if isNarrow
+        {
+            .loadExtended(R11, inst.b, isSigned)
+        }
+        else
+        {
+            divisor = .source(inst.b, R11)
+            if divisor.reg == NoReg
+            {
+                .load(R11, inst.b)
+                divisor = regOperand(R11)
+            }
+        }
+
+        .loadExtended(Rax, inst.a, isSigned)
+        if not (inst.flags & .NonZero)
+        {
+            asm.test(wide, divisor.reg, divisor.reg)
+            .stopIf(.Equal, .Trap, cast(u8, IrTrap.DivideByZero), inst.position)
+        }
+
+        if not isSigned
+        {
+            asm.movImm(Rdx, 0)
+            asm.unary(6, wide, divisor)
+        }
+        else
+        {
+            // The machine faults on the smallest integer divided by minus one, which wraps here.
+            var done = 0_u32
+            if not isNarrow
+            {
+                asm.aluImm(.Cmp, wide, divisor, -1)
+                let divide = asm.skipIf(.NotEqual)
+                asm.unary(3, wide, regOperand(Rax))
+                asm.movImm(Rdx, 0)
+                done = asm.skip()
+                asm.bind(divide)
+            }
+
+            if wide
+            {
+                asm.byte(0x48)
+            }
+
+            asm.byte(0x99)
+            asm.unary(7, wide, divisor)
+            if done
+            {
+                asm.bind(done)
+            }
+        }
+
+        .storePlace(inst.dst, isQuotient ? Rax : Rdx)
+    }
+
+    mtd emitDivideByConst(inst: *const Inst)
+    {
+        let isSigned = inst.op == .DivS or inst.op == .RemS
+        if isSigned
+        {
+            let divisor = signExtend(inst.type, inst.imm)
+            let size    = divisor < 0 ? 0 - #wrap cast #bit(u64, divisor) : cast #bit(u64, divisor)
+            if Math.isPowerOf2(size)
+            {
+                .emitDividePower(inst, cast(u32, Math.trailingZeros(size)), divisor < 0)
+                return
+            }
+        }
+
+        .emitDivideMagic(inst, isSigned)
+    }
+
+    // Divides a signed integer by a power of two, or by the opposite of one.
+    mtd emitDividePower(inst: *const Inst, power: u32, isNegative: bool)
+    {
+        let asm        = ref .asm
+        let wide       = inst.type == .I64
+        let bits       = wide ? 64_u32 : 32
+        let isQuotient = inst.op == .DivS
+        let shift      = cast(u8, power)
+        .loadExtended(R10, inst.a, true)
+        if not power
+        {
+            // Plus or minus one.
+            if isQuotient
+            {
+                asm.unary(3, wide, regOperand(R10))
+            }
+            else
+            {
+                asm.movImm(R10, 0)
+            }
+
+            .storePlace(inst.dst, R10)
+            return
+        }
+
+        // Rounding toward zero needs `2^power - 1` more when the dividend is negative.
+        asm.mov(wide, R11, R10)
+        if power > 1
+        {
+            asm.shiftImm(.Sar, wide, regOperand(R11), cast(u8, bits - 1))
+        }
+
+        asm.shiftImm(.Shr, wide, regOperand(R11), cast(u8, bits - power))
+        if isQuotient
+        {
+            asm.alu(.Add, wide, R10, regOperand(R11))
+            asm.shiftImm(.Sar, wide, regOperand(R10), shift)
+            if isNegative
+            {
+                asm.unary(3, wide, regOperand(R10))
+            }
+        }
+        else if power < 32
+        {
+            asm.alu(.Add, wide, R10, regOperand(R11))
+            asm.aluImm(.And, wide, regOperand(R10), cast #wrap(s32, (1_u64 << power) - 1))
+            asm.alu(.Sub, wide, R10, regOperand(R11))
+        }
+        else
+        {
+            asm.alu(.Add, wide, R11, regOperand(R10))
+            asm.shiftImm(.Shr, wide, regOperand(R11), shift)
+            asm.shiftImm(.Shl, wide, regOperand(R11), shift)
+            asm.alu(.Sub, wide, R10, regOperand(R11))
+        }
+
+        .storePlace(inst.dst, R10)
+    }
+
+    // Divides by a constant through a multiplication by its scaled inverse.
+    mtd emitDivideMagic(inst: *const Inst, isSigned: bool)
+    {
+        let asm        = ref .asm
+        let wide       = inst.type == .I64
+        let isQuotient = inst.op == .DivS or inst.op == .DivU
+        let extended   = isSigned ? cast #bit(u64, signExtend(inst.type, inst.imm)) : zeroExtend(inst.type, inst.imm)
+        let magic      = isSigned ? signedMagic(extended, wide ? 64 : 32) : unsignedMagic(extended, wide ? 64 : 32)
+
+        // The wide product leaves rax free, which spares the dividend.
+        let temp = wide ? Rax : R10
+
+        // High half of the product in r11, and the dividend in r10.
+        .loadExtended(R10, inst.a, isSigned)
+        if wide
+        {
+            asm.movImm(Rax, magic.factor)
+            asm.unary(isSigned ? 5 : 4, true, regOperand(R10))
+            asm.mov(true, R11, Rdx)
+        }
+        else if isSigned
+        {
+            asm.extendDword(R10, regOperand(R10))
+            asm.imulImm(true, R11, regOperand(R10), cast(s32, signExtend(.I32, magic.factor)))
+            asm.shiftImm(.Shr, true, regOperand(R11), 32)
+        }
+        else
+        {
+            asm.movImm(R11, magic.factor)
+            asm.imul(true, R11, regOperand(R10))
+            asm.shiftImm(.Shr, true, regOperand(R11), 32)
+        }
+
+        if isSigned
+        {
+            let isDivisorNegative = cast #bit(s64, extended) < 0
+            let isFactorNegative  = signExtend(wide ? .I64 : .I32, magic.factor) < 0
+            if isFactorNegative and not isDivisorNegative
+            {
+                asm.alu(.Add, wide, R11, regOperand(R10))
+            }
+            else if isDivisorNegative and not isFactorNegative
+            {
+                asm.alu(.Sub, wide, R11, regOperand(R10))
+            }
+
+            if magic.shift
+            {
+                asm.shiftImm(.Sar, wide, regOperand(R11), magic.shift)
+            }
+
+            // Add one to a negative quotient, to round toward zero.
+            asm.mov(wide, temp, R11)
+            asm.shiftImm(.Shr, wide, regOperand(temp), wide ? 63 : 31)
+            asm.alu(.Add, wide, R11, regOperand(temp))
+        }
+        else if magic.needsAdd
+        {
+            // ((n - high) / 2 + high) >> (shift - 1)
+            if wide
+            {
+                asm.mov(true, temp, R10)
+            }
+
+            asm.alu(.Sub, wide, temp, regOperand(R11))
+            asm.shiftImm(.Shr, wide, regOperand(temp), 1)
+            asm.alu(.Add, wide, R11, regOperand(temp))
+            if magic.shift > 1
+            {
+                asm.shiftImm(.Shr, wide, regOperand(R11), magic.shift - 1)
+            }
+        }
+        else if magic.shift
+        {
+            asm.shiftImm(.Shr, wide, regOperand(R11), magic.shift)
+        }
+
+        if isQuotient
+        {
+            .storePlace(inst.dst, R11)
+            return
+        }
+
+        asm.imulImm(wide, R11, regOperand(R11), cast #wrap(s32, extended))
+        if not wide
+        {
+            .loadExtended(R10, inst.a, isSigned)
+        }
+
+        asm.alu(.Sub, wide, R10, regOperand(R11))
+        .storePlace(inst.dst, R10)
+    }
+
+    mtd emitFloat(inst: *const Inst, opcode: u32)
+    {
+        let double  = inst.type == .F64
+        let dst     = .regOf(inst.dst)
+        let right   = .second(inst)
+        let same    = dst != NoReg and .regOf(inst.a) == dst and not .body.values[inst.a].remat
+        let isTaken = dst != NoReg and right.reg == dst and not same
+        if isTaken and (traits(inst.op) & .Commutes)
+        {
+            .asm.sse(double, opcode, dst, .source(inst.a, .abi.floatScratch))
+            return
+        }
+
+        let target = isTaken ? .abi.floatScratch : .floatTarget(inst.dst)
+        .load(target, inst.a)
+        .asm.sse(double, opcode, target, right)
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitNegateFloat(inst: *const Inst)
+    {
+        let target = .floatTarget(inst.dst)
+        .load(target, inst.a)
+        .asm.rm(0, 0x157, 0, target, Mem{fix: .Pool, disp: inst.type == .F64 ? NegateF64 : NegateF32})
+        .storePlace(inst.dst, target)
+    }
+}
+
+// Conditions.
+private impl Emitter
+{
+    func invertTest(test: FlagTest)->FlagTest
+    {
+        switch test.parity
+        {
+        case .Ignored:  return {invert(test.cond), .Ignored}
+        case .AndClear: return {invert(test.cond), .OrSet}
+        case .OrSet:    return {invert(test.cond), .AndClear}
+        }
+    }
+
+    // Writes comparison `inst` and returns the flags that tell its result.
+    mtd emitCompare(inst: *const Inst)->FlagTest
+    {
+        if traits(inst.op) & .Float
+        {
+            return .emitCompareFloat(inst)
+        }
+
+        let size = sizeLog2(inst.type)
+        var swap = (inst.flags & .Swapped) == .Swapped
+        var left = (inst.flags & .MemA) ? memOperand(.addressOf(inst.c)) : .source(inst.a, R10)
+        if inst.flags & .ImmB
+        {
+            let imm = cast(s32, cast #bit(s64, inst.imm))
+            if not imm and left.reg != NoReg
+            {
+                .asm.testSelf(size, left.reg)
+            }
+            else
+            {
+                .asm.compareImm(size, left, imm)
+            }
+        }
+        else
+        {
+            let right = .second(inst)
+            if left.reg == NoReg and right.reg != NoReg
+            {
+                .asm.compare(size, right.reg, left)
+                swap = not swap
+            }
+            else
+            {
+                if left.reg == NoReg
+                {
+                    .load(R10, inst.a)
+                    left = regOperand(R10)
+                }
+
+                .asm.compare(size, left.reg, right)
+            }
+        }
+
+        return FlagTest{swap ? swappedCond(inst.op) : condOf(inst.op), .Ignored}
+    }
+
+    func condOf(op: IrOp)->Cond
+    {
+        switch op
+        {
+        case .Eq:  return .Equal
+        case .Ne:  return .NotEqual
+        case .LtS: return .Less
+        case .LeS: return .LessEqual
+        case .LtU: return .Below
+        default:   return .BelowEqual
+        }
+    }
+
+    func swappedCond(op: IrOp)->Cond
+    {
+        switch op
+        {
+        case .Eq:  return .Equal
+        case .Ne:  return .NotEqual
+        case .LtS: return .Greater
+        case .LeS: return .GreaterEqual
+        case .LtU: return .Above
+        default:   return .AboveEqual
+        }
+    }
+
+    mtd emitCompareFloat(inst: *const Inst)->FlagTest
+    {
+        let double  = inst.type == .F64
+        let scratch = .abi.floatScratch
+        if inst.op == .LtF or inst.op == .LeF
+        {
+            // `a < b` is `b` above `a`, which a NaN never makes true.
+            let left  = (inst.flags & .MemA) ? memOperand(.addressOf(inst.c)) : .source(inst.a, scratch)
+            var right = .body.values[inst.b].remat ? NoReg : .regOf(inst.b)
+            if right == NoReg
+            {
+                right = scratch + 1
+                .load(right, inst.b)
+            }
+
+            .asm.ucomis(double, right, left)
+            return FlagTest{inst.op == .LtF ? .Above : .AboveEqual, .Ignored}
+        }
+
+        let right = .second(inst)
+        var left  = .body.values[inst.a].remat ? NoReg : .regOf(inst.a)
+        if left == NoReg
+        {
+            left = scratch
+            .load(left, inst.a)
+        }
+
+        .asm.ucomis(double, left, right)
+        return inst.op == .EqF ? FlagTest{.Equal, .AndClear} : FlagTest{.NotEqual, .OrSet}
+    }
+
+    // Writes the test of the condition of a `Branch` or of a `Select`.
+    mtd emitCondition(inst: *const Inst)->FlagTest
+    {
+        var test = FlagTest{.NotEqual, .Ignored}
+        if inst.flags & .Fused
+        {
+            test = .emitCompare(ref .body.insts[inst.c])
+        }
+        else
+        {
+            let value = .source(inst.c, R10)
+            if value.reg != NoReg
+            {
+                .asm.testSelf(0, value.reg)
+            }
+            else
+            {
+                .asm.compareImm(0, value, 0)
+            }
+        }
+
+        return (inst.flags & .Invert) ? invertTest(test) : test
+    }
+
+    // Writes a comparison whose result is kept as a value.
+    mtd emitTruth(inst: *const Inst)
+    {
+        let dst = .regOf(inst.dst)
+        if dst != NoReg and not .readsPlace(inst, dst) and not (traits(inst.op) & .Float)
+        {
+            .asm.movImm(dst, 0)
+            .asm.setcc(.emitCompare(inst).cond, dst)
+            return
+        }
+
+        let test   = .emitCompare(inst)
+        let target = .intTarget(inst.dst)
+        .asm.setcc(test.cond, target)
+        if test.parity != .Ignored
+        {
+            let isAnd = test.parity == .AndClear
+            .asm.setcc(isAnd ? .NoParity : .Parity, R11)
+            .asm.alu(isAnd ? .And : .Or, false, target, regOperand(R11))
+        }
+
+        .asm.extend(false, 0, false, target, regOperand(target))
+        .storePlace(inst.dst, target)
+    }
+
+    // Returns whether `inst` reads a value that lives in `reg`.
+    mtd const readsPlace(inst: *const Inst, reg: Reg)->bool
+    {
+        var uses: UseList
+        .body.collectUses(inst, ref uses)
+        for i in uses.count
+        {
+            if .allocator.places[uses.items[i]] == reg
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    mtd emitSelect(inst: *const Inst)
+    {
+        var test = .emitCondition(inst)
+        if isFloat(inst.type)
+        {
+            .emitSelectFloat(inst, test)
+            return
+        }
+
+        // A test that needs both flags is false when either move applies.
+        var chosen = inst.a
+        var other  = inst.b
+        if test.parity == .AndClear
+        {
+            test   = invertTest(test)
+            chosen = inst.b
+            other  = inst.a
+        }
+
+        let wide  = inst.type == .I64
+        let dst   = .regOf(inst.dst)
+        var from  = chosen
+        var start = other
+        if test.parity == .Ignored and dst != NoReg and .livesIn(chosen, dst)
+        {
+            test  = invertTest(test)
+            from  = other
+            start = chosen
+        }
+
+        let right  = .source(from, R11)
+        let target = dst == NoReg or right.reg == dst ? R10 : dst
+        .load(target, start)
+        .asm.cmov(test.cond, wide, target, right)
+        if test.parity == .OrSet
+        {
+            .asm.cmov(.Parity, wide, target, right)
+        }
+
+        .storePlace(inst.dst, target)
+    }
+
+    #[Swag.Inline]
+    mtd const livesIn(value: u32, reg: Reg)->bool => .allocator.places[value] == reg and not .body.values[value].remat
+
+    mtd emitSelectFloat(inst: *const Inst, test: FlagTest)
+    {
+        let dst      = .regOf(inst.dst)
+        let isSecond = dst != NoReg and .livesIn(inst.b, dst)
+        let target   = isSecond ? .abi.floatScratch : .floatTarget(inst.dst)
+
+        // Load the first value, and the second over it when the test fails.
+        .load(target, inst.a)
+        switch test.parity
+        {
+        case .Ignored:
+            let done = .asm.skipIf(test.cond)
+            .load(target, inst.b)
+            .asm.bind(done)
+
+        case .OrSet:
+            let done = .asm.skipIf(test.cond)
+            let nan  = .asm.skipIf(.Parity)
+            .load(target, inst.b)
+            .asm.bind(done)
+            .asm.bind(nan)
+
+        case .AndClear:
+            let nan  = .asm.skipIf(.Parity)
+            let done = .asm.skipIf(test.cond)
+            .asm.bind(nan)
+            .load(target, inst.b)
+            .asm.bind(done)
+        }
+
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitJump(target: u32, at: u32)
+    {
+        if target == .block + 1
+        {
+            return
+        }
+
+        // Test the condition of a loop at its end, and return in place.
+        let block = .body.blocks[target]
+        let last  = .body.insts[block.end - 1].op
+        let limit = last == .Branch and target <= .block and target ? 8_u32 : last == .Return ? 3 : 0
+        if block.end - block.first <= limit and not .isCopying
+        {
+            .isCopying = true
+            for i in block.first until block.end
+            {
+                .emitInst(ref .body.insts[i], at)
+            }
+
+            .isCopying = false
+            return
+        }
+
+        .jumpTo(target, at)
+    }
+
+    mtd emitBranch(inst: *const Inst, at: u32)
+    {
+        if inst.a == inst.b
+        {
+            .emitJump(inst.a, at)
+            return
+        }
+
+        var test = .emitCondition(inst)
+        var yes  = inst.a
+        var no   = inst.b
+        let next = .block + 1
+
+        // Fall into the next block, or else take a single jump to go around a loop.
+        if yes == next or no != next and .isReturn(yes)
+        {
+            test = invertTest(test)
+            yes  = inst.b
+            no   = inst.a
+        }
+
+        switch test.parity
+        {
+        case .Ignored:
+            .jumpIf(test.cond, yes, at)
+
+        case .OrSet:
+            .jumpIf(test.cond, yes, at)
+            .jumpIf(.Parity, yes, at)
+
+        case .AndClear:
+            .jumpIf(.Parity, no, at)
+            .jumpIf(test.cond, yes, at)
+        }
+
+        if no != next
+        {
+            .jumpTo(no, at)
+        }
+    }
+
+    mtd const isReturn(block: u32)->bool
+    {
+        return .body.insts[.body.blocks[block].end - 1].op == .Return
+    }
+
+    mtd jumpTo(block, at: u32)
+    {
+        let label = .labels[block]
+        if label != NoLabel
+        {
+            let distance = cast(s64, label) - cast(s64, .asm.size() + 2)
+            if fits8(distance)
+            {
+                .asm.byte(0xEB)
+                .asm.byte(cast #wrap(u8, distance))
+            }
+            else
+            {
+                .asm.byte(0xE9)
+                .asm.dword(label - #wrap (.asm.size() + 4))
+            }
+
+            return
+        }
+
+        let isShort = .isNear(block, at)
+        .asm.byte(isShort ? 0xEB : 0xE9)
+        .addJump(block, isShort)
+    }
+
+    mtd jumpIf(cond: Cond, block, at: u32)
+    {
+        let label = .labels[block]
+        let code  = cast(u8, cond)
+        if label != NoLabel
+        {
+            let distance = cast(s64, label) - cast(s64, .asm.size() + 2)
+            if fits8(distance)
+            {
+                .asm.byte(0x70 | code)
+                .asm.byte(cast #wrap(u8, distance))
+            }
+            else
+            {
+                .asm.byte(0x0F)
+                .asm.byte(0x80 | code)
+                .asm.dword(label - #wrap (.asm.size() + 4))
+            }
+
+            return
+        }
+
+        let isShort = .isNear(block, at)
+        if isShort
+        {
+            .asm.byte(0x70 | code)
+        }
+        else
+        {
+            .asm.byte(0x0F)
+            .asm.byte(0x80 | code)
+        }
+
+        .addJump(block, isShort)
+    }
+
+    mtd addJump(block: u32, isShort: bool)
+    {
+        if isShort
+        {
+            .asm.byte(0)
+        }
+        else
+        {
+            .asm.dword(0)
+        }
+
+        .jumps.add(BlockJump{.asm.size(), block, isShort})
+    }
+
+    // Guesses whether `block`, not written yet, is close enough for a short jump.
+    mtd const isNear(block, at: u32)->bool
+    {
+        const NearInstructions = 10_u32
+        return not .longJumps and .body.blocks[block].first - at <= NearInstructions
+    }
+}
+
+// Conversions.
+private impl Emitter
+{
+    mtd emitExtendSigned(inst: *const Inst)
+    {
+        let from   = sizeLog2(.typeOf(inst.a))
+        let target = .intTarget(inst.dst)
+        let source = (inst.flags & .MemA) ? memOperand(.addressOf(inst.c)) : .source(inst.a, R11)
+        if from == 2
+        {
+            .asm.extendDword(target, source)
+        }
+        else
+        {
+            .asm.extend(true, from, inst.type == .I64, target, source)
+        }
+
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitExtendUnsigned(inst: *const Inst)
+    {
+        let from   = .typeOf(inst.a)
+        let target = .intTarget(inst.dst)
+        let source = .source(inst.a, target)
+        if source.reg == NoReg
+        {
+            .asm.loadZero(sizeLog2(from), target, source.mem)
+        }
+        else if not .body.values[inst.a].dirty
+        {
+            // Every write already cleared the high bits.
+            .loadOperand(target, source, .I32)
+        }
+        else if from == .I32
+        {
+            .asm.mov(false, target, source.reg)
+        }
+        else
+        {
+            .asm.extend(false, sizeLog2(from), false, target, source)
+        }
+
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitTruncate(inst: *const Inst)
+    {
+        let source = .source(inst.a, R10)
+        if source.reg != NoReg
+        {
+            .storePlace(inst.dst, source.reg)
+            return
+        }
+
+        let target = .intTarget(inst.dst)
+        .loadOperand(target, source, .I32)
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitIntToFloat(inst: *const Inst)
+    {
+        let asm      = ref .asm
+        let double   = inst.type == .F64
+        let from     = .typeOf(inst.a)
+        let isSigned = inst.op == .IntToFloatS
+        let target   = .floatTarget(inst.dst)
+
+        // The conversion only writes the low bits: clear the others to forget what they depend on.
+        if isSigned and (from == .I32 or from == .I64)
+        {
+            let source = .source(inst.a, R10)
+            asm.clearFloat(target)
+            asm.op(double ? 0xF2 : 0xF3, 0x12A, from == .I64 ? 0x48 : 0, target, source)
+            .storePlace(inst.dst, target)
+            return
+        }
+
+        if from == .I32
+        {
+            .load(R10, inst.a)
+            asm.mov(false, R10, R10)
+        }
+        else
+        {
+            .loadExtended(R10, inst.a, isSigned)
+        }
+
+        asm.clearFloat(target)
+        if from != .I64
+        {
+            asm.op(double ? 0xF2 : 0xF3, 0x12A, from == .I32 ? 0x48 : 0, target, regOperand(R10))
+            .storePlace(inst.dst, target)
+            return
+        }
+
+        // Halve what does not fit a signed integer, keeping the lost bit for the rounding.
+        asm.testSelf(3, R10)
+        let isLarge = asm.skipIf(.Sign)
+        asm.op(double ? 0xF2 : 0xF3, 0x12A, 0x48, target, regOperand(R10))
+        let done = asm.skip()
+        asm.bind(isLarge)
+        asm.mov(true, R11, R10)
+        asm.shiftImm(.Shr, true, regOperand(R10), 1)
+        asm.aluImm(.And, false, regOperand(R11), 1)
+        asm.alu(.Or, true, R10, regOperand(R11))
+        asm.op(double ? 0xF2 : 0xF3, 0x12A, 0x48, target, regOperand(R10))
+        asm.sse(double, 0x58, target, regOperand(target))
+        asm.bind(done)
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitFloatToInt(inst: *const Inst)
+    {
+        let asm        = ref .asm
+        let from       = .typeOf(inst.a)
+        let double     = from == .F64
+        let prefix: u8 = double ? 0xF2 : 0xF3
+        let target     = .intTarget(inst.dst)
+        if inst.op == .FloatToIntS or inst.type != .I64
+        {
+            // Every unsigned integer of 32 bits fits a signed one of 64.
+            let wide = inst.type == .I64 or (inst.op == .FloatToIntU and inst.type == .I32)
+            asm.op(prefix, 0x12C, wide ? 0x48 : 0, target, .source(inst.a, R11))
+            .storePlace(inst.dst, target)
+            return
+        }
+
+        let scratch = .abi.floatScratch
+        let limit   = memOperand(.poolMem(double ? 0x43E0_0000_0000_0000 : 0x5F00_0000))
+        .load(scratch, inst.a)
+        asm.ucomis(double, scratch, limit)
+        let isLarge = asm.skipIf(.AboveEqual)
+        asm.op(prefix, 0x12C, 0x48, target, regOperand(scratch))
+        let done = asm.skip()
+        asm.bind(isLarge)
+        asm.sse(double, 0x5C, scratch, limit)
+        asm.op(prefix, 0x12C, 0x48, target, regOperand(scratch))
+
+        // Flip the highest bit back.
+        asm.op(0, 0x1BA, 0x48, 7, regOperand(target), 1)
+        asm.byte(63)
+        asm.bind(done)
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitBitCast(inst: *const Inst)
+    {
+        let from = isFloat(.typeOf(inst.a))
+        let into = isFloat(inst.type)
+        let wide = sizeLog2(inst.type) == 3
+        if from == into
+        {
+            .emitCopy(inst.dst, inst.a)
+        }
+        else if into
+        {
+            let target = .floatTarget(inst.dst)
+            .asm.movToFloat(wide, target, .source(inst.a, R10))
+            .storePlace(inst.dst, target)
+        }
+        else
+        {
+            let target = .intTarget(inst.dst)
+            let source = .source(inst.a, .abi.floatScratch)
+            if source.reg == NoReg
+            {
+                .asm.loadZero(wide ? 3 : 2, target, source.mem)
+            }
+            else
+            {
+                .asm.movFromFloat(wide, regOperand(target), source.reg)
+            }
+
+            .storePlace(inst.dst, target)
+        }
+    }
+}
+
+// Memory.
+private impl Emitter
+{
+    mtd emitLoad(inst: *const Inst)
+    {
+        let mem = .addressOf(inst.c)
+        if isFloat(inst.type)
+        {
+            let target = .floatTarget(inst.dst)
+            .asm.movFloat(inst.type == .F64, target, memOperand(mem))
+            .storePlace(inst.dst, target)
+        }
+        else
+        {
+            let target = .intTarget(inst.dst)
+            .asm.loadZero(sizeLog2(inst.type), target, mem)
+            .storePlace(inst.dst, target)
+        }
+    }
+
+    mtd emitStore(inst: *const Inst)
+    {
+        let mem = .addressOf(inst.c)
+        if inst.flags & .ImmB
+        {
+            .asm.storeImm(sizeLog2(inst.type), mem, cast(s32, cast #bit(s64, inst.imm)))
+            return
+        }
+
+        let float   = isFloat(inst.type)
+        let scratch = float ? .abi.floatScratch : R10
+        var value   = .body.values[inst.b].remat ? NoReg : .regOf(inst.b)
+        if value == NoReg
+        {
+            value = scratch
+            .load(value, inst.b)
+        }
+
+        if float
+        {
+            .asm.storeFloat(inst.type == .F64, mem, value)
+        }
+        else
+        {
+            .asm.store(sizeLog2(inst.type), mem, value)
+        }
+    }
+
+    mtd emitAddress(inst: *const Inst)
+    {
+        let target = .intTarget(inst.dst)
+        let mem    = .addressOf(inst.c)
+        let isSum  = mem.fix == .None and not mem.scale and mem.base != NoReg
+        if isSum and mem.base == target and mem.index != target and (mem.index == NoReg or not mem.disp)
+        {
+            // Adding in place is shorter.
+            if mem.index != NoReg
+            {
+                .asm.alu(.Add, true, target, regOperand(mem.index))
+            }
+            else if mem.disp
+            {
+                .asm.aluImm(.Add, true, regOperand(target), mem.disp)
+            }
+        }
+        else
+        {
+            .asm.lea(true, target, mem)
+        }
+
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitMemCopy(inst: *const Inst)
+    {
+        if inst.imm > MaxInlineBytes
+        {
+            .emitLargeCopy(inst)
+            return
+        }
+
+        var offset = 0_u32
+        let count  = cast(u32, inst.imm)
+        for k in 5
+        {
+            let size = 16_u32 >> k
+            while offset + size <= count
+            {
+                .copyPiece(inst, offset, size)
+                offset += size
+            }
+
+            // Finish with a piece that overlaps the previous one.
+            if offset < count and count >= size
+            {
+                .copyPiece(inst, count - size, size)
+                offset = count
+            }
+        }
+    }
+
+    mtd copyPiece(inst: *const Inst, offset, size: u32)
+    {
+        let scratch = .abi.floatScratch
+        var from    = .addressOf(inst.a)
+        from.disp += cast(s32, offset)
+        switch size
+        {
+        case 16: .asm.loadVector(scratch, from)
+        case 8:  .asm.movFloat(true, scratch, memOperand(from))
+        case 4:  .asm.movFloat(false, scratch, memOperand(from))
+        default: .asm.loadZero(size == 2 ? 1 : 0, R10, from)
+        }
+
+        // The second address may need the register that holds a small piece.
+        let isKept = size <= 2 and .needsBothScratch(inst.c)
+        if isKept
+        {
+            .asm.movToFloat(false, scratch, regOperand(R10))
+        }
+
+        var into = .addressOf(inst.c)
+        into.disp += cast(s32, offset)
+        if isKept
+        {
+            .asm.movFromFloat(false, regOperand(R10), scratch)
+        }
+
+        switch size
+        {
+        case 16: .asm.storeVector(into, scratch)
+        case 8:  .asm.storeFloat(true, into, scratch)
+        case 4:  .asm.storeFloat(false, into, scratch)
+        default: .asm.store(size == 2 ? 1 : 0, into, R10)
+        }
+    }
+
+    mtd emitLargeCopy(inst: *const Inst)
+    {
+        let asm     = ref .asm
+        let scratch = .abi.floatScratch
+        asm.lea(true, R10, .addressOf(inst.c))
+        asm.movToFloat(true, scratch, regOperand(R10))
+        asm.lea(true, Rsi, .addressOf(inst.a))
+        asm.movFromFloat(true, regOperand(Rdi), scratch)
+        asm.movImm(Rcx, inst.imm / 8)
+        asm.byte(0xF3)
+        asm.byte(0x48)
+        asm.byte(0xA5)
+
+        let rest = cast(s32, inst.imm & 7)
+        if rest
+        {
+            asm.loadZero(3, R10, Mem{base: Rsi, disp: rest - 8})
+            asm.store(3, Mem{base: Rdi, disp: rest - 8}, R10)
+        }
+    }
+
+    mtd emitMemZero(inst: *const Inst)
+    {
+        let asm = ref .asm
+        var mem = .addressOf(inst.c)
+        if inst.imm > MaxInlineBytes
+        {
+            asm.lea(true, Rdi, mem)
+            asm.movImm(Rax, 0)
+            asm.movImm(Rcx, inst.imm / 8)
+            asm.byte(0xF3)
+            asm.byte(0x48)
+            asm.byte(0xAB)
+
+            let rest = cast(s32, inst.imm & 7)
+            if rest
+            {
+                asm.store(3, Mem{base: Rdi, disp: rest - 8}, Rax)
+            }
+
+            return
+        }
+
+        let scratch = .abi.floatScratch
+        let first   = mem.disp
+        let count   = cast(u32, inst.imm)
+        if count >= 16
+        {
+            asm.clearFloat(scratch)
+        }
+
+        func clear(asm: *Assembler, mem: Mem, size: u32, scratch: Reg)
+        {
+            switch size
+            {
+            case 16: asm.storeVector(mem, scratch)
+            case 8:  asm.storeImm(3, mem, 0)
+            case 4:  asm.storeImm(2, mem, 0)
+            case 2:  asm.storeImm(1, mem, 0)
+            default: asm.storeImm(0, mem, 0)
+            }
+        }
+
+        var offset = 0_u32
+        for k in 5
+        {
+            let size = 16_u32 >> k
+            while offset + size <= count
+            {
+                mem.disp = first + cast(s32, offset)
+                clear(asm, mem, size, scratch)
+                offset += size
+            }
+
+            if offset < count and count >= size
+            {
+                mem.disp = first + cast(s32, count - size)
+                clear(asm, mem, size, scratch)
+                offset = count
+            }
+        }
+    }
+}
+
+// Calls.
+private impl Emitter
+{
+    mtd emitCall(inst: *const Inst)
+    {
+        let asm   = ref .asm
+        let count = cast(u32, inst.imm)
+        asm.need((count * 3 + 32) * MaxInstruction)
+        if inst.op == .CallIndirect
+        {
+            .load(R11, inst.a)
+        }
+
+        .passArguments(inst, count)
+        switch inst.op
+        {
+        case .Call:
+            asm.callTo(.Function, inst.a)
+
+        case .CallHost:
+            asm.callOperand(memOperand(.hostMem(inst.a)))
+            .checkPending()
+
+        default:
+
+            // A function of this program needs no entry from the host: call its body.
+            asm.lea(true, R10, Mem{fix: .Label, target: CodeStart})
+            asm.mov(true, Rax, R11)
+            asm.alu(.Sub, true, Rax, regOperand(R10))
+            asm.byte(0x48)
+            asm.byte(0x3D)
+            asm.fixups.add(Fixup{asm.size(), 0, 0, .CodeSize})
+            asm.dword(0)
+            asm.lea(true, R10, Mem{base: R11, disp: cast(s32, StubSize)})
+            asm.cmov(.Below, true, R11, regOperand(R10))
+            asm.callOperand(regOperand(R11))
+            .checkPending()
+        }
+
+        if inst.dst != NoValue
+        {
+            .storePlace(inst.dst, isFloat(.typeOf(inst.dst)) ? Xmm0 : Rax)
+        }
+    }
+
+    // Goes back to the host when the program was stopped during a call out of it.
+    mtd checkPending()
+    {
+        .asm.compareImm(2, memOperand(contextMem(cast(s32, #offsetof(Context.pending)))), 0)
+        .asm.jumpTo(.NotEqual, .Label, cast(u8, Routine.Unwind))
+    }
+
+    mtd passArguments(inst: *const Inst, count: u32)
+    {
+        // The arguments on the stack come first, while every register still holds its value.
+        var cursor: ArgumentCursor
+        var moves:  MoveList
+        for i in count
+        {
+            let value = .body.arguments[inst.b + i]
+            let type  = .typeOf(value)
+            let reg   = cursor.next(ref .abi, type)
+            if reg != NoReg
+            {
+                let source = .body.values[value].remat ? NoReg : .regOf(value)
+                if source != NoReg
+                {
+                    addMove(ref moves, source, reg)
+                }
+
+                continue
+            }
+
+            let mem = Mem{base: Rsp, disp: cast(s32, .abi.shadow + (cursor.stack - 1) * 8)}
+            if isFloat(type)
+            {
+                .load(.abi.floatScratch, value)
+                .asm.storeFloat(type == .F64, mem, .abi.floatScratch)
+            }
+            else
+            {
+                .loadExtended(R10, value, false)
+                .asm.store(3, mem, R10)
+            }
+        }
+
+        .moveAll(ref moves)
+
+        // What is not in a register can be read once the moves are done.
+        cursor = {}
+        for i in count
+        {
+            let value   = .body.arguments[inst.b + i]
+            let type    = .typeOf(value)
+            let reg     = cursor.next(ref .abi, type)
+            let isRemat = .body.values[value].remat
+            if reg == NoReg
+            {
+                continue
+            }
+
+            if isRemat or .regOf(value) == NoReg
+            {
+                .load(reg, value)
+            }
+
+            // The C convention expects small integers to fill 32 bits.
+            if inst.op != .Call and (type == .I8 or type == .I16) and not isRemat
+            {
+                .asm.extend(false, sizeLog2(type), false, reg, regOperand(reg))
+            }
+        }
+    }
+}
+
+// Tells how to divide by a constant: multiply by `factor`, keep the high half and shift it right.
+struct Magic
+{
+    factor:   u64
+    shift:    u8
+    needsAdd: bool     // The factor has one more bit than a register
+}
+
+// Finds the scaled inverse of the unsigned `divisor`, over integers of `bits` bits.
+//
+// See Hacker's Delight, chapter 10.
+func unsignedMagic(divisor: u64, bits: u32)->Magic
+{
+    let mask     = Swag.U64.Max >> (64 - bits)
+    let half     = 1_u64 << (bits - 1)
+    let limit    = mask - ((mask - #wrap divisor + #wrap 1) & mask) % divisor
+    var needsAdd = false
+    var p        = bits - 1
+    var q1       = half / limit
+    var r1       = half - q1 * limit
+    var q2       = (half - 1) / divisor
+    var r2       = (half - 1) - q2 * divisor
+    for
+    {
+        p += 1
+        if r1 >= limit - r1
+        {
+            q1 = (q1 * #wrap 2 + #wrap 1) & mask
+            r1 = (r1 * #wrap 2 - #wrap limit) & mask
+        }
+        else
+        {
+            q1 = (q1 * #wrap 2) & mask
+            r1 = r1 * 2
+        }
+
+        if r2 + 1 >= divisor - r2
+        {
+            needsAdd = needsAdd or q2 >= half - 1
+            q2       = (q2 * #wrap 2 + #wrap 1) & mask
+            r2       = (r2 * #wrap 2 + #wrap 1 - #wrap divisor) & mask
+        }
+        else
+        {
+            needsAdd = needsAdd or q2 >= half
+            q2       = (q2 * #wrap 2) & mask
+            r2       = r2 * 2 + 1
+        }
+
+        let delta = divisor - 1 - r2
+        if p >= 2 * bits or not (q1 < delta or (q1 == delta and not r1))
+        {
+            break
+        }
+    }
+
+    return {(q2 + #wrap 1) & mask, cast(u8, p - bits), needsAdd}
+}
+
+// Finds the scaled inverse of the signed `divisor`, given sign-extended to 64 bits.
+func signedMagic(divisor: u64, bits: u32)->Magic
+{
+    let mask       = Swag.U64.Max >> (64 - bits)
+    let half       = 1_u64 << (bits - 1)
+    let isNegative = cast #bit(s64, divisor) < 0
+    let size       = isNegative ? 0 - #wrap divisor : divisor
+    let t          = half + (isNegative ? 1_u64 : 0)
+    let limit      = t - 1 - t % size
+    var p          = bits - 1
+    var q1         = half / limit
+    var r1         = half - q1 * limit
+    var q2         = half / size
+    var r2         = half - q2 * size
+    for
+    {
+        p  += 1
+        q1 = (q1 * #wrap 2) & mask
+        r1 = (r1 * #wrap 2) & mask
+        if r1 >= limit
+        {
+            q1 += 1
+            r1 -= limit
+        }
+
+        q2 = (q2 * #wrap 2) & mask
+        r2 = (r2 * #wrap 2) & mask
+        if r2 >= size
+        {
+            q2 += 1
+            r2 -= size
+        }
+
+        let delta = size - r2
+        if not (q1 < delta or (q1 == delta and not r1))
+        {
+            break
+        }
+    }
+
+    let factor = (q2 + #wrap 1) & mask
+    return {(isNegative ? 0 - #wrap factor : factor) & mask, cast(u8, p - bits), false}
+}

@@ -1,0 +1,864 @@
+#global internal
+#global namespace X64
+
+using Core
+
+// Tells where a value lives: a register below 32, a spill slot from [[SpillBase]], a stack
+// argument of the function from [[IncomingBase]], or nowhere.
+alias Place = u32
+
+const NoPlace      = Swag.U32.Max
+const SpillBase    = 0x100_u32
+const IncomingBase = 0x4000_0000_u32
+
+// The largest copy or clear written as plain moves. Past it, a string instruction does the work.
+const MaxInlineBytes = 192_u64
+
+// Returns whether dividing by the immediate of `inst` takes the high half of a 128-bit product.
+func dividesByWideProduct(inst: *const Inst)->bool
+{
+    if inst.type != .I64
+    {
+        return false
+    }
+
+    let imm       = inst.imm
+    let magnitude = (inst.op == .DivS or inst.op == .RemS) and cast #bit(s64, imm) < 0 ? 0 - #wrap imm : imm
+    return magnitude > 1 and not Math.isPowerOf2(magnitude)
+}
+
+// Marks a run of instructions where a value must keep its place.
+//
+// Instruction `i` reads its operands at `4 * i`, destroys registers at `4 * i + 2` and writes its
+// result at `4 * i + 3`.
+private struct LiveRange
+{
+    from: u32
+    end:  u32
+    next: u32     // Next range of the same value, in order
+}
+
+// Marks the registers an instruction destroys.
+private struct Clobber
+{
+    at:   u32
+    mask: u32
+}
+
+// Records whether a block first reads or first writes a value.
+private struct BlockEvent
+{
+    block:  u32
+    value:  u32     // Index among the values that cross blocks
+    writes: bool
+}
+
+// Holds the allocation state of one value.
+private struct Interval
+{
+    range:     u32 = NoValue     // First range that matters to what is left to allocate
+    end:       u32
+    cost:      f32               // Reads and writes, weighted by the loops around them
+    size:      u32               // Number of positions covered
+    owner:     u32               // Block of the first reference, plus one
+    seen:      u32               // Block of the last recorded event, plus one
+    crossing:  u32 = NoValue     // Index among the values that cross blocks
+    hintValue: u32 = NoValue     // Value whose register is preferred
+    next:      u32 = NoValue     // Next value that starts at the same instruction
+    active:    u32 = NoValue     // Next value of the same register
+    hintReg:   Reg = NoReg
+    atEntry:   bool     // A parameter read before it is written
+}
+
+// Gives every value of a function a register or a stack slot, by a linear scan over the live
+// ranges, holes included. A value keeps one place for its whole life.
+struct Allocator
+{
+    places:     Array!{Place}     // Place of each value
+    used:       u32     // Registers that hold a value at some point
+    spillCount: u32     // Number of 8-byte spill slots
+
+    private
+    {
+        intervals: Array!{Interval}
+        ranges:    Array!{LiveRange}
+        clobbers:  Array!{Clobber}
+        events:    Array!{BlockEvent}
+        crossing:  Array!{u32}     // Values that cross blocks
+        liveIn:    Array!{u64}
+        liveOut:   Array!{u64}
+        written:   Array!{u64}
+        starts:    Array!{u32}     // First value that starts at each instruction
+        slotEnds:  Array!{u32}
+        spilled:   Array!{u32}
+        heads:     [32] u32     // Values that hold each register
+        words:     u32          // Size of a live set
+    }
+}
+
+impl Allocator
+{
+    // Finds a place for the values of `body`.
+    mtd run(body: *const Body, abi: *const Abi)
+    {
+        .reset(body)
+        .findCrossing(body, abi)
+        .solveLiveness(body)
+        .buildRanges(body, abi)
+        .hintParameters(body, abi)
+        .scan(body, abi)
+        .assignSlots(body, abi)
+    }
+
+    // Returns whether parameter `value` is read before it is written.
+    mtd const isLiveAtEntry(value: u32)->bool => .intervals[value].atEntry
+}
+
+private impl Allocator
+{
+    mtd reset(body: *const Body)
+    {
+        let count = body.values.count
+        .places.clear()
+        .places.resize(count)
+        .places.fill(NoPlace)
+        .intervals.clear()
+        .intervals.resize(count)
+        .ranges.clear()
+        .clobbers.clear()
+        .events.clear()
+        .crossing.clear()
+        .spilled.clear()
+        .used       = 0
+        .spillCount = 0
+        for i in 32
+        {
+            .heads[i] = NoValue
+        }
+    }
+
+    // Records the first reference of `value` in `block`.
+    mtd noteReference(value, block: u32, writes: bool)
+    {
+        let interval = ref .intervals[value]
+        if interval.seen == block + 1
+        {
+            return
+        }
+
+        interval.seen = block + 1
+        if not interval.owner
+        {
+            interval.owner = block + 1
+            if writes
+            {
+                return
+            }
+        }
+
+        if interval.crossing == NoValue
+        {
+            interval.crossing = cast(u32, .crossing.count)
+            .crossing.add(value)
+            if interval.owner != block + 1
+            {
+                .events.add(BlockEvent{interval.owner - 1, interval.crossing, true})
+            }
+        }
+
+        .events.add(BlockEvent{block, interval.crossing, writes})
+    }
+
+    // Finds the values that live across blocks, and the registers the instructions destroy.
+    mtd findCrossing(body: *const Body, abi: *const Abi)
+    {
+        let values = body.values.storage()
+        for block, index in body.blocks
+        {
+            let k = cast(u32, index)
+            for i in block.first until block.end
+            {
+                let inst = ref body.insts[i]
+                if inst.op == .Nop or .isSkipped(inst)
+                {
+                    continue
+                }
+
+                var uses: UseList
+                body.collectUses(inst, ref uses)
+                for u in uses.count where not values[uses.items[u]].remat
+                {
+                    .noteReference(uses.items[u], k, false)
+                }
+
+                if inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+                {
+                    for a in cast(u32, inst.imm) where not values[body.arguments[inst.b + a]].remat
+                    {
+                        .noteReference(body.arguments[inst.b + a], k, false)
+                    }
+                }
+
+                if inst.dst != NoValue
+                {
+                    .noteReference(inst.dst, k, true)
+                }
+
+                let mask = clobbersOf(inst, abi)
+                if mask
+                {
+                    .clobbers.add(Clobber{i * 4 + 2, mask})
+                    .used |= mask & abi.calleeSaved
+                }
+            }
+        }
+    }
+
+    // Returns whether `inst` is computed where its result is used.
+    #[Swag.Inline]
+    mtd const isSkipped(inst: *const Inst)->bool
+    {
+        return (inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select
+    }
+
+    func clobbersOf(inst: *const Inst, abi: *const Abi)->u32
+    {
+        switch inst.op
+        {
+        case .Call, .CallHost, .CallIndirect:
+            return abi.callerSaved
+
+        case .DivS, .DivU, .RemS, .RemU:
+            if not (inst.flags & .ImmB) or dividesByWideProduct(inst)
+            {
+                return (1_u32 << Rax) | (1_u32 << Rdx)
+            }
+
+        case .Shl, .ShrS, .ShrU:
+            if not (inst.flags & .ImmB)
+            {
+                return 1_u32 << Rcx
+            }
+
+        case .MemCopy, .MemZero:
+            if inst.imm > MaxInlineBytes
+            {
+                return (1_u32 << Rax) | (1_u32 << Rcx) | (1_u32 << Rsi) | (1_u32 << Rdi)
+            }
+
+        default:
+            break
+        }
+
+        return 0
+    }
+
+    // Computes the values alive at the limits of each block.
+    mtd solveLiveness(body: *const Body)
+    {
+        let words = (.crossing.count + 63) / 64
+        let total = words * body.blocks.count
+        .words = cast(u32, words)
+        .liveIn.clear()
+        .liveIn.resize(total)
+        .liveOut.clear()
+        .liveOut.resize(total)
+        .written.clear()
+        .written.resize(total)
+        if not words
+        {
+            return
+        }
+
+        for event in .events
+        {
+            let word = event.block * words + event.value / 64
+            let bit  = 1_u64 << (event.value & 63)
+            if event.writes
+            {
+                .written[word] |= bit
+            }
+            else
+            {
+                .liveIn[word] |= bit
+            }
+        }
+
+        let ins     = .liveIn.storage()
+        let outs    = .liveOut.storage()
+        let written = .written.storage()
+        var changed = true
+        while changed
+        {
+            changed = false
+            var k = body.blocks.count
+            while k
+            {
+                k -= 1
+                let last   = ref body.insts[body.blocks[k].end - 1]
+                let base   = k * words
+                let isJump = last.op == .Jump or last.op == .Branch
+                if not isJump
+                {
+                    continue
+                }
+
+                let first  = last.a * words
+                let second = (last.op == .Branch ? last.b : last.a) * words
+                for w in words
+                {
+                    let out = ins[first + w] | ins[second + w]
+                    if out == outs[base + w]
+                    {
+                        continue
+                    }
+
+                    outs[base + w] = out
+                    let live = ins[base + w] | (out & ~written[base + w])
+                    if live != ins[base + w]
+                    {
+                        ins[base + w] = live
+                        changed       = true
+                    }
+                }
+            }
+        }
+    }
+
+    // Makes `value` live from `from` to `end`. Ranges are given from the last one to the first one.
+    mtd addRange(value, from, end: u32)
+    {
+        let interval = ref .intervals[value]
+        if interval.range != NoValue
+        {
+            let head = ref .ranges[interval.range]
+            if head.from <= end
+            {
+                head.from = Math.min(head.from, from)
+                head.end  = Math.max(head.end, end)
+                return
+            }
+        }
+        else
+        {
+            interval.end = end
+        }
+
+        .ranges.add(LiveRange{from, end, interval.range})
+        interval.range = cast(u32, .ranges.count - 1)
+    }
+
+    // Makes `value` start at `at`, where it is written.
+    mtd startRange(value, at: u32)
+    {
+        let index = .intervals[value].range
+        if index != NoValue
+        {
+            let head = ref .ranges[index]
+            if head.from <= at and at < head.end
+            {
+                head.from = at
+                return
+            }
+        }
+
+        .addRange(value, at, at + 1)
+    }
+
+    mtd buildRanges(body: *const Body, abi: *const Abi)
+    {
+        let values = body.values.storage()
+        var k      = body.blocks.count
+        while k
+        {
+            k -= 1
+            let block = body.blocks[k]
+            let from  = block.first * 4
+            let cost  = loopCost(block.depth)
+            for w in .words
+            {
+                var live = .liveOut[k * .words + w]
+                while live
+                {
+                    .addRange(.crossing[w * 64 + Math.trailingZeros(live)], from, block.end * 4)
+                    live &= live - 1
+                }
+            }
+
+            var i = block.end
+            while i > block.first
+            {
+                i -= 1
+                let inst = ref body.insts[i]
+                if inst.op == .Nop or .isSkipped(inst)
+                {
+                    continue
+                }
+
+                if inst.dst != NoValue
+                {
+                    .startRange(inst.dst, i * 4 + 3)
+                    .intervals[inst.dst].cost += cost
+                }
+
+                // A divisor must survive the registers a division destroys.
+                let isLate = traits(inst.op) == .TwoOperands and not (inst.flags & .ImmB)
+                var uses: UseList
+                body.collectUses(inst, ref uses)
+                for u in uses.count
+                {
+                    let value = uses.items[u]
+                    if not values[value].remat
+                    {
+                        .addRange(value, from, i * 4 + (isLate and value == inst.b ? 3_u32 : 1))
+                        .intervals[value].cost += cost
+                    }
+                }
+
+                switch inst.op
+                {
+                case .Call, .CallHost, .CallIndirect: .addArguments(body, inst, abi, from, i, cost)
+                default: .hint(inst)
+                }
+            }
+        }
+    }
+
+    func loopCost(depth: u32)->f32
+    {
+        switch depth
+        {
+        case 0:  return 1
+        case 1:  return 8
+        case 2:  return 64
+        default: return 512
+        }
+    }
+
+    mtd addArguments(body: *const Body, inst: *const Inst, abi: *const Abi, from, at: u32, cost: f32)
+    {
+        var cursor: ArgumentCursor
+        for a in cast(u32, inst.imm)
+        {
+            let value = body.arguments[inst.b + a]
+            let reg   = cursor.next(abi, body.values[value].type)
+            if not body.values[value].remat
+            {
+                .addRange(value, from, at * 4 + 1)
+                .intervals[value].cost    += cost
+                .intervals[value].hintReg = reg
+            }
+        }
+
+        if inst.dst != NoValue
+        {
+            .intervals[inst.dst].hintReg = isFloat(inst.type) ? Xmm0 : Rax
+        }
+    }
+
+    // Records the registers that would spare a move around `inst`.
+    mtd hint(inst: *const Inst)
+    {
+        switch inst.op
+        {
+        case .Return:
+            if inst.a != NoValue
+            {
+                .intervals[inst.a].hintReg = isFloat(inst.type) ? Xmm0 : Rax
+            }
+
+        case .Copy, .Truncate, .ExtendS, .ExtendU:
+            .intervals[inst.dst].hintValue = inst.a
+            if .intervals[inst.a].hintValue == NoValue
+            {
+                .intervals[inst.a].hintValue = inst.dst
+            }
+
+        case .DivS, .DivU, .RemS, .RemU:
+            if not (inst.flags & .ImmB)
+            {
+                .intervals[inst.a].hintReg   = Rax
+                .intervals[inst.dst].hintReg = inst.op == .DivS or inst.op == .DivU ? Rax : Rdx
+            }
+
+        case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not,
+             .AddF, .SubF, .MulF, .DivF, .NegF, .Select:
+            .intervals[inst.dst].hintValue = inst.a
+
+        case .Shl, .ShrS, .ShrU:
+            .intervals[inst.dst].hintValue = inst.a
+            if not (inst.flags & .ImmB)
+            {
+                .intervals[inst.b].hintReg = Rcx
+            }
+
+        default:
+            break
+        }
+    }
+
+    mtd hintParameters(body: *const Body, abi: *const Abi)
+    {
+        var cursor: ArgumentCursor
+        for value, i in body.values
+        {
+            if not value.isParam
+            {
+                break
+            }
+
+            let interval = ref .intervals[i]
+            let reg      = cursor.next(abi, value.type)
+            if interval.range != NoValue and .ranges[interval.range].from == 0
+            {
+                interval.hintReg = reg
+                interval.atEntry = true
+            }
+        }
+    }
+}
+
+// The scan itself.
+private impl Allocator
+{
+    mtd scan(body: *const Body, abi: *const Abi)
+    {
+        .starts.clear()
+        .starts.resize(body.insts.count)
+        .starts.fill(NoValue)
+        var i = .intervals.count
+        while i
+        {
+            i -= 1
+            let interval = ref .intervals[i]
+            if interval.range != NoValue
+            {
+                let start = ref .starts[.ranges[interval.range].from / 4]
+                interval.next = deref start
+                deref start   = cast(u32, i)
+                .measure(interval)
+            }
+        }
+
+        for at in .starts.count
+        {
+            var value = .starts[at]
+            while value != NoValue
+            {
+                .allocate(value, cast(u32, at) * 4, isFloat(body.values[value].type), abi)
+                value = .intervals[value].next
+            }
+        }
+    }
+
+    mtd measure(interval: *Interval)
+    {
+        var index = interval.range
+        while index != NoValue
+        {
+            let range = .ranges[index]
+            interval.size += range.end - range.from
+            index         = range.next
+        }
+    }
+
+    mtd allocate(value, now: u32, float: bool, abi: *const Abi)
+    {
+        let interval  = ref .intervals[value]
+        let forbidden = .forbiddenOf(interval) | abi.reserved
+        let order: [..] const Reg = float ? abi.floatOrder : abi.intOrder
+
+        let hinted = .hintOf(interval)
+        for reg in hinted
+        {
+            if reg != NoReg and
+               isXmm(reg) == float and
+               not (forbidden & (1_u32 << reg)) and
+               .isUsable(reg, interval, abi) and
+               .isFree(reg, interval, now)
+            {
+                .assign(value, reg)
+                return
+            }
+        }
+
+        for reg in order where not (forbidden & (1_u32 << reg))
+        {
+            if .isUsable(reg, interval, abi) and .isFree(reg, interval, now)
+            {
+                .assign(value, reg)
+                return
+            }
+        }
+
+        .evict(value, forbidden, order, abi)
+    }
+
+    // Returns the registers `interval` would rather have.
+    mtd const hintOf(interval: *const Interval)->[3] Reg
+    {
+        var result: [3] Reg = [interval.hintReg, NoReg, NoReg]
+        if interval.hintValue != NoValue
+        {
+            let place = .places[interval.hintValue]
+            if place < 32
+            {
+                result[1] = cast(u8, place)
+            }
+
+            result[2] = .intervals[interval.hintValue].hintReg
+        }
+
+        return result
+    }
+
+    // Returns whether `reg` is worth using: saving a register costs as much as two memory accesses.
+    #[Swag.Inline]
+    mtd const isUsable(reg: Reg, interval: *const Interval, abi: *const Abi)->bool
+    {
+        let bit = 1_u32 << reg
+        return not (abi.calleeSaved & bit) or (.used & bit) or interval.cost > 2
+    }
+
+    // Returns the registers destroyed while `interval` is alive.
+    mtd const forbiddenOf(interval: *const Interval)->u32
+    {
+        if .clobbers.isEmpty()
+        {
+            return 0
+        }
+
+        let clobbers = .clobbers.storage()
+        let count    = .clobbers.count
+        var mask     = 0_u32
+        var index    = interval.range
+        while index != NoValue
+        {
+            // Find the first instruction past the start of the range.
+            let range = ref .ranges[index]
+            var low   = 0_u64
+            var high  = count
+            while low < high
+            {
+                let middle = (low + high) / 2
+                if clobbers[middle].at < range.from
+                {
+                    low = middle + 1
+                }
+                else
+                {
+                    high = middle
+                }
+            }
+
+            while low < count and clobbers[low].at < range.end
+            {
+                // Successive calls destroy the same registers.
+                mask |= clobbers[low].mask
+                low  += 1
+                if (mask & 0xFFFF_0000) and low + 8 < count and clobbers[low + 7].at < range.end
+                {
+                    low += .skipSame(low, range.end, mask)
+                }
+            }
+
+            index = range.next
+        }
+
+        return mask
+    }
+
+    // Counts the next clobbers before `end` that add nothing to `mask`.
+    mtd const skipSame(from: u64, end, mask: u32)->u64
+    {
+        var at = from
+        while at < .clobbers.count and .clobbers[at].at < end and not (.clobbers[at].mask & ~mask)
+        {
+            at += 1
+        }
+
+        return at - from
+    }
+
+    // Returns whether no value of `reg` is alive together with `interval`.
+    mtd isFree(reg: Reg, interval: *Interval, now: u32)->bool
+    {
+        var link = ref .heads[reg]
+        while deref link != NoValue
+        {
+            let other = ref .intervals[deref link]
+            if other.end <= now
+            {
+                deref link = other.active
+                continue
+            }
+
+            while .ranges[other.range].end <= now
+            {
+                other.range = .ranges[other.range].next
+            }
+
+            if .overlaps(other, interval)
+            {
+                return false
+            }
+
+            link = ref other.active
+        }
+
+        return true
+    }
+
+    mtd const overlaps(a, b: *const Interval)->bool
+    {
+        let ranges = .ranges.storage()
+        var i      = a.range
+        var k      = b.range
+        while i != NoValue and k != NoValue
+        {
+            if ranges[i].end <= ranges[k].from
+            {
+                i = ranges[i].next
+            }
+            else if ranges[k].end <= ranges[i].from
+            {
+                k = ranges[k].next
+            }
+            else
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    mtd assign(value: u32, reg: Reg)
+    {
+        .places[value] = reg
+        .used          |= 1_u32 << reg
+        .intervals[value].active = .heads[reg]
+        .heads[reg]    = value
+    }
+
+    // Gives `value` the register whose values are the cheapest to keep in memory, unless `value`
+    // is cheaper still.
+    mtd evict(value, forbidden: u32, order: [..] const Reg, abi: *const Abi)
+    {
+        let interval = ref .intervals[value]
+        var best     = weightOf(interval)
+        var bestReg  = NoReg
+        for reg in order where not (forbidden & (1_u32 << reg))
+        {
+            if not .isUsable(reg, interval, abi)
+            {
+                continue
+            }
+
+            var weight = 0_f32
+            var other  = .heads[reg]
+            while other != NoValue and weight < best
+            {
+                if .overlaps(ref .intervals[other], interval)
+                {
+                    weight += weightOf(ref .intervals[other])
+                }
+
+                other = .intervals[other].active
+            }
+
+            if weight < best
+            {
+                best    = weight
+                bestReg = reg
+            }
+        }
+
+        if bestReg == NoReg
+        {
+            .spill(value)
+            return
+        }
+
+        var link = ref .heads[bestReg]
+        while deref link != NoValue
+        {
+            let other = deref link
+            if .overlaps(ref .intervals[other], interval)
+            {
+                deref link = .intervals[other].active
+                .spill(other)
+            }
+            else
+            {
+                link = ref .intervals[other].active
+            }
+        }
+
+        .assign(value, bestReg)
+    }
+
+    func weightOf(interval: *const Interval)->f32 => interval.cost / cast(f32, interval.size + 100)
+
+    mtd spill(value: u32)
+    {
+        .places[value] = SpillBase
+        .spilled.add(value)
+    }
+
+    // Gives the spilled values their stack slots, shared by those that are never alive together.
+    mtd assignSlots(body: *const Body, abi: *const Abi)
+    {
+        var cursor: ArgumentCursor
+        for value, i in body.values
+        {
+            if not value.isParam
+            {
+                break
+            }
+
+            // An argument that arrived on the stack stays there.
+            if cursor.next(abi, value.type) == NoReg and .places[i] == SpillBase
+            {
+                .places[i] = IncomingBase + cursor.stack - 1
+            }
+        }
+
+        .slotEnds.clear()
+        for at in .starts.count
+        {
+            if .spilled.isEmpty()
+            {
+                break
+            }
+
+            var value = .starts[at]
+            while value != NoValue
+            {
+                if .places[value] == SpillBase
+                {
+                    .places[value] = SpillBase + .takeSlot(cast(u32, at) * 4, .intervals[value].end)
+                }
+
+                value = .intervals[value].next
+            }
+        }
+
+        .spillCount = cast(u32, .slotEnds.count)
+    }
+
+    mtd takeSlot(from, end: u32)->u32
+    {
+        for i in Math.min(.slotEnds.count, 32)
+        {
+            if .slotEnds[i] <= from
+            {
+                .slotEnds[i] = end
+                return cast(u32, i)
+            }
+        }
+
+        .slotEnds.add(end)
+        return cast(u32, .slotEnds.count - 1)
+    }
+}

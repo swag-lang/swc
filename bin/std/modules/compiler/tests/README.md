@@ -11,6 +11,9 @@ There are no fixture files.
   blanks, comments and strings. It also moves tokens across vector boundaries.
 - `cases/functional/parser.swg`: tree shapes, recovery, any cut of a sample, endless nesting.
 - `cases/functional/keywords.swg`: every reserved word and symbol of `TokenKind`.
+- `cases/functional/x64encoder.swg`: instruction bytes, as the GNU assembler writes them.
+- `cases/functional/jit*.swg`: compiled code, called with both calling conventions and with few or no
+  registers. `jitfuzz.swg` compares random programs with the reference interpreter of `helpers/`.
 - `cases/functional/sourcefile.swg`, `diagnostics.swg`: text ownership, locations, message templates.
 
 `helpers/lexer/helpers.swg` holds the shared checks. `requireDiagnostic` compares the identifier, the

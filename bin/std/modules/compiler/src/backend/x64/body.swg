@@ -1,0 +1,1791 @@
+#global internal
+#global namespace X64
+
+using Core
+
+// States facts about an IR operation that hold for all its uses.
+#[Swag.EnumFlags]
+enum OpTrait: u8
+{
+    Zero        = 0x00
+    Commutes    = 0x01     // The operands can be exchanged
+    Pure        = 0x02     // Computing it has no effect other than its result
+    Compare     = 0x04     // Gives a truth value, of operands of its type
+    Float       = 0x08     // Works on floats
+    TwoOperands = 0x10     // Reads the values `a` and `b`
+    Writes      = 0x20     // May write memory
+    Address     = 0x40     // Its result is the same wherever it is computed again
+}
+
+private func traitsOf(op: IrOp)->OpTrait
+{
+    switch op
+    {
+    case .Add, .Mul, .And, .Or, .Xor:          return .Commutes | .Pure | .TwoOperands
+    case .Sub, .Shl, .ShrS, .ShrU:             return .Pure | .TwoOperands
+    case .DivS, .DivU, .RemS, .RemU:           return .TwoOperands
+    case .AddF, .MulF:                         return .Commutes | .Pure | .TwoOperands | .Float
+    case .SubF, .DivF:                         return .Pure | .TwoOperands | .Float
+    case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:     return .Pure | .TwoOperands | .Compare
+    case .EqF, .NeF, .LtF, .LeF:               return .Pure | .TwoOperands | .Compare | .Float
+    case .Select:                              return .Pure | .TwoOperands
+    case .Const, .SlotAddress, .GlobalAddress: return .Pure | .Address
+    case .FuncAddress, .HostAddress:           return .Pure | .Address
+    case .Store, .MemCopy, .MemZero:           return .Writes
+    case .Call, .CallHost, .CallIndirect:      return .Writes
+    case .Nop, .Jump, .Branch, .Return, .Trap: return .Zero
+    default:                                   return .Pure
+    }
+}
+
+private const Traits: [256] OpTrait = #run {
+    var table: [256] OpTrait
+    for op in IrOp
+    {
+        table[cast(u8, op)] = traitsOf(op)
+    }
+
+    return table
+}
+
+func traits(op: IrOp)->OpTrait => Traits[cast(u8, op)]
+
+func isFloat(type: IrType)->bool => type == .F32 or type == .F64
+
+// Returns the base-two logarithm of the size of `type`.
+func sizeLog2(type: IrType)->u8
+{
+    switch type
+    {
+    case .I8:        return 0
+    case .I16:       return 1
+    case .I32, .F32: return 2
+    default:         return 3
+    }
+}
+
+// Returns `bits` read as a signed integer of type `type`.
+func signExtend(type: IrType, bits: u64)->s64
+{
+    let unused = cast(u32, 64 - (8_u32 << sizeLog2(type)))
+    return cast #bit(s64, bits << unused) >> unused
+}
+
+// Returns `bits` without what does not fit `type`.
+func zeroExtend(type: IrType, bits: u64)->u64
+{
+    let unused = cast(u32, 64 - (8_u32 << sizeLog2(type)))
+    return (bits << unused) >> unused
+}
+
+// States how an instruction departs from the IR operation it comes from.
+#[Swag.EnumFlags]
+enum InstFlags: u8
+{
+    Zero    = 0x00
+    ImmB    = 0x01     // The second operand is `imm`
+    MemA    = 0x02     // The first operand is read at address `c`
+    MemB    = 0x04     // The second operand is read at address `c`
+    Fused   = 0x08     // Computed where it is used; on `Branch` and `Select`, `c` is the comparison
+    Invert  = 0x10     // `Branch` and `Select`: the condition is the opposite
+    Swapped = 0x20     // A comparison whose operands were exchanged
+    NonZero = 0x40     // A division whose divisor is known not to be zero
+}
+
+// Holds one instruction being compiled.
+//
+// It is an [[Compiler.IrInst]] whose operands were resolved:
+//
+// - `Load`, `Store`, `MemZero` and `SlotAddress` work on address `c`, and `MemCopy` reads from
+//   address `a`. `Store` keeps `imm` for its value.
+// - `Branch` and `Select` test `c`, a value or a fused comparison.
+struct Inst
+{
+    op:       IrOp
+    type:     IrType
+    flags:    InstFlags
+    dst:      u32
+    a:        u32
+    b:        u32
+    c:        u32
+    position: u32
+    imm:      u64
+}
+
+// Names what an [[Address]] starts from.
+enum AddressBase: u8
+{
+    Value     // The value `base`
+    Slot      // The stack slot `base`
+    Data      // The module data
+}
+
+// Describes a place in memory: `base + index << scale + disp`.
+struct Address
+{
+    kind:  AddressBase
+    scale: u8
+    base:  u32
+    index: u32 = NoValue
+    disp:  s64
+}
+
+// Holds one block, in the order of the machine code.
+struct Block
+{
+    first:        u32
+    end:          u32
+    depth:        u32     // Number of loops around it
+    predecessors: u32
+    from:         u32     // One of its predecessors
+}
+
+// Holds what is known of one value. Positions count instructions from one; zero is the entry.
+struct ValueInfo
+{
+    type:    IrType
+    isParam: bool
+    remat:   bool     // Holds no register: it is computed again where it is used
+    dirty:   bool     // The register may hold rubbish above the type
+    defs:    u32      // Number of instructions that write it, plus one for a parameter
+    uses:    u32      // Number of operands that read it
+    lastDef: u32
+    lastRef: u32
+}
+
+// Collects the values an instruction reads.
+struct UseList
+{
+    items: [8] u32
+    count: u32
+}
+
+impl UseList
+{
+    #[Swag.Inline]
+    mtd add(value: u32)
+    {
+        if value != NoValue
+        {
+            .items[.count] = value
+            .count         += 1
+        }
+    }
+}
+
+// Holds the instructions of one function, ready for register allocation.
+//
+// Building it lays the blocks out, forwards copies, folds constants, addresses, loads and
+// comparisons into the instructions that use them, and drops what is left unused.
+struct Body
+{
+    insts:     Array!{Inst}
+    blocks:    Array!{Block}
+    addresses: Array!{Address}
+    arguments: Array!{u32}
+    values:    Array!{ValueInfo}
+
+    private
+    {
+        order:     Array!{u32}     // IR block at each position of the layout
+        placed:    Array!{u32}     // Position of each IR block in the layout, plus one
+        pending:   Array!{u32}
+        blockAt:   Array!{u32}
+        first:     u32      // First instruction of the block being optimized
+        lastWrite: u32      // Position of the last instruction that may write memory
+        function:  u32      // Index of the function
+        sum:       u32      // What the calls turned into loops add to the result, if any
+        isLoop:    bool     // Some calls of the function to itself are jumps to its start
+    }
+}
+
+impl Body
+{
+    // Replaces the content with the code of `function`.
+    mtd build(module: *const IrModule, index: u32)
+    {
+        let function = ref module.functions[index]
+        .function = index
+        .insts.clear()
+        .blocks.clear()
+        .addresses.clear()
+        .arguments.clear()
+        .values.clear()
+        .lastWrite = 0
+
+        .arguments.add(function.arguments.toSlice())
+        .values.resize(function.values.count)
+        for i in function.values.count
+        {
+            with .values[i]
+            {
+                .type = function.values[i]
+                if i < function.paramCount
+                {
+                    .isParam = true
+                    .defs    = 1
+                }
+            }
+        }
+
+        .findTailCalls(function)
+        .layOut(function)
+        .copyCode(function)
+        .findLoops()
+
+        for i in .blocks.count
+        {
+            .optimizeBlock(cast(u32, i))
+        }
+
+        .markRecomputed()
+        .removeUnused()
+        .findDirty()
+    }
+
+    // Adds the values `inst` reads to `uses`, except the arguments of a call.
+    mtd const collectUses(inst: *const Inst, uses: *UseList)
+    {
+        let isMemory = inst.flags & (.MemA | .MemB)
+        switch inst.op
+        {
+        case .Nop, .Const, .GlobalAddress, .FuncAddress,
+             .HostAddress, .Jump, .Trap, .Call, .CallHost:
+            return
+
+        case .Load, .SlotAddress, .MemZero:
+            .addressUses(inst.c, uses)
+
+        case .Store:
+            .addressUses(inst.c, uses)
+            if not (inst.flags & .ImmB)
+            {
+                uses.add(inst.b)
+            }
+
+        case .MemCopy:
+            .addressUses(inst.a, uses)
+            .addressUses(inst.c, uses)
+
+        case .Branch, .Select:
+            if inst.op == .Select
+            {
+                uses.add(inst.a)
+                uses.add(inst.b)
+            }
+
+            if inst.flags & .Fused
+            {
+                .collectUses(ref .insts[inst.c], uses)
+            }
+            else
+            {
+                uses.add(inst.c)
+            }
+
+        default:
+            if not (inst.flags & .MemA)
+            {
+                uses.add(inst.a)
+            }
+
+            if (traits(inst.op) & .TwoOperands) and not (inst.flags & (.ImmB | .MemB))
+            {
+                uses.add(inst.b)
+            }
+
+            if isMemory
+            {
+                .addressUses(inst.c, uses)
+            }
+        }
+    }
+
+    // Returns the instruction that computes `value`, which has only one.
+    mtd const definition(value: u32)->*const Inst => ref .insts[.values[value].lastDef - 1]
+
+    private mtd const addressUses(index: u32, uses: *UseList)
+    {
+        let address = ref .addresses[index]
+        if address.kind == .Value
+        {
+            uses.add(address.base)
+        }
+
+        uses.add(address.index)
+    }
+}
+
+// Layout.
+private impl Body
+{
+    // Returns the block control reaches when it jumps to `block`, skipping the ones that only jump.
+    mtd const resolveJump(function: *const IrFunction, block: u32)->u32
+    {
+        var target = block
+        for 8
+        {
+            let info = function.blocks[target]
+            let inst = ref function.code[info.first]
+            if info.count != 1 or inst.op != .Jump
+            {
+                break
+            }
+
+            target = inst.a
+        }
+
+        return target
+    }
+
+    mtd visitBlock(block: u32)
+    {
+        if not .placed[block]
+        {
+            .placed[block] = 1
+            .pending.add(block)
+        }
+    }
+
+    // Orders the reachable blocks as the source has them, the ones that end by a trap last.
+    mtd layOut(function: *const IrFunction)
+    {
+        let blocks = ref function.blocks
+        .placed.clear()
+        .placed.resize(blocks.count)
+        .pending.clear()
+        .visitBlock(0)
+        while .pending.count
+        {
+            let block = blocks[.pending.popBack()]
+            let last  = ref function.code[block.first + block.count - 1]
+            switch last.op
+            {
+            case .Jump:
+                .visitBlock(.resolveJump(function, last.a))
+
+            case .Branch:
+                .visitBlock(.resolveJump(function, last.a))
+                .visitBlock(.resolveJump(function, last.b))
+
+            default:
+                break
+            }
+        }
+
+        .blockAt.clear()
+        .blockAt.resize(function.code.count)
+        for i in blocks.count
+        {
+            if .placed[i]
+            {
+                .blockAt[blocks[i].first] = cast(u32, i) + 1
+            }
+        }
+
+        .order.clear()
+        .order.add(0)
+        .blockAt[blocks[0].first] = 0
+        for cold in 2
+        {
+            for i in .blockAt.count where .blockAt[i] != 0
+            {
+                let index  = .blockAt[i] - 1
+                let block  = blocks[index]
+                let isCold = function.code[block.first + block.count - 1].op == .Trap
+                if isCold == (cold == 1)
+                {
+                    .order.add(index)
+                }
+            }
+        }
+
+        // A function that loops to its start needs a block that runs once, before it.
+        let offset = .isLoop ? 2_u32 : 1
+        for i in .order.count
+        {
+            .placed[.order[i]] = cast(u32, i) + offset
+        }
+    }
+
+    // Finds the calls of `function` to itself that only their result separates from its end.
+    //
+    // `return f(...)` becomes a jump to the start, and so does `return x + f(...)`, which first
+    // adds `x` to a sum that every other end of the function returns.
+    mtd findTailCalls(function: *const IrFunction)
+    {
+        .isLoop = false
+        .sum    = NoValue
+        if not function.slots.isEmpty()
+        {
+            return
+        }
+
+        for ref block in function.blocks
+        {
+            switch .tailCallSize(function, block)
+            {
+            case 0: continue
+            case 3: .sum = 0
+            }
+
+            .isLoop = true
+        }
+
+        if .sum != NoValue
+        {
+            .values.add(ValueInfo{type: function.returnType})
+            .sum = cast(u32, .values.count - 1)
+        }
+    }
+
+    // Returns the number of instructions a jump to the start replaces at the end of `block`.
+    mtd const tailCallSize(function: *const IrFunction, block: *const IrBlock)->u32
+    {
+        if block.count < 2
+        {
+            return 0
+        }
+
+        let last  = ref function.code[block.first + block.count - 1]
+        let inner = ref function.code[block.first + block.count - 2]
+        if last.op != .Return
+        {
+            return 0
+        }
+
+        if .isSelfCall(inner)
+        {
+            return last.type == .Void or last.a == inner.dst ? 2 : 0
+        }
+
+        if block.count < 3 or X64.isFloat(function.returnType)
+        {
+            return 0
+        }
+
+        let call  = ref function.code[block.first + block.count - 3]
+        let isSum = inner.op == .Add and inner.dst == last.a and inner.type == function.returnType
+        return isSum and .isSelfCall(call) and (inner.a == call.dst) != (inner.b == call.dst) ? 3 : 0
+    }
+
+    mtd const isSelfCall(inst: *const IrInst)->bool
+    {
+        return inst.op == .Call and inst.a == .function
+    }
+
+    mtd copyCode(function: *const IrFunction)
+    {
+        let offset = .isLoop ? 1_u32 : 0
+        .blocks.resize(.order.count + offset)
+        .insts.reserve(function.code.count)
+        if .isLoop
+        {
+            if .sum != NoValue
+            {
+                .copyInst(function, IrInst{.Const, function.returnType, .sum, NoValue, NoValue, 0, 0})
+            }
+
+            .insts.add(Inst{op: .Jump, dst: NoValue, a: 1})
+            .blocks[0].end = cast(u32, .insts.count)
+        }
+
+        for i in .order.count
+        {
+            let source = function.blocks[.order[i]]
+            let block  = ref .blocks[i + offset]
+            let tail   = .isLoop ? .tailCallSize(function, source) : 0
+            block.first = cast(u32, .insts.count)
+            for k in source.count - tail
+            {
+                let inst = ref function.code[source.first + k]
+                if inst.op == .Return and .sum != NoValue
+                {
+                    .copySumReturn(function, inst)
+                }
+                else if inst.op != .Nop
+                {
+                    .copyInst(function, inst)
+                }
+            }
+
+            if tail
+            {
+                .copyTailCall(function, source, tail)
+            }
+
+            block.end = cast(u32, .insts.count)
+        }
+    }
+
+    // Returns the sum of the calls turned into loops with the value of `inst`.
+    mtd copySumReturn(function: *const IrFunction, inst: *const IrInst)
+    {
+        let total = .addTemporary(inst.type)
+        .copyInst(function, IrInst{.Add, inst.type, total, .sum, inst.a, inst.position, 0})
+        .copyInst(function, IrInst{.Return, inst.type, NoValue, total, NoValue, inst.position, 0})
+    }
+
+    // Starts the function again with the arguments of the call that ends `block`.
+    mtd copyTailCall(function: *const IrFunction, block: IrBlock, size: u32)
+    {
+        let call = ref function.code[block.first + block.count - size]
+        if size == 3
+        {
+            let add   = ref function.code[block.first + block.count - 2]
+            let other = add.a == call.dst ? add.b : add.a
+            .copyInst(function, IrInst{.Add, add.type, .sum, .sum, other, add.position, 0})
+        }
+
+        // An argument can be a parameter that another one replaces: read them all first.
+        let first = cast(u32, .values.count)
+        for i in function.paramCount
+        {
+            let type = function.values[i]
+            .copyInst(function, IrInst{.Copy, type, .addTemporary(type), function.arguments[call.b + i], NoValue, call.position, 0})
+        }
+
+        for i in function.paramCount
+        {
+            .copyInst(function, IrInst{.Copy, function.values[i], i, first + i, NoValue, call.position, 0})
+        }
+
+        .insts.add(Inst{op: .Jump, dst: NoValue, a: 1})
+    }
+
+    mtd addTemporary(type: IrType)->u32
+    {
+        .values.add(ValueInfo{type: type})
+        return cast(u32, .values.count - 1)
+    }
+
+    mtd copyInst(function: *const IrFunction, inst: *const IrInst)
+    {
+        var copy = Inst{inst.op, inst.type, .Zero, inst.dst, inst.a, inst.b, NoValue, inst.position, inst.imm}
+        switch inst.op
+        {
+        case .Jump:
+            copy.dst = NoValue
+            copy.a   = .placed[.resolveJump(function, inst.a)] - 1
+
+        case .Branch:
+            copy.dst = NoValue
+            copy.c   = inst.dst
+            copy.a   = .placed[.resolveJump(function, inst.a)] - 1
+            copy.b   = .placed[.resolveJump(function, inst.b)] - 1
+            .values[copy.c].uses += 1
+
+        case .Return:
+            copy.dst = NoValue
+            if inst.type == .Void
+            {
+                copy.a = NoValue
+            }
+            else
+            {
+                .values[copy.a].uses += 1
+            }
+
+        case .Store, .MemCopy:
+            copy.dst = NoValue
+            .values[copy.a].uses += 1
+            .values[copy.b].uses += 1
+
+        case .MemZero:
+            copy.dst = NoValue
+            .values[copy.a].uses += 1
+
+        case .Select:
+            copy.c = cast(u32, inst.imm)
+            .values[copy.a].uses += 1
+            .values[copy.b].uses += 1
+            .values[copy.c].uses += 1
+
+        case .Call, .CallHost, .CallIndirect:
+            if inst.op == .CallIndirect
+            {
+                .values[copy.a].uses += 1
+            }
+
+            for i in cast(u32, inst.imm)
+            {
+                .values[.arguments[inst.b + i]].uses += 1
+            }
+
+        case .Trap:
+            copy.dst = NoValue
+
+        case .Const:
+
+            // A constant holds only the bits of its type.
+            copy.imm = zeroExtend(inst.type, inst.imm)
+
+        case .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress:
+            copy.type = .I64
+
+        default:
+            .values[copy.a].uses += 1
+            if traits(inst.op) & .TwoOperands
+            {
+                .values[copy.b].uses += 1
+            }
+        }
+
+        if copy.dst != NoValue
+        {
+            .values[copy.dst].defs += 1
+        }
+
+        .insts.add(copy)
+    }
+
+    // Counts the loops around each block, taking the blocks between a jump back and its target as the loop.
+    mtd findLoops()
+    {
+        for i in .blocks.count
+        {
+            let last = .insts[.blocks[i].end - 1]
+            if last.op == .Jump or last.op == .Branch
+            {
+                .addEdge(cast(u32, i), last.a)
+            }
+
+            if last.op == .Branch
+            {
+                .addEdge(cast(u32, i), last.b)
+            }
+        }
+    }
+
+    mtd addEdge(from, target: u32)
+    {
+        .blocks[target].predecessors += 1
+        .blocks[target].from         = from
+        if target <= from
+        {
+            for i in target to from
+            {
+                .blocks[i].depth += 1
+            }
+        }
+    }
+}
+
+// Folding.
+private impl Body
+{
+    mtd optimizeBlock(index: u32)
+    {
+        let block = .blocks[index]
+        .first = block.first
+        for i in block.first until block.end
+        {
+            let inst = ref .insts[i]
+            .resolve(inst)
+            .simplify(inst, index)
+
+            // Record what the instruction reads and writes, now that its operands are final.
+            var uses: UseList
+            .collectUses(inst, ref uses)
+            for k in uses.count
+            {
+                .values[uses.items[k]].lastRef = i + 1
+            }
+
+            switch inst.op
+            {
+            case .Call, .CallHost, .CallIndirect:
+                for k in cast(u32, inst.imm)
+                {
+                    .values[.arguments[inst.b + k]].lastRef = i + 1
+                }
+
+            default:
+                break
+            }
+
+            if traits(inst.op) & .Writes
+            {
+                .lastWrite = i + 1
+            }
+
+            if inst.dst != NoValue
+            {
+                let info = ref .values[inst.dst]
+                info.lastDef = i + 1
+                info.lastRef = i + 1
+            }
+        }
+    }
+
+    // Returns the only instruction that computes `value`, or null when there are several or none yet.
+    #[Swag.Inline]
+    mtd onlyDef(value: u32)->maybe *Inst
+    {
+        let info = ref .values[value]
+        return info.defs == 1 and info.lastDef ? ref .insts[info.lastDef - 1] : null
+    }
+
+    // Returns whether `value` still holds what it held at position `since`.
+    mtd isStable(value: u32, since: u32)->bool
+    {
+        if value == NoValue
+        {
+            return true
+        }
+
+        let info = ref .values[value]
+        if info.defs == 1
+        {
+            if info.isParam
+            {
+                return true
+            }
+
+            if info.lastDef and
+               (traits(.insts[info.lastDef - 1].op) & .Address) and
+               .isRecomputable(ref .insts[info.lastDef - 1])
+            {
+                return true
+            }
+        }
+
+        return since > .first and info.lastDef < since
+    }
+
+    mtd const isRecomputable(inst: *const Inst)->bool
+    {
+        if inst.op == .SlotAddress and inst.c != NoValue
+        {
+            let address = ref .addresses[inst.c]
+            return address.kind != .Value and address.index == NoValue
+        }
+
+        return true
+    }
+
+    mtd isAddressStable(index: u32, since: u32)->bool
+    {
+        let address = ref .addresses[index]
+        return .isStable(address.index, since) and (address.kind != .Value or .isStable(address.base, since))
+    }
+
+    // Reads the constant `value` holds, if it is one.
+    mtd constantOf(value: u32, bits: *u64)->bool
+    {
+        let def = .onlyDef(value)
+        if not def or def.op != .Const
+        {
+            return false
+        }
+
+        deref bits = def.imm
+        return true
+    }
+
+    // Replaces a value that is a copy by the value it was copied from.
+    mtd forward(value: *u32)
+    {
+        let def = .onlyDef(deref value)
+        if not def or def.op != .Copy or not .isStable(def.a, .values[deref value].lastDef)
+        {
+            return
+        }
+
+        let source = def.a
+        .values[source].uses += 1
+        .release(deref value)
+        deref value = source
+    }
+
+    // Takes one use away from `value`, and its instruction when nothing uses it any more.
+    mtd release(value: u32)
+    {
+        let info = ref .values[value]
+        info.uses -= 1
+        if info.uses
+        {
+            return
+        }
+
+        let def = .onlyDef(value)
+        if def and (traits(def.op) & .Pure)
+        {
+            info.defs = 0
+            .remove(def)
+        }
+    }
+
+    // Drops `inst`, whose result is unused.
+    mtd remove(inst: *Inst)
+    {
+        var uses: UseList
+        .collectUses(inst, ref uses)
+        if inst.op == .Select and (inst.flags & .Fused)
+        {
+            .insts[inst.c].op = .Nop
+        }
+
+        deref inst = Inst{op: .Nop, dst: NoValue}
+        for i in uses.count
+        {
+            .release(uses.items[i])
+        }
+    }
+
+    mtd resolve(inst: *Inst)
+    {
+        switch inst.op
+        {
+        case .Nop, .Const, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress, .Jump, .Trap:
+            return
+
+        case .Branch:
+            .forward(ref inst.c)
+
+        case .Return:
+            if inst.a != NoValue
+            {
+                .forward(ref inst.a)
+            }
+
+        case .Call, .CallHost, .CallIndirect:
+            if inst.op == .CallIndirect
+            {
+                .forward(ref inst.a)
+            }
+
+            for i in cast(u32, inst.imm)
+            {
+                .forward(ref .arguments[inst.b + i])
+            }
+
+        case .MemZero:
+            .forward(ref inst.a)
+
+        case .Store, .MemCopy:
+            .forward(ref inst.a)
+            .forward(ref inst.b)
+
+        case .Select:
+            .forward(ref inst.a)
+            .forward(ref inst.b)
+            .forward(ref inst.c)
+
+        default:
+            .forward(ref inst.a)
+            if traits(inst.op) & .TwoOperands
+            {
+                .forward(ref inst.b)
+            }
+        }
+    }
+
+    // Folds what computes the operands of `inst` into it.
+    mtd simplify(inst: *Inst, block: u32)
+    {
+        switch inst.op
+        {
+        case .SlotAddress:
+            inst.c = .addAddress(Address{kind: .Slot, base: inst.a, disp: cast #bit(s64, inst.imm)})
+
+        case .GlobalAddress:
+            inst.op = .SlotAddress
+            inst.c  = .addAddress(Address{kind: .Data, disp: cast #bit(s64, inst.imm)})
+
+        case .Load:
+            inst.c = .foldAddress(inst.a, cast #bit(s64, inst.imm))
+
+        case .MemZero:
+            inst.c = .foldAddress(inst.a, 0)
+
+        case .MemCopy:
+            inst.c = .foldAddress(inst.a, 0)
+            inst.a = .foldAddress(inst.b, 0)
+
+        case .Store:
+            .simplifyStore(inst)
+
+        case .Copy:
+            .simplifyCopy(inst)
+
+        case .Branch, .Select:
+            .fuseCondition(inst)
+
+        case .DivS, .DivU, .RemS, .RemU:
+            .simplifyDivision(inst, block)
+            if inst.op == .Copy
+            {
+                .simplifyCopy(inst)
+            }
+
+        case .AddF, .SubF, .MulF, .DivF, .EqF, .NeF:
+            .foldLoads(inst)
+
+        case .LtF, .LeF:
+
+            // The machine only tells "above" apart from a NaN, so the first operand can be in memory.
+            inst.c = .foldLoad(inst.a, inst.type)
+            if inst.c != NoValue
+            {
+                inst.flags |= .MemA
+            }
+
+        case .ExtendS, .ExtendU, .Truncate:
+            .simplifyExtension(inst)
+
+        case .CallIndirect:
+            .simplifyCall(inst)
+
+        case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:
+            .simplifyCompare(inst)
+
+        case .Add, .Sub, .Mul, .And, .Or, .Xor, .Shl, .ShrS, .ShrU:
+            .simplifyInteger(inst)
+            if inst.op == .Copy
+            {
+                .simplifyCopy(inst)
+            }
+
+        default:
+            break
+        }
+    }
+
+    mtd addAddress(address: Address)->u32
+    {
+        .addresses.add(address)
+        return cast(u32, .addresses.count - 1)
+    }
+
+    mtd simplifyExtension(inst: *Inst)
+    {
+        let from = .values[inst.a].type
+        var bits: u64
+        if .constantOf(inst.a, ref bits)
+        {
+            .release(inst.a)
+            let value = inst.op == .ExtendS ? cast #bit(u64, signExtend(from, bits)) : bits
+            inst.op  = .Const
+            inst.a   = NoValue
+            inst.imm = zeroExtend(inst.type, value)
+        }
+        else if inst.op == .ExtendS
+        {
+            inst.c = .foldLoad(inst.a, from)
+            if inst.c != NoValue
+            {
+                inst.flags |= .MemA
+            }
+        }
+    }
+
+    // Calls a function whose address is known directly.
+    mtd simplifyCall(inst: *Inst)
+    {
+        let def = .onlyDef(inst.a)
+        if def and (def.op == .FuncAddress or def.op == .HostAddress)
+        {
+            let target = def.a
+            inst.op = def.op == .FuncAddress ? .Call : .CallHost
+            .release(inst.a)
+            inst.a = target
+        }
+    }
+
+    // Exchanges the operands of `inst` when that puts a constant second.
+    mtd constantLast(inst: *Inst)->bool
+    {
+        var bits: u64
+        if not .constantOf(inst.a, ref bits) or .constantOf(inst.b, ref bits)
+        {
+            return false
+        }
+
+        let a = inst.a
+        inst.a = inst.b
+        inst.b = a
+        return true
+    }
+
+    // Makes a constant second operand an immediate, when it fits the field of an instruction.
+    mtd foldImmediate(inst: *Inst)->bool
+    {
+        var bits: u64
+        if not .constantOf(inst.b, ref bits)
+        {
+            return false
+        }
+
+        let value = signExtend(inst.type, bits)
+        if not fits32(value)
+        {
+            return false
+        }
+
+        .release(inst.b)
+        inst.b     = NoValue
+        inst.imm   = cast #bit(u64, value)
+        inst.flags |= .ImmB
+        return true
+    }
+
+    mtd simplifyInteger(inst: *Inst)
+    {
+        if .foldConstants(inst)
+        {
+            return
+        }
+
+        if traits(inst.op) & .Commutes
+        {
+            discard .constantLast(inst)
+        }
+
+        if not .foldImmediate(inst)
+        {
+            if inst.op == .Add and inst.type == .I64
+            {
+                .foldSum(inst)
+            }
+
+            if not (inst.op == .Shl or inst.op == .ShrS or inst.op == .ShrU or inst.op == .SlotAddress)
+            {
+                .foldLoads(inst)
+            }
+
+            return
+        }
+
+        // A subtraction of a constant is an addition, which merges with others.
+        if inst.op == .Sub and fits32(0 - #wrap cast #bit(s64, inst.imm))
+        {
+            inst.op  = .Add
+            inst.imm = cast #bit(u64, signExtend(inst.type, 0 - #wrap inst.imm))
+        }
+
+        let imm = zeroExtend(inst.type, inst.imm)
+        switch inst.op
+        {
+        case .Add:
+            .mergeSum(inst)
+            if not inst.imm
+            {
+                inst.op = .Copy
+            }
+            else if inst.type == .I64
+            {
+                .foldSum(inst)
+            }
+
+        case .Or, .Xor:
+            if not imm
+            {
+                inst.op = .Copy
+            }
+
+        case .Shl, .ShrS, .ShrU:
+            inst.imm &= (8_u64 << sizeLog2(inst.type)) - 1
+            if not inst.imm
+            {
+                inst.op = .Copy
+            }
+
+        case .Mul:
+            if imm == 1
+            {
+                inst.op = .Copy
+            }
+            else if Math.isPowerOf2(imm)
+            {
+                inst.op  = .Shl
+                inst.imm = Math.trailingZeros(imm)
+            }
+
+        default:
+            break
+        }
+
+        if inst.op == .Copy
+        {
+            inst.flags = .Zero
+        }
+    }
+
+    // Computes an operation on two constants.
+    mtd foldConstants(inst: *Inst)->bool
+    {
+        var a, b: u64
+        if not .constantOf(inst.a, ref a) or not .constantOf(inst.b, ref b)
+        {
+            return false
+        }
+
+        var result: u64
+        switch inst.op
+        {
+        case .Add: result = a + #wrap b
+        case .Sub: result = a - #wrap b
+        case .Mul: result = a * #wrap b
+        case .And: result = a & b
+        case .Or:  result = a | b
+        case .Xor: result = a ^ b
+        case .Shl: result = a << cast(u32, b & 63)
+        default:   return false
+        }
+
+        .release(inst.a)
+        .release(inst.b)
+        inst.op  = .Const
+        inst.a   = NoValue
+        inst.b   = NoValue
+        inst.imm = zeroExtend(inst.type, result)
+        return true
+    }
+
+    // Turns `(x + c1) + c2` into `x + (c1 + c2)`.
+    mtd mergeSum(inst: *Inst)
+    {
+        let def = .onlyDef(inst.a)
+        if not def or def.op != .Add or not (def.flags & .ImmB) or def.type != inst.type
+        {
+            return
+        }
+
+        let sum = signExtend(inst.type, def.imm + #wrap inst.imm)
+        if fits32(sum) and .isStable(def.a, .values[inst.a].lastDef)
+        {
+            let source = def.a
+            .values[source].uses += 1
+            .release(inst.a)
+            inst.a   = source
+            inst.imm = cast #bit(u64, sum)
+        }
+    }
+
+    // Makes an address computation one instruction when the machine has one for it.
+    mtd foldSum(inst: *Inst)
+    {
+        let hasImm  = inst.flags & .ImmB
+        var address = Address{base: inst.a}
+        if hasImm
+        {
+            address.disp = cast #bit(s64, inst.imm)
+        }
+        else
+        {
+            address.index = inst.b
+        }
+
+        .flatten(ref address, isMemory: false)
+        let isComplex = address.scale or address.kind != .Value or (address.disp and address.index != NoValue)
+        if not isComplex or not fits32(address.disp)
+        {
+            return
+        }
+
+        let index = .useAddress(address)
+        .release(inst.a)
+        if not hasImm
+        {
+            .release(inst.b)
+        }
+
+        inst.op    = .SlotAddress
+        inst.flags = .Zero
+        inst.c     = index
+    }
+
+    // Returns the address `disp` bytes after `value`, in the place of one use of `value`.
+    mtd foldAddress(value: u32, disp: s64)->u32
+    {
+        var address = Address{base: value, disp: disp}
+        if fits32(disp)
+        {
+            .flatten(ref address, isMemory: true)
+        }
+
+        let index = .useAddress(address)
+        .release(value)
+        return index
+    }
+
+    mtd useAddress(address: Address)->u32
+    {
+        if address.kind == .Value
+        {
+            .values[address.base].uses += 1
+        }
+
+        if address.index != NoValue
+        {
+            .values[address.index].uses += 1
+        }
+
+        return .addAddress(address)
+    }
+
+    // Replaces the parts of `address` by the sums and the shifts they come from, as far as one
+    // address can hold them.
+    mtd flatten(address: *Address, isMemory: bool)
+    {
+        for 8
+        {
+            if not .flattenBase(address, isMemory) and not .flattenIndex(address)
+            {
+                break
+            }
+        }
+    }
+
+    mtd flattenBase(address: *Address, isMemory: bool)->bool
+    {
+        if address.kind != .Value
+        {
+            return false
+        }
+
+        let def   = .onlyDef(address.base)
+        let since = .values[address.base].lastDef
+        let uses  = .values[address.base].uses
+        if not def or def.type != .I64
+        {
+            return false
+        }
+
+        switch def.op
+        {
+        case .SlotAddress:
+            let inner    = .addresses[def.c]
+            let disp     = address.disp + inner.disp
+            let hasIndex = inner.index != NoValue
+            if not fits32(disp) or not .isAddressStable(def.c, since)
+            {
+                return false
+            }
+
+            if hasIndex and (address.index != NoValue or (uses > 1 and not (isMemory and uses <= 2)))
+            {
+                return false
+            }
+
+            address.kind = inner.kind
+            address.base = inner.base
+            address.disp = disp
+            if hasIndex
+            {
+                address.index = inner.index
+                address.scale = inner.scale
+            }
+
+            return true
+
+        case .Add:
+            if def.flags & .MemB or not .isStable(def.a, since)
+            {
+                return false
+            }
+
+            if def.flags & .ImmB
+            {
+                let disp = address.disp + cast #bit(s64, def.imm)
+                if not fits32(disp)
+                {
+                    return false
+                }
+
+                address.base = def.a
+                address.disp = disp
+                return true
+            }
+
+            if address.index != NoValue or uses > (isMemory ? 2 : 1) or not .isStable(def.b, since)
+            {
+                return false
+            }
+
+            address.base  = def.a
+            address.index = def.b
+            return true
+
+        case .Shl:
+
+            // Only the index can be scaled.
+            if address.index != NoValue and not address.scale and (def.flags & .ImmB) and def.imm <= 3
+            {
+                let index = address.index
+                address.index = address.base
+                address.base  = index
+                let indexDef = .onlyDef(index)
+                return .flattenIndex(address) or (indexDef and indexDef.op != .Shl)
+            }
+
+        default:
+            break
+        }
+
+        return false
+    }
+
+    mtd flattenIndex(address: *Address)->bool
+    {
+        if address.index == NoValue
+        {
+            return false
+        }
+
+        let def   = .onlyDef(address.index)
+        let since = .values[address.index].lastDef
+        if not def or def.type != .I64
+        {
+            return false
+        }
+
+        switch def.op
+        {
+        case .Shl:
+            if not (def.flags & .ImmB) or def.imm + address.scale > 3 or not .isStable(def.a, since)
+            {
+                return false
+            }
+
+            address.index = def.a
+            address.scale += cast(u8, def.imm)
+            return true
+
+        case .Add:
+            if not (def.flags & .ImmB) or not .isStable(def.a, since)
+            {
+                return false
+            }
+
+            let disp = address.disp + (cast #bit(s64, def.imm) << address.scale)
+            if not fits32(disp)
+            {
+                return false
+            }
+
+            address.index = def.a
+            address.disp  = disp
+            return true
+
+        case .SlotAddress:
+
+            // A stack slot or module data is a base.
+            if address.scale or address.kind != .Value or not .isRecomputable(def)
+            {
+                return false
+            }
+
+            let index = address.index
+            address.index = address.base
+            address.base  = index
+            return true
+
+        default:
+            break
+        }
+
+        return false
+    }
+
+    // Reads an operand of `inst` from memory instead of loading it first.
+    mtd foldLoads(inst: *Inst)
+    {
+        let isCompare = traits(inst.op) & .Compare
+        if not isCompare and (inst.type == .I8 or inst.type == .I16)
+        {
+            return
+        }
+
+        if inst.flags & .ImmB
+        {
+            if isCompare
+            {
+                inst.c = .foldLoad(inst.a, inst.type)
+                if inst.c != NoValue
+                {
+                    inst.flags |= .MemA
+                }
+            }
+
+            return
+        }
+
+        if inst.a == inst.b
+        {
+            return
+        }
+
+        inst.c = .foldLoad(inst.b, inst.type)
+        if inst.c != NoValue
+        {
+            inst.flags |= .MemB
+            return
+        }
+
+        if traits(inst.op) & .Commutes
+        {
+            inst.c = .foldLoad(inst.a, inst.type)
+            if inst.c != NoValue
+            {
+                inst.a     = inst.b
+                inst.flags |= .MemB
+            }
+        }
+    }
+
+    // Returns the address `value` is loaded from when its only use can read it there instead.
+    mtd foldLoad(value: u32, type: IrType)->u32
+    {
+        let info = ref .values[value]
+        let def  = .onlyDef(value)
+        if not def or def.op != .Load or def.type != type or info.uses != 1
+        {
+            return NoValue
+        }
+
+        if info.lastDef <= .first or
+           .lastWrite > info.lastDef or
+           not .isAddressStable(def.c, info.lastDef)
+        {
+            return NoValue
+        }
+
+        let address = def.c
+        deref def = Inst{op: .Nop, dst: NoValue}
+        info.defs = 0
+        info.uses = 0
+        return address
+    }
+
+    mtd simplifyStore(inst: *Inst)
+    {
+        inst.c   = .foldAddress(inst.a, cast #bit(s64, inst.imm))
+        inst.imm = 0
+
+        var bits: u64
+        if not .constantOf(inst.b, ref bits)
+        {
+            return
+        }
+
+        switch inst.type
+        {
+        case .F32:
+            inst.type = .I32
+
+        case .F64:
+            if bits
+            {
+                return
+            }
+
+            inst.type = .I64
+
+        default:
+            break
+        }
+
+        discard .foldImmediate(inst)
+    }
+
+    mtd simplifyCompare(inst: *Inst)
+    {
+        if .constantLast(inst)
+        {
+            inst.flags |= .Swapped
+        }
+
+        discard .foldImmediate(inst)
+        .foldLoads(inst)
+    }
+
+    mtd simplifyDivision(inst: *Inst, block: u32)
+    {
+        var bits: u64
+        if .constantOf(inst.b, ref bits) and not bits
+        {
+            return
+        }
+
+        if not .foldImmediate(inst)
+        {
+            if .isCheckedDivisor(inst.b, block)
+            {
+                inst.flags |= .NonZero
+            }
+
+            return
+        }
+
+        inst.flags |= .NonZero
+        let imm = zeroExtend(inst.type, inst.imm)
+        if Math.isPowerOf2(imm)
+        {
+            if imm == 1
+            {
+                let isQuotient = inst.op == .DivU or inst.op == .DivS
+                inst.op    = isQuotient ? .Copy : .And
+                inst.imm   = 0
+                inst.flags = isQuotient ? .Zero : .ImmB
+            }
+            else if inst.op == .DivU
+            {
+                inst.op  = .ShrU
+                inst.imm = Math.trailingZeros(imm)
+            }
+            else if inst.op == .RemU
+            {
+                let mask = imm - 1
+                if fits32(cast #bit(s64, mask))
+                {
+                    inst.op  = .And
+                    inst.imm = mask
+                }
+            }
+        }
+    }
+
+    // Returns whether every way to `block` found that `value` is not zero.
+    mtd isCheckedDivisor(value: u32, block: u32)->bool
+    {
+        var current = block
+        for 8
+        {
+            let info = ref .blocks[current]
+            if info.predecessors != 1 or info.from >= current
+            {
+                return false
+            }
+
+            let from = info.from
+            let last = ref .insts[.blocks[from].end - 1]
+            if last.op == .Branch and last.a != last.b and (last.flags & .Fused)
+            {
+                let compare = ref .insts[last.c]
+                let isEqual = compare.op == .Eq
+                let isTest  = isEqual or compare.op == .Ne
+                if isTest and
+                   compare.a == value and
+                   (compare.flags & .ImmB) and
+                   not compare.imm and
+                   not (compare.flags & .MemA)
+                {
+                    let isZeroWhenTaken = isEqual != ((last.flags & .Invert) == .Invert)
+                    let isNonZeroEdge   = isZeroWhenTaken ? last.b == current : last.a == current
+                    return isNonZeroEdge and .values[value].lastDef <= last.c
+                }
+            }
+
+            current = from
+        }
+
+        return false
+    }
+
+    mtd simplifyCopy(inst: *Inst)
+    {
+        if inst.a == inst.dst
+        {
+            .values[inst.a].uses -= 1
+            .values[inst.a].defs -= 1
+            deref inst = Inst{op: .Nop, dst: NoValue}
+            return
+        }
+
+        let source = ref .values[inst.a]
+        let def    = .onlyDef(inst.a)
+        if not def
+        {
+            return
+        }
+
+        // Compute a constant or an address again rather than keep it in a register.
+        if traits(def.op) & .Address and .isRecomputable(def) and def.op != .Copy
+        {
+            source.uses -= 1
+            let dst      = inst.dst
+            let position = inst.position
+            deref inst    = deref def
+            inst.dst      = dst
+            inst.position = position
+            return
+        }
+
+        // Write the result where the copy would put it.
+        let target = ref .values[inst.dst]
+        if source.uses != 1 or
+           source.lastDef <= .first or
+           source.type != target.type or
+           target.lastRef > source.lastDef
+        {
+            return
+        }
+
+        def.dst        = inst.dst
+        target.lastDef = source.lastDef
+        target.lastRef = Math.max(target.lastRef, source.lastDef)
+        source.defs    = 0
+        source.uses    = 0
+        deref inst     = Inst{op: .Nop, dst: NoValue}
+    }
+
+    // Makes `inst` test a comparison itself rather than its result.
+    mtd fuseCondition(inst: *Inst)
+    {
+        for
+        {
+            let value = inst.c
+            let info  = ref .values[value]
+            let def   = .onlyDef(value)
+            if not def or info.lastDef <= .first or not (traits(def.op) & .Compare)
+            {
+                return
+            }
+
+            // `x == 0` over a truth value is its opposite.
+            let isNot = def.op == .Eq and
+                        def.type == .I8 and
+                        (def.flags & .ImmB) and
+                        not (def.flags & .MemA) and
+                        not def.imm
+            if isNot and .isTruth(def.a) and .isStable(def.a, info.lastDef)
+            {
+                let source = def.a
+                .values[source].uses += 1
+                .release(value)
+                inst.c     = source
+                inst.flags ^= .Invert
+                continue
+            }
+
+            if info.uses != 1 or
+               not .isStable(def.a, info.lastDef) or
+               not .isStable(def.b, info.lastDef)
+            {
+                return
+            }
+
+            if def.flags & (.MemA | .MemB)
+            {
+                if .lastWrite > info.lastDef or not .isAddressStable(def.c, info.lastDef)
+                {
+                    return
+                }
+            }
+
+            def.flags  |= .Fused
+            inst.c     = info.lastDef - 1
+            inst.flags |= .Fused
+            info.uses  = 0
+            return
+        }
+    }
+
+    // Returns whether `value` is zero or one.
+    mtd isTruth(value: u32)->bool
+    {
+        let def = .onlyDef(value)
+        return def and traits(def.op) & .Compare
+    }
+}
+
+// Cleaning.
+private impl Body
+{
+    // Finds the values that are cheaper to compute again than to keep.
+    mtd markRecomputed()
+    {
+        for i in .insts.count
+        {
+            let inst = ref .insts[i]
+            if inst.dst == NoValue or not (traits(inst.op) & .Address)
+            {
+                continue
+            }
+
+            let info = ref .values[inst.dst]
+            if info.defs == 1 and .isRecomputable(inst)
+            {
+                info.remat   = true
+                info.lastDef = cast(u32, i) + 1
+                inst.flags   |= .Fused
+            }
+        }
+    }
+
+    mtd removeUnused()
+    {
+        var i = .insts.count
+        while i
+        {
+            i -= 1
+            let inst = ref .insts[i]
+            if inst.dst == NoValue or .values[inst.dst].uses or not (traits(inst.op) & .Pure)
+            {
+                continue
+            }
+
+            if inst.op == .Select or not (inst.flags & .Fused)
+            {
+                .remove(inst)
+            }
+        }
+    }
+
+    // Finds the integers whose register may not be clear above their type.
+    mtd findDirty()
+    {
+        for i in .values.count where .values[i].isParam
+        {
+            .values[i].dirty = true
+        }
+
+        .pending.clear()
+        for i in .insts.count
+        {
+            let inst = ref .insts[i]
+            if inst.dst == NoValue
+            {
+                continue
+            }
+
+            if inst.op == .Copy
+            {
+                .pending.add(cast(u32, i))
+            }
+            else if .leavesDirt(inst)
+            {
+                .values[inst.dst].dirty = true
+            }
+        }
+
+        var changed = true
+        while changed
+        {
+            changed = false
+            for at in .pending
+            {
+                let inst = ref .insts[at]
+                if .values[inst.a].dirty and not .values[inst.dst].dirty
+                {
+                    .values[inst.dst].dirty = true
+                    changed = true
+                }
+            }
+        }
+    }
+
+    mtd leavesDirt(inst: *const Inst)->bool
+    {
+        switch inst.op
+        {
+        case .Call, .CallHost, .CallIndirect, .Truncate, .FloatToIntU: return true
+        case .Const, .Load, .ExtendU, .ShrU, .DivU, .RemU: return false
+        default: break
+        }
+
+        return inst.type != .I32 and inst.type != .I64 and not (traits(inst.op) & .Compare)
+    }
+}

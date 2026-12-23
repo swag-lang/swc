@@ -174,14 +174,20 @@ impl Optimizer
             return known ? work[4] : work[5]
         }
 
+        if .definingOp(condition) == .LogicalNot
+        {
+            .become(work, .Select, [.definition(condition)[3], work[5], work[4]])
+            return .simplifySelect(work)
+        }
+
         // A selection between two booleans is a logical operation.
         if .types.get(work[1]).scalar != .Bool or .typeOf(condition) != work[1]
         {
             return NoRef
         }
 
-        let whenTrue  = .uniformConstant(work[4])
-        let whenFalse = .uniformConstant(work[5])
+        let whenTrue  = work[4] == condition ? 1_u32 : .uniformConstant(work[4])
+        let whenFalse = work[5] == condition ? 0_u32 : .uniformConstant(work[5])
         if whenTrue == 1 and whenFalse == 0
         {
             return condition
@@ -356,18 +362,10 @@ impl Optimizer
             return NoRef
 
         case .LogicalNot:
-            if innerOp == .LogicalNot
-            {
-                return inner[3]
-            }
 
-            let inverse = inverseComparison(innerOp)
-            if inverse != .Nop
-            {
-                .become(work, inverse, [inner[3], inner[4]])
-            }
-
-            return NoRef
+            // The inverse of a comparison is not simpler: both could stay, and every use of a
+            // negation, a branch or a selection, can take the condition itself.
+            return innerOp == .LogicalNot ? inner[3] : NoRef
 
         default:
             return NoRef
@@ -599,27 +597,6 @@ impl Optimizer
 // Returns whether the bits of a scalar fit the low word of a constant.
 #[Swag.Inline]
 private func isWord(scalar: Scalar)->bool => scalar >= .Bool and scalar <= .Float
-
-// Returns the comparison of integers that is true when `op` is false, or `Nop`.
-private func inverseComparison(op: SpvOp)->SpvOp
-{
-    switch op
-    {
-    case .IEqual:            return .INotEqual
-    case .INotEqual:         return .IEqual
-    case .UGreaterThan:      return .ULessThanEqual
-    case .UGreaterThanEqual: return .ULessThan
-    case .ULessThan:         return .UGreaterThanEqual
-    case .ULessThanEqual:    return .UGreaterThan
-    case .SGreaterThan:      return .SLessThanEqual
-    case .SGreaterThanEqual: return .SLessThan
-    case .SLessThan:         return .SGreaterThanEqual
-    case .SLessThanEqual:    return .SGreaterThan
-    case .LogicalEqual:      return .LogicalNotEqual
-    case .LogicalNotEqual:   return .LogicalEqual
-    default:                 return .Nop
-    }
-}
 
 // The bits of numbers.
 #[Swag.Inline]

@@ -10,6 +10,7 @@ const SignatureBox: [12] u8 = [0, 0, 0, 12, 'J', 'X', 'L', ' ', 13, 10, 0x87, 10
 const CompleteBox = 0x6A786C63_u32     // jxlc
 const PartialBox  = 0x6A786C70_u32     // jxlp
 const ExifBox     = 0x45786966_u32
+const FirstBox    = 0x4A584C20_u32     // The signature of another file.
 
 struct CodestreamView
 {
@@ -66,6 +67,11 @@ internal func openContainer(data: [..] const u8, joined: *Array!{u8})->Codestrea
         if size < headerSize or size > remain
         {
             fail InvalidFormatError{"JPEG XL box exceeds its file"}
+        }
+
+        if kind == FirstBox
+        {
+            break     // Readers show the first of several concatenated files.
         }
 
         let body = data[offset + headerSize until offset + size]

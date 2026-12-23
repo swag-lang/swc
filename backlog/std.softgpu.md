@@ -140,3 +140,22 @@ math operations use `Core.Math`. The module design lives in
   opcodes that no test executes.
 - Done when: every supported opcode is executed by a test, a long random run has no unexplained
   difference, and each error found has a fixed test.
+
+### std.softgpu.018 — Stop copying the whole invocation memory for every pixel
+
+- Evidence: `Machine.start` (`softgpu/spirv/machine.swg`) copies all of `Module.template` into each lane. The
+  template holds the constants and the initial values, but also every slot the decoder reserved for a result.
+  Most copies seen while rendering `tests/cases/integration/cpuexplore.swg` in Prism were of 91,080 bytes, and
+  `Machine.start` took 6 to 7% of the processor time in program counter samples (Linux, Release). The
+  copy also pushes other data out of the first-level cache, a cost these samples do not show.
+- Rest of the same profile, as shares of the processor time: `Machine.exec` itself 31 to 35%, all of
+  `Memory.copy` 9 to 17% with the template copy included, `execExtInst` itself 6 to 11%, the conversion of
+  half floats 1 to 4%, the math functions 1 to 3.5%.
+- Method: sample the program counters of the unmodified test executable from outside. Shared atomic counters
+  added to the interpreter slowed the frame and overstated the extended instructions.
+- Next: let the decoder record the ranges a run must find reset, which are the initialized variables and the
+  variables read before they are written. Copy the full template only when the lane last ran another module,
+  and those ranges otherwise. Check that nothing writes to a constant slot, then compare the frame times.
+- Done when: a pixel start costs in proportion to its variables, the goldens keep their bits, and the gain
+  is measured.
+- Related: std.softgpu.017

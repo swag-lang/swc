@@ -235,6 +235,7 @@ using Swag
     Swag.require(Math.tanh(0_f32) == 0_f32)
     Swag.require(Math.tanh(0_f64) == 0_f64)
     Swag.require(Math.isEqualEpsilon(Math.asinh(1_f32), 0.881373587_f32, 0.000001))
+    Swag.require(Math.asinh(1.0e-10_f64) == 1.0e-10 and Math.atanh(-1.0e-10_f32) == -1.0e-10_f32)
     Swag.require(Math.isEqualEpsilon(Math.asinh(-1_f64), -0.881373587019543_f64, 0.000000000001))
     Swag.require(Math.isEqualEpsilon(Math.acosh(2_f32), 1.3169579_f32, 0.000001))
     Swag.require(Math.isEqualEpsilon(Math.acosh(2_f64), 1.316957896924816_f64, 0.000000000001))

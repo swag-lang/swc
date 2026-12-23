@@ -306,17 +306,16 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 - Evidence: a long capture shows its first picture from its first 8 MiB, and a background pass indexes
   the rest. A seek past the part already read waits for that pass, which on a network share costs
-  the reading time of everything before the target. HE-AAC sound plays its AAC-LC core when the
-  stream signals the extension implicitly, and is left out when it does so explicitly. TrueHD tracks
-  that interleave AC-3, and AAC that FFmpeg stores as private data in `.m2ts`, are not offered. The
-  second MPEG audio track of `xdcam8mp2-1s_small.ts` and of the program stream `t.mpg` is missing too. A
-  program that changes its sequence parameters or picture track plays up to the change in a long
-  file, and fails to open in a short one.
+  the reading time of everything before the target. TrueHD tracks that interleave AC-3, and AAC that
+  FFmpeg stores as private data in `.m2ts`, are not offered. The second MPEG audio track of
+  `xdcam8mp2-1s_small.ts` and of the program stream `t.mpg` is missing too. A program that changes its
+  sequence parameters or picture track plays up to the change in a long file, and fails to open in a
+  short one.
 - Next: decode a picture near a wanted time from the clock references around it, before its rank is
   known. Then start a new decoder where the sequence parameters change.
 - Done when: a capture of several gigabytes shows a picture near its end without a full read, and a
   recording that changes its sequence parameters plays through.
-- Related: std.video.038, std.video.049, std.video.053, std.audio.022
+- Related: std.video.038, std.video.049, std.video.053
 
 ### std.video.049 — Complete MPEG-2 program streams and DVD playback
 
@@ -449,67 +448,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   FATE `mov` folder; fixtures and refusals of truncated entries are committed.
 - Related: std.video.047, std.audio.025, app.scope.video.020
 
-### std.video.060 — Open the last refused or incomplete files of the FATE suite
+### std.video.063 — Define the picture size of streams that change size
 
-- Evidence: a sweep of the FATE containers against FFmpeg 6.1 leaves these differences. `loewe.ts` gives
-  5 H.265 pictures for 17, and `pmtchange.ts` loses pictures at its program change. `dovi-p5.mp4` and
-  `dovi-p81.mp4` keep their parameter sets in the stream only. `mp4-init-nonkeyframe.mp4`,
-  `multi-stsd-edits.mov`, `frag_overlap.mp4` and `prores_zlib.mkv` are refused or incomplete, and so is
-  `V_UNCOMPRESSED` in Matroska. `frame_num_gap_wrap` gives 38 H.264 pictures for 25 and
-  `reference-b-reorder` 21 for 20. AVI has no VP8, VP9 or AV1 packets. RealMedia files have a video
-  decoder and no container. Also refused: `extradata-reload-multi-stsd.mov` and `thezerotheorem-cut.mp4`
-  (sample-to-chunk table), `twofields_packet.mp4` (pixel-aspect box of zero), `mp4-with-mov-in24-ver.mp4`
-  and `clip43qt3-hi.mov` (sample count limit), `faststart-4gb-overflow.mov`,
-  `extended_atom_size_probe`, `demo.m4v` (MPEG-4 marker bit) and `test7_cut.mkv` ("element size exceeds its
-  parent"). `crop-to-container-dims-canon.mov` shows 1,088 rows for 1,080. `1242-small.mkv` (AAC) and
-  `RRSF49-short.webm` (Vorbis) play without their sound.
-- Next: start with the parameter sets in the stream and the transport streams, which real recordings
-  use. Share the packet classification of `ivf.swg` with AVI.
-- Done when: each file matches FFmpeg, or its refusal states why it cannot be played.
-- Related: std.video.047, std.video.051
-
-### std.video.061 — Cut the pictures that an MP4 edit list removes
-
-- Evidence: `mp4.swg` applies the edit list of a picture track only to HEIF picture tracks. For a film it
-  moves the first picture to zero and shows every coded picture, while sound and subtitles follow
-  their edits. `mov_neg_first_pts_discard.mov` of the FATE suite shows 30 pictures for 15,
-  `mov_ibi_elst_starts_b.mov` one picture too many at the start, and `mov-2elist-elist1-ends-bframe.mov` and
-  `mov_stream_shorter_than_movie.mov` ignore their later edits. Phones and editors trim a clip without
-  coding it again by writing such a list, so the removed part becomes visible.
-- Next: give film tracks the edits that `applyPictureEdits` gives HEIF tracks: decode from the preceding
-  key picture and present only the pictures inside an edit, at their edited times.
-- Done when: the four files show FFmpeg's pictures at its times, a seek to the first edited picture is
-  exact, and `empty_edit_5s.mp4` still starts after its empty edit.
-- Related: std.video.016, std.video.017, std.video.060
-
-### std.video.062 — Keep playing after a damaged or missing picture
-
-- Evidence: a decoder stops at the first error, so everything after it is lost. FFmpeg shows the damaged
-  picture as well as it can and continues. This refuses or stops the `er-*.h264` streams,
-  `tile_row_order_damaged.hevc`, `attachment631-small.mp4` ("predicted slice has no reference picture") and
-  `H264_might_overflow.mkv` ("reorders a reference picture that does not exist") of the FATE suite.
-  H.264 streams that start at a recovery point instead of an IDR picture (`bbc2.sample.h264`,
-  `intra_refresh.h264`) are refused, although broadcasts are always joined there.
-- Decision: whether `Reader` conceals an error by itself or reports it and lets the caller continue at the
-  next key picture. Capture and editing need the report.
-- Next: accept a recovery point as the start of an H.264 stream and as a seek target. Then resume at
-  the next key picture after an error, and publish which pictures are missing.
-- Done when: each file above plays to its end with the same pictures as FFmpeg outside the damaged
-  ranges, and the caller can tell a damaged picture from a correct one.
-- Related: std.video.048, std.video.060
-
-### std.video.063 — Play VP8, VP9, AV1 and HEVC streams that change size
-
-- Evidence: `frame_size_change.webm` (VP8) is refused at its first picture, because its dimensions differ
-  from those of the track. `vp90-2-05-resize.ivf`, `av1-1-b8-03-sizeup.ivf`, `av1-1-b8-03-sizedown.ivf` and
-  `paramchange_yuv420p_yuv420p10.hevc` decode, with pictures of another size than the track declares.
-  They were not compared with a reference, because the comparison needs one size. Video calls
-  recorded from a browser change size this way. `vp90-2-16-intra-only.webm` fails because it
-  starts with an intra-only picture ("picture seek has no preceding key picture").
-- Next: state in `Reader` whether a consumer receives the size of each picture or pictures scaled to the
-  track, and compare the four decoded streams with FFmpeg at the coded size of each picture.
-- Done when: the six streams play and seek with reference pictures, and Swag Scope draws a size change
-  without distortion.
+- Evidence: `frame_size_change.webm` (VP8), `vp90-2-05-resize.ivf`, `av1-1-b8-03-sizeup.ivf`,
+  `av1-1-b8-03-sizedown.ivf` and `paramchange_yuv420p_yuv420p10.hevc` decode and seek with the same
+  pictures as FFmpeg at the coded size of each picture. `Reader` returns pictures of another size than
+  `width` and `height` declare, and its documentation does not say so. Video calls recorded from a
+  browser change size this way.
+- Decision: whether a consumer receives the size of each picture, as today, or pictures scaled to the
+  size of the track.
+- Next: state the choice in `Reader`, then check how Swag Scope draws a size change.
+- Done when: `Reader` documents the size of its pictures, and Swag Scope draws a size change without
+  distortion.
 - Related: std.video.038, std.video.048, std.video.049
 
 ### std.video.064 — Choose which remaining video containers to read
@@ -522,13 +472,13 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   need no new decoder for their common content.
 - Next: read FLV with H.264 and AAC, then raw AV1 OBU streams through the demuxing of `ivf.swg`.
 - Done when: each container above has its own entry, a reader, or a refusal that names it.
-- Related: std.video.047, std.video.060, std.video.065
+- Related: std.video.047, std.video.065
 
 ### std.video.065 — Choose which remaining video codecs to decode
 
 - Evidence: FATE streams in these codecs are refused, and none has a decoder in the module.
   - Professional: DNxHD and DNxHR, CineForm, DV and DVCPRO HD, HAP, Ut Video, uncompressed `v210` and
-    `r210`, APV.
+    `r210`, Matroska `V_UNCOMPRESSED`, APV.
   - Internet and disc: VC-1 and Windows Media Video, MS-MPEG-4, Theora and VP3, VP6.
   - Recent: H.266 (VVC) and EVC.
   - Old QuickTime and AVI: Cinepak, Animation (`rle `), RPZA, SMC, Sorenson Video 1 and 3, Microsoft RLE,

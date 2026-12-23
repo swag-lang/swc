@@ -33,8 +33,10 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
   page frame by the page margin and the estimated height above its paragraph, a character frame
   by the estimated width of the text before it. A wrapped frame with an offset from its
   paragraph floats ahead of the lines from that height down, which the estimate may place a line
-  from Writer's. The other anchors and offset references stay blocks, and a wrapped frame
-  anchored to a character ignores its `svg:y`.
+  from Writer's. The other anchors and offset references stay blocks, and label
+  widths and frame positions are estimated. A wrapped frame anchored to a character floats from its
+  `svg:y` down, plus the estimated line of that character when the offset measures from it
+  (`odt/marks/marks.odt`).
   Writer drops the columns of a `table:table-column-group` that nests
   `table:table-header-columns`, which Scope still shows. In the Extensions guide, the support
   title centers across its two columns, and the Draw guide uses a six-row merge for its map
@@ -108,14 +110,3 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
   search, print and cancellation preserve the opened revision.
 - Related: app.scope.odt.001, app.scope.docx.011, app.scope.viewers.009
 
-### app.scope.odt.007 — Place long list labels and picture bullets as Writer does
-
-- Evidence: list labels and heading numbers follow their list styles (`odt/lists.odt`). A label wider
-  than its hanging indent is followed by a 3 pt gap, where LibreOffice 24.2 moves the text to the next
-  default tab stop, as `2.b.1.` and `Article IV :` show in that fixture. A
-  `text:list-level-style-image` level shows a plain bullet instead of its picture.
-- Next: advance a wide label to the next tab stop of its paragraph, and project the picture of an
-  image level within the document's picture budget.
-- Done when: the text after every label of `odt/lists.odt` starts where Writer places it, and picture
-  bullets show their picture.
-- Related: app.scope.odt.004

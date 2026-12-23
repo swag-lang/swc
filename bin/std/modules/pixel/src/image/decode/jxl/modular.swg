@@ -31,18 +31,19 @@ internal func selectGroupTree(input: *BitInput, shared: *const ResidualPlan, loc
 // Preceding planes of the same size, nearest first.
 internal alias ReferencePlanes = [(PropertyCount - 16) / 4] maybe [*] const s32
 
-internal struct Neighbors
+// `T` holds the sums that the samples of the plane can reach.
+internal struct Neighbors!{T}
 {
-    left, top, diagonal, ahead, behind, nextAhead, above: s32
+    left, top, diagonal, ahead, behind, nextAhead, above: T
 }
 
 #[Swag.Inline]
-func gradient(n: *const Neighbors)->s32
+func gradient!{T}(n: *const Neighbors!{T})->T
 {
     return Math.clamp(n.left + n.top - n.diagonal, Math.min(n.left, n.top), Math.max(n.left, n.top))
 }
 
-internal func predict(n: *const Neighbors, mode: u32)->s32
+internal func predict!{T}(n: *const Neighbors!{T}, mode: u32)->T
 {
     switch mode
     {
@@ -50,7 +51,7 @@ internal func predict(n: *const Neighbors, mode: u32)->s32
     case 2:  return n.top
     case 3:  return (n.left + n.top) / 2
     case 4:  return Math.abs(n.top - n.diagonal) < Math.abs(n.left - n.diagonal) ? n.left : n.top
-    case 5:  return gradient(n)
+    case 5:  return gradient!{T}(n)
     case 7:  return n.ahead
     case 8:  return n.diagonal
     case 9:  return n.behind
@@ -187,7 +188,7 @@ func readWeightedContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
             let top    = y ? previous[x] : left
             let ahead  = y and x + 1 < width ? previous[x + 1] : top
             let above  = useAbove and y > 1 ? (previous - width)[x] : top
-            let nearby = Neighbors{left: left, top: top, diagonal: y ? diagonal : left, ahead: ahead, above: above}
+            let nearby = Neighbors!{s32}{left: left, top: top, diagonal: y ? diagonal : left, ahead: ahead, above: above}
             let guess  = try state.predict(weights, ref nearby, x, width, ref error)
             var context: u32
             if error >= Low and error < Low + cast(s32, Size)
@@ -218,7 +219,7 @@ func readWeightedContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
     }
 }
 
-internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *ResidualRun, samples: [..] s32, width, height, channel, groupIndex, capacity: u32, weights: *const Weights, references: *const ReferencePlanes) fail
+internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *ResidualRun, samples: [..] s32, width, height, channel, groupIndex, capacity: u32, weights: *const Weights, references: *const ReferencePlanes, wide: bool) fail
 {
     var properties: [PropertyCount] s32
     properties[0] = cast(s32, channel)
@@ -229,6 +230,20 @@ internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *Resid
     let flattens = plan.nodes.count <= area
     let tree     = flattens ? plan.flatten(properties[0], properties[1]) :
                    PlaneTree{spatial: plan.spatial, weighted: plan.weighted, references: plan.references}
+    if wide
+    {
+        if tree.weighted
+        {
+            try readTreePlane!{true, WideWeightedRows, s64}(input, plan, ref tree, run, samples, width, height, capacity, weights, references, ref properties)
+        }
+        else
+        {
+            try readTreePlane!{false, WideWeightedRows, s64}(input, plan, ref tree, run, samples, width, height, capacity, weights, references, ref properties)
+        }
+
+        return
+    }
+
     if tree.spatial and not plan.coding.lzSymbol and area >= 4096
     {
         if tree.simpleGradient
@@ -268,18 +283,38 @@ internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *Resid
 
     if tree.weighted
     {
-        try readTreePlane!{true}(input, plan, ref tree, run, samples, width, height, capacity, weights, references, ref properties)
+        try readTreePlane!{true, WeightedRows, s32}(input, plan, ref tree, run, samples, width, height, capacity, weights, references, ref properties)
     }
     else
     {
-        try readTreePlane!{false}(input, plan, ref tree, run, samples, width, height, capacity, weights, references, ref properties)
+        try readTreePlane!{false, WeightedRows, s32}(input, plan, ref tree, run, samples, width, height, capacity, weights, references, ref properties)
     }
 }
 
-// Reads a plane whose prediction depends on the neighborhood of each sample.
-func readTreePlane!{Weighted: bool}(input: *BitInput, plan: *const ResidualPlan, tree: *const PlaneTree, run: *ResidualRun, samples: [..] s32, width, height, capacity: u32, weights: *const Weights, references: *const ReferencePlanes, properties: *[PropertyCount] s32) fail
+// Narrows a property. The reference decoder also keeps the low bits of those of 32-bit samples.
+#[Swag.Inline]
+func narrow!{T}(value: T)->s32 => cast #wrap(s32, value)
+
+// Stores a reconstructed sample. Narrow samples keep room for the sums of the predictors, while
+// samples of up to 32 bits are predicted in wider integers and wrap.
+#[Swag.Inline]
+internal func checkedSample!{T}(sample: s64)->s32 fail
 {
-    var state: WeightedRows
+    #static if #typeof(T) == s32
+    {
+        if sample < -0x100000 or sample > 0x100000
+        {
+            fail InvalidFormatError{"JPEG XL modular prediction exceeds the sample range"}
+        }
+    }
+
+    return cast #wrap(s32, sample)
+}
+
+// Reads a plane whose prediction depends on the neighborhood of each sample.
+func readTreePlane!{Weighted: bool, Rows, T}(input: *BitInput, plan: *const ResidualPlan, tree: *const PlaneTree, run: *ResidualRun, samples: [..] s32, width, height, capacity: u32, weights: *const Weights, references: *const ReferencePlanes, properties: *[PropertyCount] s32) fail
+{
+    var state: Rows
     #static if Weighted
     {
         state.reset(width)
@@ -298,15 +333,15 @@ func readTreePlane!{Weighted: bool}(input: *BitInput, plan: *const ResidualPlan,
         values[9] = 0
         for x in width
         {
-            let left         = x ? row[x - 1] : (y ? previous[x] : 0_s32)
-            let top          = y ? previous[x] : left
-            let diagonal     = x and y ? previous[x - 1] : left
-            let ahead        = x + 1 < width and y ? previous[x + 1] : top
-            let behind       = x > 1 ? row[x - 2] : left
-            let nextAhead    = x + 2 < width and y ? previous[x + 2] : ahead
-            let above        = y > 1 ? (previous - width)[x] : top
-            let neighborhood = Neighbors{left, top, diagonal, ahead, behind, nextAhead, above}
-            var weighted: s32
+            let left         = cast(T, x ? row[x - 1] : (y ? previous[x] : 0_s32))
+            let top          = y ? cast(T, previous[x]) : left
+            let diagonal     = x and y ? cast(T, previous[x - 1]) : left
+            let ahead        = x + 1 < width and y ? cast(T, previous[x + 1]) : top
+            let behind       = x > 1 ? cast(T, row[x - 2]) : left
+            let nextAhead    = x + 2 < width and y ? cast(T, previous[x + 2]) : ahead
+            let above        = y > 1 ? cast(T, (previous - width)[x]) : top
+            let neighborhood = Neighbors!{T}{left, top, diagonal, ahead, behind, nextAhead, above}
+            var weighted: T
             #static if Weighted
             {
                 weighted = try state.predict(weights, ref neighborhood, x, width, ref values[15])
@@ -316,17 +351,17 @@ func readTreePlane!{Weighted: bool}(input: *BitInput, plan: *const ResidualPlan,
             if tree.spatial
             {
                 values[3]  = cast(s32, x)
-                values[4]  = Math.abs(top)
-                values[5]  = Math.abs(left)
-                values[6]  = top
-                values[7]  = left
-                values[8]  = left - values[9]
-                values[9]  = left + top - diagonal
-                values[10] = left - diagonal
-                values[11] = diagonal - top
-                values[12] = top - ahead
-                values[13] = top - above
-                values[14] = left - behind
+                values[4]  = narrow!{T}(Math.abs(top))
+                values[5]  = narrow!{T}(Math.abs(left))
+                values[6]  = narrow!{T}(top)
+                values[7]  = narrow!{T}(left)
+                values[8]  = narrow!{T}(left - values[9])
+                values[9]  = narrow!{T}(left + top - diagonal)
+                values[10] = narrow!{T}(left - diagonal)
+                values[11] = narrow!{T}(diagonal - top)
+                values[12] = narrow!{T}(top - ahead)
+                values[13] = narrow!{T}(top - above)
+                values[14] = narrow!{T}(left - behind)
                 for c in tree.references
                 {
                     let reference = (deref references)[c]
@@ -334,15 +369,16 @@ func readTreePlane!{Weighted: bool}(input: *BitInput, plan: *const ResidualPlan,
                     {
                         let offset    = 16 + 4 * c
                         let position  = y * width + x
-                        let value     = reference[position]
-                        let west      = x ? reference[position - 1] : 0_s32
-                        let north     = y ? reference[position - width] : west
-                        let northWest = x and y ? reference[position - width - 1] : west
-                        let delta     = residual(value, west, north, northWest)
-                        values[offset]     = Math.abs(value)
-                        values[offset + 1] = value
-                        values[offset + 2] = Math.abs(delta)
-                        values[offset + 3] = delta
+                        let value     = cast(T, reference[position])
+                        let west      = cast(T, x ? reference[position - 1] : 0_s32)
+                        let north     = y ? cast(T, reference[position - width]) : west
+                        let northWest = x and y ? cast(T, reference[position - width - 1]) : west
+                        let nearby    = Neighbors!{T}{left: west, top: north, diagonal: northWest}
+                        let delta     = value - gradient!{T}(ref nearby)
+                        values[offset]     = narrow!{T}(Math.abs(value))
+                        values[offset + 1] = narrow!{T}(value)
+                        values[offset + 2] = narrow!{T}(Math.abs(delta))
+                        values[offset + 3] = narrow!{T}(delta)
                     }
                 }
 
@@ -350,14 +386,17 @@ func readTreePlane!{Weighted: bool}(input: *BitInput, plan: *const ResidualPlan,
             }
 
             let delta  = try run.read(input, ref plan.coding, node.context, capacity)
-            let guess  = node.predictor == 6 ? weighted : predict(ref neighborhood, node.predictor)
+            let guess  = node.predictor == 6 ? weighted : predict!{T}(ref neighborhood, node.predictor)
             let sample = cast(s64, guess) + node.offset + cast(s64, delta) * node.multiplier
-            if sample < -0x100000 or sample > 0x100000
+            #static if #typeof(T) == s32
             {
-                fail InvalidFormatError{"JPEG XL modular prediction exceeds the sample range"}
+                if sample < -0x100000 or sample > 0x100000
+                {
+                    fail InvalidFormatError{"JPEG XL modular prediction exceeds the sample range"}
+                }
             }
 
-            row[x] = cast(s32, sample)
+            row[x] = cast #wrap(s32, sample)
             #static if Weighted
             {
                 state.accept(x, row[x])

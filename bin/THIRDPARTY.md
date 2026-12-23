@@ -215,6 +215,19 @@ written as one array. They were compared with FFmpeg's tables and agree except i
 first vector FFmpeg does not have. They have not been checked against the standard itself. The
 decoder around them was written for Swag.
 
+## HE-AAC band replication and parametric stereo tables
+
+- Licence: MIT
+- Copyright: Copyright (c) 2026 Karpelès Lab Inc.
+- Origin: crate `oxideav-aac` 0.2.0, <https://github.com/OxideAV/oxideav-aac>
+- Used by: `sbr.tables.swg` and `ps.tables.swg` in `std/modules/audio/src/codec/aac/`.
+
+The values are those of ISO/IEC 14496-3, clauses 4.6.18 and 8.6.4: the Huffman codes, the noise
+table, the prototype filters and the band maps. They were taken from that project's transcription
+and rewritten in the form this decoder reads. Every Huffman code is a complete prefix code, and
+decodes of conformance streams agree with FFmpeg within one PCM16 step. They have not been
+checked against the standard itself. The decoder around them was written for Swag.
+
 ## MP3 normative tables
 
 - Licence: CC0-1.0 (minimp3) and the Unlicence (PDMP3)

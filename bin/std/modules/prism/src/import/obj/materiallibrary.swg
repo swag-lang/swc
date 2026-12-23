@@ -407,9 +407,10 @@ impl MaterialLibrary
 
     private mtd parse(bytes: [..] const u8, directory: string) fail
     {
-        var reader  = LineReader.create(bytes)
-        var current = NoMaterial
-        var lines   = 0_u64
+        let wideText = wideTextOf(bytes)
+        var reader   = LineReader.create(wideText.isEmpty() ? bytes : wideText.toSlice())
+        var current  = NoMaterial
+        var lines    = 0_u64
         while reader.readLine()
         {
             lines += 1

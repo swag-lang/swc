@@ -166,3 +166,32 @@ func hierarchy()->Scene
     Swag.require(scene.triangleCount() == 8)
     requireVector(scene.bounds().max, {1, 3, 6})
 }
+
+#test
+{
+    // A shift moves what a camera shows without turning it: the center of the image is then the
+    // point that was that many halves of the image to the right and above.
+    for kind in [CameraKind.Perspective, .Orthographic]
+    {
+        for farPlane in [0_f32, 100]
+        {
+            if kind == .Orthographic and farPlane == 0
+            {
+                continue
+            }
+
+            let camera = Camera{kind: kind, aspect: 2, xMagnify: 4, yMagnify: 2, farPlane: farPlane}
+            var moved  = camera
+            moved.xShift = 0.5
+            moved.yShift = -1
+            for point in [Vector4{0, 0, -5, 1}, Vector4{3, 1, -5, 1}]
+            {
+                let still = camera.projectionMatrix(1).transformVector(point)
+                let clip  = moved.projectionMatrix(1).transformVector(point)
+                Swag.require(Math.isEqualEpsilon(clip.x / clip.w, still.x / still.w - 0.5, 1e-5))
+                Swag.require(Math.isEqualEpsilon(clip.y / clip.w, still.y / still.w + 1, 1e-5))
+                Swag.require(Math.isEqualEpsilon(clip.z / clip.w, still.z / still.w, 1e-5))
+            }
+        }
+    }
+}

@@ -47,7 +47,9 @@ using Core, Viewers
     }
 
     Swag.require(near(page.shapes[6].fillAlpha, 0.4, 0.001) and near(page.shapes[6].lineAlpha, 1, 0.001))
-    Swag.require(page.shapes[6].strokeHtml.isEmpty() and not page.shapes[6].line.isEmpty())
+
+    // A wide stroke lies half inside and half outside the edge of its box.
+    Swag.require(not page.shapes[6].strokeHtml.isEmpty() and page.shapes[6].line.isEmpty())
     Swag.require(near(page.shapes[7].lineAlpha, 0.4, 0.001) and not page.shapes[7].strokeHtml.isEmpty())
     Swag.require(page.shapes[7].line.isEmpty())
 }

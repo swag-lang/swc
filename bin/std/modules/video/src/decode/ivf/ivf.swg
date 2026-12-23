@@ -16,7 +16,6 @@ private const CodecAv1  = 0x3130_5641_u32     // `AV01`
 private const HeaderSize      = 32_u64
 private const FrameHeaderSize = 12_u64
 private const MaxFrameSize    = 256 * 1024 * 1024_u64
-private const MaxFrames       = 1 << 22_u64
 
 #[Swag.NoCopy, Swag.ReflectPublic]
 struct Decoder
@@ -31,11 +30,9 @@ struct Decoder
 impl Decoder
 {
     // Indexes every frame. A last frame that the file cuts short is left out.
-    private mtd indexFrames(source: *ByteSource, first: u64, kind: PictureKind, frames, undisplayed: *Array!{SampleEntry}) fail
+    private mtd indexFrames(source: *ByteSource, first: u64, kind: PictureKind, index: *PacketIndex) fail
     {
         var position = first
-        var waiting  = 0_u32
-        var hasKey   = false
         while position + FrameHeaderSize <= source.size()
         {
             try source.seek(position)
@@ -47,9 +44,9 @@ impl Decoder
                 break
             }
 
-            if size > MaxFrameSize or frames.count + undisplayed.count == MaxFrames
+            if size > MaxFrameSize
             {
-                fail UnsupportedFormatError{"IVF frame index exceeds the decoder limits"}
+                fail UnsupportedFormatError{"IVF frame exceeds the size limit"}
             }
 
             // An encoder that drops a picture can write an empty frame.
@@ -58,37 +55,13 @@ impl Decoder
                 continue
             }
 
-            let data   = try source.peek(size)
-            var sample = SampleEntry{offset: position, size: size, presentationTime: time}
+            let data = try source.peek(size)
+            try index.add(kind, data[until size], SampleEntry{offset: position, size: size, presentationTime: time})
             position += size
-
-            var summary: PacketSummary
-            switch kind
-            {
-            case .Vp9: summary = Vp9.summarizePacket(data[until size])
-            case .Av1: summary = Av1.summarizePacket(data[until size])
-            default:   summary = {showsPicture: (data[0] & 0x10) != 0, startsWithKey: (data[0] & 1) == 0}
-            }
-
-            sample.isSync = summary.startsWithKey
-            if not summary.showsPicture
-            {
-                undisplayed.add(sample)
-                waiting += 1
-                hasKey  = hasKey or summary.startsWithKey
-                continue
-            }
-
-            sample.undisplayedBefore    = waiting
-            sample.undisplayedKeyBefore = hasKey
-            frames.add(sample)
-            waiting = 0
-            hasKey  = false
         }
 
-        // Nothing shows what the references after the last displayed picture hold.
-        undisplayed.resize(undisplayed.count - waiting)
-        if frames.isEmpty()
+        index.finish()
+        if index.frames.isEmpty()
         {
             fail InvalidFormatError{"IVF stream has no displayed picture"}
         }
@@ -138,9 +111,10 @@ impl IDecoder for Decoder
             fail UnsupportedFormatError{"video decoder does not support the codec of this IVF stream"}
         }
 
-        var frames, undisplayed: Array!{SampleEntry}
-        try .indexFrames(source, headerSize, kind, ref frames, ref undisplayed)
-        try .video.open(kind, [], frames.toSlice(), [], width, height, undisplayed.toSlice())
+        var index: PacketIndex
+        try .indexFrames(source, headerSize, kind, ref index)
+        try .video.open(kind, [], index.frames.toSlice(), [], width, height, index.undisplayed.toSlice())
+        let frames = ref index.frames
 
         .timeBase = cast(f64, denominator) / cast(f64, numerator)
         .origin   = frames[0].presentationTime

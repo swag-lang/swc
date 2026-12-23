@@ -16,12 +16,12 @@ typedef int (*ExactUnary)(mpfr_t, const mpfr_t, mpfr_rnd_t);
 typedef int (*ExactBinary)(mpfr_t, const mpfr_t, const mpfr_t, mpfr_rnd_t);
 
 // The order is the one of FUNCTIONS in compare-libm.py.
-enum { SIN, COS, TAN, SINH, COSH, TANH, ASIN, ACOS, ATAN, LOG, LOG2, LOG10, EXP, EXP2, POW, ATAN2 };
+enum { SIN, COS, TAN, SINH, COSH, TANH, ASIN, ACOS, ATAN, LOG, LOG2, LOG10, EXP, EXP2, ASINH, ACOSH, ATANH, POW, ATAN2 };
 
-static const char* const names[] = {"sin", "cos", "tan", "sinh", "cosh", "tanh", "asin", "acos", "atan", "log", "log2", "log10", "exp", "exp2", "pow", "atan2"};
-static const ExactUnary  exactUnary[]  = {mpfr_sin, mpfr_cos, mpfr_tan, mpfr_sinh, mpfr_cosh, mpfr_tanh, mpfr_asin, mpfr_acos, mpfr_atan, mpfr_log, mpfr_log2, mpfr_log10, mpfr_exp, mpfr_exp2};
+static const char* const names[] = {"sin", "cos", "tan", "sinh", "cosh", "tanh", "asin", "acos", "atan", "log", "log2", "log10", "exp", "exp2", "asinh", "acosh", "atanh", "pow", "atan2"};
+static const ExactUnary  exactUnary[]  = {mpfr_sin, mpfr_cos, mpfr_tan, mpfr_sinh, mpfr_cosh, mpfr_tanh, mpfr_asin, mpfr_acos, mpfr_atan, mpfr_log, mpfr_log2, mpfr_log10, mpfr_exp, mpfr_exp2, mpfr_asinh, mpfr_acosh, mpfr_atanh};
 static const ExactBinary exactBinary[] = {mpfr_pow, mpfr_atan2};
-static const Unary       libUnary[]    = {sin, cos, tan, sinh, cosh, tanh, asin, acos, atan, log, log2, log10, exp, exp2};
+static const Unary       libUnary[]    = {sin, cos, tan, sinh, cosh, tanh, asin, acos, atan, log, log2, log10, exp, exp2, asinh, acosh, atanh};
 static const Binary      libBinary[]   = {pow, atan2};
 
 static const double edges[] = {
@@ -158,8 +158,8 @@ static long begin(void)
 
 void compareUnary(int id, Unary function)
 {
-    static const double low[]  = {-10, -10, -10, -20, -20, -20, -1, -1, -20, 0, 0, 0, -700, -1020};
-    static const double high[] = {10, 10, 10, 20, 20, 20, 1, 1, 20, 20, 20, 20, 700, 1020};
+    static const double low[]  = {-10, -10, -10, -20, -20, -20, -1, -1, -20, 0, 0, 0, -700, -1020, -10, 1, -1};
+    static const double high[] = {10, 10, 10, 20, 20, 20, 1, 1, 20, 20, 20, 20, 700, 1020, 10, 20, 1};
 
     const long count = begin();
     for (int i = 0; i < EDGES; i++)
@@ -192,7 +192,7 @@ void compareUnary(int id, Unary function)
     {
         for (long i = 0; i < count; i++)
         {
-            const double x = id == EXP ? between(-746, -700) : id == EXP2 ? between(-1076, -1015) : id == SINH || id == COSH ? between(700, 711) : between(0.9, 1.1);
+            const double x = id == ACOSH ? 1 + ldexp(between(1, 2), -(int)(next() % 52) - 1) : id == EXP ? between(-746, -700) : id == EXP2 ? between(-1076, -1015) : id == SINH || id == COSH ? between(700, 711) : between(0.9, 1.1);
             measure(id, function, x, 0);
         }
         report(id, "limits");

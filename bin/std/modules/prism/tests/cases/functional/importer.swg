@@ -110,6 +110,7 @@ func decodeNamedFailure(content: string, fileName: string)->String
 {
     Swag.require(Scene.canLoad("archive.tar.GLB"))
     Swag.require(Scene.canLoad("models/robot.gltf"))
+    Swag.require(Scene.canLoad("avatar.vrm"))
     Swag.require(not Scene.canLoad("model.glb.bak"))
     Swag.require(not Scene.canLoad("model."))
     Swag.require(not Scene.canLoad("glb"))
@@ -125,7 +126,7 @@ func decodeNamedFailure(content: string, fileName: string)->String
     Swag.require(format.matches("Robot.GLTF") and not format.matches(""))
 
     let builtin = Scene.importableFormats()[0]
-    Swag.require(builtin.name == "glTF 2.0 - GL Transmission Format" and builtin.extensions == ".gltf;.glb")
+    Swag.require(builtin.name == "glTF 2.0 - GL Transmission Format" and builtin.extensions == ".gltf;.glb;.vrm")
 }
 
 // A file larger than the input limit is refused before it is read.

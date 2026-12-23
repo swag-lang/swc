@@ -43,11 +43,15 @@ private func buildShape(module: *IrModule, shape: Shape)
     let type  = elementType(shape)
     let size  = type == .I64 ? 8 : type == .I16 ? 2 : 4
     let sum   = type == .F32 ? IrType.F32 : .I64
+    let isLow = shape == .Before or shape == .Wrap
     var b     = IrWriter.start(module, "loop", .I64, [.I64, .I64, .I64])
     let index = b.value(.I64)
     let total = b.value(sum)
     b.copy(index, b.integer(.I64, 0))
     b.copy(total, sum == .F32 ? b.float32(0) : b.integer(.I64, 0))
+
+    // A limit of 32 bits is enough to know that `index - 1` does not wrap.
+    let limit = isLow ? b.op(.ExtendU, .I64, b.op(.Truncate, .I32, 2)) : 2
     let loop  = b.addBlock()
     let yes   = b.addBlock()
     let no    = b.addBlock()
@@ -152,7 +156,7 @@ private func buildShape(module: *IrModule, shape: Shape)
         b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
     }
 
-    b.branch(b.op(.LtU, .I64, index, 2), loop, done)
+    b.branch(b.op(.LtU, .I64, index, limit), loop, done)
     b.begin(done)
     b.ret(sum == .F32 ? b.op(.ExtendU, .I64, b.op(.BitCast, .I32, total)) : total)
 }

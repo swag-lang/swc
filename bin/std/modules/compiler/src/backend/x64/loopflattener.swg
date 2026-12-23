@@ -21,6 +21,13 @@ private struct FlatEdge
     test: u32     // Truth value, or `NoValue` when the iteration always does
 }
 
+// Bounds a number without a sign.
+private struct FlatRange
+{
+    least: u64
+    most:  u64
+}
+
 // Holds an instruction `value = Copy source` of a block that some iterations skip.
 private struct FlatCopy
 {
@@ -476,12 +483,39 @@ private impl LoopFlattener
             return .addTruth(.Ne, .nameOf(branch.c), NoValue)
         }
 
+        let low     = .shortCounter(.body().insts[branch.c])
         let at      = .copyCompare(branch.c, mask)
         let result  = .body().addTemporary(.I8)
         let compare = ref .body().insts[at]
         compare.dst   = result
         compare.flags &= ~.Fused
+        if low != NoValue
+        {
+            compare.type = .I32
+            compare.a    = low
+            compare.op   = compare.op == .LtS ? .LtU : compare.op == .LeS ? .LeU : compare.op
+        }
+
         return result
+    }
+
+    // Returns the low half of what `compare` compares with a constant, when it says as much, or
+    // `NoValue`. Vectors hold twice as many of them.
+    mtd shortCounter(compare: Inst)->u32
+    {
+        if compare.type != .I64 or
+           not (compare.flags & .ImmB) or
+           (compare.flags & .MemA) or
+           compare.imm > cast(u64, Swag.U32.Max) or
+           not .isUnchanged(compare.a) or
+           .greatestCounter(compare.a) > cast(u64, Swag.U32.Max)
+        {
+            return NoValue
+        }
+
+        let low = .body().addTemporary(.I32)
+        .add(Inst{op: .Truncate, type: .I32, dst: low, a: compare.a, b: NoValue, c: NoValue})
+        return low
     }
 
     mtd copyBlock(k: u32)->bool
@@ -690,30 +724,19 @@ private impl LoopFlattener
         }
 
         // `extend(i - 1)` is `extend(i) - 1` where the condition excludes zero.
-        var shift = 0_u64
-        if inst.op == .ExtendU and inst.type == .I64 and mask != NoValue and not (inst.flags & .MemA)
+        var place: u32
+        var less:  u64
+        if mask != NoValue and .isDistance(copy, mask, ref place, ref less)
         {
-            let sum = .definitionOf(copy.a)
-            if sum and
-               sum.op == .Add and
-               (sum.flags & .ImmB) and
-               not (sum.flags & .MemA) and
-               sum.type == .I32
+            if .body().values[place].type == .I32
             {
-                let least = zeroExtend(.I32, 0 - #wrap sum.imm)
-                var steps = 16_u32
-                if least and
-                   least <= cast(u64, Swag.S32.Max) and
-                   .isUnchanged(sum.a) and
-                   .isAtLeast(mask, true, sum.a, least, ref steps)
-                {
-                    shift    = least
-                    copy.dst = .body().addTemporary(.I64)
-                    copy.a   = sum.a
-                    .add(copy, mask)
-                    copy = Inst{op: .Add, type: .I64, flags: .ImmB, a: copy.dst, b: NoValue, c: NoValue, imm: 0 - #wrap shift}
-                }
+                copy.dst = .body().addTemporary(.I64)
+                copy.a   = place
+                .add(copy, mask)
+                place = copy.dst
             }
+
+            copy = Inst{op: .Add, type: .I64, flags: .ImmB, a: place, b: NoValue, c: NoValue, imm: 0 - #wrap less}
         }
 
         let info = ref .infos[inst.dst]
@@ -766,63 +789,186 @@ private impl LoopFlattener
         return found
     }
 
-    // Returns whether `value`, without a sign, is `least` or more when truth value `test` is `isTrue`.
-    // It gives up after `steps` instructions.
-    mtd isAtLeast(test: u32, isTrue: bool, value: u32, least: u64, steps: *u32)->bool
+    // Returns whether `extend`, where truth value `mask` is set, gives `place` without a sign minus
+    // `less`.
+    mtd isDistance(extend: Inst, mask: u32, place: *u32, less: *u64)->bool
     {
-        if not deref steps
+        if extend.op != .ExtendU or extend.type != .I64 or (extend.flags & .MemA)
         {
             return false
+        }
+
+        let sum = .definitionOf(extend.a)
+        if not sum or
+           sum.op != .Add or
+           sum.type != .I32 or
+           not (sum.flags & .ImmB) or
+           (sum.flags & .MemA)
+        {
+            return false
+        }
+
+        // The low half of a larger number is this number when it is small enough.
+        let part   = .definitionOf(sum.a)
+        let isPart = part and
+                     part.op == .Truncate and
+                     not (part.flags & .MemA) and
+                     .body().values[part.a].type == .I64
+        deref place = isPart ? (unwrap part).a : sum.a
+        deref less  = zeroExtend(.I32, 0 - #wrap sum.imm)
+        if not deref less or deref less > cast(u64, Swag.S32.Max) or not .isUnchanged(deref place)
+        {
+            return false
+        }
+
+        const Most = cast(u64, Swag.U32.Max)
+
+        var range = FlatRange{0, isPart ? Swag.U64.Max : Most}
+        var steps = 16_u32
+        .applyTest(mask, true, deref place, ref range, ref steps)
+        if range.most > Most
+        {
+            range.most = .greatestCounter(deref place)
+        }
+
+        return range.least >= deref less and range.most <= Most
+    }
+
+    // Restricts `range` to what `value`, without a sign, can be when truth value `test` is `isTrue`. It
+    // gives up after `steps` instructions.
+    mtd applyTest(test: u32, isTrue: bool, value: u32, range: *FlatRange, steps: *u32)
+    {
+        let def = .definitionOf(test)
+        if not def or not deref steps
+        {
+            return
         }
 
         deref steps -= 1
-        let def = .definitionOf(test)
-        if not def
-        {
-            return false
-        }
-
         if def.op == .Xor and (def.flags & .ImmB) and def.imm == 1
         {
-            return .isAtLeast(def.a, not isTrue, value, least, steps)
+            .applyTest(def.a, not isTrue, value, range, steps)
+            return
         }
 
         if (def.op == .And and isTrue) or (def.op == .Or and not isTrue)
         {
-            return def.type == .I8 and
-                   not (def.flags & (.ImmB | .MemA | .MemB)) and
-                   (.isAtLeast(def.a, isTrue, value, least, steps) or .isAtLeast(def.b, isTrue, value, least, steps))
+            if def.type == .I8 and not (def.flags & (.ImmB | .MemA | .MemB))
+            {
+                .applyTest(def.a, isTrue, value, range, steps)
+                .applyTest(def.b, isTrue, value, range, steps)
+            }
+
+            return
         }
 
-        if def.a != value or def.type != .I32 or not (def.flags & .ImmB) or (def.flags & .MemA)
+        if not (def.flags & .ImmB) or (def.flags & .MemA)
         {
-            return false
+            return
         }
 
-        // What is said is `imm < value` or `imm <= value`, or the opposite of the reverse.
-        let bits      = zeroExtend(.I32, def.imm)
-        let isSwapped = (def.flags & .Swapped) == .Swapped
-        switch def.op
+        if def.a == value and def.type == .body().values[value].type
         {
-        case .Ne:
-            return isTrue and bits == 0 and least == 1
-
-        case .Eq:
-            return not isTrue and bits == 0 and least == 1
-
-        case .LtU, .LtS:
-            return isSwapped == isTrue and
-                   bits <= greatestSigned(.I32) and
-                   bits + (isTrue ? 1_u64 : 0) >= least
-
-        case .LeU, .LeS:
-            return isSwapped == isTrue and
-                   bits <= greatestSigned(.I32) and
-                   bits + (isTrue ? 0_u64 : 1) >= least
-
-        default:
-            return false
+            applyCompare(def, isTrue, range)
+            return
         }
+
+        // A number is at least its low half.
+        let low = .definitionOf(def.a)
+        if low and
+           low.op == .Truncate and
+           low.a == value and
+           def.type == .I32 and
+           not (low.flags & .MemA)
+        {
+            var half = FlatRange{0, Swag.U64.Max}
+            applyCompare(def, isTrue, ref half)
+            range.least = Math.max(range.least, half.least)
+        }
+    }
+
+    // Does the same with comparison `compare`, of the value with a constant.
+    func applyCompare(compare: *const Inst, isTrue: bool, range: *FlatRange)
+    {
+        let bound     = zeroExtend(compare.type, compare.imm)
+        let isStrict  = compare.op == .LtU or compare.op == .LtS
+        let isLoose   = compare.op == .LeU or compare.op == .LeS
+        let hasSign   = compare.op == .LtS or compare.op == .LeS
+        let isSwapped = (compare.flags & .Swapped) == .Swapped
+        if (compare.op == .Ne and isTrue) or (compare.op == .Eq and not isTrue)
+        {
+            range.least = Math.max(range.least, bound == 0 ? 1_u64 : 0)
+            return
+        }
+
+        if (not isStrict and not isLoose) or bound > greatestSigned(compare.type)
+        {
+            return
+        }
+
+        // `value < bound` and `value <= bound`, or the opposite of the reverse, give the greatest value.
+        // A negative number is a large one without a sign.
+        let isExcluded = isStrict == isTrue
+        if isSwapped == isTrue
+        {
+            range.least = Math.max(range.least, bound + (isExcluded ? 1_u64 : 0))
+        }
+        else if not hasSign
+        {
+            range.most = Math.min(range.most, isExcluded and bound ? bound - 1 : bound)
+        }
+    }
+
+    // Returns the greatest number of 64 bits that `value`, which the loop increases by one, can be in an
+    // iteration.
+    mtd greatestCounter(value: u32)->u64
+    {
+        let latch   = .lastOf(.count - 1)
+        let compare = ref .body().insts[latch.c]
+        let isLeft  = latch.a == .header
+        if .header == 0 or
+           .body().values[value].defs != 2 or
+           .infos[value].defs != 1 or
+           compare.a != value or
+           compare.op != .LtU or
+           compare.type != .I64 or
+           (compare.flags & (.Swapped | .MemA | .MemB)) or
+           isLeft == ((latch.flags & .Invert) == .Invert)
+        {
+            return Swag.U64.Max
+        }
+
+        // The comparison must read what the next iteration starts from.
+        for i in latch.c until .body().blocks[.header + .count - 1].end where .body().insts[i].dst == value
+        {
+            return Swag.U64.Max
+        }
+
+        // What it is after the first iteration is below the limit.
+        var limit = compare.imm
+        if not (compare.flags & .ImmB)
+        {
+            let bound   = .body().onlyDef(compare.b)
+            let isShort = bound and
+                          bound.op == .ExtendU and
+                          not (bound.flags & .MemA) and
+                          .body().values[bound.a].type == .I32
+            limit = isShort ? cast(u64, Swag.U32.Max) : Swag.U64.Max
+        }
+
+        let entry = .body().blocks[.header - 1]
+        for i in entry.first until entry.end
+        {
+            let inst = ref .body().insts[i]
+            var bits: u64
+            if isAlone(inst) and inst.dst == value
+            {
+                let isKnown = inst.op == .Const or (inst.op == .Copy and .body().constantOf(inst.a, ref bits))
+                return isKnown ? Math.max(limit, inst.op == .Const ? inst.imm : bits) : Swag.U64.Max
+            }
+        }
+
+        return Swag.U64.Max
     }
 
     // Lets the loads run always when the iteration accesses the same place anyway.

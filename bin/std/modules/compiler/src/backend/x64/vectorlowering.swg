@@ -167,6 +167,11 @@ private impl VectorLowering
             }
         }
 
+        if .hasOnlyHalves()
+        {
+            .base -= 1
+        }
+
         .isInterleaved = true
         for i in .first until .first + .count where .reads[i - .first] != 0
         {
@@ -179,6 +184,42 @@ private impl VectorLowering
                 .isInterleaved = false
             }
         }
+    }
+
+    // Returns whether memory only holds elements of half the base size. A register then takes them whole,
+    // and packing undoes the order that extending gives.
+    mtd hasOnlyHalves()->bool
+    {
+        var isLoading, isStoring, hasSign: bool
+        for i in .first until .first + .count where .reads[i - .first] != 0
+        {
+            let op = .old(i)
+            switch op.shape
+            {
+            case .Load, .Store:
+                if sizeLog2(op.from) + 1 != .base or
+                   op.c != NoValue or
+                   (op.shape == .Load and op.type != op.from)
+                {
+                    return false
+                }
+
+                isLoading = isLoading or op.shape == .Load
+                isStoring = isStoring or op.shape == .Store
+
+            case .Widen:
+                hasSign = hasSign or op.isSigned
+
+            case .Pick, .Index, .Keep, .MulHigh:
+                return false
+
+            default:
+                break
+            }
+        }
+
+        // The sign takes one more operation, as much as a store saves.
+        return isLoading and (isStoring or not hasSign)
     }
 
     // Lets the loads extend what they read, as far as nothing needs the narrow lanes.
@@ -288,6 +329,18 @@ private impl VectorLowering
                 // Each step adds the number of iterations, known later. Nothing shares this constant.
                 op.b     = .add(VectorOp{shape: .Constant, type: op.type, scalar: 0})
                 op.level = sizeLog2(op.type) - .base
+
+            case .Binary:
+                let product = vectorCodeOf(.Mul, .I32)
+                if op.type == .I32 and
+                   op.code.opcode == product.opcode and
+                   op.code.map == product.map and
+                   .op(op.a).max <= 0x7FFF and
+                   .op(op.b).max <= 0x7FFF
+                {
+                    // The sum of the products of two halves, one of which is zero, takes half the time.
+                    op.code = VectorCode{.P66, .Op0F, PairSumWords}
+                }
 
             default:
                 break

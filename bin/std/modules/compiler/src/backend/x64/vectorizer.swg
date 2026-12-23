@@ -430,6 +430,8 @@ struct Vectorizer
         fresh:     Array!{u32}       // New blocks written here
         block:     u32               // Loop being converted, or its first block
         latch:     u32               // Its last block
+        isFlat:    bool              // The analysis reads a copy made by `flattener`
+        isTwice:   bool              // The loop writes the same value several times
         mask:      u32               // Truth value on which the current instruction depends, or `NoValue`
         first:     u32               // Its instructions
         end:       u32
@@ -471,16 +473,16 @@ impl Vectorizer
         while index < cast(u32, body.blocks.count)
         {
             let latch       = LoopFlattener.findLatch(body, index)
-            let isFlat      = latch != NoValue
-            let isCandidate = isFlat or .isCandidate(index)
-            .block = index
-            .latch = isFlat ? latch : index
-            if isCandidate and not isFlat
+            let isCandidate = latch != NoValue or .isCandidate(index)
+            .block  = index
+            .latch  = latch != NoValue ? latch : index
+            .isFlat = latch != NoValue
+            if isCandidate and not .isFlat
             {
                 .restoreCounter(index)
             }
 
-            if isCandidate and (.analyzeLoop(1) or (not isFlat and .stride and .analyzeLoop(.stride)))
+            if isCandidate and .analyzeAny()
             {
                 if not isStarted
                 {
@@ -500,7 +502,7 @@ impl Vectorizer
                 let entry   = cast(u32, .blocks.count)
                 let copies  = .fields == 1 ? .mostCopies() : .fields
                 let isBuilt = .build(copies) or (.fields != 3 and copies > 1 and .build(copies / 2))
-                if isFlat
+                if .isFlat
                 {
                     .flattener.drop(isBuilt)
                 }
@@ -637,10 +639,25 @@ private impl Vectorizer
         }
     }
 
-    // Analyzes the loop from `block` to `latch`. The copy of a loop of several blocks stays on success.
+    // Tries each way to analyze the loop from `block` to `latch`.
+    mtd analyzeAny()->bool
+    {
+        .isTwice = false
+        .stride  = 0
+        if .analyzeLoop(1) or (not .isFlat and .stride and .analyzeLoop(.stride))
+        {
+            return true
+        }
+
+        // The copy gives each write its own name.
+        .isFlat = .isFlat or .isTwice
+        return .isTwice and .analyzeLoop(1)
+    }
+
+    // Analyzes the loop from `block` to `latch`. Its copy, if any, stays on success.
     mtd analyzeLoop(fields: u32)->bool
     {
-        if .latch == .block
+        if not .isFlat
         {
             let info = .body().blocks[.block]
             return .analyze(info.first, info.end, fields)
@@ -714,7 +731,7 @@ private impl Vectorizer
             }
 
             .field = fields == 1 ? 0 : NoValue
-            .mask  = .latch != .block ? .flattener.maskOf(i) : NoValue
+            .mask  = .isFlat ? .flattener.maskOf(i) : NoValue
             if not .classify(inst, i)
             {
                 .body().vectorOps.resize(.firstOp)
@@ -794,6 +811,7 @@ private impl Vectorizer
             fact.defs += 1
             if fact.defs > 1
             {
+                .isTwice = not .isFlat
                 return false
             }
 
@@ -809,8 +827,8 @@ private impl Vectorizer
             }
         }
 
-        // Of a loop of several blocks, only the references outside the copy matter later.
-        if .latch != .block
+        // Only the references outside the copy matter later.
+        if .isFlat
         {
             for value in .touched
             {
@@ -825,7 +843,7 @@ private impl Vectorizer
     // `step`: `t = i + 1; ...; i = t`.
     mtd isNext(copy: *const Inst, at: u32, step: *u64)->bool
     {
-        if .latch == .block or .body().values[copy.a].defs != 1 or not .facts[copy.a].defs
+        if not .isFlat or .body().values[copy.a].defs != 1 or not .facts[copy.a].defs
         {
             return false
         }
@@ -1033,6 +1051,8 @@ private impl Vectorizer
             case 0x3A, 0x3B: return Math.min(a, b)
             case 0x3E, 0x3F: return Math.max(a, b)
             case 0x40:       return a == 0 or b <= most / a ? a * b : most
+            case 0x3C, 0x3D: return greatestWithSign(op.type, a, b, true)
+            case 0x38, 0x39: return greatestWithSign(op.type, a, b, false)
             default:         return most
             }
         }
@@ -1044,6 +1064,12 @@ private impl Vectorizer
 
         case 0xDE:
             return Math.max(a, b)
+
+        case 0xEE:
+            return greatestWithSign(op.type, a, b, true)
+
+        case 0xEA:
+            return greatestWithSign(op.type, a, b, false)
 
         case 0xDF:
             return b
@@ -1075,6 +1101,19 @@ private impl Vectorizer
         default:
             return most
         }
+    }
+
+    // Returns the same for the signed maximum or minimum of lanes that hold at most `a` and `b`.
+    func greatestWithSign(type: IrType, a, b: u64, isMax: bool)->u64
+    {
+        let least = Math.min(a, b)
+        let most  = Math.max(a, b)
+        if most <= greatestSigned(type)
+        {
+            return isMax ? most : least
+        }
+
+        return isMax and least <= greatestSigned(type) ? greatestSigned(type) : zeroExtend(type, Swag.U64.Max)
     }
 
     mtd findOp(op: VectorOp)->u32
@@ -2057,6 +2096,71 @@ private impl Vectorizer
         return index
     }
 
+    // Returns the low 16 bits of the shift to the right, by `amount`, of the product `index` of numbers of
+    // 16 bits, or `NoValue`. `field` is the one of the shift.
+    mtd highProduct(index: u32, amount: u64, field: u32)->u32
+    {
+        let op   = .body().vectorOps[index]
+        let code = vectorCodeOf(.Mul, .I32)
+        if op.shape != .Binary or
+           op.type != .I32 or
+           op.code.opcode != code.opcode or
+           op.code.map != code.map or
+           amount == 0 or
+           amount >= 32
+        {
+            return NoValue
+        }
+
+        for isSigned in [true, false]
+        {
+            let a = .wordOf(op.a, isSigned)
+            let b = a == NoValue ? NoValue : .wordOf(op.b, isSigned)
+            if b == NoValue
+            {
+                continue
+            }
+
+            let form = VectorCode{.P66, .Op0F, isSigned ? 0xE5_u16 : 0xE4}
+            let high = .addOp(VectorOp{shape: .Binary, type: .I16, code: form, a: a, b: b})
+            if amount >= 16
+            {
+                return .shiftOp(field == 4 ? .ShrS : .ShrU, .I16, high, amount - 16)
+            }
+
+            // The other bits come from the low half.
+            let low = .shiftOp(.ShrU, .I16, .binaryOp(.Mul, .I16, a, b), amount)
+            return .binaryOp(.Or, .I16, .shiftOp(.Shl, .I16, high, 16 - amount), low)
+        }
+
+        return NoValue
+    }
+
+    // Returns the lanes of 16 bits that operation `index` extends, with their sign or with zeros, or
+    // `NoValue`.
+    mtd wordOf(index: u32, isSigned: bool)->u32
+    {
+        let op = .body().vectorOps[index]
+        if op.shape == .Constant
+        {
+            let isWord = isSigned ? op.max <= 0x7FFF or op.max >= 0xFFFF_8000 : op.max <= 0xFFFF
+            return isWord ? .constantOp(.I16, op.imm) : NoValue
+        }
+
+        if op.shape != .Widen
+        {
+            return NoValue
+        }
+
+        let from = .body().vectorOps[op.a]
+        if from.type == .I8 and (not op.isSigned or isSigned)
+        {
+            return .widen(op.a, .I16, op.isSigned)
+        }
+
+        return from.type == .I16 and (op.isSigned == isSigned or from.max <= 0x7FFF) ? op.a : NoValue
+    }
+
     // Does what operation `index` does on lanes of type `type`, not larger than its own. Returns
     // `NoValue` when the low bits depend on others, or when that takes more than `steps` operations.
     mtd computeLow(index: u32, type: IrType, steps: *u32)->u32
@@ -2098,7 +2202,13 @@ private impl Vectorizer
 
             // A shift to the right needs every bit, and bytes have no shift.
             let isLeft = op.b == 6
-            let most   = zeroExtend(type, Swag.U64.Max) >> (op.b == 4 ? 1_u32 : 0)
+            let high   = isLeft or type != .I16 ? NoValue : .highProduct(op.a, op.imm, op.b)
+            if high != NoValue
+            {
+                return high
+            }
+
+            let most = zeroExtend(type, Swag.U64.Max) >> (op.b == 4 ? 1_u32 : 0)
             if type == .I8 or
                op.imm >= 8_u32 << sizeLog2(type) or
                (not isLeft and .body().vectorOps[op.a].max > most)
@@ -2458,7 +2568,16 @@ private impl Vectorizer
             let whole  = integerOf(sizeLog2(type))
             let number = .addOp(VectorOp{shape: .Index, type: whole})
             search.index = .addOp(VectorOp{shape: .Accumulator, type: whole})
-            .keep(total.op, search.value, search)
+            if type == .I32
+            {
+                // The extremum itself does not depend on which of equal elements wins.
+                discard .addOp(VectorOp{shape: .Accumulate, type: type, code: best.code, a: total.op, b: search.value})
+            }
+            else
+            {
+                .keep(total.op, search.value, search)
+            }
+
             .keep(search.index, number, search)
             .mostCount = Math.min(.mostCount, cast(u64, Swag.S32.Max))
         }
@@ -2617,7 +2736,7 @@ private impl Vectorizer
             if addend.identity
             {
                 let none = .constantOp(addend.type, addend.identity)
-                b = .addOp(VectorOp{shape: .Blend, type: addend.type, a: addend.isInverse ? none : b, b: addend.isInverse ? b : none, c: mask})
+                b = .blend(mask, addend.isInverse ? none : b, addend.isInverse ? b : none)
             }
             else
             {
@@ -3033,10 +3152,62 @@ private impl Vectorizer
         var chosen = .absoluteOf(bits, a, b)
         if chosen == NoValue
         {
-            chosen = .addOp(VectorOp{shape: .Blend, type: lanes, a: a, b: b, c: bits})
+            chosen = .extremumOf(bits, a, b)
         }
 
-        return sizeLog2(lanes) == sizeLog2(type) ? chosen : .widen(chosen, type, isSigned)
+        if chosen == NoValue
+        {
+            chosen = .blend(bits, a, b)
+        }
+
+        // What cannot be negative extends either way, and zeros cost less.
+        let isKept = isSigned and .body().vectorOps[chosen].max > greatestSigned(lanes)
+        return sizeLog2(lanes) == sizeLog2(type) ? chosen : .widen(chosen, type, isKept)
+    }
+
+    // Returns the operation that takes the lanes of `a` where `mask` is set, and those of `b` elsewhere.
+    mtd blend(mask, a, b: u32)->u32
+    {
+        let type = .body().vectorOps[a].type
+        if not isFloat(type)
+        {
+            if .isZero(b)
+            {
+                return .maskedOp(mask, false, a)
+            }
+
+            if .isZero(a)
+            {
+                return .maskedOp(mask, true, b)
+            }
+        }
+
+        return .addOp(VectorOp{shape: .Blend, type: type, a: a, b: b, c: mask})
+    }
+
+    mtd isZero(index: u32)->bool
+    {
+        let op = ref .body().vectorOps[index]
+        return op.shape == .Constant and op.max == 0
+    }
+
+    // Returns the extremum that `mask ? a : b` computes, or `NoValue`.
+    mtd extremumOf(mask, a, b: u32)->u32
+    {
+        let test = .body().vectorOps[mask]
+        let type = test.type
+        let less = vectorCodeOf(.LtS, type)
+        if sizeLog2(type) > 2 or
+           test.shape != .Binary or
+           test.code.opcode != less.opcode or
+           test.code.map != less.map or
+           isFloat(.body().vectorOps[a].type) or
+           not ((a == test.a and b == test.b) or (a == test.b and b == test.a))
+        {
+            return NoValue
+        }
+
+        return .addOp(VectorOp{shape: .Binary, type: type, code: extremumCodeOf(type, true, a == test.a), a: a, b: b})
     }
 
     // Returns the absolute value that `mask ? a : b` computes, or `NoValue`.

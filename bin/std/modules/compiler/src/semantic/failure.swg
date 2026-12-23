@@ -752,6 +752,14 @@ private func viewOf(body: *Body, value: Operand, type: TypeId, isWritable = fals
            : body.builder.call(.Call, .I64, target, [parts.first, parts.second, view])
 }
 
+// Returns whether a type is an interface that objects implement, and not a strict alias of one: only a value
+// stored with this alias has it.
+private func isPlainInterface(types: *const TypeTable, type: TypeId)->bool
+{
+    let record = types.get(type)
+    return record.kind == .Interface and record.strict == 0
+}
+
 // Finds the interface that a dynamic value implements, which is null when it does not.
 private func viewInterface(body: *Body, value: Operand, type: TypeId, isWritable: bool)->Operand
 {
@@ -829,7 +837,7 @@ func lowerView(program: *Program, index: u32)
     builder.start(name.toString(), .I64)
     let address = builder.newValue(.I64)
     let kind    = builder.newValue(.I64)
-    let isShape = types.kindOf(goal) == .Interface
+    let isShape = isPlainInterface(types, goal)
     let view    = isShape ? builder.newValue(.I64) : NoValue
     builder.target.paramCount = isShape ? 3 : 2
     for i in program.infos.order.count
@@ -871,7 +879,8 @@ func lowerView(program: *Program, index: u32)
         if isLink or record.flags & .Maybe and not types.allowsNull(goal)
         {
             // A null address holds nothing.
-            let first   = builder.load(.I64, address)
+            let isHeld  = record.kind == .Interface
+            let first   = builder.load(.I64, address, isHeld ? 8_u64 : 0_u64)
             let isNull  = builder.compare(.Eq, .I64, first, builder.constant(.I64, 0))
             let missing = builder.addBlock()
             let present = builder.addBlock()
@@ -925,7 +934,16 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
         return testCase(body, node, value)
     }
 
-    let type = resolveType(body, tree.child(node, Slot.IsTypeExpr.Type))
+    let right = tree.child(node, Slot.IsTypeExpr.Type)
+    let goal  = targetInfo(body, right)
+    var type  = typeOfInfo(program, goal)
+    let isPlain = body.kindOf(value.type) == .Pointer and program.types.kindOf(body.typeOf(value.type).element) != .Struct
+    if goal.isValue() and (type == Native.Invalid or value.isValue() and isPlain)
+    {
+        return value.isError() ? value : testRuntime(body, value, goal, node)
+    }
+
+    type = goal.kind == .Nothing ? resolveType(body, right) : type
     if value.isError() or type == Native.Invalid
     {
         return Operand.error()
@@ -934,11 +952,8 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     completeType(program, type)
     if value.kind == .Type
     {
-        var offset = 0_u64
         completeType(program, value.type)
-        let isShape = program.types.kindOf(type) == .Interface
-        let isMade  = isShape and implementsNow(body, value.type, program.types.interfaceOf(type).type, node) or isDescribedAs(program, value.type, type)
-        return Operand.boolean(value.type == type or isMade or findBase(program, value.type, type, ref offset))
+        return Operand.boolean(isCompatible(body, value.type, type, node) or isDescribedAs(program, value.type, type))
     }
 
     if not value.isValue()
@@ -947,9 +962,29 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     }
 
     body.locate(node)
+    if isInfoPointer(program, value.type) and not isInfoPointer(program, type) and (program.types.kindOf(type) != .Struct or not isInfoStruct(program, type))
+    {
+        let known = typeOfInfo(program, value)
+        return known != Native.Invalid
+               ? Operand.boolean(isCompatible(body, known, type, node))
+               : testInfo(body, value, Operand.data(infoPointer(program), describe(program, type)), node)
+    }
+
+    let fixed = fixedView(body, value, type, node)
+    if fixed.kind != .Nothing
+    {
+        return fixed
+    }
+
     var held = value
     if isDynamicPointer(program, value.type)
     {
+        let near = nearPart(body, value, type, node)
+        if near.kind != .Nothing
+        {
+            return near
+        }
+
         held = boxWhole(body, value, node)
     }
     else if body.kindOf(value.type) == .Interface
@@ -958,7 +993,7 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     }
     else if body.kindOf(value.type) != .Any
     {
-        return body.unsupported(node, "'is' for this value")
+        return body.reject(.SemaErrCannotCast, left, {"type", program.typeName(value.type)}, {"requested-type", program.typeName(type)})
     }
 
     // A pointer to a description is looked for as what it points at.
@@ -967,12 +1002,106 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     return testDynamic(body, held, isInfo ? record.element : type, isBound)
 }
 
+// Tells whether a value has a type that only a description names.
+private func testRuntime(body: *Body, value, goal: Operand, node: NodeId)->Operand
+{
+    let program = body.program
+    body.locate(node)
+    if value.kind == .Type or isInfoPointer(program, value.type)
+    {
+        return testInfo(body, valueOfType(body, value), goal, node)
+    }
+
+    let record = deref body.typeOf(value.type)
+    let isLink = record.kind == .Pointer and record.strict == 0 and record.element != Native.Void
+    if value.isValue() and (record.kind == .Any or isDynamicPointer(program, value.type))
+    {
+        return testInfo(body, record.kind == .Any ? value : boxWhole(body, value, node), goal, node)
+    }
+
+    if not value.isValue() or not isLink
+    {
+        return body.unsupported(node, "a type known at run time as the target of 'is' for this value")
+    }
+
+    let held  = body.detach(value)
+    let known = Operand.data(infoPointer(program), describe(program, record.element))
+    let isMet = body.scalar(testInfo(body, known, goal, node))
+    let isSet = body.builder.compare(.Ne, .I64, body.scalar(held), body.builder.constant(.I64, 0))
+    return Operand.value(Native.Bool, body.builder.compute(.And, .I8, isMet, isSet))
+}
+
+// Looks for a part of a struct whose type is known, which can be behind the pointers that it lends. Returns
+// nothing when it has none, or when its type is only known at run time.
+private func fixedView(body: *Body, value: Operand, type: TypeId, node: NodeId)->Operand
+{
+    let program = body.program
+    let record  = deref body.typeOf(value.type)
+    if record.kind != .Pointer or record.strict != 0 or program.types.kindOf(record.element) != .Struct or isInfoPointer(program, value.type)
+    {
+        return Operand.nothing()
+    }
+
+    var path: ViewPath
+    let isShape = isPlainInterface(ref program.types, type)
+    if isShape and not isDynamicPointer(program, value.type) and not (record.flags & .Maybe)
+    {
+        return implementsNow(body, value.type, program.types.interfaceOf(type).type, node)
+               ? convert(body, value, program.types.withFlags(type, .Maybe), node)
+               : Operand.boolean(false)
+    }
+
+    if isShape or program.types.kindOf(type) != .Struct
+    {
+        return Operand.nothing()
+    }
+
+    let isFound = findThrough(program, record.element, type, ref path)
+    if not isFound and not isDynamicPointer(program, value.type)
+    {
+        return body.reject(.SemaErrDowncastDynamic, body.tree().child(node, Slot.IsTypeExpr.Value), {"type", program.typeName(record.element)})
+    }
+
+    if not isFound or path.offsets.count == 1 and isDynamicPointer(program, value.type)
+    {
+        return Operand.nothing()
+    }
+
+    // A part that can only be read is seen all the same.
+    let isConst = path.isConst ? TypeFlags.Const : record.flags & .Const
+    return Operand.value(program.types.pointerTo(type, .Maybe | isConst), followPath(body, body.scalar(value), ref path))
+}
+
+// Looks for a type around the part that a pointer names, or inside it: they come before the other parts of the
+// whole. Returns the address, which can be null, or nothing when this type is related to neither.
+func nearPart(body: *Body, value: Operand, type: TypeId, node: NodeId)->Operand
+{
+    let program = body.program
+    let source  = body.typeOf(value.type).element
+    var offset  = 0_u64
+    if isInfoPointer(program, value.type) or program.types.kindOf(type) != .Struct
+    {
+        return Operand.nothing()
+    }
+
+    let isConst = body.typeOf(value.type).flags & .Const
+    let result  = program.types.pointerTo(type, .Maybe | isConst)
+    if findBase(program, type, source, ref offset)
+    {
+        return Operand.value(result, ownerOf(body, value, type, node))
+    }
+
+    return type == source or findBase(program, source, type, ref offset)
+           ? convert(body, value, result, node)
+           : Operand.nothing()
+}
+
 // Finds whether a dynamic value holds a value of type `type`, and returns the address of this value, which
 // can be null.
 func testDynamic(body: *Body, value: Operand, type: TypeId, isBound: bool)->Operand
 {
     let isConst = body.typeOf(value.type).flags & .Const
-    if body.kindOf(type) == .Interface
+    if isPlainInterface(ref body.program.types, type)
     {
         return viewInterface(body, value, type, isConst == .Zero)
     }
@@ -1002,11 +1131,33 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
         return convert(body, present, type, node, {role: .Explicit})
     }
 
+    var path: ViewPath
+    if goesThrough(body.program, value.type, type, ref path)
+    {
+        if body.typeOf(value.type).flags & .Const and not (record.flags & .Const)
+        {
+            return body.reject(.SemaErrCannotCastConst, node, {"type", body.program.typeName(value.type)}, {"requested-type", body.program.typeName(type)})
+        }
+
+        let held    = body.detach(value)
+        let isShut  = path.isConst and not (record.flags & .Const)
+        let address = isShut ? builder.constant(.I64, 0) : followPath(body, body.scalar(held), ref path)
+        var isMet   = builder.compare(.Ne, .I64, address, builder.constant(.I64, 0))
+        if record.flags & .Maybe
+        {
+            isMet = builder.compute(.Or, .I8, isMet, builder.compare(.Eq, .I64, body.scalar(held), builder.constant(.I64, 0)))
+        }
+
+        failCast(body, isMet, node)
+        return Operand.value(type, address)
+    }
+
     let kind      = body.kindOf(value.type)
+    let isPart    = kind == .Pointer and record.kind == .Pointer and record.strict == 0 and not isInfoPointer(body.program, value.type)
     let held      = kind == .Any ? value : kind == .Interface ? boxObject(body, value) : boxWhole(body, value, node)
     let source    = deref body.typeOf(held.type)
     let isView    = record.kind == .Pointer and record.strict == 0
-    let isShape   = record.kind == .Interface
+    let isShape   = isPlainInterface(ref body.program.types, type)
     let isWritten = (isView or isShape) and not (record.flags & .Const)
     if isWritten and source.flags & .Const
     {
@@ -1028,7 +1179,7 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
     }
 
     let goal    = isView ? record.element : type
-    let address = viewOf(body, held, goal, isWritten)
+    let address = isPart ? ownerOf(body, value, goal, node) : viewOf(body, held, goal, isWritten)
     let zero    = builder.constant(.I64, 0)
     var isFound = builder.compare(.Ne, .I64, address, zero)
     if record.flags & .Maybe
@@ -1060,6 +1211,22 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
     return isView ? Operand.value(type, address) : body.detach(Operand.place(type, address))
 }
 
+// Returns whether a pointer names a part of another type behind a pointer that its target lends.
+private func goesThrough(program: *Program, source, target: TypeId, path: *ViewPath)->bool
+{
+    let from   = deref program.types.get(source)
+    let result = deref program.types.get(target)
+    return from.kind == .Pointer and
+           from.strict == 0 and
+           result.kind == .Pointer and
+           result.strict == 0 and
+           program.types.kindOf(from.element) == .Struct and
+           program.types.kindOf(result.element) == .Struct and
+           not isInfoPointer(program, source) and
+           findThrough(program, from.element, result.element, path) and
+           path.offsets.count > 1
+}
+
 // Returns whether a pointer to a part of a struct can only become another one by looking at the whole.
 func isDynamicCast(program: *Program, source, target: TypeId)->bool
 {
@@ -1085,6 +1252,12 @@ func isDynamicCast(program: *Program, source, target: TypeId)->bool
        program.types.kindOf(from.element) == .Struct
     {
         return implementerOf(program, from.element, program.types.interfaceOf(target).type, DirectLevels).type == Native.Invalid
+    }
+
+    var path: ViewPath
+    if goesThrough(program, source, target, ref path)
+    {
+        return true
     }
 
     if not isDynamicPointer(program, source) or result.kind != .Pointer

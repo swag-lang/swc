@@ -47,6 +47,7 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
         case .MemEqual:                                                        traits = Binary | IrTraits.ReadsImm | IrTraits.LoadsMemory
         case .Store, .MemCopy:                                                 traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.Effect
         case .MemZero, .Prefetch:                                              traits = IrTraits.ReadsA | IrTraits.Effect
+        case .Breakpoint:                                                      traits = IrTraits.Effect
         case .AtomicLoad:                                                      traits = Unary | IrTraits.LoadsMemory | IrTraits.Effect
         case .AtomicStore:                                                     traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.Effect
         case .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange:   traits = Binary | IrTraits.LoadsMemory | IrTraits.Effect

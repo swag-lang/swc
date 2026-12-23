@@ -221,6 +221,7 @@ impl SourceProgram
         return {
             safety: .safety(isTest),
             hasTests: isTest,
+            needsStart: .options.command == .Test,
             modules: .modules.toSlice(),
             isDevmode: .options.configuration != .Release,
             isRuntime: .isRuntime,

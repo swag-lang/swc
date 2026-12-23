@@ -241,7 +241,7 @@ private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected
     {
         i -= 1
         let subject = body.subjects[i]
-        if hasCallee(body, subject.type, id)
+        if lendsCallee(body, subject.type, id, 0) or hasField(body, subject.type, id)
         {
             return findMethod(body, site, subject, name)
         }
@@ -357,7 +357,37 @@ private func findMethod(body: *Body, site: *CallSite, subject: Operand, node: No
     return memberOf(body, subject, node)
 }
 
-// Returns the `using` field whose type has a function of this name, or `Nothing`.
+// Returns whether a type has a function of this name, or a `using` field that lends one.
+private func lendsCallee(body: *Body, type: TypeId, name: NameId, depth: u32)->bool
+{
+    if hasCallee(body, type, name)
+    {
+        return true
+    }
+
+    let program = body.program
+    let record  = body.typeOf(type)
+    let target  = TypeTable.isAddress(record.kind) ? record.element : type
+    if program.types.kindOf(target) != .Struct or depth == 8
+    {
+        return false
+    }
+
+    completeType(program, target)
+    let layout = deref program.types.structOf(target)
+    for i in layout.fieldCount
+    {
+        let field = deref ref program.types.fields[layout.firstField + i]
+        if field.isUsing and lendsCallee(body, field.type, name, depth + 1)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Returns the `using` field that lends a function of this name, or `Nothing`.
 func lender(body: *Body, subject: Operand, name: NameId)->Operand
 {
     let program = body.program
@@ -372,7 +402,7 @@ func lender(body: *Body, subject: Operand, name: NameId)->Operand
     for i in layout.fieldCount
     {
         let field = deref ref program.types.fields[layout.firstField + i]
-        if field.isUsing and hasCallee(body, field.type, name)
+        if field.isUsing and lendsCallee(body, field.type, name, 0)
         {
             let place = placeOfField(body, subject, ref field)
             let known = subject.path == 0 ? place : withPath(body, place, pathOfField(body, subject.path, field.name))
@@ -622,30 +652,27 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         }
     }
 
-    var best        = NoValue
-    var isAmbiguous = false
-    for index in fitting
+    var accepted: Array!{u32}
+    for index in fitting where acceptsArguments(body, site, index)
     {
-        if not acceptsArguments(body, site, index)
+        accepted.add(index)
+    }
+
+    // The one that no other fits better. Two that nothing tells apart can both be worse than a third one.
+    var best     = accepted.count != 0 ? accepted[0] : NoValue
+    var unbeaten = 0_u32
+    for index, i in accepted
+    {
+        var isBeaten = false
+        for other, j in accepted where not isBeaten and i != j
         {
-            continue
+            isBeaten = compareFunctions(body, site, other, index) > 0
         }
 
-        if best == NoValue
+        if not isBeaten
         {
-            best = index
-            continue
-        }
-
-        let order = compareFunctions(body, site, index, best)
-        if order > 0
-        {
-            best        = index
-            isAmbiguous = false
-        }
-        else if order == 0
-        {
-            isAmbiguous = true
+            best     = index
+            unbeaten += 1
         }
     }
 
@@ -656,7 +683,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         return Operand.error()
     }
 
-    if isAmbiguous
+    if unbeaten != 1
     {
         return body.reject(.SemaErrAmbiguousSymbol, site.calleeNode, {"what", "function name"}, {"sym", program.names.get(program.symbols[first].name)})
     }
@@ -895,6 +922,7 @@ private func takesReceiver(program: *Program, function: u32, site: *const CallSi
 
 func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool
 {
+    let owner = signalOwner(body, site, function)
     var order: Array!{u32}
     discard matchArguments(body, site, function, ref order)
     let params = body.program.paramsOf(function)
@@ -908,7 +936,21 @@ func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool
         let last = params[i].isVariadic ? cast(u32, site.arguments.count - 1) : order[i]
         for j in order[i] to last
         {
-            let type = params[i].isVariadic ? body.typeOf(params[i].type).element : params[i].type
+            let base = params[i].isVariadic ? body.typeOf(params[i].type).element : params[i].type
+            let type = signalType(body, base, owner, site.arguments[j].value)
+            if params[i].isMove and lendsAddress(body, site.arguments[j].value, type)
+            {
+                return false
+            }
+
+            if owner != Native.Invalid and
+               not site.arguments[j].isEvaluated and
+               isLambda(body, site.arguments[j].node) and
+               fitsSignal(body, site.arguments[j].node, base, owner)
+            {
+                continue
+            }
+
             if not acceptsArgument(body, site, j, type, params[i].isVariadic and body.typeOf(params[i].type).flags & .Open != .Zero)
             {
                 return false
@@ -927,6 +969,29 @@ private func isForwarded(site: *const CallSite, first: u32, param: Parameter)->b
            first + 1 == site.arguments.count and
            site.arguments[first].isEvaluated and
            site.arguments[first].value.type == param.type
+}
+
+private func rejectLent(body: *Body, value: Operand, type: TypeId, node: NodeId, context: CastContext)->Operand
+{
+    let program = body.program
+    let goal    = Format.toString("#move %", program.typeName(type))
+    let index   = Format.toString("%", context.index)
+    return body.reject(.SemaErrCannotCast,
+                       node,
+                       {"type", program.typeName(value.type)},
+                       {"requested-type", goal},
+                       {"index", index},
+                       {"sym", program.names.get(context.callee)},
+                       {"param", program.names.get(context.name)})
+}
+
+// Returns whether a value is the address of what a parameter takes: nothing tells there that it is handed over.
+private func lendsAddress(body: *Body, value: Operand, type: TypeId)->bool
+{
+    return value.isValue() and
+           TypeTable.isAddress(body.kindOf(value.type)) and
+           not TypeTable.isAddress(body.kindOf(type)) and
+           body.isAggregate(type)
 }
 
 private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, type: TypeId, isOpen: bool)->bool
@@ -1026,8 +1091,12 @@ func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
             return first > second ? 1 : -1
         }
 
-        // A generic function takes a literal with the type it has when nothing asks for another.
-        if TypeTable.isLiteral(body.kindOf(argument.value.type)) and leftParam.type != rightParam.type
+        // A generic function takes a literal with the type it has when nothing asks for another. The types
+        // of floating point numbers are not told apart. For a character, it wins over a plain `rune` too.
+        let given = body.kindOf(argument.value.type)
+        if TypeTable.isLiteral(given) and
+           given != .FloatLiteral and
+           (given == .CharacterLiteral or leftParam.type != rightParam.type)
         {
             let usual   = settle(body, argument.value, argument.node).type
             let isLeft  = program.function(left).bindings != 0 and leftParam.type == usual
@@ -1412,16 +1481,17 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         let made  = expandCall(body, index, site, ref order)
         if info.paramCount != 0
         {
-            forgetReceiver(body, given, program.params[info.firstParam].type, index)
+            forgetArgument(body, given, program.params[info.firstParam].type, index)
         }
 
         return made
     }
 
     var values, rest: Array!{Operand}
-    var lent:         Array!{u32}
+    var lent:         Array!{Lent}
     var isWrong = false
     let count   = info.paramCount
+    let owner   = signalOwner(body, site, index)
     values.resize(count)
 
     // The arguments are evaluated in the order they are written, even when names change their place.
@@ -1443,10 +1513,15 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             param.type = given.element
         }
 
+        // The callback of a signal takes the owner of the signal, which is what it always gets.
+        let base = param.type
+        param.type = signalType(body, base, owner, argument.value)
+
         // Only a name stands for arguments that a function received.
         let isAlone = param.isVariadic and not isPassed and order[place] == i and i + 1 == site.arguments.count
         let isName  = isAlone and body.tree().kindOf(argument.node) == .Identifier
         var value   = argument.isEvaluated ? argument.value : evaluateGiven(body, argument.node, param.type)
+        param.type = signalType(body, base, owner, value)
         if isOpen and info.kind == .Foreign
         {
             // C receives each one as it is, and not in an `any`.
@@ -1477,7 +1552,15 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             let number    = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
             let context   = CastContext{role: .Argument, isOpen: isOpen, name: param.name, callee: symbol.name, index: number}
             let hadErrors = program.errors
-            value = convert(body, value, param.type, argument.node, context)
+            value = param.isMove and lendsAddress(body, value, param.type)
+                    ? rejectLent(body, value, param.type, argument.node, context)
+                    : convert(body, value, param.type, argument.node, context)
+            if param.type != base and value.isValue()
+            {
+                param.type = base
+                value.type = base
+            }
+
             if value.isError() and
                program.errors != hadErrors and
                info.unit == body.unit and
@@ -1490,7 +1573,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
         if value.path != 0 and i >= (site.hasReceiver ? 1 : 0) and writesTarget(program, param.type)
         {
-            lent.add(value.path)
+            lent.add({value, param.type, place})
         }
 
         value = lendArray(body, passValue(body, value, ref param, argument.node))
@@ -1577,12 +1660,12 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     // What it changes is no longer known to be there.
     if site.hasReceiver and count != 0
     {
-        forgetReceiver(body, site.arguments[0].value, program.params[info.firstParam].type, index)
+        forgetArgument(body, site.arguments[0].value, program.params[info.firstParam].type, index)
     }
 
-    for path in lent
+    for ref item in lent
     {
-        forgetFields(body, path)
+        forgetArgument(body, item.value, item.type, index, item.param)
     }
 
     var givesClosure = site.target.isValue() and body.kindOf(site.target.type) == .Closure
@@ -2069,6 +2152,11 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
         return Operand.error()
     }
 
+    if record.flags & .Windows
+    {
+        return emitWindowsCall(body, body.scalar(target), values.toSlice(), record.element, site.node)
+    }
+
     return emitNativeCall(body, NoValue, body.scalar(target), values.toSlice(), isVariadic ? record.count - 1 : record.count, record.element, site.destination, site.node)
 }
 
@@ -2163,7 +2251,7 @@ func typeOfFunction(body: *Body, first: Symbol, node: NodeId)->TypeId
     var types: Array!{TypeId}
     var names: Array!{NameId}
     let isShape = program.types.kindOf(info.receiver) == .Interface
-    var flags: TypeFlags = isNative(program, first.index) ? .Native : .Zero
+    var flags   = conventionOf(program, first.index)
     flags |= isShape ? .Method : .Zero
     flags |= info.isFallible ? .Fail : .Zero
     for ref param in program.paramsOf(first.index) where not (isShape and param.isMe)
@@ -2173,8 +2261,8 @@ func typeOfFunction(body: *Body, first: Symbol, node: NodeId)->TypeId
         flags |= param.isMe ? .Method : .Zero
     }
 
-    // A function with attributes has a description of its own.
-    var hasUses = info.attributes.uses != 0
+    // A function with attributes has a description of its own, and so does one made from a generic one.
+    var hasUses = info.attributes.uses != 0 or isInstance(program, first.index)
     for ref param in program.paramsOf(first.index)
     {
         hasUses = hasUses or param.uses != 0
@@ -2235,7 +2323,7 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         }
 
         // One that cannot fail also stands for one that can.
-        var flags = isNative(program, item.index) ? TypeFlags.Native : .Zero
+        var flags = conventionOf(program, item.index)
         flags |= program.function(item.index).isFallible ? .Fail : .Zero
         let itemType = program.types.functionOf(params.toSlice(), result, flags)
         let isAlike  = expected != Native.Invalid and hasSameSignature(ref program.types, itemType, program.types.withoutFlags(expected, .Maybe))

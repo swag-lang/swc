@@ -251,6 +251,41 @@ func evaluateSpecialized(body: *Body, node: NodeId)->Operand
     return specialize(body, evaluate(body, body.tree().child(node, Slot.GenericArgListExpr.What)), node)
 }
 
+// Evaluates `Name!{arguments}` for its type, which a function that is not called has too: `second` tells that it is one.
+func typeOfSpecialized(body: *Body, node: NodeId)->Operand
+{
+    let program = body.program
+    let what    = body.tree().child(node, Slot.GenericArgListExpr.What)
+    let root    = evaluate(body, what)
+    if root.kind != .Functions
+    {
+        return specialize(body, root, node)
+    }
+
+    let choices = functionsNamed(body, root.first)
+    var symbol  = deref ref program.symbols[choices.isEmpty() ? root.first : choices[0]]
+    if choices.count > 1
+    {
+        return body.reject(.SemaErrAmbiguousSymbol, what, {"what", "function"}, {"sym", program.names.get(symbol.name)})
+    }
+
+    var request = GenericRequest{node: node, explicit: body.tree().childList(node, Slot.GenericArgListExpr.Arguments)}
+    for program.function(symbol.index).paramCount
+    {
+        request.order.add(NoValue)
+    }
+
+    let function = specialize(body, symbol.index, ref request)
+    if function == NoValue
+    {
+        return Operand.error()
+    }
+
+    symbol.index = function
+    let type = typeOfFunction(body, symbol, node)
+    return type == Native.Invalid ? Operand.error() : {kind: .Type, type: type, first: 1, second: 1}
+}
+
 // Gives the arguments of the node `node` to the generic struct `root`.
 func specialize(body: *Body, root: Operand, node: NodeId)->Operand
 {
@@ -263,7 +298,10 @@ func specialize(body: *Body, root: Operand, node: NodeId)->Operand
     let symbol = genericStructOf(body.program, root)
     if symbol == 0
     {
-        return body.unsupported(node, root.kind == .Functions ? "a generic function that is not called" : "these generic arguments")
+        // An instance of a function is not a value: only a call chooses one.
+        return root.kind == .Functions
+               ? rejectNonValue(body, root, node)
+               : body.unsupported(node, "these generic arguments")
     }
 
     let index   = body.program.symbols[symbol].index
@@ -688,7 +726,7 @@ private func instantiate(body: *Body, index: u32, binding: *Binding, node: NodeI
 private func appendKey(program: *const Program, key: *String, value: Operand)
 {
     appendWord(key, cast(u64, cast(u8, value.kind)) << 32 | value.type)
-    if value.kind != .Data or not TypeTable.isAggregate(program.types.kindOf(value.type))
+    if value.kind != .Data or not TypeTable.isAggregate(program.types.storageKind(value.type))
     {
         appendWord(key, value.first)
         appendWord(key, value.bits)
@@ -1251,7 +1289,7 @@ private func lookAtCode(body: *Body, node: NodeId)->Operand
 // Returns the value a contextual argument has by itself, or `Nothing`.
 //
 // It is only looked at: the parameter gives its elements their type later.
-private func lookAt(body: *Body, node: NodeId)->Operand
+func lookAt(body: *Body, node: NodeId)->Operand
 {
     // Only a literal can tell what is wrong in it: a name can also depend on the parameter.
     let kind   = body.tree().kindOf(node)

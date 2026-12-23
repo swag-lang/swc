@@ -91,7 +91,9 @@ private func moduleDefect(module: *const IrModule, dataCount: u64)->String
                        not host.params.isEmpty() and
                        host.params.back() == .I64 and
                        (not host.isIndirect or host.params.count > 1 and host.params[host.params.count - 2] == .I64)
-        if (hasWords and not isRight) or (not hasWords and (host.words[1] != .Void or host.isIndirect))
+        if (hasWords and not isRight) or
+           (not hasWords and (host.words[1] != .Void or host.isIndirect)) or
+           (host.isWindows and (hasWords or host.params.isEmpty() or host.params.back() != .I64))
         {
             return Format.toString("host function % `%`: the registers of its result are not valid", i, host.name)
         }
@@ -390,6 +392,9 @@ private impl IrVerifier
 
         case .MemCopy:
             return .require("a", inst.a, .I64) and .require("b", inst.b, .I64)
+
+        case .Breakpoint:
+            return true
 
         case .MemZero, .Prefetch:
             return .require("a", inst.a, .I64)

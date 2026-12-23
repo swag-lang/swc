@@ -255,3 +255,15 @@
     let source = "interface I { mtd a()->s32 }\nstruct S { x: s32 = 4 }\nstruct T { x: s32 }\nimpl I for S { mtd impl a()->s32 => .x }\n#main { var s: S\n let i: I = s\n let t = assume cast(*T, i)\n discard t }"
     expectTrap(source, .InvalidCast, 7, 17)
 }
+
+// The default methods of an interface need not use their parameters.
+#test
+{
+    let source =
+        """interface I { mtd a(list: s32, item: s32) {}
+           mtd b(list: s32)->bool => true }
+           struct S {}
+           impl I for S {}
+           #main { var s: S; let i: I = ref s; i.a(1, 2); Swag.print(i.b(2)) }"""
+    expectOutput(source, "true")
+}

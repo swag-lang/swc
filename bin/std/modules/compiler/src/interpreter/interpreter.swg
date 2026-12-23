@@ -38,10 +38,12 @@ impl InterpreterResult
 // Limits what one [[Compiler.Interpreter]] can use, and chooses what it can reach.
 struct InterpreterOptions
 {
-    public stackSize:       u64 = 1024 * 1024     // Bytes for the stack variables of every running function
-    public registerCount:   u64 = 256 * 1024      // Values of every running function
-    public maxDepth:        u32 = 16 * 1024       // Number of functions that can run at the same time
-    public trustsAddresses: bool     // Lets the program access any address, as compiled code does
+    public stackSize:       u64  = 1024 * 1024     // Bytes for the stack variables of every running function
+    public registerCount:   u64  = 256 * 1024      // Values of every running function
+    public maxDepth:        u32  = 16 * 1024       // Number of functions that can run at the same time
+    public trustsAddresses: bool                   // Lets the program access any address, as compiled code does
+    public runsLong:        bool = true            // Spends more time on the code before it runs, so that it runs faster
+    public wideMultiply:    u32  = NoValue         // Function that runs as one instruction, or [[Compiler.NoValue]]: it returns the low half of `a * b + c + d`, and writes the high half at the address `e`
 }
 
 // Writes `size` bytes of the module data from `offset` on at `target`, with the addresses that they hold.
@@ -139,6 +141,7 @@ private struct Host
     returnType: IrType
     words:      [2] IrType
     isIndirect: bool
+    isWindows:  bool
     firstParam: u32
     paramCount: u32
     signature:  u32
@@ -253,7 +256,9 @@ impl Interpreter
             positions: ref .positions,
             lists: ref .lists,
             functions: ref .functions,
-            shorter: ref .shorter}
+            shorter: ref .shorter,
+            wideMultiply: options.wideMultiply,
+            fuses: options.runsLong}
 
         for ref host in module.hosts
         {
@@ -262,6 +267,7 @@ impl Interpreter
             copy.returnType = host.returnType
             copy.words      = host.words
             copy.isIndirect = host.isIndirect
+            copy.isWindows  = host.isWindows
             copy.firstParam = cast(u32, .paramTypes.count)
             copy.paramCount = cast(u32, host.params.count)
             copy.signature  = decoder.signatureOf(host.returnType, host.params.toSlice())
@@ -616,7 +622,8 @@ private impl Interpreter
             return call.stops ? .HostStopped : .Finished
         }
 
-        let address = host.isIndirect ? cast(*const void, arguments[count - 2]) : host.address
+        let place   = host.isWindows ? count - 1 : count - 2
+        let address = host.isIndirect or host.isWindows ? cast(*const void, arguments[place]) : host.address
         if not address
         {
             return .HostMissing
@@ -627,6 +634,13 @@ private impl Interpreter
         for i in count where params[i] == .I64 and .functionAt(arguments[i]) != NoValue
         {
             return .BadCall
+        }
+
+        if host.isWindows
+        {
+            let isDone = callWindows(address, host.returnType, params[until count - 1], arguments, result)
+            deref result &= maskOf(host.returnType)
+            return isDone ? .Finished : .HostMissing
         }
 
         return callNative(address, host.returnType, host.words, params, arguments, result) ? .Finished : .HostMissing
@@ -713,10 +727,16 @@ private impl Interpreter
             return result
         }
 
+        // The same for any size, even zero.
         #[Swag.Mixin]
-        func load!{T}()
+        func reachesAll(address, size: u64)->bool
         {
-            let address = registers[inst.a] + #wrap inst.immediate()
+            return address - #wrap windowStart < windowSize and size <= windowStart + windowSize - address or .canAccess(address, size)
+        }
+
+        #[Swag.Mixin]
+        func load!{T}(address: u64)
+        {
             if reaches(address, #sizeof(T))
             {
                 registers[inst.d] = deref cast(*const T, address)
@@ -729,9 +749,8 @@ private impl Interpreter
         }
 
         #[Swag.Mixin]
-        func store!{T}()
+        func store!{T}(address: u64)
         {
-            let address = registers[inst.a] + #wrap cast #bit (u64, inst.offset())
             if reaches(address, #sizeof(T))
             {
                 deref cast(*T, address) = cast #wrap (T, registers[inst.b])
@@ -811,9 +830,11 @@ private impl Interpreter
             }
         }
 
-        // Each turn ends with `inst += 1`, so a jump leaves `inst` before its target.
+        // Each turn starts with `inst += 1`, so a jump leaves `inst` before its target.
+        inst -= 1
         for
         {
+            inst += 1
             switch inst.op
             {
             case .Const:
@@ -913,36 +934,38 @@ private impl Interpreter
             case .ShrS32I:
                 registers[inst.d] = cast #bit (u32, signed32(registers[inst.a]) >> (inst.b & 31))
 
-            case .DivS, .RemS:
-                let unused   = cast(u64, inst.size)
-                let dividend = signed64(registers[inst.a] << unused) >> unused
-                let divisor  = signed64(registers[inst.b] << unused) >> unused
-                if divisor == 0
+            // Divisions
+            case .DivS:
+                if registers[inst.b] == 0
                 {
                     return .stop(.Trapped, inst, function, .DivideByZero)
                 }
 
-                // The machine refuses the most negative value over -1, where the IR wraps.
-                var quotient: s64
-                if divisor == -1
-                {
-                    quotient = inst.op == .DivS ? 0 - #wrap dividend : 0
-                }
-                else
-                {
-                    quotient = inst.op == .DivS ? dividend / divisor : dividend % divisor
-                }
+                registers[inst.d] = divideSigned(registers[inst.a], registers[inst.b], inst.size)
 
-                registers[inst.d] = (cast #bit (u64, quotient) << unused) >> unused
-
-            case .DivU, .RemU:
-                let divisor = registers[inst.b]
-                if divisor == 0
+            case .RemS:
+                if registers[inst.b] == 0
                 {
                     return .stop(.Trapped, inst, function, .DivideByZero)
                 }
 
-                registers[inst.d] = inst.op == .DivU ? registers[inst.a] / divisor : registers[inst.a] % divisor
+                registers[inst.d] = remainderSigned(registers[inst.a], registers[inst.b], inst.size)
+
+            case .DivU:
+                if registers[inst.b] == 0
+                {
+                    return .stop(.Trapped, inst, function, .DivideByZero)
+                }
+
+                registers[inst.d] = registers[inst.a] / registers[inst.b]
+
+            case .RemU:
+                if registers[inst.b] == 0
+                {
+                    return .stop(.Trapped, inst, function, .DivideByZero)
+                }
+
+                registers[inst.d] = registers[inst.a] % registers[inst.b]
 
             case .Zext8:
                 registers[inst.d] = registers[inst.a] & 0xFF
@@ -961,6 +984,19 @@ private impl Interpreter
 
             case .Sext32:
                 registers[inst.d] = cast #bit (u64, cast(s64, signed32(registers[inst.a])))
+
+            // What several of the others do
+            case .AddShifted:
+                registers[inst.d] = registers[inst.a] + #wrap (registers[inst.b] << inst.size)
+
+            case .AddAdd:
+                registers[inst.d] = registers[inst.a] + #wrap registers[inst.b] + #wrap registers[inst.extra]
+
+            case .AddLtU:
+                registers[inst.d] = registers[inst.extra] + #wrap one(registers[inst.a] < registers[inst.b])
+
+            case .OrLtU:
+                registers[inst.d] = registers[inst.extra] | one(registers[inst.a] < registers[inst.b])
 
             // Floats
             case .AddF32:
@@ -1113,28 +1149,70 @@ private impl Interpreter
 
             // Memory
             case .Load8:
-                load!{u8}()
+                load!{u8}(registers[inst.a] + #wrap inst.immediate())
 
             case .Load16:
-                load!{u16}()
+                load!{u16}(registers[inst.a] + #wrap inst.immediate())
 
             case .Load32:
-                load!{u32}()
+                load!{u32}(registers[inst.a] + #wrap inst.immediate())
 
             case .Load64:
-                load!{u64}()
+                load!{u64}(registers[inst.a] + #wrap inst.immediate())
+
+            case .LoadAt8:
+                load!{u8}(registers[inst.a] + #wrap registers[inst.b] + #wrap inst.extra)
+
+            case .LoadAt16:
+                load!{u16}(registers[inst.a] + #wrap registers[inst.b] + #wrap inst.extra)
+
+            case .LoadAt32:
+                load!{u32}(registers[inst.a] + #wrap registers[inst.b] + #wrap inst.extra)
+
+            case .LoadAt64:
+                load!{u64}(registers[inst.a] + #wrap registers[inst.b] + #wrap inst.extra)
+
+            case .LoadScaled16:
+                load!{u16}(registers[inst.a] + #wrap registers[inst.b] * #wrap 2 + #wrap inst.extra)
+
+            case .LoadScaled32:
+                load!{u32}(registers[inst.a] + #wrap registers[inst.b] * #wrap 4 + #wrap inst.extra)
+
+            case .LoadScaled64:
+                load!{u64}(registers[inst.a] + #wrap registers[inst.b] * #wrap 8 + #wrap inst.extra)
 
             case .Store8:
-                store!{u8}()
+                store!{u8}(registers[inst.a] + #wrap cast #bit (u64, inst.offset()))
 
             case .Store16:
-                store!{u16}()
+                store!{u16}(registers[inst.a] + #wrap cast #bit (u64, inst.offset()))
 
             case .Store32:
-                store!{u32}()
+                store!{u32}(registers[inst.a] + #wrap cast #bit (u64, inst.offset()))
 
             case .Store64:
-                store!{u64}()
+                store!{u64}(registers[inst.a] + #wrap cast #bit (u64, inst.offset()))
+
+            case .StoreAt8:
+                store!{u8}(registers[inst.a] + #wrap registers[inst.d] + #wrap inst.extra)
+
+            case .StoreAt16:
+                store!{u16}(registers[inst.a] + #wrap registers[inst.d] + #wrap inst.extra)
+
+            case .StoreAt32:
+                store!{u32}(registers[inst.a] + #wrap registers[inst.d] + #wrap inst.extra)
+
+            case .StoreAt64:
+                store!{u64}(registers[inst.a] + #wrap registers[inst.d] + #wrap inst.extra)
+
+            case .StoreScaled16:
+                store!{u16}(registers[inst.a] + #wrap registers[inst.d] * #wrap 2 + #wrap inst.extra)
+
+            case .StoreScaled32:
+                store!{u32}(registers[inst.a] + #wrap registers[inst.d] * #wrap 4 + #wrap inst.extra)
+
+            case .StoreScaled64:
+                store!{u64}(registers[inst.a] + #wrap registers[inst.d] * #wrap 8 + #wrap inst.extra)
 
             case .LoadSlot8:
                 registers[inst.d] = deref cast(*const u8, stack + inst.b)
@@ -1160,6 +1238,12 @@ private impl Interpreter
             case .StoreSlot64:
                 deref cast(*u64, stack + inst.d) = registers[inst.b]
 
+            case .ZeroSlot:
+                Swag.memset(cast([*] void, stack + inst.d), 0, inst.wide())
+
+            case .ZeroSlot64:
+                deref cast(*u64, stack + inst.d) = 0
+
             case .SlotAddress:
                 registers[inst.d] = stack + inst.b
 
@@ -1170,13 +1254,29 @@ private impl Interpreter
                 inst += 1
                 if size != 0
                 {
-                    if not .canAccess(destination, size) or not .canAccess(source, size)
+                    if not reachesAll(destination, size)
                     {
-                        return .stopOnAddress(.canAccess(destination, size) ? source : destination, inst, function)
+                        return .stopOnAddress(destination, inst, function)
+                    }
+
+                    if not reachesAll(source, size)
+                    {
+                        return .stopOnAddress(source, inst, function)
                     }
 
                     // The ranges must not overlap, but a wrong program cannot be trusted for that.
-                    Swag.memmove(cast([*] void, destination), cast([*] const void, source), size)
+                    if size == 16
+                    {
+                        copyWords(destination, source, 2)
+                    }
+                    else if size == 32
+                    {
+                        copyWords(destination, source, 4)
+                    }
+                    else
+                    {
+                        Swag.memmove(cast([*] void, destination), cast([*] const void, source), size)
+                    }
                 }
 
             case .MemEqual:
@@ -1185,7 +1285,7 @@ private impl Interpreter
                 let right = registers[inst.b]
                 let into  = inst.d
                 inst += 1
-                if size != 0 and (not .canAccess(left, size) or not .canAccess(right, size))
+                if size != 0 and (not reachesAll(left, size) or not reachesAll(right, size))
                 {
                     return .stopOnAddress(.canAccess(left, size) ? right : left, inst, function)
                 }
@@ -1198,7 +1298,7 @@ private impl Interpreter
                 inst += 1
                 if size != 0
                 {
-                    if not .canAccess(destination, size)
+                    if not reachesAll(destination, size)
                     {
                         return .stopOnAddress(destination, inst, function)
                     }
@@ -1208,7 +1308,7 @@ private impl Interpreter
 
             case .Atomic:
                 let address = registers[inst.a]
-                if not .canAccess(address, 1_u64 << inst.size)
+                if not reachesAll(address, 1_u64 << inst.size)
                 {
                     return .stopOnAddress(address, inst, function)
                 }
@@ -1224,23 +1324,40 @@ private impl Interpreter
                 let second = registers[inst[1].a]
                 let bytes  = isWideVector(detail) ? 32_u64 : 16
                 let op     = vectorOpOf(detail)
-                if not .canAccess(target, op == .SignMask or op == .ReadXcr0 ? 4 : bytes)
+                if not reachesAll(target, op == .SignMask or op == .ReadXcr0 ? 4 : bytes)
                 {
                     return .stopOnAddress(target, inst, function)
                 }
 
-                if op < .CpuId and not .canAccess(first, op == .Splat ? sizeOf(type) : bytes)
+                if op < .CpuId and not reachesAll(first, op == .Splat ? sizeOf(type) : bytes)
                 {
                     return .stopOnAddress(first, inst, function)
                 }
 
-                if not isUnary(op) and not .canAccess(second, op >= .Shl and op <= .ShrS ? 16 : bytes)
+                if not isUnary(op) and not reachesAll(second, op >= .Shl and op <= .ShrS ? 16 : bytes)
                 {
                     return .stopOnAddress(second, inst, function)
                 }
 
                 runVector(detail, type, target, first, second)
                 inst += 1
+
+            case .MulWide:
+                list = lists + inst.b
+                let address = registers[list[4]]
+                if reaches(address, 8)
+                {
+                    registers[inst.d] = Swag.mulWide(registers[list[0]],
+                                                     registers[list[1]],
+                                                     registers[list[2]],
+                                                     registers[list[3]],
+                                                     ref deref cast(*u64, address))
+                }
+                else
+                {
+                    badAddress = address
+                    refuse(.BadAddress)
+                }
 
             // Calls
             case .Call:
@@ -1271,8 +1388,8 @@ private impl Interpreter
                     return .stop(.BadCall, inst, function)
                 }
 
-            case .Return, .ReturnVoid:
-                let value = inst.op == .Return ? registers[inst.a] : 0
+            case .Return:
+                let value = inst.size != 0 ? registers[inst.a] : 0
                 if depth == firstDepth
                 {
                     return {value: value}
@@ -1344,6 +1461,22 @@ private impl Interpreter
             case .JumpGeS32I:
                 jumpIf(signed32(registers[inst.a]) >= signed32(inst.b))
 
+            case .StepJumpLtUI32:
+                registers[inst.a] = low32(registers[inst.a]) + #wrap inst.extra
+                jumpIf(registers[inst.a] < inst.immediate())
+
+            case .StepJumpLtU32:
+                registers[inst.a] = low32(registers[inst.a]) + #wrap inst.extra
+                jumpIf(registers[inst.a] < registers[inst.b])
+
+            case .StepJumpLtUI64:
+                registers[inst.a] = registers[inst.a] + #wrap inst.extra
+                jumpIf(registers[inst.a] < inst.immediate())
+
+            case .StepJumpLtU64:
+                registers[inst.a] = registers[inst.a] + #wrap inst.extra
+                jumpIf(registers[inst.a] < registers[inst.b])
+
             case .Trap:
                 return .stop(.Trapped, inst, function, TrapsByIndex[inst.a])
 
@@ -1354,9 +1487,10 @@ private impl Interpreter
                 }
 
                 return .stop(reason, stoppedAt, function)
-            }
 
-            inst += 1
+            case .Next, .Nop:
+                unreachable
+            }
         }
     }
 
@@ -1386,6 +1520,36 @@ private impl Interpreter
     private func asF64(bits: u64)->f64     => cast #bit (f64, bits)
     private func bitsOf(value: f32)->u64   => cast #bit (u32, value)
     private func bitsOf(value: f64)->u64   => cast #bit (u64, value)
+}
+
+// Copies 8-byte words, for sizes too small to call something.
+#[Swag.Inline]
+private func copyWords(destination, source, count: u64)
+{
+    let into = cast([*] u64, destination)
+    let from = cast([*] const u64, source)
+    for i in count
+    {
+        into[i] = from[i]
+    }
+}
+
+// Divides signed numbers that leave `unused` high bits. The machine refuses the most negative value over -1,
+// where the IR wraps.
+private func divideSigned(left, right: u64, unused: u8)->u64
+{
+    let dividend = signed64(left << unused) >> unused
+    let divisor  = signed64(right << unused) >> unused
+    let quotient = divisor == -1 ? 0 - #wrap dividend : dividend / divisor
+    return (cast #bit (u64, quotient) << unused) >> unused
+}
+
+private func remainderSigned(left, right: u64, unused: u8)->u64
+{
+    let dividend  = signed64(left << unused) >> unused
+    let divisor   = signed64(right << unused) >> unused
+    let remainder = divisor == -1 ? 0 : dividend % divisor
+    return (cast #bit (u64, remainder) << unused) >> unused
 }
 
 // Runs the atomic operation numbered `op` on the integer of `1 << size` bytes at `address`, and returns

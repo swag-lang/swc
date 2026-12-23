@@ -588,6 +588,12 @@ func isExactLambda(body: *Body, outer: NodeId, type: TypeId)->bool
     return isFallible == cast(bool, record.flags & .Fail) and (record.kind == .Closure) == (kind == .ClosureExpr)
 }
 
+// Returns whether an expression is a function value that states that it can fail.
+func isFallibleLambda(body: *Body, node: NodeId)->bool
+{
+    return isLambda(body, node) and body.tree().node(insideParens(body.tree(), node)).flags & NodeFlag.FuncFallible != 0
+}
+
 // Returns whether an expression is a function value.
 func isLambda(body: *Body, node: NodeId)->bool
 {

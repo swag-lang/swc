@@ -19,14 +19,16 @@ struct SafetyOptions
 // Configures [[Compiler.lowerSources]].
 struct LoweringOptions
 {
-    public safety:     SafetyOptions           // Mistakes the code detects
-    public system:     Swag.TargetOs = #os     // Value of `#os`
-    public hasTests:   bool = true             // Check the `#test` functions; they are left out without it
-    public needsStart: bool                    // Without `#test` nor `#main`, leave out `#init` and `#drop`
-    public modules:    [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
-    public isDevmode:  bool                    // The allocator of the program looks for its mistakes
-    public isRuntime:  bool                    // The sources are those of the runtime, which declare all that others find in it
-    public context:    u64                     // First argument given to the host functions behind `Swag.print`
+    public safety:        SafetyOptions                      // Mistakes the code detects
+    public system:        Swag.TargetOs = #os                // Value of `#os`
+    public hasTests:      bool          = true               // Check the `#test` functions; they are left out without it
+    public needsStart:    bool                               // Without `#test` nor `#main`, leave out `#init` and `#drop`
+    public modules:       [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
+    public isDevmode:     bool                               // The allocator of the program looks for its mistakes
+    public configuration: string        = "devmode"          // Value of `#cfg`
+    public isFile:        bool                               // The program has a process of its own, or shares one that expects it
+    public isRuntime:     bool                               // The sources are those of the runtime, which declare all that others find in it
+    public context:       u64                                // First argument given to the host functions behind `Swag.print`
 }
 
 // Gives one parsed source to [[Compiler.lowerSources]].
@@ -54,6 +56,7 @@ enum EntryKind: u8
     Run      // `#run`, before the program starts
     Init     // `#init`, when the program starts, then `#premain`
     Drop     // `#drop`, when the program ends
+    Stop     // What follows them when the code of the program goes away before the process ends
     Need     // `#init` of a module that another one needs, before any `#run`
 }
 
@@ -100,6 +103,7 @@ enum RuntimeCall: u8
 private const LimitsText = """
 namespace Swag
 {
+    var __isInterpreted: u64
     enum TargetOs { Windows, Linux }
     enum TargetArch { X86_64 }
     enum CompilerCommand { Test, Format, Build }
@@ -306,12 +310,14 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     var program: Semantic.Program
     var result:  LoweredProgram
     program.clear()
-    program.checks     = Semantic.checksOf(options.safety)
-    program.context    = options.context
-    program.system     = options.system
-    program.hasTests   = options.hasTests
-    program.hasRuntime = options.isRuntime
-    program.isDevmode  = options.isDevmode
+    program.checks        = Semantic.checksOf(options.safety)
+    program.context       = options.context
+    program.system        = options.system
+    program.hasTests      = options.hasTests
+    program.isFile        = options.isFile
+    program.hasRuntime    = options.isRuntime
+    program.isDevmode     = options.isDevmode
+    program.configuration = options.configuration
 
     // The limits come first, so that declaring them again is an error in the source that does it.
     var base = 0_u32
@@ -335,7 +341,14 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
                                         sources.count != 0 and
                                         not options.isRuntime
     {
-        program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", unit.syntax.diagnostics.items[0].message})
+        let what  = ref unit.syntax.diagnostics.items[0]
+        let place = (cast #unconst (*SourceFile, unit.source)).locationOf(what.start)
+        program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", Format.toString("%:%: %", unit.source.path, place.line, what.message)})
+    }
+
+    if program.library.contextUnit != 0
+    {
+        result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(ref program, program.isFile ? "__startProgram" : "__startHosted")})
     }
 
     for ref info in program.functions
@@ -374,10 +387,15 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     {
         // Nothing starts or ends in a module without test: only what runs at compile time does.
         let entries = #move result.entries
-        for entry in entries where entry.kind == .Run
+        for entry in entries where entry.kind == .Run or entry.kind == .Need
         {
             result.entries.add(entry)
         }
+    }
+
+    if program.library.contextUnit != 0
+    {
+        result.entries.add(LoweredEntry{.Stop, Semantic.runtimeEntry(ref program, program.isFile ? "__stopProgram" : "__stopHosted")})
     }
 
     for ref source in sources

@@ -474,3 +474,95 @@
            }"""
     expectOutput(source, "541.50000000true5")
 }
+
+// The type of a pointer that a function returns says where a short name is.
+#test
+{
+    let source =
+        """struct Button
+           {
+               n: s32
+           }
+           var g_Button: Button
+           impl Button
+           {
+               func createAt(n: s32)->*Button
+               {
+                   g_Button.n = n
+                   return ref g_Button
+               }
+
+               func create()->*Button
+               {
+                   return .createAt(4)
+               }
+           }
+           #main { Swag.print(Button.create().n, "\\n") }"""
+    expectOutput(source, "4\n")
+}
+
+#test
+{
+    let source =
+        """func next()->s32 { global var n = 10
+            n += 1
+            return n }
+           func each!{T}()->s32 { global var n: s32
+            n += 1
+            return n }
+           #main { discard next()
+            Swag.print(next(), " ", next(), " ")
+            Swag.print(each!{s32}(), each!{s32}(), each!{u8}(), " ")
+            scope { global var a, b: s32 = 2
+             a += b
+             Swag.print(a, b) } }"""
+    expectOutput(source, "12 13 121 42")
+}
+
+#test
+{
+    let source =
+        """func f()->s32
+           {
+               global var c = 1
+               func g()->s32 { c += 1; return c }
+               let h = func()->s32 => c * 10
+               return g() + h()
+           }
+           #main { Swag.print(f(), " ", f()) }"""
+    expectOutput(source, "22 33")
+}
+
+#test
+{
+    let source =
+        """func f() { global let c = 3
+            c = 4 }
+           #main { f() }"""
+    let expected =
+        """2:2 sema_err_assign_to_let: cannot assign to 'let' variable 'c'; [help] declare it with 'var' if reassignment is needed
+           1:23 sema_note_let_variable_declared_here: 'let' variable 'c' is declared here"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct T { x: s32 }
+           func twice(a: s32)->s32 => a * 2
+           impl T { mtd g()->s32 => .twice(3) }
+           #main { var t: T
+            Swag.print(t.g(), t.twice(4)) }"""
+    expectOutput(source, "68")
+}
+
+#test
+{
+    let source =
+        """#main { Swag.print("a")
+            { let a = 2
+             Swag.print(a) } }"""
+    let expected =
+        """2:2 sema_err_block_after_call_not_code: cannot pass this block to the preceding call, because the call takes no trailing code block; [help] write 'scope { ... }' to open a scope"""
+    expectMessages(source, expected)
+}

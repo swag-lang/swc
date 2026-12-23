@@ -379,6 +379,25 @@ func own(body: *Body, place: Operand)->Operand
     return result
 }
 
+// Ends a value without name before its statement does, unless it already belongs to something else.
+func endNow(body: *Body, value: Operand)
+{
+    for i in reversed(body.defers.count)
+    {
+        let item = ref body.defers[i]
+        if item.kind == .Temporary and
+           not item.isCancelled and
+           item.place.first == value.first and
+           item.place.bits == value.bits and
+           item.place.type == value.type
+        {
+            item.isCancelled = true
+            endTemporary(body, item)
+            return
+        }
+    }
+}
+
 // Forgets the end of a value without name, whose content now belongs to something else.
 func release(body: *Body, value: Operand)
 {
@@ -421,7 +440,7 @@ func finishTemporaries(body: *Body, count: u64)
         let item = body.defers[i]
         if item.kind == .Temporary and not item.isCancelled
         {
-            emitHook(body, .Drop, item.place)
+            endTemporary(body, ref item)
         }
     }
 
@@ -437,6 +456,114 @@ func finishTemporaries(body: *Body, count: u64)
     }
 
     body.defers.resize(kept)
+}
+
+// Ends a value without name, on the paths that built it.
+func endTemporary(body: *Body, item: *const Deferred)
+{
+    if item.guard == NoValue or body.builder.isDead
+    {
+        emitHook(body, .Drop, item.place)
+        return
+    }
+
+    let builder = ref body.builder
+    let isBuilt = builder.addBlock()
+    let after   = builder.addBlock()
+    builder.branch(item.guard, isBuilt, after)
+    builder.begin(isBuilt)
+
+    // The instruction that computed the address is on the path that built the value.
+    builder.repeatAddress(item.place.first, 0)
+    emitHook(body, .Drop, item.place)
+    builder.begin(after)
+}
+
+// Takes away the values without name built since there were `count` entries, for [[joinTemporaries]].
+func takeTemporaries(body: *Body, count: u64)->Array!{Deferred}
+{
+    var result: Array!{Deferred}
+    var place  = count
+    for i in count until body.defers.count
+    {
+        let item = body.defers[i]
+        if item.kind != .Temporary
+        {
+            body.defers[place] = item
+            place += 1
+        }
+        else if not item.isCancelled
+        {
+            result.add(item)
+        }
+    }
+
+    body.defers.resize(Math.min(place, body.defers.count))
+    return result
+}
+
+// Joins two paths, whose values without name end with the statement as the others do: what both paths
+// give can refer to them.
+//
+// The code of the second path ends here, and the first one goes to `firstEnd`. The code that follows is
+// in `after`.
+func joinTemporaries(body: *Body, first, second: *Array!{Deferred}, firstEnd, after: u32)
+{
+    let builder      = ref body.builder
+    let firstGuards  = newGuards(body, first)
+    let secondGuards = newGuards(body, second)
+    writeGuards(body, second, ref secondGuards, true)
+    writeGuards(body, first, ref firstGuards, false)
+    builder.jump(after)
+    builder.begin(firstEnd)
+    writeGuards(body, first, ref firstGuards, true)
+    writeGuards(body, second, ref secondGuards, false)
+    builder.begin(after)
+    addGuarded(body, first, ref firstGuards)
+    addGuarded(body, second, ref secondGuards)
+}
+
+// Makes a guard for each item. Those that a path always builds share one.
+private func newGuards(body: *Body, items: *const Array!{Deferred})->Array!{IrValue}
+{
+    var result: Array!{IrValue}
+    var shared = NoValue
+    for ref item in items
+    {
+        if item.guard != NoValue or shared == NoValue
+        {
+            let guard = body.builder.newValue(.I8)
+            shared = item.guard == NoValue ? guard : shared
+            result.add(guard)
+        }
+        else
+        {
+            result.add(shared)
+        }
+    }
+
+    return result
+}
+
+private func writeGuards(body: *Body, items: *const Array!{Deferred}, guards: *const Array!{IrValue}, isBuilt: bool)
+{
+    var last = NoValue
+    for ref item, i in items where guards[i] != last
+    {
+        last = guards[i]
+        let isKnown = not isBuilt or item.guard == NoValue
+        body.store(Operand.value(Native.Bool, last), isKnown ? Operand.boolean(isBuilt) : Operand.value(Native.Bool, item.guard))
+    }
+}
+
+private func addGuarded(body: *Body, items: *Array!{Deferred}, guards: *const Array!{IrValue})
+{
+    for i in items.count
+    {
+        var guarded = deref ref items[i]
+        guarded.guard = guards[i]
+        body.defers.add(guarded)
+    }
 }
 
 // Takes away what must run for the values built since there were `count` entries, because the code
@@ -695,7 +822,7 @@ func evaluateWith(body: *Body, node: NodeId, expected: TypeId, modifiers: u16)->
         return evaluateGiven(body, node, expected)
     }
 
-    var result = evaluateMove(body, node, expected)
+    var result = evaluateMove(body, node, expected, true)
     result.flags |= modifiers & NodeModifier.Relocate != 0 and result.flags & .Moved ? .Relocated : .Zero
     return result
 }
@@ -710,7 +837,9 @@ func isMoveWord(body: *Body, node: NodeId)->bool
 }
 
 // Evaluates what follows `#move`, and marks it for its next use to take.
-private func evaluateMove(body: *Body, node: NodeId, expected: TypeId)->Operand
+//
+// A value that was just computed can only be moved where a variable starts or changes, as the whole of it.
+private func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole = false)->Operand
 {
     var value = evaluateGiven(body, node, expected)
     if value.isError() or value.flags & .Owned
@@ -718,7 +847,7 @@ private func evaluateMove(body: *Body, node: NodeId, expected: TypeId)->Operand
         return value
     }
 
-    if value.flags & .Temporary and value.kind == .Place and value.local == 0
+    if not isWhole and value.flags & .Temporary and value.kind == .Place and value.local == 0
     {
         return body.reject(.SemaErrTakeAddressNotLvalue, node)
     }

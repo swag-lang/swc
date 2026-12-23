@@ -927,3 +927,69 @@
             Swag.print("|") }"""
     expectOutput(source, "2|c1 |c3 |~3 ~1 ~3 E ")
 }
+
+// What a path builds ends with the statement when its value can refer to it, on this path only.
+#test
+{
+    let source =
+        """struct R { id: s32 }
+           impl R {
+            mtd opDrop() { Swag.print("~", .id, " ")
+             .id = -.id }
+            mtd const view()->*const s32 => ref .id
+            mtd const mine(isThere: bool)->maybe *const R => isThere ? me : null
+            mtd const beside(other: *const s32, isThere: bool)->maybe *const R => isThere and deref other != 0 ? me : null
+           }
+           func make(id: s32)->R { return {id: id} }
+           func show(p: *const s32)->s32 { Swag.print("=", deref p, " ")
+            return deref p }
+           func pick(p: maybe *const s32, isThere: bool)->maybe *const s32 => isThere ? p : null
+           func choose(b: bool)->R => b ? make(50) : make(show(make(51).view()) + 1)
+           #main {
+            for i in 2 {
+             let b = i == 0
+             discard show(b ? make(1).view() : make(2).view())
+             discard show(pick(make(10).view(), b) orelse make(11).view())
+             discard show(make(30).mine(true)?.beside(make(31).view(), b)?.view() orelse make(32).view())
+             let n = make(40).mine(b)?.beside(make(41).view(), true)?.id orelse 7
+             Swag.print("n", n, " ")
+             let c = choose(b)
+             Swag.print("c", c.id, " ")
+            }
+           }"""
+    expectOutput(source, "=1 ~1 =10 ~10 =30 ~31 ~30 ~41 ~40 n40 c50 ~50 =2 ~2 =11 ~11 ~10 =32 ~32 ~31 ~30 ~40 n7 =51 ~51 c52 ~52 ")
+}
+
+// What a call that can fail gives can be moved into a variable.
+#test
+{
+    let source =
+        """struct Part
+           {
+               n: s32
+           }
+           impl Part
+           {
+               mtd opDrop()
+               {
+                   Swag.print("drop", .n, " ")
+               }
+           }
+           struct Refused {}
+           func make(n: s32)->Part fail
+           {
+               if n > 5
+               {
+                   fail Refused{}
+               }
+
+               return Part{n}
+           }
+           #main
+           {
+               var part = #move expect make(3)
+               part = #move expect make(4)
+               Swag.print(part.n, "\\n")
+           }"""
+    expectOutput(source, "drop3 4\ndrop4 ")
+}

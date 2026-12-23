@@ -46,6 +46,33 @@ private func isVectorized(module: *const IrModule, contractFloats = false)->bool
     return body.vectorLoops.count != 0
 }
 
+// The scalar loop after the vectors is aligned as the other ones: a short loop spends its time there.
+#test
+{
+    var module: IrModule
+    buildLoop(ref module, 4, func(b, offset)
+    {
+        let address = b.op(.Add, .I64, 0, offset)
+        b.store(.I32, address, b.op(.Add, .I32, b.op(.Load, .I32, address), b.integer(.I32, 3)))
+    })
+
+    var body: X64.Body
+    body.build(ref module, 0)
+    Swag.require(body.vectorLoops.count == 1)
+    var loops: u32
+    for block, i in body.blocks
+    {
+        let last = body.insts[block.end - 1]
+        if last.op == .Branch and (last.a == i or last.b == i)
+        {
+            loops += 1
+            Swag.require(block.isLoop)
+        }
+    }
+
+    Swag.require(loops == 2)
+}
+
 // Fused operations, in one direction and the other, with a rounding less only when the options allow it.
 #test
 {

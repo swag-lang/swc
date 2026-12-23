@@ -40,6 +40,7 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
         else if mode == cast(u32, cast(u8, GlobalMode.Namespace))
         {
             parent = openNamespaces(program, unit, parent, tree.childList(child, Slot.CompilerGlobal.Name))
+            program.units[unit].place = parent
         }
         else if mode == cast(u32, cast(u8, GlobalMode.Attributes))
         {
@@ -310,14 +311,60 @@ private func isCondition(program: *Program, item: Postponed)->bool
     return kind == .CompilerIf or kind == .CompilerSwitch or kind == .File
 }
 
-// Applies the implementation blocks postponed from the place `first`, which only a library adds.
+// Applies the statements postponed from the place `first`, which only a library adds.
+//
+// A condition can declare what an implementation block uses, so it goes first. What is only checked goes last.
+// A condition whose outcome depends on one that is being applied waits for the statements around.
 func collectBlocks(program: *Program, first: u64)
 {
-    while program.postponed.count > first
+    var tried: Array!{u64}
+    for
     {
-        let item = program.postponed.popBack()
-        Swag.assert(isBlock(program, item))
-        collectImpl(program, item)
+        var chosen = Swag.U64.Max
+        var rank   = 3
+        for i in first until program.postponed.count
+        {
+            let item = program.postponed[i]
+            let next = isCondition(program, item) ? 0 : isBlock(program, item) ? 1 : 2
+            if next < rank and item.state == .Waiting and (next != 0 or not tried.contains(i))
+            {
+                chosen = i
+                rank   = next
+            }
+        }
+
+        if chosen == Swag.U64.Max
+        {
+            break
+        }
+
+        if rank == 1
+        {
+            let item = program.postponed[chosen]
+            program.postponed[chosen].state = .Done
+            collectImpl(program, item)
+            continue
+        }
+
+        if rank == 0
+        {
+            tried.add(chosen)
+        }
+
+        applyPostponed(program, chosen)
+    }
+
+    for i in reversed(program.postponed.count)
+    {
+        if i < first
+        {
+            break
+        }
+
+        if program.postponed[i].state == .Done
+        {
+            program.postponed.removeAt(i)
+        }
     }
 }
 
@@ -331,7 +378,13 @@ private func openNamespaces(program: *Program, unit: u32, parent: SymbolId, name
     var result = parent
     for token in names
     {
-        let name  = program.nameOf(unit, token)
+        let name = program.nameOf(unit, token)
+        if program.units[unit].isOwn and result != RootSymbol and program.symbols[result].name == name
+        {
+            // The sources of the runtime are read inside its namespace, which they open again.
+            continue
+        }
+
         let known = program.find(result, name)
         if known != 0 and program.symbols[known].kind == .Namespace
         {
@@ -386,14 +439,10 @@ func collectAll(program: *Program, unit: u32, parent: SymbolId, children: [..] c
 private func collect(program: *Program, unit: u32, parent: SymbolId, node, before: NodeId, traits: Traits)
 {
     let tree = program.treeOf(unit)
-    if program.library.isMerging and (tree.kindOf(node) == .EnumDecl or tree.kindOf(node) == .Impl)
+    if program.library.isMerging and tree.kindOf(node) == .Impl or program.units[unit].isOwn and tree.kindOf(node) == .EnumDecl and program.find(parent, program.nameOf(unit, tree.child(node, Slot.EnumDecl.Name))) != 0
     {
         // Every program has the types that the code of the compiler uses.
-        let token = tree.kindOf(node) == .EnumDecl ? tree.child(node, Slot.EnumDecl.Name) : NoToken
-        if token == NoToken or program.find(parent, program.nameOf(unit, token)) != 0
-        {
-            return
-        }
+        return
     }
 
     var item = Symbol{parent: parent, unit: unit, node: node, isPrivate: traits.isPrivate, isPublic: traits.isPublic, attributes: traits.attributes}
@@ -938,6 +987,12 @@ private func collectImpl(program: *Program, item: Postponed)
     }
 
     let owner = kind == .Struct ? program.types.structOf(type).symbol : program.types.enumOf(type).symbol
+    if program.symbols[owner].unit == 0 and program.units[item.unit].isOwn and item.unit != 0
+    {
+        // Every program has its own form of the types that the code of the compiler uses.
+        return
+    }
+
     addImplementation(program, owner, item.unit)
     let place = last != 0 ? addInterfaceImpl(program, owner, item) : owner
     if place == 0
@@ -1219,12 +1274,7 @@ private func resolveVariable(program: *Program, id: SymbolId)
     }
     else if typeNode == 0 or type != Native.Invalid
     {
-        value = evaluateInitial(ref body, init, type, symbol.name)
-        if not isConst
-        {
-            value = settle(ref body, value, init)
-        }
-
+        value = settle(ref body, evaluateInitial(ref body, init, type, symbol.name), init)
         value = requireKnown(ref body, value, init)
         if type == Native.Invalid
         {
@@ -1542,6 +1592,16 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
                 collectFields(body, [branch], fields, model)
             }
 
+        case .CompilerSwitch:
+            let branch = chooseSection(body, child)
+            if branch != 0
+            {
+                collectFields(body, [branch], fields, model)
+            }
+
+        case .CompilerDiagnostic:
+            checkCompilerDiagnostic(body, child)
+
         case .TopLevelBlock, .AggregateBody:
             collectFields(body, tree.listOf(child, 0), fields, model)
 
@@ -1663,7 +1723,8 @@ func defaultOf(body: *Body, type: TypeId)->u32
     var isZero = true
     for i in layout.fieldCount
     {
-        isZero = isZero and not holdsDefaults(body, program.types.fields[layout.firstField + i].type)
+        let field = ref program.types.fields[layout.firstField + i]
+        isZero = isZero and field.start == NoValue and not holdsDefaults(body, field.type)
     }
 
     if isZero
@@ -1676,6 +1737,12 @@ func defaultOf(body: *Body, type: TypeId)->u32
     for i in layout.fieldCount
     {
         let field = deref ref program.types.fields[layout.firstField + i]
+        if field.start != NoValue
+        {
+            program.copyData(offset + field.offset, field.start, program.types.sizeOf(field.type))
+            continue
+        }
+
         writeDefault(body, field.type, offset + field.offset, NoToken)
     }
 
@@ -1812,8 +1879,53 @@ private func resolveEnum(program: *Program, index: u32)
     }
 
     program.types.enums[index].firstMember = cast(u32, program.types.members.count)
-    for child in children
+    var waiting: Array!{NodeId}
+
+    func open(waiting: *Array!{NodeId}, list: [..] const u32)
     {
+        for item in reversed(list)
+        {
+            waiting.add(item)
+        }
+    }
+
+    open(ref waiting, children)
+    while waiting.count != 0
+    {
+        let child = waiting.popBack()
+        switch tree.kindOf(child)
+        {
+        case .CompilerDiagnostic:
+            checkCompilerDiagnostic(ref body, child)
+            continue
+
+        case .CompilerIf:
+            let isMet  = evaluateStaticCondition(ref body, tree.child(child, Slot.CompilerIf.Condition))
+            let branch = tree.child(child, isMet ? Slot.CompilerIf.Then : Slot.CompilerIf.Else)
+            if branch != 0
+            {
+                waiting.add(branch)
+            }
+
+            continue
+
+        case .CompilerSwitch:
+            let branch = chooseSection(ref body, child)
+            if branch != 0
+            {
+                waiting.add(branch)
+            }
+
+            continue
+
+        case .TopLevelBlock, .AggregateBody, .EnumBody:
+            open(ref waiting, tree.listOf(child, 0))
+            continue
+
+        default:
+            break
+        }
+
         var item  = child
         var given = Attributes{checks: body.checks, warnings: body.warnings}
         while tree.kindOf(item) == .AttributeList

@@ -97,3 +97,34 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     let actual = work.run("run -w w -m one")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "right\nrun ok: jit\n"), actual.toString())
 }
+
+// The functions that a source gives to a type of another namespace see the names of the namespace of that source.
+//
+// What a source lends to itself comes before what the others lend to it.
+#test
+{
+    const Project = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
+    var work: DriverWorkspace
+    work.add("m/module.swg", Project)
+    work.add("m/src/shape.swg", "#global namespace Shapes\nfunc size()->s32 => 1\nstruct Shape { n: s32 }\n")
+    work.add("m/src/paint.swg", "#global namespace Paint\nusing Shapes\nfunc tint()->s32 => 2\nimpl Shapes.Shape { mtd paint()->s32 => .n + tint() }\n")
+    work.add("m/src/other.swg", "#global namespace Other\nusing Paint\nfunc size()->s32 => 5\n")
+    work.add("m/src/main.swg", "using Shapes\nfunc total()->s32 => size()\n#main { let shape = Shape{4}\n Swag.print(shape.paint(), total(), \"\\n\") }\n")
+    let ran = work.run("run -mf m")
+    Swag.require(Utf8.contains(cast([..] const u8, ran), "61\nrun ok: jit"), ran.toString())
+}
+
+// A module does not show its namespaces that have nothing for the others, so that they hide no name there.
+#test
+{
+    var work: DriverWorkspace
+    work.add("w/modules/base/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.moduleNamespace = \"Base\"\n}\n")
+    work.add("w/modules/base/src/a.swg", "namespace Shown { public func one()->s32 => 1 }\nnamespace Hidden { internal func two()->s32 => 2 }\n")
+    work.add("w/modules/top/module.swg", "#import(\"base\")\n")
+    work.add("w/modules/top/src/a.swg", "using Base\nfunc one()->s32 => Shown.one()\n")
+    let shown = work.run("sema -w w -m top")
+    Swag.require(Utf8.contains(cast([..] const u8, shown), "exit 0\n"), shown.toString())
+    work.add("w/modules/top/src/a.swg", "using Base\nfunc two()->s32 => Hidden.two()\n")
+    let hidden = work.run("sema -w w -m top")
+    Swag.require(Utf8.contains(cast([..] const u8, hidden), "error[sema_err_unknown_symbol]: unknown name 'Hidden'"), hidden.toString())
+}

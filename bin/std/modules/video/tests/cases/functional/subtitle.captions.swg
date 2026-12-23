@@ -28,7 +28,7 @@ func requireCues(track: *const Subtitle.Track, name: string, expected: [..] cons
 // a roll-up one and two digital services share them.
 #test
 {
-    for name in ["generated-ts-captions-avc.ts", "generated-ts-captions-hevc.ts", "generated-ts-captions-mpeg2.ts", "generated-captions.m2v", "generated-captions.h264", "generated-captions.hevc"]
+    for name in ["generated-ts-captions-avc.ts", "generated-ts-captions-hevc.ts", "generated-ts-captions-mpeg2.ts", "generated-ts-captions-vc1.ts", "generated-captions.m2v", "generated-captions.h264", "generated-captions.hevc"]
     {
         let reader = expect Reader.open(videoFixturePath(name))
         Swag.require(reader.frameCount() == 99 and reader.pictureSubtitleTrackCount() == 0)

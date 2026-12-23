@@ -142,10 +142,14 @@ struct Frame
     isHalf:      [2] bool     // The vectors of a field count half samples.
     refDistance: s32
     isReduced:   bool     // The samples are coded over half their range.
+    resolution:  u32      // Bit 0 says that the planes have half the width, and bit 1 half the height.
     lumaRange:   u32      // Multiplier of the samples to show in eighths, or zero.
     chromaRange: u32
     matrix:      YuvMatrix
 }
+
+// Returns `count` macroblocks, or as many as half their samples take, section 8.1.1.3.
+func halvedCount(count: u64, isHalved: u32)->u64 => isHalved ? (count + 1) / 2 : count
 
 impl Frame
 {
@@ -158,10 +162,11 @@ impl Frame
     mtd const vectorBase(isBottomField: bool)->u64 => isBottomField ? .fieldRows() * .columns * 4 : 0
 
     // Sizes the picture for a sequence and forgets what it held.
-    mtd prepare(sequence: *const Sequence)
+    mtd prepare(sequence: *const Sequence, resolution: u32)
     {
-        .columns = sequence.macroblockColumns()
-        .rows    = sequence.macroblockRows()
+        .resolution = resolution
+        .columns    = halvedCount(sequence.macroblockColumns(), resolution & 1)
+        .rows       = halvedCount(sequence.macroblockRows(), resolution >> 1)
         let rows = .fieldRows() * 2
         for ref plane, index in .planes
         {
@@ -184,6 +189,9 @@ impl Frame
         .refDistance = 0
         .isReduced   = false
     }
+
+    mtd const hasSizeOf(other: *const Frame)->bool
+        => .width == other.width and .height == other.height and .resolution == other.resolution
 
     // Makes the picture grey, for a stream whose pictures refer to one it lacks.
     mtd fill()
@@ -294,6 +302,42 @@ impl Frame
     }
 
     private mtd const writePlane(plane: u64, target: [*] u8, width, height: u64, range: u32)
+    {
+        if not .resolution
+        {
+            .copyPlane(plane, target, width, height, range)
+            return
+        }
+
+        let isNarrow    = .resolution & 1 != 0
+        let isShort     = .resolution & 2 != 0
+        let codedWidth  = isNarrow ? (width + 1) / 2 : width
+        let codedHeight = isShort ? (height + 1) / 2 : height
+        var coded: Array!{u8}
+        coded.resize(codedWidth * codedHeight)
+        .copyPlane(plane, coded.storage(), codedWidth, codedHeight, range)
+
+        // The samples stand over the even columns, and between two rows, figure 160.
+        for y in height
+        {
+            let row   = isShort ? y / 2 : y
+            let other = isShort ? (y & 1 ? Math.min(row + 1, codedHeight - 1) : row - Math.min(row, 1)) : row
+            let near  = coded.storage() + row * codedWidth
+            let far   = coded.storage() + other * codedWidth
+            let line  = target + y * width
+            for x in width
+            {
+                let left  = isNarrow ? x / 2 : x
+                let right = isNarrow and x & 1 ? Math.min(left + 1, codedWidth - 1) : left
+                let above = cast(u32, near[left]) + near[right]
+                let below = cast(u32, far[left]) + far[right]
+                line[x] = cast(u8, (above * 3 + below + 4) >> 3)
+            }
+        }
+    }
+
+    // Copies the coded part of a plane that covers `width` and `height`, in its full range.
+    private mtd const copyPlane(plane: u64, target: [*] u8, width, height: u64, range: u32)
     {
         for row in height
         {

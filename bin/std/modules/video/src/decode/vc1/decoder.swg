@@ -1,6 +1,6 @@
 //! Format: VC-1 (SMPTE ST 421) decoder component.
-//! Supported: The pictures of the simple, main and advanced profiles, whole or cut into slices, progressive or interlaced.
-//! Not supported: Pictures coded at a smaller size than their sequence, and beta versions of the format.
+//! Supported: The pictures of the simple, main and advanced profiles, whole or cut into slices, progressive or interlaced, those coded at half their size included.
+//! Not supported: Beta versions of the format.
 //! Role: This file owns decoder state, the units of a coded picture, and the pictures that others refer to.
 //
 #global namespace Vc1
@@ -244,11 +244,6 @@ impl PictureDecoder
             .header.rounding = 1 - rounding
         }
 
-        if .header.resolution
-        {
-            fail UnsupportedFormatError{"WMV9 picture is coded at a smaller size than its sequence, which is not supported"}
-        }
-
         if not .beginFrame()
         {
             return false
@@ -363,7 +358,7 @@ impl PictureDecoder
             return false
         }
 
-        .current.prepare(ref .sequence)
+        .current.prepare(ref .sequence, .anchorNew.resolution)
         .current.copyFrom(ref .anchorNew)
         .header.kinds[0]    = .Predicted
         .header.refDistance = 0
@@ -388,11 +383,11 @@ impl PictureDecoder
             return false
         }
 
-        // A sequence that changes its size starts with a picture that refers to no other one.
-        .current.prepare(ref .sequence)
-        for anchor in [ref .anchorOld, ref .anchorNew] where anchor.width != .current.width or anchor.height != .current.height
+        // A sequence that changes its size, or that of its samples, starts with a picture that refers to no other one.
+        .current.prepare(ref .sequence, .header.resolution)
+        for anchor in [ref .anchorOld, ref .anchorNew] where not anchor.hasSizeOf(ref .current)
         {
-            anchor.prepare(ref .sequence)
+            anchor.prepare(ref .sequence, .header.resolution)
             anchor.fill()
         }
 

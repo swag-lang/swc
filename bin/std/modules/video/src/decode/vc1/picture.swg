@@ -62,7 +62,7 @@ struct PictureHeader
     topFirst:    bool = true
     isReduced:   bool     // The samples are coded over half their range.
     rounding:    s32
-    resolution:  u32     // The horizontal then the vertical halving, table 38.
+    resolution:  u32     // Bit 0 halves the width and bit 1 the height, table 38. It holds up to the next intra picture.
     refDistance: s32
     numerator:   s32     // BFRACTION.
     denominator: s32
@@ -139,9 +139,12 @@ impl PictureHeader
         }
 
         try .readQuantizer(bits, sequence)
-        .range      = sequence.extendedMotion ? readUnary(bits, 3) : 0
-        .resolution = 0
-        if .kind != .Bidirectional and .kind != .BidirectionalIntra and sequence.resizes
+        .range = sequence.extendedMotion ? readUnary(bits, 3) : 0
+        if not sequence.resizes
+        {
+            .resolution = 0
+        }
+        else if .kind != .Bidirectional and .kind != .BidirectionalIntra
         {
             .resolution = bits.read(2)
         }
@@ -347,8 +350,8 @@ impl PictureHeader
     // Reads the motion, the transforms and the coding sets.
     private mtd readTools(bits: *BitReader, sequence: *const Sequence, tables: *const CodeTables) fail
     {
-        let width  = sequence.macroblockColumns()
-        let rows   = sequence.macroblockRows()
+        let width  = halvedCount(sequence.macroblockColumns(), .resolution & 1)
+        let rows   = halvedCount(sequence.macroblockRows(), .resolution >> 1)
         let height = .coding == .Field ? (rows + 1) / 2 : rows
         .changes      = [{}, {}]
         .mode         = .One

@@ -165,7 +165,7 @@ func initialize(body: *Body, target: Operand)
     if record.kind == .Struct or record.kind == .Record
     {
         let source = defaultOf(body, target.type)
-        if source != NoValue
+        if source != NoValue and holdsDefaults(body, target.type)
         {
             body.store(target, Operand.data(target.type, source))
             return
@@ -192,7 +192,13 @@ func holdsDefaults(body: *Body, type: TypeId)->bool
         return holdsDefaults(body, record.element)
     }
 
-    return (record.kind == .Struct or record.kind == .Record) and defaultOf(body, type) != NoValue
+    if record.kind != .Struct and record.kind != .Record
+    {
+        return false
+    }
+
+    let source = defaultOf(body, type)
+    return source != NoValue and not body.program.isZeroData(source, record.size)
 }
 
 func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand

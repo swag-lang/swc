@@ -31,6 +31,7 @@ struct VectorLowering
         plans:         Array!{LoadPlan}
         absorbed:      Array!{bool}         // Extensions that a load does
         moved:         Array!{u32}          // New index of each operation
+        fetches:       Array!{u32}          // For the first operations that share a `Fetch`, its new index
         ops:           Array!{VectorOp}     // The new operations
         first:         u32                  // Index of the first one in the body
         base:          u8                   // Size of the lanes that fill one register
@@ -53,6 +54,13 @@ impl VectorLowering
         .moved.clear()
         .moved.resize(.count)
         for ref index in .moved
+        {
+            deref index = NoValue
+        }
+
+        .fetches.clear()
+        .fetches.resize(.count)
+        for ref index in .fetches
         {
             deref index = NoValue
         }
@@ -131,7 +139,7 @@ private impl VectorLowering
             at = .old(at).a
         }
 
-        return .old(at).shape == .Load
+        return .old(at).shape == .Load and .old(at).c == NoValue
     }
 
     mtd chooseBase()
@@ -146,7 +154,7 @@ private impl VectorLowering
                 continue
             }
 
-            if op.shape == .Load
+            if op.shape == .Load and op.c == NoValue
             {
                 if .onlyExtension(i) == NoValue
                 {
@@ -167,17 +175,59 @@ private impl VectorLowering
             }
         }
 
+        if .hasOnlyHalves()
+        {
+            .base -= 1
+        }
+
         .isInterleaved = true
         for i in .first until .first + .count where .reads[i - .first] != 0
         {
-            let op     = .old(i)
-            let size   = sizeLog2(op.type)
-            let isWide = (op.shape == .Load or op.shape == .Store) and sizeLog2(op.from) > .base
-            if isWide or (op.shape == .Index and size != .base)
+            let op       = .old(i)
+            let size     = sizeLog2(op.type)
+            let isWide   = (op.shape == .Load or op.shape == .Store) and sizeLog2(op.from) > .base
+            let isMasked = (op.shape == .Load or op.shape == .Store) and op.c != NoValue and size > .base
+            if isWide or isMasked or (op.shape == .Index and size != .base)
             {
                 .isInterleaved = false
             }
         }
+    }
+
+    // Returns whether memory only holds elements of half the base size. A register then takes them whole,
+    // and packing undoes the order that extending gives.
+    mtd hasOnlyHalves()->bool
+    {
+        var isLoading, isStoring, hasSign: bool
+        for i in .first until .first + .count where .reads[i - .first] != 0
+        {
+            let op = .old(i)
+            switch op.shape
+            {
+            case .Load, .Store:
+                if sizeLog2(op.from) + 1 != .base or
+                   op.c != NoValue or
+                   (op.shape == .Load and op.type != op.from)
+                {
+                    return false
+                }
+
+                isLoading = isLoading or op.shape == .Load
+                isStoring = isStoring or op.shape == .Store
+
+            case .Widen:
+                hasSign = hasSign or op.isSigned
+
+            case .Pick, .Index, .Keep, .MulHigh:
+                return false
+
+            default:
+                break
+            }
+        }
+
+        // The sign takes one more operation, as much as a store saves.
+        return isLoading and (isStoring or not hasSign)
     }
 
     // Lets the loads extend what they read, as far as nothing needs the narrow lanes.
@@ -199,7 +249,7 @@ private impl VectorLowering
             plan.type     = op.type
             plan.isSigned = op.isSigned
             plan.max      = op.max
-            var at = .onlyExtension(i)
+            var at = op.c == NoValue ? .onlyExtension(i) : NoValue
             while at != NoValue
             {
                 let wide    = .old(at)
@@ -281,12 +331,25 @@ private impl VectorLowering
             case .Pick:
                 op.level         = sizeLog2(op.type) - .base
                 op.isInterleaved = .isInterleaved
+                .shareFetch(ref op)
 
             case .Index:
 
                 // Each step adds the number of iterations, known later. Nothing shares this constant.
                 op.b     = .add(VectorOp{shape: .Constant, type: op.type, scalar: 0})
                 op.level = sizeLog2(op.type) - .base
+
+            case .Binary:
+                let product = vectorCodeOf(.Mul, .I32)
+                if op.type == .I32 and
+                   op.code.opcode == product.opcode and
+                   op.code.map == product.map and
+                   .op(op.a).max <= 0x7FFF and
+                   .op(op.b).max <= 0x7FFF
+                {
+                    // The sum of the products of two halves, one of which is zero, takes half the time.
+                    op.code = VectorCode{.P66, .Op0F, PairSumWords}
+                }
 
             default:
                 break
@@ -312,6 +375,43 @@ private impl VectorLowering
         }
 
         return true
+    }
+
+    // Makes `pick` read the bytes that it shares with others, when there are some.
+    mtd shareFetch(pick: *VectorOp)
+    {
+        let first = pick.scalar
+        var least = Swag.U8.Max
+        var most  = 0_u8
+        var count = 0_u32
+        for i in .first until .first + .count where .reads[i - .first] != 0
+        {
+            let op = .old(i)
+            if op.shape == .Pick and op.scalar == first
+            {
+                least = Math.min(least, op.offset)
+                most  = Math.max(most, op.offset)
+                count += 1
+            }
+        }
+
+        pick.scalar = NoValue
+        if first == NoValue or count < 2
+        {
+            pick.offset = 0
+            return
+        }
+
+        pick.offset -= least
+        if .fetches[first - .first] == NoValue
+        {
+            var fetch = deref pick
+            fetch.shape  = .Fetch
+            fetch.offset = most - least
+            .fetches[first - .first] = .add(fetch)
+        }
+
+        pick.a = .fetches[first - .first]
     }
 
     // Finds how many registers `op` takes, which is the number that its operands take.

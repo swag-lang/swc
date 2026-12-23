@@ -54,9 +54,17 @@ internal struct Optimizer
     tests:      ConditionMerger
     ifs:        IfConverter
     rotator:    LoopRotator
+    unroller:   LoopUnroller
     indices:    IndexSimplifier
     mover:      LoopInvariantMover
+    carrier:    LoadForwarder
     copies:     CopyCoalescer
+    storer:     StoreCarrier
+    sinker:     AddressSinker
+    ranges:     RangeSplitter
+    threader:   JumpThreader
+    divisions:  DivisionMerger
+    reducer:    StrengthReducer
 
     arguments: Array!{IrValue}
 }
@@ -126,6 +134,11 @@ internal impl Optimizer
             }
         }
 
+        if level == .Full and .threadJumps(module, function)
+        {
+            changed = true
+        }
+
         if level == .Full and .rotateLoops(function)
         {
             changed = true
@@ -139,11 +152,24 @@ internal impl Optimizer
 
         if level == .Full
         {
+            .unrollLoops(module, function)
             .moveInvariants(module, function)
+            discard .divisions.run(function)
         }
 
         .graph.build(function)
         .copies.run(function, ref .graph)
+        if level == .Full
+        {
+            discard .sinker.run(function, ref .graph)
+        }
+
+        if level == .Full and hasFloatAcrossCall(function)
+        {
+            .graph.findLoops()
+            discard .ranges.run(function, ref .graph)
+        }
+
         .deadCode.run(function)
         .deadCode.compact(function)
     }
@@ -163,6 +189,7 @@ internal impl Optimizer
             .numberValues(module, function)
         }
 
+        // The numbering can leave blocks that nothing reaches.
         discard .cfg.run(function)
         .graph.build(function)
         if .inliner.unfold(function, index, ref .graph)
@@ -227,6 +254,28 @@ internal impl Optimizer
         return changed
     }
 
+    // A path that skips a test leaves the others with what the test tells.
+    mtd threadJumps(module: *IrModule, function: *IrFunction)->bool
+    {
+        const MaxRounds = 3
+        var changed = false
+        for MaxRounds
+        {
+            .graph.build(function)
+            if not .threader.run(function, ref .graph)
+            {
+                break
+            }
+
+            changed = true
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+
+        return changed
+    }
+
     mtd rotateLoops(function: *IrFunction)->bool
     {
         .graph.build(function)
@@ -240,6 +289,32 @@ internal impl Optimizer
         return true
     }
 
+    // Copying the turns of a loop tells how many the loops inside make.
+    mtd unrollLoops(module: *IrModule, function: *IrFunction)
+    {
+        const MaxRounds = 3
+        for MaxRounds
+        {
+            .graph.build(function)
+            .graph.findLoops()
+            if not .unroller.run(function, ref .graph)
+            {
+                return
+            }
+
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+
+            // The elements of a small array can be values now.
+            if .slots.run(function)
+            {
+                .numberValues(module, function)
+                discard .cfg.run(function)
+            }
+        }
+    }
+
     mtd moveInvariants(module: *IrModule, function: *IrFunction)
     {
         .graph.build(function)
@@ -248,6 +323,31 @@ internal impl Optimizer
         if .mover.run(function, ref .graph) or isSplit
         {
             // Computations that met before the same loop can now be the same.
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+
+        .graph.build(function)
+        .graph.findLoops()
+        if .carrier.run(function, ref .graph, ref .indices)
+        {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .storer.run(function, ref .graph, ref .indices)
+        {
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .reducer.run(function, ref .graph)
+        {
             .numberValues(module, function)
             discard .cfg.run(function)
         }

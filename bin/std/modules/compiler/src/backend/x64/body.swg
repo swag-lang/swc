@@ -114,6 +114,12 @@ enum InstForm: u8
     Mask          // `Eq` and `Ne`: compares `a & b` with zero
     Carry         // `Eq` and `Ne`: compares with zero the last bit that the shift before threw away
     SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
+    Rotate        // `Shl` and `ShrU`: the bits that go out come back on the other side
+    AndNot        // `And`: `~a & b`
+    Count         // `Select`: `b`, plus one when the condition `c` holds
+    LowHalf       // `And`: the low 32 bits of `a`
+    SwapBytes     // `Load`: the first byte is the highest one
+    Table         // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
 }
 
 // Holds one instruction being compiled.
@@ -173,16 +179,17 @@ struct Block
 // Holds what is known of one value. Positions count instructions from one; zero is the entry.
 struct ValueInfo
 {
-    type:    IrType
-    isParam: bool
-    isKept:  bool     // An address or a constant to hold in a register rather than compute again
-    remat:   bool     // Holds no register: it is computed again where it is used
-    dirty:   bool     // The register may hold rubbish above the type
-    defs:    u32      // Number of instructions that write it, plus one for a parameter
-    uses:    u32      // Number of operands that read it
-    lastDef: u32
-    lastRef: u32
-    depth:   u32     // Number of loops around its last definition
+    type:       IrType
+    isParam:    bool
+    isKept:     bool     // An address or a constant to hold in a register rather than compute again
+    remat:      bool     // Holds no register: it is computed again where it is used
+    givesFlags: bool     // A test reads the flags of the comparison that writes it
+    dirty:      bool     // The register may hold rubbish above the type
+    defs:       u32      // Number of instructions that write it, plus one for a parameter
+    uses:       u32      // Number of operands that read it
+    lastDef:    u32
+    lastRef:    u32
+    depth:      u32     // Number of loops around its last definition
 }
 
 // Collects the values an instruction reads.
@@ -221,18 +228,25 @@ struct Body
     vectorLoops: Array!{VectorLoop}     // The packs too, whose operations are in `packOps`
     packOps:     Array!{PackOp}
 
+    tables:       Array!{JumpTable}
+    tableEntries: Array!{u32}     // Blocks that the tables lead to
+
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
 
     private
     {
         vectorizer: Vectorizer
+        unroller:   Unroller
         packer:     Packer
+        switcher:   Switcher
+        combiner:   Combiner
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
         blockAt:    Array!{u32}
         first:      u32      // First instruction of the block being optimized
         depth:      u32      // Number of loops around it
+        tests:      Array!{u32}     // Tests of truth values, for [[repeatCompares]]
         dataBase:   u32      // Value that the last address in the module data comes from
         lastWrite:  u32      // Position of the last instruction that may write memory
         function:   u32      // Index of the function
@@ -256,6 +270,8 @@ impl Body
         .vectorOps.clear()
         .vectorLoops.clear()
         .packOps.clear()
+        .tables.clear()
+        .tableEntries.clear()
         .lastWrite = 0
 
         .arguments.add(function.arguments.toSlice())
@@ -285,10 +301,14 @@ impl Body
 
         .vectorizer.run(me)
         .packer.run(me, function.hasNewResult)
+        .unroller.run(me)
+        .switcher.run(me)
+        .combiner.run(me)
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()
         .shareFlags()
+        .repeatCompares()
         .findDirty()
     }
 
@@ -298,9 +318,15 @@ impl Body
         let isMemory = inst.flags & (.MemA | .MemB)
         switch inst.op
         {
-        case .Nop, .Const, .GlobalAddress, .FuncAddress, .HostAddress,
-             .Jump, .Trap, .Breakpoint, .Call, .CallHost:
+        case .Nop, .Const, .GlobalAddress, .FuncAddress,
+             .HostAddress, .Trap, .Breakpoint, .Call, .CallHost:
             return
+
+        case .Jump:
+            if inst.form == .Table
+            {
+                uses.add(inst.c)
+            }
 
         case .Load, .SlotAddress, .MemZero:
             .addressUses(inst.c, uses)
@@ -868,6 +894,14 @@ private impl Body
         return info.defs == 1 and info.lastDef ? ref .insts[info.lastDef - 1] : null
     }
 
+    // Returns the instruction that computed `value` for the one being optimized, or null when it is not
+    // known. Another instruction can compute the same value in another block.
+    mtd latestDef(value: u32)->maybe *Inst
+    {
+        let info = ref .values[value]
+        return info.lastDef > .first ? ref .insts[info.lastDef - 1] : .onlyDef(value)
+    }
+
     // Returns whether `value` still holds what it held at position `since`.
     mtd isStable(value: u32, since: u32)->bool
     {
@@ -941,7 +975,7 @@ private impl Body
     }
 
     // Takes one use away from `value`, and its instruction when nothing uses it any more.
-    mtd release(value: u32)
+    internal mtd release(value: u32)
     {
         let info = ref .values[value]
         info.uses -= 1
@@ -1297,14 +1331,20 @@ private impl Body
     // Takes the count of a shift before it was cut to the bits that the machine reads.
     mtd dropCountMask(inst: *Inst)
     {
-        let def   = .onlyDef(inst.b)
         let count = inst.type == .I64 ? 63_u64 : 31
+        var def   = .onlyDef(inst.b)
+        if def and (def.op == .Truncate or def.op == .ExtendU) and def.flags == .Zero and .isStable(def.a, .values[inst.b].lastDef)
+        {
+            // The type of the count does not matter, only its low bits.
+            def = .onlyDef(def.a)
+        }
+
         if not def or
            def.op != .And or
            not (def.flags & .ImmB) or
            (def.imm & count) != count or
            (inst.type != .I32 and inst.type != .I64) or
-           not .isStable(def.a, .values[inst.b].lastDef)
+           not .isStable(def.a, .values[def.dst].lastDef)
         {
             return
         }
@@ -1468,9 +1508,10 @@ private impl Body
             return false
         }
 
-        let def   = .onlyDef(address.base)
+        let def   = .latestDef(address.base)
         let since = .values[address.base].lastDef
-        let uses  = .values[address.base].uses
+        let defs  = Math.max(.values[address.base].defs, 1)
+        let uses  = (.values[address.base].uses + defs - 1) / defs     // Of each computation
         if not def or def.type != .I64
         {
             return false
@@ -1494,7 +1535,7 @@ private impl Body
 
             if inner.kind == .Data
             {
-                .dataBase = hasIndex ? NoValue : address.base
+                .dataBase = hasIndex or defs > 1 ? NoValue : address.base
             }
 
             address.kind = inner.kind
@@ -1576,7 +1617,7 @@ private impl Body
             return false
         }
 
-        let def   = .onlyDef(address.index)
+        let def   = .latestDef(address.index)
         let since = .values[address.index].lastDef
         if not def or def.type != .I64
         {
@@ -2016,6 +2057,74 @@ private impl Body
 private impl Body
 {
     // Finds the values that are cheaper to compute again than to keep.
+    // Repeats the comparisons with a constant where they are tested, when nothing else reads the truth value.
+    //
+    // It takes no more code than a test of the truth value, which needs no register any more.
+    mtd repeatCompares()
+    {
+        .tests.clear()
+        for ref inst, i in .insts
+        {
+            if (inst.op == .Branch or inst.op == .Select) and inst.form == .None and not (inst.flags & .Fused)
+            {
+                if inst.c != NoValue and .isRepeatable(inst.c)
+                {
+                    .tests.add(cast(u32, i))
+                }
+            }
+        }
+
+        // The tests of one comparison must be all its uses.
+        for at in .tests
+        {
+            .values[.insts[at].c].uses -= 1
+        }
+
+        for at in .tests
+        {
+            let test  = ref .insts[at]
+            let info  = ref .values[test.c]
+            let index = info.lastDef - 1
+            if info.uses
+            {
+                continue
+            }
+
+            let compare = ref .insts[index]
+            if compare.flags & .Fused
+            {
+                .values[compare.a].uses += 1
+            }
+
+            compare.flags |= .Fused
+            test.c        = index
+            test.flags    |= .Fused
+        }
+
+        for at in .tests where not (.insts[at].flags & .Fused)
+        {
+            .values[.insts[at].c].uses += 1
+        }
+    }
+
+    // Returns whether `value` tells how an integer that keeps its value compares with a constant.
+    mtd isRepeatable(value: u32)->bool
+    {
+        let def = .onlyDef(value)
+        if not def or not (traits(def.op) & .Compare) or def.form != .None or def.flags != .ImmB or isFloat(def.type)
+        {
+            return false
+        }
+
+        if .values[value].givesFlags
+        {
+            return false
+        }
+
+        let source = ref .values[def.a]
+        return source.defs == 1 and not source.depth and not source.remat
+    }
+
     mtd markRecomputed()
     {
         for i in .insts.count
@@ -2093,7 +2202,7 @@ private impl Body
             for i in at + 1 until limit
             {
                 let inst   = ref .insts[i]
-                let isTest = inst.op == .Branch or inst.op == .Select
+                let isTest = (inst.op == .Branch or inst.op == .Select) and inst.form != .Count
                 if isTest and not (inst.flags & .Fused) and inst.c == value
                 {
                     if not hasFlags and (not isStable or (isMemory and isMoved))
@@ -2107,8 +2216,9 @@ private impl Body
                     }
                     else if hasFlags
                     {
-                        inst.form = .SameFlags
-                        inst.c    = NoValue
+                        inst.form       = .SameFlags
+                        inst.c          = NoValue
+                        info.givesFlags = true
                         info.uses -= 1
                     }
                     else
@@ -2230,6 +2340,7 @@ private impl Body
             // `x & 4 == 4` is `x & 4 != 0`.
             if not mask or
                mask.op != .And or
+               mask.form != .None or
                not (mask.flags & .ImmB) or
                mask.imm != compare.imm or
                not Math.isPowerOf2(zeroExtend(compare.type, compare.imm))
@@ -2253,6 +2364,7 @@ private impl Body
 
         let at = .values[compare.a].lastDef - 1
         if mask.op != .And or
+           mask.form != .None or
            mask.type != compare.type or
            mask.flags & .MemB or
            at < first or
@@ -2342,6 +2454,7 @@ private impl Body
 
         let at = .values[compare.a].lastDef - 1
         if load.op != .Load or
+           load.form != .None or
            load.type != compare.type or
            at < first or
            at > user or
@@ -2442,6 +2555,11 @@ private impl Body
         let isSecond = inst.flags & .ImmB ? cast #bit(s64, inst.imm) < 0
                        : inst.flags & .MemB ? true
                        : inst.b != NoValue and .values[inst.b].dirty
+        if inst.form == .AndNot
+        {
+            return isSecond
+        }
+
         switch inst.op
         {
         case .Copy: return isFirst

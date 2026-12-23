@@ -331,6 +331,116 @@ private impl IrTotalWriter
         b.copy(total.value, sum)
     }
 
+    // Writes blocks that some iterations skip: one or two tests, what they allow, and sometimes the
+    // work of the other iterations.
+    mtd writeBranch(slots: [3] u32, types: [2] IrType, totals: *Array!{Total}, depth: u32)
+    {
+        let b     = ref .builder
+        let yes   = b.addBlock()
+        let no    = b.addBlock()
+        let join  = b.addBlock()
+        let count = .values.count
+        let known = .tests.count
+        var isAnd = true
+        if .dice.chance(30)
+        {
+            // The first test alone can decide.
+            let second = b.addBlock()
+            isAnd = .dice.chance(60)
+            b.branch(.branchTest(), isAnd ? second : yes, isAnd ? no : second)
+            b.begin(second)
+            .addStep()
+        }
+
+        b.branch(.branchTest(), yes, no)
+        if not isAnd
+        {
+            // The first test alone leads there, without what the second one computed.
+            .values.resize(count)
+            .tests.resize(known)
+        }
+
+        b.begin(yes)
+        .writeWork(slots, types, totals, depth)
+        b.jump(join)
+
+        // The next block does not see what this one computed.
+        .values.resize(count)
+        .tests.resize(known)
+        b.begin(no)
+        if .dice.chance(30)
+        {
+            .writeWork(slots, types, totals, depth)
+        }
+
+        b.jump(join)
+        .values.resize(count)
+        .tests.resize(known)
+        b.begin(join)
+    }
+
+    // Returns a condition: one of the iteration, or one on its number.
+    mtd branchTest()->u32
+    {
+        let b = ref .builder
+        if .tests.count and .dice.chance(70)
+        {
+            return .dice.pick(.tests.toSlice())
+        }
+
+        let number = .dice.chance(50) ? .counter : b.op(.Truncate, .I32, .counter)
+        let type   = b.function().values[number]
+        let limit  = b.integer(type, .dice.below(4) * .dice.below(30))
+        let first  = .dice.chance(50)
+        return b.op(.dice.pick(IntegerTests), type, first ? number : limit, first ? limit : number)
+    }
+
+    mtd writeWork(slots: [3] u32, types: [2] IrType, totals: *Array!{Total}, depth: u32)
+    {
+        let b = ref .builder
+        if .dice.chance(30)
+        {
+            // Read the element before, which the first iteration does not have.
+            let k      = .dice.below(2)
+            let before = b.op(.Sub, .I32, b.op(.Truncate, .I32, .counter), b.integer(.I32, 1))
+            let test   = b.op(.dice.chance(50) ? .Ne : .LtU, .I32, b.integer(.I32, 0), b.op(.Truncate, .I32, .counter))
+            let inner  = b.addBlock()
+            let next   = b.addBlock()
+            let size   = b.integer(.I64, sizeOf(types[k]))
+            b.branch(test, inner, next)
+            b.begin(inner)
+            let place = b.op(.Mul, .I64, b.op(.ExtendU, .I64, before), size)
+            let value = b.op(.Load, types[k], b.op(.Add, .I64, b.op(.SlotAddress, .I64, slots[k]), place))
+            let count = .values.count
+            .values.add(value)
+            .merge(ref totals[.dice.below(totals.count)])
+            .values.resize(count)
+            b.jump(next)
+            b.begin(next)
+        }
+
+        for .dice.below(3)
+        {
+            .addStep()
+        }
+
+        for ref total in totals.toSlice() where .dice.chance(50)
+        {
+            .merge(total)
+        }
+
+        if .dice.chance(60)
+        {
+            let type = .dice.chance(80) ? .dice.chance(70) ? IrType.I32 : .I64 : .dice.pick(Integers)
+            b.store(type, .place(slots[2], type), .integer(type))
+        }
+
+        if depth and .dice.chance(25)
+        {
+            .writeBranch(slots, types, totals, depth - 1)
+        }
+    }
+
     mtd writeLoop(slots: [3] u32, types: [2] IrType)
     {
         // The totals start from anything.
@@ -388,6 +498,15 @@ private impl IrTotalWriter
         for ref total in totals
         {
             .merge(total)
+        }
+
+        if .dice.chance(50)
+        {
+            .writeBranch(slots, types, ref totals, 1)
+            if .dice.chance(20)
+            {
+                .writeBranch(slots, types, ref totals, 0)
+            }
         }
 
         if .dice.chance(10)

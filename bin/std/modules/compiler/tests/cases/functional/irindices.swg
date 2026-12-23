@@ -80,12 +80,12 @@ func innerCount(module: *const IrModule)->u32
 #test
 {
     // Everything that depends on the row leaves the inner loop when the index cannot wrap: what remains
-    // is the extension of the column, its scale and its sum for the address, the load, the sum and its copy,
+    // is the scale of the column and its sum for the address, the load, the sum and its copy,
     // the next column, the test and the branch.
     var module = buildTable(100, 100)
     optimizeModule(ref module, .Full)
     let count = innerCount(ref module)
-    Swag.require(count == 9)
+    Swag.require(count == 8)
 
     // With a limit that is not known, or a product too large, the index stays as it is.
     module = buildTable(0, 100)
@@ -109,8 +109,8 @@ enum Escape
     Endless       // No test follows the step
 }
 
-// Writes a loop, run 20 times, whose counter goes up to 10, and adds `extension(counter + distance)`.
-func buildCounter(escape: Escape, extension: IrOp, distance: s64)->IrModule
+// Writes a loop, run 20 times, whose counter goes from `first` to 10, and adds `extension(counter + distance)`.
+func buildCounter(escape: Escape, extension: IrOp, distance: s64, first = 0_s64)->IrModule
 {
     var module: IrModule
     var b    = IrWriter.start(ref module, "counter", .I64, [.I64, .I64, .I64, .I64])
@@ -120,7 +120,7 @@ func buildCounter(escape: Escape, extension: IrOp, distance: s64)->IrModule
     let i    = b.value(.I32)
     b.copy(sum, b.integer(.I64, 0))
     b.copy(turn, b.integer(.I32, 0))
-    b.copy(i, b.integer(.I32, 0))
+    b.copy(i, b.integer(.I32, first))
     let outer = b.addBlock()
     let inner = b.addBlock()
     b.jump(outer)
@@ -134,7 +134,7 @@ func buildCounter(escape: Escape, extension: IrOp, distance: s64)->IrModule
     b.begin(outer)
     if escape != .Entry
     {
-        b.copy(i, b.integer(.I32, 0))
+        b.copy(i, b.integer(.I32, first))
     }
 
     b.copy(sum, b.op(.Xor, .I64, sum, b.op(.ExtendU, .I64, turn)))
@@ -223,9 +223,10 @@ func buildCounter(escape: Escape, extension: IrOp, distance: s64)->IrModule
     {
         for extension in [IrOp.ExtendU, .ExtendS]
         {
-            for near in 0 until 40
+            for near in 0 until 100
             {
-                let source = buildCounter(escape, extension, (extension == .ExtendU ? 0x1_0000_0000 : 0x8000_0000) - near)
+                let first  = near % 3
+                let source = buildCounter(escape, extension, (extension == .ExtendU ? 0x1_0000_0000 : 0x8000_0000) - near / 3, first)
                 Swag.require(verifyModule(ref source).isValid())
                 var module = source
                 optimizeModule(ref module, .Full)
@@ -265,4 +266,72 @@ func buildWrapping(factor: s64)->IrModule
         optimizeModule(ref module, .Full)
         Swag.require(checkModule(ref module, ref source))
     }
+}
+
+// Adds the counter of a loop that goes on while it is below a limit that is not known, which can be negative.
+private func buildOpenLoop(test, extension: IrOp, first, step: s64)->IrModule
+{
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "open", .I64, [.I64, .I64, .I64, .I64])
+    let limit = b.op(.Truncate, .I32, 0)
+    let sum   = b.value(.I64)
+    let i     = b.value(.I32)
+    let loop  = b.addBlock()
+    let done  = b.addBlock()
+    b.copy(sum, 0)
+    b.copy(i, b.integer(.I32, first))
+    b.jump(loop)
+    b.begin(loop)
+    b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 31)), b.op(extension, .I64, i)))
+    b.copy(i, b.op(.Add, .I32, i, b.integer(.I32, step)))
+    b.branch(b.op(test, .I32, i, limit), loop, done)
+    b.begin(done)
+    b.ret(b.op(.Add, .I64, sum, b.op(.ExtendS, .I64, i)))
+    return module
+}
+
+// Returns whether a loop of `module` counts on 32 bits.
+private func countsNarrow(module: *const IrModule)->bool
+{
+    for ref inst in module.functions[0].code where inst.op == .Add and inst.type == .I32
+    {
+        return true
+    }
+
+    return false
+}
+
+#test
+{
+    for first in [0, 7, 0x7FFF_FFF0, 0x7FFF_FFFF, 0xFFFF_FFF0]
+    {
+        for test in [IrOp.LtS, .LtU, .LeS, .LeU, .Ne]
+        {
+            for extension in [IrOp.ExtendS, .ExtendU]
+            {
+                for step in [1, 3]
+                {
+                    let source = buildOpenLoop(test, extension, first, step)
+                    var module = source
+                    optimizeModule(ref module, .Full)
+                    Swag.require(verifyModule(ref module).isValid())
+                    Swag.require(checkModule(ref module, ref source))
+                }
+            }
+        }
+    }
+
+    func isNarrow(test: IrOp, first, step: s64)->bool
+    {
+        var module = buildOpenLoop(test, test == .LtU ? .ExtendU : .ExtendS, first, step)
+        optimizeModule(ref module, .Full)
+        return countsNarrow(ref module)
+    }
+
+    // A counter that grows by one stops at the limit. By three, or up to the limit itself, it could wrap.
+    Swag.require(not isNarrow(.LtS, 0, 1))
+    Swag.require(isNarrow(.LtS, 0, 3))
+    Swag.require(isNarrow(.LeS, 0, 1))
+    Swag.require(isNarrow(.Ne, 0, 1))
+    Swag.require(isNarrow(.LtS, 0x7FFF_FFFF, 1))
 }

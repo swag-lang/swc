@@ -2,14 +2,18 @@
 
 using Core
 
-// Counts the values that a function still needs after the calls it makes to itself.
+// Finds the values that a function still needs after some of its calls.
 struct CallLiveness
 {
     private
     {
         bit:     Array!{u32}     // Bit of each value, or `NoValue`
+        values:  Array!{u32}     // Value of each bit
         isCheap: Array!{bool}    // Values that only hold constants, computed again rather than kept
         starts:  Array!{u64}     // Values needed at the start of each block
+        callee:  u32             // Function whose calls count, or `NoValue` for every call
+        kept:    u64             // Values needed after one of these calls
+        most:    u32             // Most values needed after the same one
     }
 }
 
@@ -21,7 +25,6 @@ impl CallLiveness
     // processor can keep when `function` has too many values. `graph` must be built.
     mtd countKept(function: *IrFunction, index: u32, graph: *const FlowGraph)->u32
     {
-        reset(ref .bit, function.values.count, NoValue)
         reset(ref .isCheap, function.values.count, true)
         for i in function.paramCount
         {
@@ -33,26 +36,72 @@ impl CallLiveness
             .isCheap[inst.dst] = false
         }
 
-        var count = 0_u32
-        for ref inst in function.code
-        {
-            visitReads(function, inst)
-            {
-                if .bit[deref operand] == NoValue and not .isCheap[deref operand]
-                {
-                    .bit[deref operand] = count
-                    count += 1
-                }
-            }
-        }
-
-        if count > MaxLiveValues
+        .callee = index
+        .chooseBits(function)
+        if .values.count > MaxLiveValues
         {
             return MaxLiveValues
         }
 
+        .solve(function, graph)
+        return .most
+    }
+
+    // Returns the floats needed after a call, as bits, among the first ones of `function`.
+    mtd findKeptFloats(function: *IrFunction, graph: *const FlowGraph)->u64
+    {
+        reset(ref .isCheap, function.values.count, true)
+        for type, i in function.values
+        {
+            .isCheap[i] = not isFloat(type)
+        }
+
+        .callee = NoValue
+        .chooseBits(function)
+        .solve(function, graph)
+        return .kept
+    }
+
+    // Returns the bit of `value`, or zero.
+    #[Swag.Inline]
+    mtd maskOf(value: u32)->u64
+    {
+        let bit = .bit[value]
+        return bit < MaxLiveValues ? 1_u64 << bit : 0
+    }
+
+    mtd valueOf(bit: u32)->u32 => .values[bit]
+
+    // Returns the values needed at the start of `block`, as bits.
+    mtd neededAt(block: u32)->u64 => .starts[block]
+}
+
+private impl CallLiveness
+{
+    // Numbers the values that `isCheap` does not exclude. Only the first ones get a bit.
+    mtd chooseBits(function: *IrFunction)
+    {
+        reset(ref .bit, function.values.count, NoValue)
+        .values.clear()
+        for ref inst in function.code
+        {
+            visitReads(function, inst)
+            {
+                let value = deref operand
+                if .bit[value] == NoValue and not .isCheap[value]
+                {
+                    .bit[value] = cast(u32, .values.count)
+                    .values.add(value)
+                }
+            }
+        }
+    }
+
+    mtd solve(function: *IrFunction, graph: *const FlowGraph)
+    {
         reset(ref .starts, function.blocks.count, 0)
-        var kept    = 0_u32
+        .kept = 0
+        .most = 0
         var changed = true
         while changed
         {
@@ -61,7 +110,7 @@ impl CallLiveness
             for i in graph.order.count
             {
                 let block = graph.order[graph.order.count - 1 - i]
-                let start = .walkBlock(function, index, block, ref kept)
+                let start = .walkBlock(function, block)
                 if start != .starts[block]
                 {
                     .starts[block] = start
@@ -69,11 +118,9 @@ impl CallLiveness
                 }
             }
         }
-
-        return kept
     }
 
-    private mtd walkBlock(function: *IrFunction, index, block: u32, kept: *u32)->u64
+    mtd walkBlock(function: *IrFunction, block: u32)->u64
     {
         let range = function.blocks[block]
         let last  = ref function.code[range.first + range.count - 1]
@@ -91,22 +138,20 @@ impl CallLiveness
         for i in range.count
         {
             let inst = ref function.code[range.first + range.count - 1 - i]
-            if writesValue(inst) and .bit[inst.dst] != NoValue
+            if writesValue(inst)
             {
-                live &= ~(1_u64 << .bit[inst.dst])
+                live &= ~.maskOf(inst.dst)
             }
 
-            if inst.op == .Call and inst.a == index
+            if .callee == NoValue ? isCall(inst.op) : inst.op == .Call and inst.a == .callee
             {
-                deref kept = Swag.max(deref kept, cast(u32, Math.countOnes(live)))
+                .kept |= live
+                .most = Swag.max(.most, cast(u32, Math.countOnes(live)))
             }
 
             visitReads(function, inst)
             {
-                if .bit[deref operand] != NoValue
-                {
-                    live |= 1_u64 << .bit[deref operand]
-                }
+                live |= .maskOf(deref operand)
             }
         }
 

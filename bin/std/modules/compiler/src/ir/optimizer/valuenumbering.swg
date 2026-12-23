@@ -362,6 +362,12 @@ private impl ValueNumbering
             {
                 .changeMemory()
             }
+            else if .definitions.isConstant[variable]
+            {
+                // The same constant comes from every way.
+                let source = .function!.code[.definitions.at[variable]]
+                .setCurrent(variable, .numberOfConstant(source.type, source.imm))
+            }
             else
             {
                 let number = .newNumber(.function!.values[variable])
@@ -848,14 +854,20 @@ private impl ValueNumbering
         // A selection between 1 and 0 is the condition itself.
         let whenTrue  = .constantOf(a)
         let whenFalse = .constantOf(b)
-        if inst.type == .I8 and .facts[condition].isBool and whenTrue.isKnown and whenFalse.isKnown
+        if isInteger(inst.type) and .facts[condition].isBool and whenTrue.isKnown and whenFalse.isKnown
         {
             if whenTrue.bits == 1 and whenFalse.bits == 0
             {
+                if inst.type != .facts[condition].result
+                {
+                    deref inst = {op: .ExtendU, type: inst.type, dst: inst.dst, a: cast(u32, inst.imm)}
+                    return .simplifyUnary(inst)
+                }
+
                 return condition
             }
 
-            if whenTrue.bits == 0 and whenFalse.bits == 1
+            if inst.type == .I8 and whenTrue.bits == 0 and whenFalse.bits == 1
             {
                 let holder = cast(u32, inst.imm)
                 deref inst = {op: .Eq, type: .I8, dst: inst.dst, a: holder, b: .constant(.I8, 0)}
@@ -936,6 +948,22 @@ private impl ValueNumbering
             }
 
         case .Truncate:
+
+            // The low bits of `extend(x) & c` are `x & c`, which needs no wider register.
+            // The numbers of its operands are in no known order.
+            let first = fact.op == .And ? .constantOf(fact.a) : Folded{}
+            let mask  = fact.op == .And and not first.isKnown ? .constantOf(fact.b) : first
+            let wide  = mask.isKnown ? .facts[first.isKnown ? fact.b : fact.a] : Fact{}
+            if mask.isKnown and (wide.op == .ExtendU or wide.op == .ExtendS) and .facts[wide.a].result == inst.type
+            {
+                let narrow = .holderOf(wide.a)
+                if narrow != NoValue
+                {
+                    deref inst = {op: .And, type: inst.type, dst: inst.dst, a: narrow, b: .constant(inst.type, mask.bits & maskOf(inst.type))}
+                    return .simplifyBinary(inst)
+                }
+            }
+
             if source == NoValue or fact.op != .ExtendS and fact.op != .ExtendU and fact.op != .Truncate
             {
                 break
@@ -995,6 +1023,7 @@ private impl ValueNumbering
 
             if isFloat(inst.type)
             {
+                .simplifyFloat(inst, left, right)
                 return NoValue
             }
 
@@ -1023,6 +1052,27 @@ private impl ValueNumbering
         }
 
         return NoValue
+    }
+
+    // Rewrites a product or a quotient as a cheaper operation that rounds in the same way.
+    mtd simplifyFloat(inst: *IrInst, left, right: Folded)
+    {
+        let two = inst.type == .F64 ? cast #bit (u64, 2.0_f64) : cast(u64, cast #bit (u32, 2.0_f32))
+        if inst.op == .MulF and (right.isKnown and right.bits == two or left.isKnown and left.bits == two)
+        {
+            inst.op = .AddF
+            inst.a  = right.isKnown ? inst.a : inst.b
+            inst.b  = inst.a
+        }
+        else if inst.op == .DivF and right.isKnown
+        {
+            let inverse = inverseOf(inst.type, right.bits)
+            if inverse
+            {
+                inst.op = .MulF
+                inst.b  = .constant(inst.type, inverse)
+            }
+        }
     }
 
     // Simplifies an integer operation on two numbers, the first of which may be a constant.
@@ -1116,6 +1166,15 @@ private impl ValueNumbering
             inst.b  = .constant(type, 0_u64 - #wrap bits)
 
         case .Add, .Or, .Xor, .And, .Mul:
+
+            // `(32 - x) & 31` is `-x & 31`.
+            let from = inst.op == .And and fact.op == .Sub ? .constantOf(fact.a) : Folded{}
+            if from.isKnown and from.bits != 0 and (from.bits & bits) == 0 and isPowerOfTwo(bits + #wrap 1)
+            {
+                inst.a = .materialize(.compute(.Sub, type, .numberOfConstant(type, 0), fact.b))
+                return NoValue
+            }
+
             return .simplifyAssociative(inst, a, bits, ones)
 
         case .Shl, .ShrU, .ShrS:
@@ -1212,6 +1271,11 @@ private impl ValueNumbering
             if bits == 0 or bits == ones
             {
                 return bits == 0 ? .numberOfConstant(type, 0) : a
+            }
+
+            if bits == 1 and .facts[a].isBool
+            {
+                return a
             }
 
         case .Xor:
@@ -1376,4 +1440,20 @@ private impl ValueNumbering
 {
     private func changesMemory(op: IrOp)->bool => op >= .Store and op <= .CallIndirect and traitsOf(op) & .Effect
     private func isObject(op: IrOp)->bool      => op == .SlotAddress or op == .GlobalAddress
+}
+
+// Returns the bits of the exact inverse of a power of two, or zero for another number or when a product
+// by it could round differently.
+private func inverseOf(type: IrType, bits: u64)->u64
+{
+    let shift = type == .F64 ? 52_u32 : 23
+    let most  = type == .F64 ? 2047_u64 : 255
+    let power = bits >> shift & most
+    if bits & ((1_u64 << shift) - 1) or power < 2 or power > most - 3
+    {
+        return 0
+    }
+
+    let sign = bits >> shift & (most + 1)
+    return (sign | (most - 1 - power)) << shift
 }

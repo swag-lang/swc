@@ -144,6 +144,59 @@ impl TestWriter
     }
 }
 
+// Returns how many blocks are left of `if c - b < range { x = c * factor + d }`, where `x` is `c` or another variable.
+func countUpdateBlocks(factor: u64, isSame: bool, range = 10_u64, isSwapped = false)->u64
+{
+    var b: IrBuilder
+    discard b.begin("update", .I64, [.I64, .I64, .I64, .I64])
+    let source = b.value(.I64)
+    let other  = b.value(.I64)
+    b.copy(source, 2)
+    b.copy(other, 3)
+    let yes  = b.newBlock()
+    let join = b.newBlock()
+    let loop = b.newBlock()
+    let done = b.newBlock()
+    b.jump(loop)
+    b.enter(loop)
+    let limit = b.constant(.I64, range)
+    let index = b.binary(.Sub, .I64, source, 1)
+    if isSwapped
+    {
+        b.branch(b.compare(.LtU, .I64, limit, index), join, yes)
+    }
+    else
+    {
+        b.branch(b.compare(.LtU, .I64, index, limit), yes, join)
+    }
+
+    b.enter(yes)
+    let product = b.binary(.Mul, .I64, source, b.constant(.I64, factor))
+    b.copy(isSame ? source : other, b.binary(.Add, .I64, product, 3))
+    b.jump(join)
+    b.enter(join)
+    b.copy(source, b.binary(.Xor, .I64, source, 0))
+    b.branch(b.compare(.LtU, .I64, source, b.constant(.I64, 5)), loop, done)
+    b.enter(done)
+    b.ret(.I64, b.binary(.Add, .I64, source, other))
+    optimizeModule(ref b.module, .Full)
+    return b.module.functions[0].blocks.count
+}
+
+// A product that a variable needs for its next value stays behind a branch that is seldom taken, unless it is a short one.
+#test
+{
+    let short = countUpdateBlocks(factor: 3, isSame: true)
+    Swag.require(countUpdateBlocks(factor: 10, isSame: true) > short)
+    Swag.require(countUpdateBlocks(factor: 10, isSame: false) == short)
+    Swag.require(countUpdateBlocks(factor: 9, isSame: true) == short)
+    Swag.require(countUpdateBlocks(factor: 10, isSame: true, isSwapped: true) > short)
+
+    // Many values pass this test: a branch would often be wrong.
+    Swag.require(countUpdateBlocks(factor: 10, isSame: true, range: 100) == short)
+    Swag.require(countUpdateBlocks(factor: 10, isSame: true, range: 100, isSwapped: true) == short)
+}
+
 // Returns how many blocks are left of `a < b and c < d ? 1 : 0`, where the second test can do more.
 func countGuardBlocks(hasEffect, isOr: bool)->u64
 {

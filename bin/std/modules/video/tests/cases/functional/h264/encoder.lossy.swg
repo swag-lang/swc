@@ -5,38 +5,27 @@ using Swag, Core, Pixel
 // A picture with smooth areas, edges and fine detail, displaced by `shiftX` and `shiftY`.
 func lossyScene(width, height, shiftX, shiftY: s32)->Nv12Frame fail
 {
-    var rgb: Array!{u8}
-    rgb.resize(cast(u64, width) * cast(u64, height) * 3)
-    for y in height
+    let colorAt = func|shiftX, shiftY|(x, y: u64)->Color
     {
-        for x in width
+        let sx = cast(s32, x) + shiftX
+        let sy = cast(s32, y) + shiftY
+
+        // A slow gradient, a grid of flat tiles, and a band of fine stripes.
+        var value = (sx * 2 + sy) & 255
+        if ((sx >> 4) + (sy >> 4)) & 1
         {
-            let sx = x + shiftX
-            let sy = y + shiftY
-            let at = (cast(u64, y) * cast(u64, width) + cast(u64, x)) * 3
-
-            // A slow gradient, a grid of flat tiles, and a band of fine stripes.
-            var value = (sx * 2 + sy) & 255
-            if ((sx >> 4) + (sy >> 4)) & 1
-            {
-                value = (value + 96) & 255
-            }
-
-            if (sy >> 5) & 1 and sx & 2
-            {
-                value = 255 - value
-            }
-
-            rgb[at]     = cast(u8, value)
-            rgb[at + 1] = cast(u8, (value * 3 + sx) & 255)
-            rgb[at + 2] = cast(u8, (value + sy * 2) & 255)
+            value = (value + 96) & 255
         }
+
+        if (sy >> 5) & 1 and sx & 2
+        {
+            value = 255 - value
+        }
+
+        return Color.fromRgb(cast(u8, value), cast(u8, (value * 3 + sx) & 255), cast(u8, (value + sy * 2) & 255))
     }
 
-    let image = Image.create(width, height, .RGB8, rgb.toSlice())
-    var result: Nv12Frame
-    try result.convertFrom(ref image)
-    return result
+    return try h264TestFrame(width, height, colorAt)
 }
 
 // Returns the mean squared luma error of a decoded picture against its source.

@@ -468,20 +468,25 @@ namespace
         return function && !function->isForeign() && function->buildsReturnStorageBlind();
     }
 
+    // The function a call runs or, when only the callee's type is known, the one that types it.
+    const SymbolFunction* calledSignature(CodeGen& codeGen, AstNodeRef callRef)
+    {
+        if (const SymbolFunction* function = CodeGenCallHelpers::selectedCallFunction(codeGen, callRef))
+            return function;
+
+        const AstNode& node = codeGen.node(callRef);
+        if (!node.is(AstNodeId::CallExpr))
+            return nullptr;
+        const SemaNodeView callee = codeGen.viewType(node.cast<AstCallExpr>().nodeExprRef);
+        return callee.type() && callee.type()->isFunction() ? &callee.type()->payloadSymFunction() : nullptr;
+    }
+
     void collectValueArguments(CodeGen& codeGen, StorageExposure& exposure, AstNodeRef callRef)
     {
         if (!codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(callRef))
             return;
 
-        const AstNode&        node     = codeGen.node(callRef);
-        const SymbolFunction* function = CodeGenCallHelpers::selectedCallFunction(codeGen, callRef);
-        if (!function && node.is(AstNodeId::CallExpr))
-        {
-            const auto callee = codeGen.viewType(node.cast<AstCallExpr>().nodeExprRef);
-            if (callee.type() && callee.type()->isFunction())
-                function = &callee.type()->payloadSymFunction();
-        }
-
+        const SymbolFunction* function = calledSignature(codeGen, callRef);
         if (!function || function->parameters().empty())
             return;
 
@@ -783,14 +788,7 @@ namespace
                 }
                 else if (codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(ref))
                 {
-                    const SymbolFunction* called = CodeGenCallHelpers::selectedCallFunction(codeGen, ref);
-                    if (!called && node.is(AstNodeId::CallExpr))
-                    {
-                        const auto callee = codeGen.viewType(node.cast<AstCallExpr>().nodeExprRef);
-                        if (callee.type() && callee.type()->isFunction())
-                            called = &callee.type()->payloadSymFunction();
-                    }
-
+                    const SymbolFunction* called = calledSignature(codeGen, ref);
                     if (!called || !called->writesNothingVisible())
                         return false;
                     verifiedCall = true;
@@ -1037,13 +1035,7 @@ void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyR
 
         if (enabled && codeGen.sema().currentNodePayloadContext().hasResolvedCallArguments(ref))
         {
-            const SymbolFunction* function = CodeGenCallHelpers::selectedCallFunction(codeGen, ref);
-            if (!function && node.is(AstNodeId::CallExpr))
-            {
-                const auto callee = codeGen.viewType(node.cast<AstCallExpr>().nodeExprRef);
-                if (callee.type() && callee.type()->isFunction())
-                    function = &callee.type()->payloadSymFunction();
-            }
+            const SymbolFunction* function = calledSignature(codeGen, ref);
 
             // A call that writes nothing its caller can see cannot violate a borrow of its arguments:
             // a borrow is only ever judged by a write.

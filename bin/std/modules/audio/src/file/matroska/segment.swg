@@ -8,8 +8,6 @@
 
 using Core, Core.Errors
 
-private const DefaultTimestampScale = 1_000_000_u64
-
 // The offset that stands for an element the seek table does not name.
 #[Swag.NoDoc]
 const NoOffset = Swag.U64.Max
@@ -76,7 +74,7 @@ struct Segment
     public
     {
         segment:        Element
-        timestampScale: u64 = DefaultTimestampScale
+        timestampScale: u64 = 1_000_000     // Nanoseconds of one tick.
         durationTicks:  f64
         isCut:          bool            // The stream can end inside an element.
         laceSizes:      Array!{u64}     // Packet sizes of the last block whose lacing was read.

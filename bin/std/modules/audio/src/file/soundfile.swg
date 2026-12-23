@@ -20,6 +20,7 @@ private enum SoundFileLoader
     Eac3
     Dts
     Ogg
+    Matroska
 }
 
 private impl SoundFileLoader
@@ -28,17 +29,18 @@ private impl SoundFileLoader
     {
         switch #complete me
         {
-        case .Wav:  return Audio.Wav.matchesFileHeader(bytes)
-        case .Aiff: return Audio.Aiff.matchesFileHeader(bytes)
-        case .Flac: return Audio.Flac.matchesFileHeader(bytes)
-        case .Mp3:  return Audio.Mp3.matchesFileHeader(bytes)
-        case .Mp2:  return Audio.Mp2.matchesFileHeader(bytes)
-        case .Aac:  return Audio.Aac.matchesFileHeader(bytes)
-        case .Latm: return Audio.Aac.matchesLatmFileHeader(bytes)
-        case .Ac3:  return Dolby.matchesAc3FileHeader(bytes)
-        case .Eac3: return Dolby.matchesEac3FileHeader(bytes)
-        case .Dts:  return Audio.Dts.matchesFileHeader(bytes)
-        case .Ogg:  return Audio.Ogg.matchesFileHeader(bytes)
+        case .Wav:      return Audio.Wav.matchesFileHeader(bytes)
+        case .Aiff:     return Audio.Aiff.matchesFileHeader(bytes)
+        case .Flac:     return Audio.Flac.matchesFileHeader(bytes)
+        case .Mp3:      return Audio.Mp3.matchesFileHeader(bytes)
+        case .Mp2:      return Audio.Mp2.matchesFileHeader(bytes)
+        case .Aac:      return Audio.Aac.matchesFileHeader(bytes)
+        case .Latm:     return Audio.Aac.matchesLatmFileHeader(bytes)
+        case .Ac3:      return Dolby.matchesAc3FileHeader(bytes)
+        case .Eac3:     return Dolby.matchesEac3FileHeader(bytes)
+        case .Dts:      return Audio.Dts.matchesFileHeader(bytes)
+        case .Ogg:      return Audio.Ogg.matchesFileHeader(bytes)
+        case .Matroska: return Audio.Matroska.matchesFileHeader(bytes)
         }
     }
 }
@@ -49,7 +51,7 @@ private struct SoundFileFormatSpec
     loader:     SoundFileLoader
 }
 
-private const SoundFileFormats: [11] SoundFileFormatSpec = [
+private const SoundFileFormats: [12] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".wav"], .Wav},
     SoundFileFormatSpec{[".aiff", ".aif", ".aifc"], .Aiff},
     SoundFileFormatSpec{[".flac"], .Flac},
@@ -60,7 +62,8 @@ private const SoundFileFormats: [11] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".ac3"], .Ac3},
     SoundFileFormatSpec{[".eac3", ".ec3"], .Eac3},
     SoundFileFormatSpec{[".dts"], .Dts},
-    SoundFileFormatSpec{[".ogg", ".oga", ".opus"], .Ogg}]
+    SoundFileFormatSpec{[".ogg", ".oga", ".opus"], .Ogg},
+    SoundFileFormatSpec{[".mka"], .Matroska}]
 
 private const SoundFileProbeBytes = 4 * 1024_u64
 
@@ -702,6 +705,7 @@ impl SoundFile
         case .Ac3, .Eac3: return Dolby.openElementaryStream(path)
         case .Dts:        return Dts.openElementaryStream(path)
         case .Ogg:        return Ogg.openFile(path)
+        case .Matroska:   return Matroska.openFile(path)
         case .Wav:        return Wav.openFile(path, preloadData)
         case .Aiff:       return Aiff.openFile(path, preloadData)
         }

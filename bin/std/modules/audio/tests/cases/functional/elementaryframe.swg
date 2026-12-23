@@ -156,3 +156,23 @@ func requireLayoutPlayback(fileName: string, encoding: SoundFileEncoding)
 
     requireError(try elementaryFrame(.Vorbis, noise), Errors.UnsupportedFormatError)
 }
+
+// The header of a DTS packet supplies the 5.1 speaker mask that the channel count of a container cannot
+// express, in every packing. A packet without a readable header, and any other encoding, state none.
+#test
+{
+    const Header16: [16] u8 = [0xFE, 0x7F, 0x01, 0x80, 0x3C, 0xFC, 0xB2, 0x7D, 0x00, 0x77, 0x38, 0x05, 0x09, 0x00, 0x7B, 0xEF]
+    const Header14: [16] u8 = [0x1F, 0xFF, 0xE8, 0x00, 0x07, 0xF0, 0x3C, 0x7D, 0x30, 0x9D, 0x30, 0x00, 0x14, 0xE0, 0x00, 0x09]
+    Swag.require(packetSpeakerMask(.Dts, Header16) == 0x3F)
+    Swag.require(packetSpeakerMask(.Dts, Header14) == 0x3F)
+    Swag.require(packetSpeakerMask(.Dts, Header16[until 8]) == 0 and packetSpeakerMask(.Flac, Header16) == 0)
+}
+
+// The surround pair of a 5.1 Dolby packet gets the speakers a 5.1 sound without a stated mask has.
+#test
+{
+    const Ac3Header:  [12] u8 = [0x0B, 0x77, 0x6C, 0x56, 0x1C, 0x40, 0xEB, 0xF8, 0x40, 0x3E, 0xFF, 0x74]
+    const Eac3Header: [12] u8 = [0x0B, 0x77, 0x02, 0xFF, 0x3F, 0x87, 0xC0, 0x00, 0x20, 0x84, 0x21, 0x08]
+    Swag.require(packetSpeakerMask(.Ac3, Ac3Header) == 0x3F)
+    Swag.require(packetSpeakerMask(.Eac3, Eac3Header) == 0x3F)
+}

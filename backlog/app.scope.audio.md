@@ -173,7 +173,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
   original ID3v2 frames, the FLAC vendor string, MP4 and Ogg FLAC tags, codec profile, container,
   trim and interpreted ReplayGain/R128 facts.
-  Sound plays AAC in `.m4a` and `.m4b` and offers the playable tracks from `.mka`. It also
+  Sound plays AAC in `.m4a` and `.m4b`, and the default track of `.mka`. It also
   opens `.mkv` and `.webm` when their picture codec is unavailable, reports that codec,
   and keeps the playback position when switching sound tracks.
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag

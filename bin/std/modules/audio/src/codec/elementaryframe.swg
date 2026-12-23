@@ -74,11 +74,18 @@ func continuesElementaryStream(encoding: SoundFileEncoding, frame: ElementaryFra
 // [[Audio.ElementaryFrameHeaderBytes]] bytes of the packet are enough.
 func packetSpeakerMask(encoding: SoundFileEncoding, packet: [..] const u8)->u32
 {
+    const BackSpeakers = 0x0030_u32
+    const SideSpeakers = 0x0600_u32
     switch encoding
     {
-    case .Ac3, .Eac3, .Dts: let frame = catch elementaryFrame(encoding, packet) orelse {}
-        return frame.speakerMask
+    case .Ac3, .Eac3, .Dts:
+        let mask = (catch elementaryFrame(encoding, packet) orelse {}).speakerMask
 
-    default: return 0
+        // Dolby places the surround pair of five channels at the sides. The masks a sound gets from its
+        // channel count place it at the back, and one layout keeps one mask whatever container has it.
+        return (mask & SideSpeakers) != 0 and (mask & BackSpeakers) == 0 ? (mask & ~SideSpeakers) | BackSpeakers : mask
+
+    default:
+        return 0
     }
 }

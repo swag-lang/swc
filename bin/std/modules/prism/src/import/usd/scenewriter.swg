@@ -459,6 +459,8 @@ impl SceneWriter
         prim.authorToken("projection", camera.kind == .Perspective ? "perspective" : "orthographic")
         prim.author("horizontalAperture", "float", scalarValue!{f32}(.Float, width))
         prim.author("verticalAperture", "float", scalarValue!{f32}(.Float, height))
+        prim.author("horizontalApertureOffset", "float", scalarValue!{f32}(.Float, camera.xShift * width / 2))
+        prim.author("verticalApertureOffset", "float", scalarValue!{f32}(.Float, camera.yShift * height / 2))
         prim.author("clippingRange", "float2", scalarValue!{Vector2}(.Vec2f, {camera.nearPlane * scales[2], far * scales[2]}))
     }
 

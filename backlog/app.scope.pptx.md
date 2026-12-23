@@ -10,13 +10,12 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   outlines draw curves, arcs, guides, holes and several paths, and SmartArt draws the `dsp:drawing` saved with
   it (`drawing/presets.pptx`, `drawing/shapes.pptx`, compared with Impress 24.2). Fourteen presets keep a named
   approximation, among them the ellipse ribbons, the gears, `funnel`, `mathNotEqual`, `leftCircularArrow` and
-  the action buttons, which lose their symbol. Every arrowhead is a triangle, whatever its authored type and
-  size. Curved connectors follow the preset path where Impress reroutes them. SmartArt saved without a drawing
+  the action buttons, which lose their symbol. Arrowheads draw at their authored type and size
+  (`paint/arrows-patterns.pptx`); a gradient or pattern stroke takes one color and is marked. Curved connectors follow the preset path where Impress reroutes them. SmartArt saved without a drawing
   lists its texts instead of laying them out. A picture cropped to an outline with a hole fills the hole, since
   the Pixel SVG rasterizer has no `clip-rule`. Path and shape gradients draw as a radial approximation, and
   shadows, glows and 3D effects are not drawn.
-- Next: draw oval, diamond, stealth and open arrowheads at their authored sizes, complete the approximated
-  presets, and preserve the shape and text when unequal group scales would skew an already rotated child.
+- Next: complete the approximated presets, and preserve the shape and text when unequal group scales would skew an already rotated child.
   Compare curved connectors with PowerPoint, and compare slide 8 of Revature's Java course with Impress: it
   holds two code panels, translucent highlights and grouped arrow callouts.
   [Published Java course](https://github.com/briandiazrevature/Rev-ppt/blob/6d122e009672da210f144d5826049c156a173620/Day_5.pptx).
@@ -33,8 +32,11 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   is `#898989` in Scope against `#8B8B8B` in Impress, which applies a plain 2.2 power curve rather
   than the sRGB one. The generated `master-inheritance.pptx` matches Impress 24.2 within three
   channel levels for title, subtitle, bullet and theme fills, and the layout's italic subtitle
-  (`i="1"` in a list style) now reaches the slide. Text direction and arbitrary theme-font faces
-  remain incomplete. A
+  (`i="1"` in a list style) now reaches the slide. Bullets and numbering inherited over nine
+  levels, run effects, theme and authored fonts and turned text draw (`text/typography.pptx`). Text
+  columns, stacked text, picture bullets, text shadows, outlines and gradients, and double or wavy
+  underlines are approximated and marked. Without a notice, the text view omits inherited numbers and
+  the Wingdings arrowhead bullet takes a common mark. A
   horizontally flipped shape keeps its text unmirrored and a vertically flipped one turns it
   upside down, as Impress 24.2 does. The lecture title and subtitle take their alignment and ink from the correct slide
   layout level. Top, middle and bottom anchors, written on the shape or inherited from the layout and master,
@@ -43,8 +45,8 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   Impress within one pixel at a 1194 px canvas width, but Scope placed that line 109 px higher
   before that fix.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
-- Next: measure the lecture's slide 1 `CS217` line against Impress again. Then test additional
-  numbering, text direction, italic and underline defaults, and gradient or pattern text fills.
+- Next: measure the lecture's slide 1 `CS217` line against Impress again. Then draw the
+  approximated effects and show inherited numbers in the text view.
   Keep the existing autofit case as a control.
 - Done when: inherited text hierarchy, fonts and supported numbering/effects appear correctly
   in slide and reading views and unsupported effects are named.
@@ -72,13 +74,15 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 - Done when: a reader can start at the selected slide, advance and go back through the deck in full screen, and exit without losing the selected slide.
 - Related: app.scope.pptx.005
 
-### app.scope.pptx.008 — Draw WMF previews and embedded objects of slides
+### app.scope.pptx.008 — Draw the remaining metafile records of slides
 
-- Evidence: the details under a slide name the kinds of content it leaves out, and an omitted picture, chart,
-  table, diagram or object keeps its frame with a label. “Graph Data” in `pptx/chap2-data.pptx` omits two WMF
-  previews and “Euclidean Distance” an OLE coordinate plot with a WMF preview.
-- Next: add a bounded inert WMF path if feasible, keeping actions, playback and macros inert.
-- Done when: the two chap2-data slides show their saved previews.
+- Evidence: WMF and EMF pictures and object previews are drawn by a bounded reader in
+  `src/viewers/package/metafile/`; "Graph Data" and "Euclidean Distance" in `pptx/chap2-data.pptx` show
+  theirs. Flood fills, MaskBlt, PlgBlt, glyph-number text, text inside a path and pattern pens are left out
+  with a notice. EMF+ records are not read: a file that holds nothing else stays omitted, and so does
+  `image38.emf` of that deck, whose GDI records fall outside its frame.
+- Next: find published documents that need these records before adding them.
+- Done when: a published sample that needs one of them is drawn, or the entry is closed for lack of one.
 - Related: app.scope.pptx.002, app.scope.pptx.006
 
 ### app.scope.pptx.009 — Handle legacy PPTX table merges and additional style families
@@ -160,16 +164,11 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 - Evidence: the lecture's title layout renders its own blue and gray freeforms and suppresses
   the master ornament group as authored. The blue silhouette overlaps Impress by 99.2% by
-  intersection over union. Cropped and tiled bitmap fills, additional bitmap effects, and
-  gradients remain outside the supported fills of the theme's background list. A background written on
-  the slide, layout or master (`p:bgPr`) draws its picture or gradient; a pattern fill, a picture
-  over the 2 MiB limit of the shared image catalog and an unreadable fill leave a plain background,
-  picture effects are left out and a rectangular path gradient is drawn as an ellipse, each with the
-  slide marked simplified.
+  intersection over union. Theme and direct backgrounds draw gradients, patterns, crops, tiles and
+  pictures up to 64 MiB. An unreadable fill leaves a plain background, picture effects are left out and
+  a rectangular path gradient is drawn as an ellipse, each with the slide marked simplified.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
-- Next: draw the theme's cropped, tiled and gradient background fills through the reader that `p:bgPr`
-  uses, compared on a deck that inherits one, then add pattern fills and larger pictures. Keep
-  the lecture as a control for solid freeforms and master visibility.
+- Next: draw picture effects and rectangular path gradients. Keep the lecture as a control for solid freeforms and master visibility.
 - Done when: supported inherited and direct fills preserve their authored geometry and an unavailable
   decoration stays local to the slide.
 - Related: app.scope.pptx.002, app.scope.pptx.004, app.scope.pptx.008
@@ -201,8 +200,8 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   box's own `lstStyle` bullets and indents apply. `normAutofit` `fontScale` and `lnSpcReduction` were already
   applied; the "x0.5 scale" wrap of `slide-transforms.pptx` is the wider substitute face (Inter against Carlito),
   not autofit, since that box carries no `normAutofit`.
-- Next: put extra line space above the first line as Impress does (CSS splits it), scale `spcBef` and `spcAft`
+- Next: scale `spcBef` and `spcAft`
   with `fontScale`, apply spacing inside table cells (`paragraph-spacing.pptx` slide 5), and measure
   `defaultTextStyle` spacing for plain text boxes. Wrapped chap2-data text still differs by face width.
-- Done when: the table cells and first-line offsets agree with Impress on `paragraph-spacing.pptx`.
+- Done when: the table cells agree with Impress on `paragraph-spacing.pptx`.
 - Related: app.scope.pptx.002, app.scope.pptx.004

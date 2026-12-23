@@ -115,7 +115,7 @@ func requireSameLayers(actual, expected: Material)
     rich.iridescence         = {0.75, 1.4, 200, 600}
     rich.anisotropy          = {0.6, Angle.fromDegrees(-40)}
     rich.diffuseTransmission = {0.25, {1, 0.5, 0.5}}
-    let transform = TextureTransform{{0.25, 0.5}, Angle.fromDegrees(30), {2, 3}}
+    let transform = TextureTransform{{0.25, 0.5}, Angle.fromDegrees(30), {2, 3}, 0.75}
     for slot in Slots
     {
         rich.setTexture(slot, TextureRef{0, 0, transform})

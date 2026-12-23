@@ -28,6 +28,7 @@ struct SlideTextStyle
     after:  [9] SlideSpacing
     line:   [9] SlideSpacing
     align:  string = ""
+    family: String     // The face of the first level, resolved against the theme.
     bold:   bool
     italic: bool
 }
@@ -131,6 +132,93 @@ impl SlideTheme
         }
 
         return .office.color(scheme)
+    }
+
+    // Whether a token opens one of the DrawingML color forms that `colorElement` reads.
+    func isColorElement(token: *const Package.Token)->bool
+    {
+        return token.isElement("srgbClr") or
+               token.isElement("schemeClr") or
+               token.isElement("sysClr") or
+               token.isElement("prstClr") or
+               token.isElement("scrgbClr") or
+               token.isElement("hslClr")
+    }
+
+    // The color that a DrawingML color element names before its transforms, or an empty string.
+    mtd const colorElement(token: *const Package.Token)->String
+    {
+        func share(token: *const Package.Token, name: string)->f32
+        {
+            let value = catch StrConv.toS64(token.attribute(name) orelse "") orelse 0
+            return cast(f32, Math.clamp(value, 0_s64, 100_000)) / 100_000
+        }
+
+        let value  = token.attribute("val") orelse ""
+        var result = String.from(value)
+        if token.isElement("schemeClr")
+        {
+            result = .color(value)
+        }
+        else if token.isElement("sysClr")
+        {
+            result = String.from(token.attribute("lastClr") orelse "")
+        }
+        else if token.isElement("prstClr")
+        {
+            // DrawingML shortens three words of the CSS names.
+            var name: String
+            for pair in [["dk", "dark"], ["lt", "light"], ["med", "medium"]] where Utf8.startsWith(value, pair[0]) and not Utf8.startsWith(value, pair[1])
+            {
+                name = pair[1]
+                name += value[pair[0].count to]
+            }
+
+            // DrawingML writes the names in camel case and the table capitalizes them.
+            var wanted = name.isEmpty() ? String.from(value) : name
+            wanted.makeLower()
+            for it in #typeof(Argb).values
+            {
+                var known = String.from(it.name)
+                known.makeLower()
+                if known == wanted
+                {
+                    let rgb = Color.fromArgb(deref cast(*const Argb, unwrap it.value))
+                    result = Format.toString("%{X02}%{X02}%{X02}", rgb.r, rgb.g, rgb.b)
+                    break
+                }
+            }
+        }
+        else if token.isElement("scrgbClr")
+        {
+            let rgb = Color.fromLinear({share(token, "r"), share(token, "g"), share(token, "b"), 1})
+            result = Format.toString("%{X02}%{X02}%{X02}", rgb.r, rgb.g, rgb.b)
+        }
+        else if token.isElement("hslClr")
+        {
+            let hue = catch StrConv.toS64(token.attribute("hue") orelse "") orelse 0
+            let rgb = Color.fromHsl(cast(f32, Math.clamp(hue, 0_s64, 21_600_000)) / 21_600_000, share(token, "sat"), share(token, "lum"))
+            result = Format.toString("%{X02}%{X02}%{X02}", rgb.r, rgb.g, rgb.b)
+        }
+
+        return Package.isRgbHex(result) ? result : String{}
+    }
+
+    // The color of a fill's content as text shows it, with its translucency composed over the white page.
+    mtd const paintColor(source: string)->String
+    {
+        let color = .transformedColor(source, linearTintShade: true)
+        var scan  = Package.Scanner.create(source)
+        var token: Package.Token
+        while not color.isEmpty() and scan.next(ref token)
+        {
+            if token.kind == .Start and token.isElement("alpha")
+            {
+                return .transformColorElement(color, ref token)
+            }
+        }
+
+        return color
     }
 
     mtd const fontFamily(value: string)->String
@@ -254,25 +342,12 @@ impl SlideTheme
         var inColor = false
         while scan.next(ref token)
         {
-            if token.kind == .Start and
-               (token.isElement("srgbClr") or
-                token.isElement("schemeClr") or
-                token.isElement("sysClr"))
+            if token.kind == .Start and isColorElement(ref token)
             {
                 inColor = not token.empty
-                if token.isElement("schemeClr")
-                {
-                    let name = token.attribute("val") orelse ""
-                    color = name == "phClr" ? String.from(placeholder) : .color(name)
-                }
-                else if token.isElement("sysClr")
-                {
-                    color = String.from(token.attribute("lastClr") orelse "")
-                }
-                else
-                {
-                    color = String.from(token.attribute("val") orelse "")
-                }
+                color   = token.isElement("schemeClr") and token.attribute("val") == "phClr" ?
+                          String.from(placeholder) :
+                          .colorElement(ref token)
 
                 if not Package.isRgbHex(color)
                 {
@@ -343,8 +418,7 @@ impl SlideTheme
             {
                 return {}
             }
-            else if token.kind == .End and
-                    (token.isElement("srgbClr") or token.isElement("schemeClr") or token.isElement("sysClr"))
+            else if token.kind == .End and isColorElement(ref token)
             {
                 break
             }
@@ -463,6 +537,11 @@ impl SlideTheme
                     }
 
                     inDefaults = not token.empty
+                }
+                else if inDefaults and level == 0 and token.isElement("latin")
+                {
+                    // The theme part, which `+mj-` and `+mn-` name, is read after the master.
+                    .textStyleNamed(textStyle).family = String.from(token.attribute("typeface") orelse "")
                 }
                 else if inDefaults and token.isElement("solidFill") and not token.empty
                 {

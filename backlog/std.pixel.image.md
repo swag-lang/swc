@@ -67,8 +67,7 @@ ships; history lives in Git, not here.
   against libjxl before adding adaptive transform sizes.
 - Done when: RGB, grayscale and alpha files written by Pixel open in libjxl at the requested
   fidelity with a measured size.
-- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064,
-  std.pixel.image.076
+- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064
 
 ### std.pixel.image.036 — Include decoder indexes and scratch in the image memory budget
 
@@ -332,19 +331,6 @@ ships; history lives in Git, not here.
   samples agree with the CPU fallback at the same face and mip level.
 - Related: std.pixel.002, std.pixel.image.042
 
-### std.pixel.image.076 — Decode JPEG XL float mantissas, HDR transfers and CMYK
-
-- Evidence: the decoder covers the modular and VarDCT tools of libjxl 0.7. It refuses modular
-  samples beyond 20 bits, which excludes most lossless 32-bit float pictures, PQ and HLG
-  transfers, black extra channels, and primaries other than sRGB without an ICC profile.
-  [libjxl](https://github.com/libjxl/libjxl/blob/main/README.md)
-- Next: widen the modular predictors for 32-bit samples and measure the cost on ordinary
-  pictures. Define how PQ, HLG and CMYK pictures reach the shared pixel formats before
-  accepting them.
-- Done when: the added sample ranges and color encodings match the reference and predictive
-  stills keep their decoding time.
-- Related: std.pixel.image.027, std.pixel.image.036
-
 ### std.pixel.image.077 — Resolve portable fonts for SVG text
 
 - Evidence: the original Rust Book `trpl04-01.svg` diagram uses `Times,serif`. Chromium
@@ -358,7 +344,7 @@ ships; history lives in Git, not here.
 - Done when: the original Rust diagram shows its serif labels and vector geometry on Linux
   without Windows font files. A caller-provided face still wins and a fontless environment
   preserves drawable geometry with a diagnostic identifying the font limitation.
-- Related: std.pixel.image.072, platform.portability.016
+- Related: std.pixel.image.072
 
 ### std.pixel.image.078 — Render passive XHTML labels inside SVG
 
@@ -465,23 +451,6 @@ ships; history lives in Git, not here.
   color profiles and representative camera lossless JPEG files.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
-
-### std.pixel.image.086 — Decode the JPEG 2000 streams outside the common profile
-
-- Evidence: every stream of the ISO/IEC 15444-4 conformance set that decodes matches OpenJPEG within one
-  level. The refused ones need these features:
-  - `POC`, `PPM`, `PPT` and other markers of the main header (`p0_03`, `p0_15`, `p1_03`, `p1_05` and their
-    HTJ2K twins), and coding parameters changed in a tile header (`p1_02`, `p1_04`, `p1_06`);
-  - subsampled components without an sYCC declaration (`p0_02`, `p0_10`, `p1_01`), and components with
-    different numbers of resolutions (`p0_05`, `p0_08`);
-  - HTJ2K blocks with several cleanup passes (`ds0_ht_04`) or the mixed mode of `ds0_hm_15_b8`;
-  - grayscale JP2 files that Pillow opens (`00r0_gray_l`, `00r1_graya_la`), for their channel mapping
-    or color space.
-- Next: read coding parameters from tile headers, then component subsampling, both of which scanners and
-  digital cinema encoders write.
-- Done when: every stream of the set matches its reference within the tolerance the standard states, or
-  its refusal names the feature.
-- Related: std.pixel.image.059
 
 ### std.pixel.image.091 — Choose which remaining image formats to read
 

@@ -459,3 +459,17 @@ acting on an entry that proposes a boundary change.
   their observable behavior, and append, growth and teardown timings show no
   regression across trivial and managed element types.
 - Related: compiler.optimization.119
+
+### std.core.072 — Compute sin, exp, log and pow on several values at once
+
+- Evidence: the scalar functions of `bin/runtime/math*.swg` are as fast as the C library, so only packed ones
+  can go further. A survey of `bin/` found three places that call them on many values in a loop: the shader
+  interpreter of the software GPU, which already works on batches of `f32`
+  (`softgpu/spirv/extinst.swg`); the gamma of 16-bit, grayscale and ICC images in Pixel (`filter/gamma.swg`,
+  `icc.swg`, `decode/jxl/output.swg`), three to six `pow` for each pixel; and the overdrive of the MIDI
+  synthesizer, one `tanh` for each sample. The codecs fill tables once and would gain nothing.
+- Next: measure the share of these functions in a software GPU frame and in a 16-bit gamma, then write
+  `pow`, `exp2` and `log2` for `F32x4` and `F32x8` with polynomials in place of the tables, and compare.
+- Open decision: whether a packed result must have the bits of the scalar one. That needs `f64` lanes, so half as
+  many values at once; the software GPU goldens depend on the answer.
+- Done when: a measured consumer uses a packed function, or the measure shows that none is worth it.

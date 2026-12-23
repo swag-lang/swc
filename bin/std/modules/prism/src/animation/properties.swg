@@ -93,6 +93,8 @@ func cameraNumbers(camera: *Camera, path: AnimationPath)->[*] f32
     case .FarPlane:     return cast([*] f32, ref camera.farPlane)
     case .XMagnify:     return cast([*] f32, ref camera.xMagnify)
     case .YMagnify:     return cast([*] f32, ref camera.yMagnify)
+    case .XShift:       return cast([*] f32, ref camera.xShift)
+    case .YShift:       return cast([*] f32, ref camera.yShift)
     default:            unreachable
     }
 }
@@ -107,8 +109,8 @@ func clampNumber(path: AnimationPath, value: f32)->f32
          .SheenRoughness, .Transmission, .Iridescence, .AnisotropyStrength, .DiffuseTransmission:
         return Math.clamp(value, 0, 1)
 
-    case .NormalScale, .ClearcoatNormalScale, .AnisotropyRotation,
-         .TextureOffset, .TextureRotation, .TextureScale, .XMagnify, .YMagnify:
+    case .NormalScale, .ClearcoatNormalScale, .AnisotropyRotation, .TextureOffset,
+         .TextureRotation, .TextureScale, .XMagnify, .YMagnify, .XShift, .YShift:
         return value
 
     case .VerticalFov: return Math.clamp(value, 0.0001, Math.ConstF32.Pi - 0.0001)

@@ -3,6 +3,7 @@
 
 #global namespace Jxl
 #global private
+#global #[Swag.Safety(.NaN, false)]
 
 using Core.Math.Simd
 using Swag, Core, Core.Errors
@@ -153,7 +154,15 @@ impl FrameWork
             .plan = try readPredictionPlan(input, Math.min(limit, 1_u64 << 22), area >= 16_384)
         }
 
+        // Reversible transforms can add one bit to the samples.
+        const NarrowDepth = 16_u32
         .modular.depth = .image.depth.bits
+        .modular.wide  = .image.depth.bits > NarrowDepth
+        for ref extra in .image.extras
+        {
+            .modular.wide = .modular.wide or extra.depth.bits > NarrowDepth
+        }
+
         for c in .colorPlanes
         {
             let shift = frame.chroma[c]
@@ -210,7 +219,7 @@ impl FrameWork
                     Math.min(area.height >> plane.verticalShift, plane.height - top)}
         }
 
-        var local  = ModularImage{depth: .modular.depth}
+        var local  = ModularImage{depth: .modular.depth, wide: .modular.wide}
         let planes = .modular.planes.toSlice()[.pending to]
         for ref plane in planes
         {
@@ -413,14 +422,28 @@ func expandFloat(sample: s32, depth: SampleDepth)->f32
 {
     let bits     = cast #bit(u32, sample)
     let fraction = depth.bits - depth.exponent - 1
-    let sign     = (bits >> (depth.bits - 1)) & 1
-    let exponent = (bits >> fraction) & ((1_u32 << depth.exponent) - 1)
-    let mantissa = bits & ((1_u32 << fraction) - 1)
-    let bias     = cast(s32, 1_u32 << (depth.exponent - 1)) - 1
-    let unit     = 1 / cast(f32, 1_u32 << fraction)
-    let value    = exponent ? Math.pow(2_f32, cast(f32, cast(s32, exponent) - bias)) * (1 + cast(f32, mantissa) * unit)
-                   : Math.pow(2_f32, cast(f32, 1 - bias)) * cast(f32, mantissa) * unit
-    return sign ? -value : value
+    let sign     = ((bits >> (depth.bits - 1)) & 1) << 31
+    var exponent = (bits >> fraction) & ((1_u32 << depth.exponent) - 1)
+    var mantissa = (bits & ((1_u32 << fraction) - 1)) << (23 - fraction)
+    if depth.exponent < 8
+    {
+        if not (exponent | mantissa)
+        {
+            return cast #bit(f32, sign)
+        }
+
+        // The 8-bit exponent also gives subnormal samples a leading one.
+        if not exponent
+        {
+            let shift = Math.leadingZeros(mantissa) - 8
+            mantissa = (mantissa << shift) & 0x7F_FFFF
+            exponent = 1 - #wrap shift
+        }
+
+        exponent = exponent + #wrap 128 - #wrap (1_u32 << (depth.exponent - 1))
+    }
+
+    return cast #bit(f32, sign | (exponent << 23) | mantissa)
 }
 
 func expandSamples(source: *const ModularPlane, target: *FloatPlane, depth: SampleDepth)
@@ -516,6 +539,7 @@ impl FrameWork
            frame.filter.iterations or
            frame.needsBlending() or
            frame.canBeReferenced() or
+           .image.color.needsConversion() or
            .image.depth.exponent or
            .image.depth.bits > 16
         {
@@ -526,6 +550,7 @@ impl FrameWork
         {
             if frame.extraUpsampling[index] != 1 or
                extra.kind == .Spot or
+               extra.kind == .Black or
                extra.depth.exponent or
                extra.depth.bits > 16
             {
@@ -643,7 +668,7 @@ impl FrameWork
 
         if frame.isVisible()
         {
-            try finishColors(ref .canvas, .image.extras.toSlice(), coding, frame.color == .Xyb and not (blends or saves))
+            try finishColors(ref .canvas, .image, coding, frame.color == .Xyb and not (blends or saves))
         }
     }
 }

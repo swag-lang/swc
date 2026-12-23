@@ -53,7 +53,7 @@ private const LightPaths: [..] const AnimationPath = [
     .LightColor, .LightIntensity, .InnerConeAngle, .OuterConeAngle, .LightRadius,
     .LightLength, .LightWidth, .LightHeight, .AngularDiameter]
 
-private const CameraPaths: [..] const AnimationPath = [.VerticalFov, .CameraAspect, .NearPlane, .FarPlane, .XMagnify, .YMagnify]
+private const CameraPaths: [..] const AnimationPath = [.VerticalFov, .CameraAspect, .NearPlane, .FarPlane, .XMagnify, .YMagnify, .XShift, .YShift]
 
 // Evaluates the baked properties at a time code, appending their numbers.
 alias Evaluate = func||(f64, *Array!{f32})
@@ -343,7 +343,8 @@ impl SceneBuilder
             case "clippingRange":
                 .addInput(ref baker, property, isBent: false)
 
-            case "focalLength", "horizontalAperture", "verticalAperture":
+            case "focalLength", "horizontalAperture", "verticalAperture",
+                 "horizontalApertureOffset", "verticalApertureOffset":
                 .addInput(ref baker, property, isBent: true)
 
             case "projection":

@@ -9,101 +9,6 @@ private struct DrawPoint
     y: f64
 }
 
-// Impress 24.2 ignores a `draw:transform` on `draw:g`, and Draw writes children with absolute
-// coordinates and a transform of their own, so a group only decides whether its children can be placed.
-private struct GroupTransform
-{
-    depth:     u64
-    supported: bool
-}
-
-private func groupTranslation(transform: string)->{x: f32, y: f32, valid: bool}
-{
-    if not Utf8.startsWith(transform, "translate")
-    {
-        return {0, 0, false}
-    }
-
-    let arguments = Latin1.trim(transform[9 to])
-    if not Utf8.startsWith(arguments, "(") or not Utf8.endsWith(arguments, ")")
-    {
-        return {0, 0, false}
-    }
-
-    let coordinates = Tokenize.split(Latin1.trim(arguments[1 until arguments.count - 1]), ' '_rune)
-    if coordinates.count != 2
-    {
-        return {0, 0, false}
-    }
-
-    let x = Odf.canvasPoints(coordinates[0])
-    let y = Odf.canvasPoints(coordinates[1])
-    if not x.valid or not y.valid
-    {
-        return {0, 0, false}
-    }
-
-    return {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), true}
-}
-
-// Draw writes `rotate(angle) translate(x y)`: the shape turns counter-clockwise about the page origin
-// and then moves by the translation, so a shape without `x` and `y` turns about its own top-left
-// corner. The canvas turns clockwise about the box's center.
-func placeTransform(transform: string, shape: *Pptx.SlideShape)->bool
-{
-    if transform.count > 256
-    {
-        return false
-    }
-
-    var rest  = Latin1.trim(transform)
-    var angle = 0.0_f64
-    if Utf8.startsWith(rest, "rotate")
-    {
-        let arguments = Latin1.trim(rest[6 to])
-        let close     = Utf8.indexOf(arguments, ')'_rune)
-        if not Utf8.startsWith(arguments, "(") or close == Swag.U64.Max
-        {
-            return false
-        }
-
-        angle = catch StrConv.toF64(Latin1.trim(arguments[1 until close])) { return false; }
-        if not Math.isFinite(angle) or Math.abs(angle) > 4 * Math.ConstF64.TwoPi
-        {
-            return false
-        }
-
-        rest = Latin1.trim(arguments[close + 1 to])
-    }
-
-    var move: {x: f32, y: f32, valid: bool} = {0, 0, true}
-    if rest.count
-    {
-        move = groupTranslation(rest)
-        if not move.valid
-        {
-            return false
-        }
-    }
-
-    // Authored `x` and `y` place the box before the turn, so the turn also swings that offset.
-    let halfWidth  = shape.bounds.width / 2
-    let halfHeight = shape.bounds.height / 2
-    let centerX    = shape.bounds.x + halfWidth
-    let centerY    = shape.bounds.y + halfHeight
-    let sine       = cast(f32, Math.sin(angle))
-    let cosine     = cast(f32, Math.cos(angle))
-    shape.bounds.x = move.x + centerX * cosine + centerY * sine - halfWidth
-    shape.bounds.y = move.y - centerX * sine + centerY * cosine - halfHeight
-    shape.rotation = cast(f32, -angle * 180 / Math.ConstF64.Pi)
-    if Math.abs(shape.rotation) < 0.0001
-    {
-        shape.rotation = 0
-    }
-
-    return true
-}
-
 private func isQuarterTurn(rotation: f32)->bool => Math.abs(Math.abs(rotation) - 90) < 0.0001
 
 func polygonClipPath(pointsText, viewBoxText: string)->String
@@ -273,21 +178,25 @@ private impl Reader
             return false
         }
 
-        .encodedBytes         += bytes.count
-        shape.readingTextHtml = #move shape.html
-        shape.html            = html
-        shape.bounds          = {bounds.x + (bounds.width - bounds.height) / 2,
-                                 bounds.y + (bounds.height - bounds.width) / 2, bounds.height, bounds.width}
+        .encodedBytes += bytes.count
+        if shape.readingTextHtml.isEmpty()
+        {
+            shape.readingTextHtml = #move shape.html
+        }
+
+        shape.html   = html
+        shape.bounds = {bounds.x + (bounds.width - bounds.height) / 2,
+                        bounds.y + (bounds.height - bounds.width) / 2, bounds.height, bounds.width}
         shape.rotation = 0
         shape.picture  = true
         return true
     }
 
     // Resolve only automatic ink against the sampled image under the visible transparent frame.
-    mtd const automaticTextColor(shape: *const Pptx.SlideShape, group: GroupTransform)->string
+    mtd const automaticTextColor(shape: *const Pptx.SlideShape)->string
     {
         let preview = ref .backdrop.jpegPreview
-        if not preview.isValid() or not shape.positioned or not group.supported or shape.fill.count
+        if not preview.isValid() or not shape.positioned or shape.fill.count
         {
             return "000000"
         }
@@ -317,7 +226,92 @@ private impl Reader
         return luminance / 16 < 0.179 ? "FFFFFF" : "000000"
     }
 
-    mtd shape(source: string, group: GroupTransform, masterPageNumber: bool)->Pptx.SlideShape fail
+    // Fills a frame with its table or its chart. Returns false when it holds anything else.
+    mtd frameContent(source: string, shape: *Pptx.SlideShape, base: Docx.RunFormat)->bool fail
+    {
+        var scan  = Package.Scanner.create(source)
+        var token:  Package.Token
+        var target: String
+        var table = false
+        while scan.next(ref token)
+        {
+            if token.kind != .Start
+            {
+                continue
+            }
+
+            if token.isElement("table")
+            {
+                table = true
+                break
+            }
+
+            if token.isElement("object")
+            {
+                target = token.attribute("href") orelse ""
+                break
+            }
+
+            if token.isElement("text-box") or token.isElement("image")
+            {
+                break
+            }
+        }
+
+        if table
+        {
+            let content = try DrawTable.read(source, .styles, .width, base, .slideNumber)
+            shape.html            = content.html
+            shape.readingTextHtml = content.reading
+            shape.plainText       = content.plain
+            shape.unsupported     = shape.unsupported or content.limited
+            shape.fontSize        = base.size * 50
+            shape.textColor       = base.color == "auto" ? String.from("000000") : base.color
+        }
+        else if target.count and .archive and not .textPreview
+        {
+            let parts = Package.PartReader{.fileName, .archive, texts().err_Invalid, texts().err_TooLarge}
+            var chart = Ods.readChartObject(ref parts, target.toString())
+            if chart.series.isEmpty()
+            {
+                return false
+            }
+
+            let picture = catch drawChart(ref chart, {shape.bounds.width, shape.bounds.height}) { return false; }
+            if .encodedBytes + picture.bytes > 8 * 1024 * 1024
+            {
+                return false
+            }
+
+            .encodedBytes         += picture.bytes
+            shape.picture         = true
+            shape.html            = picture.html
+            shape.readingTextHtml = picture.reading
+            shape.plainText       = picture.plain
+        }
+        else
+        {
+            return false
+        }
+
+        // Neither shows the fill and the line that the style of its frame carries.
+        shape.fill.clear()
+        shape.line.clear()
+        shape.fillGradient.clear()
+        shape.fillLayers.clear()
+        shape.inset    = {}
+        shape.centered = false
+        shape.bottomed = false
+        .textBytes     += shape.html.count + shape.readingTextHtml.count
+        if .textBytes > 32 * 1024 * 1024
+        {
+            fail Errors.OverflowError{texts().err_TooLarge}
+        }
+
+        return true
+    }
+
+    mtd shape(source: string, masterPageNumber: bool)->Pptx.SlideShape fail
     {
         var result: Pptx.SlideShape
         var scan = Package.Scanner.create(source)
@@ -338,6 +332,10 @@ private impl Reader
         result.positioned = validBounds and width.value > 0 and height.value > 0
         result.bounds     = {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
         var lineEnds: [2] Math.Vector2
+        var frame:    OutlinePen
+        let routed = root.isElement("connector") and
+                     root.attribute("svg:d") != null and
+                     root.attribute("type") != "line"
         if root.isElement("line") or root.isElement("connector")
         {
             let straightConnector = root.isElement("line") or root.attribute("type") == "line"
@@ -347,15 +345,28 @@ private impl Reader
             let y2 = Odf.canvasPoints(root.attribute("y2") orelse "")
             if x1.valid and y1.valid and x2.valid and y2.valid
             {
-                result.bounds = {cast(f32, Math.min(x1.value, x2.value) * 4 / 3),
-                                 cast(f32, Math.min(y1.value, y2.value) * 4 / 3),
-                                 cast(f32, Math.abs(x2.value - x1.value) * 4 / 3),
-                                 cast(f32, Math.abs(y2.value - y1.value) * 4 / 3)}
-                result.positioned       = straightConnector
-                result.connectorReverse = (x2.value - x1.value) * (y2.value - y1.value) < 0
-                lineEnds[0]             = {cast(f32, x1.value * 4 / 3), cast(f32, y1.value * 4 / 3)}
-                lineEnds[1]             = {cast(f32, x2.value * 4 / 3), cast(f32, y2.value * 4 / 3)}
-                result.unsupported      = result.unsupported or not straightConnector
+                lineEnds[0] = {cast(f32, x1.value * 4 / 3), cast(f32, y1.value * 4 / 3)}
+                lineEnds[1] = {cast(f32, x2.value * 4 / 3), cast(f32, y2.value * 4 / 3)}
+                if let transform = root.attribute("draw:transform") orelse root.attribute("transform")
+                {
+                    // A line moves with its ends.
+                    let turned = catch DrawTransform.read(transform) orelse DrawTransform{known: false}
+                    if turned.known
+                    {
+                        lineEnds[0] = turned.apply(lineEnds[0])
+                        lineEnds[1] = turned.apply(lineEnds[1])
+                    }
+
+                    result.unsupported = not turned.known
+                }
+
+                result.bounds = {Math.min(lineEnds[0].x, lineEnds[1].x),
+                                 Math.min(lineEnds[0].y, lineEnds[1].y),
+                                 Math.abs(lineEnds[1].x - lineEnds[0].x),
+                                 Math.abs(lineEnds[1].y - lineEnds[0].y)}
+                result.positioned       = straightConnector or routed
+                result.connectorReverse = (lineEnds[1].x - lineEnds[0].x) * (lineEnds[1].y - lineEnds[0].y) < 0
+                result.unsupported      = result.unsupported or not (straightConnector or routed)
             }
             else
             {
@@ -366,15 +377,25 @@ private impl Reader
             result.connectorLine = straightConnector
         }
 
-        if let transform = root.attribute("draw:transform") orelse root.attribute("transform")
+        let drawnPath = isPath or root.isElement("polyline") or root.isElement("custom-shape")
+        if drawnPath and validBounds and width.value >= 0 and height.value >= 0
         {
-            if not result.positioned or
-               root.isElement("line") or
-               root.isElement("connector") or
-               not placeTransform(transform, ref result)
+            // A straight path has no extent along one axis.
+            result.positioned = width.value > 0 or height.value > 0
+        }
+
+        if not result.connector
+        {
+            frame.size[0] = result.bounds.width
+            frame.size[1] = result.bounds.height
+            if let transform = root.attribute("draw:transform") orelse root.attribute("transform")
             {
-                result.positioned  = false
-                result.unsupported = true
+                let turned = catch DrawTransform.read(transform) orelse DrawTransform{known: false}
+                if not turned.known or not result.positioned or not turned.place(ref result, ref frame)
+                {
+                    result.positioned  = false
+                    result.unsupported = true
+                }
             }
         }
 
@@ -419,11 +440,40 @@ private impl Reader
             alignment = textStyle.paragraph.alignment
         }
 
+        // The text keeps the formatting of its frame, or that of its own level in an outline.
+        var levels: Array!{TextLevel}
+        var outlines = .styles.typography.outlineLevels(presentationStyle)
+        for ref own in outlines
+        {
+            var level: TextLevel
+            level.run.size  = 36
+            level.run.color = "000000"
+            graphic.applyRun(ref level.run)
+            own.applyRun(ref level.run)
+            textStyle.applyRun(ref level.run)
+            level.paragraph = own.paragraph
+            level.paragraph.overlay(ref textStyle.paragraph)
+            levels.add(#move level)
+        }
+
+        if levels.isEmpty()
+        {
+            var level = TextLevel{base, graphic.paragraph}
+            if presentationStyle.count
+            {
+                let properties = .styles.typography.lookup(presentationStyle, .Presentation)
+                level.paragraph.overlay(ref properties.paragraph)
+            }
+
+            level.paragraph.overlay(ref textStyle.paragraph)
+            levels.add(#move level)
+        }
+
         result.fontSize  = base.size * 50
         result.textColor = base.color
         result.fill      = paint.fillEnabled == .Off ? String{} : paint.fill
         result.line      = paint.lineEnabled == .Off ? String{} : paint.line
-        result.lineWidth = paint.lineWidth
+        result.lineWidth = Math.max(paint.lineWidth, 1)     // A line without a width is a hairline.
         result.fillAlpha = paint.fillAlpha
         result.lineAlpha = paint.lineAlpha
         if paint.fillEnabled == .On and (paint.fillGradient or paint.fillHatch)
@@ -454,9 +504,24 @@ private impl Reader
         result.inset     = {paint.inset[0], paint.inset[1], paint.inset[2], paint.inset[3]}
         result.centered  = paint.centered == .On
         result.bottomed  = paint.bottomed == .On
-        result.textAlign = paint.textAlign
+        result.textAlign = paint.textAlign == "justify" ? String{} : paint.textAlign     // The text area spans the shape; the paragraphs align themselves.
+        if root.isElement("frame") and (try .frameContent(source, ref result, base))
+        {
+            return result
+        }
+
+        let outline    = catch .outline(ref root, source, ref result, ref frame, ref paint, lineEnds) orelse Outline{}
+        let outlined   = not outline.parts.isEmpty()
         var presetLine = false
-        if root.isElement("custom-shape")
+        if outlined
+        {
+            // The outline below draws the whole object.
+        }
+        else if frame.skewed
+        {
+            result.unsupported = true
+        }
+        else if root.isElement("custom-shape")
         {
             var kind:  String
             var token: Package.Token
@@ -471,15 +536,6 @@ private impl Reader
                                  (token.attribute("mirror-horizontal") orelse "false") == "false" and
                                  (token.attribute("mirror-vertical") orelse "false") == "false"
                 }
-            }
-
-            if presetLine and not result.unsupported
-            {
-                // Straight presets can have a zero extent along one axis.
-                result.positioned = validBounds and
-                                    width.value >= 0 and
-                                    height.value >= 0 and
-                                    (width.value > 0 or height.value > 0)
             }
 
             result.round            = kind == "round-rectangle" or kind == "round-rect"
@@ -652,7 +708,7 @@ private impl Reader
                 result.clipPolygon = points
             }
         }
-        else if root.isElement("polyline")
+        else if isPath or root.isElement("polyline")
         {
             // Keep the omission notice and suppress rectangular paint for this unsupported path.
             result.fill.clear()
@@ -671,17 +727,23 @@ private impl Reader
             result.unsupported = true
         }
 
-        // A single straight segment has no vertex where a rounded join could change the stroke.
-        result.unsupported = result.unsupported or paint.limited or (paint.roundedJoin == .On and not presetLine)
-        let automatic = .automaticTextColor(ref result, group)
+        result.unsupported = result.unsupported or paint.limited
+        let automatic = .automaticTextColor(ref result)
         if result.textColor == "auto"
         {
             result.textColor = automatic
         }
 
-        let text = try readText(source, ref .styles.typography, base, .width, automaticColor: automatic, slideNumber: .slideNumber, decimalNumbering: .decimalNumbering, alignment: alignment.toString())
-        result.html        = text.html
-        result.plainText   = text.plain
+        let text = try readText(source, ref .styles.typography, base, .width, automaticColor: automatic, slideNumber: .slideNumber, decimalNumbering: .decimalNumbering, alignment: alignment.toString(), levels: levels.toSlice())
+        result.html      = text.html
+        result.plainText = text.plain
+        if text.listed
+        {
+            // The slide draws its labels as text, and the reading text keeps the lists themselves.
+            let reading = try readText(source, ref .styles.typography, base, .width, readerStyle: true, slideNumber: .slideNumber, decimalNumbering: .decimalNumbering)
+            result.readingTextHtml = reading.html
+        }
+
         result.unsupported = result.unsupported or text.limited
         result.hidden      = result.hidden or (masterPageNumber and not text.hasPageNumber)
         var plainText = result.plainText
@@ -707,12 +769,16 @@ private impl Reader
             result.html = texts().ui_ObjectOmitted
         }
 
-        if not .textPreview and
-           not result.unsupported and
-           result.positioned and
-           not result.line.isEmpty()
+        if outlined
         {
-            .decorateStroke(ref result, ref paint, lineEnds, plainText.isEmpty(), presetLine or isPath)
+            // The outline carries its own stroke.
+        }
+        else if not .textPreview and
+                not result.unsupported and
+                result.positioned and
+                not result.line.isEmpty()
+        {
+            .decorateStroke(ref result, ref paint, lineEnds, plainText.isEmpty())
         }
         else if paint.lineDashed == .On and not result.line.isEmpty()
         {
@@ -728,6 +794,7 @@ private impl Reader
         scan = Package.Scanner.create(source)
         var token: Package.Token
         var inDescription = false
+        var embedded      = false     // The frame holds an object, whose picture was saved beside it.
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -793,11 +860,11 @@ private impl Reader
                     binaryData.clear()
                 }
 
-                if token.isElement("object") or
-                   token.isElement("object-ole") or
-                   token.isElement("plugin") or
-                   token.isElement("table") or
-                   token.isElement("scene")
+                if token.isElement("object") or token.isElement("object-ole")
+                {
+                    embedded = true
+                }
+                else if token.isElement("plugin") or token.isElement("table") or token.isElement("scene")
                 {
                     result.html        += texts().ui_ObjectOmitted
                     result.unsupported = true
@@ -845,44 +912,16 @@ private impl Reader
             }
         }
 
-        if (isPath or (presetLine and result.line.count)) and not result.unsupported
+        if outlined and not .textPreview and result.positioned
         {
-            if not .textPreview and result.positioned and plainText.isEmpty()
+            .paintOutline(ref result, ref outline, ref paint, plainText.isEmpty(), description.toString())
+        }
+        else if outlined
+        {
+            result.unsupported = true
+            if plainText.isEmpty()
             {
-                let imageDescription = description.isEmpty() ? Pptx.texts().ui_ImageDescription : description.toString()
-                let rule             = root.attribute("svg:fill-rule") orelse paint.pathRule.toString()
-                let commands         = presetLine ? "M 0 0 L 1 1" : root.attribute("svg:d") orelse ""
-                let viewBox          = presetLine ? "0 0 1 1" : root.attribute("svg:viewBox") orelse ""
-                let image            = drawPathImage(commands,
-                                                     viewBox,
-                                                     result.bounds,
-                                                     presetLine ? "" : result.fill.toString(),
-                                                     result.line.toString(),
-                                                     rule,
-                                                     result.lineWidth,
-                                                     imageDescription)
-                if image.html.count
-                {
-                    result.picture     = true
-                    result.html        = image.html
-                    result.pathPadding = image.padding
-                    if presetLine
-                    {
-                        result.html.replace("style=\"max-width", "style=\"display:block;max-width")
-                    }
-
-                    result.fill.clear()
-                    result.line.clear()
-                }
-            }
-
-            if not result.picture
-            {
-                result.unsupported = true
-                if plainText.isEmpty()
-                {
-                    result.html = texts().ui_ObjectOmitted
-                }
+                result.html = texts().ui_ObjectOmitted
             }
         }
 
@@ -890,7 +929,7 @@ private impl Reader
         {
             result.omittedImages = 1
         }
-        else if not isPath and not paths.isEmpty()
+        else if not outlined and not paths.isEmpty()
         {
             result.picture = true
             result.html.clear()
@@ -930,10 +969,16 @@ private impl Reader
 
             if result.html.isEmpty()
             {
-                result.html          = Pptx.texts().ui_ImageOmitted
+                result.html          = embedded ? texts().ui_ObjectOmitted : Pptx.texts().ui_ImageOmitted
                 result.picture       = false
-                result.omittedImages = 1
+                result.omittedImages = embedded ? 0 : 1
+                result.unsupported   = result.unsupported or embedded
             }
+        }
+        else if embedded
+        {
+            result.html        += texts().ui_ObjectOmitted
+            result.unsupported = true
         }
 
         // Quarter-turn text frames become a rotated image so vertical labels keep their layout.
@@ -952,55 +997,310 @@ private impl Reader
         return result
     }
 
-    // Draws a dashed, marked or translucent stroke as an SVG, which a CSS border cannot be. A line becomes
-    // a picture of its own, and a plain rectangle or an ellipse keeps its fill and text under an
-    // overlay. Any other outline keeps a CSS border, which can only be translucent.
-    mtd decorateStroke(shape: *Pptx.SlideShape, paint: *const Paint, lineEnds: [2] Math.Vector2, bare, openPath: bool)
+    // Adds the dash and the markers of a stroke. Returns false, with the shape marked, when the document names one that it
+    // does not define.
+    mtd completeStroke(shape: *Pptx.SlideShape, look: *StrokeLook, paint: *const Paint, marked: bool)->bool
     {
-        var look = StrokeLook{color: shape.line, width: shape.lineWidth, alpha: shape.lineAlpha}
         if paint.lineDashed == .On
         {
             look.dash = .styles.dashPattern(paint.dashName.toString(), shape.lineWidth)
             if look.dash.isEmpty()
             {
                 shape.unsupported = true
-                return
+                return false
             }
         }
 
-        if shape.connectorLine
+        for end in 2 where marked
         {
-            for end in 2
+            let name = end == 0 ? paint.markerStart : paint.markerEnd
+            if name.isEmpty() or name == "none"
             {
-                let name = end == 0 ? paint.markerStart : paint.markerEnd
-                if name.isEmpty() or name == "none"
-                {
-                    continue
-                }
-
-                let entry = .styles.markers.tryFind(name)
-                if not entry
-                {
-                    shape.unsupported = true
-                    return
-                }
-
-                look.ends[end].marker   = entry.value
-                look.ends[end].width    = paint.markerWidth[end] >= 0 ? paint.markerWidth[end] : 3 * shape.lineWidth
-                look.ends[end].centered = paint.markerCentered[end] == .On
-                look.ends[end].present  = look.ends[end].marker.reach(look.ends[end].width) > 0
+                continue
             }
+
+            let entry = .styles.markers.tryFind(name)
+            if not entry
+            {
+                shape.unsupported = true
+                return false
+            }
+
+            look.ends[end].marker   = entry.value
+            look.ends[end].width    = paint.markerWidth[end] >= 0 ? paint.markerWidth[end] : 3 * shape.lineWidth
+            look.ends[end].centered = paint.markerCentered[end] == .On
+            look.ends[end].present  = look.ends[end].marker.reach(look.ends[end].width) > 0
         }
 
-        if not look.decorated()
+        return true
+    }
+
+    // Reads the outline of an object that a CSS box cannot show, and fails for any other object.
+    mtd outline(root: *const Package.Token, source: string, shape: *Pptx.SlideShape, frame: *const OutlinePen, paint: *const Paint, lineEnds: [2] Math.Vector2)->Outline fail
+    {
+        var result: #returntype
+        var pen     = deref frame
+        let size    = Math.Vector2{cast(f32, frame.size[0]), cast(f32, frame.size[1])}
+        let stroked = not shape.line.isEmpty()
+        if root.isElement("custom-shape")
+        {
+            var geometry = try EnhancedGeometry.read(source)
+            geometry.hasFill   = not shape.fill.isEmpty()
+            geometry.hasStroke = stroked
+            switch geometry.kind.toString()
+            {
+            case "rectangle", "rect", "ooxml-rect", "flowchart-process", "ellipse":
+                if not frame.skewed
+                {
+                    fail Errors.InvalidFormatError{}
+                }
+
+            default:
+                break
+            }
+
+            return try geometry.outline(size, frame)
+        }
+
+        if root.isElement("path") or root.isElement("polyline") or root.isElement("polygon")
+        {
+            let points = root.attribute("draw:points") orelse root.attribute("points") orelse ""
+            let boxed  = root.attribute("svg:viewBox") orelse root.attribute("viewBox") orelse ""
+            if root.isElement("polygon") and
+               not stroked and
+               not frame.skewed and
+               not shape.fill.isEmpty() and
+               polygonClipPath(points, boxed).count
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            let box = try drawViewBox(boxed)
+            pen.fit(box.x, box.y, box.width, box.height, size)
+            if root.isElement("path")
+            {
+                try pen.path(root.attribute("svg:d") orelse "")
+            }
+            else
+            {
+                try pen.polygon(points, root.isElement("polygon"))
+            }
+
+            let rule = root.attribute("svg:fill-rule") orelse paint.pathRule.toString()
+            if rule.count and rule != "nonzero" and rule != "evenodd"
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            result.evenOdd = rule != "nonzero"
+        }
+        else if root.isElement("regular-polygon")
+        {
+            let corners = catch StrConv.toU64(root.attribute("corners") orelse "") orelse 0
+            let concave = root.attribute("concave") == "true" or root.attribute("concave") == "1"
+            if corners < 3 or
+               corners > 128 or
+               (not stroked and not concave and not frame.skewed and not shape.fill.isEmpty())
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            let sharp = root.attribute("sharpness") orelse "0%"
+            let share = Utf8.endsWith(sharp, "%") ? catch StrConv.toF64(sharp[until sharp.count - 1]) orelse 0 : 0.0_f64
+            let inner = 1 - Math.clamp(share, 0.0_f64, 100.0_f64) / 100
+            let count = concave ? 2 * corners : corners
+            for index in count
+            {
+                let radius = concave and index % 2 ? inner : 1.0_f64
+                let angle  = -Math.ConstF64.Pi / 2 + Math.ConstF64.TwoPi * cast(f64, index) / cast(f64, count)
+                let x      = frame.size[0] / 2 * (1 + radius * Math.cos(angle))
+                let y      = frame.size[1] / 2 * (1 + radius * Math.sin(angle))
+                if index
+                {
+                    try pen.lineTo(x, y)
+                }
+                else
+                {
+                    try pen.moveTo(x, y)
+                }
+            }
+
+            pen.close()
+        }
+        else if root.isElement("ellipse") or root.isElement("circle")
+        {
+            let kind = root.attribute("kind") orelse "full"
+            if kind == "full" and not frame.skewed
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            // Draw measures both angles counter-clockwise from the right.
+            var start = 0.0_f64
+            var sweep = -Math.ConstF64.TwoPi
+            if kind != "full"
+            {
+                const Degree = Math.ConstF64.Pi / 180
+                start = -(try StrConv.toF64(root.attribute("start-angle") orelse "")) * Degree
+                sweep = -(try StrConv.toF64(root.attribute("end-angle") orelse "")) * Degree - start
+                if not Math.isFinite(start) or
+                   not Math.isFinite(sweep) or
+                   Math.abs(start) > 100 or
+                   Math.abs(sweep) > 100
+                {
+                    fail Errors.InvalidFormatError{}
+                }
+
+                while sweep >= 0
+                {
+                    sweep -= Math.ConstF64.TwoPi
+                }
+            }
+
+            let radiusX = frame.size[0] / 2
+            let radiusY = frame.size[1] / 2
+            try pen.ellipse(radiusX, radiusY, radiusX, radiusY, start, sweep, false)
+            if kind == "section"
+            {
+                try pen.lineTo(radiusX, radiusY)
+            }
+
+            if kind != "arc"
+            {
+                pen.close()
+            }
+        }
+        else if root.isElement("rect")
+        {
+            let corner = Odf.canvasPoints(root.attribute("corner-radius") orelse "0pt")
+            let radius = corner.valid ? Math.clamp(corner.value * 4 / 3, 0.0_f64, Math.min(frame.size[0], frame.size[1]) / 2) : 0.0_f64
+            if radius <= 0 and not frame.skewed
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            let right = frame.size[0]
+            let below = frame.size[1]
+            const Quarter = Math.ConstF64.Pi / 2
+            try pen.moveTo(radius, 0)
+            try pen.lineTo(right - radius, 0)
+            try pen.ellipse(right - radius, radius, radius, radius, -Quarter, Quarter, true)
+            try pen.lineTo(right, below - radius)
+            try pen.ellipse(right - radius, below - radius, radius, radius, 0, Quarter, true)
+            try pen.lineTo(radius, below)
+            try pen.ellipse(radius, below - radius, radius, radius, Quarter, Quarter, true)
+            try pen.lineTo(0, radius)
+            try pen.ellipse(radius, radius, radius, radius, 2 * Quarter, Quarter, true)
+            pen.close()
+        }
+        else if root.isElement("connector") and shape.positioned and not shape.connectorLine
+        {
+            // Draw saves the route in hundredths of a millimeter from the corner of the page.
+            const Unit = 96.0_f64 / 2540
+            pen.scale    = [Unit, Unit]
+            pen.shift[0] = -shape.bounds.x
+            pen.shift[1] = -shape.bounds.y
+            try pen.path(root.attribute("svg:d") orelse "")
+            let first = pen.first.at
+            let last  = pen.last.at
+            for axis in 2
+            {
+                let place = axis == 0 ? Math.abs(first.x + shape.bounds.x - lineEnds[0].x) + Math.abs(last.x + shape.bounds.x - lineEnds[1].x) :
+                            Math.abs(first.y + shape.bounds.y - lineEnds[0].y) + Math.abs(last.y + shape.bounds.y - lineEnds[1].y)
+                if place > 4
+                {
+                    fail Errors.InvalidFormatError{}
+                }
+            }
+        }
+        else
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        pen.finishPart(ref result)
+        try pen.finish(ref result)
+        return result
+    }
+
+    // Paints the outline of an object. One without text becomes a picture, and any other keeps its text above it.
+    mtd paintOutline(shape: *Pptx.SlideShape, outline: *const Outline, paint: *const Paint, bare: bool, description: string)
+    {
+        var look = StrokeLook{color: shape.line, width: shape.lineWidth, alpha: shape.lineAlpha}
+        look.round = paint.roundedJoin != .Off
+        look.cap   = paint.lineCap == "butt" ? String{} : paint.lineCap
+        if not look.color.isEmpty()
+        {
+            discard .completeStroke(shape, ref look, paint, outline.open)
+        }
+
+        let size = Math.Vector2{shape.bounds.width, shape.bounds.height}
+        var fill = OutlinePaint{fill: shape.fill, fillAlpha: shape.fillAlpha}
+        if paint.fillEnabled == .On and paint.fillGradient and not outline.open
+        {
+            fill.gradient = .styles.gradientSvg(paint.gradientName.toString(), size)
+            if fill.gradient.isEmpty()
+            {
+                // The other forms of gradient show their middle color.
+                fill.fill         = .styles.gradientColor(paint.gradientName.toString())
+                shape.unsupported = true
+            }
+        }
+        else if paint.fillEnabled == .On and paint.fillHatch and not outline.open
+        {
+            shape.unsupported = true
+        }
+
+        shape.fillGradient.clear()
+        shape.fillLayers.clear()
+        shape.fill.clear()
+        shape.line.clear()
+        shape.connector     = false
+        shape.connectorLine = false
+        let image = outline.image(ref look, ref fill, size, bare ? description.count ? description : Pptx.texts().ui_ImageDescription : "", layered: not bare)
+        if image.html.isEmpty()
+        {
+            if bare
+            {
+                shape.html = shape.unsupported ? texts().ui_ObjectOmitted : ""
+            }
+
+            return
+        }
+
+        if bare
+        {
+            shape.picture     = true
+            shape.html        = image.html
+            shape.pathPadding = image.padding
+            return
+        }
+
+        shape.fillLayers = image.html
+        if outline.hasTextArea
+        {
+            shape.textBox    = outline.textArea
+            shape.hasTextBox = true
+        }
+    }
+
+    // Draws a dashed, marked or translucent stroke as an SVG, which a CSS border cannot be. A line becomes
+    // a picture of its own, and a plain rectangle or an ellipse keeps its fill and text under an
+    // overlay. Any other outline keeps a CSS border, which can only be translucent.
+    mtd decorateStroke(shape: *Pptx.SlideShape, paint: *const Paint, lineEnds: [2] Math.Vector2, bare: bool)
+    {
+        var look = StrokeLook{color: shape.line, width: shape.lineWidth, alpha: shape.lineAlpha}
+        look.round = paint.roundedJoin == .On and not shape.connectorLine
+        look.cap   = paint.lineCap == "butt" ? String{} : paint.lineCap
+        if not .completeStroke(shape, ref look, paint, shape.connectorLine)
         {
             return
         }
 
-        if openPath
+        // A CSS border lies inside the box, where a wide stroke would hide what a centered one shows.
+        let wide = shape.lineWidth >= 3 and not shape.connector
+        if not look.decorated() and not wide
         {
-            // A straight preset or a path draws its stroke in its own image.
-            shape.unsupported = true
             return
         }
 
@@ -1173,13 +1473,12 @@ private impl Reader
         }
 
         var scan             = Package.Scanner.create(source)
-        var token:  Package.Token
+        var token: Package.Token
         var depth            = 0_u64
         var skip             = Swag.U64.Max
         var shapeAt          = Swag.U64.Max
         var shapeDepth       = Swag.U64.Max
         var masterPageNumber = false
-        var groups: Array!{GroupTransform}
         var notesAt          = Swag.U64.Max
         while true
         {
@@ -1212,25 +1511,10 @@ private impl Reader
                         if token.isElement("g")
                         {
                             let layer = .styles.layer(token.attribute("layer") orelse "")
-                            if layer.visible
-                            {
-                                let parent = groups.isEmpty() ? GroupTransform{} : groups[groups.count - 1]
-                                let hasLocalGeometry = token.attribute("svg:viewBox") != null or
-                                                       token.attribute("svg:x") != null or
-                                                       token.attribute("svg:y") != null or
-                                                       token.attribute("svg:width") != null or
-                                                       token.attribute("svg:height") != null
-                                var group: GroupTransform
-                                group.depth     = depth
-                                group.supported = not hasLocalGeometry and (groups.isEmpty() or parent.supported)
-                                if not group.supported
-                                {
-                                    result.simplified = true
-                                }
 
-                                groups.add(group)
-                            }
-                            else
+                            // Impress and Draw ignore the transform and the bounds of a group: its children have absolute
+                            // coordinates and a transform of their own.
+                            if not layer.visible
                             {
                                 skip = depth
                             }
@@ -1297,17 +1581,7 @@ private impl Reader
                 }
                 else if skip == Swag.U64.Max and shapeDepth == depth
                 {
-                    let group = groups.isEmpty() ? GroupTransform{supported: true} : groups[groups.count - 1]
-                    let shape = try .shape(source[shapeAt until scan.offset], group, masterPageNumber)
-                    if not groups.isEmpty()
-                    {
-                        if not group.supported or not shape.positioned
-                        {
-                            shape.positioned  = false
-                            shape.unsupported = true
-                        }
-                    }
-
+                    let shape = try .shape(source[shapeAt until scan.offset], masterPageNumber)
                     if not shape.hidden
                     {
                         result.shapes.add(shape)
@@ -1321,11 +1595,6 @@ private impl Reader
 
                     shapeAt    = Swag.U64.Max
                     shapeDepth = Swag.U64.Max
-                }
-
-                if not groups.isEmpty() and groups[groups.count - 1].depth == depth
-                {
-                    groups.removeAt(groups.count - 1)
                 }
 
                 depth -= 1
@@ -1730,7 +1999,7 @@ func loadPresentation(fileName: string, textPreview: bool, firstPage = false)->P
                     }
                 }
 
-                reader.preserveFittedCanvas(ref page, knownPageSize)
+                reader.preserveFittedCanvas(ref page, knownPageSize, positionedDrawing: true)
                 page.simplified = page.simplified or paint.limited or paint.roundedJoin == .On
                 if not masterName.isEmpty()
                 {

@@ -173,24 +173,11 @@ impl CoordinateMap
 
     // Returns the same map for coordinates whose V goes down, before and after it.
     //
-    // With `v = 1 - w`, the linear part keeps its diagonal and changes the sign of the rest. A
-    // skewed map, possible only from several transforms, loses its skew.
+    // With `v = 1 - w`, the linear part keeps its diagonal and changes the sign of the rest.
     mtd const toTextureTransform()->TextureTransform
     {
-        var result: #returntype
+        var result = TextureTransform.ofAxes(.uu, -.uv, -.vu, .vv)
         result.offset = {cast(f32, .u0 + .uv), cast(f32, 1 - .vv - .v0)}
-        if .uv == 0 and .vu == 0
-        {
-            result.scale = {cast(f32, .uu), cast(f32, .vv)}
-            return result
-        }
-
-        let onAxisU = .uu != 0 or .vu != 0
-        let angle   = onAxisU ? Math.atan2(.vu, .uu) : Math.atan2(-.uv, .vv)
-        let cosine  = Math.cos(angle)
-        let sine    = Math.sin(angle)
-        result.rotation = Angle.fromRadians(cast(f32, angle))
-        result.scale    = {cast(f32, cosine * .uu + sine * .vu), cast(f32, cosine * .vv - sine * .uv)}
         return result
     }
 }

@@ -28,8 +28,7 @@ OUTPUT = Path(__file__).resolve().parents[3] / 'bin' / 'runtime' / 'math.tables.
 LN2 = m.log(2)
 EXP_BITS = 7
 LOG_BITS = 7
-TAN_FIRST = 8
-TAN_LAST = 51
+CIRCLE = 256
 # Bits of the smallest mantissa of the logarithm's range [z, 2z): 1.0 falls inside a table interval.
 LOG_BASE = 0x3FE6955500000000
 
@@ -145,7 +144,10 @@ def constants():
         ('HalfPi1', first, 'pi / 2, as the sum of three numbers.'),
         ('HalfPi2', second, None),
         ('HalfPi3', third, None),
-        ('TwoOverPi', float(1 / half_pi), None),
+        ('AngleInvStep', float(CIRCLE / 4 / half_pi), 'The step pi / 128 of the table of sines, as the sum of three numbers, and its inverse.'),
+        ('AngleStep1', first * 4 / CIRCLE, None),
+        ('AngleStep2', second * 4 / CIRCLE, None),
+        ('AngleStep3', third * 4 / CIRCLE, None),
         ('Ln2', float(LN2), None),
         ('Ln2High', ln2_high, 'ln(2), whose first part leaves room to multiply it by an exponent exactly.'),
         ('Ln2Low', float(LN2 - ln2_high), None),
@@ -216,16 +218,15 @@ def atan_table():
         'For every eighth of an octave from 1 / 16 to 16, its center c, then atan(c) in two parts.'], 'f64', values)
 
 
-def tan_table():
+def sin_table():
     values = []
-    for function in (m.tan, lambda x: -m.cot(x)):
-        for i in range(TAN_FIRST, TAN_LAST + 1):
-            exact = function(mpf(i) / 64)
-            high = float(exact)
-            values += [repr(high), repr(float(exact - high)), repr(float(1 + exact * exact))]
-    return array('TanTable', [
-        f'For every c = i / 64 with i from {TAN_FIRST} to {TAN_LAST}, tan(c) in two parts and 1 + tan(c)^2, then the same for',
-        'tan(c + pi / 2).'], 'f64', values)
+    for i in range(CIRCLE):
+        # The multiples of pi / 2 have no rest, not even one from the working precision.
+        exact = mpf([0, 1, 0, -1][i * 4 // CIRCLE]) if i % (CIRCLE // 4) == 0 else m.sin(2 * m.pi * i / CIRCLE)
+        high = float(exact)
+        values += [repr(high), repr(float(exact - high))]
+    return array('SinTable', [
+        'For every i around the circle, sin(i * pi / 128) in two parts. The cosine is 64 entries further.'], 'f64', values)
 
 
 def two_over_pi_steps():
@@ -244,12 +245,11 @@ def two_over_pi():
 
 def polynomials():
     sine = direct(lambda x: m.sin(x) - x, 3, mpf(-1) / 6)
-    cosine = direct(lambda x: m.cos(x) - 1 + x * x / 2, 4, mpf(1) / 24)
+    cosine = direct(lambda x: m.cos(x) - 1, 2, mpf(-1) / 2)
     arcsine = direct(lambda x: m.asin(x) - x, 3, mpf(1) / 6)
     arctangent = direct(lambda x: m.atan(x) - x, 3, mpf(-1) / 3)
     sinh = direct(lambda x: m.sinh(x) - x, 3, mpf(1) / 6)
     tanh = direct(lambda x: m.tanh(x) - x, 3, mpf(-1) / 3)
-    tangent = direct(lambda x: m.tan(x) - x, 3, mpf(1) / 3)
     exponential = direct(lambda x: m.exp(x) - 1 - x, 2, mpf(1) / 2)
     power_of_two = direct(lambda x: mpf(2) ** x - 1, 1, LN2)
     logarithm = direct(lambda x: m.log(1 + x) - x + x * x / 2, 3, mpf(1) / 3)
@@ -261,16 +261,14 @@ def polynomials():
     def square(value):
         return mpf(value) ** 2
 
-    quarter = square(m.pi / 4 + mpf(2) ** -20)
+    angle = square(m.pi / CIRCLE * mpf('1.001'))
     step = LN2 / (2 << EXP_BITS) * mpf('1.001')
     half_step = mpf(1) / (2 << EXP_BITS) * mpf('1.001')
     reduced = mpf('0.00575')
     u = lambda u: u
     lines = []
-    lines += fit('Sin', '(sin(x) - x) / x^3 in x^2, up to pi / 4.', even(sine), u, 0, quarter, 6)
-    lines += fit('Cos', '(cos(x) - 1 + x^2 / 2) / x^4 in x^2, up to pi / 4.', even(cosine), lambda u: u * u, 0, quarter, 6)
-    lines += fit('Tan', '(tan(x) - x) / x^3 in x^2, up to 1 / 8.', even(tangent), u, 0, square(0.1251), 6)
-    lines += fit('TanStep', '(tan(x) - x) / x^3 in x^2, up to 1 / 128.', even(tangent), u, 0, square(0.00782), 3)
+    lines += fit('Sin', '(sin(x) - x) / x^3 in x^2, within half a step of the table.', even(sine), u, 0, angle, 3)
+    lines += fit('Cos', '(cos(x) - 1) / x^2 in x^2, within half a step of the table.', even(cosine), u, 0, angle, 3)
     lines += fit('Asin', '(asin(x) - x) / x^3 in x^2, up to 1 / 2.', even(arcsine), u, 0, square(0.5), 13)
     lines += fit('Atan', '(atan(x) - x) / x^3 in x^2, up to 1 / 16.', even(arctangent), u, 0, square(mpf(1) / 16), 6)
     lines += fit('Sinh', '(sinh(x) - x) / x^3 in x^2, up to 1 / 4.', even(sinh), u, 0, square(0.25), 5)
@@ -279,8 +277,8 @@ def polynomials():
     lines += fit('Exp2', '(2^x - 1) / x, within half a step of the table.', power_of_two, u, -half_step, half_step, 5)
     lines += fit('Log', '(ln(1 + x) - x + x^2 / 2) / x^3, up to 0.00575.', logarithm, lambda x: x * x, -reduced, reduced, 6)
     lines += ["    // The same functions, to the precision an 'f32' result needs.", '']
-    lines += fit('SinF', '(sin(x) - x) / x^3 in x^2, up to pi / 4.', even(sine), u, 0, quarter, 4)
-    lines += fit('CosF', '(cos(x) - 1 + x^2 / 2) / x^4 in x^2, up to pi / 4.', even(cosine), lambda u: u * u, 0, quarter, 4)
+    lines += fit('SinF', '(sin(x) - x) / x^3 in x^2, within half a step of the table.', even(sine), u, 0, angle, 2)
+    lines += fit('CosF', '(cos(x) - 1) / x^2 in x^2, within half a step of the table.', even(cosine), u, 0, angle, 2)
     lines += fit('AsinF', '(asin(x) - x) / x^3 in x^2, up to 1 / 2.', even(arcsine), u, 0, square(0.5), 8)
     lines += fit('AtanF', '(atan(x) - x) / x^3 in x^2, up to 1 / 16.', even(arctangent), u, 0, square(mpf(1) / 16), 3)
     lines += fit('SinhF', '(sinh(x) - x) / x^3 in x^2, up to 1.', even(sinh), u, 0, 1, 5)
@@ -299,7 +297,7 @@ def source():
         'namespace __Math',
         '{',
     ]
-    lines += constants() + polynomials() + exp_table() + log_table() + tan_table() + atan_table() + two_over_pi() + two_over_pi_steps()
+    lines += constants() + polynomials() + exp_table() + log_table() + sin_table() + atan_table() + two_over_pi() + two_over_pi_steps()
     while not lines[-1]:
         lines.pop()
     return '\r\n'.join(lines + ['}', ''])

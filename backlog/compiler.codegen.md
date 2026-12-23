@@ -680,7 +680,24 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   Linux release code built by the compiler of 2702815136: GUI `filebrowser.swg:6` and
   `properties.swg:144`, and Swag Capture `library.swg:725`. They passed with the compiler and sources of
   fc0c8eae90. The crash stops each suite, so the tests after it do not run.
-- Next: read the caller in the runtime trace of `filebrowser.swg` run alone, and check whether it is the
-  defect of compiler.codegen.046.
+- Evidence: a script probably reduces the same defect. With the compiler and library of bd27ca7ace on
+  Linux, in devmode, it prints `2` once and stops on a segmentation fault; with those of 194da04fde it
+  prints three lines. `Text.NameFilter` did not change between them. A filter of one word does not crash:
+
+  ```swag
+  #main
+  {
+      for 3
+      {
+          let filter = assume Text.NameFilter.create("a b")
+          Console.print(filter.terms.count, "\n")
+      }
+  }
+  ```
+- Evidence: Swag Scope's `docx/styles.swg:225` and `binary.swg:1220` stop with the same fault in
+  `String.opDrop`. The first types a two-word filter in the outline. Not bisected: 47918b923b (shared
+  lifecycle wrapper) and 6fa7fed0c0 (return-storage locals) lie between the two revisions.
+- Next: bisect the compiler with the script, read the caller in the runtime trace of `filebrowser.swg` run
+  alone, and check whether it is the defect of compiler.codegen.046.
 - Done when: the three tests pass and a unit test covers the cause.
 - Related: compiler.codegen.046

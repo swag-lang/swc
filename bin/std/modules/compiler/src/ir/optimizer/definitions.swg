@@ -40,7 +40,7 @@ impl Definitions
                 let inst = ref function.code[at]
                 if writesValue(inst)
                 {
-                    if inst.op != .Const or .writes[inst.dst] and function.code[.at[inst.dst]].imm != inst.imm
+                    if inst.op != .Const or .at[inst.dst] != NoValue and function.code[.at[inst.dst]].imm != inst.imm
                     {
                         .isConstant[inst.dst] = false
                     }

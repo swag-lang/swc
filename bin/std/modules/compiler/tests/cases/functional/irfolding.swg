@@ -323,3 +323,24 @@ private func isRewritten(op: IrOp, type: IrType, constant: u64, isFirst = false)
         }
     }
 }
+
+// A parameter that also gets a constant is not this constant.
+#test
+{
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "kept", .I64, [.I64, .I64])
+    let write = b.addBlock()
+    let done  = b.addBlock()
+    b.branch(b.op(.LtS, .I64, 1, b.integer(.I64, 9)), write, done)
+    b.begin(write)
+    b.emit({op: .Const, type: .I64, dst: 0, imm: 5})
+    b.jump(done)
+    b.begin(done)
+    b.ret(0)
+    optimizeModule(ref module, .Full)
+    for value in [1_u64, 20]
+    {
+        var run = IrInterpreter{module: ref module}
+        Swag.require(run.run(0, [77, value]) == (value < 9 ? 5 : 77))
+    }
+}

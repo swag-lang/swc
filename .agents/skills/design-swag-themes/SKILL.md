@@ -190,8 +190,8 @@ and its goldens hold the measurable part. Implementation notes:
 - **Tabs** are words as wide as themselves, `tabItem_WordGap` apart, with a 2 px Arc underline
   exactly under the active word. There is no box and no ground behind the bar.
 - **Lists, trees, headers and menus** use rows of 30, the raised ground on hover, and the Arc
-  selection ground for the chosen row. Measures in a row are faint mono. A menu shortcut is faint
-  mono at the right, a `✓` is Arc, and a separator is one hairline inset 10. A menu opened from
+  selection ground for the chosen row. Measures in a row are faint mono. A menu shortcut is drawn
+  as key caps at the right, a `✓` is Arc, and a separator is one hairline inset 10. A menu opened from
   an icon button joins it (see
   [design-swag-identity](../design-swag-identity/SKILL.md#join-an-icon-menu-to-its-button)).
 - **Scroll bars** keep a 4 px thumb in an 8 px cell, with a 16 px pointer target. Their track is a

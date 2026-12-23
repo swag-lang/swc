@@ -725,7 +725,7 @@ private impl FileBrowserCtrl
         {
             .dockStyle  = .Right
             .margin.z   = metrics.fileBrowser_GlyphGap
-            .toolTip    = strings().browser_TipUp
+            .setToolTip(strings().browser_TipUp, Input.formatKeyShortcut(.Alt, .Up))
             .sigPressed += func|fileBrowser = me|(_) { discard fileBrowser.goUp() }
         }
 

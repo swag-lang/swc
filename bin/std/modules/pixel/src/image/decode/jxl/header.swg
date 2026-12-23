@@ -50,7 +50,7 @@ internal struct ColorEncoding
     transfer:  Transfer
     gamma:     u32      // Encoding exponent in units of 1e-7 for the Gamma transfer.
     standard = true     // sRGB primaries over D65.
-    primaries: Primaries
+    primaries: ColorPrimaries
 }
 
 internal impl ColorEncoding
@@ -210,13 +210,13 @@ func readColorEncoding(input: *BitInput)->ColorEncoding fail
         return {}
     }
 
-    func readChromaticity(input: *BitInput, target: *Primaries, index: u32) fail
+    func readChromaticity(input: *BitInput, target: *ColorPrimaries, index: u32) fail
     {
         target.x[index] = cast(f32, unzigzag(try input.tier(CoordinateTiers))) * 1e-6
         target.y[index] = cast(f32, unzigzag(try input.tier(CoordinateTiers))) * 1e-6
     }
 
-    func setPrimaries(target: *Primaries, x, y: [3] f32)
+    func setPrimaries(target: *ColorPrimaries, x, y: [3] f32)
     {
         for i in 3
         {

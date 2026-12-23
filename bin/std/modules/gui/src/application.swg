@@ -405,7 +405,7 @@ private impl Application
 
                 if not targetWnd.toolTip.isEmpty()
                 {
-                    .toolTip.show(targetWnd, evt.surfacePos, targetWnd.toolTip)
+                    .toolTip.show(targetWnd, evt.surfacePos, targetWnd.toolTip, shortcut: targetWnd.toolTipShortcut, hints: targetWnd.toolTipHints.toSlice())
                 }
             }
 

@@ -28,7 +28,9 @@ ui_ModelSky       Ciel du modèle
 ui_RecentSkies    Récents
 ui_SkyNotFound    Introuvable
 ui_CameraControls % · Bouton gauche pour orbiter · Bouton droit pour regarder · Bouton central pour déplacer · Molette pour zoomer au pointeur
-ui_KeyboardNavigation ZQSD ou flèches · Maj + flèches pour regarder autour
+key_Move Z Q S D, ← ↑ ↓ →
+hint_Move se déplacer
+hint_Look regarder autour
 cmd_ResetCamera    Recentrer la caméra
 cmd_FrameTimings   Temps de rendu
 cmd_StartProfiling Démarrer le profilage

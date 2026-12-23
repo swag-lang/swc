@@ -11,19 +11,15 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 
 ## Entries
 
-### std.audio.001 — DTS Core advanced coding tools remain unsupported
+### std.audio.001 — DTS high-frequency vector bands are silent
 
-- Evidence: the decoder accepts scalar-coded 14- and 16-bit Core streams, reconstructs four-tap
-  ADPCM prediction across frame boundaries, and consumes VQ-bearing frames while omitting those
-  high-frequency bands, whose vectors are in a table of ETSI TS 102 114. Joint intensity decodes.
-  DTS-HD packets are accepted through their backward-compatible Core prefix;
-  extension substreams are not decoded. Prediction and VQ omission are validated against
-  DTS-HD Core packets from a real-world Matroska stream; the reproducible `dcaenc` fixture
-  exercises none of the remaining tools.
-- Next: obtain a permissively redistributable stream that exercises the common Core tool set, or
-  a reproducible encoder for one, then implement and validate each tool against that corpus.
-- Done when: representative Core streams using those tools decode with validated channel order
-  and bounded reference error.
+- Evidence: the decoder consumes the ten-bit addresses of the bands that a Core codes with vectors, and leaves
+  these bands silent, as ETSI TS 102 114 permits for a constrained decoder. The codebook, 1024 vectors of 32 values,
+  is in no version of the document from 1.1.1 to 1.6.1, which only refers to it. The sound above about 15 to 20 kHz
+  is lost at usual bit rates, and a lossless extension over such a Core is not exact in these bands.
+- Decision: whether to take the codebook from FFmpeg under the LGPL with its notice, as for the ADPCM predictors.
+- Next: add the table, fill the bands in `Dts.Codec.decodeChannels`, and compare with `$FATE/dts/dcadec-suite`.
+- Done when: `xll_71_24_48_768_0.dtshd` decodes to the exact samples of its reference.
 - Related: std.audio.024
 
 ### std.audio.003 — Gain changes have no sample-based ramp
@@ -198,18 +194,19 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: the FATE streams of each added profile decode at the correct output rate and channel
   count, within a declared tolerance of the reference.
 
-### std.audio.024 — Decode DTS-HD extensions beyond the Core and XCh
+### std.audio.024 — Finish the DTS-HD extensions
 
-- Evidence: `SoundFile` plays the Core of `.dts` and `.dtshd` files, with the XCh center surround channel, and skips
-  the extension substreams between the frames (`src/file/dts/dts.swg`). XXCh and X96 in a Core frame, and XBR and
-  XLL in a substream, are not decoded: `master_audio_7.1_24bit.dts` gives 5.1 where FFmpeg gives 7.1. A
-  stream without a Core, such as `xll_51_24_48_none.dtshd` of the FATE `dcadec-suite`, is refused.
-  The tables that XLL, X96 and high-frequency VQ need are in ETSI TS 102 114, which the machines that did
-  this work could not reach. FFmpeg and dcadec have them too, but under the LGPL.
-- Next: take the prediction and downmix tables from the ETSI text, parse the asset descriptors, and decode the XLL
-  channel sets. The Core has to give the 24-bit integers of the reference decoder for a lossless result.
-- Done when: a supported XLL stream reconstructs reference PCM with its channel order and bit
-  depth intact, and Core-only or unsupported streams report the actual decoded capability.
+- Evidence: XLL decodes with and without a Core, bit-exact where the Core has no vector band (std.audio.001) and
+  no low frequency channel. Three parts remain:
+  - The lossy extensions XBR, XXCh, X96 and LBR are not decoded. The Core of the first three plays.
+  - Sound above 96 kHz plays the first frequency band at 96 or 88.2 kHz. ETSI TS 102 114 describes the
+    filter that joins the bands, clause 8.1, but does not print its coefficients.
+  - The low frequency channel is a difference to what the filter of the encoder makes of the Core, which is
+    wider than the ones in clause D.8. The error is below the level of the Core: the channel is right, and not exact.
+- Next: decode the lossy extensions, of which clauses 6 and 9 have the tables.
+- Decision: whether the two filters can come from another source than the document.
+- Done when: a supported XLL stream reconstructs reference PCM with its channel order and bit depth intact at every
+  rate, and streams with a lossy extension play all their channels and bands.
 - Related: std.audio.001
 
 ### std.audio.026 — Compare the markers of Core Audio files and write markers
@@ -255,3 +252,12 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Next: read correction files or older Monkey's Audio versions only when files that need them turn up.
 - Done when: the decision changes.
 - Related: std.video.048
+
+### std.audio.037 — Matroska blocks with several short E-AC-3 frames
+
+- Evidence: FFmpeg puts three frames of two blocks of `tests/fixtures/eac3/eac3-7.1-48000.eac3` in one Matroska
+  block (`ffmpeg -i eac3-7.1-48000.eac3 -c copy eac3.mka`). The Matroska reader
+  (`src/file/matroska/track.swg`) counts the duration of the first frame alone, so decoding fails with
+  "E-AC-3 destination buffer is too small". The MP4 reader divides such samples (`addEnhancedPackets`).
+- Next: divide the blocks of an E-AC-3 track in the same way, compressed ones too.
+- Done when: that file decodes to the 4,608 sample frames of its source.

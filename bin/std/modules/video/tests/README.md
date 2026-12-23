@@ -4081,3 +4081,15 @@ ffmpeg -i eac3-7.1-48000.eac3 -c copy -bitexact -f mpegts ffmpeg-ts-eac3-7.1.ts
 - `ffmpeg-ts-eac3-7.1.ts`: 7,896 bytes, SHA-256
   `dc1347b1192f0a52d7b257fb8445e4f70098c0b8a002d06c5744a896adb87731`.
 - License: same as this repository.
+
+The other transport stream holds `dts-hd-stereo-192000.dts` of std/audio, whose `.pcm` file is a copy of the one there.
+
+```
+ffmpeg -f dts -i dts-hd-stereo-192000.dts -c copy -bitexact ffmpeg-ts-dts-hd-stereo-192000.ts
+```
+
+- `ffmpeg-ts-dts-hd-stereo-192000.ts`: SHA-256
+  `222da8616799356e83f2e1842072c896c3e95c31181ccaa2683224cac7aed233`.
+- `dts-hd-stereo-192000.pcm`: SHA-256
+  `7882cdf9ef7301457a5bcd797d02b4d1fe99ee78f4ce3b42add1e2bc3e62b4bc`.
+- License: same as this repository.

@@ -532,6 +532,9 @@ const vec2 LightShadowDisk[16] = vec2[16](
     vec2(-0.764746, -0.443186), vec2( 0.897134, -0.197232),
     vec2(-0.547507,  0.778772), vec2(-0.126487, -0.976090));
 
+// Blocked weight of a search whose sixteen taps all lie behind casters, less their rounding.
+const float LightUmbra = 15.999;
+
 // Receiver depths in textureGather order, starting at the bottom-left texel.
 vec4 lightReceiverDepths(float depth, vec2 slope)
 {
@@ -735,6 +738,12 @@ float lightOpaqueVisibility(uint atlas, vec4 shadow, vec3 p, vec4 rect, vec4 par
         float blocker = casters / max(found, 1e-6);
         float penumbra = lightPenumbraTexels(receiver, blocker, lightRadius, params.x, perspective);
         vec2 radius = mix(taps, clamp(vec2(penumbra), taps, max(taps, shadow.w)), min(found, 1.0));
+
+        // Casters cover the whole search. A kernel that spans most of it lies in their umbra; a
+        // narrower one is still sampled, as it can hold a hole smaller than the spacing of the search.
+        if (found >= LightUmbra && min(radius.x, radius.y) >= 0.5 * search && max(radius.x, radius.y) <= search)
+            return 0.0;
+
         vec2 growth = radius - taps;
         diskWeight = smoothstep(0.0, 1.0, max(growth.x, growth.y));
         if (diskWeight > 0.0)
@@ -1138,8 +1147,8 @@ void virtualMarkPoint(uint marks, uint slot, uint record, vec4 position, float c
 //@virtual pages: end
 
 // Returns the mean distance in meters between the receiver `placed` and the casters within
-// `search` texels of it, zero without a caster there.
-float lightVirtualGap(uint record, VirtualPlacement placed, vec3 normal, mat2x3 footprint, float search)
+// `search` texels of it, zero without a caster there, and in `umbra` whether they cover it all.
+float lightVirtualGap(uint record, VirtualPlacement placed, vec3 normal, mat2x3 footprint, float search, out bool umbra)
 {
     uint  atlas  = lightTexel(record + 4u).w;
     vec4  pool   = uintBitsToFloat(lightTexel(record + 5u));
@@ -1164,6 +1173,7 @@ float lightVirtualGap(uint record, VirtualPlacement placed, vec3 normal, mat2x3 
         found   += dot(weights, vec4(1.0));
     }
 
+    umbra = found >= LightUmbra;
     if (found <= 0.0)
         return 0.0;
     return max(depths.x * placed.p.z + depths.y - casters / found, 0.0);
@@ -1189,7 +1199,17 @@ vec3 lightVirtualLevelVisibility(uint record, int level, vec3 worldPosition, vec
         VirtualPlacement wide;
         if (coarse > level && lightVirtualPlace(record, coarse, worldPosition, normal, wide))
         {
-            float texels = lightVirtualGap(record, wide, normal, footprint, VirtualSoftTexels) * lightRadius / placed.texel;
+            bool  umbra;
+            float texels = lightVirtualGap(record, wide, normal, footprint, VirtualSoftTexels, umbra) * lightRadius / placed.texel;
+
+            // Casters cover the search and their penumbra spans most of it: the kernel would lie in
+            // their umbra. Without a caster, or with a penumbra narrower than the fixed kernel, that
+            // kernel alone filters the point, and a second search would find nothing more.
+            if (umbra && texels * placed.texel >= 0.5 * VirtualSoftTexels * wide.texel)
+                return vec3(0.0);
+            if (texels <= 0.5)
+                lightRadius = 0.0;
+
             int   shift  = clamp(int(ceil(log2(max(texels / VirtualSoftTexels, 1.0)))), 0, coarse - level);
             VirtualPlacement shifted;
             if (shift > 0 && lightVirtualPlace(record, level + shift, worldPosition, normal, shifted))

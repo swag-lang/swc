@@ -174,7 +174,7 @@ namespace SystemVAbi
         {
             const uint32_t alignment = std::max(type.alignment, 8u);
             stackAlignment_          = std::max(stackAlignment_, alignment);
-            stackSize_               = Math::alignUpU32(stackSize_, alignment);
+            stackSize_               = Math::alignUpU64(stackSize_, alignment);
             result.onStack           = true;
             result.stackOffset       = stackSize_;
             stackSize_ += (static_cast<uint64_t>(type.size) + 7) / 8 * 8;

@@ -809,7 +809,7 @@ namespace
             dstBaseReg    = codeGen.runtimeStorageAddressReg(nodeRef);
         }
 
-        const SymbolVariable* storageSym = buildsInPlace ? destinationSym : codeGen.runtimeStorageSymbol(nodeRef);
+        SymbolVariable* const storageSym = buildsInPlace ? destinationSym : codeGen.runtimeStorageSymbol(nodeRef);
 
         // Frame stores already benefit from dead-store elimination. A short
         // function body can use the caller's slot without a storage symbol.
@@ -873,11 +873,9 @@ namespace
 
         CodeGenNodePayload& nodePayload = codeGen.setPayloadAddressReg(nodeRef, dstBaseReg, aggregateTypeRef);
         nodePayload.ownsValue           = ownsValue;
+        nodePayload.setRuntimeStorageSymbol(storageSym);
         if (buildsInPlace)
-        {
-            nodePayload.setRuntimeStorageSymbol(destinationSym);
             return Result::Continue;
-        }
 
         // Only a compiler temporary is dropped with its statement. The caller's return slot
         // belongs to the caller, who drops the value it receives.

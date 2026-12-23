@@ -59,6 +59,7 @@ const REG_QWORD_LITTLE_ENDIAN        = 11_u32     // 64-bit number (same as REG_
     func RegOpenCurrentUser(samDesired: REGSAM, phkResult: *HKEY)->LSTATUS
     func RegOpenKeyExW(hKey: HKEY, lpSubKey: LPCWSTR, ulOptions: DWORD, samDesired: REGSAM, phkResult: *HKEY)->LSTATUS
     func RegQueryValueExW(hKey: HKEY, lpValueName: maybe LPCWSTR, lpReserved: maybe *DWORD, lpType: maybe *DWORD, lpData: maybe *BYTE, lpcbData: maybe *DWORD)->LSTATUS
+    func RegEnumValueW(hKey: HKEY, dwIndex: DWORD, lpValueName: LPWSTR, lpcchValueName: *DWORD, lpReserved: maybe *DWORD, lpType: maybe *DWORD, lpData: maybe *BYTE, lpcbData: maybe *DWORD)->LSTATUS
     func RegSetValueExA(hKey: HKEY, lpValueName: LPCSTR, reserved: DWORD, dwType: DWORD, lpData: maybe *const BYTE, cbData: DWORD)->LSTATUS
     func RegSetValueExW(hKey: HKEY, lpValueName: maybe LPCWSTR, reserved: DWORD, dwType: DWORD, lpData: maybe *const BYTE, cbData: DWORD)->LSTATUS
     func RegCloseKey(hKey: HKEY)->LSTATUS

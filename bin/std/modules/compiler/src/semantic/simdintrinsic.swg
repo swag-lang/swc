@@ -472,7 +472,7 @@ private func lowerLanes(body: *Body, kind: IntrinsicKind, node: NodeId, list: [.
 
         body.locate(node)
         var code = call.code()
-        return call.result(turn(ref code, shape, call.first(), count, false))
+        return call.result(code.run(.RotateRight, type, call.first(), call.first(), cast(u8, count.bits & (bits - 1))))
 
     case .VecMask, .VecAny, .VecAll:
         body.locate(node)
@@ -697,40 +697,53 @@ private func lowerShuffle(call: *VectorCall, isPair: bool)->Operand
         return call.result(shuffleKnown(ref code, shape, first, second, lanes))
     }
 
-    if not isPair and shape.bits == 8
+    let places = moverOf(ref code, shape, body.addressOf(pattern))
+    let left   = moveLanes(ref code, shape, first, places)
+    if not isPair
     {
-        return call.result(code.run(.Permute, .I8, first, code.both(body.addressOf(pattern), code.fill(.I8, 15))))
+        return call.result(left)
     }
 
-    if not isPair and shape.isWide and shape.bits == 32
-    {
-        return call.result(code.run(.PermuteWide, .I32, first, body.addressOf(pattern)))
-    }
+    // The bit that tells the vector goes to the sign of its lane, then to each byte.
+    let right   = moveLanes(ref code, shape, second, places)
+    let index   = body.addressOf(pattern)
+    let isBytes = shape.bits == 8
+    let lane    = isBytes ? IrType.I16 : integerOf(shape.machine)
+    let above   = isBytes ? 3_u64 : shape.bits - 1 - Swag.trailingZeros(cast(u32, shape.count))
+    let signs   = code.shift(.Shl, lane, index, above)
+    let marks   = code.run(.Gt, isBytes ? .I8 : lane, code.zero(), signs)
+    return call.result(code.choose(marks, right, left))
+}
 
-    // The lanes are read one by one.
-    let builder = ref body.builder
-    let from    = body.addressOf(pattern)
-    let result  = body.addStorage(shape.type)
-    let machine = integerOf(shape.machine)
-    let size    = cast(u64, shape.bits / 8)
-    var source  = first
-    if isPair
+// Returns what tells the machine to move lanes to the places of `pattern`, a vector that can be anything.
+private func moverOf(code: *VectorCode, shape: VectorShape, pattern: IrValue)->IrValue
+{
+    switch shape.bits
     {
-        source = builder.addSlot(code.size() * 2, 16)
-        builder.copyVector(source, 0, first, 0, code.size())
-        builder.copyVector(source, code.size(), second, 0, code.size())
-    }
+    case 8:
+        return code.both(pattern, code.fill(.I8, 15))
 
-    for i in shape.count
-    {
-        let index  = builder.load(machine, from, i * size)
-        let wide   = machine == .I64 ? index : builder.compute(.ExtendU, .I64, index)
-        let lane   = builder.compute(.And, .I64, wide, builder.constant(.I64, limit - 1))
-        let offset = size == 1 ? lane : builder.compute(.Mul, .I64, lane, builder.constant(.I64, size))
-        builder.store(machine, result.first, i * size, builder.load(machine, builder.compute(.Add, .I64, source, offset)))
-    }
+    case 16:
 
-    return result
+        // The two bytes of each lane.
+        let index = code.both(pattern, code.fill(.I16, 7))
+        return code.run(.Add, .I16, code.run(.Mul, .I16, index, code.fill(.I16, 0x0202)), code.fill(.I16, 0x0100))
+
+    case 64:
+
+        // The two halves of each lane.
+        let low  = code.both(code.run(.Add, .I64, pattern, pattern), code.fill(.I64, 6))
+        let high = code.shift(.Shl, .I64, low, 32)
+        return code.either(code.either(low, high), code.fill(.I64, 0x1_0000_0000))
+
+    default:
+        return pattern
+    }
+}
+
+private func moveLanes(code: *VectorCode, shape: VectorShape, value, places: IrValue)->IrValue
+{
+    return shape.bits < 32 ? code.run(.Permute, .I8, value, places) : code.run(shape.isWide ? .PermuteWide : .PermuteLanes, .I32, value, places)
 }
 
 // Moves lanes whose places are known. Those from `count` on belong to `second`.
@@ -792,17 +805,9 @@ private func lowerMultiplyAdd52(call: *VectorCall)->Operand
 
     body.locate(call.node)
     var code = call.code()
-    let mask = code.fill(.I64, (1_u64 << 52) - 1)
-    let a    = code.both(body.addressOf(left), mask)
-    let b    = code.both(body.addressOf(right), mask)
-    let low  = code.multiply(.I64, a, b)
-    if call.kind == .VecMultiplyAdd52Low
-    {
-        return call.result(code.run(.Add, .I64, call.first(), code.both(low, mask)))
-    }
-
-    let high = code.shift(.Shl, .I64, code.multiplyHigh(.I64, a, b, false), 12)
-    return call.result(code.run(.Add, .I64, call.first(), code.either(high, code.shift(.ShrU, .I64, low, 52))))
+    let sum  = code.copy(call.first())
+    code.into(sum, call.kind == .VecMultiplyAdd52Low ? .MulAdd52Low : .MulAdd52High, .I64, body.addressOf(left), body.addressOf(right))
+    return call.result(sum)
 }
 
 // Lowers the operations of the processor for ciphers and digests, one instruction each.
@@ -879,81 +884,149 @@ private func lowerCrypto(call: *VectorCall)->Operand
 // Ranges of memory
 
 // What works on more bytes than a vector of this compiler has, with its own operations.
+//
+// The processors that have these operations also have the ones on 32 bytes. The ranges can overlap, so every
+// read comes before the writes. The state stays in variables rather than in an array, to be in registers.
 private const VectorText =
-    """alias Words = #simd [2] u64
-alias Bytes = #simd [16] u8
+    """alias Words = #simd [4] u64
+alias Bytes = #simd [32] u8
+alias Shorts = #simd [16] s16
+alias Unsigned = #simd [16] u16
+alias Counts = #simd [8] u32
 
 func read!{T}(from: [*] const u8, at: u64)->T
 {
     var result: T
-    Swag.memcpy(ref result, ref from[at], 16)
+    Swag.memcpy(ref result, ref from[at], 32)
     return result
+}
+
+#[Swag.Inline]
+func fold(value, factor, input: Words)->Words
+{
+    return Swag.vecCarrylessMul(value, factor, 0) ^ Swag.vecCarrylessMul(value, factor, 0x11) ^ input
+}
+
+#[Swag.Inline]
+func shuffled(input: [*] const u8, at: u64, shuffle: Bytes)->Words
+{
+    return cast #bit (Words, Swag.vecPermute(read!{Bytes}(input, at), shuffle))
 }
 
 func foldQuad(state: [*] u8, input: [*] const u8, groups: u64, isShuffled: bool)
 {
-    var rows: [16] Words
     if groups == 0 { return; }
-    Swag.memcpy(ref rows, state, 256)
-    for group in groups
+    var a = read!{Words}(state, 0)
+    var b = read!{Words}(state, 32)
+    var c = read!{Words}(state, 64)
+    var d = read!{Words}(state, 96)
+    var e = read!{Words}(state, 128)
+    var f = read!{Words}(state, 160)
+    var g = read!{Words}(state, 192)
+    var h = read!{Words}(state, 224)
+    let left  = read!{Words}(state, 256)
+    let right = read!{Words}(state, 288)
+    if isShuffled
     {
-        for i in 16_u64
+        let first  = read!{Bytes}(state, 320)
+        let second = read!{Bytes}(state, 352)
+        for group in groups
         {
-            let factor = read!{Words}(state, 256 + (i & 3) * 16)
-            var bytes  = read!{Bytes}(input, group * 256 + i * 16)
-            if isShuffled { bytes = Swag.vecPermute(bytes, read!{Bytes}(state, 320 + (i & 3) * 16)) }
-            let low  = Swag.vecCarrylessMul(rows[i], factor, 0)
-            let high = Swag.vecCarrylessMul(rows[i], factor, 0x11)
-            rows[i] = low ^ high ^ cast #bit (Words, bytes)
+            a = fold(a, left, shuffled(input, group * 256, first))
+            b = fold(b, right, shuffled(input, group * 256 + 32, second))
+            c = fold(c, left, shuffled(input, group * 256 + 64, first))
+            d = fold(d, right, shuffled(input, group * 256 + 96, second))
+            e = fold(e, left, shuffled(input, group * 256 + 128, first))
+            f = fold(f, right, shuffled(input, group * 256 + 160, second))
+            g = fold(g, left, shuffled(input, group * 256 + 192, first))
+            h = fold(h, right, shuffled(input, group * 256 + 224, second))
+        }
+    }
+    else
+    {
+        for group in groups
+        {
+            a = fold(a, left, read!{Words}(input, group * 256))
+            b = fold(b, right, read!{Words}(input, group * 256 + 32))
+            c = fold(c, left, read!{Words}(input, group * 256 + 64))
+            d = fold(d, right, read!{Words}(input, group * 256 + 96))
+            e = fold(e, left, read!{Words}(input, group * 256 + 128))
+            f = fold(f, right, read!{Words}(input, group * 256 + 160))
+            g = fold(g, left, read!{Words}(input, group * 256 + 192))
+            h = fold(h, right, read!{Words}(input, group * 256 + 224))
         }
     }
 
-    Swag.memcpy(state, ref rows, 256)
+    let into = cast([*] Words, state)
+    into[0] = a
+    into[1] = b
+    into[2] = c
+    into[3] = d
+    into[4] = e
+    into[5] = f
+    into[6] = g
+    into[7] = h
 }
 
+// The products of a pair of bytes can be too large for 16 bits: the even bytes and the odd ones are
+// extended first, which `Swag.vecMulAddPairs` then adds on 32 bits.
 func weighBytes(result: [*] u32, input: [*] const u8, weights: [*] const s8, groups: u64)
 {
-    var sums:  [16] u32
-    var totals: [16] u32
+    let ones: Shorts = Swag.vecSplatWide(1_s16)
+    let low:  Shorts = Swag.vecSplatWide(255_s16)
+    let from   = cast([*] const u8, weights)
+    let firsts = read!{Shorts}(from, 0)
+    let lasts  = read!{Shorts}(from, 32)
+    let evens  = (firsts << 8) >> 8
+    let odds   = firsts >> 8
+    let evens2 = (lasts << 8) >> 8
+    let odds2  = lasts >> 8
+    var sums, sums2, totals, totals2: Counts
     for group in groups
     {
-        for i in 16_u64
-        {
-            totals[i] += #wrap sums[i] * #wrap 64
-            for j in 4_u64
-            {
-                let byte   = input[group * 64 + i * 4 + j]
-                let weight = cast(s32, weights[i * 4 + j])
-                totals[i] += #wrap cast #bit (u32, cast(s32, byte) * weight)
-                sums[i]   += #wrap byte
-            }
-        }
+        let bytes  = read!{Shorts}(input, group * 64)
+        let even   = bytes & low
+        let odd    = cast #bit (Shorts, cast #bit (Unsigned, bytes) >> 8)
+        let bytes2 = read!{Shorts}(input, group * 64 + 32)
+        let even2  = bytes2 & low
+        let odd2   = cast #bit (Shorts, cast #bit (Unsigned, bytes2) >> 8)
+        let pairs  = Swag.vecMulAddPairs(even, evens) + Swag.vecMulAddPairs(odd, odds)
+        let pairs2 = Swag.vecMulAddPairs(even2, evens2) + Swag.vecMulAddPairs(odd2, odds2)
+        totals  = totals + (sums << 6) + cast #bit (Counts, pairs)
+        totals2 = totals2 + (sums2 << 6) + cast #bit (Counts, pairs2)
+        sums    = sums + cast #bit (Counts, Swag.vecMulAddPairs(even + odd, ones))
+        sums2   = sums2 + cast #bit (Counts, Swag.vecMulAddPairs(even2 + odd2, ones))
     }
 
-    for i in 16_u64
-    {
-        result[i]      = sums[i]
-        result[i + 16] = totals[i]
-    }
+    let into = cast([*] Counts, result)
+    into[0] = sums
+    into[1] = sums2
+    into[2] = totals
+    into[3] = totals2
 }
 
-func sumProducts(result: [*] u64, input: [*] const u8, factors: [*] const u8, shuffle: Bytes)
+func sumProducts(result: [*] u64, input: [*] const u8, factors: [*] const u8, shuffle: #simd [16] u8)
 {
     var low, middle, high: Words
-    for i in 16_u64
+    let order = Swag.vecJoin(shuffle, shuffle)
+    var start = cast(Words, [result[0], result[1], 0, 0])
+    for i in 8_u64
     {
-        var data = cast #bit (Words, Swag.vecPermute(read!{Bytes}(input, i * 16), shuffle))
-        if i == 0 { data ^= cast(Words, [result[0], result[1]]) }
-        let factor = read!{Words}(factors, i * 16)
+        let data   = cast #bit (Words, Swag.vecPermute(read!{Bytes}(input, i * 32), order)) ^ start
+        let factor = read!{Words}(factors, i * 32)
+        start  ^= start
         low    ^= Swag.vecCarrylessMul(data, factor, 0)
         middle ^= Swag.vecCarrylessMul(data, factor, 0x10) ^ Swag.vecCarrylessMul(data, factor, 1)
         high   ^= Swag.vecCarrylessMul(data, factor, 0x11)
     }
 
-    result[0] = low[0]
-    result[1] = low[1] ^ middle[0]
-    result[2] = high[0] ^ middle[1]
-    result[3] = high[1]
+    let lows    = Swag.vecHalfLo(low) ^ Swag.vecHalfHi(low)
+    let middles = Swag.vecHalfLo(middle) ^ Swag.vecHalfHi(middle)
+    let highs   = Swag.vecHalfLo(high) ^ Swag.vecHalfHi(high)
+    result[0] = lows[0]
+    result[1] = lows[1] ^ middles[0]
+    result[2] = highs[0] ^ middles[1]
+    result[3] = highs[1]
 }
 """
 

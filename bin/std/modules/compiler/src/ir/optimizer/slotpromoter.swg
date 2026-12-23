@@ -159,14 +159,18 @@ private impl SlotPromoter
         .pieces.clear()
         .copies.clear()
 
-        // The widest parts come first, for the other ones to be found inside.
+        // The widest parts come first, for the other ones to be found inside. A read across two of them comes
+        // after both.
         if hasVectorValues(function)
         {
-            for type in [IrType.V256, .V128]
+            for type, turn in [IrType.V256, .V128, .V128]
             {
                 for ref inst in function.code where (inst.op == .Load or inst.op == .Store) and inst.type == type
                 {
-                    .access(function, inst)
+                    if type == .V256 or (turn == 1) == ((.origins[inst.a].offset + #wrap inst.imm) % 16 == 0)
+                    {
+                        .access(function, inst)
+                    }
                 }
             }
         }
@@ -279,7 +283,34 @@ private impl SlotPromoter
             return
         }
 
-        discard .addPiece(origin.slot, cast(u32, offset), inst.type)
+        if inst.op != .Load or inst.type != .V128 or not .isAcross(origin.slot, offset)
+        {
+            discard .addPiece(origin.slot, cast(u32, offset), inst.type)
+        }
+    }
+
+    // Tells whether the 16 bytes at `offset` are the end of a vector and the start of the next one.
+    mtd isAcross(slot: u32, offset: u64)->bool
+    {
+        if offset % 16 == 0
+        {
+            return false
+        }
+
+        var count = 0_u32
+        var at    = .slots[slot].firstPiece
+        while at != NoValue
+        {
+            let piece = ref .pieces[at]
+            if piece.type == .V128 and piece.offset % 16 == 0 and piece.offset < offset + 16 and offset < piece.offset + 16
+            {
+                count += 1
+            }
+
+            at = piece.next
+        }
+
+        return count == 2
     }
 
     // Adds a scalar to a slot, or finds it. Returns true when it is new.
@@ -488,9 +519,17 @@ private impl SlotPromoter
         return ref .pieces[at]
     }
 
-    // Reads `target` at `offset` of the slot that `piece` belongs to.
-    mtd emitRead(target: u32, type: IrType, piece: *const SlotPiece, offset: u64)
+    // Reads `target` at `offset` of `slot`, in `piece` and maybe the next one.
+    mtd emitRead(target: u32, type: IrType, slot: u32, piece: *const SlotPiece, offset: u64)
     {
+        if offset + sizeOf(type) > piece.offset + sizeOf(piece.type)
+        {
+            let end    = .pieceAt(slot, offset + sizeOf(type) - 1)
+            let detail = packedDetail(.ByteAlign, .I8, false, cast(u8, offset - piece.offset))
+            .emit({op: .Packed, type: type, dst: target, a: piece.value, b: end.value, imm: piece.value, detail: detail})
+            return
+        }
+
         if sizeOf(type) == sizeOf(piece.type)
         {
             .emitCopy(target, type, piece.value, piece.type)
@@ -563,7 +602,7 @@ private impl SlotPromoter
             let piece  = .pieceAt(origin.slot, offset)
             if inst.op == .Load
             {
-                .emitRead(inst.dst, inst.type, piece, offset)
+                .emitRead(inst.dst, inst.type, origin.slot, piece, offset)
             }
             else
             {
@@ -639,7 +678,7 @@ private impl SlotPromoter
             else
             {
                 let from = source.offset + offset
-                .emitRead(piece.value, piece.type, .pieceAt(source.slot, from), from)
+                .emitRead(piece.value, piece.type, source.slot, .pieceAt(source.slot, from), from)
             }
         }
     }

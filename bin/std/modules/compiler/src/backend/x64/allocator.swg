@@ -658,7 +658,8 @@ private impl Allocator
             .intervals[inst.dst].hintValue = inst.form == .None or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
 
         case .Packed:
-            .intervals[inst.dst].hintValue = vectorOpOf(cast(u32, inst.imm)) == .MulAdd ? inst.c : inst.a != NoValue ? inst.a : inst.b
+            let op = vectorOpOf(cast(u32, inst.imm))
+            .intervals[inst.dst].hintValue = op >= .MulAdd and op <= .MulAdd52High ? inst.c : inst.a != NoValue ? inst.a : inst.b
 
         case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:
             if inst.dst != NoValue

@@ -21,10 +21,11 @@ struct IrVectorWriter
 private const DataSize = 256
 
 // No float can come out of these as something that is not a number.
-private const VectorOps: [34] IrVector = [
+private const VectorOps: [38] IrVector = [
     .Add, .Sub, .Mul, .MulWideU, .MulWideS, .MulHighU, .MulHighS, .MulHighRound, .MulAddPairs, .MulAddPairsSat, .SumAbsDiff, .AddSatU,
     .AddSatS, .SubSatU, .SubSatS, .AverageU, .MinU, .MaxS, .And, .Or, .Xor, .AndNot, .Eq, .Gt, .PackU, .PackS, .UnpackLow, .UnpackHigh,
-    .Permute, .ByteAlign, .PermuteWide, .Abs, .Select, .Splat]
+    .Permute, .ByteAlign, .PermuteWide, .Abs, .Select, .Splat,
+    .PermuteLanes, .RotateRight, .MulAdd52Low, .MulAdd52High]
 
 func buildVectorModule(seed: u64)->IrModule
 {
@@ -296,6 +297,13 @@ impl IrVectorWriter
             type = .dice.pick([IrType.I8, .I16, .I32, .I64])
         }
 
+        let isRotation = op == .RotateRight
+        if isRotation and not Swag.hasCpuFeature(.PackedRotate) or
+           (op == .MulAdd52Low or op == .MulAdd52High) and not Swag.hasCpuFeature(.MultiplyAdd52)
+        {
+            return
+        }
+
         let isWide = op == .PermuteWide or .dice.chance(50)
         if isWide and .shared == .slots.count or (op == .SignMask and not .slots.count)
         {
@@ -305,7 +313,7 @@ impl IrVectorWriter
         let first    = isWide ? .shared : 0
         let count    = cast(u32, .slots.count) - first
         var operand  = [.address(first + .dice.below(count)), .address(first + .dice.below(count)), .address(first + .dice.below(count))]
-        let selector = op == .ByteAlign ? .dice.below(17) : 0
+        let selector = op == .ByteAlign ? .dice.below(17) : isRotation ? .dice.below(sizeOf(type) * 8) : 0
         if shift
         {
             // The number of bits is small, and often known.

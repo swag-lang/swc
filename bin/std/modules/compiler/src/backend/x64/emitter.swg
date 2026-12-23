@@ -1858,6 +1858,14 @@ private impl Emitter
             return
         }
 
+        if inst.type >= .V128
+        {
+            let target = .abi.floatScratch
+            .loadConst(target, inst.type, inst.imm)
+            .storeVector(inst.type, .homeOf(place), target)
+            return
+        }
+
         let wide  = sizeLog2(inst.type) == 3
         let value = wide ? cast #bit(s64, inst.imm) : signExtend(.I32, inst.imm)
         if fits32(value)

@@ -19,6 +19,16 @@ func hasInstruction(op: IrVector, isWide: bool)->bool
         return isWide
     }
 
+    if op == .RotateRight
+    {
+        return Swag.hasCpuFeature(.PackedRotate)
+    }
+
+    if op == .MulAdd52Low or op == .MulAdd52High
+    {
+        return Swag.hasCpuFeature(.MultiplyAdd52)
+    }
+
     if op >= .Sha1Schedule1 and op <= .Sha256Rounds
     {
         return not isWide and Swag.hasCpuFeature(.Sha)
@@ -51,7 +61,7 @@ func listCases(cases: *Array!{VectorCase})
                     continue
                 }
 
-                let selectors = op == .ByteAlign ? 17_u8 : op == .Sha1Rounds ? 4 : op == .MulCarryless ? 18 : 1
+                let selectors = op == .ByteAlign ? 17_u8 : op == .Sha1Rounds ? 4 : op == .MulCarryless ? 18 : op == .RotateRight ? cast(u8, widthOf(type) * 8) : 1
                 for selector in selectors
                 {
                     if op != .MulCarryless or selector & 14 == 0

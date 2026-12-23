@@ -347,8 +347,9 @@ impl Assembler
         return high
     }
 
-    // Writes the bytes that follow an opcode whose operands are the field `reg` and `mem`.
-    private mtd memory(reg: Reg, mem: Mem, trail: u8)
+    // Writes the bytes that follow an opcode whose operands are the field `reg` and `mem`. A displacement always
+    // takes four bytes when `isLong` is set.
+    mtd memory(reg: Reg, mem: Mem, trail: u8, isLong = false)
     {
         let field = (reg & 7) << 3
         if mem.fix != .None
@@ -373,7 +374,7 @@ impl Assembler
 
         // rbp and r13 have no form without a displacement.
         let low      = base & 7
-        let mode: u8 = not mem.disp and low != 5 ? 0 : fits8(mem.disp) ? 0x40 : 0x80
+        let mode: u8 = not mem.disp and low != 5 ? 0 : fits8(mem.disp) and not isLong ? 0x40 : 0x80
         if hasIndex
         {
             .byte(mode | field | 4)

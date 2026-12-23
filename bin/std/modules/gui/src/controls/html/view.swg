@@ -29,9 +29,9 @@ private const HtmlMaxDocumentSize = 48 * 1024 * 1024_u64
 // megabytes. The window keeps the real HTML engine and author CSS, but only for nearby source.
 private const HtmlVirtualSourceThreshold = 2 * 1024 * 1024_u64
 private const HtmlVirtualProbeSize       = 256 * 1024_u64
-private const HtmlVirtualWindowSize      = 192 * 1024_u64
-private const HtmlVirtualLookBehind      = HtmlVirtualWindowSize / 2
-private const HtmlStreamLookAhead        = 6.0
+internal const HtmlVirtualWindowSize     = 96 * 1024_u64
+internal const HtmlVirtualLookBehind     = HtmlVirtualWindowSize / 2
+internal const HtmlStreamLookAhead       = 6.0
 
 // The air a revealed node keeps above it. The text being read is the first one below that
 // line, so the heading a reveal brought into view is the one read, not the lines left above it.
@@ -254,6 +254,7 @@ struct HtmlView
         // to this view until its outcome is published and its storage released; the one asked for
         // meanwhile starts from the state the view has by then.
         progressive:     bool
+        passages:        HtmlDocumentText     // The text of the current tree once a passage was revealed, or empty.
         layoutPending:   bool     // Whether a file read to its end still waits for its first complete layout.
         preparation:     maybe *HtmlPreparation
         nextPreparation: HtmlPreparationKind
@@ -592,6 +593,7 @@ internal impl HtmlView
             return
         }
 
+        .passages = {}
         .canvas.clearTitleTip()
         .canvas.pressedDisclosure = HtmlNoNode
         let viewport      = .layoutViewportSize()
@@ -928,119 +930,6 @@ internal impl HtmlView
 
         .virtualSource = true
         .stream.close()
-        return true
-    }
-
-    // Materializes one deterministic byte window of a generated source page. Replacing the
-    // window releases the previous document's text, nodes, styles and boxes before parsing the
-    // next one, so memory depends on this constant window rather than on file size.
-    private mtd loadVirtualWindow(requestedOffset: u64, requestedY = -1.0_f32)->bool
-    {
-        .virtualRepositioning = true
-        defer .virtualRepositioning = false
-        let requested = Math.clamp(requestedOffset, .virtualContentStart, .fileSize)
-        let wanted    = requested > .virtualContentStart + HtmlVirtualLookBehind ? requested - HtmlVirtualLookBehind : .virtualContentStart
-
-        .stream = catch File.openReadLive(.fileName.toString()) { return false }
-        let actual = Math.min(wanted, .fileSize)
-        discard catch .stream.seek(.Begin, actual)
-        var bytes: Array!{u8}
-        bytes.resize(Math.min(HtmlVirtualWindowSize + HtmlVirtualLookBehind * 2, .fileSize - actual))
-        let count = catch .stream.read(bytes.toSlice())
-        {
-            .stream.close()
-            return false
-        }
-
-        .stream.close()
-        bytes.resize(count)
-        let chunk = Text.decode(bytes.toSlice(), .Utf8)
-
-        var begin = 0_u64
-        if actual != .virtualContentStart
-        {
-            // The seek begins inside an arbitrary source line. Drop only that incomplete line;
-            // keeping the rest of the look-behind makes the requested point land near the middle
-            // of the resident window instead of immediately scheduling the same seek again.
-            let anchor = .virtualPreformatted ? Utf8.indexOf(chunk.toString(), "\n<a ", 0, .Latin1NoCase) : Swag.U64.Max
-            if anchor != Swag.U64.Max
-            {
-                begin = anchor + 1
-            }
-            else
-            {
-                let line = Utf8.indexOf(chunk.toString(), '\n'_rune)
-                if line != Swag.U64.Max
-                {
-                    begin = line + 1
-                }
-            }
-        }
-
-        var end = Math.min(begin + HtmlVirtualWindowSize, chunk.length)
-        if end < chunk.length
-        {
-            let boundary = Utf8.indexOf(chunk.toString(), "\n<a ", end, .Latin1NoCase)
-            if boundary != Swag.U64.Max
-            {
-                end = boundary + 1
-            }
-        }
-
-        if end <= begin
-        {
-            return false
-        }
-
-        .document.clear()
-        .styles.clear()
-        .parser.start(ref .document)
-        .layout.boxes.clear()
-        .layout.root = HtmlNoNode
-        .images.clear()
-        .images.basePath = Path.directoryName(.fileName.toString()) orelse ""
-        .searchNode      = HtmlNoNode
-        .searchEndNode   = HtmlNoNode
-        .hovered         = HtmlNoNode
-        .focusedLink     = HtmlNoNode
-        .fragmentTarget  = HtmlNoNode
-        .clearSelection()
-
-        var source = String.from(.virtualPrefix.toString())
-        source += chunk.toString()[begin until end]
-        source += .virtualSuffix
-        .parser.feed(source.toString())
-        .parser.finish()
-        .sourceDone         = true
-        .bytesRead          = actual + end
-        .virtualWindowStart = actual + begin
-        .virtualWindowEnd   = actual + end
-        .rebuild()
-
-        let contentBytes = Math.max(.fileSize - .virtualContentStart, 1)
-        let windowBytes  = Math.max(.virtualWindowEnd - .virtualWindowStart, 1)
-        if .virtualHeight <= 0
-        {
-            let measured = Math.max(.layout.documentHeight, .viewportSize().y)
-            .virtualHeight = Math.max(measured * cast(f32, contentBytes) / cast(f32, windowBytes), .viewportSize().y)
-        }
-
-        let localRatio  = cast(f32, (requested - .virtualWindowStart)) / cast(f32, windowBytes)
-        let globalRatio = cast(f32, (requested - .virtualContentStart)) / cast(f32, contentBytes)
-        let localY      = Math.clamp(localRatio, 0, 1) * .layout.documentHeight
-        let targetY     = requestedY >= 0 ? Math.clamp(requestedY, 0, .virtualHeight) : Math.clamp(globalRatio, 0, 1) * .virtualHeight
-        .virtualOrigin = targetY - localY
-
-        // Rebuild already laid out this window. Only its virtual extent and origin changed;
-        // neither needs a second text layout or a restart of the current scroll animation.
-        .scroll.setScrollSize(Math.max(.layout.documentWidth, .viewportSize().x), .virtualHeight)
-        if requestedY < 0 or .scroll.scrollPosition().y != Math.round(targetY)
-        {
-            .scroll.setScrollPos(.scroll.scrollPosition().x, targetY)
-        }
-
-        .resolvePending()
-        .canvas.invalidate()
         return true
     }
 
@@ -1755,7 +1644,13 @@ internal impl HtmlView
             return length != 0
         }
 
-        let places = HtmlDocumentText.read(ref .document).locate(offset, length)
+        // Stepping through the matches of a long document reads its text once.
+        if .passages.runs.isEmpty()
+        {
+            .passages = HtmlDocumentText.read(ref .document)
+        }
+
+        let places = .passages.locate(offset, length)
         return places.first.node != HtmlNoNode and .markSearch(places.first, places.last)
     }
 
@@ -1829,9 +1724,9 @@ internal impl HtmlView
 
         if .horizontalPagination
         {
-            for box in .layout.boxes
+            for ref box in .layout.boxes
             {
-                for item in box.items where item.visible and item.node == .searchNode and item.sourceEnd > .searchStart
+                for ref item in box.items where item.visible and item.node == .searchNode and item.sourceEnd > .searchStart
                 {
                     discard .showPage(.layout.pageAt(item.y))
                     return
@@ -2500,45 +2395,9 @@ internal impl HtmlView
                 return
             }
 
-            if newPosition.y != oldPosition.y and
-               target.virtualSource and
-               target.virtualHeight > 0 and
-               target.fileSize > target.virtualContentStart
+            if newPosition.y != oldPosition.y
             {
-                let contentBytes = target.fileSize - target.virtualContentStart
-                let ratio        = Math.clamp(newPosition.y / target.virtualHeight, 0, 1)
-                let offset       = target.virtualContentStart + cast(u64, (ratio * cast(f32, contentBytes)))
-                let viewport     = target.scroll.view.paddedClientRect()
-
-                // Prefetch in rendered screens. Byte margins cannot cover a tall viewport or
-                // account for CSS that gives neighboring source ranges very different heights.
-                let margin = Math.min(viewport.height * HtmlStreamLookAhead, target.layout.documentHeight / 4)
-                let end    = target.virtualOrigin + target.layout.documentHeight
-                let before = target.virtualWindowStart > target.virtualContentStart and
-                             newPosition.y < oldPosition.y and
-                             newPosition.y < target.virtualOrigin + margin
-                let after = target.virtualWindowEnd < target.fileSize and
-                            newPosition.y > oldPosition.y and
-                            newPosition.y + viewport.height + margin > end
-                let outside = newPosition.y < target.virtualOrigin or newPosition.y + viewport.height > end
-                if before or after or outside
-                {
-                    target.virtualPendingOffset = offset
-                    target.virtualPendingY      = newPosition.y
-                    target.virtualPendingSeek   = true
-                    if outside and Math.abs(newPosition.y - oldPosition.y) <= viewport.height
-                    {
-                        // Complete a delayed window replacement before the next paint.
-                        target.virtualPendingSeek = false
-                        discard target.loadVirtualWindow(offset, newPosition.y)
-                    }
-
-                    target.scheduleMore()
-                }
-                else
-                {
-                    target.virtualPendingSeek = false
-                }
+                target.followVirtualScroll(oldPosition.y, newPosition.y)
             }
 
             target.canvas.invalidate()
@@ -2770,7 +2629,7 @@ internal impl IWnd for HtmlView
         }
 
         // Publish the latest thumb destination before the canvas uses its virtual origin.
-        if .virtualPendingSeek
+        if .virtualPendingSeek and .leavesVirtualWindow(.scroll.scrollPosition().y)
         {
             .virtualPendingSeek = false
             discard .loadVirtualWindow(.virtualPendingOffset, .virtualPendingY)
@@ -2900,10 +2759,7 @@ internal impl IWnd for HtmlView
         .loadTimer = null
         if .virtualPendingSeek
         {
-            let offset = .virtualPendingOffset
-            let y      = .virtualPendingY
-            .virtualPendingSeek = false
-            discard .loadVirtualWindow(offset, y)
+            .advanceVirtualWindow()
             return
         }
 

@@ -587,7 +587,7 @@ impl ViewerWindow
         let item   = menu.addItem(pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder,
                                   ViewerCommands.PinFolder,
                                   .commandGlyph(pinned ? .StarFilled : .Star))
-        let option = Format.toString("--path=%", path)
+        let option = Format.toString("path: %", path)
         item.setArguments([option.toString()])
     }
 
@@ -1001,7 +1001,7 @@ func setPathMenuArguments(menu: *MenuCtrl, path: string, location: string = "", 
     {
         let target = item.id == ViewerCommands.CopyLocation and location.count ? location :
                      item.id == ViewerCommands.RevealArchive and archive.count ? archive : path
-        let option = Format.toString("--path=%", target)
+        let option = Format.toString("path: %", target)
         item.setArguments([option.toString()])
     }
 }

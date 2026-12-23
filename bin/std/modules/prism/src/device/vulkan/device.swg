@@ -238,7 +238,9 @@ impl VulkanDevice
     // in no tier fails, unless it names fallback shaders a tier holds.
     func open(options: VulkanDeviceOptions = {})->*VulkanDevice fail => try openObserved(options, null)
 
-    internal func openObserved(options: VulkanDeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null)->*VulkanDevice fail
+    // Opens a device as [[Prism.VulkanDevice.open]] does, through `loader` in place of the loader of
+    // the process when it is given: the tests lend devices to one another through theirs.
+    internal func openObserved(options: VulkanDeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null, loader: maybe *const Loader = null)->*VulkanDevice fail
     {
         // Tables of entry points start unresolved: the device starts as zeroed memory, which is
         // the default of every other field.
@@ -258,7 +260,7 @@ impl VulkanDevice
             }
         }
 
-        try result.createInstance(profile)
+        try result.createInstance(profile, loader)
         endStage("Create Vulkan instance")
         try result.pickPhysicalDevice()
         endStage("Select graphics adapter")
@@ -411,10 +413,10 @@ private func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEX
 internal impl VulkanDevice
 {
     // Creates the instance, under the validation layer and its messenger when asked.
-    mtd createInstance(profile: maybe *ProfileSnapshot) fail
+    mtd createInstance(profile: maybe *ProfileSnapshot, loader: maybe *const Loader) fail
     {
         var stageStart = profile ? snapshotNow() : 0
-        .loader    = try Loader.process()
+        .loader    = loader orelse try Loader.process()
         stageStart = profile?.recordStartupWork("Load Vulkan runtime", stageStart) orelse 0
         if .loader.instanceVersion() < VK_API_VERSION_1_3
         {

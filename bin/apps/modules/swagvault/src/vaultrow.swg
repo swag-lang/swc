@@ -71,12 +71,12 @@ impl VaultRow
 
         with result.open = createQuietLink(result, "")
         {
-            .sigPressed += func|row = result|(_) { row.window.sendCommandEvent(VaultCommands.OpenDrive, ["--path", row.path.toString()]) }
+            .sigPressed += func|row = result|(_) { row.window.sendCommand!{VaultPathOptions}(VaultCommands.OpenDrive, {path: row.path.toString()}) }
         }
 
         with result.unmount = PushButton.create(result, appStrings().ui_Unmount)
         {
-            .sigPressed += func|row = result|(_) { row.window.sendCommandEvent(VaultCommands.Unmount, ["--path", row.path.toString()]) }
+            .sigPressed += func|row = result|(_) { row.window.sendCommand!{VaultPathOptions}(VaultCommands.Unmount, {path: row.path.toString()}) }
         }
 
         if header
@@ -243,11 +243,11 @@ impl VaultRow
     {
         if .window.isMounted(.path)
         {
-            .window.sendCommandEvent(VaultCommands.SelectVault, ["--path", .path.toString()])
+            .window.sendCommand!{VaultPathOptions}(VaultCommands.SelectVault, {path: .path.toString()})
         }
         else
         {
-            .window.sendCommandEvent(VaultCommands.OpenFile, ["--path", .path.toString()])
+            .window.sendCommand!{VaultPathOptions}(VaultCommands.OpenFile, {path: .path.toString()})
         }
     }
 }
@@ -343,7 +343,7 @@ impl IWnd for VaultRow
     {
         if evt.kind == .Pressed and evt.button == .Right and not .path.isEmpty()
         {
-            .window.sendCommandEvent(VaultCommands.SelectVault, ["--path", .path.toString()])
+            .window.sendCommand!{VaultPathOptions}(VaultCommands.SelectVault, {path: .path.toString()})
             .window.showVaultMenu(evt.surfacePos)
             return
         }
@@ -368,7 +368,7 @@ impl IWnd for VaultRow
             .activateVault()
 
         case .DoubleClick where evt.button == .Left:
-            .window.sendCommandEvent(VaultCommands.OpenDrive, ["--path", .path.toString()])
+            .window.sendCommand!{VaultPathOptions}(VaultCommands.OpenDrive, {path: .path.toString()})
 
         default:
             evt.accepted = false

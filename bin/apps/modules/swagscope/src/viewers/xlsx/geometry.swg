@@ -3,7 +3,7 @@
 
 using Core, Pixel
 
-private func dimension(value: string, maximum: f64)->f32 fail
+func dimension(value: string, maximum: f64)->f32 fail
 {
     let number = catch StrConv.toF64(value) { fail Errors.InvalidFormatError{texts().err_Invalid} }
     if not Math.isFinite(number) or number < 0 or number > maximum
@@ -51,6 +51,8 @@ func readWorksheetColumn(token: *const Package.Token, digitWidth, defaultWidth: 
 
 impl Sheet
 {
+    // Reads what the worksheet states outside its rows. `source` can leave out the content of
+    // `sheetData`, whose rows already hold their saved height and visibility.
     mtd readGeometry(source: string, digitWidth: f32, parts: maybe *const Package.PartReader = null, partPath: string = "", defaults: maybe *const SheetStyleDefaults = null, modelBudget = Swag.U64.Max) fail
     {
         var columnCount = 1_u32
@@ -245,16 +247,30 @@ impl Sheet
 
         for ref row in .rows
         {
-            row.height = defaultHeight
+            if row.autoHeight
+            {
+                row.height = defaultHeight
+            }
+
+            if row.hidden and .wasHiddenBySavedFilter(row)
+            {
+                row.hidden = false
+            }
+
+            .hiddenRanges = .hiddenRanges or row.hidden or row.height == 0
         }
 
         scan = Package.Scanner.create(source)
-        var rowIndex = 0_u64
         while scan.next(ref token)
         {
             if token.kind != .Start
             {
                 continue
+            }
+
+            if token.isElement("sheetData")
+            {
+                break
             }
 
             if token.isElement("col")
@@ -272,39 +288,15 @@ impl Sheet
                     .hiddenRanges = .hiddenRanges or column.hidden
                 }
             }
-            else if token.isElement("row")
-            {
-                if rowIndex >= .rows.count
-                {
-                    fail Errors.InvalidFormatError{texts().err_Invalid}
-                }
-
-                let row = ref .rows[rowIndex]
-                if let height = token.attribute("ht")
-                {
-                    row.height = try dimension(height, 409.5) * 4 / 3
-                }
-                else
-                {
-                    row.autoHeight = true
-                }
-
-                row.hidden = token.attribute("hidden") == "1" or token.attribute("hidden") == "true"
-                if row.hidden and .wasHiddenBySavedFilter(row)
-                {
-                    row.hidden = false
-                }
-
-                .hiddenRanges = .hiddenRanges or row.hidden or row.height == 0
-                rowIndex      += 1
-            }
         }
 
         // Without an authored width, a reading grid fits ordinary labels instead of guessing an
         // editor's default font metrics. Explicit column and workbook defaults always take precedence.
-        for row in .rows
+        for ref row in .rows
         {
-            for cell in row.cells where not .columns[cell.column].authored
+            for ref cell in row.cells where not .columns[cell.column].authored and
+                                            cast(f32, cell.text.count) * 8 + 16 > .columns[cell.column].width and
+                                            .columns[cell.column].width < 360
             {
                 var characters = 0_u64
                 Utf8.visitRunes(cell.text)

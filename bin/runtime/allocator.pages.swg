@@ -475,7 +475,8 @@ impl AllocatorPage
     // from under a producer that is linking in front of it and no ABA case exists. The lock only orders this
     // detach against 'holdsFreeBlock', which walks the list without taking it. Only the owner collects: a
     // block freed into the page of an idle thread waits here, counted free by the statistics but holding
-    // its page, until that thread allocates, trims, or retires.
+    // its page, until that thread allocates, trims, or retires. A scheduler worker retires its heap once it
+    // has been idle for the purge delay.
     mtd collectRemote()
     {
         if atomicGet(ref .remoteFree) == 0
@@ -499,6 +500,19 @@ impl AllocatorPage
 
         Swag.assert(.used >= taken)
         .used -= taken
+    }
+
+    // Reports whether the page can serve one more block, committing more of it if needed.
+    mtd hasRoom()->bool
+    {
+        if .freeList != 0 or .carved < .areaEnd
+        {
+            return true
+        }
+
+        let segment = allocatorSegmentOf(me)
+        let index   = cast(u32, .unitIndex) >> segment.unitShift
+        return .carved + cast(u64, .blockSize) <= segment.pageCommitEnd(index)
     }
 
     // Pushes a block freed by a thread that does not own the page.

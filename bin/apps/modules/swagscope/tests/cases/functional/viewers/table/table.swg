@@ -234,13 +234,13 @@ using Core, Pixel, Gui, Viewers
     completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(view.numeric[1] and not view.numeric[0])
 
-    view.sendCommandEvent("scope.table.sortColumn", ["--column", "2", "--descending=false"])
+    view.sendCommandEvent("scope.table.sortColumn", ["column:", "2", "descending: false"])
     Swag.require(view.order[0] == 3 and view.order[1] == 2 and view.order[2] == 0 and view.order[3] == 1)
     var line: ListLine
     view.fillLine(ref line, 0)
     Swag.require(line.itemAt(0).name.text == "File1")
 
-    view.sendCommandEvent("scope.table.sortColumn", ["--column=2", "--descending"])
+    view.sendCommandEvent("scope.table.sortColumn", ["column: 2", "descending: true"])
     Swag.require(view.descending and view.order[0] == 0 and view.order[2] == 3 and view.order[3] == 1)
 
     view.sortBy(0)

@@ -1,5 +1,5 @@
 //! Format: Markers and loops of sound files.
-//! Supported: WAVE `cue ` points with their `adtl` labels, notes, and lengths, WAVE `smpl` loops, and AIFF `MARK` points with the `INST` loops between them.
+//! Supported: WAVE `cue ` points with their `adtl` labels, notes, and lengths, WAVE `smpl` loops, AIFF `MARK` points with the `INST` loops between them, and Core Audio markers and regions.
 //! Not supported: Markers of other formats, playlists, fractional loop ends, and writing.
 //! Role: This file reads the places that an author marked in a sound, without reading its samples.
 //
@@ -57,7 +57,7 @@ struct SoundMarkers
 
 impl SoundMarkers
 {
-    // Reads the markers and loops of a WAVE, AIFF or AIFF-C file.
+    // Reads the markers and loops of a WAVE, AIFF, AIFF-C or Core Audio file.
     //
     // The content decides the format. A file without any gives an empty result. Places are the ones that the
     // file states, and can lie after the end of a sound that was cut. Fails when the file has another format,
@@ -77,6 +77,11 @@ impl SoundMarkers
             if Aiff.matchesFileHeader(head)
             {
                 return try Aiff.readMarkers(ref file)
+            }
+
+            if Caf.matchesFileHeader(head)
+            {
+                return try Caf.readMarkers(ref file)
             }
         }
 

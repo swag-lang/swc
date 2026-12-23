@@ -46,13 +46,32 @@ func withTempFile(name, extension: string, bytes: [..] const u8)->String
             Expected{.Picture, "rle ", "", false}, Expected{.Sound, "mp4a", "eng", true}, Expected{.Sound, "mp4a", "fra", true}])
     }
 
-    // Vorbis shares the sample entry of AAC. The pictures and the other sound still play.
+    // Vorbis shares the sample entry of AAC.
     let vorbis = videoFixturePath("ffmpeg-h264-vorbis-aac.mp4")
     requireTracks(vorbis, [
-        Expected{.Picture, "avc1", "", true}, Expected{.Sound, "mp4a", "eng", false}, Expected{.Sound, "mp4a", "fra", true}])
+        Expected{.Picture, "avc1", "", true}, Expected{.Sound, "mp4a", "eng", true}, Expected{.Sound, "mp4a", "fra", true}])
     let reader = expect Reader.open(vorbis)
-    Swag.require(reader.frameCount() == 8 and reader.audioTrackCount() == 1)
-    Swag.require(not reader.track(1)!.isPlayable and reader.audioTrackInfo(0)!.language == "fra")
+    Swag.require(reader.frameCount() == 8 and reader.audioTrackCount() == 2)
+    Swag.require(reader.audioTrack(0)!.sampleEncoding() == .Vorbis and reader.audioTrack(1)!.sampleEncoding() == .AacLc)
+
+    // Without a decoder for a sound, or with a broken configuration, the pictures and the other sound still play.
+    const VorbisObjectType = 0xDD_u8
+    var bytes      = expect File.readAllBytes(vorbis)
+    let descriptor = Slice.findSubslice(bytes.toSlice(), cast([..] const u8, "esds"))
+    let objectType = descriptor + Slice.findSubslice(bytes.toSlice()[descriptor until], [VorbisObjectType])
+    let setup      = Slice.findSubslice(bytes.toSlice(), cast([..] const u8, "vorbis"))
+    for damaged in [objectType, setup]
+    {
+        let saved = bytes[damaged]
+        bytes[damaged] = 0xC1
+        let path = withTempFile("sound", "mp4", bytes.toSlice())
+        defer discard catch File.delete(path)
+        bytes[damaged] = saved
+
+        let film = expect Reader.open(path)
+        Swag.require(film.frameCount() == 8 and film.audioTrackCount() == 1)
+        Swag.require(not film.track(1)!.isPlayable and film.audioTrackInfo(0)!.language == "fra")
+    }
 
     requireTracks(videoFixturePath("generated-pgs.mkv"), [
         Expected{.Picture, "V_MPEG2", "und", true}, Expected{.Subtitle, "S_HDMV/PGS", "und", true}])

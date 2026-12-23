@@ -3,6 +3,14 @@
 
 using Core, Math
 
+// What the qualifiers of a block make of it.
+private struct BlockInterface
+{
+    storage:  SpvStorage
+    rules:    LayoutRules     // `None` for a block without offsets.
+    rowMajor: bool            // Default of the matrices of the block.
+}
+
 impl Scope
 {
     // Empties the scope of a shader of `nameCount` names.
@@ -659,6 +667,86 @@ impl Body
         }
     }
 
+    // Returns what the qualifiers of the block `name` make of it.
+    private mtd blockInterface(qualifiers: Qualifiers, name: NameId, line: u32)->BlockInterface fail
+    {
+        let stage  = .unit.module.stage
+        let layout = ref .unit.module.layout
+        var result = BlockInterface{rules: qualifiers.rules, rowMajor: qualifiers.flags & .RowMajor != 0}
+        switch qualifiers.storage
+        {
+        case .In:
+            result.storage = .Input
+            if stage == .Vertex or stage == .Compute
+            {
+                fail .nameError(line, name, "an input block is not supported in this stage")
+            }
+
+        case .Out:
+            result.storage = .Output
+            if stage == .Fragment or stage == .Compute
+            {
+                fail .nameError(line, name, "an output block is not supported in this stage")
+            }
+
+        case .Uniform:
+            try .checkRules(qualifiers)
+            result.storage = qualifiers.isPushConstant ? .PushConstant : .Uniform
+            if qualifiers.flags & (MemberFlags.RowMajor | .ColumnMajor) == 0
+            {
+                result.rowMajor = layout.uniformRowMajor
+            }
+
+            if result.rules == .None
+            {
+                result.rules = qualifiers.isPushConstant ? .Std430 : layout.uniformRules
+            }
+
+        case .Buffer:
+            result.storage = .StorageBuffer
+            if qualifiers.flags & (MemberFlags.RowMajor | .ColumnMajor) == 0
+            {
+                result.rowMajor = layout.bufferRowMajor
+            }
+
+            if result.rules == .None
+            {
+                result.rules = layout.bufferRules
+            }
+
+        case .TaskPayload:
+            result.storage = .TaskPayloadWorkgroupEXT
+            result.rules   = .None
+
+        default:
+            fail .nameError(line, name, "a block needs 'in', 'out', 'uniform' or 'buffer'")
+        }
+
+        if (result.storage == .Uniform or result.storage == .StorageBuffer) and
+           qualifiers.binding == Unassigned and
+           not .mapsBindings()
+        {
+            fail .nameError(line, name, "uniform/buffer blocks require layout(binding=X)")
+        }
+
+        if result.storage == .PushConstant
+        {
+            if qualifiers.binding != Unassigned or qualifiers.set != Unassigned
+            {
+                fail .nameError(line, name, "'set' and 'binding' cannot be used with push_constant")
+            }
+
+            if layout.hasPushConstants
+            {
+                fail .nameError(line, name, "only one push_constant block is allowed per stage")
+            }
+
+            layout.hasPushConstants = true
+        }
+
+        return result
+    }
+
     // Reads a block after its qualifiers.
     private mtd parseBlock(qualifiers: Qualifiers) fail
     {
@@ -671,82 +759,10 @@ impl Body
             return
         }
 
-        let module   = .unit.module
-        let layout   = ref module.layout
-        var storage: SpvStorage
-        var rules    = qualifiers.rules
-        var rowMajor = qualifiers.flags & .RowMajor != 0
-        switch qualifiers.storage
-        {
-        case .In:
-            storage = .Input
-            if module.stage == .Vertex or module.stage == .Compute
-            {
-                fail .nameError(line, blockName, "an input block is not supported in this stage")
-            }
-
-        case .Out:
-            storage = .Output
-            if module.stage == .Fragment or module.stage == .Compute
-            {
-                fail .nameError(line, blockName, "an output block is not supported in this stage")
-            }
-
-        case .Uniform:
-            try .checkRules(qualifiers)
-            storage = qualifiers.isPushConstant ? .PushConstant : .Uniform
-            if qualifiers.flags & (MemberFlags.RowMajor | .ColumnMajor) == 0
-            {
-                rowMajor = layout.uniformRowMajor
-            }
-
-            if rules == .None
-            {
-                rules = qualifiers.isPushConstant ? .Std430 : layout.uniformRules
-            }
-
-        case .Buffer:
-            storage = .StorageBuffer
-            if qualifiers.flags & (MemberFlags.RowMajor | .ColumnMajor) == 0
-            {
-                rowMajor = layout.bufferRowMajor
-            }
-
-            if rules == .None
-            {
-                rules = layout.bufferRules
-            }
-
-        case .TaskPayload:
-            storage = .TaskPayloadWorkgroupEXT
-            rules   = .None
-
-        default:
-            fail .nameError(line, blockName, "a block needs 'in', 'out', 'uniform' or 'buffer'")
-        }
-
+        let module    = .unit.module
+        let outside   = try .blockInterface(qualifiers, blockName, line)
+        let storage   = outside.storage
         let isLaidOut = storage == .Uniform or storage == .PushConstant or storage == .StorageBuffer
-        if (storage == .Uniform or storage == .StorageBuffer) and
-           qualifiers.binding == Unassigned and
-           not .mapsBindings()
-        {
-            fail .nameError(line, blockName, "uniform/buffer blocks require layout(binding=X)")
-        }
-
-        if storage == .PushConstant
-        {
-            if qualifiers.binding != Unassigned or qualifiers.set != Unassigned
-            {
-                fail .nameError(line, blockName, "'set' and 'binding' cannot be used with push_constant")
-            }
-
-            if layout.hasPushConstants
-            {
-                fail .nameError(line, blockName, "only one push_constant block is allowed per stage")
-            }
-
-            layout.hasPushConstants = true
-        }
 
         let first  = .scratch.members.count
         var shared = qualifiers
@@ -769,7 +785,7 @@ impl Body
 
         let plain = .types.structType(blockName, members, isBlock: true)
         .scratch.members.resize(first)
-        let block     = isLaidOut ? .types.laidOut(plain, rules, rowMajor) : plain
+        let block     = isLaidOut ? .types.laidOut(plain, outside.rules, outside.rowMajor) : plain
         var type      = block
         var plainType = plain
         var name      = 0_u32

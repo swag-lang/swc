@@ -212,61 +212,28 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   depth intact, and Core-only or unsupported streams report the actual decoded capability.
 - Related: std.audio.001
 
-### std.audio.025 — Open audio-only MP4 files through `SoundFile`
-
-- Evidence: the MP4 reader of `std/video` offers ALAC tracks beside AAC, AC-3 and MPEG layers, and Scope plays them
-  through it. `SoundFile.load` still refuses `.m4a` and `.m4b`, because the box and sample-table parser is in
-  `std/video`, which depends on this module.
-- Next: move the parser of ISO BMFF sound tracks here, as the Matroska one, and let `std/video` call it.
-- Done when: AAC-LC and ALAC `.m4a` files open through the sound entry point with bounded indexed
-  reads, and seek respects the container edits.
-- Related: app.scope.audio.008, std.video.059
-
 ### std.audio.026 — Show and use the markers and loops of a sound
 
-- Evidence: `SoundMarkers.read` gives the cue points, labels and `smpl` loops of WAVE files, and the `MARK` points
-  and `INST` loops of AIFF files (`src/file/markers.swg`). Nothing uses them: Scope does not show them, a
-  voice cannot loop over a range, and the writers do not keep them. CAF has its own `mark` and `regn`
-  chunks, which are not read.
-- Next: read the CAF chunks into the same types with a file that has them.
+- Evidence: `SoundMarkers.read` gives the cue points, labels and `smpl` loops of WAVE files, the `MARK` points
+  and `INST` loops of AIFF files, and the `mark`, `regn` and `strg` chunks of CAF files (`src/file/markers.swg`).
+  The CAF ones follow Apple's specification and synthetic files: no sample and no other reader was at hand.
+  Nothing uses the markers: Scope does not show them, a voice cannot loop over a range, and the writers do not
+  keep them.
+- Next: compare a CAF file that Apple's tools wrote with markers and regions.
 - Decision: whether Scope shows the markers and plays the loops (app.scope.audio.004, app.scope.audio.008).
 - Done when: the markers of the three formats agree with reference readers, and the applications show them.
 - Related: std.audio.019, app.scope.audio.004, app.scope.audio.008
 
 ### std.audio.027 — Read the remaining codecs of Apple Core Audio Format
 
-- Evidence: `SoundFile` reads PCM, G.711, AAC, ALAC, IMA ADPCM, mono and stereo Opus, AC-3, E-AC-3 and MPEG
-  layers in CAF (`src/file/caf/caf.swg`), and refuses the rest by name. The FATE suite also has a
-  four-channel Opus file, whose packet layout Apple does not document, FLAC has a configuration that no
-  sample at hand shows, and iLBC, USAC, AAC-ELD and AAC 7.1 need a decoder.
-- Next: take FLAC with a file made by Apple's tools, and read its markers with std.audio.026.
+- Evidence: `SoundFile` reads PCM, G.711, AAC through 7.1, ALAC, FLAC, IMA ADPCM, Opus, AC-3, E-AC-3 and MPEG
+  layers in CAF (`src/file/caf/caf.swg`), and refuses the rest by name. iLBC, USAC and AAC-ELD need a
+  decoder. Opus with more than two channels plays when each packet holds one mono stream for each channel, as
+  in the FATE file; one that codes the channels of a surround sound together is refused, without a sample.
+  FLAC was tested with files that FFmpeg opens, and not with one of Apple's tools.
+- Next: check FLAC and 5.1 Opus with files made by Apple's tools.
 - Done when: every CAF file of the FATE suite plays, or is refused with a codec the module has not.
-- Related: std.audio.025, std.audio.026
-
-### std.audio.028 — Open GarageBand AIFF takes with unpadded odd-length sound chunks
-
-- Evidence: Scope rejects Takahiro Horikawa's published `Big Brute Blues#26.aif` with “AIFF
-  chunk exceeds the form”. The odd-length `SSND` payload contains all 398,493 mono PCM24 frames.
-  The 48-byte `MARK` payload follows immediately after `SSND` without the expected pad byte.
-  Audacity reads the complete 9.036-second take, and FFmpeg matches every original PCM byte.
-  [Published take](https://raw.githubusercontent.com/thorikawa/futatsuno_sekai-music/34db78cc43e494329c4d21c99e6ba89df3f32e87/2worlds.band/Media/Audio%20Files/Big%20Brute%20Blues%2326.aif)
-  · [GarageBand project and license](https://github.com/thorikawa/futatsuno_sekai-music/blob/34db78cc43e494329c4d21c99e6ba89df3f32e87/README.md)
-- Next: allow the demonstrated missing-pad case after a complete odd `SSND` when the ordinary
-  aligned interpretation fails and the unpadded candidate has valid bounded chunk extents.
-  Preserve predictable diagnostics for ambiguous or truncated files.
-- Done when: the published take opens and seeks like the reference and all samples match; valid
-  files with padding still open and invalid offsets or incomplete audio are rejected.
 - Related: std.audio.026
-
-### std.audio.029 — Restore the MP3 bit reservoir after a playback seek
-
-- Evidence: a voice seeks by decoding one packet before its target. In `mp3-stereo-44100.mp3` the
-  first packet played after a seek to frame 5,000 differs from uninterrupted decoding by up to 12,244,
-  because its main data starts in earlier packets. `SoundFile.decodePcm16` gives the exact samples.
-- Next: read back from the target until the main data every played packet borrows is held, and feed
-  those packets to the decoder without playing them.
-- Done when: playback after random seeks in MP3 files with a full reservoir matches uninterrupted
-  decoding sample for sample.
 
 ### std.audio.030 — Decode the last E-AC-3 tools: enhanced coupling, pre-noise, more than eight channels
 
@@ -289,14 +256,4 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   of the suite out.
 - Next: read correction files or older Monkey's Audio versions only when files that need them turn up.
 - Done when: the decision changes.
-- Related: std.audio.025, std.video.048
-
-### std.audio.036 — Restore the stripped headers of Matroska sound packets
-
-- Evidence: a Matroska track can take the first bytes that all its packets share out of them (content
-  compression 3), as mkvmerge once did by default for AC-3, DTS and MPEG audio. `Matroska.Track` reads these
-  bytes into `headerStrip`, and pictures get them back, but a sound track is opened as if its packets were
-  whole: an AC-3 track with `0B 77` stripped fails with "AC-3 packet has no sync word", in `SoundFile` and in
-  `Video.Reader`. FFmpeg plays it.
-- Next: let a packet stream state bytes to put before every payload, and pass them from `Track.openSound`.
-- Done when: an AC-3 track with stripped headers plays the samples of the same track without.
+- Related: std.video.048

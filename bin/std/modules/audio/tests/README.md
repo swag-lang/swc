@@ -613,6 +613,25 @@ Matroska files without a picture track.
 
 - License: that of the copied fixtures.
 
+## MP4 sound
+
+Packets of other fixtures, copied by FFmpeg 6.1.1 (`-c copy -bitexact -f mp4`, with `-bsf:a aac_adtstoasc`
+for AAC) into MP4 files without a picture track.
+
+| Fixture | Packets of | SHA-256 |
+| --- | --- | --- |
+| `flac-stereo-44100.m4a` | `flac-stereo-44100.flac` | `e65751326b7462be9bf7b0b4f1281751efef7a0711975d7926a115ab3c126f96` |
+| `opus-stereo-48000.m4a` | `opus-stereo-48000.opus` | `f5f2500bcd3f46f7b743a9753d66eff4dc0cb2b2a1d92cc91984a1953e96da7b` |
+| `vorbis-stereo-44100.m4a` | `vorbis-stereo-44100.ogg` | `0d947d1ac709f8d21ac411997914e9c5247f65e1f0250dd50f7b7b0080c42d44` |
+| `dts-stereo-44100.m4a` | `dts-stereo-44100.dts` | `71eee085fb0c98207a3f228b02f5fa86562b06bda105cbf4ac5a174da4abc849` |
+| `eac3-mixed-blocks-48000.m4a` | `eac3-mixed-blocks-48000.eac3` | `b35552e64907a75ca53be299d38f18fbff21d437762efe93d7d3226a28bd3fd1` |
+| `eac3-7.1-fragments-48000.m4a` | `eac3-7.1-48000.eac3`, in movie fragments (`-movflags +delay_moov+frag_keyframe+default_base_moof -frag_duration 30000`) | `db66e142a3ad6e3382de98bb17c55bc02f0ef312b024a600414caeef51dbcdd0` |
+| `he-aac-v1-stereo-44100.m4a` | `he-aac-v1-stereo-44100.aac` | `da0ead02ce0064a9a87d81544b78425b37e20648c305ec2e6aa647e74fdab49d` |
+| `disabled-eac3-and-he-aac.m4a` | `eac3-mixed-blocks-48000.eac3` in a disabled track, then `he-aac-v1-stereo-44100.aac` | `b5cba759c965faccf4dd8242722f44cf06297d7dcf59e976402d9afd9d111fc3` |
+| `alac-stereo-44100.m4a` | the first 9,000 sample frames of `flac-stereo-44100.flac`, coded again by FFmpeg as ALAC (`-f ipod`, which writes the brand of sound files) | `eb4532f7be773fcc6ceca03938921519a1e7a1aed3ba439b5349d0ca97a69e49` |
+
+- License: that of the copied fixtures.
+
 ## WavPack
 
 FFmpeg 6.1.1 (`-c:a wavpack -bitexact -fflags +bitexact`) wrote the `wavpack-` files from synthetic sums of
@@ -659,3 +678,22 @@ by dropping the low bits.
 | `fate-24bit-mono-older.ape` | `sine-24bit-mono-mac1326-c5000.ape` whole | `264da3bd2b3fba7c84100aae472a291c9f26fa8b0feec1609e3abc1c39719ecc` |
 
 - License: the `ape-` files have that of this repository; the others are FATE samples, kept for tests.
+
+## AAC 7.1 and Core Audio Opus
+
+`aac-7.1-48000.aac` contains 6,000 frames of eight sines, one in each channel, that FFmpeg 6.1.1 encoded. The ADTS
+headers state channel configuration 7, which FFmpeg uses for front, side and back pairs:
+
+```
+ffmpeg -f lavfi -i "aevalsrc=0.1*sin(2*PI*300*t)|0.2*sin(2*PI*400*t)|0.3*sin(2*PI*500*t)|0.3*sin(2*PI*60*t)|\
+0.1*sin(2*PI*700*t)|0.2*sin(2*PI*800*t)|0.3*sin(2*PI*900*t)|0.15*sin(2*PI*1100*t):s=48000:c=7.1" \
+  -af atrim=end_sample=6000 -c:a aac -b:a 256k -bitexact aac-7.1-48000.aac
+```
+
+`opus-4.0-48000.caf` contains 9,000 frames of four sines at 300, 440, 660 and 1,000 Hz. FFmpeg 6.1.1 encoded each as
+a mono stream of 32 kbit/s, and a script joined their packets as Apple's encoder does for channels without a
+place: the size of each in two bytes, then the packet.
+
+- `aac-7.1-48000.aac` SHA-256: `e3447e706acc6e0c79d161af92784f0ebb9dc7a3578d684e910fcdaa1b231227`
+- `opus-4.0-48000.caf` SHA-256: `1cfcf27c6037ecc08dd6589ce0240b88ccff4642c04c70178b8644701478ee6c`
+- License: same as this repository.

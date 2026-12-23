@@ -348,7 +348,7 @@ enum HtmlTabKind
 }
 
 // What fills the space a tab leaves.
-enum HtmlTabLeader
+enum HtmlTabLeader: u8
 {
     None
     Dot

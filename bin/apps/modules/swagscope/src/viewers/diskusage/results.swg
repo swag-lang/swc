@@ -21,16 +21,16 @@ private struct FilterOptions
 }
 
 const FilterTypeAction = "scope.diskUsage.filterDiskType"
-const FilterTypeHelp   = "Use --extension with a leading dot, or --extension= for files without an extension."
+const FilterTypeHelp   = "Use extension: with a leading dot, or extension:  for files without an extension."
 const TypeSortAction   = "scope.diskUsage.sortFileTypes"
 
-private struct TypeFilterOptions
+struct TypeFilterOptions
 {
     #[CommandLine.ArgParams(help: "Extension with its dot, or nothing for the files that have none.")]
     extension: String
 }
 
-private struct TypeSortOptions
+struct TypeSortOptions
 {
     #[CommandLine.ArgParams(help: "Column that orders the file types.")]
     column: TypeSortColumn
@@ -345,7 +345,7 @@ impl Panel
     private mtd filterType(arguments: [..] const string) fail
     {
         var options: TypeFilterOptions
-        let parsed    = try CommandLine.parse(ref options, arguments)
+        let parsed    = try Commands.parse(ref options, arguments)
         let extension = options.extension.toLower()
         if not parsed.isSet(ref options.extension) or not .projected.typeIndex.tryFind(extension)
         {
@@ -404,13 +404,13 @@ impl Panel
         let filter = Commands.Binding{spec: {name: "scope.diskUsage.filterDiskUsage",
                                              title: texts().ui_Search,
                                              description: "Change the file name or path filter applied to the scan results.",
-                                             argumentHelp: "Use --text with a name or path fragment.",
+                                             argumentHelp: "Use text: with a name or path fragment.",
                                              argumentRequired: true,
                                              argumentType: FilterOptions},
                                       invoke: func|panel = me|(_, arguments, _) fail
                                       {
                                           var options: FilterOptions
-                                          discard try CommandLine.parse(ref options, arguments)
+                                          discard try Commands.parse(ref options, arguments)
                                           panel.filter.setText(options.text)
                                       }}
         let byType = Commands.Binding{spec: {name: FilterTypeAction,
@@ -423,13 +423,13 @@ impl Panel
         let sortTypes = Commands.Binding{spec: {name: TypeSortAction,
                                                 title: texts().ui_SortTypes,
                                                 description: "Order the file type table and reverse the direction when the column is selected again.",
-                                                argumentHelp: "Use --column with Extension, Size, or Files.",
+                                                argumentHelp: "Use column: with Extension, Size, or Files.",
                                                 argumentRequired: true,
                                                 argumentType: TypeSortOptions},
                                          invoke: func|panel = me|(_, arguments, _) fail
                                          {
                                              var options: TypeSortOptions
-                                             let parsed = try CommandLine.parse(ref options, arguments)
+                                             let parsed = try Commands.parse(ref options, arguments)
                                              if not parsed.isSet(ref options.column)
                                              {
                                                  fail BadParameterError{"Sorting file types needs a column"}

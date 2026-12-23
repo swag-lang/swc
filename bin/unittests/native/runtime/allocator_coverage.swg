@@ -670,7 +670,7 @@ func freeOne(itf: IAllocator, address: maybe *void)
         Swag.require(Swag.atomicCompareExchange(ref done, 0, 0) == 1)
         Swag.require(blockAddr != null)
         Swag.require(alloc.stats().countAlloc == 1)
-        Swag.require(alloc.firstAbandoned != null)
+        Swag.require(alloc.abandonedCount != 0)
 
         let page = unwrap allocatorPageOf(cast(u64, blockAddr))
         Swag.require(page.state == AllocatorPageState.Abandoned)
@@ -681,7 +681,7 @@ func freeOne(itf: IAllocator, address: maybe *void)
 
         // The page is only known to be empty once someone collects what was freed remotely.
         alloc.trim()
-        Swag.require(alloc.firstAbandoned == null)
+        Swag.require(alloc.abandonedCount == 0)
         Swag.require(alloc.stats().countPage == 0)
 
         alloc.releaseAll()
@@ -707,13 +707,13 @@ func freeOne(itf: IAllocator, address: maybe *void)
         discard Th.WaitForSingleObject(h, Th.INFINITE)
         Th.CloseHandle(h)
         Swag.require(blockAddr != null)
-        Swag.require(alloc.firstAbandoned != null)
+        Swag.require(alloc.abandonedCount != 0)
 
         let abandoned = unwrap allocatorPageOf(cast(u64, blockAddr))
         let adopted   = unwrap allocOne(itf, 64)
         Swag.require(allocatorPageOf(cast(u64, adopted)) == abandoned)
         Swag.require(abandoned.state == AllocatorPageState.Owned)
-        Swag.require(alloc.firstAbandoned == null)
+        Swag.require(alloc.abandonedCount == 0)
 
         freeOne(itf, blockAddr)
         freeOne(itf, adopted)
@@ -743,7 +743,7 @@ func freeOne(itf: IAllocator, address: maybe *void)
             Swag.require(address != null)
         }
         Swag.require(alloc.stats().countAlloc == FullPageRetireCount)
-        Swag.require(alloc.firstAbandoned != null)
+        Swag.require(alloc.abandonedCount != 0)
 
         let extra = allocOne(itf, AllocatorMaxClassSize)
         Swag.require(extra != null)
@@ -823,7 +823,7 @@ func freeOne(itf: IAllocator, address: maybe *void)
         Swag.require(after.countAlloc == 0)
         Swag.require(after.countPage == 0)
         Swag.require(after.countSegment <= 2)
-        Swag.require(alloc.firstAbandoned == null)
+        Swag.require(alloc.abandonedCount == 0)
 
         alloc.releaseAll()
         Swag.require(alloc.stats().countSegment == 0)
@@ -920,7 +920,7 @@ func freeOne(itf: IAllocator, address: maybe *void)
 
         alloc.trim()
         Swag.require(alloc.stats().countAlloc == 0)
-        Swag.require(alloc.firstAbandoned == null)
+        Swag.require(alloc.abandonedCount == 0)
 
         alloc.releaseAll()
     }

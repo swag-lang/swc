@@ -52,6 +52,7 @@ struct ChapterInfo
         language:     String     // Language of `title`, or empty when unspecified.
         isHidden:     bool       // The chapter is not meant to be listed.
         isEnabled:    bool       // The chapter is meant to be played.
+        isOrdered:    bool       // Its list states an order of play: a player follows the chapters of the first level as listed and skips the rest.
     }
 }
 

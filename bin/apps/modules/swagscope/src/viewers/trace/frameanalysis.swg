@@ -92,7 +92,7 @@ impl FrameAnalysisPane
             .margin.z   = TraceSpacing
             .sigChanged += func|pane|(_)
             {
-                pane.sendCommandEvent(TraceCommands.SetFrameBudget, [pane.overBudget.isChecked() ? "--over-budget=true" : "--over-budget=false"])
+                pane.sendCommand!{FrameAnalysisOptions}(TraceCommands.SetFrameBudget, {overBudget: pane.overBudget.isChecked()})
             }
         }
 
@@ -203,7 +203,7 @@ impl FrameAnalysisPane
 
     private mtd applyBudget()
     {
-        let arg  = Format.toString("--budget-ms=%", .budget.text())
+        let arg  = Format.toString("budgetMs: %", .budget.text())
         let view = unwrap .ancestorByType!{Panel}()
         var failure: Swag.Error
         catch view.runCommand(TraceCommands.SetFrameBudget, [arg.toString()]) into failure

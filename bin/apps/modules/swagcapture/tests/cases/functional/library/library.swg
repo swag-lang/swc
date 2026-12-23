@@ -1141,16 +1141,16 @@ impl IAllocator for LibraryRejectAllocator
 
     Swag.require(chromeCommand.id == ActionLibFilter.Application and
                  chromeCommand.arguments.count == 1 and
-                 chromeCommand.arguments[0] == "--name=Chrome")
+                 chromeCommand.arguments[0] == "name: Chrome")
     registerLibraryActions(f.main)
     f.main.libraryMode = true
     let arguments = CommandLine.argumentViews(chromeCommand.arguments.toSlice())
     f.main.sendCommandEvent(chromeCommand.id, arguments.toSlice())
     Swag.require(lib.applicationFilter == "Chrome")
     Swag.require(f.main.sendComputeCommandStateEvent(ActionLibFilter.Menu).accepted)
-    f.main.sendCommandEvent(ActionLibFilter.Tag, ["--name", "docs"])
+    f.main.sendCommandEvent(ActionLibFilter.Tag, ["name:", "docs"])
     Swag.require(lib.tagFilter == "docs")
-    f.main.sendCommandEvent(ActionLibFilter.Tag, ["--name="])
+    f.main.sendCommandEvent(ActionLibFilter.Tag, ["name: "])
     Swag.require(lib.tagFilter.isEmpty())
 }
 

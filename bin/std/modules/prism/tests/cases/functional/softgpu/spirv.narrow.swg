@@ -181,15 +181,7 @@ using Swag, Core
     let out = binds.addZeroBuffer(0, 1, 0, 40)
     binds.setPush(push)
     discard runCompute(ref binds, "narrow-storage.spv", [2, 1, 1])
-    for i in 40_u32
-    {
-        if binds.word(out, i) != expected[i]
-        {
-            Console.println(Format.toString("word %: got %{X} expected %{X}", i, binds.word(out, i), expected[i]))
-        }
-
-        Swag.require(binds.word(out, i) == expected[i])
-    }
+    requireWords(binds.words(out, 40).toSlice(), expected)
 }
 
 // A switch compares the literals of its type, whatever the bits above it.
@@ -200,17 +192,10 @@ using Swag, Core
     Swag.require(runWords("narrow-switch.spv", [3], 1)[0] == 30)
 }
 
-// Runs case `which` of `narrow-faults.comp` with the bytes `a` and `b`, and returns the message of its
-// only fault, or an empty text.
+// Runs case `which` of `narrow-faults.comp` with the bytes `a` and `b`, see [[faultOf]].
 func narrowFault(which, a, b: u32, loc: Swag.SourceCodeLocation = #callerlocation)->String
 {
-    var module = loadCheckedModule("narrow-faults.spv", loc)
-    var binds  = TestBindings{}
-    discard binds.addBuffer(0, 0, 0, [which | (a << 8) | (b << 16)])
-    discard binds.addZeroBuffer(0, 1, 0, 2)
-    module.runCompute(unwrap module.entry("main"), ref binds, [1, 1, 1])
-    Swag.require(module.faults().count <= 1)
-    return module.faults().count == 0 ? String.from("") : module.faults()[0].message()
+    return faultOf("narrow-faults.spv", 2, [], [which | (a << 8) | (b << 16)], loc)
 }
 
 // A checked module reports the undefined operations of the narrow width.
@@ -254,8 +239,7 @@ func narrowFault(which, a, b: u32, loc: Swag.SourceCodeLocation = #callerlocatio
 // 16-bit variables between the stages.
 #test
 {
-    let refused = loadWords("narrow-refused.spv")
-    Swag.require(parseFailure(refused.toSlice()).contains("unsupported 16-bit integer instruction BitReverse"))
+    Swag.require(parseFailure(loadWords("narrow-refused.spv").toSlice()).contains("unsupported 16-bit integer instruction BitReverse"))
 
     var words = loadWords("narrow.spv")
     for ref word, i in words where i > 0 and words[i - 1] == 0x0002_0011 and deref word == 39
@@ -269,6 +253,5 @@ func narrowFault(which, a, b: u32, loc: Swag.SourceCodeLocation = #callerlocatio
 // Memory exchanges no 8 or 16-bit integer in one operation.
 #test
 {
-    let refused = loadWords("narrow-atomic.spv")
-    Swag.require(parseFailure(refused.toSlice()).contains("unsupported 16-bit integer instruction AtomicIAdd"))
+    Swag.require(parseFailure(loadWords("narrow-atomic.spv").toSlice()).contains("unsupported 16-bit integer instruction AtomicIAdd"))
 }

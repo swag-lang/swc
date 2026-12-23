@@ -39,7 +39,7 @@ func drawInterpolated(vertices: [3] VertexOutput, what: InterpolateCase, faults:
 {
     var target      = MemoryAttachment.create(8, 8, what.samples)
     var attachments = colorOnly(ref target)
-    var module      = loadCheckedModule("interpolate.spv", loc)
+    var module      = loadModule("interpolate.spv", true, loc)
     var binds       = TestBindings{}
     binds.setPush([cast(u32, what.mode), cast #bit (u32, what.sample), bits(what.x), bits(what.y)])
     var runner = CpuFragmentRunner{module: ref module, entry: unwrap module.entry("main"), bindings: ref binds, count: 4}
@@ -168,7 +168,7 @@ func wholeTarget()->[3] VertexOutput => [positionVertex(0, 0), positionVertex(16
 // Without an interpolator, the instructions read the input as the caller gives it.
 #test
 {
-    var module = loadCheckedModule("interpolate.spv")
+    var module = loadModule("interpolate.spv", checked: true)
     var binds  = TestBindings{}
     binds.setPush([cast(u32, InterpolateMode.Offset), 0, bits(0.25), bits(0.25)])
     var quad = SoftGpu.Spirv.FragmentQuad{}

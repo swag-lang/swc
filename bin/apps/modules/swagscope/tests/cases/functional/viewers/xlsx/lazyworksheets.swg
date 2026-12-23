@@ -143,7 +143,7 @@ using Core, Gui, Gui.Testing, Viewers
     // The named range resolves using workbook metadata and selects its cell after publication.
     let target = expect panel.definedCellDestination("Result")
     Swag.require(target.sheet == 2 and target.first.label() == "A2")
-    window.sendCommandEvent(Xlsx.WorkbookCommands.Cell, ["--address=Result"])
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Cell, ["address: Result"])
     host.pump()
     if panel.sheetLoad.started
     {

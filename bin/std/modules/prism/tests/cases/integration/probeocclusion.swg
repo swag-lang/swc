@@ -363,7 +363,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
 
 // A raised tabletop blocks most of the sky seen by the floor underneath it. Preserve that
 // world-space shadow through a pane as well as in the direct view of the floor.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()
@@ -580,7 +580,7 @@ func unpackFilteredAmbient(packed: f32)->Vector4
 // the screen-space diffuse light, the middle of the floor keeps the light the probes give it alone,
 // within a twentieth, while the inner corner of the floor and a wall, closer than the spacing,
 // still darkens against the middle.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

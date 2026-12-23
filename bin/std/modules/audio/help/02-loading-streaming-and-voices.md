@@ -8,7 +8,8 @@ indexed and streamed.
 
 AIFF supports signed PCM of up to 32 bits. A width that is not a whole number of bytes fills the
 high bits of the next one. AIFF-C adds little-endian PCM, unsigned bytes, Float32, Float64, and G.711.
-A Core Audio file (`.caf`) holds the same samples, or packets of AAC, ALAC, IMA ADPCM, Opus, AC-3, E-AC-3 or MPEG layers.
+An MP4 sound file (`.m4a`, `.m4b`) plays its first enabled track of AAC, ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS or MPEG
+layers. A Core Audio file (`.caf`) holds the same samples, or packets of AAC, ALAC, FLAC, IMA ADPCM, Opus, AC-3, E-AC-3 or MPEG layers.
 [[Audio.SoundFile.readPayload]] returns the source byte order. [[Audio.SoundFile.decodePcm16]]
 converts the source samples to interleaved PCM16.
 

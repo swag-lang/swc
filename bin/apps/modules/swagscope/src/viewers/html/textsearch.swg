@@ -10,16 +10,23 @@ func collectPageMatches(content: *const HtmlDocumentText, query: string, options
     Viewer.collectTextMatches(content.text.toString(), ref matcher, major, 0, 0, matches)
 }
 
-impl Panel
+// Search of the page an [[Gui.HtmlView]] holds whole, for every reader that presents one.
+struct PageSearch
+{
+    view:   maybe *HtmlView     // Absent until the reader has a document to show.
+    report: Viewer.RegexSearchReport
+}
+
+impl PageSearch
 {
     // Collects the matches of the page on screen, which a followed link may have changed.
     //
     // The page is searched as it reads, so markup is never matched and a phrase may cross it. A page
     // still arriving answers once it is complete, because a match can span two of its pieces.
-    internal mtd collectMatches(query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})->bool
+    mtd collect(query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})->bool
     {
-        .regexReport = {}
-        if .view.isLoading()
+        .report = {}
+        if not .view or .view.isLoading()
         {
             return false
         }
@@ -46,7 +53,7 @@ impl Panel
 
             if found.count == ViewerWindow.SearchMatchLimit
             {
-                .regexReport.capped = true
+                .report.capped = true
                 break
             }
 
@@ -54,9 +61,9 @@ impl Panel
             offset = match.span.end
         }
 
-        .regexReport.invalidPattern = search.status == .InvalidPattern
-        .regexReport.cancelled      = search.status == .Cancelled
-        .regexReport.error          = viewerRegexSearchError(search.status) orelse ""
+        .report.invalidPattern = search.status == .InvalidPattern
+        .report.cancelled      = search.status == .Cancelled
+        .report.error          = viewerRegexSearchError(search.status) orelse ""
         if search.status == .Complete
         {
             matches.add(found.toSlice())
@@ -65,30 +72,41 @@ impl Panel
         return true
     }
 
+    // Returns the search the reader registers. This value must live as long as the reader.
+    mtd api()->Viewer.SearchApi
+    {
+        with var result: #returntype
+        {
+            .collectMatches    = func|search = me|(query, options, _, matches)->bool => search.collect(query, options, matches)
+            .reportRegexSearch = func|search = me|()->Viewer.RegexSearchReport => search.report
+            .revealMatch       = func|search = me|(match, _)->bool => search.view != null and search.view.revealText(match.offset, match.length)
+            .matchBounds       = func|search = me|(_, bounds)->bool => search.view != null and search.view.searchMatchRect(bounds)
+            .clear             = func|search = me|() => search.view?.clearSearch()
+        }
+
+        return result
+    }
+}
+
+impl Panel
+{
     // Returns the search of a page. A generated source too large to hold at once keeps the search of
     // its file by the host.
     internal mtd searchApi()->Viewer.SearchApi
     {
-        with var result: #returntype
-        {
-            .matchBounds = func|panel = me|(_, bounds)->bool => panel.view.searchMatchRect(bounds)
-            .clear       = func|panel = me|() => panel.view.clearSearch()
-        }
-
+        .search.view = .view
+        var result = .search.api()
         if .view.isWindowed()
         {
-            result.revealMatch = func|panel = me|(match, _)->bool
+            result.collectMatches    = null
+            result.reportRegexSearch = null
+            result.revealMatch       = func|panel = me|(match, _)->bool
             {
                 let text = catch Viewer.readMatchText(panel.fileName, match) { return false }
                 return text.count == match.length and panel.view.revealFileOffset(match.offset, text)
             }
-
-            return result
         }
 
-        result.collectMatches    = func|panel = me|(query, options, _, matches)->bool => panel.collectMatches(query, options, matches)
-        result.revealMatch       = func|panel = me|(match, _)->bool => panel.view.revealText(match.offset, match.length)
-        result.reportRegexSearch = func|panel = me|()->Viewer.RegexSearchReport => panel.regexReport
         return result
     }
 }

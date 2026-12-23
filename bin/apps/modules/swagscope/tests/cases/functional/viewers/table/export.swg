@@ -16,7 +16,7 @@ func exported(host: *Testing.HeadlessHost, view: *Table.Panel, extension: string
 {
     let file = Testing.tempFilePath("scope-table-export-", extension)
     defer discard catch File.delete(file)
-    view.sendCommandEvent("scope.table.exportRows", ["--path", file.toString()])
+    view.sendCommandEvent("scope.table.exportRows", ["path:", file.toString()])
     completeViewerBackgroundLoad(host, ref view.exportLoad)
     return expect File.readAllText(file)
 }
@@ -65,7 +65,7 @@ func exported(host: *Testing.HeadlessHost, view: *Table.Panel, extension: string
     discard catch Table.exportRows(ref request) into refused
     Swag.require(refused.value() != null)
 
-    view.sendCommandEvent("scope.table.exportRows", ["--path", file.toString()])
+    view.sendCommandEvent("scope.table.exportRows", ["path:", file.toString()])
     completeViewerBackgroundLoad(ref host, ref view.exportLoad)
     let kept = expect File.readAllText(file)
     Swag.require(kept == Stock)

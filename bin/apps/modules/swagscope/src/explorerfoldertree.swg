@@ -157,8 +157,7 @@ impl ExplorerFolderTree
             {
                 for kind, index in FolderTreePlaceGroups where tree.sections[index].heading == heading
                 {
-                    let argument = Format.toString("--section=%", Reflection.enumName(ViewerHomePlaceGroup, ref kind, fullyQualified: false))
-                    tree.explorer.window.sendCommandEvent(ViewerCommands.ToggleSection, [argument.toString()])
+                    tree.explorer.window.sendCommand!{PlaceSectionOptions}(ViewerCommands.ToggleSection, {section: kind})
                 }
             }
 
@@ -1883,8 +1882,7 @@ impl ExplorerFolderTree
             return
         }
 
-        let argument = Format.toString("--path=%", path)
-        .explorer.window.sendCommandEvent(ViewerCommands.OpenPlace, [argument.toString()])
+        .explorer.window.sendCommand!{PathOptions}(ViewerCommands.OpenPlace, {path: path})
 
         // Opening the current folder again moves nothing, yet its row must come back in view.
         if Path.equals(path, .current)
@@ -2011,9 +2009,7 @@ impl ExplorerFolderTree
         let index  = window.pinnedFolderIndex(target)
         if index != Swag.U64.Max
         {
-            let first  = Format.toString("--path=%", path)
-            let second = Format.toString("--position=%", index + 1)
-            window.sendCommandEvent(ViewerCommands.MovePinTo, [first.toString(), second.toString()])
+            window.sendCommand!{PinPlaceOptions}(ViewerCommands.MovePinTo, {path: path, position: index + 1})
         }
     }
 

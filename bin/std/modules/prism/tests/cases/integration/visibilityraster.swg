@@ -368,7 +368,7 @@ func denseScene()->Prism.Scene
 
 // Generated local scenes cover standard, textured, alpha-masked, mirrored, and skinned geometry
 // with their small triangles rasterized in compute and through the hardware visibility buffer.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()
@@ -410,7 +410,7 @@ const DenseTieShare = 0.001
 // the top-left rule, and the same nearest surface wherever two spheres, the two faces of the
 // double-sided one, or the compute and hardware triangles overlap, but for depth ties within the
 // last bits (`DenseTieShare`).
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()
@@ -558,7 +558,7 @@ func cardsScene(sampler: Prism.Sampler)->Prism.Scene
 // edges. Filtered, its alpha crosses the cutoff over the width of a filtering step, where a pixel
 // center may fall on the other side in either path: on lavapipe 18 to 20 of the 8,656 covered
 // pixels differ, at most 0.25 percent, all on the checker's edges.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

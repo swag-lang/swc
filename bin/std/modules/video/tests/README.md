@@ -799,6 +799,16 @@ new third-party content.
 - SHA-256: `c0f84c38da71f22199cc783aa3195ab05f701dc05f89646b723b7b5a9d67763a`
 - License: same as this repository and `ffmpeg-h264-baseline.mp4`.
 
+`ffmpeg-vp8-webvtt.webm` carries three WebVTT cues, two of them with a name and one with settings,
+which WebM stores in front of the text. `generated-vp8-webvtt.mkv` holds the same pictures and cues with
+the `S_TEXT/WEBVTT` codec of Matroska, which FFmpeg does not write: the names and settings lie in block
+additions beside the text. A script rewrote the EBML elements of FFmpeg's file.
+
+- Pictures: FFmpeg 6.1.1 `-f lavfi -i testsrc2=s=32x32:r=10:d=2 -c:v libvpx -b:v 20k -c:s copy -bitexact`.
+- `ffmpeg-vp8-webvtt.webm`: 3,330 bytes, SHA-256 `6e36cad7fd9ddc9edd45441c914c0243559f7eae119a7538df0cafc9be6c7c2b`.
+- `generated-vp8-webvtt.mkv`: 3,106 bytes, SHA-256 `bf018cf26392df03e4ef051782c389f5c0661edabb01441c71e89747c5bf1db0`.
+- License: same as this repository.
+
 `ffmpeg-h264-two-aac.mkv` stream-copies `ffmpeg-h264-baseline.mp4` and the AAC-LC track of
 `glint-aac-mjpeg.mp4` through FFmpeg 9.0.1. The sound stream is mapped twice, with the first copy
 marked as the default track, so one small file exercises Matroska AVC blocks, AAC packet indexing,
@@ -3571,6 +3581,18 @@ the same license as this repository.
 | `ffmpeg-ts-two-programs.ts` | 13,160 | `94f7e215a95c1f0f3d64b01929540fa524059d1d789e60fa35e8794dc1da739a` |
 | `ffmpeg-ts-two-programs.sha256` | 320 | `3cf479e4c0c608f931b3b8c5457e511cc11555b81b1d45ca5fdd98a8a4c16c9a` |
 
+`ffmpeg-ts-hevc-main10.ts` holds the pictures of `ffmpeg-hevc-annexb-main10.hevc`, for a test that joins
+two recordings of different sizes:
+
+```sh
+ffmpeg -fflags +genpts -r 25 -i ffmpeg-hevc-annexb-main10.hevc -c copy \
+  -bsf:v setts=pts=N*3600:dts=N*3600:time_base=1/90000 -f mpegts ffmpeg-ts-hevc-main10.ts
+```
+
+| Local file | Size in bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-ts-hevc-main10.ts` | 6,956 | `ac3bb14d90641220e4a29678d92d7d854a2594d7dba4afb74f2d6e79c8f980e1` |
+
 `ffmpeg-ts-avc-latm.ts` carries its AAC sound in LATM elements, one out of twenty of which states the
 configuration. FFmpeg 6.1.1 generated it:
 
@@ -3724,9 +3746,10 @@ padding of a laced block to every packet of it, where the Matroska specification
 ### Subtitles stored as pictures
 
 The `fate-` files hold subtitles of the FFmpeg FATE suite, <https://fate-suite.ffmpeg.org/sub/>. FFmpeg
-6.1.1 copied them (`-c:s copy`) beside `testsrc2=s=32x32` encoded with `-c:v mpeg2video -q:v 20`. A
-script compressed the VobSub packets with zlib and stated it in `ContentEncodings`, as Matroska
-writers do; FFmpeg reads the result.
+6.1.1 copied them (`-c:s copy`) beside `testsrc2=s=32x32` encoded with `-c:v mpeg2video -q:v 20`. A script wrote the DVD units of the
+`generated-vobsub` files as `.idx` and `.sub`, which FFmpeg copied into both containers. It then
+compressed the Matroska packets with zlib, stated it in `ContentEncodings` and cut one unit into two
+packets. The checksums of these units come from the colors the script drew.
 
 A script wrote the display sets of the `generated-` PGS files as a `.sup` stream, which FFmpeg
 copied into both containers. They use a palette change alone, an object in three segments, forced
@@ -3744,7 +3767,8 @@ last in their rows.
 | `fate-pgs.mkv` | `sub/pgs_sub.sup`: one display set of 1920x1080, and a second one that lost its end | 50,256 | `18d3f3ffc5242506dd5ecf34a8045a8edcbd0670eea1f037599877317cbafdf9` |
 | `generated-pgs.mkv` | Six display sets of 320x200 beside `testsrc2` | 7,854 | `e2003cf0de3b49da41ef455f8ad1398bd2ddbd2e27cd0378f5740dc28971f231` |
 | `generated-ts-pgs.m2ts` | The same sets, copied with `-mpegts_m2ts_mode 1 -f mpegts` | 24,576 | `55a15b88af9ca77b5a6d6d3b330e67e970c914c2f49868b4b39f3d20a752e99f` |
-| `fate-vobsub-zlib.mkv` | `sub/vobsub.idx` from 183 s for 7.2 s, its packets compressed | 8,386 | `402c8d7f565c16bd3c3cda5661c6701004a5b8ca64a7418163ba754060f11d53` |
+| `generated-vobsub-zlib.mkv` | Five DVD units of 720x480 beside `testsrc2=s=32x32:r=1:d=9`, compressed with zlib | 4,709 | `43c173858630072c06fe2e9a0a8e42c78f179d474e9161f15d00d39bb942cccf` |
+| `generated-vobsub.mp4` | The same units, copied by FFmpeg from the same `.idx` and `.sub` files | 12,244 | `f6b81b450496b905c39328629e1246e4fc8eca5f04d2172591207fb20eb5a183` |
 | `fate-dvb-subtitles.mkv` | `sub/dvbsubtest_filter.ts`: its subtitles up to 17.6 s | 6,953 | `71bf64d16a63a6c4852b92c1f2035f5e8e6939f105c25052b52ba2f7f5d83136` |
 | `fate-ts-dvb-subtitles.ts` | The same subtitles in a transport stream | 24,628 | `303f744ce8bdc9ca02a2fbe7e0e227455527e7543a56809c498ca26a3d33c3b6` |
 | `generated-dvb-subtitles.mkv` | Six pages with regions of 2, 4 and 8 bits | 8,630 | `5cfc63c43191bbb8a9438283f2de3448b1eb57a56da9bba2b7d8d40a2d0d28c4` |

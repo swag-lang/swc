@@ -38,9 +38,7 @@ func linkSection(url: string)->string
 // Asks the window around `view` to follow a link to the existing file `path`.
 func sendDocumentLink(view: *Wnd, path, section: string)
 {
-    let file = Format.toString("--path=%", path)
-    let part = Format.toString("--section=%", section)
-    view.sendCommandEvent(ViewerCommands.OpenLink, [file.toString(), part.toString()])
+    view.sendCommand!{LinkOptions}(ViewerCommands.OpenLink, {path: path, section: section})
 }
 
 impl ViewerWindow

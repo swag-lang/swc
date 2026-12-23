@@ -8,8 +8,12 @@ struct ExplorerListingDetails
     using operation: Viewer.BackgroundOperation
     revision:        u64
 
+    const MaxFiles   = 256_u64
+    const MaxFolders = 64_u64
+
     struct Source
     {
+        index:     u64
         path:      String
         size:      u64
         directory: bool
@@ -31,10 +35,35 @@ impl ExplorerListingDetails
     {
         .revision = explorer.listingRevision
         .source.clear()
-        .source.reserve(explorer.entries.count)
-        for ref entry in explorer.entries
+        var files, folders: u64
+        for ref entry, index in explorer.entries
         {
-            .source.add({path: entry.path, size: entry.size, directory: entry.directory})
+            if files == MaxFiles and folders == MaxFolders
+            {
+                break
+            }
+
+            if entry.directory
+            {
+                if folders == MaxFolders
+                {
+                    continue
+                }
+
+                folders += 1
+            }
+            else
+            {
+                let limit = files == MaxFiles ? 0_u64 : entry.readName(ref explorer.window.index).probe
+                if not limit or entry.size > limit
+                {
+                    continue
+                }
+
+                files += 1
+            }
+
+            .source.add({index: index, path: entry.path, size: entry.size, directory: entry.directory})
         }
 
         let details = me
@@ -43,40 +72,19 @@ impl ExplorerListingDetails
 
     private mtd read()
     {
-        var files, folders: u64
-        for ref source, index in .source
+        for ref source in .source
         {
-            if Swag.isCancelled() or (files == 256 and folders == 64)
+            if Swag.isCancelled()
             {
                 break
             }
 
             var entry: ExplorerEntry = {path: source.path, size: source.size}
             entry.name = Path.fileName(source.path) orelse source.path.toString()
-            if source.directory
+            if source.directory ? probeFolder(ref entry) : probeEntry(ref entry)
             {
-                if folders == 64
-                {
-                    continue
-                }
-
-                folders += 1
-                if not probeFolder(ref entry)
-                {
-                    continue
-                }
+                .found.add({index: source.index, entry: #move entry})
             }
-            else
-            {
-                if files == 256 or not probeEntry(ref entry)
-                {
-                    continue
-                }
-
-                files += 1
-            }
-
-            .found.add({index: index, entry: #move entry})
         }
     }
 

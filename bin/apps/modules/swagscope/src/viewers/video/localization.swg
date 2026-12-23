@@ -179,33 +179,42 @@ func subtitleFormatText(format: Video.Subtitle.Format)->string
     }
 }
 
+func subtitleFormatText(format: Video.Subtitle.PictureFormat)->string
+{
+    switch #complete format
+    {
+    case .Pgs:    return "PGS"
+    case .VobSub: return "VobSub"
+    case .Dvb:    return "DVB"
+    }
+}
+
 // Describes a sound track on its row among the choices: its encoding, channels and rate.
 func audioDetailsText(sound: *const Audio.SoundFile)->String => Format.toString(texts().ui_AudioDetails, Sound.encodingText(sound.sampleEncoding()), sound.numChannels(), cast(f64, sound.sampleRateHz()) / 1_000.0)
 
 // Names one embedded or sidecar subtitle track, with its language when it declares one.
-func subtitleTrackName(index: u32, track: *const Video.Subtitle.Track)->String
+func subtitleTrackName(index: u32, name, language: string)->String
 {
-    var result = subtitleTrackTitle(index, track)
-    result += subtitleTrackLanguage(track)
+    var result = subtitleTrackTitle(index, name)
+    result += subtitleTrackLanguage(language)
     return result
 }
 
 // Returns the name of a subtitle track without its language: the one it carries, or its number.
-func subtitleTrackTitle(index: u32, track: *const Video.Subtitle.Track)->String
+func subtitleTrackTitle(index: u32, name: string)->String
 {
-    if track.displayName().count
+    if name.count
     {
-        return String.from(track.displayName())
+        return String.from(name)
     }
 
     return Format.toString(texts().ui_SubtitleTrackNumber, index + 1)
 }
 
 // Returns the language of a subtitle track as it is written after its name, or empty for none.
-func subtitleTrackLanguage(track: *const Video.Subtitle.Track)->String
+func subtitleTrackLanguage(language: string)->String
 {
     var result: #returntype
-    let language = track.languageTag()
     if language.count and language != "und"
     {
         result += " "

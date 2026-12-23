@@ -277,13 +277,13 @@ impl ViewerWindow
             commands.add(Commands.Binding{spec: {name: entry.openCommand,
                                                  title: entry.plugin.openName(),
                                                  description: "Open this viewer for the supplied folders or volumes.",
-                                                 argumentHelp: "Use --paths with one or more folder or volume paths.",
+                                                 argumentHelp: "Use paths: with one or more folder or volume paths.",
                                                  argumentType: LocationPathOptions,
                                                  argumentRequired: true},
                                           invoke: func|document, entry|(_, arguments, _) fail
                                           {
                                               var options: LocationPathOptions
-                                              discard try CommandLine.parse(ref options, arguments)
+                                              discard try Commands.parse(ref options, arguments)
                                               if not document.openLocationViewer(entry.plugin.key, options.paths.toSlice(), followExplorer: true)
                                               {
                                                   fail BadParameterError{"The viewer needs at least one valid location"}
@@ -307,7 +307,7 @@ impl ViewerWindow
         evt.icon = .theme().icon(entry.plugin.icon, .themeMetrics().menuPopup_IconSize)
         evt.help = open ? "Open this viewer for the supplied folders or volumes." :
                    "Choose a volume to open in this viewer."
-        evt.argumentHelp = "Use --paths with one or more folder or volume paths."
+        evt.argumentHelp = "Use paths: with one or more folder or volume paths."
         evt.argumentType = LocationPathOptions
         evt.hidden       = open and (not .isExploring() or .explorer!.listing.isArchive)
         evt.updatedFields.add(.Hidden)
@@ -321,7 +321,7 @@ impl ViewerWindow
         var options: LocationPathOptions
         if arguments.count
         {
-            discard catch CommandLine.parse(ref options, arguments) { return false }
+            discard catch Commands.parse(ref options, arguments) { return false }
             if options.paths.isEmpty()
             {
                 return false
@@ -358,7 +358,7 @@ impl ViewerWindow
         {
             let icon   = .theme().icon(entry.plugin.icon, .themeMetrics().menuPopup_IconSize)
             let item   = menu.addItem(entry.plugin.openName(), entry.openCommand, icon)
-            let option = Format.toString("--paths=%", path)
+            let option = Format.toString("paths: %", path)
             item.setArguments([option.toString()])
         }
     }

@@ -133,7 +133,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Progress: The viewer opens with a photographic HDR environment and the scene's authored
   lights. Light options list scene lighting with HDR, procedural daylight with adjustable
   solar time, and neutral inspection. A Radiance HDR, RGBE or OpenEXR panorama can be loaded
-  using the file picker or `scope.model.environment.load --file`. It lights the models opened
+  using the file picker or `scope.model.environment.load file:`. It lights the models opened
   after it too, and the last five are offered again.
   The viewer controls compensation, rotation and whether the sky is on separately.
 - The original FBX2glTF Bistro export on the workstation declared stale vertex counts for 285

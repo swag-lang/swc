@@ -8,7 +8,7 @@
 using Core, Core.Errors, Pixel
 
 // A stored picture that the container needs for decoding but excludes from display.
-const NoDisplaySampleTime = Swag.S64.Min
+const NoDisplaySampleTime = Audio.Mp4.NoDisplayTime
 
 // One stored access unit of a coded video track in decode order.
 //

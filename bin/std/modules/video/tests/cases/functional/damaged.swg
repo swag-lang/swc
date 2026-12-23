@@ -73,7 +73,9 @@ func samePlanes(a, b: *const PlanarFrame)->bool
 
 func readPictures(name: string)->Array!{PlanarFrame}
 {
-    var reader = expect Reader.open(videoFixturePath(name))
+    // A Matroska file states its frame count only when it is indexed whole, as in memory.
+    let bytes  = expect File.readAllBytes(videoFixturePath(name))
+    var reader = expect Reader.openMemory(name, bytes.toSlice())
     var pictures: Array!{PlanarFrame}
     pictures.resize(reader.frameCount())
     for index in pictures.count
@@ -297,6 +299,141 @@ func requireOriginals(name: string, bytes: [..] const u8, whole: Array!{PlanarFr
         var reader  = expect Reader.openMemory(Name, damaged.toSlice())
         requireDamage(ref reader, whole, entry.first, entry.end, Name)
     }
+}
+
+// RealVideo and MPEG-4 Part 2 read one picture ahead to know the display order. A damaged one behind
+// the picture asked for takes nothing from it. AVI has no times, so the header tells the order there,
+// and a key picture is stored before the bidirectional ones shown ahead of it.
+#test
+{
+    for entry in [{name: "rv40-ipb.mkv", at: 4470_u64, first: 5_u64, end: 8_u64},
+                  {name: "rv40-ipb.mkv", at: 4471, first: 5, end: 8},
+                  {name: "ffmpeg-mpeg4-bvop.mkv", at: 4850, first: 4, end: 30},
+                  {name: "ffmpeg-mpeg4-packed.avi", at: 10700, first: 4, end: 30}]
+    {
+        let whole = readPictures(entry.name)
+        var bytes = expect File.readAllBytes(videoFixturePath(entry.name))
+        for index in 12_u64
+        {
+            bytes[cast(u64, entry.at) + index] = 0
+        }
+
+        var reader = expect Reader.openMemory(entry.name, bytes.toSlice())
+        requireDamage(ref reader, whole, entry.first, entry.end, entry.name)
+    }
+}
+
+// A slice whose header is damaged is left out of a raw stream, which has no other way to place its
+// picture. The stream opens, and every picture it still gives is an original one.
+#test
+{
+    for entry in [{name: "ffmpeg-h264-open-gop.h264", isHevc: false}, {name: "ffmpeg-hevc-annexb-open-gop.hevc", isHevc: true}]
+    {
+        let whole  = readPictures(entry.name)
+        let stream = expect File.readAllBytes(videoFixturePath(entry.name))
+        let slices = slicesOf(stream.toSlice(), entry.isHevc)
+        for index in [0_u64, 1, 8, 20, 40]
+        {
+            // The forbidden bit, then an impossible picture parameter set.
+            for isForbidden in [true, false]
+            {
+                var bytes = stream
+                let start = slices[index].start
+                if isForbidden
+                {
+                    bytes[start] |= 0x80
+                }
+                else
+                {
+                    let header = start + (entry.isHevc ? 2 : 1)
+                    bytes[header]     = entry.isHevc ? 0x80 : 0xB0
+                    bytes[header + 1] = 1
+                }
+
+                var reader = expect Reader.openMemory(entry.name, bytes.toSlice())
+                Swag.require(reader.frameCount() < whole.count, entry.name)
+                let given = requireOriginals(entry.name, bytes.toSlice(), whole)
+                Swag.require(given >= 50 and given < whole.count, entry.name)
+            }
+        }
+    }
+}
+
+// An H.265 key picture is missing, and the pictures shown before it are still there.
+#test
+{
+    const Name = "ffmpeg-hevc-annexb-open-gop.hevc"
+    let whole = readPictures(Name)
+    let bytes = expect File.readAllBytes(videoFixturePath(Name))
+    var count = 0_u64
+    for unit in slicesOf(bytes.toSlice(), isHevc: true) where ((bytes[unit.start] >> 1) & 63) == 21
+    {
+        let damaged = without(bytes.toSlice(), unit.start - 3, unit.end)
+        let given   = requireOriginals(Name, damaged.toSlice(), whole)
+        Swag.require(given >= 40 and given < whole.count)
+        count += 1
+    }
+
+    Swag.require(count != 0)
+}
+
+// A picture that lost the start of its sequence cannot take a reference from the one before, although
+// some picture there has the order count it asks for.
+#test
+{
+    const Name = "ffmpeg-hevc-annexb-radl.hevc"
+    let whole = readPictures(Name)
+    let bytes = expect File.readAllBytes(videoFixturePath(Name))
+    for unit in slicesOf(bytes.toSlice(), isHevc: true)
+    {
+        let damaged = without(bytes.toSlice(), unit.start - 3, unit.end)
+        Swag.require(requireOriginals(Name, damaged.toSlice(), whole) >= 6)
+    }
+}
+
+// A damaged order count can name a place that another picture has, or one far from its neighbors. It
+// takes that picture out of the display order, and no other one that does not need it. One flip is not
+// here: with it the picture finds other references than its own, and nothing in it tells.
+#test
+{
+    const Name = "ffmpeg-hevc-annexb-open-gop.hevc"
+    let whole  = readPictures(Name)
+    let bytes  = expect File.readAllBytes(videoFixturePath(Name))
+    let slices = slicesOf(bytes.toSlice(), isHevc: true)
+    for entry in [{slice: 30_u64, byte: 0_u64}, {slice: 59, byte: 0}, {slice: 1, byte: 1}, {slice: 14, byte: 1}, {slice: 23, byte: 1},
+                  {slice: 31, byte: 1}, {slice: 55, byte: 1}]
+    {
+        for flip in [0x0F_u8, 0xF0, 0xFF, 0x55] where entry.slice != 14 or flip != 0x0F
+        {
+            var damaged = bytes
+            damaged[slices[entry.slice].start + 2 + cast(u64, entry.byte)] ^= flip
+            Swag.require(requireOriginals(Name, damaged.toSlice(), whole) >= 32)
+        }
+    }
+}
+
+// AVI gives its pictures no time. The key picture that waits behind a damaged header is still shown
+// when its own time tells that nothing fits before it.
+#test
+{
+    const Name = "ffmpeg-mpeg4-packed.avi"
+    let whole = readPictures(Name)
+    let bytes = expect File.readAllBytes(videoFixturePath(Name))
+    var index = 0_u64
+    for at in bytes.count - 5 where Slice.equals(bytes[at until at + 4], [0_u8, 0, 1, 0xB6])
+    {
+        // Two pictures lie between those that others predict from.
+        if index < 15 and index % 3 == 1
+        {
+            var damaged = bytes
+            damaged[at + 4] = 0xFF
+            Swag.require(requireOriginals(Name, damaged.toSlice(), whole) == 30 + index)
+        }
+
+        index += 1
+    }
+
+    Swag.require(index == 60)
 }
 
 // The sound goes on where pictures are missing, and playback goes on after them.

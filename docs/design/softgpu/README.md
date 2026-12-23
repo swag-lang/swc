@@ -23,6 +23,33 @@ Floating-point results follow `Core.Math` and the selected compiler configuratio
 operations belong to Core. SoftGpu tests exercise math only through its image, interpreter and
 raster contracts.
 
+## Undefined operations
+
+A GPU may give any result for an operation that SPIR-V leaves undefined, so a CPU picture that rests
+on one proves nothing. A module parsed with `checked: true` records these operations as faults, and
+gives the same results as an unchecked one:
+
+- an index outside its array, vector or matrix, or an access outside its buffer;
+- an integer division by zero or one that overflows, a shift by the width or more, and a bit field
+  that leaves its value;
+- a math function outside its domain;
+- a derivative, or an implicit level of detail, that some lanes of the quad do not reach. A lane that
+  `discard` ended does not reach it, a helper lane does;
+- a branch, an address, a write or an output that depends on a variable never set. The machine keeps
+  one mask for each word of its memory, whose bits have no value, and carries it through every
+  instruction. Copying such a word, or computing with it, is not a fault.
+
+A fault names the instruction, the invocation, and the source line when the module has debug
+information. The decoder adds the checks as instructions of their own, so an unchecked program is
+the same as before and pays nothing. A checked one also keeps every intermediate value in its slot,
+and runs several times slower.
+
+`CpuDeviceOptions.checkShaders` checks every shader of a CPU device: a submission that met a fault
+fails with a `ShaderFaultError`. Every CPU test of Prism opens its device this way.
+
+A new instruction must carry the masks from its operands to its result, and check its own undefined
+cases, in `softgpu/spirv/checks.swg`.
+
 ## Validation
 
 Run `python3 tools/tool.py std test --module prism --test-file /softgpu/` for its functional tests.

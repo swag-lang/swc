@@ -61,6 +61,13 @@ interface IPictureTrack
     mtd releasePending() {}
 }
 
+// Reports a stored sample that shows nothing and that no other picture misses. The decode goes on
+// with the next one.
+struct LostPictureError
+{
+    using base: Swag.BaseError
+}
+
 // Decodes the pictures that an [[IPictureTrack]] selects, in display order.
 interface IPictureDecoder
 {

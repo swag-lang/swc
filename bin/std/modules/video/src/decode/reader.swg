@@ -79,7 +79,7 @@ interface IDecoder
     // Returns the first frame at or after `index` that decodes without any earlier frame.
     //
     // In an intra-only format that is `index` itself; in an inter-coded one it is the next
-    // sync sample. Returns the frame count when no such frame remains, so a caller that must
+    // sync sample, or the picture that completes a gradual refresh. Returns the frame count when no such frame remains, so a caller that must
     // drop work — a player hopelessly behind its clock — can jump to the result and pay for
     // one decoded frame instead of every frame in between.
     mtd syncFrameAt(index: u64)->u64
@@ -269,11 +269,31 @@ internal interface IFrameDiagnostics
     mtd const frameDiagnostics(index: u64)->FrameDiagnostics
 }
 
+// Consecutive frames of a stream, from `first` up to `end`, which is not one of them.
+struct FrameRange
+{
+    public
+    {
+        first: u64     // First frame of the range.
+        end:   u64     // First frame after it.
+    }
+}
+
+impl FrameRange
+{
+    // Reports whether the range holds no frame.
+    mtd const isEmpty()->bool => .first >= .end
+}
+
 // Decodes the frames of a video stream without holding the stream in memory.
 //
 // A reader owns its source and its decoder instance. Frame `index` is zero-based; decoding
 // frames in order never seeks, and decoding them out of order costs whatever random access
 // costs in that format.
+//
+// A damaged frame fails to decode, and so do the ones that predict from it. The reader conceals
+// neither and stays usable: [[Video.Reader.missingFramesAt]] tells which frames went with it and
+// where to go on. Sound and subtitle tracks do not depend on the pictures.
 //
 // The stream must remain available and unchanged while the reader is open: a file-backed
 // reader keeps the file open, and a memory-backed reader borrows the bytes it was given.
@@ -296,6 +316,7 @@ struct Reader
         programDecoder:    maybe IProgramDecoder                // Optional multiplexed-program capability.
         container:         maybe *const ContainerInfo           // What the container describes beside its media, owned by the decoder.
         decoderType:       maybe *const Swag.TypeInfoStruct     // Concrete decoder type, used to release it.
+        missingFrames:     Array!{FrameRange}                   // Frames a decode found missing, sorted and apart from each other.
     }
 }
 
@@ -623,6 +644,7 @@ impl Reader
             .programDecoder    = null
             .container         = null
             .decoderType       = null
+            .missingFrames.clear()
         }
 
         .source.close()
@@ -923,7 +945,8 @@ impl Reader
     // whole stream allocates one picture.
     //
     // Fails on a stream whose codec does not produce planar pictures; ask
-    // [[Video.Reader.hasPlanarFrames]] first.
+    // [[Video.Reader.hasPlanarFrames]] first. A damaged frame fails as it does for
+    // [[Video.Reader.decodeFrameInto]].
     mtd decodeFramePlanesInto(target: *PlanarFrame, index: u64) fail
     {
         if not .decoder
@@ -942,9 +965,19 @@ impl Reader
             fail BadParameterError{"video frame index exceeds the stream frame count"}
         }
 
+        try .rejectMissing(index)
         try .decoder.seekFrame(ref .source, index)
         .refreshDeferredInfo()
-        try .planarDecoder.decodeFramePlanes(ref .source, target)
+        var problem: Swag.Error
+        catch .planarDecoder.decodeFramePlanes(ref .source, target) into problem
+        if not .hasPlanarFrames()
+        {
+            // The layout is refused, whatever the picture is worth.
+            try raiseDecodeError(problem)
+            return
+        }
+
+        try .settleFrame(problem, index)
     }
 
     // Decodes the picture that stands for `seconds` at the least cost: a clean decode point near it.
@@ -965,7 +998,9 @@ impl Reader
         if .keyPictureDecoder and (try .keyPictureDecoder.seekKeyPicture(ref .source, seconds))
         {
             .refreshDeferredInfo()
-            try .decoder.decodeFrame(ref .source, ref result)
+            var problem: Swag.Error
+            catch .decoder.decodeFrame(ref .source, ref result) into problem
+            try raiseDecodeError(problem)
             return result
         }
 
@@ -1032,6 +1067,32 @@ impl Reader
     // of the stream. Fails past the end of the stream, which is how the end of a stream with an
     // unknown frame count is reached. Failing to decode a damaged picture may leave
     // a matching destination partially written.
+    //
+    // A frame whose picture is damaged fails with the cause, and the frames that follow it fail up
+    // to the next one that decodes on its own. Decoding resumes there, or anywhere outside that
+    // range, on this same reader.
+    //
+    // A file cut in the middle of a group starts with frames whose references are not in it. The
+    // first picture that decodes on its own stands for them: [[Video.Reader.syncFrameAt]] of zero
+    // tells which one that is.
+    //
+    // ## Example
+    //
+    // ```swag
+    // var index = 0_u64
+    // while index < reader.frameCount()
+    // {
+    //     var problem: Swag.Error
+    //     catch reader.decodeFrameInto(ref frame, index) into problem
+    //     let next = reader.missingFramesAt(index).end
+    //     if next == index
+    //     {
+    //         try problem.raise()
+    //     }
+    //
+    //     index = Math.max(next, index + 1)
+    // }
+    // ```
     mtd decodeFrameInto(target: *Image, index: u64) fail
     {
         if not .decoder
@@ -1045,9 +1106,92 @@ impl Reader
             fail BadParameterError{"video frame index exceeds the stream frame count"}
         }
 
+        try .rejectMissing(index)
         try .decoder.seekFrame(ref .source, index)
         .refreshDeferredInfo()
-        try .decoder.decodeFrame(ref .source, target)
+        var problem: Swag.Error
+        catch .decoder.decodeFrame(ref .source, target) into problem
+        try .settleFrame(problem, index)
+    }
+
+    // Returns the range of frames around `index` that are known to have no picture.
+    //
+    // [[Video.Reader.decodeFrameInto]] and [[Video.Reader.decodeFramePlanesInto]] record a range
+    // when a frame turns out to be damaged. It reaches up to the next frame that a clean decode
+    // can show, and grows when that one is damaged too. Frames nobody asked for are not in it, so a
+    // damaged part that no decode has met is not known yet.
+    //
+    // `end` is the frame to go on with, and the frame count when none is left. For a frame that is
+    // not known to be missing, the range is empty and both its bounds are `index`. A failure that
+    // leaves it so is not about the picture, and the reader has nowhere to go on: it was closed or
+    // cancelled, or the container cannot be read further.
+    // [[Video.Reader.frameTimestamp]] converts the bounds to a time range. A range that reaches the
+    // frame count lasts to the end of the stream.
+    mtd const missingFramesAt(index: u64)->FrameRange
+    {
+        for range in .missingFrames where range.first <= index and index < range.end
+        {
+            return range
+        }
+
+        return {index, index}
+    }
+
+    private mtd const rejectMissing(index: u64) fail
+    {
+        if not .missingFramesAt(index).isEmpty()
+        {
+            fail InvalidFormatError{"video frame is damaged or predicts from a damaged one"}
+        }
+    }
+
+    // Records the frames that a decoding error takes with it, and raises that error.
+    private mtd settleFrame(problem: Swag.Error, index: u64) fail
+    {
+        // A stream without a frame count ends by failing, and that is not a damaged picture.
+        let cause     = problem.value()
+        let isCounted = .deferred != null or .frameCount() != 0
+        if cause is LostPictureError
+        {
+            .addMissing({index, index + 1})
+        }
+        else if isCounted and (cause is InvalidFormatError or cause is UnsupportedFormatError or cause is OverflowError)
+        {
+            .addMissing({index, Math.max(.syncFrameAt(index + 1), index + 1)})
+        }
+
+        try raiseDecodeError(problem)
+    }
+
+    // Raises the error of a decode, if any, with a type that callers know.
+    private func raiseDecodeError(problem: Swag.Error) fail
+    {
+        if problem.value() is LostPictureError
+        {
+            fail InvalidFormatError{"video frame has no picture in the stream"}
+        }
+
+        try problem.raise()
+    }
+
+    // Adds a range to the missing ones, and joins those it touches.
+    private mtd addMissing(range: FrameRange)
+    {
+        var added = range
+        var at    = 0_u64
+        while at < .missingFrames.count and .missingFrames[at].end < added.first
+        {
+            at += 1
+        }
+
+        while at < .missingFrames.count and .missingFrames[at].first <= added.end
+        {
+            added.first = Math.min(added.first, .missingFrames[at].first)
+            added.end   = Math.max(added.end, .missingFrames[at].end)
+            .missingFrames.removeAtOrdered(at)
+        }
+
+        .missingFrames.insertAt(at, added)
     }
 
     private mtd refreshDeferredInfo()

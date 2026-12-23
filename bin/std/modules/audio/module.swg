@@ -1,6 +1,6 @@
 /*
 Audio streams decoded sound through a process-wide audio engine. It loads PCM, floating-point,
-G.711 A-law and mu-law, and ADPCM WAVE. It also reads `.flac`, `.mp3`, `.mp2`, `.aac`, `.latm`, `.loas`,
+G.711 A-law and mu-law, and ADPCM WAVE, also past 4 GiB as RF64. It also reads `.flac`, `.mp3`, `.mp2`, `.aac`, `.latm`, `.loas`,
 `.ac3`, `.eac3`, `.dts`, `.ogg`, `.oga`, and `.opus` files directly.
 The Ogg reader plays Vorbis, Opus, and FLAC.
 [[Audio.SoundFile.tryDetectFormat]] identifies a supported sound format from a bounded prefix.
@@ -22,7 +22,7 @@ instance, and [[Audio.Bus]] groups voices for shared volume and routing. The
 default Windows backend is XAudio2; Linux uses FAudio through the SDL audio device driver.
 [[Audio.Wav.Writer]] writes mono or stereo PCM16 recordings in bounded memory, updates a
 playable file prefix on every flush, fills silence gaps, and can resume from that prefix after an
-interruption.
+interruption. A recording that passes 4 GiB becomes an RF64 file.
 [[Audio.Flac.Writer]] compresses PCM16 recordings into resumable native FLAC files.
 [[Audio.SoundFile.fromSource]] makes a sound of samples computed while they play, through
 [[Audio.ISampleSource]]. [[Audio.Midi.Synthesizer]] is a small General MIDI synthesizer without a

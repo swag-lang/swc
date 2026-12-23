@@ -495,19 +495,41 @@ enum GlslOp: u32
     NClamp                = 81
 }
 
-// Returns the name of a SPIR-V opcode for diagnostics, or its number when it is not known.
-func spvOpName(op: u32)->String
+// Returns the name of the value `value` of an enumeration of opcodes, or its number when it is not known.
+private func opcodeName(info: *const Swag.TypeInfoEnum, value: u32)->String
 {
-    let info = assume cast(*const Swag.TypeInfoEnum, #typeof(SpvOp))
     for ref caseInfo in info.values where caseInfo.value
     {
-        if deref cast(*const u32, caseInfo.value) == op
+        if deref cast(*const u32, caseInfo.value) == value
         {
             return String.from(unwrap caseInfo.name)
         }
     }
 
     var text = String.from("Op#")
-    text += Format.toString("%", op)
+    text += Format.toString("%", value)
     return text
+}
+
+// Returns the name of a SPIR-V opcode for diagnostics, or its number when it is not known.
+func spvOpName(op: u32)->String => opcodeName(assume cast(*const Swag.TypeInfoEnum, #typeof(SpvOp)), op)
+
+// Returns the name of a GLSL.std.450 instruction for diagnostics, or its number when it is not known.
+func glslOpName(op: u32)->String => opcodeName(assume cast(*const Swag.TypeInfoEnum, #typeof(GlslOp)), op)
+
+// Returns the name of a built-in variable for diagnostics, or its number when it is not known.
+func builtInName(kind: u32)->String => opcodeName(assume cast(*const Swag.TypeInfoEnum, #typeof(SpvBuiltIn)), kind)
+
+// Returns the number of channels that a storage image of the SPIR-V image format `format` keeps,
+// four when the format is unknown.
+func imageChannels(format: u32)->u32
+{
+    // The numbers of the SPIR-V `Image Format` enumeration, from `R32f`, `Rg32f` and `R11fG11fB10f`.
+    switch format
+    {
+    case 3, 9, 14, 15, 19, 20, 24, 28, 29, 33, 38, 39, 40, 41: return 1
+    case 6, 7, 12, 13, 17, 18, 25, 26, 27, 35, 36, 37:         return 2
+    case 8:                                                    return 3
+    default:                                                   return 4
+    }
 }

@@ -105,27 +105,10 @@ Execution order
    pass in both release and devmode.
 6. On native Linux, run shared steps A and B, resolve failures and run Linux integrations
    on the private display described in tools/README.md, since WSLg gives test windows no focus.
-   Stage the current Release Linux compiler as `bin/published/linux/swc`. Copy each shipped app
-   executable to `bin/published/linux/<technical-stem>`, with any required app-specific sidecars
-   beside it and prefixed by the stem. Do not
-   publish this partial platform set yet.
 7. Verify the final revision. For a late correction, commit the fix on master and sync it
    to Linux. Repeat only affected maintenance and validation checks on each host. If Swag
    Capture changed, finish with python tools/tool.py apps build swagcapture -bc release in the main
-   checkout. Stage the final Windows Release compiler as `bin/published/windows/swc.exe` and copy
-   every shipped Windows app executable to `bin/published/windows/<technical-stem>.exe`, with
-   required sidecars beside it and prefixed by the stem. Exclude `.swc-artifacts`, caches, test
-   outputs, PDB files and installer archives.
-   Publish artifacts only after the source revision they represent is committed and validated.
-   Verify that both hosts used that same source revision, then commit and push the complete
-   Windows/Linux compiler-and-app set together as one artifact commit. Never publish a partial
-   platform set. After a later source fix, rebuild affected compiler/app outputs on both hosts and
-   replace the complete artifact set in one commit. Before publishing, write
-   `bin/published/release-manifest.json` with the validated source
-   revision, `SWC_BUILD_NUM`, and the size and SHA-256 of every compiler, app executable and
-   required sidecar. Use paths relative to the checkout root. Verify that each staged compiler can
-   build a program importing Core from its published location with `SWAG_PATH` unset and a working
-   directory outside the checkout. Verify the manifest hashes against the staged files. Run git
+   checkout. Run git
    diff --check and git status --short --branch. Finish when all required
    checks apply to the final committed tree, all discovered defects are resolved, and
    master is clean.

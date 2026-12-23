@@ -471,6 +471,11 @@ impl IDevice for CpuDevice
             try encoder.run()
         }
 
+        if .checkShaders
+        {
+            try .failOnFaults()
+        }
+
         .counters.submissions += 1
         .queueValues[0]       += 1
         return {desc.queue, .queueValues[0]}

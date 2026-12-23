@@ -1887,7 +1887,7 @@ internal impl AacCodec
         var count = reader.get(4)
         if count == 15
         {
-            count += reader.get(8) - 1
+            count = 14 + reader.get(8)
         }
 
         if count and replicates and .replications.count and reader.left() >= 8 * count

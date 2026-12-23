@@ -27,6 +27,7 @@ struct SampleEntry
     fieldOffset:          u64      // Where the second field of the frame lives when it is stored apart.
     fieldSize:            u64      // Its size in bytes, or zero when the unit is stored whole.
     parameterSets:        u32      // Entry of the stream's `sampleSets` that goes before the unit, from one, or zero.
+    leftOutBefore:        u32      // H.264 leading reference pictures before the unit that the index leaves out.
     isDeflated:           bool     // The container compressed the unit with zlib.
 }
 

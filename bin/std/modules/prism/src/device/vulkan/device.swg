@@ -31,8 +31,7 @@ struct VulkanDeviceOptions
         cacheDirectory:  string = ""
         bakedShaders:    string = ""       // Shaders baked with the program, a read-only cook tier; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
         sharedShaders:   string = ""       // Shared tier of cooked shaders, read and written, such as a directory on a network volume; empty for none.
-        compileShaders:  bool   = true     // Whether shaders that no tier holds are compiled by the application compiler or a discovered shaderc library.
-        shaderCompiler:  maybe Shader.ICompiler     // Application compiler borrowed until the device closes when `compileShaders` is true.
+        compileShaders:  bool   = true     // Whether shaders that no tier holds are compiled; off, only the tiers answer.
         shaderFallbacks: bool   = true     // Whether a pipeline whose shaders no tier holds draws with its fallback while they cook; off, they compile at once, as a frame read back must be exact.
 
         // Maximum bytes of Vulkan device memory this device may allocate. Zero allows any size.
@@ -100,7 +99,7 @@ struct GpuMemoryBudgetError
 // reports what it found. Shaders arrive as GLSL 4.50 written against the Prism prelude. Their
 // SPIR-V is a cooked asset ([[Prism.ShaderCache]]): the device finds it in its tiers (the local one under
 // `cacheDirectory`, the baked set shipped with the program, a shared one), and otherwise compiles
-// it with shaderc when the library is installed. A pipeline whose shaders no tier holds and that
+// it with [[Prism.Vulkan.Shader.Compiler]]. A pipeline whose shaders no tier holds and that
 // names fallback shaders found in a tier is created from them at once, while its own shaders cook
 // on a thread of the device; a later submission swaps the cooked pipeline in, its compilation
 // done off the frame (unless `shaderFallbacks` is off). Clip depth runs from -1 to 1, as the
@@ -234,9 +233,9 @@ impl VulkanDevice
     // Creates a Vulkan device.
     //
     // Fails when the system has no Vulkan loader, no device with the features Prism needs, or,
-    // with `validation`, no validation layer. Without shaderc, the device runs from the shaders
-    // its tiers hold, among them the baked set, and creating a pipeline whose shaders are in no
-    // tier fails, unless it names fallback shaders a tier holds.
+    // with `validation`, no validation layer. With `compileShaders` off, the device runs from the
+    // shaders its tiers hold, among them the baked set, and creating a pipeline whose shaders are
+    // in no tier fails, unless it names fallback shaders a tier holds.
     func open(options: VulkanDeviceOptions = {})->*VulkanDevice fail => try openObserved(options, null)
 
     internal func openObserved(options: VulkanDeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null)->*VulkanDevice fail
@@ -958,7 +957,7 @@ internal impl VulkanDevice
         }
 
         .shaderCache.profileCapture = .pipelineProfile
-        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders, compiler: .options.shaderCompiler})
+        .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders})
         .pipelineLaneLimit = VulkanPipelineLane.defaultCount()
         .imageExecutor.start("Prism Upload")
     }

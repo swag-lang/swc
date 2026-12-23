@@ -51,7 +51,7 @@ func skyImage()->Pixel.Image
     noon.exposure             = Exposure{0.3}
     var noonImage = expect renderImage(gpu, ref renderer, ref scene, camera, noon)
     Swag.require(differ(ref noonImage, ref black), "the solar sky is inert")
-    Pixel.Testing.assertImageGolden(ref noonImage, windowsGoldenName("cpu/lights/sky-noon"))
+    Pixel.Testing.assertImageGolden(ref noonImage, "cpu/lights/sky-noon")
 
     var evening = noon
     evening.solarSky.hour       = 17
@@ -96,7 +96,7 @@ func skyImage()->Pixel.Image
     glow.bloom.levels    = 4
     var glowImage = expect renderImage(gpu, ref renderer, ref scene, camera, glow)
     Swag.require(differ(ref glowImage, ref plain), "bloom is inert")
-    Pixel.Testing.assertImageGolden(ref glowImage, windowsGoldenName("cpu/lights/bloom"))
+    Pixel.Testing.assertImageGolden(ref glowImage, "cpu/lights/bloom")
 
     var metered = base
     metered.autoExposure.enabled         = true

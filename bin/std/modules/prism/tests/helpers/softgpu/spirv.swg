@@ -180,6 +180,24 @@ func loadModule(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->S
     return expect SoftGpu.Spirv.Module.parse(words.toSlice())
 }
 
+// Loads and decodes the SPIR-V fixture `name` with checks: see [[requireNoFault]].
+func loadCheckedModule(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.Module
+{
+    let words = loadWords(name, loc)
+    return expect SoftGpu.Spirv.Module.parse(words.toSlice(), checked: true)
+}
+
+// Requires that the runs of a checked module did nothing undefined, reporting what they did.
+func requireNoFault(module: *const SoftGpu.Spirv.Module)
+{
+    for ref fault in module.faults()
+    {
+        Console.println(fault.message())
+    }
+
+    Swag.require(module.faults().count == 0)
+}
+
 // Loads the words of the SPIR-V fixture `name`, which may name a subfolder of the fixtures.
 func loadWords(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->Array!{u32}
 {
@@ -196,13 +214,14 @@ func loadWords(name: string, loc: Swag.SourceCodeLocation = #callerlocation)->Ar
 // at binding 1, and returns the words of the output.
 func runWords(name: string, input: [..] const u32, outputWords: u32, groups: u32 = 1, loc: Swag.SourceCodeLocation = #callerlocation)->Array!{u32}
 {
-    var module = loadModule(name, loc)
+    var module = loadCheckedModule(name, loc)
     let entry  = unwrap module.entry("main")
     var binds  = TestBindings{}
     discard binds.addBuffer(0, 0, 0, input)
     let out = binds.addZeroBuffer(0, 1, 0, outputWords)
     let itf: SoftGpu.Spirv.IBindings = ref binds
     module.runCompute(entry, itf, [groups, 1, 1])
+    requireNoFault(ref module)
     var result: Array!{u32}
     for i in outputWords
     {
@@ -257,10 +276,11 @@ func requireClose(got: [..] const u32, expected: [..] const u32, rel: f32, loc: 
 }
 
 // Runs the fragment fixture `name` over a quad whose lane `l` receives `values[l]` as the first four
-// components of location 0, and returns the quad with its outputs.
-func runQuad(name: string, values: [4] f32, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.FragmentQuad
+// components of location 0, and returns the quad with its outputs. `undefined` tells that the shader
+// does something undefined on purpose, to pin what the interpreter gives for it.
+func runQuad(name: string, values: [4] f32, undefined: bool = false, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.FragmentQuad
 {
-    var module = loadModule(name, loc)
+    var module = loadCheckedModule(name, loc)
     let entry  = unwrap module.entry("main")
     var binds  = TestBindings{}
     var quad   = SoftGpu.Spirv.FragmentQuad{}
@@ -272,6 +292,11 @@ func runQuad(name: string, values: [4] f32, loc: Swag.SourceCodeLocation = #call
 
     let itf: SoftGpu.Spirv.IBindings = ref binds
     module.runFragmentQuad(entry, itf, ref quad)
+    if not undefined
+    {
+        requireNoFault(ref module)
+    }
+
     return quad
 }
 
@@ -280,7 +305,7 @@ func runQuad(name: string, values: [4] f32, loc: Swag.SourceCodeLocation = #call
 // is `words[l][n * 4 + c]`.
 func runShading(name: string, itf: SoftGpu.Spirv.IBindings, words: [4] [8] u32, loc: Swag.SourceCodeLocation = #callerlocation)->SoftGpu.Spirv.FragmentQuad
 {
-    var module = loadModule(name, loc)
+    var module = loadCheckedModule(name, loc)
     let entry  = unwrap module.entry("main")
     var quad   = SoftGpu.Spirv.FragmentQuad{}
     for l in 4
@@ -294,6 +319,7 @@ func runShading(name: string, itf: SoftGpu.Spirv.IBindings, words: [4] [8] u32, 
     }
 
     module.runFragmentQuad(entry, itf, ref quad)
+    requireNoFault(ref module)
     return quad
 }
 
@@ -321,9 +347,10 @@ func parseFailure(words: [..] const u32)->String
 // that `binds` holds, and returns the number of instructions that it executed.
 func runCompute(binds: *TestBindings, name: string, groups: [3] u32, loc: Swag.SourceCodeLocation = #callerlocation)->u64
 {
-    var module = loadModule(name, loc)
+    var module = loadCheckedModule(name, loc)
     let entry  = unwrap module.entry("main")
     let itf: SoftGpu.Spirv.IBindings = binds
     module.runCompute(entry, itf, groups)
+    requireNoFault(ref module)
     return module.instructionCount()
 }

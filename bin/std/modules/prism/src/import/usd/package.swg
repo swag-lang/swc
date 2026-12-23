@@ -50,13 +50,6 @@ struct PackageFile
     bytes: Array!{u8}
 }
 
-private func readU16(bytes: [..] const u8, offset: u64)->u16 => Math.make16(bytes[offset + 1], bytes[offset])
-
-private func readU32(bytes: [..] const u8, offset: u64)->u32
-{
-    return Math.make32(bytes[offset + 3], bytes[offset + 2], bytes[offset + 1], bytes[offset])
-}
-
 private func writeU16(bytes: *Array!{u8}, value: u16)
 {
     bytes.add(Math.byteAt(value, 0))
@@ -72,7 +65,7 @@ private func writeU32(bytes: *Array!{u8}, value: u32)
 }
 
 // Reports whether `head`, the first bytes of a file, starts a package.
-func isPackage(head: [..] const u8)->bool => head.count >= 4 and readU32(head, 0) == LocalSignature
+func isPackage(head: [..] const u8)->bool => head.count >= 4 and readLittleEndian!{u32}(head, 0) == LocalSignature
 
 // Reports whether `path` can name a file of a package: relative, and without `.` or `..`.
 private func isMemberPath(path: string)->bool
@@ -115,12 +108,12 @@ impl Package
     func open(bytes: [..] const u8)->Package fail
     {
         let end            = try findEnd(bytes)
-        let disk           = readU16(bytes, end + 4)
-        let directoryDisk  = readU16(bytes, end + 6)
-        let diskCount      = readU16(bytes, end + 8)
-        let count          = readU16(bytes, end + 10)
-        let directorySize  = cast(u64, readU32(bytes, end + 12))
-        let directoryStart = cast(u64, readU32(bytes, end + 16))
+        let disk           = readLittleEndian!{u16}(bytes, end + 4)
+        let directoryDisk  = readLittleEndian!{u16}(bytes, end + 6)
+        let diskCount      = readLittleEndian!{u16}(bytes, end + 8)
+        let count          = readLittleEndian!{u16}(bytes, end + 10)
+        let directorySize  = cast(u64, readLittleEndian!{u32}(bytes, end + 12))
+        let directoryStart = cast(u64, readLittleEndian!{u32}(bytes, end + 16))
         if count == Swag.U16.Max or directorySize == Swag.U32.Max or directoryStart == Swag.U32.Max
         {
             fail unsupportedError("USD package uses ZIP64 records, which USDZ does not allow")
@@ -174,8 +167,8 @@ impl Package
             let earliest = offset - Math.min(offset, MaxCommentSize)
             for
             {
-                if readU32(bytes, offset) == EndSignature and
-                   offset + EndRecordSize + readU16(bytes, offset + 20) == bytes.count
+                if readLittleEndian!{u32}(bytes, offset) == EndSignature and
+                   offset + EndRecordSize + readLittleEndian!{u16}(bytes, offset + 20) == bytes.count
                 {
                     return offset
                 }
@@ -196,14 +189,14 @@ impl Package
     private mtd readEntry(cursor, directoryEnd: u64, index: u32)->u64 fail
     {
         let bytes = .bytes
-        if directoryEnd - cursor < DirectoryHeaderSize or readU32(bytes, cursor) != DirectorySignature
+        if directoryEnd - cursor < DirectoryHeaderSize or readLittleEndian!{u32}(bytes, cursor) != DirectorySignature
         {
             fail invalidError("USD package has a malformed directory record for file %", index)
         }
 
-        let nameSize    = cast(u64, readU16(bytes, cursor + 28))
-        let extraSize   = cast(u64, readU16(bytes, cursor + 30))
-        let commentSize = cast(u64, readU16(bytes, cursor + 32))
+        let nameSize    = cast(u64, readLittleEndian!{u16}(bytes, cursor + 28))
+        let extraSize   = cast(u64, readLittleEndian!{u16}(bytes, cursor + 30))
+        let commentSize = cast(u64, readLittleEndian!{u16}(bytes, cursor + 32))
         let recordSize  = DirectoryHeaderSize + nameSize + extraSize + commentSize
         if recordSize > directoryEnd - cursor
         {
@@ -217,11 +210,11 @@ impl Package
             fail invalidError("USD package has a file name that is not UTF-8 for file %", index)
         }
 
-        let flags          = readU16(bytes, cursor + 8)
-        let method         = readU16(bytes, cursor + 10)
-        let compressedSize = readU32(bytes, cursor + 20)
-        let size           = readU32(bytes, cursor + 24)
-        let local          = cast(u64, readU32(bytes, cursor + 42))
+        let flags          = readLittleEndian!{u16}(bytes, cursor + 8)
+        let method         = readLittleEndian!{u16}(bytes, cursor + 10)
+        let compressedSize = readLittleEndian!{u32}(bytes, cursor + 20)
+        let size           = readLittleEndian!{u32}(bytes, cursor + 24)
+        let local          = cast(u64, readLittleEndian!{u32}(bytes, cursor + 42))
         if name.count and name[name.count - 1] == '/' and size == 0
         {
             return cursor + recordSize     // A directory holds nothing.
@@ -250,13 +243,13 @@ impl Package
         // The local header repeats the name, but can have other extra fields: it holds the padding.
         if local > bytes.count or
            bytes.count - local < LocalHeaderSize or
-           readU32(bytes, local) != LocalSignature
+           readLittleEndian!{u32}(bytes, local) != LocalSignature
         {
             fail invalidError("USD package file \"%\" has no local header", name)
         }
 
-        let localNameSize  = cast(u64, readU16(bytes, local + 26))
-        let localExtraSize = cast(u64, readU16(bytes, local + 28))
+        let localNameSize  = cast(u64, readLittleEndian!{u16}(bytes, local + 26))
+        let localExtraSize = cast(u64, readLittleEndian!{u16}(bytes, local + 28))
         let dataStart      = local + LocalHeaderSize + localNameSize + localExtraSize
         if compressedSize != size or dataStart > bytes.count or size > bytes.count - dataStart
         {
@@ -269,7 +262,7 @@ impl Package
             fail invalidError("USD package file \"%\" has another name in its local header", name)
         }
 
-        .entries.add(PackageEntry{name, dataStart, size, readU32(bytes, cursor + 16)})
+        .entries.add(PackageEntry{name, dataStart, size, readLittleEndian!{u32}(bytes, cursor + 16)})
         return cursor + recordSize
     }
 

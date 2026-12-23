@@ -86,14 +86,6 @@ internal func blockFrameCount(encoding: SoundFileEncoding, channels: u32, blockB
     }
 }
 
-private func readS16(bytes: [..] const u8, offset: u64)->s32
-{
-    let low  = bytes[offset]
-    let high = bytes[offset + 1]
-    let raw  = Math.make16(high, low)
-    return cast(s32, cast #bit (s16, raw))
-}
-
 // The adaptive state of one Microsoft ADPCM channel inside a block.
 private struct MsChannel
 {
@@ -204,7 +196,7 @@ private impl Codec
             {
                 for index in count * 2
                 {
-                    .coefficients.add(readS16(config, 4 + index * 2))
+                    .coefficients.add(Math.readLittleEndian!{s16}(config, 4 + index * 2))
                 }
 
                 return
@@ -230,9 +222,9 @@ private impl Codec
             {
                 .previousCoefficient = me.coefficients[choice * 2]
                 .olderCoefficient    = me.coefficients[choice * 2 + 1]
-                .delta               = readS16(packet, channelCount + channel * 2)
-                .previousSample      = readS16(packet, channelCount * 3 + channel * 2)
-                .olderSample         = readS16(packet, channelCount * 5 + channel * 2)
+                .delta               = Math.readLittleEndian!{s16}(packet, channelCount + channel * 2)
+                .previousSample      = Math.readLittleEndian!{s16}(packet, channelCount * 3 + channel * 2)
+                .olderSample         = Math.readLittleEndian!{s16}(packet, channelCount * 5 + channel * 2)
             }
         }
 
@@ -264,7 +256,7 @@ private impl Codec
         for channel in channelCount
         {
             let headerOffset = channel * ImaHeaderBytes
-            states[channel].predictor = readS16(packet, headerOffset)
+            states[channel].predictor = Math.readLittleEndian!{s16}(packet, headerOffset)
             states[channel].stepIndex = cast(s32, packet[headerOffset + 2])
             if states[channel].stepIndex > 88
             {

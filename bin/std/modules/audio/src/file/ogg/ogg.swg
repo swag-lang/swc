@@ -44,11 +44,6 @@ impl PageHeader
     mtd const totalBytes()->u64 => .headerBytes + .bodyBytes
 }
 
-func readU32(bytes: [..] const u8, offset: u64)->u32
-{
-    return Math.make32(bytes[offset + 3], bytes[offset + 2], bytes[offset + 1], bytes[offset])
-}
-
 // Reads the page header at `offset`, which needs the capture pattern, the fixed header, and the
 // segment table to be inside `bytes`.
 func readPageHeader(bytes: [..] const u8, offset: u64)->PageHeader fail
@@ -84,9 +79,9 @@ func readPageHeader(bytes: [..] const u8, offset: u64)->PageHeader fail
     with var result: #returntype
     {
         .flags       = bytes[offset + 5]
-        .granule     = cast(u64, readU32(bytes, offset + 6)) | (cast(u64, readU32(bytes, offset + 10)) << 32)
-        .serial      = readU32(bytes, offset + 14)
-        .sequence    = readU32(bytes, offset + 18)
+        .granule     = Math.readLittleEndian!{u64}(bytes, offset + 6)
+        .serial      = Math.readLittleEndian!{u32}(bytes, offset + 14)
+        .sequence    = Math.readLittleEndian!{u32}(bytes, offset + 18)
         .segments    = cast(u32, bytes[offset + 26])
         .headerBytes = PageHeaderSize + .segments
     }
@@ -224,14 +219,14 @@ private func identify(body: [..] const u8)->StreamInfo fail
        body[5] == 'i' and
        body[6] == 's'
     {
-        if readU32(body, 7) != 0
+        if Math.readLittleEndian!{u32}(body, 7) != 0
         {
             fail UnsupportedFormatError{"Vorbis stream uses an unknown version"}
         }
 
         result.kind          = .Vorbis
         result.channels      = cast(u32, body[11])
-        result.sampleRate    = readU32(body, 12)
+        result.sampleRate    = Math.readLittleEndian!{u32}(body, 12)
         result.headerPackets = 3
         if not result.channels or result.channels > Vorbis.MaxChannels
         {
@@ -350,7 +345,7 @@ private impl Walker
 
         let bytes = head.count < total ? try .source.peek(total) : head
         let page  = bytes[until total]
-        if pageChecksum(page) != readU32(page, ChecksumOffset)
+        if pageChecksum(page) != Math.readLittleEndian!{u32}(page, ChecksumOffset)
         {
             fail InvalidFormatError{"Ogg page checksum does not match its content"}
         }

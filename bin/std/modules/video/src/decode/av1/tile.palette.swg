@@ -308,7 +308,4 @@ impl Tile
 }
 
 // Returns how many bits hold every value below `count`.
-private func bitsFor(count: u32)->u32
-{
-    return count < 2 ? 0 : 32 - Swag.leadingZeros(count - 1)
-}
+private func bitsFor(count: u32)->u32 => count ? Math.bitWidth(count - 1) : 0

@@ -7,17 +7,11 @@
 
 using Core, Core.Errors
 
-private func readU16(bytes: [..] const u8, offset: u64)->u16
-    => Math.make16(bytes[offset], bytes[offset + 1])
-
-private func readU32(bytes: [..] const u8, offset: u64)->u32
-    => Math.make32(readU16(bytes, offset), readU16(bytes, offset + 2))
-
 func matchesFileHeader(bytes: [..] const u8)->bool
 {
     return bytes.count >= 12 and
            bytes[0 until 4] == cast([..] const u8, "FORM") and
-           readU32(bytes, 4) >= 4 and
+           Math.readBigEndian!{u32}(bytes, 4) >= 4 and
            (bytes[8 until 12] == cast([..] const u8, "AIFF") or bytes[8 until 12] == cast([..] const u8, "AIFC"))
 }
 
@@ -34,8 +28,8 @@ private struct Common
 // SoundFile stores an integer rate. Decode it directly without assuming host 80-bit float support.
 private func readSampleRate(bytes: [..] const u8)->u32 fail
 {
-    let exponent    = readU16(bytes, 0)
-    let significand = Math.make64(readU32(bytes, 2), readU32(bytes, 6))
+    let exponent    = Math.readBigEndian!{u16}(bytes, 0)
+    let significand = Math.readBigEndian!{u64}(bytes, 2)
     if exponent < 16383 or exponent > 16383 + 31 or not (significand >> 63)
     {
         fail UnsupportedFormatError{"unsupported AIFF sample rate"}
@@ -62,9 +56,9 @@ private func readCommon(source: *ByteSource, bytes: u64, aifc: bool)->Common fai
     var header: [23] u8
     try source.readExact(header[until headerSize])
     var result: Common
-    result.channels   = readU16(header, 0)
-    result.frames     = readU32(header, 2)
-    result.bits       = readU16(header, 6)
+    result.channels   = Math.readBigEndian!{u16}(header, 0)
+    result.frames     = Math.readBigEndian!{u32}(header, 2)
+    result.bits       = Math.readBigEndian!{u16}(header, 6)
     result.sampleRate = try readSampleRate(header[8 until 18])
     if not result.channels
     {
@@ -116,7 +110,7 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
     }
 
     // A form longer than the file was cut: its sound chunk plays up to the cut.
-    let declaredEnd = 8 + cast(u64, readU32(form, 4))
+    let declaredEnd = 8 + cast(u64, Math.readBigEndian!{u32}(form, 4))
     let formEnd     = Math.min(declaredEnd, source.size())
     let cut         = declaredEnd > formEnd
 
@@ -143,7 +137,7 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
         let kind      = cast(string, header[0 until 4])
         let payloadAt = chunkOffset + header.count
         let available = formEnd - payloadAt
-        var size      = cast(u64, readU32(header, 4))
+        var size      = cast(u64, Math.readBigEndian!{u32}(header, 4))
         var padded    = size + (size & 1)
         if padded > available
         {
@@ -180,7 +174,7 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
             }
 
             try source.readExact(location)
-            let offset = cast(u64, readU32(location, 0))
+            let offset = cast(u64, Math.readBigEndian!{u32}(location, 0))
             if offset > size - location.count
             {
                 fail InvalidFormatError{"AIFF sound offset exceeds the sound chunk"}
@@ -200,7 +194,7 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
                 }
 
                 try source.readExact(version)
-                if readU32(version, 0) != 0xA2805140
+                if Math.readBigEndian!{u32}(version, 0) != 0xA2805140
                 {
                     fail UnsupportedFormatError{"unsupported AIFF-C version"}
                 }

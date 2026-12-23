@@ -3453,24 +3453,29 @@ private impl Vectorizer
             return false
         }
 
+        var isInterleaved: bool
+        for i in .firstOp until cast(u32, .body().vectorOps.count)
+        {
+            isInterleaved = isInterleaved or .body().vectorOps[i].isInterleaved
+        }
+
         for i in .firstOp until cast(u32, .body().vectorOps.count)
         {
             let op = ref .body().vectorOps[i]
             switch op.shape
             {
             case .Load, .Store:
-                if op.level or op.type != op.from
-                {
-                    return false
-                }
-
-            case .Widen, .Narrow:
-                if not op.isInterleaved
+                if isInterleaved and (op.level or op.type != op.from)
                 {
                     return false
                 }
 
             case .Accumulate:
+                if op.level and not isInterleaved
+                {
+                    // The step uses fewer registers, which are whole.
+                    continue
+                }
 
                 // Zero must not change the total, and a constant has no zero.
                 var isFound: bool

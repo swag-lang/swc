@@ -483,7 +483,8 @@ private impl LoopFlattener
             return .addTruth(.Ne, .nameOf(branch.c), NoValue)
         }
 
-        let low     = .shortCounter(.body().insts[branch.c])
+        let source  = .body().insts[branch.c]
+        let low     = .shortCounter(source)
         let at      = .copyCompare(branch.c, mask)
         let result  = .body().addTemporary(.I8)
         let compare = ref .body().insts[at]

@@ -210,3 +210,74 @@ private func check(module: *IrModule, name: string)
         }
     }
 }
+
+// Numbers of 32 bits next to bytes. A last step works on half of the registers of each wide value.
+#test
+{
+    for isWidening in [false, true]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64, .I64])
+        let index = b.value(.I64)
+        let total = b.value(.I32)
+        b.copy(index, b.integer(.I64, 0))
+        b.copy(total, b.integer(.I32, 0))
+        let loop = b.addBlock()
+        let done = b.addBlock()
+        b.jump(loop)
+        b.begin(loop)
+        let wide = b.op(.Mul, .I64, index, b.integer(.I64, 4))
+        let x    = b.op(.Load, .I32, b.op(.Add, .I64, 0, wide))
+        let y    = b.op(.Load, .I8, b.op(.Add, .I64, 1, index))
+        let into = b.op(.Add, .I64, 2, isWidening ? wide : index)
+        let test = b.op(.LtS, .I32, x, b.integer(.I32, 40))
+        if isWidening
+        {
+            let both = b.op(.LtU, .I8, y, b.integer(.I8, 100))
+            b.store(.I32, into, b.op(.Select, .I32, x, b.op(.ExtendS, .I32, y), both))
+        }
+        else
+        {
+            b.store(.I8, into, b.op(.Select, .I8, y, b.integer(.I8, 7), test))
+            b.copy(total, b.op(.Add, .I32, total, b.op(.ExtendU, .I32, test)))
+        }
+
+        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, index, 3), loop, done)
+        b.begin(done)
+        b.ret(b.op(.ExtendU, .I64, total))
+        check(ref module, Format.toString("widening %", isWidening).toString())
+
+        let program = expect JitProgram.compile(ref module)
+        for count in 1 until Count
+        {
+            var numbers, wideInto: [Count] s32
+            var bytes, byteInto:   [Count] u8
+            for i in Count
+            {
+                numbers[i] = cast(s32, i * 53 % 80) - (i % 3 ? 0_s32 : 100_000)
+                bytes[i]   = cast #wrap(u8, i * 91 + 200)
+            }
+
+            let from   = isWidening ? cast(*void, ref wideInto) : cast(*void, ref byteInto)
+            let result = cast(Loop, program.address(0))(ref numbers, ref bytes, from, count)
+            var wanted: u32
+            for i in Count
+            {
+                let isDone = i < count
+                let isLess = numbers[i] < 40
+                let isLow  = bytes[i] < 100
+                let y      = cast(s32, cast #bit(s8, bytes[i]))
+                if isDone
+                {
+                    wanted += not isWidening and isLess ? 1_u32 : 0
+                }
+
+                Swag.require(wideInto[i] == (isDone and isWidening ? (isLow ? numbers[i] : y) : 0))
+                Swag.require(byteInto[i] == (isDone and not isWidening ? (isLess ? bytes[i] : 7_u8) : 0))
+            }
+
+            Swag.require(result == cast(u64, wanted), Format.toString("widening % count %", isWidening, count).toString())
+        }
+    }
+}

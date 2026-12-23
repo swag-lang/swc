@@ -133,6 +133,7 @@ struct Emitter
         jumpsFit:   bool
         isCopying:  bool     // The code of another block is being written
         isHalfStep: bool     // The step of a vector loop works on half registers
+        isFewer:    bool     // That step rather works on half of the registers of each wide value
         hasCalls:   bool
         atBody:     bool     // The prologue was just written
         moved:      bool     // The prologue moves the stack pointer by `frame`
@@ -3531,9 +3532,18 @@ private impl Emitter
         case .Step:
 
             // Without a copy, work on the low halves. The high ones are cleared, and add nothing to a total.
-            .isHalfStep = inst.position == 0
+            //
+            // When wide lanes are in order, their first registers hold the first lanes, and are whole.
+            let isHalf = inst.position == 0
+            .isFewer = isHalf
+            for i in loop.first until loop.end where .body.vectorOps[i].isInterleaved
+            {
+                .isFewer = false
+            }
+
             for i in loop.first until loop.end
             {
+                .isHalfStep = isHalf and not (.isFewer and .body.vectorOps[i].level > 0)
                 .emitVectorStep(ref .body.vectorOps[i], Math.max(inst.position, 1))
             }
 
@@ -3686,13 +3696,14 @@ private impl Emitter
             mem = .addressOf(op.address)
         }
 
+        let registers = op.registers(copies) >> (.isFewer and op.level ? 1_u32 : 0)
         if op.shape == .Store and op.from != op.type
         {
-            .emitNarrowStore(op, op.registers(copies), mem)
+            .emitNarrowStore(op, registers, mem)
             return
         }
 
-        for c in op.registers(copies)
+        for c in registers
         {
             let dst = op.regs[c]
             let a   = op.a == NoValue or op.shape == .Widen or op.shape == .Narrow ? NoReg : ops[op.a].register(c)
@@ -3952,8 +3963,12 @@ private impl Emitter
 
         let opcode = Starts[size] + (op.isSigned or op.isMask ? 0_u8 : 0x10)
         let high   = op.regs[c + 1]
-        .takeHighHalf(high, a)
-        asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, high, NoReg, regOperand(high))
+        if not .isFewer or op.level > 1
+        {
+            .takeHighHalf(high, a)
+            asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, high, NoReg, regOperand(high))
+        }
+
         asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, op.regs[c], NoReg, regOperand(a))
     }
 
@@ -3967,6 +3982,12 @@ private impl Emitter
         let from   = ref .body.vectorOps[op.a]
         let first  = from.regs[c * 2]
         let second = regOperand(from.regs[c * 2 + 1])
+        let isOne  = .isFewer and not op.level     // The second register has nothing
+        if isOne
+        {
+            .takeHighHalf(from.regs[1], first)
+        }
+
         switch op.type
         {
         case .I32:
@@ -3987,7 +4008,7 @@ private impl Emitter
             asm.vex(not .isHalfStep, .P66, .Op0F, op.isSigned ? 0x63 : 0x67, dst, first, second)
         }
 
-        if not op.isInterleaved
+        if not op.isInterleaved and not isOne
         {
             asm.vex(not .isHalfStep, .P66, .Op0F3A, 0x00, dst, NoReg, regOperand(dst), w: true)
             asm.byte(InOrder)

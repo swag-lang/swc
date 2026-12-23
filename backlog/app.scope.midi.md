@@ -26,12 +26,12 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 - Done when: every coordinate form can be entered and copied, overview drag is bounded, and history
   restores track plus time range.
 
-### app.scope.midi.004 — Notes have no selection or detail inspector
+### app.scope.midi.004 — Selected notes have no visible detail inspector
 
-- Evidence: notes paint by track or pitch and can be counted, but pointer/keyboard cannot select one and show
-  pitch/name, start/end/duration, tick/time/bar position, channel, velocity, release velocity,
-  instrument, or overlapping note relationships.
-- Next: add note hit testing, single/range selection, and an inspector backed by exact parsed events.
+- Evidence: the pointer and the keyboard select one note, and the accessibility tree gives its
+  name, track, onset, duration and velocity. Nothing visible states them, nor its tick/time/bar
+  position, channel, release velocity, instrument, or overlapping note relationships.
+- Next: add range selection and a visible inspector backed by exact parsed events.
 - Done when: selected notes expose all available source and derived timing/value fields, chords
   and overlaps can be traversed, velocity is visually explainable, and Open in Binary selects the
   originating event bytes.
@@ -39,9 +39,10 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.005 — Non-note MIDI events cannot be viewed on an event list
 
-- Evidence: parsing uses tempo, time signature, key signature, track name, and notes, but program
-  changes, controllers, pitch bend, pressure, SysEx, lyrics, markers, cue points, ports, channel
-  prefixes, sequence numbers, text, and unknown meta events disappear from the dedicated view.
+- Evidence: parsing uses tempo, time signature, key signature, track name, and notes. Program
+  changes, controllers, pitch bend and pressure are kept for playback alone, without their tick or
+  byte range. SysEx, lyrics, markers, cue points, ports, channel prefixes, sequence numbers, text,
+  and unknown meta events are dropped. The dedicated view shows none of them.
 - Next: retain every event with tick, track, channel, decoded fields, and source byte range, then add
   a virtual filterable event list synchronized with the piano roll.
 - Done when: event type/channel/track/time filters work, running status and malformed lengths are
@@ -51,18 +52,18 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 ### app.scope.midi.006 — Meter, key, markers and lyrics lack navigable timeline lanes
 
 - Evidence: the optional tempo ruler locates each authored tempo event by its tick and shows
-  fractional BPM and elapsed source time for a selected mark in SMF formats 0 and 1. Active
-  tempo between events and elapsed times for independent format-2 sequences remain open.
+  fractional BPM and elapsed source time for a selected mark in SMF formats 0 and 1. The
+  transport shows the tempo in force at the play head. Elapsed times for independent format-2
+  sequences remain open.
   The information sheet summarizes meter and key. Scale highlighting follows key changes in
   the pitch grid. Readers still need selectable key-change marks, a bar grid that follows
   meter changes, and lanes for lyrics, markers and cue points.
   Mido and Scope both identify the tempo change at tick 480 in Bernd Krüger's edition of Bach
   BWV 846 as occurring at 0.810811 s.
   [Published MIDI](https://raw.githubusercontent.com/cheriell/ClassicalPianoMIDI-dataset/505aef5e7539ac56cdb4cbc72d08a98bfaf7a208/midis/Bach/bach_846.mid)
-- Next: show the active tempo between authored marks. Add selectable meter, key,
-  marker, cue and lyric lanes that share the roll's tick scale.
-- Done when: the active tempo is available between changes, changes are positioned and selectable,
-  bar numbering follows meter changes, lyrics preserve syllable and source order, and lane
+- Next: add selectable meter, key, marker, cue and lyric lanes that share the roll's tick scale.
+- Done when: changes are positioned and selectable, bar numbering follows meter changes, lyrics
+  preserve syllable and source order, and lane
   visibility can be configured independently.
 
 ### app.scope.midi.007 — Channels cannot be filtered, and tracks cannot be regrouped or understood
@@ -87,8 +88,8 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.009 — Preserve selected MIDI notes during vertical fit and pitch zoom
 
-- Next: once app.scope.midi.004 adds note selection, check vertical fit and pitch zoom against
-  selected notes, including channel-10 percussion and mixed-channel scores.
+- Next: check vertical fit and pitch zoom against the selected note, including channel-10 percussion
+  and mixed-channel scores.
 - Done when: vertical fit and zoom keep selected notes visible, preserve their identity and
   respect the existing keyboard and key-highlight presentation choices.
 - Related: app.scope.midi.004
@@ -121,8 +122,9 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 ### app.scope.midi.012 — MIDI event reports and piano-roll images cannot be exported
 
 - Evidence: the viewer has no copy-note/event, CSV/JSON event export, tempo-map export, or piano-roll
-  image export. The current MIDI `Document` retains notes and timing summaries, not
-  every raw event; complete event retention remains app.scope.midi.005.
+  image export. The current MIDI `Document` retains notes, timing summaries
+  and the channel messages playback needs, not every raw event; complete event retention remains
+  app.scope.midi.005.
 - Next: export selected/all decoded events and tempo maps to stable JSON/CSV plus a rendered image;
   retain source-event provenance through app.scope.midi.005. MIDI file writing is app.scope.midi.013.
 - Done when: tabular exports preserve track/channel/tick/time/source offset and raw unknown data,

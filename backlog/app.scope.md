@@ -10,11 +10,11 @@ owned by a viewer lives in the corresponding domain:
 - [app.scope.code.md](app.scope.code.md) — source code viewer
 - [app.scope.subtitle.md](app.scope.subtitle.md) — subtitle viewer
 - [app.scope.table.md](app.scope.table.md) — table viewer
-- [app.scope.diff.md](app.scope.diff.md) — planned diff and patch viewer
-- [app.scope.log.md](app.scope.log.md) — planned log viewer
-- [app.scope.json.md](app.scope.json.md) — planned JSON and JSON Lines viewer
-- [app.scope.xml.md](app.scope.xml.md) — planned XML viewer
-- [app.scope.config.md](app.scope.config.md) — planned configuration viewer
+- [app.scope.diff.md](app.scope.diff.md) — diff and patch viewer
+- [app.scope.log.md](app.scope.log.md) — log viewer
+- [app.scope.json.md](app.scope.json.md) — JSON and JSON Lines viewer
+- [app.scope.xml.md](app.scope.xml.md) — XML viewer
+- [app.scope.config.md](app.scope.config.md) — configuration viewer
 - [app.scope.comic.md](app.scope.comic.md) — comic book viewer
 - [app.scope.docx.md](app.scope.docx.md) — DOCX viewer
 - [app.scope.epub.md](app.scope.epub.md) — EPUB viewer
@@ -39,6 +39,8 @@ owned by a viewer lives in the corresponding domain:
 - [app.scope.video.md](app.scope.video.md) — video viewer
 - [app.scope.font.md](app.scope.font.md) — font viewer
 - [app.scope.midi.md](app.scope.midi.md) — MIDI viewer
+- [app.scope.model.md](app.scope.model.md) — 3D model viewer
+- [app.scope.diskusage.md](app.scope.diskusage.md) — disk usage viewer
 - [app.scope.trace.md](app.scope.trace.md) — performance trace viewer
 
 Reusable engine work remains in the backlog of the standard module that owns it.
@@ -75,8 +77,9 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   [rate policy](https://musicbrainz.org/doc/MusicBrainz_API/Rate_Limiting) normally limits each
   source IP to one request per second. A user can persist a MusicBrainz release-group ID against
   the identity of a file. Separate processes can still share the same rate limit.
-- Next: offer a searchable list of candidates, extend tag support to more music formats, and
-  coordinate rate limiting across processes sharing the same host when practical.
+- Next: offer a searchable list of candidates, admit the Ogg Vorbis and Opus tags that
+  `SoundTags` already reads, extend tag support to more music formats, and coordinate rate limiting
+  across processes sharing the same host when practical.
 - Done when: users can choose a release in the application, supported tagged formats have
   equivalent lookup behavior, and rate-limited or ambiguous responses remain safe and usable.
 - Related: app.scope.005, app.scope.audio.008, std.net.006
@@ -93,7 +96,8 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 ### app.scope.011 — Reduce repeated rendering in Scope's visual tests
 
 - Evidence: the Markdown and Explorer lens cases and `viewer.pictures.swg` return-caption
-  case repeatedly paint full windows before cropping. Each `settleAnimations` call paints twice.
+  case repeatedly paint full windows before cropping. `settleAnimations` paints once more
+  whenever an animation ran or the surface is still dirty.
 - Next: separate preparation from settling/capture in the picture helpers and measure the
   necessary paints at each checkpoint. Profile lens setup, CPU backdrop rendering and golden
   comparison separately before attributing its time to the Gaussian blur. Preserve whole-window
@@ -145,25 +149,27 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   choosing a replacement restores that cell, and rejected private paths remain unrecorded.
 - Related: app.scope.viewers.003, app.scope.viewers.005
 
-### app.scope.026 — Pin read-only folder places independently of recent history
+### app.scope.026 — Keep pinned places when their location is still being checked
 
-- Evidence: Home exposes a small set of system folders and recently explored folders. Explorer
-  accepts typed paths, but a folder cannot be explicitly pinned as a durable Scope place.
-- Next: add a pin and unpin action for the current folder and store only paths the user explicitly
-  pins. Keep unavailable places visible and let the existing Explorer report access failures when
-  the user opens them; do not enumerate volumes or probe pinned paths during startup.
-- Done when: pinned places survive restart, can be removed from Scope, open through the existing
-  read-only Explorer, and remain visible while their location is unavailable.
+- Evidence: `ViewerPrivacy.serializeState` writes a pinned folder only once its mount policy is
+  known, and `ViewerWindow.saveState` does not wait for that background check. A state saved while
+  a stalled location is still being checked therefore leaves its pin out of the settings file.
+  No test checks the pins after a restart.
+- Next: keep in the written state the saved pins whose check has not finished, without recording
+  private ones, and test a restart with an unavailable pinned folder.
+- Done when: pinned places survive a restart, including while their location is unavailable or
+  still being checked.
 
-### app.scope.027 — Report failed read-only desktop file actions
+### app.scope.027 — Report Linux desktop actions that fail after launch
 
-- Evidence: Scope delegates Open, Open With and Reveal to `Env` actions, whose Boolean result is
-  currently ignored by `ViewerWindow.runFileAction`.
-- Next: preserve and report an unsuccessful generic desktop action in Scope with a localized,
-  actionable message. Keep platform calls behind `Env`; do not add shell extensions, native
-  context-menu APIs, file associations or file mutation operations.
-- Done when: unsupported or failed Open, Open With and Reveal actions are visible to the user on
-  each supported host, and successful actions remain quiet.
+- Evidence: `ViewerWindow.runFileAction` shows a localized failure when `Env` refuses Open, Open
+  With or Reveal. On Linux, `Env.openFile` returns success as soon as `xdg-open` starts, so a
+  missing handler reported by its exit code stays silent.
+- Next: let `Env` report an early unsuccessful exit of the launcher without waiting for the opened
+  application, and show it through the existing message. Keep platform calls behind `Env`; do not
+  add shell extensions, native context-menu APIs, file associations or file mutation operations.
+- Done when: opening a file without a handler on Linux tells the user, and successful actions
+  remain quiet.
 - Related: platform.portability.015
 
 ### app.scope.029 — Fill the remaining Explorer specimens from cheap reads
@@ -179,11 +185,14 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.031 — Measure folder sizes on demand
 
-- Evidence: the Explorer weighs only the files of the folder it shows; folders have no size, so
-  sorting by size or reading a folder tile says nothing of what a subfolder holds.
-- Next: measure subfolders on a background worker, bounded in entries and time, starting with the
-  visible rows; show a folder's size once known and mark a folder that exceeded the bound as huge
-  instead of blocking. Cache measures per folder stamp.
+- Evidence: the Explorer shows and sorts by folder sizes, marked `≥` when incomplete, only where a
+  file index with metadata covers the folder: a saved Disk Usage analysis, the folder scan a Lens
+  search falls back to on Windows, or an explicit `scope.files.index`. Elsewhere, including an NTFS
+  volume indexed by name only, folders have no size. Name changes replayed from the
+  journal do not refresh the published sizes.
+- Next: measure uncovered subfolders on a background worker, bounded in entries and time, starting
+  with the visible rows; mark a folder that exceeded the bound as huge instead of blocking. Cache
+  measures per folder stamp.
 - Done when: sizes appear without stalling the listing, a huge folder never pins a worker, and a
   changed folder is measured again.
 - Related: app.scope.024

@@ -60,7 +60,8 @@ Reference product: [Typora](https://support.typora.io/Markdown-Reference/). It i
 
 - Evidence: the host search finds source-file bytes and tries to reveal them in `Markdown.View`.
   Matches in syntax, link definitions or suppressed markup can diverge from visible words. The
-  viewer records outline selections in history but its link callback delegates to `Env.openUrl`.
+  viewer records outline selections in history but its link callback opens only web and mail addresses,
+  so heading anchors, footnotes and local document links do nothing.
   [VS Code Markdown link handling](https://code.visualstudio.com/docs/languages/markdown#path-completions).
 - Next: keep local heading and footnote jumps in the reader history, and make source search and
   visible-text search distinct using the block mapping in app.scope.markdown.002.

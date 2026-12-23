@@ -79,7 +79,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   is labelled exact only where the frame decodes alone, and pictures above 4096 × 2304 are not
   previewed. The timeline draws neither the clean points nor the places already previewed, and a
   decode in flight finishes its picture before a newer request starts.
-- Next: expose the clean-point times of an indexed container and mark the ready places.
+- Next: mark the clean points `Reader.syncFrameAt` finds and the ready places.
 - Done when: the timeline tells ready ranges from costly ones, and a long decode stops as soon as
   its preview is no longer wanted.
 
@@ -173,9 +173,10 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   cadence after verifying uniform intervals across indexes of up to 65,536 frames. The published
   Big Buck Bunny excerpt has a sample-duration average of `288000/12019` and a 24 fps
   presentation cadence. Its 1/600 time base remains unavailable in the sheet.
-- Next: expose the `tkhd` ID and authored `mdhd` language by playable ISO-BMFF track, preserving
-  the distinction between native IDs and viewer ordinals. Use the same stream grouping for the
-  remaining facts and verify their ownership on files with several audio or picture tracks.
+- Next: show the native ID, language and title that `Reader.audioTrackInfo` and `Reader.track`
+  publish, preserving the distinction between native IDs and viewer ordinals. Use the same stream
+  grouping for the remaining facts and verify their ownership on files with several audio or picture
+  tracks.
 - Done when: the missing facts and original tags are inspectable by stream, rate provenance and
   variable cadence can be inspected across containers and long indexes, attachments open safely,
   warnings can link to track/time, and the report can be copied or exported.
@@ -266,8 +267,8 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   and subtitle selectors, but no alternate video angle or representation even when its codec is
   supported. [mpv](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst) exposes video
   track selection alongside audio and subtitles.
-- Next: expose available picture-track IDs and facts from the container and add a cancellable
-  switch on the existing media timeline.
+- Next: offer the picture tracks `Reader.track` lists and add a cancellable switch on the
+  existing media timeline.
 - Done when: a multi-picture fixture can switch angles at the current source time, audio and
   captions continue when compatible, failed alternates explain their status and leave the prior
   picture available, and default tracks remain automatically selected.
@@ -279,11 +280,11 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   The `mp4a` sample entry identifies Vorbis with object type `0xdd` in `esds`. mpv selects and
   decodes it at presentation frame 49 and 2.002 s. FFmpeg decodes a non-silent waveform from
   the original stream. Scope displays the same picture and omits the sound track from its
-  Technical sheet. The MP4 reader collects only supported audio descriptions before the
-  application can describe the tracks.
+  Technical sheet. `Reader.track` lists every track with its codec and whether it is playable,
+  without saying why it is not; Scope does not read that list.
   [Published crosswalk video](https://raw.githubusercontent.com/processing/p5.js-website/1648d3ddc25e2b34adb971d766ac1fa22833166e/public/assets/DiagonalCrosswalkYongeDundas.mp4)
-- Next: retain declared sound-track descriptors and an availability reason independently of
-  the playable index. Show the source codec and unavailable state during picture playback.
+- Next: show the source codec and unavailable state of each listed sound track during picture
+  playback, with an availability reason.
   Evaluate mapping MP4 Vorbis headers and samples to the existing Vorbis decoder.
 - Done when: the original Vorbis track is identified in the Technical sheet, the availability
   reason is visible when decoding is unsupported, and picture playback and playable sound
@@ -301,3 +302,14 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   it, the track is marked as recognized with its model and language, progress and cancellation
   are visible, and playback never stalls while it runs.
 - Related: std.neural.010, app.scope.video.018, app.scope.search.007
+
+### app.scope.video.022 — Choose a program of a transport stream
+
+- Evidence: a transport stream can carry several programs. `Reader.program` lists them and
+  `Reader.open` takes the one to play, but the viewer always opens the first one with decodable
+  pictures and does not say that others exist.
+- Next: name the programs beside the audio and subtitle tracks and reopen the stream on the
+  chosen one.
+- Done when: a multi-program fixture opens on its default program, each playable program can be
+  chosen from the track menu and by command, and the other choices keep working after the switch.
+- Related: app.scope.video.019, std.video.048

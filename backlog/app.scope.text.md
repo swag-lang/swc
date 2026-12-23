@@ -87,7 +87,7 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
 
 - Evidence: the background count reports source bytes and the longest line's source location.
   It already checks cancellation between chunks but publishes no sample or progress while the
-  full-file pass is running, and the reported longest line cannot be opened from its summary.
+  full-file pass is running.
 - Next: expose bounded sampled profiling with cancellable progress. Reconcile newline and decode
   totals with app.scope.text.003 and app.scope.text.004.
 - Done when: metrics give their unit and exact or sampled scope, newly reported extremes link to

@@ -40,8 +40,9 @@ Album information and artwork come from local file tags and nearby `cover.jpg`, 
 their PNG variants first, then MusicBrainz and Cover Art Archive. Music lookup needs no account.
 Two lens entries of the explored folder turn either online lookup off. Film filenames and music
 tags are sent to those services to find a match; only an unambiguous title and year are taken.
-The local film frame or album cover appears before any network request completes. An album
-without artwork keeps a neutral sleeve. Cached results expire after 120 days; refreshing an
+An album cover found locally appears before any network request completes. A film that can be
+looked up shows its poster first; Scope decodes a frame of the film when no poster is found. An
+album without artwork keeps a neutral sleeve. Cached results expire after 120 days; refreshing an
 unchanged folder reuses its previews. Wikipedia text is available under CC BY-SA; individual
 images have their own licenses, which can be checked from the linked source article.
 Folders containing album tracks appear as albums in their parent gallery; opening one shows its
@@ -84,7 +85,7 @@ and recently viewed folders. Alt+Left/Right navigate history, Alt+Up or Backspac
 F5 refreshes the location.
 
 In a grid, click an empty cell or move to it with Alt and an arrow key. A vacant cell of a tiled
-scene shows a short sentence above Open File… and Explore Folder. Side-by-side and stacked scenes
+scene shows a short sentence above Open Fileâ€¦ and Explore Folder. Side-by-side and stacked scenes
 accept three views, and the 3 Columns layout always keeps three cells (Ctrl+Alt+1), whatever the
 number of views. The Explorer Setups group of the Layout menu and lens holds two actions that set the
 layout, the cells and the Explorer links in one go from a lone file: Explorer and File (Side by
@@ -108,8 +109,9 @@ Model thumbnails use the reader's initial framing and Prism's studio lighting an
 The 3D viewer opens with the scene lights and a photographic HDR sky for ambient light and
 reflections. New views start with Prism's High preset. The model's renderer options expose
 the tone mapper and local exposure strength. Resetting a view restores Prism's defaults.
-In **Light**, choose **Load HDR Sky...** to use an equirectangular Radiance HDR, RGBE or OpenEXR
-panorama for the open view. Switch off **Environment Background** to use it for lighting only.
+In **Lighting**, choose **Load HDR Sky...** to use an equirectangular Radiance HDR, RGBE or OpenEXR
+panorama. It also lights the models opened later, until **Use Built-in HDR Sky** restores the
+default. Switching **Sky** off removes both the background and its light.
 The bundled [Overcast Soil (Pure Sky)](https://polyhaven.com/a/overcast_soil_puresky) panorama is
 by Sergej Majboroda and Jarod Guest, distributed by Poly Haven under CC0.
 OpenDocument drawings and presentations can show their first page with authored shapes and text.
@@ -128,17 +130,28 @@ current root, progress state and unreadable directory count. Once the index is
 ready, `scope.files.search --text NAME` returns the total number of matching
 names and up to 200 paths. The optional `--limit` accepts up to 1000 paths.
 
+A query can combine these terms, in the Lens as in `--text`:
+
+| Query | Finds |
+|---|---|
+| `bistro .glb` | names answering both terms, in any order; a folder above can answer one of them |
+| `bistro .glb\|.gltf` | either extension |
+| `bistro !night` | names without `night` |
+| `"red chair"` | the exact phrase |
+| `*.glb`, `chair?.png` | whole names matching the pattern |
+| `textures/ .png` | PNG files below a matching folder |
+
 The index is saved in Scope's application data unless the location's mount
 forbids persistent records. Opening a saved index serves its snapshot while
-Scope checks the volume journal. If the journal changed or is unavailable,
+Scope checks the volume journal. It applies the recorded name changes to the index, and
+rebuilds the index in the background when they cannot be applied or the journal is unavailable.
 On Windows, an accessible NTFS volume root can use bulk name enumeration.
 This requires existing volume access and may omit additional hard-link names.
 Other locations use parallel directory reads. Disk Usage attempts NTFS volume
 records with parallel metadata queries and hard-link enumeration. If volume
 access fails, it uses the directory scan. Inaccessible entries are omitted
 and their parent folders are counted as unreadable. The completed status
-identifies the method used. Scope rebuilds the index in
-the background. Use
+identifies the method used. Use
 `scope.files.index --root FOLDER --refresh` to force a rebuild. Disk Usage
 shares these snapshots and labels saved results until Refresh Scan verifies
 them. A refresh also replaces the saved snapshot when all directories could
@@ -161,7 +174,9 @@ stop and refresh act on the scan. The disk reads, aggregation, result sorting an
 run on a low-priority worker dedicated to the viewer. The visible results stay available
 while it builds the next projection. The directory tree, file types and space map share the
 selection. The results can show logical or allocated bytes, the largest files, or groups of
-duplicates found on demand. A stopped scan keeps its partial results. The report exports to CSV
+duplicates found on demand. When the NTFS change journal can be read, a completed scan follows
+later changes and updates its results. A stopped scan keeps its partial results. The report exports
+to CSV
 or JSON. Explorer returns to its prior layout and selection when the analysis began in that cell.
 
 A location viewer registers a `Viewer.LocationPlugin` beside the file plugins in the integrated
@@ -268,7 +283,7 @@ are also available.
   size follows the common zoom control. The hosted page keeps a reading inset at narrow widths,
   including beside the outline; authored CSS margins remain inside that inset.
 - `PDF` displays pages progressively as they enter the viewport, with text selection, shared
-  document search and zoom. The optional outline opens to the document’s bookmarks, or to page
+  document search and zoom. The optional outline opens to the documentâ€™s bookmarks, or to page
   thumbnails when it has none. Choose **Pages** to browse the thumbnails with the wheel and click
   one to read that page. The grid adapts to the width of the pane. Supported Standard security
   handlers include RC4, AES-128 and AES-256. A password-protected document asks for its user
@@ -286,12 +301,13 @@ are also available.
   chapter links follow their fragment destinations and keep the chapter counter in sync. Marked
   footnote and endnote references can open their local note page; Back/Forward returns to the
   reference position. Books without authored contents fall back to their spine order. The book is
-  extracted to a bounded temporary folder while it is open. Script and remote resources do not
+  extracted to a bounded in-memory folder while it is open. Script and remote resources do not
   execute or load. A Flow or Paged layout can be chosen for reflowable chapters; fixed-layout
   pages use their authored viewport and a mixed spine returns to Flow for reflowable chapters.
   Book and chapter search, a session bookmark, same-book reading-position resume and authored
   Media Overlay audio are available. Declared narration tracks are extracted on first playback.
-  Two-page spreads, visual cue tracking and print-page labels remain planned.
+  Print-page labels are listed in the outline. Two-page spreads, visual cue tracking and following
+  the current print page remain planned.
   The lens also selects compact (520 px), comfortable (680 px) and wide (900 px) default
   reading columns. Zoom and column changes retain the visible text passage instead of its old
   pixel scroll position; authored CSS keeps priority. These choices last for the open book.
@@ -326,19 +342,26 @@ are also available.
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
   relative sizes, spacing, indents and paper colors; headings populate the filterable outline.
   Bookmarks and internal links stay within the document. Repeated table cells/rows retain their
-  reading order. Unsupported pictures, footnotes and embedded objects are labelled. External
-  resources, macros and revision records never load or execute. Master-page columns, column and
+  reading order. Footnotes, endnotes and comments link to their place in the text and back.
+  Tracked changes show their markup or their accepted projection, with next and previous change
+  navigation. Unsupported pictures and embedded objects are labelled. External resources and
+  macros never load or execute. Master-page columns, column and
   soft page breaks, text sections with balanced columns, anchored frames (wrapped, run-through
-  or inline) and math formulas are laid out. Repeated headers and footers, notes joined to their
-  source ranges, tracked changes and complex table layout are not reproduced; encrypted
+  or inline) and math formulas are laid out. Repeated headers and footers and complex table layout
+  are not reproduced; encrypted
   packages report that a password is required. Archive remains available as an alternative.
 - `Rich text document` reads RTF paragraphs, common character styles, alignment, Unicode escapes,
-  tabs and simple tables. Bounded embedded PNG and JPEG pictures appear inline; modern pictures
+  tabs, named styles, list numbering and tables with merged and nested cells. Sheets keep
+  their page geometry, headers and footers. Notes, comments, fields and tracked changes are shown,
+  and the words of drawn boxes are read in place. Bounded embedded PNG and JPEG pictures appear
+  inline; modern pictures
   and their compatibility fallbacks are shown once. Unsupported pictures and embedded objects are
   labelled. Bounded font/color tables preserve faces, sizes, foreground colors, highlights and
-  paragraph spacing/indents. Unsupported style references are reported. Windows-1250, 1251, 1252
-  and 1253 text is supported, including a font-local code page; named styles and lists, headers,
-  footers, notes, fields, page geometry, complex tables and EMF/WMF pictures are not reproduced.
+  paragraph spacing/indents. Simplified styles and unsupported font code pages are reported.
+  Windows, DOS, Mac and East Asian double-byte code pages are read, including a font-local one, as
+  are
+  the Symbol and Wingdings fonts. Text columns are shown as one; frames, drawn shapes and EMF/WMF
+  pictures are not reproduced.
 - `Workbook` opens the saved active XLSX sheet first. In large workbooks it reads bounded source
   ranges for charts, sparklines and validation lists. Other sheets load in full when selected or
   searched. Arrows,
@@ -357,7 +380,8 @@ are also available.
   substitutes. Unsupported visual effects are labelled simplified, and numeric overflow uses hashes
   while selection and copy retain the value. Saved cells without a direct style inherit the
   row's custom format, then the column default; explicit cell styles, including Normal, win.
-  Unsaved blank regions do not synthesize cell paint. The reading grid is capped at 512 columns.
+  Blank regions are painted from those row and column defaults. The reading grid is capped at 512
+  columns.
   Frozen panes, the autofilter and its picker, bar, line, area, pie, scatter, stacked, 3D and
   combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
   sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
@@ -367,17 +391,19 @@ are also available.
   are not calculated, and formula search is not reproduced.
 - `OpenDocument Spreadsheet` opens ODS in the same native grid, sheet outline and text mode.
   Saved display strings retain the producer's number/date formatting; when only a typed value is
-  present, its stored value is shown with a number-format limitation notice. Cached formula
+  present, its number style is translated, and an unsupported style shows the stored value with a
+  limitation notice. Cached formula
   results remain readable, and formulas without a saved result show their expression. Common
   inherited cell styles, solid fills, borders, alignment, wrapping, column widths, row heights,
   disjoint merges and saved visibility survive. Row/column default cell styles apply before direct
   cell styles. Empty repeated tails stay sparse; populated content is capped at 100,000 cells,
   512 columns and one million row addresses. The grid shares its selection, copy, navigation and
-  explicit hidden-range reveal with XLSX. Formulas and external links never run. Column, bar,
-  line and scatter charts, combinations, secondary axes and labels, number styles in seven
-  languages, frozen splits and cell annotations (kept as searchable notes) are supported.
-  Database ranges, named ranges, stored filter criteria, other drawing objects and exact font
-  metrics are not reproduced.
+  explicit hidden-range reveal with XLSX. Formulas and external links never run. Column, bar, line,
+  area, pie, ring and scatter charts, combinations, secondary axes and labels,
+  number styles in seven languages, pictures, text boxes and common shapes, frozen and free splits
+  and cell annotations (kept as searchable notes) are supported. Database ranges, named ranges,
+  stored filter criteria, conditional formats, validation lists, sparklines and exact font metrics
+  are not reproduced.
 - `OpenDocument Presentation` reads ODP through the same fitted canvas, title outline, slide
   navigation and text mode. Authored page dimensions, common graphic/presentation/text style
   inheritance, basic master backgrounds/static shapes, positioned text boxes, rectangles and
@@ -390,13 +416,20 @@ are also available.
   actions and external links never execute or fetch resources.
   Read Speaker Notes in the lens opens the slide's text notes separately, retaining emphasis
   in a theme-aware reading flow. Notes-page counters, thumbnails, dates and footers stay out.
-- `OpenDocument Drawing` opens `.odg` packages and `.fodg` flat XML pages in the fitted canvas. Positioned text frames,
-  rectangles, ellipses and circles, straight lines, filled regular and freeform polygons, triangles, diamonds, pentagons, hexagons, stars, octagons, parallelograms, trapezoids, crosses, arrows and common flowchart nodes, straight connectors, solid fills and strokes, and embedded raster
-  pictures retain their authored order and supported bounds. Page names and screen-visible layers are retained; unbounded groups with absolute child bounds preserve placement; nested translations are applied. Bounded, rotated or scaled groups and shapes, stroked or self-intersecting freeform polygons, partial ellipses, concave or stroked regular polygons, custom-shape outlines,
-  polylines, paths, other custom shapes, captions, measurements, 3D scenes,
-  curved or multi-segment connectors and advanced fills, bitmap page backgrounds, line joins and caps outside the defaults,
-  line dashes and markers, visible shadows, transparency, image filters, vector pictures and embedded objects
-  use a simplified reading layout or omission marker.
+- `OpenDocument Drawing` opens `.odg` packages and `.fodg` flat XML pages in the fitted canvas.
+  Positioned text frames, rectangles, ellipses and circles, straight lines and connectors, filled
+  regular and freeform polygons, paths made of straight segments, triangles, diamonds, pentagons,
+  hexagons, stars, octagons, parallelograms, trapezoids, crosses, arrows, common flowchart nodes and
+  embedded raster pictures retain their authored order and supported bounds. Rectangles, ellipses,
+  custom shapes and frames can be rotated. Solid, gradient and hatched fills, solid and dashed
+  strokes, line markers and fill or stroke opacity are drawn. Page names and screen-visible layers
+  are retained. Children of an unbounded group keep their absolute bounds, and a transform on the
+  group itself is ignored, as in LibreOffice Draw.
+  Bounded groups, skewed shapes, rotated lines, stroked or self-intersecting freeform polygons,
+  partial ellipses, concave or stroked regular polygons, open polylines, curved paths, other custom
+  shapes, captions, measurements, 3D scenes, curved or multi-segment connectors, bitmap page
+  backgrounds, line joins and caps outside the defaults, visible shadows, image opacity and filters,
+  vector pictures and embedded objects use a simplified reading layout or omission marker.
   Macros and external resources remain inert.
 - `Presentation` reads `.pptx`, `.ppsx` and `.pptm` as static slide decks. VBA stays inert; legacy
   `.ppt`/`.pps` presentations and `.pot`/`.potx`/`.potm` templates receive a format-specific
@@ -405,8 +438,8 @@ are also available.
   raster pictures, solid backgrounds, common shapes, simple connectors, groups, and static tables
   keep their supported positions and sizes. Supported shapes and their text follow authored rotation
   and flips, including within groups. Title placeholders inherit layout/master bounds
-  and basic theme colors and text sizes. Cached bar, column, line, standard area and positive
-  single-series pie charts render with direct RGB colors on bar, column, line and area series.
+  and basic theme colors and text sizes. Cached bar, column, line, area, scatter, pie and doughnut
+  charts render with direct or theme colors, including stacked series and smoothed lines.
   Cached combo charts can plot clustered columns and a line group on separate value axes.
   Individual chart points can override saved label text, visibility, format and supported positions.
   The optional outline switches between searchable titles and a responsive slide gallery. Decks
@@ -424,10 +457,13 @@ are also available.
   comma, semicolon, tab, or pipe separators, understands quoted separators and embedded line
   breaks, keeps the first row as a fixed header, and participates in shared search. A click on a
   header sorts the rows by that column, quantities as numbers and words in natural order, with
-  empty cells last; columns of quantities are aligned on the right. Ctrl+C copies the selected
+  empty cells last; Shift and a click add a further sort column. Columns can be filtered, moved,
+  hidden, frozen and resized, and the visible rows export to CSV, TSV or JSON Lines; columns of
+  quantities are aligned on the right. Ctrl+C copies the selected
   rows with their complete values, tab-separated, ready to paste into a spreadsheet. The first
-  row can be toggled between header and data, column frequencies and a type profile appear in the
-  information sheet, and Go to Row addresses a row directly. For files over 32 MiB, complete
+  row can be toggled between header and data, a type profile appears in the information sheet,
+  Column Frequencies opens a sheet of its own, and Go to Row addresses a row directly. For files
+  over 32 MiB, complete
   rows from the opening chunk can appear while the worker builds a sparse record index.
   Newly indexed rows become available in batches while the reader keeps its place. Visible row
   previews are decoded on a worker from the indexed revision. The source limit is 512 MiB.
@@ -449,7 +485,8 @@ are also available.
   arrows and current/total readout. Like every viewer, the panel stays visible in a window and follows
   pointer activity in full screen. The clickable percentage provides zoom presets, fit, and actual size. The transform button indicates a temporary
   orientation and describes it in its tooltip.
-- `Video` uses the Video and Audio modules for YUV4MPEG2, AVI, ISO-BMFF, and Matroska streams. Its
+- `Video` uses the Video and Audio modules for YUV4MPEG2, AVI, ISO-BMFF, Matroska, IVF, MPEG
+  transport and program streams, and raw H.264, H.265, Motion JPEG and MPEG-1/2 streams. Its
   transport provides play/pause, stop, ten-second seeks, a time-based timeline, elapsed/total time,
   mute, volume, and matching keyboard controls. The options button groups playback settings;
   the track button groups audio and subtitles. The 0.25x-2x playback rate changes pitch, and its
@@ -465,17 +502,21 @@ are also available.
   It indexes packets without decoding the file up front and keeps bounded picture and audio
   queues alongside codec reference buffers.
   A-B loops, chapter marks, frame export and ISO-BMFF and AVC color declarations are available.
-  AVI accepts Motion JPEG, MPEG-4 Part 2, or uncompressed picture tracks and integer PCM or MPEG Layer III sound.
-  MP4, M4V, and MOV accept Motion JPEG, H.264, H.265, or VP9 picture tracks and AAC-LC mono/stereo
-  sound. MKV and WebM accept H.264, H.265, MPEG-4 Part 2, VP8, or VP9 pictures (RGB
-  VP9 and AV1 streams are not decoded) and every AAC-LC, AC-3, independent
-  E-AC-3, DTS Core, FLAC, MPEG Layer III, Vorbis, or Opus track, chosen among the options when
-  several are present. The decoded run-ahead targets a 64 MiB budget, with a two-picture floor for
-  high-resolution streams.
+  AVI accepts Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, or uncompressed picture
+  tracks and integer PCM or MPEG Layer II or III sound.
+  MP4, M4V, and MOV accept Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, or
+  ProRes picture tracks and AAC-LC, AC-3, or MPEG Layer II or III sound. MKV and WebM accept H.264,
+  H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8, VP9, or AV1 pictures and every
+  AAC-LC, AC-3, independent
+  E-AC-3, DTS Core, FLAC, MPEG Layer II or III, Vorbis, or Opus track, chosen among the options when
+  several are present. Transport streams carry H.264, H.265, MPEG-1, or MPEG-2 pictures; program
+  streams carry MPEG-1 or MPEG-2. The decoded run-ahead targets a 64 MiB budget, with a two-picture
+  floor for high-resolution streams.
   The output-device sample cursor is the master clock: slow picture decoding drops to a clean
   video sync frame without moving or stretching sound.
-- `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), FLAC, MP3, AAC, AC-3, E-AC-3, DTS,
-  Ogg FLAC, Ogg Vorbis, and Opus files, and plays audio-only MPEG-4 (`.m4a`, `.m4b`) and Matroska
+- `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), AIFF, FLAC, MP3, MPEG
+  Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, and Opus files, and plays
+  audio-only MPEG-4 (`.m4a`, `.m4b`) and Matroska
   (`.mka`) through the video demuxers. A Matroska or WebM file with a decodable sound track and
   an unsupported picture track opens in Sound, which names the unavailable picture codec and
   offers the playable audio tracks. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and
@@ -536,7 +577,7 @@ are also available.
   and Apple Mail `.emlx` messages, Outlook `.msg` messages, TNEF streams such as `winmail.dat`,
   XPS, Visio VSDX, Project MSPDI, and Swag Chunk Containers. A mail message shows its envelope,
   plain text and attachments, never its HTML, remote resources or attachment content; for Outlook
-  and TNEF files they come from the MAPI properties and the `.msg` mini stream. Extract Attachments… (the
+  and TNEF files they come from the MAPI properties and the `.msg` mini stream. Extract Attachmentsâ€¦ (the
   structure menu, or `scope.binary.extractAttachments --folder <path>`) writes the decoded attachments of any
   of these messages, up to 256 files and 64 MiB, into a folder: a file already there is kept, and two
   attachments of one name are numbered. Unknown files still receive signature, size, and entropy
@@ -553,9 +594,9 @@ are also available.
   fixed-width font. Its
   reading line reports the caret or selection bounds and length in hexadecimal and decimal, the
   active value, and whole-file percentage; its tooltip retains the complete line. The inspector
-  shows the same bytes as signed, unsigned, hexadecimal, binary, octal, boolean, `f16`/`f32`/`f64`,
-  dotted IPv4, ULEB128/SLEB128, and printable readings; the commands lens copies either the main
-  value or any individual reading.
+  shows the same bytes as signed and unsigned integers, `f16`/`f32`/`f64`, ULEB128/SLEB128, packed
+  BCD, FAT date and time, `FILETIME`, IPv4 and IPv6 addresses, RGBA8, and GUID readings; the
+  commands lens copies either the main value or any individual reading.
   Go To accepts hexadecimal, `0d` decimal, percentages, `caret`, `filesize`,
   `bookmark` and `base` origins, arithmetic with parentheses, and `align(value, boundary)`. The
   leading `+` or `-` remains caret-relative. Set `base` from the commands lens; it maps a virtual

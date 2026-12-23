@@ -129,6 +129,11 @@ in the `compiler.*` files.
   loops. On 21 kernels written in Swag and compiled by both, without safety checks, the geometric mean
   of the run times is 1.03 times that of `swc`, on a shared machine. The largest gaps were a recursive
   `fib` at 1.17, a matrix product at 1.15 and a quicksort at 1.12.
+- Evidence: 637 sources of `bin/unittests` built together into a test executable, 1.57 MB of text, took
+  one thread 0.35 s in release and 0.29 s in devmode with `swcs`, against 5.9 s and 6.9 s with `swc`, on
+  a shared machine. The peak memory was 64 MB against 186 MB. `swc` also compiles its runtime, which
+  takes 0.6 s to 0.8 s of its time, and runs its sanity analysis. The executable of `swcs` is 1.7 times
+  as large, because it keeps the functions that nothing calls.
 - Next: run `bench/codegen-benchmark` on both compilers and take the largest gap first. Port the
   transformation that closes it, not the pass that contains it.
 - Done when: each program of `bench/codegen-benchmark` runs within 10% of the time of the C++

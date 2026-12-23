@@ -229,6 +229,14 @@ private impl IndexSimplifier
             }
         }
 
+        // The loop goes on while the test holds.
+        let last   = function.terminatorOf(step.block)
+        let header = graph.loops[graph.loopOf[step.block]].header
+        if last.op != .Branch or last.a != header or last.b == header
+        {
+            return Unbounded
+        }
+
         // The step is `value = value + growth`, in one instruction or two.
         var sum   = function.code[step.at]
         var sumAt = step.at
@@ -245,7 +253,6 @@ private impl IndexSimplifier
         }
 
         // The test that ends the loop comes after, on the new value, by either of its names.
-        let last = function.terminatorOf(step.block)
         let test = .definitionOf(function, last.dst)
         var growth: u64
         if sum.op != .Add or

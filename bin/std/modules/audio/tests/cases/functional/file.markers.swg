@@ -90,6 +90,10 @@ private func samplerChunk(loops: [..] const u32)->Array!{u8}
     }
 
     addChunk(ref chunks, "cue ", cues.toSlice(), false)
+    list.clear()
+    list.add(cast([..] const u8, "adtl"))
+    addChunk(ref list, "note", [7_u8, 0, 0, 0, 'l'_u8, 'o'_u8, 'w'_u8], false)
+    addChunk(ref chunks, "list", list.toSlice(), false)     // As some recorders name it.
     chunks.add(samplerChunk([5_u32, 0, 1, 3, 0, 0, 6, 1, 0, 0, 0, 3, 7, 2, 0, 1, 0, 1, 8, 40, 0, 1, 0, 1]).toSlice())
 
     let result = expect readMarkers(chunks.toSlice(), false)
@@ -97,7 +101,7 @@ private func samplerChunk(loops: [..] const u32)->Array!{u8}
     Swag.require(result.markers[0].id == 7 and
                  result.markers[0].position == 1 and
                  result.markers[0].label == "Verse")
-    Swag.require(not result.markers[0].frameCount and result.markers[0].note.isEmpty())
+    Swag.require(not result.markers[0].frameCount and result.markers[0].note == "low")
     Swag.require(result.markers[1].id == 9 and
                  result.markers[1].position == 1 and
                  result.markers[1].label == "Été")

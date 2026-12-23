@@ -17,20 +17,11 @@ enum IdFlags: u8
     Live
 }
 
-// How a function returns, which decides how it is inlined.
-enum ReturnForm: u8
-{
-    Never
-    Single      // The last instruction, and no other.
-    Several     // Several returns, none inside of a loop or a switch.
-    Nested      // A return that no inlined code can express.
-}
-
 // What callers need to know about a function that has been optimized.
 struct FunctionSummary
 {
     visited:     bool
-    returns:     ReturnForm
+    returnsOnce: bool     // It returns in one place, the last one, outside of any loop or switch.
     terminates:  bool     // It can discard the fragment.
     simple:      bool     // It has one block.
     size:        u32      // Instructions.
@@ -211,8 +202,8 @@ impl Optimizer
 
         // The words are not in the order the steps rely on.
         sizes.restore(.code)
-        .summaries[function].returns = .Nested
-        .summaries[function].size    = Swag.U32.Max
+        .summaries[function].returnsOnce = false
+        .summaries[function].size        = Swag.U32.Max
     }
 
     // Keeps what the entry point still calls.

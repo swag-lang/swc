@@ -382,6 +382,30 @@ private func flacOverflowingLinearAdditionFrame()->Array!{u8}
     return frame
 }
 
+// Every sample is 16,383 times the one before.
+private func flacGrowingLinearFrame()->Array!{u8}
+{
+    var frame: Array!{u8}
+    frame.add([0xFF_u8, 0xF9, 0x60, 0, 0, 5])
+    frame.add(flacTestHeaderCrc8(frame.toSlice()))
+
+    var bitCount = frame.count * 8
+    flacTestAppendBits(ref frame, ref bitCount, 0x40, 8)     // Order-one linear predictor.
+    flacTestAppendBits(ref frame, ref bitCount, 0x7FFF_FFFF, 32)
+    flacTestAppendBits(ref frame, ref bitCount, 14, 4)     // Fifteen-bit coefficients.
+    flacTestAppendBits(ref frame, ref bitCount, 0, 5)      // No prediction shift.
+    flacTestAppendBits(ref frame, ref bitCount, 0x3FFF, 15)
+    flacTestAppendBits(ref frame, ref bitCount, 0, 10)       // Rice coding, one partition, parameter 0.
+    flacTestAppendBits(ref frame, ref bitCount, 0x1F, 5)     // Zero residuals.
+    while bitCount & 7
+    {
+        flacTestAppendBits(ref frame, ref bitCount, 0, 1)
+    }
+
+    frame.addBigEndian(Flac.frameCrc16(frame.toSlice()))
+    return frame
+}
+
 private func flac24BitStereoTestFrame()->Array!{u8}
 {
     let left:  [6] s32 = [0x007FFFFF, 0x007FFF00, 0x00000100, 0, -0x00000100, -0x00800000]
@@ -881,6 +905,19 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     var decoded: [6] s16
     let frame = flacOverflowingLinearAdditionFrame()
     requireError(try decoder.decodePacket(cast([*] void, ref decoded[0]), 6 * #sizeof(s16), frame.toSlice()), InvalidFormatError)
+}
+
+// Predicted samples cannot grow until the sum of the next prediction overflows.
+#test
+{
+    var codec:   Flac.Codec
+    let decoder: IPacketCodec = ref codec
+    let config = flacLinearOverflowTestConfig(6)
+    expect decoder.initialize(config.toSlice(), 48_000, 1)
+
+    var decoded: [6] s16
+    let frame = flacGrowingLinearFrame()
+    requireError(try decoder.decodePacket(ref decoded[0], #sizeof(decoded), frame.toSlice()), InvalidFormatError)
 }
 
 // 0xFE is FLAC's seven-byte number prefix; 0xFF is reserved and rejected.

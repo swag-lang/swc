@@ -148,7 +148,9 @@ impl AvcParser
         let isIntra = slice.header.type == H264.SliceTypeI
         if .isStarted and H264.samePicture(.slice, slice.header, .isReference, isReference)
         {
-            current.isSync = current.isSync and isIntra
+            // The second field may predict from the first one.
+            let isInFirstField = .awaitsField or slice.header.structure == H264.StructureFrame
+            current.isSync = current.isSync and (isIntra or not isInFirstField)
             return .Part
         }
 

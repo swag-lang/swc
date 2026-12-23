@@ -1044,6 +1044,8 @@ artwork or image data; these generated fixtures are covered by this repository's
   `cfe6197524baa6adb1b22e1b936e9181f63e9f3b95ab7ebb37d2ff8942a95217`
 - `psd/imageset-layers-0.psd` SHA-256
   `d76ff457b41cfe93cfd3e565758c7c3c1fbc4148d9b7cd27eb47672c3f9628cc`
+- `psd/layers-masks.psd` (procedural layers with masks, copied from the Pixel corpus) SHA-256
+  `ac5e514a296da6bc4ab91551f95f916dca460e06067d90930977ff2086c0c8e4`
 - `exr/imageset-parts.exr` SHA-256
   `d0c74f53fa0e890be2c3e44ae97c6fcd723dee9d1f3af8b4c10ad6c28096ebf7`
 

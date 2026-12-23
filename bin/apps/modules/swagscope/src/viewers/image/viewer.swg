@@ -83,6 +83,9 @@ private func imageItemDescription(info: *const ImageFrameInfo, index, count: s32
     case .Layer:
         result += Format.toString(" · %", Format.toString(texts().ui_ItemLayer, info.layer))
 
+    case .Mask:
+        result += Format.toString(" · %", Format.toString(texts().ui_ItemMask, info.layer))
+
     case .Texture:
         result += Format.toString(" · %", Format.toString(texts().ui_ItemLevel, info.level))
         if info.layer
@@ -106,6 +109,7 @@ private func imageItemDescription(info: *const ImageFrameInfo, index, count: s32
         result += Format.toString(" · %", info.name)
     }
 
+    result += layerStateText(info)
     return result
 }
 
@@ -862,11 +866,17 @@ impl Panel
             }
         }
 
+        if info.kind == .Mask
+        {
+            result += Format.toString(" · %", Format.toString(texts().ui_ItemMask, info.layer))
+        }
+
         if not info.name.isEmpty()
         {
             result += Format.toString(" · %", info.name)
         }
 
+        result += layerStateText(info)
         return result
     }
 

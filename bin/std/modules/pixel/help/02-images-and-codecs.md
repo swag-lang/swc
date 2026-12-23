@@ -325,7 +325,7 @@ for index in reader.info.frames.count
 | DDS/KTX2/KTX/PVR | Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats |
 | ASTC | Slices of a texture file with two-dimensional blocks |
 | OpenEXR | Each part's layers, views, remaining channels, and mipmap or ripmap levels |
-| PSD | The composite followed by nonempty raster layers; layer effects and masks are not rendered |
+| PSD | The composite, then each nonempty raster layer and its masks; nothing is blended |
 | Other registered codecs | One representative image, without an additional interface requirement |
 
 Animation reads return complete canvases in `RGBA8`, or `RGBA16` for 16-bit PNG.
@@ -459,8 +459,16 @@ samples. A two-channel signed or EAC texture stores its channels in red and gree
 The PSD decoder imports the flattened composite of PSD and PSB files, and [[Pixel.ImageReader]]
 also indexes their raster layers. It reads bitmap, grayscale, duotone, indexed, RGB, CMYK and Lab
 documents in raw, PackBits or ZIP form. Grayscale and RGB keep 8-, 16- and 32-bit samples. CMYK
-converts without its embedded profile, and duotone shows its gray plane. An optional alpha channel is
-retained. Multichannel documents are rejected; layer effects and masks are not rendered.
+follows the lookup table of an embedded profile, with the relative colorimetric intent, and converts
+by plain arithmetic without one. Duotone shows its gray plane. Multichannel documents are rejected.
+
+The composite keeps its merged transparency, and drops saved selections and spot colors. Gray and RGB
+composites of 8 and 16 bits lose the white that Photoshop mixes into translucent pixels.
+
+Layers and masks decode as stored. Each mask is an [[Pixel.ImageFrameKind.Mask]] frame after its
+layer, with its own rectangle. A layer that also has a vector mask stores two: the joined mask, then
+the user mask alone. [[Pixel.ImageLayerState]] gives the visibility, opacity, blend mode, clipping and
+mask rules, and tells which layers have effects or mask adjustments that decoding leaves out.
 
 ## Encoding options
 

@@ -587,6 +587,11 @@ private impl Allocator
             {
                 interval.hintReg = reg
                 interval.atEntry = true
+                if reg != NoReg
+                {
+                    // In memory, it would have to be stored first.
+                    interval.cost += 1
+                }
             }
         }
     }

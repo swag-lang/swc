@@ -66,7 +66,7 @@ public struct GlyphDesc
     public
     {
         uv:         Math.Rectangle     // Normalized texture coordinates in the atlas.
-        atlasIndex: s32 = -1           // Atlas page containing the glyph, or `-1` when it has no bitmap.
+        atlasIndex: s32 = -1           // Atlas page containing the glyph, or `-1` when it has no bitmap or was only measured.
         glyphIndex: u32                // Typeface glyph index, used for kerning lookups.
         advanceX:   f32                // Horizontal pen advance in reference-size pixels.
         advanceY:   f32                // Vertical pen advance in reference-size pixels.
@@ -544,6 +544,13 @@ public impl Font
     // Returns the descriptor of a glyph index of this font's typeface, in reference-size pixels.
     mtd getGlyphDescByIndex(glyphIndex: u32)->*const GlyphDesc => .cache.getGlyphDescByIndex(glyphIndex)
 
+    // Returns the descriptor of a glyph index with its metrics, whether or not it was ever drawn.
+    //
+    // It is the descriptor [[Pixel.Font.getGlyphDescByIndex]] returns, except that a distance-field
+    // glyph gets its `uv` and `atlasIndex` only once something draws it. A field costs far more
+    // than the metrics, and an automatic font measures many glyphs it then draws as bitmaps.
+    mtd getGlyphMetrics(glyphIndex: u32)->*const GlyphDesc => .cache.getGlyphMetrics(glyphIndex)
+
     // Returns a glyph's horizontal advance in the font cache's reference-size pixels.
     // Loads the metrics without allocating an atlas or generating bitmap coverage.
     mtd referenceGlyphAdvance(glyphIndex: u32)->f32 fail
@@ -705,6 +712,35 @@ impl GlyphCache
     // rasterization, returned for every position.
     mtd getGlyphDescByIndex(glyphIndex: u32, subpixel: u32 = 0)->*const GlyphDesc
     {
+        let desc = .getGlyphMetrics(glyphIndex, subpixel)
+        .requireInk(desc)
+        return desc
+    }
+
+    // Puts a glyph that was only measured in the atlas, before a draw samples it.
+    mtd requireInk(desc: *const GlyphDesc)
+    {
+        if desc.atlasIndex >= 0 or desc.width == 0 or desc.height == 0
+        {
+            return
+        }
+
+        // Only a distance-field glyph, which has a single position, waits for its ink.
+        let entry = .glyphRef.tryFind(desc.glyphIndex)
+        if entry
+        {
+            Sync.scopedLock(ref .typeFace.glyphMutex)
+            discard catch .renderGlyphBitmapLocked(desc.glyphIndex, 0)
+            .storeBitmapLocked(entry.value)
+        }
+    }
+
+    // Returns the descriptor of a glyph index, measured at the reference size on first use.
+    //
+    // A bitmap glyph is rasterized at once. A distance field is left to
+    // [[Pixel.GlyphCache.requireInk]].
+    mtd getGlyphMetrics(glyphIndex: u32, subpixel: u32 = 0)->*const GlyphDesc
+    {
         let position = .renderMode == .Msdf ? 0 : subpixel % SubpixelPositions
         let key      = glyphIndex | (position << 28)
         let entry    = .glyphRef.tryFind(key)
@@ -716,9 +752,43 @@ impl GlyphCache
         // Separate renderer caches share one mutable face. Keep its slot stable through
         // rasterization, the atlas copy and the metrics read; a render-only lock is too short.
         Sync.scopedLock(ref .typeFace.glyphMutex)
-        let bpp = .renderMode.bytesPerPixel()
-        discard catch .renderGlyphBitmapLocked(glyphIndex, position)
+        let glyph = ref .typeFace.face.glyph
+        let refr  = Memory.new!{GlyphDesc}()
+        .glyphRef.add(key, refr)
+        refr.cache      = me
+        refr.glyphIndex = glyphIndex
+        if .renderMode.isDistanceField()
+        {
+            let field = catch .typeFace.measureGlyphMsdfByIndexLocked(glyphIndex, .refSize, .spread, .forceBold, .forceItalic) orelse {0, 0, 0, 0}
+            refr.width  = field.width
+            refr.height = field.rows
+            refr.shiftX = field.left
+            refr.shiftY = field.top
+        }
+        else
+        {
+            discard catch .renderGlyphBitmapLocked(glyphIndex, position)
+            refr.width  = glyph.bitmap.width
+            refr.height = glyph.bitmap.rows
+            refr.shiftX = glyph.bitmapLeft
+            refr.shiftY = glyph.bitmapTop
+            .storeBitmapLocked(refr)
+        }
+
+        refr.advanceX = glyph.advance.x / 64.0
+        refr.advanceY = glyph.advance.y / 64.0
+        return refr
+    }
+
+    // Copies the bitmap the typeface has just rendered into the atlas, and tells `refr` where it is.
+    private mtd storeBitmapLocked(refr: *GlyphDesc)
+    {
+        let bpp    = .renderMode.bytesPerPixel()
         let bmpRef = ref .typeFace.face.glyph.bitmap
+        if bmpRef.width == 0 or bmpRef.rows == 0
+        {
+            return
+        }
 
         // Glyph width in bytes (atlas columns are measured in bytes, rows in pixels)
         let rowBytes = bmpRef.width * bpp
@@ -791,21 +861,6 @@ impl GlyphCache
             buffer -= ca.width
         }
 
-        // Setup GlyphDesc
-        let refr = Memory.new!{GlyphDesc}()
-        .glyphRef.add(key, refr)
-        refr.cache = me
-
-        refr.width  = bmpRef.width
-        refr.height = bmpRef.rows
-
-        let glyph = .typeFace.face.glyph
-        refr.glyphIndex = glyphIndex
-        refr.advanceX   = glyph.advance.x / 64.0
-        refr.advanceY   = glyph.advance.y / 64.0
-        refr.shiftX     = glyph.bitmapLeft
-        refr.shiftY     = glyph.bitmapTop
-
         // 'x' and the atlas width are measured in bytes; both numerator and
         // denominator carry the bpp factor, so the resulting uv stays correct.
         let widthf  = cast(f32, ca.width)
@@ -819,7 +874,5 @@ impl GlyphCache
 
         ca.markDirty(cast(u32, x) / bpp, ca.height - cast(u32, y) - bmpRef.rows, bmpRef.width, bmpRef.rows)
         .dirty = .dirty or ca.dirty
-
-        return refr
     }
 }

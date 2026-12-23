@@ -23,6 +23,30 @@ Floating-point results follow `Core.Math` and the selected compiler configuratio
 operations belong to Core. SoftGpu tests exercise math only through its image, interpreter and
 raster contracts.
 
+## Widths and subgroups
+
+The register layout gives a component of 8, 16 or 32 bits one word and a component of 64 bits two.
+Buffers keep the bytes of their explicit layout. A module that declares only 32-bit types decodes
+into the same instructions as if the other widths did not exist; the rest go through `Ins.Typed`,
+see `softgpu/spirv/typed.swg`.
+
+- An integer wraps to its width. A conversion from a float cuts towards zero.
+- A 16-bit float computes in 32 bits and rounds once, to nearest even. That is the exact rounding of
+  `+`, `-`, `*`, `/`, `sqrt` and `fma`, see `softgpu/spirv/half.swg`; a function of several steps
+  rounds at its end only.
+- A 64-bit float rounds each operation to nearest even.
+- Both keep subnormals, and give one quiet NaN.
+
+A subgroup has 4 invocations in every stage. It is the quad of a fragment shader. In a workgroup it
+is a run of consecutive local indices, and the last one is partial when the size of the group is not a
+multiple of 4. A vertex is alone. Since a quad is a whole subgroup, quad operations need no other rule.
+
+An operation gathers the invocations that execute the same instance of it: the same instruction, call
+and iteration of each loop. A module that uses subgroups counts its iterations, and the scheduler
+releases the invocations that are the furthest behind first. Helper invocations get results without
+taking part, except in shuffles, broadcasts and quad operations that read them. The rules are in
+`softgpu/spirv/subgroups.swg`.
+
 ## Undefined operations
 
 A GPU may give any result for an operation that SPIR-V leaves undefined, so a CPU picture that rests

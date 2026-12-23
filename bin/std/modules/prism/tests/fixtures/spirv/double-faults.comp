@@ -1,0 +1,22 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+// Undefined operations on 64-bit floats, each chosen by a push constant.
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 1) buffer Out { double r[]; } outb;
+layout(push_constant) uniform Push { uint which; float x; } push;
+void main()
+{
+    double x = double(push.x), unset, v = 0.0lf;
+    if (push.x == 77.0) unset = 1.0lf;
+    switch (push.which)
+    {
+    case 0u: v = sqrt(x); break;
+    case 1u: v = double(int(x)); break;
+    case 2u: v = unset + x; break;
+    case 3u: v = clamp(x, 1.0lf, 0.5lf * x); break;
+    case 4u: if (unset > x) v = 1.0lf; break;
+    case 5u: v = determinant(inverse(dmat2(x, 1.0lf, 4.0lf, 2.0lf))); break;
+    case 6u: v = dvec2(unset, x).y; break;
+    }
+    outb.r[0] = v;
+}

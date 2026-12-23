@@ -1,0 +1,107 @@
+; Modf and Frexp of 16 and 64-bit floats with a pointer for their second result, which glslang does
+; not write any more. The input is the bits of a 64-bit float.
+               OpCapability Shader
+               OpCapability Float16
+               OpCapability Float64
+        %ext = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %in %out %half2
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %words ArrayStride 4
+               OpDecorate %Block Block
+               OpMemberDecorate %Block 0 Offset 0
+               OpDecorate %in DescriptorSet 0
+               OpDecorate %in Binding 0
+               OpDecorate %out DescriptorSet 0
+               OpDecorate %out Binding 1
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+        %int = OpTypeInt 32 1
+      %uvec2 = OpTypeVector %uint 2
+      %ivec2 = OpTypeVector %int 2
+     %double = OpTypeFloat 64
+       %half = OpTypeFloat 16
+    %halfvec = OpTypeVector %half 2
+         %u0 = OpConstant %uint 0
+         %u1 = OpConstant %uint 1
+         %u2 = OpConstant %uint 2
+         %u3 = OpConstant %uint 3
+         %u4 = OpConstant %uint 4
+         %u5 = OpConstant %uint 5
+         %u6 = OpConstant %uint 6
+         %u7 = OpConstant %uint 7
+         %u8 = OpConstant %uint 8
+         %u9 = OpConstant %uint 9
+        %u10 = OpConstant %uint 10
+      %words = OpTypeRuntimeArray %uint
+      %Block = OpTypeStruct %words
+     %ptrBlk = OpTypePointer StorageBuffer %Block
+     %ptrInt = OpTypePointer StorageBuffer %uint
+     %ptrDbl = OpTypePointer Function %double
+     %ptrExp = OpTypePointer Function %int
+    %ptrExp2 = OpTypePointer Function %ivec2
+    %ptrHalf = OpTypePointer Private %halfvec
+         %in = OpVariable %ptrBlk StorageBuffer
+        %out = OpVariable %ptrBlk StorageBuffer
+      %half2 = OpVariable %ptrHalf Private
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+      %whole = OpVariable %ptrDbl Function
+        %exp = OpVariable %ptrExp Function
+       %exp2 = OpVariable %ptrExp2 Function
+         %i0 = OpAccessChain %ptrInt %in %u0 %u0
+         %i1 = OpAccessChain %ptrInt %in %u0 %u1
+         %w0 = OpLoad %uint %i0
+         %w1 = OpLoad %uint %i1
+       %pair = OpCompositeConstruct %uvec2 %w0 %w1
+          %x = OpBitcast %double %pair
+          %h = OpFConvert %half %x
+         %hv = OpCompositeConstruct %halfvec %h %h
+         %f0 = OpExtInst %double %ext Modf %x %whole
+         %f1 = OpExtInst %double %ext Frexp %x %exp
+         %f2 = OpExtInst %halfvec %ext Modf %hv %half2
+         %f3 = OpExtInst %halfvec %ext Frexp %hv %exp2
+         %r0 = OpBitcast %uvec2 %f0
+         %l1 = OpLoad %double %whole
+         %r1 = OpBitcast %uvec2 %l1
+         %r2 = OpBitcast %uvec2 %f1
+         %l3 = OpLoad %int %exp
+         %r3 = OpBitcast %uint %l3
+         %r4 = OpBitcast %uint %f2
+         %l5 = OpLoad %halfvec %half2
+         %r5 = OpBitcast %uint %l5
+         %r6 = OpBitcast %uint %f3
+         %l7 = OpLoad %ivec2 %exp2
+         %e7 = OpCompositeExtract %int %l7 1
+         %r7 = OpBitcast %uint %e7
+       %r0x = OpCompositeExtract %uint %r0 0
+       %r0y = OpCompositeExtract %uint %r0 1
+       %r1x = OpCompositeExtract %uint %r1 0
+       %r1y = OpCompositeExtract %uint %r1 1
+       %r2x = OpCompositeExtract %uint %r2 0
+       %r2y = OpCompositeExtract %uint %r2 1
+         %o0 = OpAccessChain %ptrInt %out %u0 %u0
+         %o1 = OpAccessChain %ptrInt %out %u0 %u1
+         %o2 = OpAccessChain %ptrInt %out %u0 %u2
+         %o3 = OpAccessChain %ptrInt %out %u0 %u3
+         %o4 = OpAccessChain %ptrInt %out %u0 %u4
+         %o5 = OpAccessChain %ptrInt %out %u0 %u5
+         %o6 = OpAccessChain %ptrInt %out %u0 %u6
+         %o7 = OpAccessChain %ptrInt %out %u0 %u7
+         %o8 = OpAccessChain %ptrInt %out %u0 %u8
+         %o9 = OpAccessChain %ptrInt %out %u0 %u9
+        %o10 = OpAccessChain %ptrInt %out %u0 %u10
+               OpStore %o0 %r0x
+               OpStore %o1 %r0y
+               OpStore %o2 %r1x
+               OpStore %o3 %r1y
+               OpStore %o4 %r2x
+               OpStore %o5 %r2y
+               OpStore %o6 %r3
+               OpStore %o7 %r4
+               OpStore %o8 %r5
+               OpStore %o9 %r6
+               OpStore %o10 %r7
+               OpReturn
+               OpFunctionEnd

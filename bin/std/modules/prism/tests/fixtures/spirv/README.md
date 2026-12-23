@@ -34,6 +34,13 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     glslangValidator -V --target-env vulkan1.3 -S comp  half-storage.comp    -o half-storage.spv
     glslangValidator -g -V --target-env vulkan1.3 -S comp  half-faults.comp     -o half-faults.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  row-major.comp       -o row-major.spv
+    glslangValidator -V --target-env vulkan1.3 -S vert  subgroups.vert         -o subgroups-vert.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  double.comp          -o double.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  double-storage.comp  -o double-storage.spv
+    glslangValidator -V --target-env vulkan1.3 -S frag  double.frag          -o double-frag.spv
+    glslangValidator -g -V --target-env vulkan1.3 -S comp  double-faults.comp  -o double-faults.spv
+    spirv-as --target-env vulkan1.3 double-refused.spvasm  -o double-refused.spv
+    spirv-as --target-env vulkan1.3 split.spvasm           -o split.spv
     glslangValidator -g -V --target-env vulkan1.3 -S comp  faults.comp   -o faults-comp.spv
     glslangValidator -g -V --target-env vulkan1.3 -S frag  faults.frag   -o faults-frag.spv
 
@@ -67,10 +74,18 @@ layout in each kind of buffer, and what a checked module reports. The expected b
 reference with exact fractions.
 [16-bit float tests](../../cases/functional/softgpu/spirv.half.swg)
 
+The `double` fixtures do the same for 64-bit floats, with the subgroup operations on 16 and 64-bit
+floats. `split.spvasm` holds the forms of modf and frexp that write through a pointer.
+[64-bit float tests](../../cases/functional/softgpu/spirv.double.swg)
+
 `row-major.comp` reads and writes columns of row-major matrices through pointers.
 [Row-major tests](../../cases/functional/softgpu/spirv.rowmajor.swg)
 
 The `faults` fixtures run undefined operations, each alone and behind a guard. They keep their debug
 information, so a fault has its line. [Fault tests](../../cases/functional/softgpu/spirv.faults.swg)
 
-Known rejections: ray query compute shaders (capability RayQueryKHR) and mesh/task stages.
+Known rejections: ray query compute shaders (capability RayQueryKHR) and mesh/task stages. On types
+that are not 32-bit wide: inputs and outputs of 16 bits (StorageInputOutput16), workgroup blocks with
+8 or 16-bit members, atomics on 8 and 16 bits, a switch on 64 bits, images, bit field and bit scan
+functions, and any float rounding but to nearest even with subnormals. For subgroups: a cluster of
+more than 4 invocations, and the older ballot and vote extensions.

@@ -1,0 +1,16 @@
+; The sine of a 64-bit float, which GLSL.std.450 does not define.
+               OpCapability Shader
+               OpCapability Float64
+        %ext = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpExecutionMode %main LocalSize 1 1 1
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+     %double = OpTypeFloat 64
+          %a = OpConstant %double 3
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+          %r = OpExtInst %double %ext Sin %a
+               OpReturn
+               OpFunctionEnd

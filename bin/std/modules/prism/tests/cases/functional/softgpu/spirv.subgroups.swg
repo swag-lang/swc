@@ -237,6 +237,21 @@ using Swag, Core
     }
 }
 
+// A vertex is alone in a subgroup of the same size.
+#test
+{
+    var module = loadCheckedModule("subgroups-vert.spv")
+    var binds  = TestBindings{}
+    var inputs:  SoftGpu.Spirv.VertexInputs
+    var outputs: SoftGpu.Spirv.VertexOutputs
+    module.runVertex(unwrap module.entry("main"), ref binds, ref inputs, ref outputs)
+    requireNoFault(ref module)
+    Swag.require(outputs.position[0] == 3)
+    Swag.require(outputs.position[1] == 4)
+    Swag.require(outputs.position[2] == 0)
+    Swag.require(outputs.position[3] == 1)
+}
+
 // Runs case `which` of `subgroups-faults.comp` over one subgroup, and returns the message of its only
 // fault, or an empty text.
 func subgroupFault(which, k: u32, loc: Swag.SourceCodeLocation = #callerlocation)->String

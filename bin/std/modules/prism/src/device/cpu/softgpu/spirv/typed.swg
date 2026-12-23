@@ -14,14 +14,17 @@ using Swag, Core
 #[Swag.Incomplete]
 enum TypedFamily: u32
 {
-    Narrow          // `[sub, bits, d, a, b, lanes, bStride]`, see narrow.swg.
-    Convert         // `[source kind, destination kind, d, a, lanes]`.
-    Repack          // `[d, a, source bits, source lanes, destination bits, destination lanes]`.
-    ExtractWide     // `[d, v, index, n]`: a component of 64 bits.
-    InsertWide      // `[d, v, c, index, n]`: a component of 64 bits.
-    LoopCount       // `[slot, loops]`: counts an iteration, and clears the counters of the loops inside.
-    LoopReset       // `[slot, loops]`: clears the counters of the loops of a function.
-    HalfFma         // `[d, a, b, c, lanes]`, see half.swg.
+    Narrow             // `[sub, bits, d, a, b, lanes, bStride]`, see narrow.swg.
+    Convert            // `[source kind, destination kind, d, a, lanes]`.
+    Repack             // `[d, a, source bits, source lanes, destination bits, destination lanes]`.
+    ExtractWide        // `[d, v, index, n]`: a component of 64 bits.
+    InsertWide         // `[d, v, c, index, n]`: a component of 64 bits.
+    LoopCount          // `[slot, loops]`: counts an iteration, and clears the counters of the loops inside.
+    LoopReset          // `[slot, loops]`: clears the counters of the loops of a function.
+    HalfFma            // `[d, a, b, c, lanes]`, see half.swg.
+    Double             // `[op, d, a, b, lanes, bStep]`, see double.swg.
+    DoubleDot          // `[d, a, b, n]`.
+    DoubleFunction     // `[op, d, second, lanes, a, inputs, b, c]`.
 }
 
 // Position of the first operand of an `Ins.Typed` instruction, after its family.
@@ -145,7 +148,7 @@ impl Decoder
         case .Bool:  return .Bool
         case .Int:   return integerKind(info.bits, info.signed)
         case .Vector, .Matrix: return .scalarKind(info.elem)
-        case .Float: return info.bits == 16 ? .F16 : .F32
+        case .Float: return info.bits == 16 ? .F16 : (info.bits == 64 ? .F64 : .F32)
         default:     return .None
         }
     }
@@ -170,18 +173,6 @@ impl Decoder
     {
         let kind = .scalarKind(type)
         return isNarrowKind(kind) ? word & widthMask(scalarBits(kind)) : word
-    }
-
-    // Reserves words that hold `value` in each of `lanes` components of 64 bits, and returns the first.
-    mtd constant64(value: u64, lanes: u32)->u32
-    {
-        let slot = .alloc(lanes * 2)
-        for i in lanes
-        {
-            set64(.mod.template.storage(), slot + i * 2, value)
-        }
-
-        return slot
     }
 
     // Emits an `Ins.Typed` instruction from its operands.
@@ -283,7 +274,13 @@ impl Decoder
             return true
 
         case SpvOp.Select:
-            return false
+            if .valueKind(.word(at, 4)) != .F64
+            {
+                return false
+            }
+
+            .emitDoubleSelect(at)
+            return true
 
         case SpvOp.Bitcast:
             return .emitRepack(.word(at, 2), .word(at, 3))
@@ -340,6 +337,12 @@ impl Decoder
             return true
         }
 
+        if kind == .F64
+        {
+            try .emitDouble(at, opcode)
+            return true
+        }
+
         // The amount of a shift has its own width.
         let shift = opcode == SpvOp.ShiftLeftLogical or
                     opcode == SpvOp.ShiftRightLogical or
@@ -377,7 +380,7 @@ impl Decoder
         let src    = .word(at, 3)
         let source = .sourceKind(src, opcode)
         let target = .resultKind(res, opcode)
-        if scalarBits(source) >= 32 and scalarBits(target) >= 32
+        if scalarBits(source) >= 32 and scalarBits(target) >= 32 and source != .F64 and target != .F64
         {
             return false
         }
@@ -448,6 +451,18 @@ impl Decoder
         if kind == .F16
         {
             try .emitHalf(at, len, .ExtInst)
+            return true
+        }
+
+        if kind == .F64
+        {
+            try .emitDoubleFunction(at, len)
+            return true
+        }
+
+        if .word(at, 4) == cast(u32, GlslOp.PackDouble2x32)
+        {
+            .emitCopy(.slotOf(.word(at, 2)), .slotOf(.word(at, 5)), 2)
             return true
         }
 
@@ -538,6 +553,15 @@ func execTyped(mem: [*] u32, rec: [*] u32)
     case TypedFamily.HalfFma:
         execHalfFma(mem, args)
 
+    case TypedFamily.Double:
+        execDouble(mem, args)
+
+    case TypedFamily.DoubleDot:
+        setDouble(mem, args[0], 0, dotDouble(mem, args[1], args[2], args[3]))
+
+    case TypedFamily.DoubleFunction:
+        execDoubleFunction(mem, args)
+
     default:
         break
     }
@@ -592,6 +616,15 @@ impl Machine
             {
                 unset[args[0] + i] = spread(unset[args[1] + i] | unset[args[2] + i] | unset[args[3] + i])
             }
+
+        case TypedFamily.Double:
+            .checkDouble(lane, args)
+
+        case TypedFamily.DoubleDot:
+            fillUnset(unset + args[0], 2, spread(anyUnset(unset, args[1], args[3] * 2) | anyUnset(unset, args[2], args[3] * 2)))
+
+        case TypedFamily.DoubleFunction:
+            .checkDoubleFunction(mod, lane, args)
 
         default:
             break

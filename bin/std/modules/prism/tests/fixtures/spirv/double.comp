@@ -1,0 +1,55 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+// 64-bit floats: each operation on the bits of three operands.
+layout(local_size_x = 6) in;
+struct Case { uvec2 a, b, c; int n; float f; };
+layout(std430, set = 0, binding = 0) readonly buffer In { Case v[]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+const uint PerCase = 141u;
+uint at;
+void put(uint v) { outb.r[at++] = v; }
+void put(int v) { put(uint(v)); }
+void put(bool v) { put(v ? 1u : 0u); }
+void put(uvec2 v) { put(v.x); put(v.y); }
+void put(double v) { put(unpackDouble2x32(v)); }
+void put(dvec2 v) { put(v.x); put(v.y); }
+
+void main()
+{
+    at = gl_GlobalInvocationID.x * PerCase;
+    Case raw = inb.v[gl_GlobalInvocationID.x];
+    double a = packDouble2x32(raw.a), b = packDouble2x32(raw.b), c = packDouble2x32(raw.c);
+    int n = raw.n;
+
+    put(a + b); put(a - b); put(a * b); put(a / b); put(-a); put(fma(a, b, c)); put(sqrt(abs(a)));
+    put(a < b); put(a <= b); put(a > b); put(a >= b); put(a == b); put(a != b); put(isnan(a)); put(isinf(a));
+    put(abs(a)); put(sign(a)); put(floor(a)); put(ceil(a)); put(trunc(a)); put(roundEven(a));
+    put(min(a, b)); put(max(a, b)); put(step(a, b)); put(ldexp(a, min(n, 1024)));
+    int e; put(frexp(a, e)); put(e);
+    bool fits = abs(a) < 128.0lf;
+    double s = fits ? a : 1.0lf;
+    double whole; put(modf(s, whole)); put(whole); put(fract(s));
+
+    // Conversions both ways.
+    put(floatBitsToUint(float(a))); put(double(raw.f)); put(packFloat2x16(f16vec2(float16_t(a), 0.0hf))); put(double(float16_t(raw.f)));
+    put(double(n)); put(double(uint(n))); put(double(int8_t(n)));
+    put(double(int64_t(n) * 0x123456789L)); put(double(uint64_t(int64_t(n)) | 1UL));
+    put(int(s)); put(uint(abs(s))); put(int(int8_t(s))); u32vec2 big = unpack32(int64_t(s * 1e9lf)); put(big.x); put(big.y);
+
+    // Vectors and matrices, whose components are small whole numbers.
+    double k = double(gl_LocalInvocationIndex), one = double(gl_NumWorkGroups.x);
+    dvec3 v = dvec3(k, 1.0lf, 2.0lf) * 3.0lf; put(v.x); put(v.z);
+    put(dot(v, dvec3(1.0lf, 2.0lf, 4.0lf))); put(cross(v, dvec3(0.0lf, 1.0lf, 0.0lf)).z);
+    dmat2x3 m = dmat2x3(k, 1.0lf, 2.0lf, 3.0lf, k, 5.0lf);
+    dvec3 p = m * dvec2(2.0lf, 3.0lf); put(p.x); put(p.y); put(p.z);
+    put((dvec3(1.0lf, 2.0lf, 3.0lf) * m).y); dmat2 t = transpose(m) * m; put(t[1][0]); put(t[1][1]);
+    put(outerProduct(dvec2(k, 2.0lf), dvec3(4.0lf, 5.0lf, 6.0lf))[2][0]); put((m * 2.0lf)[1][2]);
+    dmat4 q = dmat4(2.0lf, 0.0lf, 0.0lf, 1.0lf,  0.0lf, 4.0lf, k, 0.0lf,  0.0lf, 0.0lf, 8.0lf, 0.0lf,  6.0lf, 0.0lf, 0.0lf, 4.0lf);
+    put(determinant(q)); dmat4 r = inverse(q); put(r[0][3]); put(r[1][2]); put(r[3][3]); put(r[3][0]);
+    dmat3 w = dmat3(0.0lf, 2.0lf, 0.0lf,  0.0lf, 0.0lf, 4.0lf,  1.0lf, 0.0lf, k); put(determinant(w)); put(inverse(w)[0][2]);
+    put(length(dvec2(3.0lf * k, 4.0lf * k))); put(distance(dvec3(k), dvec3(k + 2.0lf, k + 2.0lf, k + 1.0lf))); put(normalize(dvec2(-6.0lf, 8.0lf) * (k + 1.0lf)));
+    put(faceforward(v, v, dvec3(1.0lf)).z); put(reflect(dvec2(1.0lf, -k), dvec2(0.0lf, 1.0lf))); put(refract(dvec2(0.0lf, -one), dvec2(0.0lf, one), 0.5lf).y);
+    put(mix(1.0lf, 3.0lf, k * 0.25lf)); put(smoothstep(0.0lf, 4.0lf, k)); put(clamp(k, 1.0lf, 3.0lf)); put(inversesqrt(4.0lf * one));
+    dvec4 u = dvec4(v, 9.0lf).wzyx; u[raw.a.x & 3u] = 7.0lf; put(u[n & 3]); put(any(lessThan(u, dvec4(1.0lf))));
+    put(mix(dvec2(1.0lf, 2.0lf), dvec2(3.0lf, 4.0lf), bvec2(n > 0, n < 0)));
+}

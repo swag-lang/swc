@@ -137,14 +137,13 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.016 — Execute 8, 16 and 64-bit types and subgroups
 
-- Evidence: a language suite of 234 valid shaders has 78 that are refused. 21 of them need
-  `Float64`, about 17 need 8 or 16-bit types, and most of the `Float64` ones are subgroup tests
-  that use every type at once. 14 more need the tessellation or geometry stages.
-- Next: add the integer widths, then `Float16` with one defined rounding, then `Float64`.
-  Define a fixed subgroup size and implement the vote, ballot, arithmetic, shuffle and quad
-  operations on it. Leave tessellation and geometry refused until Prism needs them.
-- Done when: each width and subgroup operation has exact tests with the same bits on Windows and
-  Linux.
+- Evidence: integers of 8 and 16 bits, floats of 16 and 64 bits and every subgroup operation of
+  Vulkan 1.3 run on Linux, with exact tests whose expected bits come from separate references. The
+  same tests have not run on Windows. Still refused on these types: 16-bit inputs and outputs,
+  explicit workgroup layouts of 8 and 16 bits, atomics on 8 and 16 bits, and a switch on 64 bits.
+- Next: run `/softgpu/spirv.` on Windows. Add 16-bit inputs and outputs if a shader of Prism needs
+  them. Leave tessellation and geometry refused until Prism needs them.
+- Done when: the exact tests of each width and subgroup operation pass on Windows and Linux.
 - Related: std.softgpu.001, std.softgpu.002
 
 ### std.softgpu.017 — Compare the interpreter with a second implementation

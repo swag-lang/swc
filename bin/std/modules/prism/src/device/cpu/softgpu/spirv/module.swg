@@ -42,8 +42,9 @@ public impl Module
     //
     // Parsing fails with a message that names the unsupported opcode, capability or feature, so a
     // module never fails while it runs. Only the instructions of GLSL 4.50 shaders compiled for
-    // Vulkan are decoded: 32-bit scalars, vectors, matrices, arrays and structs, the Shader
-    // capability and the GLSL.std.450 extended instructions.
+    // Vulkan are decoded: integers of 8 to 64 bits and floats of 16 to 64 bits, their vectors,
+    // matrices, arrays and structs, the Shader capability, the GLSL.std.450 extended instructions and
+    // the subgroup operations, on subgroups of 4 invocations.
     //
     // A `checked` module reports the undefined operations that it runs in
     // [[Prism.SoftGpu.Spirv.Module.faults]]. Its results are the same, and it runs several times slower.

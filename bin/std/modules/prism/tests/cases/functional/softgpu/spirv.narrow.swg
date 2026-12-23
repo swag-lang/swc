@@ -236,6 +236,20 @@ func narrowFault(which, a, b: u32, loc: Swag.SourceCodeLocation = #callerlocatio
     Swag.require(narrowFault(7, 0, 0).isEmpty())
 }
 
+// The same switch on a 64-bit integer, whose literals take two words, is refused.
+#test
+{
+    var words = loadWords("narrow-switch.spv")
+    var at    = 5_u32
+    while (words[at] & 0xFFFF) != 21 or words[at + 2] != 8
+    {
+        at += words[at] >> 16
+    }
+
+    words[at + 2] = 64
+    Swag.require(parseFailure(words.toSlice()).contains("unsupported OpSwitch on a 64-bit integer"))
+}
+
 // What does not run on a narrow width is refused when the module is parsed: a bit reversal, and
 // 16-bit variables between the stages.
 #test

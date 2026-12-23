@@ -1,0 +1,33 @@
+#version 460
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_vote : require
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_subgroup_extended_types_float16 : require
+// 64-bit floats in memory, and subgroup operations on 16 and 64-bit floats.
+layout(local_size_x = 4) in;
+struct S { float f; double a; dvec3 b; dmat2x3 c; double e[2]; };
+layout(std430, set = 0, binding = 0) readonly buffer In { S s; layout(row_major) dmat2x3 d; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { S s; layout(row_major) dmat2x3 d; double r[]; } outb;
+layout(std140, set = 0, binding = 2) uniform Uni { double e[2]; dvec2 v; } uni;
+shared dvec3 kept;
+void main()
+{
+    uint i = gl_LocalInvocationIndex;
+    if (i == 0u)
+    {
+        S s = inb.s;
+        s.a += 1.0lf;
+        outb.s = s;
+        outb.d = inb.d;
+        outb.d[1][2] = s.c[0][1];
+        outb.s.c[1] = inb.d[0];
+        kept = s.b;
+    }
+    barrier();
+    double v = kept[min(i, 2u)] * uni.e[i & 1u] + uni.v.y;
+    outb.r[i] = v;
+    outb.r[4u + i] = subgroupInclusiveAdd(double(i) + 0.5lf);
+    outb.r[8u + i] = subgroupExclusiveMin(-double(i));
+    outb.r[12u + i] = double(subgroupMul(float16_t(i + 1u)));
+    outb.r[16u + i] = subgroupAllEqual(dvec2(1.0lf, double(i))) ? 1.0lf : 2.0lf;
+}

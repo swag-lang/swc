@@ -540,7 +540,7 @@ func findAddressed(body: *Body, before, last: NodeId, depth = 0_u32)
     for i in before + 1 until last
     {
         let node = tree.node(i)
-        var next = depth < 8 ? nextMixin(body, i, 0) : Swag.U64.Max
+        var next = depth < 8 and node.kind == .CallExpr ? nextMixin(body, i, 0) : Swag.U64.Max
         while next != Swag.U64.Max
         {
             // A mixin takes the address of the variables of its caller.

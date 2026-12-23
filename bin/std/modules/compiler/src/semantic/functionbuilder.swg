@@ -6,6 +6,9 @@ using Core
 // Greatest alignment that a stack variable can ask for by itself.
 private const MaxSlotAlign = 16_u32
 
+// Number of values and of instructions that a function has room for at first.
+private const FirstCapacity = 16_u64
+
 // Remembers how far a function was built, to forget what a probe added.
 struct BuilderMark
 {
@@ -242,7 +245,15 @@ impl FunctionBuilder
     }
 
     // Adds a value of type `type`.
-    mtd newValue(type: IrType)->IrValue => .target.addValue(type)
+    mtd newValue(type: IrType)->IrValue
+    {
+        if .target.values.count == 0
+        {
+            .target.values.reserve(FirstCapacity)
+        }
+
+        return .target.addValue(type)
+    }
 
     // Adds an instruction as it is, unless it cannot run.
     mtd emit(inst: IrInst)
@@ -250,6 +261,11 @@ impl FunctionBuilder
         if .isDead
         {
             return
+        }
+
+        if .target.code.count == 0
+        {
+            .target.code.reserve(FirstCapacity)
         }
 
         var located = inst

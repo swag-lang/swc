@@ -127,6 +127,7 @@ func addArguments(body: *Body, site: *CallSite, node: NodeId)
 func addValues(body: *Body, site: *CallSite, list: [..] const u32)
 {
     let tree = body.tree()
+    site.arguments.reserve(site.arguments.count + list.count + 1)
     for child in list
     {
         if tree.kindOf(child) == .NamedArgument and tree.node(child).flags & NodeFlag.ArgumentShorthand == 0
@@ -2082,6 +2083,7 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
     let inMemory = returnsInMemory(body.program, result)
     var storage:   Operand
     var registers: Array!{IrValue}
+    registers.reserve(values.count * 2 + 3)
     body.locate(node)
     if inMemory
     {

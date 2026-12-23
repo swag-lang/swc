@@ -50,6 +50,18 @@ var borrowGlobalValue:  s32
 A temporary is the same story with a shorter life: it dies at the end of the statement
 that built it, so binding a view of one is already too late. Name the owner first.
 
+What the temporary holds dies with it. A field of a call result, and a view that one of its
+methods returns, follow the same rule. Reading through the view inside the statement is fine:
+
+```swag
+let items = ref makeOrder().items           // Error: the order is dropped here...
+let view  = makeOrder().items.toSlice()     // Error: ...and its items with it
+let count = makeOrder().items.count         // Fine: 'count' is a copy
+
+let order = makeOrder()
+let names = order.items.toSlice()           // Fine: 'order' has a name and stays alive
+```
+
 Storage the RUNTIME keeps counts too. 'Swag.setContext' installs a pointer to what it is
 given, so handing it a frame-local context and leaving without putting the previous one
 back is rejected: every later 'Swag.getContext' would read recycled stack. The scoped spelling
@@ -172,6 +184,11 @@ to the allocator — directly, or through any chain of calls — is summarized a
 can move the payload. A method that only reads or assigns fields is not, and a 'const'
 method cannot be. Taking the view again after the change is the fix.
 
+A method that drops elements of that storage counts too, even when the storage stays in
+place. 'removeAt', 'removeBack' and 'clear' end the life of the elements they remove, and the
+next element may take their slot. The rule does not tell one element from another, so a view
+of any element is stale after such a call. Elements that own nothing are not concerned.
+
 ```swag
 var text: String
 text.append("hello")
@@ -179,6 +196,19 @@ text.append("hello")
 let view = text.toString()     // A view into 'text's buffer
 text.append(" world")          // Error: 'append' can move that buffer...
 Console.print(view)            // ...and this reads the old one
+```
+
+The variable of a loop is a view of the element it visits, and so is a variable bound to it.
+Copy the element when it must survive the change:
+
+```swag
+for choice, index in list where choice.key == "hex"
+{
+    let kept = #copy deref choice     // 'let kept = choice' would be another view...
+    list.removeAtOrdered(index)       // ...and this line an error
+    list.insertAt(0, kept)
+    break
+}
 ```
 
 Two things are deliberately not affected. A view of the value ITSELF — a pointer to it, or

@@ -86,6 +86,7 @@ using SemaFrameContextFlags = EnumFlags<SemaFrameContextFlagsE>;
 enum class SemaNarrowFactKind : uint8_t
 {
     NonNull, // the path cannot be null: consumed by the use-site nullability rules
+    Null,    // the path is null: a view it held is gone, consumed by the borrow rules
     NonZero, // the path cannot be zero
     Case,    // the path is a tagged union whose tag is one of 'cases': consumed by payload access
 };

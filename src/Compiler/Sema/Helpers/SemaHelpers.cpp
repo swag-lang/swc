@@ -540,6 +540,7 @@ namespace
         switch (kind)
         {
             case SemaNarrowFactKind::NonNull:
+            case SemaNarrowFactKind::Null:
                 return sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), typeRef).isNullable();
 
             case SemaNarrowFactKind::NonZero:
@@ -609,6 +610,7 @@ namespace
         switch (kind)
         {
             case SemaNarrowFactKind::NonNull:
+            case SemaNarrowFactKind::Null:
                 return narrowOperandIsNullLiteral(sema, nodeRef);
 
             case SemaNarrowFactKind::NonZero:
@@ -698,6 +700,8 @@ namespace
 
         const AstNodeRef targetRef = leftIsSentinel ? relational.nodeRightRef : relational.nodeLeftRef;
         collectNarrowGuardFromExpr(sema, targetRef, kind, op == TokenId::SymBangEqual ? out.whenTrue : out.whenFalse);
+        if (kind == SemaNarrowFactKind::NonNull)
+            collectNarrowGuardFromExpr(sema, targetRef, SemaNarrowFactKind::Null, op == TokenId::SymBangEqual ? out.whenFalse : out.whenTrue);
 
         return true;
     }
@@ -837,6 +841,7 @@ void SemaHelpers::collectNarrowGuards(Sema& sema, AstNodeRef condRef, NarrowGuar
             // Bare truthiness infers only presence. Require != 0 for non-zero
             // proofs, avoiding unused facts on common conditions such as if count.
             collectNarrowGuardFromExpr(sema, resolvedRef, SemaNarrowFactKind::NonNull, out.whenTrue);
+            collectNarrowGuardFromExpr(sema, resolvedRef, SemaNarrowFactKind::Null, out.whenFalse);
     }
 }
 

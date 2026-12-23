@@ -19,5 +19,5 @@ SWC_DIAG_DEF(sanity_err_borrow_scope_escape, Error, "destination '{value}' outli
 SWC_DIAG_DEF(sanity_err_borrow_temporary, Error, "borrowed data from a temporary value escapes through {what}; [help] keep the owner in a scope that outlives the borrow, or return or store an owned copy")
 SWC_DIAG_DEF(sanity_err_borrow_materialized, Error, "borrowed data backed by function-local storage escapes through {what}; [help] copy the data into caller-owned storage")
 SWC_DIAG_DEF(sanity_err_collection_mutated, Error, "'{value}' structurally modifies '{sym}' during its iteration; [help] break out of the loop before calling '{value}', or apply the changes after iteration")
-SWC_DIAG_DEF(sanity_err_borrow_invalidated, Error, "'{value}' structurally modifies '{sym}' while '{what}' refers to its storage; [help] take a new view after '{value}', or copy the data before changing '{sym}'")
+SWC_DIAG_DEF(sanity_err_borrow_invalidated, Error, "'{value}' structurally modifies '{sym}' while '{what}' refers to its storage; [help] take a new view after '{value}', or copy the data before changing '{sym}', with '#copy deref' when '{what}' is a pointer")
 SWC_DIAG_DEF(sanity_err_context_escape, Error, "'Swag.setContext' stores a pointer to local variable '{sym}' beyond its frame; [help] save the previous context, then restore it with 'defer Swag.setContext(prev)'")

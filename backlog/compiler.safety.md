@@ -232,65 +232,19 @@ is the current scorecard.
   that prevent one are listed by the compiler.
 - Related: compiler.safety.036, language.design.071.
 
-### compiler.safety.042 — An element read by a loop survives its removal from the collection
+### compiler.safety.044 — A view returned by an inlined search is not tracked
 
-- Evidence: Swag Scope moved a viewer choice to the front of its array with this code, and the
-  compiler said nothing. `let` keeps the loop variable's view of the element, `removeAtOrdered`
-  destroys that element and shifts the next one into its slot, and `insertAt` reads the slot:
-
-  ```swag
-  for choice, index in deref list where choice.key == "hex"
-  {
-      let bytes = choice
-      list.removeAtOrdered(index)
-      list.insertAt(0, bytes)
-      return
-  }
-  ```
-
-  On `text, hex, image` it yields `image, text, image` in `release` and in `devmode`: `hex` is lost
-  without any report. On the last element it reads a destroyed string, which only the `devmode`
-  poison exposed. `let bytes = list[1]` copies the element and gives the right order.
-- The binding is a view: for a structure that owns a `String`, writing `list[1].key` shows through
-  both `choice` and `let seen = choice`, and `var seen = choice` behaves the same. After
-  `list.reserve(4096)`, `seen` still reads the released buffer. A plain structure of five `u64` was
-  copied instead, so the hazard depends on the element type.
-- Impact: silent wrong data, or a use after drop, in a program with no pointer in sight.
-- Two gaps meet here. Replacing `removeAtOrdered` with `reserve(4096)` compiles too, although the
-  array moves and the reference rejects a view read after such a change: the element a loop binds is
-  not tracked as a view of the collection. And a method is summarized as invalidating views only
-  when it hands what its receiver owns to the allocator, while `removeAtOrdered` drops and shifts
-  elements in place.
-- Next: give the loop variable, and a `let` bound to it, the borrow of the visited collection. Then
-  summarize the methods that drop or overwrite owned elements in place (`removeAt`,
-  `removeAtOrdered`, `removeBack`, `clear`, `insertAt`, `sort`). Count the new reports over `bin/`
-  after each step. Leaving the loop right after the change stays legal when nothing reads the
-  element again.
-- Done when: neither form of the example compiles, the message suggests `#copy`, the correct loops of
-  `bin/` still compile, and the reference states the rule beside the growing collections.
-- Related: compiler.safety.037, compiler.safety.038.
-
-### compiler.safety.043 — A reference to a field of a temporary outlives the temporary undiagnosed
-
-- Evidence: the borrow rules say a view of a temporary is dead at the end of its statement
-  ([013_004_borrowing.swg](../bin/reference/modules/language/src/013_004_borrowing.swg)), and
-  `let whole = ref make()` is rejected by `sema_err_take_address_not_lvalue`. Selecting a field
-  bypasses both. With `struct Outer { items: Array!{String}; }` and `func make()->Outer`,
-  `let items = ref make().items` compiles without a diagnostic and `items.count` then reads zero
-  instead of one. `let items = ref outers.back().items` followed by `items[0]` stops on an
-  out-of-range index in `devmode` and on an access violation in `release`.
-- Evidence: `make().items.toSlice()` bound to a local is also accepted. Its count is copied with
-  the slice, so the stale storage only shows when an element is read.
-- Impact: found in the Swag Scope file search, where `Array.back`, which returns a copy, was
-  written for `backPtr`. The dropped copy released strings the original still used, and an
-  unrelated Lens row title was overwritten. Nothing pointed at the faulty line.
-- Evidence: in that module, `back()` was also accepted on an `Array` whose element is not copyable.
-  A script with the same nesting is rejected by `sema_err_cannot_copy_owning`, as it should be.
-  The condition that lets the module through is not known.
-- Next: treat a field selected from a call result as part of the temporary when it is addressed,
-  then report a stored view derived from it with a note naming the temporary. Suggest a named owner.
-  Reduce the accepted owning copy from a module that imports Core before changing that check.
-- Done when: the field reference and the slice above are rejected at compile time in every
-  configuration, a view consumed inside the same statement stays legal, and an owning element
-  cannot be copied through `Array.back` from a module or a script.
-- Related: compiler.codegen.037.
+- Evidence: on 2026-12-23, `let found = find(ref list, 2)` followed by `list.reserve(64)` and a read of `found` was
+  accepted when `find` is expanded at the call, by `#[Swag.Inline]` or on its own, and returns the item of
+  a `for ref item in list` loop. The same function with `#[Swag.NoInline]` is reported with
+  `sanity_err_borrow_invalidated`. `let e = unwrap (ref list).buffer + 1` escapes the same way without a call.
+- Lead: three steps lose the view in `SemaEscape.cpp`. `(ref X).field` has no storage root; the
+  `__inline_arg` variable is compiler storage, so `checkVariableInitializer` drops what it borrows;
+  `inlineReturnEscapeInfo` does not enter the expansion of a macro, where the `return` of the loop is.
+- Tried: supplying the three steps reports the cases above, and also rejects correct code in `core`
+  (`swap(ref curSym, ref newSym)` in `deflate/encoder.swg`) and in `pixel` (`lerc.swg:611`,
+  `svg/parse.swg:4763` and `5183`), where a value stored through such an address passes for an escape.
+- Impact: a stale read in a common search shape is not diagnosed. Correct programs are not affected.
+- Next: separate the root used to read a view from the one used to judge a store, then supply the
+  three steps again and check `std` and `apps` with `sema`.
+- Done when: the inlined and the called search give the same diagnostic, with no new report in `bin/`.

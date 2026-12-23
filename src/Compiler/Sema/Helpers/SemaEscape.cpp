@@ -34,6 +34,10 @@ namespace
     constexpr uint32_t K_TYPE_BUDGET = 128;
     constexpr uint32_t K_EXPR_BUDGET = 128;
 
+    // One walk of a function body and of the macros it expands. Stopping early would misplace the
+    // variables of the macros left out, so the limit is above any real function.
+    constexpr uint32_t K_MACRO_SITE_BUDGET = 1U << 20;
+
     TypeRef unwrapAliasEnum(Sema& sema, TypeRef typeRef)
     {
         if (!typeRef.isValid())
@@ -674,6 +678,81 @@ namespace
         }
     }
 
+    // The call whose result holds the place 'nodeRef' selects by fields and array elements, or
+    // invalid when the place is elsewhere. A pointer, a slice or a reference met on the way
+    // designates storage the result does not hold. 'selected' accepts the result itself.
+    AstNodeRef temporaryResultRef(Sema& sema, AstNodeRef nodeRef, bool selected)
+    {
+        for (uint32_t guard = 0; guard < K_STORAGE_WALK_BUDGET; ++guard)
+        {
+            const AstNodeRef resolvedRef = sema.resolvedNodeRef(nodeRef);
+            if (resolvedRef.isInvalid())
+                return AstNodeRef::invalid();
+
+            const AstNode& node = sema.node(resolvedRef);
+            AstNodeRef     containerRef;
+            if (SemaInline::expansionPayload(sema, resolvedRef) || node.is(AstNodeId::CallExpr))
+                return selected ? resolvedRef : AstNodeRef::invalid();
+
+            if (node.is(AstNodeId::ParenExpr))
+            {
+                nodeRef = node.cast<AstParenExpr>().nodeExprRef;
+                continue;
+            }
+
+            if (node.is(AstNodeId::MemberAccessExpr))
+                containerRef = node.cast<AstMemberAccessExpr>().nodeLeftRef;
+            else if (node.is(AstNodeId::IndexExpr))
+                containerRef = node.cast<AstIndexExpr>().nodeExprRef;
+            else
+                return AstNodeRef::invalid();
+
+            const TypeRef containerTypeRef = expressionTypeRef(sema, containerRef);
+            if (!containerTypeRef.isValid())
+                return AstNodeRef::invalid();
+
+            const TypeInfo& containerType = sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), containerTypeRef);
+            if (node.is(AstNodeId::IndexExpr) ? !containerType.isArray() : !containerType.isStruct())
+                return AstNodeRef::invalid();
+
+            nodeRef  = containerRef;
+            selected = true;
+        }
+
+        return AstNodeRef::invalid();
+    }
+
+    SemaEscapeInfo temporaryBorrowInfo(Sema& sema, AstNodeRef sourceRef, TypeRef typeRef, bool wholeResult)
+    {
+        const AstNodeRef temporaryRef = temporaryResultRef(sema, sourceRef, wholeResult);
+        if (temporaryRef.isInvalid())
+            return {};
+
+        // The type of a call that returns a reference is the type of the place it designates, so
+        // ask the function.
+        const SymbolFunction* calledFn = nullptr;
+        if (const auto* inlinePayload = SemaInline::expansionPayload(sema, temporaryRef))
+            calledFn = inlinePayload->sourceFunction;
+        else if (const SemaNodeView view = sema.viewSymbol(temporaryRef); view.hasSymbol() && view.sym() && view.sym()->isFunction())
+            calledFn = &view.sym()->cast<SymbolFunction>();
+        if (calledFn && calledFn->returnTypeRef().isValid() && sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), calledFn->returnTypeRef()).isPointerOrReference())
+            return {};
+
+        const TypeRef resultTypeRef = expressionTypeRef(sema, temporaryRef);
+        if (!resultTypeRef.isValid() || !SemaHelpers::isByValueAggregateType(sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), resultTypeRef)))
+            return {};
+
+        // The statement drops an owning result when it ends. Another one keeps its bytes in the
+        // frame, as the storage of a structural cast does.
+        const bool     dropped = TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), resultTypeRef).hasDrop;
+        SemaEscapeInfo info;
+        info.kind             = dropped ? SemaEscapeKind::Temporary : SemaEscapeKind::Materialized;
+        info.sourceRef        = temporaryRef;
+        info.typeRef          = typeRef;
+        info.sourceScopeDepth = sema.currentScopeDepth();
+        return info;
+    }
+
     SemaEscapeInfo storageBorrowInfo(Sema& sema, AstNodeRef sourceRef, TypeRef typeRef, bool allowDirectCarrier = false)
     {
         const TypeRef rawSourceTypeRef = expressionTypeRef(sema, sourceRef);
@@ -701,7 +780,7 @@ namespace
             return variableStorageInfo(sema, *sourceVar, sourceRef, typeRef);
         }
 
-        return {};
+        return temporaryBorrowInfo(sema, sourceRef, typeRef, false);
     }
 
     SemaEscapeInfo directTargetStorageBorrowInfo(Sema& sema, AstNodeRef sourceRef, TypeRef targetTypeRef)
@@ -1050,7 +1129,20 @@ namespace
             return info;
         }
 
-        const AstNodeRef valueRef = argumentValueRef(sema, arg.argRef);
+        const AstNodeRef valueRef     = argumentValueRef(sema, arg.argRef);
+        const TypeRef    valueTypeRef = expressionTypeRef(sema, valueRef);
+
+        // A method called on a call result, or on an aggregate it holds, receives the address of
+        // the temporary. A move reference hands over what the result holds, and the callee does not
+        // keep its address.
+        if (resultTypeRef.isValid() && sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), resultTypeRef).isAnyPointer() &&
+            valueTypeRef.isValid() && SemaHelpers::isByValueAggregateType(sema.typeMgr().unwrapAliasEnumTypeOrSelf(sema.ctx(), valueTypeRef)))
+        {
+            info = temporaryBorrowInfo(sema, valueRef, resultTypeRef, true);
+            if (info.hasBorrow())
+                return info;
+        }
+
         if (!expressionMayExposeStorageBorrow(sema, valueRef))
             return {};
 
@@ -2792,7 +2884,27 @@ namespace
         return info;
     }
 
-    void bindDeferredCallBorrow(Sema& sema, const SymbolVariable& symVar, AstNodeRef exprRef, const SemaEscapeProjection* projection = nullptr)
+    // A call result that views a temporary dies with it, at the end of the statement that binds
+    // the result. Bindings of an inline expansion live inside that statement.
+    void judgeBoundTemporaryViews(Sema& sema, AstNodeRef exprRef, const SemaEscapeInfo& info, std::string_view what)
+    {
+        if (SemaHelpers::effectiveInlinePayload(sema))
+            return;
+
+        SemaEscapeDeferredCallSnapshot expired;
+        for (const auto& snapshot : info.deferredCalls)
+        {
+            for (const SemaEscapeDeferredCheck& check : snapshot->checks)
+            {
+                if (check.diagId == DiagnosticId::sanity_err_borrow_temporary)
+                    expired.checks.push_back(check);
+            }
+        }
+
+        commitDeferredCallBorrows(sema, expired, exprRef, what, false, std::nullopt);
+    }
+
+    void bindDeferredCallBorrow(Sema& sema, const SymbolVariable& symVar, AstNodeRef exprRef, std::string_view what, const SemaEscapeProjection* projection = nullptr)
     {
         const SemaEscapeInfo info = deferredCallBorrowInfo(sema, exprRef);
         if (!info.hasBorrow())
@@ -2804,6 +2916,8 @@ namespace
 
             return;
         }
+
+        judgeBoundTemporaryViews(sema, exprRef, info, what);
 
         if (projection)
             sema.setProjectionEscapeInfo(*projection, info);
@@ -4038,16 +4152,81 @@ namespace
                inner.offset + inner.len <= outer.offset + outer.len;
     }
 
+    // The clone that runs in place of a node whose code comes from the caller of a macro: the
+    // expansion of the macro, or the code it injects. The written code is analyzed only there.
+    AstNodeRef injectedCodeRef(Sema& sema, AstNodeRef nodeRef)
+    {
+        const AstNodeRef resolvedRef = sema.resolvedNodeRef(nodeRef);
+        if (resolvedRef.isInvalid() || resolvedRef == nodeRef)
+            return AstNodeRef::invalid();
+        if (sema.node(nodeRef).is(AstNodeId::CompilerInject))
+            return resolvedRef;
+
+        const auto* inlinePayload = SemaInline::expansionPayload(sema, resolvedRef);
+        const bool  isMacro       = inlinePayload && inlinePayload->sourceFunction && inlinePayload->sourceFunction->attributes().hasMacroOrMixin();
+        return isMacro ? resolvedRef : AstNodeRef::invalid();
+    }
+
+    // Where a variable is declared, for each one a macro declares: the call or the loop that expands
+    // the macro. Its own position is in the source of the macro, away from the code that uses it.
+    using MacroVariableSites = std::unordered_map<const AstNode*, SourceCodeRange>;
+
+    MacroVariableSites collectMacroVariableSites(Sema& sema, AstNodeRef bodyRef)
+    {
+        struct Pending
+        {
+            AstNodeRef      nodeRef;
+            SourceCodeRange writtenRange;
+            SourceCodeRange site;
+        };
+
+        MacroVariableSites   result;
+        SmallVector<Pending> worklist;
+        worklist.push_back({.nodeRef = bodyRef});
+
+        const auto bodySrcView = sema.node(bodyRef).codeRange(sema.ctx()).srcView;
+        uint32_t   budget      = K_MACRO_SITE_BUDGET;
+        while (!worklist.empty() && budget != 0)
+        {
+            budget--;
+            const Pending pending = worklist.back();
+            worklist.pop_back();
+
+            const AstNode& node = sema.node(pending.nodeRef);
+            if (pending.site.srcView && (node.is(AstNodeId::SingleVarDecl) || node.is(AstNodeId::MultiVarDecl)) &&
+                !sourceRangeContains(pending.writtenRange, node.codeRange(sema.ctx())))
+                result[&node] = pending.site;
+
+            const AstNodeRef injectedRef = injectedCodeRef(sema, pending.nodeRef);
+            if (injectedRef.isValid())
+            {
+                // A macro used by another macro is declared where the first one is expanded.
+                Pending expansion = {.nodeRef = injectedRef, .writtenRange = pending.writtenRange, .site = pending.site};
+                const SourceCodeRange range = node.codeRange(sema.ctx());
+                if (node.isNot(AstNodeId::CompilerInject) && range.srcView == bodySrcView)
+                {
+                    expansion.writtenRange = subtreeRange(sema, pending.nodeRef);
+                    expansion.site         = range;
+                }
+
+                worklist.push_back(expansion);
+            }
+
+            for (const AstNodeRef childRef : sema.ast().childrenOf(node))
+                worklist.push_back({.nodeRef = childRef, .writtenRange = pending.writtenRange, .site = pending.site});
+        }
+
+        return result;
+    }
+
     struct BackEdgeLoop
     {
         AstNodeRef      nodeRef;
         SourceCodeRange range;
     };
 
-    void collectBackEdgeLoops(Sema& sema, AstNodeRef bodyRef, const SourceCodeRange& mutationRange, const SymbolVariable& viewVar, SmallVector<BackEdgeLoop>& outLoops)
+    void collectBackEdgeLoops(Sema& sema, AstNodeRef bodyRef, const SourceCodeRange& mutationRange, const SourceCodeRange& declarationRange, SmallVector<BackEdgeLoop>& outLoops)
     {
-        const SourceCodeRange declarationRange = viewVar.codeRange(sema.ctx());
-
         const auto visit = [&](AstNodeRef nodeRef, const AstNode& node) {
             if (isLoopStatement(node))
             {
@@ -4102,8 +4281,9 @@ namespace
     }
 
     // Sibling if/switch arms cannot read storage changed by each other in one pass.
-    // Inside a loop, later iterations can connect those paths, so do not exempt them.
-    bool positionsExcludeEachOther(Sema& sema, AstNodeRef bodyRef, const SourceCodeRange& mutationRange, const SourceCodeRange& readRange)
+    // Inside a loop, later iterations can connect those paths, so do not exempt them unless each
+    // iteration takes the view again.
+    bool positionsExcludeEachOther(Sema& sema, AstNodeRef bodyRef, const SourceCodeRange& mutationRange, const SourceCodeRange& readRange, const SourceCodeRange& declarationRange)
     {
         struct Pending
         {
@@ -4138,7 +4318,7 @@ namespace
                 }
             }
 
-            const bool insideLoop = pending.insideLoop || isLoopStatement(node);
+            const bool insideLoop = pending.insideLoop || (isLoopStatement(node) && !sourceRangeContains(subtreeRange(sema, pending.nodeRef), declarationRange));
             for (const AstNodeRef childRef : sema.ast().childrenOf(node))
                 worklist.push_back({childRef, insideLoop});
         }
@@ -4150,12 +4330,10 @@ namespace
     // iteration when the arm unconditionally continues, returns or becomes unreachable.
     // Inspect only direct statements after the statement containing the
     // mutation: an exit nested in another conditional is not unconditional.
-    bool mutationArmExitsBeforeRead(Sema& sema, AstNodeRef bodyRef, const SourceCodeRange& mutationRange, const SourceCodeRange& readRange, const SymbolVariable& viewVar)
+    bool mutationArmExitsBeforeRead(Sema& sema, AstNodeRef bodyRef, const SourceCodeRange& mutationRange, const SourceCodeRange& readRange, const SourceCodeRange& declarationRange)
     {
         SourceCodeRange innermostLoop;
         SourceCodeRange innermostBreakable;
-
-        const SourceCodeRange declarationRange = viewVar.codeRange(sema.ctx());
 
         const auto findInnermost = [&](AstNodeRef nodeRef, const AstNode& node) {
             if (isLoopStatement(node) || node.is(AstNodeId::SwitchStmt))
@@ -4246,7 +4424,7 @@ namespace
     // afterRange identifies the file, while afterOffset excludes the call's arguments.
     // Scan the current iteration, then enclosing back edges from inner to outer.
     // Skip sibling arms unless another loop iteration can connect their paths.
-    AstNodeRef firstReadAfter(Sema& sema, AstNodeRef bodyRef, AstNodeRef mutationRef, const SourceCodeRange& afterRange, uint32_t afterOffset, const SymbolVariable& symVar)
+    AstNodeRef firstReadAfter(Sema& sema, AstNodeRef bodyRef, AstNodeRef mutationRef, const SourceCodeRange& afterRange, uint32_t afterOffset, const SymbolVariable& symVar, const SourceCodeRange& declarationRange)
     {
         struct Occurrence
         {
@@ -4258,7 +4436,7 @@ namespace
         };
 
         SmallVector<BackEdgeLoop> backEdgeLoops;
-        collectBackEdgeLoops(sema, bodyRef, afterRange, symVar, backEdgeLoops);
+        collectBackEdgeLoops(sema, bodyRef, afterRange, declarationRange, backEdgeLoops);
 
         SmallVector<Occurrence>                        found;
         SmallVector<std::pair<AstNodeRef, AstNodeRef>> worklist;
@@ -4334,7 +4512,12 @@ namespace
             }
 
             for (const AstNodeRef childRef : sema.ast().childrenOf(node))
+            {
                 worklist.push_back({childRef, nodeRef});
+                const AstNodeRef injectedRef = injectedCodeRef(sema, childRef);
+                if (injectedRef.isValid())
+                    worklist.push_back({injectedRef, nodeRef});
+            }
         }
 
         if (found.empty())
@@ -4350,9 +4533,9 @@ namespace
         // Unreachable occurrences establish neither a stale read nor a prior refresh.
         for (const Occurrence& occurrence : found)
         {
-            if (positionsExcludeEachOther(sema, bodyRef, afterRange, occurrence.range))
+            if (positionsExcludeEachOther(sema, bodyRef, afterRange, occurrence.range, declarationRange))
                 continue;
-            if (occurrence.phase == 0 && mutationArmExitsBeforeRead(sema, bodyRef, afterRange, occurrence.range, symVar))
+            if (occurrence.phase == 0 && mutationArmExitsBeforeRead(sema, bodyRef, afterRange, occurrence.range, declarationRange))
                 continue;
 
             return occurrence.isWrite ? AstNodeRef::invalid() : occurrence.nodeRef;
@@ -5206,7 +5389,7 @@ namespace SemaEscape
             {
                 // 'let p = f(&v)': the local may borrow the call's arguments - capture
                 // them now, judge only if 'p' later escapes.
-                bindDeferredCallBorrow(sema, symVar, initRef);
+                bindDeferredCallBorrow(sema, symVar, initRef, "an initializer");
             }
             else
             {
@@ -5493,10 +5676,10 @@ namespace SemaEscape
             else if (wholeVariable)
             {
                 // 'p = f(&v)' into a local: same deferred capture as an initializer.
-                bindDeferredCallBorrow(sema, *dstVar, rightRef);
+                bindDeferredCallBorrow(sema, *dstVar, rightRef, "an assignment");
             }
             else if (hasProjection)
-                bindDeferredCallBorrow(sema, *dstVar, rightRef, &projection);
+                bindDeferredCallBorrow(sema, *dstVar, rightRef, "an assignment", &projection);
 
             return Result::Continue;
         }
@@ -5585,6 +5768,14 @@ namespace SemaEscape
         if (!info.hasBorrow() && expressionMayExposeStorageBorrow(sema, exprRef))
             info = storageBorrowInfo(sema, exprRef, symVar.typeRef());
 
+        // The element of a view that a call returned lives as long as what the view borrows.
+        if (!info.hasBorrow())
+            info = deferredCallBorrowInfo(sema, exprRef);
+
+        // The loop is the statement that holds a temporary it visits.
+        if (info.isTemporaryBorrow())
+            info.kind = SemaEscapeKind::Materialized;
+
         if (info.hasBorrow())
             sema.setVariableEscapeInfo(symVar, info);
         else
@@ -5637,6 +5828,11 @@ namespace SemaEscape
                 if (viewAliasesVariableItself(sema, *viewVar, *root) && !info.viaOwnedPayload && !info.isDeferredCallBorrow())
                     continue;
 
+                // On a path where the view is null, there is nothing left to invalidate.
+                const Symbol* const viewPath[] = {viewVar};
+                if (sema.frame().queryNarrowFact(viewPath, SemaNarrowFactKind::Null))
+                    continue;
+
                 SmallVector4<SemaEscapeDeferredGuard> guards;
                 const SymbolVariable*                 borrowedField = nullptr;
                 if (!viewRoutesToStorage(sema, info, mutationProjection, guards, borrowedField))
@@ -5655,7 +5851,8 @@ namespace SemaEscape
                 const AstNode& mutation        = sema.node(callRef);
                 record.mutationName            = mutation.is(AstNodeId::ErrorManagementExpr) || mutation.is(AstNodeId::ErrorManagementStmt) ? std::string_view("catch") : calledFn ? calledFn->name(sema.ctx())
                                                                                                                                                                                    : std::string_view("assignment");
-                record.borrowedPayloadField    = borrowedField ? borrowedField : (ownedPayloadProjection(sema, info, sourceProjection) ? firstProjectionField(sourceProjection) : nullptr);
+                const bool ownsPayload         = ownedPayloadProjection(sema, info, sourceProjection);
+                record.borrowedPayloadField    = borrowedField ? borrowedField : (ownsPayload ? firstProjectionField(sourceProjection) : nullptr);
                 record.receiverProjectionField = firstProjectionField(mutationProjection);
 
                 for (const SemaEscapeDetachedPayloadField& detached : info.detachedOwnedPayloadFields)
@@ -5664,9 +5861,47 @@ namespace SemaEscape
                         record.detachedPayloadFields.push_back(detached.field);
                 }
 
+                // When the view continues below a field the method is called on, the summary of the
+                // method names the fields of that value: compare the path from there. The outer
+                // field alone would confuse every buffer of the value.
+                const size_t receiverDepth = mutationProjection.components.size();
+                if (calledFn && record.receiverProjectionField && record.detachedPayloadFields.empty() &&
+                    sourceProjection.components.size() > receiverDepth && projectionIsPrefixOf(mutationProjection, sourceProjection))
+                {
+                    const SemaEscapeProjectionComponent& next = sourceProjection.components[receiverDepth];
+                    if (next.kind == SemaEscapeProjectionKind::Field && next.field && next.field->ownerSymMap() == calledFn->ownerStruct())
+                    {
+                        record.borrowedPayloadField    = next.field;
+                        record.receiverProjectionField = nullptr;
+                    }
+                }
+
                 record.guards = guards;
                 sema.addBorrowInvalidation(record);
             }
+        }
+    }
+
+    void notePayloadDrop(Sema& sema, AstNodeRef addressRef)
+    {
+        SymbolFunction* function = sema.currentFunction();
+        if (!function)
+            return;
+
+        uint32_t             budget = K_EXPR_BUDGET;
+        const SemaEscapeInfo info   = expressionEscapeInfoRec(sema, addressRef, budget);
+        if (info.kind != SemaEscapeKind::Parameter || (!info.viaOwnedPayload && !info.detachedOwnedPayload))
+            return;
+
+        SemaEscapeProjection  projection;
+        const SymbolVariable* field = ownedPayloadProjection(sema, info, projection) ? firstProjectionField(projection) : nullptr;
+        for (uint64_t remaining = parameterOriginsMask(*function, info); remaining; remaining &= remaining - 1)
+        {
+            const size_t index = std::countr_zero(remaining);
+            if (field)
+                function->addReallocatesParamField(index, *field);
+            else
+                function->addReallocatesParam(index);
         }
     }
 
@@ -5753,10 +5988,18 @@ namespace SemaEscape
 
         // Reallocation effects depend on final module summaries. Prepare the diagnostic
         // now and let reportDeferredChecks evaluate its conditions after sema completes.
+        const SourceCodeRange    declRange  = subtreeRange(sema, declRef);
+        const MacroVariableSites macroSites = collectMacroVariableSites(sema, declRef);
         for (SemaBorrowInvalidation& record : mine)
         {
-            const AstNodeRef bodyRef = record.bodyRef.isValid() ? record.bodyRef : declRef;
-            const AstNodeRef readRef = firstReadAfter(sema, bodyRef, record.mutationRef, record.mutationRange, record.evaluationEndOffset, *record.viewVar);
+            // Code given to a macro runs in its expansion, but the statements around it are in the
+            // declaration that wrote it.
+            const bool       writtenHere = sourceRangeContains(declRange, record.mutationRange);
+            const AstNodeRef bodyRef     = record.bodyRef.isValid() && !writtenHere ? record.bodyRef : declRef;
+
+            const auto            macroSite        = macroSites.find(record.viewVar->decl());
+            const SourceCodeRange declarationRange = macroSite != macroSites.end() ? macroSite->second : record.viewVar->codeRange(sema.ctx());
+            const AstNodeRef      readRef          = firstReadAfter(sema, bodyRef, record.mutationRef, record.mutationRange, record.evaluationEndOffset, *record.viewVar, declarationRange);
             if (readRef.isInvalid())
                 continue;
 

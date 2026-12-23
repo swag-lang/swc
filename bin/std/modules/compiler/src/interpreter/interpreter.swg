@@ -1066,6 +1066,32 @@ private impl Interpreter
                 registers[inst.d] = runAtomic(inst.extra, inst.size, address, registers[inst.b], registers[inst[1].a])
                 inst += 1
 
+            case .Vector:
+                let detail = inst[1].d
+                let type   = deref cast(*const IrType, ref inst.size)
+                let target = registers[inst.a]
+                let first  = registers[inst.b]
+                let second = registers[inst[1].a]
+                let bytes  = isWideVector(detail) ? 32_u64 : 16
+                let op     = vectorOpOf(detail)
+                if not .canAccess(target, op == .SignMask or op == .ReadXcr0 ? 4 : bytes)
+                {
+                    return .stopOnAddress(target, inst, function)
+                }
+
+                if op < .CpuId and not .canAccess(first, op == .Splat ? sizeOf(type) : bytes)
+                {
+                    return .stopOnAddress(first, inst, function)
+                }
+
+                if not isUnary(op) and not .canAccess(second, op >= .Shl and op <= .ShrS ? 16 : bytes)
+                {
+                    return .stopOnAddress(second, inst, function)
+                }
+
+                runVector(detail, type, target, first, second)
+                inst += 1
+
             // Calls
             case .Call:
                 callee = inst.a

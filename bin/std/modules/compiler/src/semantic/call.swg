@@ -1588,6 +1588,11 @@ private func packArguments(body: *Body, type: TypeId, values: [..] const Operand
 // The called function can write the elements of an array it receives.
 private func lendArray(body: *Body, value: Operand)->Operand
 {
+    if value.isValue() and isVector(body.program, value.type)
+    {
+        return heldVector(body, value)
+    }
+
     let isArray = value.isValue() and body.kindOf(value.type) == .Array
     if not isArray or
        value.hasWritableElements() or

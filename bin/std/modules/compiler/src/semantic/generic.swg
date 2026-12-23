@@ -1360,6 +1360,9 @@ private func deduce(program: *Program, deduction: *Deduction, pattern: NodeId, t
                ? deduce(program, deduction, tree.slot(pattern, 0), Native.U8)
                : kind != .Slice and kind != .Array or deduce(program, deduction, tree.slot(pattern, 0), record.element)
 
+    case .SimdType:
+        return not isVector(program, type) or deduce(program, deduction, tree.slot(pattern, 0), type)
+
     case .ArrayType:
         var element = type
         for child in tree.childList(pattern, Slot.ArrayType.Dimensions)

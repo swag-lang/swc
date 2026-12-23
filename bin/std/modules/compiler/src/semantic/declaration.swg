@@ -595,6 +595,12 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     }
     else if not hasBody and not isShape and not program.units[item.unit].isHost
     {
+        if program.units[item.unit].isOwn and name[0] == '_'
+        {
+            // The declaration of an operation of the compiler.
+            return
+        }
+
         program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "a function without a body"})
         return
     }
@@ -905,7 +911,7 @@ private func aliasedSymbol(body: *Body, node: NodeId)->SymbolId
 
         let member = body.nameOf(tree.child(name, Slot.MemberAccessExpr.Name))
         found = findVisible(program, body.unit, owner, member)
-        if found == 0 and loadMissing(program, owner)
+        if found == 0 and loadMissing(program, owner, program.names.get(member))
         {
             found = findVisible(program, body.unit, owner, member)
         }

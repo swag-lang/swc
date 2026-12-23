@@ -36,6 +36,11 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
         return Operand.nothing()
     }
 
+    if isVectorIntrinsic(kind)
+    {
+        return lowerVector(body, kind, node, list)
+    }
+
     var values: Array!{Operand}
     var isWrong = false
     for child in list
@@ -62,6 +67,11 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     body.locate(node)
+    if not values.isEmpty() and isVector(body.program, values[0].type) and hasVectorForm(kind)
+    {
+        return lowerNumberVector(body, kind, node, list, ref values)
+    }
+
     switch kind
     {
     case .Min, .Max: return lowerExtreme(body, node, list, values[0], values[1], kind == .Max)
@@ -85,6 +95,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .MakeInterface: return lowerMakeInterface(body, values[0], values[1], values[2], list)
     case .TableOf:       return lowerTableOf(body, node, list, ref values)
     case .TypeCmp:       return lowerTypeCmp(body, node, list, ref values)
+    case .X64CpuId, .X64ReadXcr0: return lowerCpu(body, kind, node, list, ref values)
     case .MulWide:       return lowerMulWide(body, node, list, ref values)
     default:             return body.unsupported(node, "this intrinsic")
     }

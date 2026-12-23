@@ -84,6 +84,7 @@ enum IrOp: u8
     AtomicXor          // d: T = integer at a, which becomes d ^ b
     AtomicExchange     // d: T = integer at a, which becomes b
     AtomicCompare      // d: T = integer at a, which becomes b when it was value `imm`
+    Vector             // the operation of `detail` on vectors of `T` in memory: writes a from b and value `imm`; see [[Compiler.IrVector]]
     Call               // d = function a of the module (args at b, imm of them)
     CallHost           // d = host function a of the module (args at b, imm of them), C convention
     CallIndirect       // d = the function whose address is value a (args at b, imm of them), C convention
@@ -123,6 +124,7 @@ struct IrInst
     public b:        u32        // Second operand
     public position: u32        // Byte offset in the source it comes from
     public imm:      u64        // Constant operand
+    public detail:   u32        // What a `Vector` does, from [[Compiler.vectorDetail]]
 }
 
 // Holds a run of instructions entered at its first one and left by its last one.

@@ -1,0 +1,177 @@
+#global private
+#global #[Swag.Safety(.Overflow, false)]     // The numbers wrap
+
+// Every operation on vectors, against the interpreter.
+
+const LaneTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
+
+struct VectorCase
+{
+    op:     IrVector
+    type:   IrType
+    detail: u32
+}
+
+func hasInstruction(op: IrVector, isWide: bool)->bool
+{
+    if op == .PermuteWide
+    {
+        return isWide
+    }
+
+    if op >= .Sha1Schedule1 and op <= .Sha256Rounds
+    {
+        return not isWide and Swag.hasCpuFeature(.Sha)
+    }
+
+    if op >= .AesEncrypt and op <= .AesInverseMix
+    {
+        return isWide ? op != .AesInverseMix and Swag.hasCpuFeature(.WideAes) : Swag.hasCpuFeature(.Aes)
+    }
+
+    return op != .MulCarryless or not isWide or Swag.hasCpuFeature(.WideAes)
+}
+
+// Fills `cases` with every operation, on every type and with every size and selector that it has.
+func listCases(cases: *Array!{VectorCase})
+{
+    for op in IrVector
+    {
+        if op >= .CpuId
+        {
+            break
+        }
+
+        for type in LaneTypes
+        {
+            for isWide in [false, true]
+            {
+                if not acceptsLanes(op, type) or not hasInstruction(op, isWide)
+                {
+                    continue
+                }
+
+                let selectors = op == .ByteAlign ? 17_u8 : op == .Sha1Rounds ? 4 : op == .MulCarryless ? 18 : 1
+                for selector in selectors
+                {
+                    if op != .MulCarryless or selector & 14 == 0
+                    {
+                        cases.add({op, type, vectorDetail(op, isWide, cast(u8, selector))})
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Fills memory with random numbers, or with ones at the ends of the ranges.
+func fillLanes(memory: [..] u8, random: *IrDice, round: u64)
+{
+    const Bytes:  [6] u8  = [0, 1, 0x7F, 0x80, 0x81, 0xFF]
+    const Floats: [8] f32 = [0.0, -0.0, 1.5, -2.5, 3000000000.0, -7.25, 0.1, 1e30]
+    for i in memory.count / 4
+    {
+        var word = cast #wrap (u32, random.next())
+        if round % 4 == 1
+        {
+            word = Bytes[word % 6] |
+                   cast(u32, Bytes[(word >> 8) % 6]) << 8 |
+                   cast(u32, Bytes[(word >> 16) % 6]) << 16 |
+                   cast(u32, Bytes[(word >> 24) % 6]) << 24
+        }
+        else if round % 4 == 2
+        {
+            word = cast #bit (u32, Floats[word % 8])
+        }
+        else if round % 4 == 3
+        {
+            word = word % 3 ? word % 70 : 0
+        }
+
+        Memory.copy(ref memory[i * 4], cast(*const u8, ref word), 4)
+    }
+}
+
+// Compares memory, where any number that is not one stands for the others.
+func isSame(type: IrType, a, b: [..] const u8)->bool
+{
+    let size = widthOf(type)
+    for i in a.count / size
+    {
+        if Memory.compare(ref a[i * size], ref b[i * size], size) == 0
+        {
+            continue
+        }
+
+        if type == .F32
+        {
+            let x = deref cast(*const f32, ref a[i * size])
+            let y = deref cast(*const f32, ref b[i * size])
+            if x == x or y == y
+            {
+                return false
+            }
+        }
+        else if type == .F64
+        {
+            let x = deref cast(*const f64, ref a[i * size])
+            let y = deref cast(*const f64, ref b[i * size])
+            if x == x or y == y
+            {
+                return false
+            }
+        }
+        else
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+#test
+{
+    // The target, then the operands: apart, and each one at the place of another.
+    const Places: [4] [3] u64 = [[40, 80, 120], [40, 40, 80], [40, 80, 40], [80, 40, 40]]
+
+    var cases: Array!{VectorCase}
+    listCases(ref cases)
+    Swag.require(cases.count > 300)
+
+    var b: IrBuilder
+    for ref entry in cases
+    {
+        discard b.begin("vector", .Void, [IrType.I64, IrType.I64, IrType.I64])
+        b.current().emit(b.block, IrInst{.Vector, entry.type, NoValue, 0, 1, 0, 2, entry.detail})
+        b.retVoid()
+    }
+
+    var interpreter: Interpreter
+    Swag.require(interpreter.load(ref b.module).isValid())
+    for v in VariantCount
+    {
+        let compiled = compileVariant(ref b.module, v)
+        var random   = IrDice{v + 1}
+        for ref entry, index in cases
+        {
+            for round in 16_u64
+            {
+                var start: [160] u8
+                fillLanes(start, ref random, round)
+                for places in Places
+                {
+                    var first  = start
+                    var second = start
+                    interpreter.forbidMemory()
+                    interpreter.allowMemory(ref first[0], first.count)
+                    let one = cast(u64, ref first[0])
+                    let two = cast(u64, ref second[0])
+                    Swag.require(interpreter.call(cast(u32, index), [one + places[0], one + places[1], one + places[2]]).isFinished())
+                    discard compiled.call(cast(u32, index), two + places[0], two + places[1], two + places[2], 0)
+                    Swag.require(isSame(entry.type, first, second), #typeof(IrVector).values[cast(u8, entry.op)].name)
+                }
+            }
+        }
+    }
+}

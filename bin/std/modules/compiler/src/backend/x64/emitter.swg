@@ -1233,6 +1233,9 @@ private impl Emitter
         case .MemEqual:
             .emitMemEqual(inst)
 
+        case .Vector:
+            .emitPacked(inst)
+
         case .Prefetch:
             .asm.rm(0, 0x118, 0, 1, Mem{base: .registerOf(inst.a, R11)})
 

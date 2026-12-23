@@ -127,6 +127,10 @@ private func appendInstruction(buffer: *ConcatBuffer, module: *const IrModule, f
         appendAddress(buffer, inst)
         Format.append(buffer, ", v%", inst.b)
 
+    case .Vector:
+        let op = #typeof(IrVector).values[cast(u8, vectorOpOf(inst.detail))]
+        Format.append(buffer, " % % % [v%], [v%], [v%]", op.name, isWideVector(inst.detail) ? 32 : 16, selectorOf(inst.detail), inst.a, inst.b, inst.imm)
+
     case .AtomicCompare:
         Format.append(buffer, " [v%], v% ? v%", inst.a, inst.imm, inst.b)
 

@@ -37,6 +37,7 @@ private func traitsOf(op: IrOp)->OpTrait
     case .AtomicStore, .AtomicAdd, .AtomicAnd: return .Writes | .TwoOperands
     case .AtomicOr, .AtomicXor:                return .Writes | .TwoOperands
     case .AtomicExchange, .AtomicCompare:      return .Writes | .TwoOperands
+    case .Vector:                              return .Writes | .TwoOperands
     case .MemEqual:                            return .Zero
     case .Nop, .Jump, .Branch, .Return, .Trap: return .Zero
     default:                                   return .Pure
@@ -119,6 +120,7 @@ enum InstForm: u8
 //   address `a`. `Store` keeps `imm` for its value.
 // - `MemEqual` compares `c` bytes, or `imm` of them with `ImmB`.
 // - `AtomicCompare` expects `c`. The other ones that change memory have no `dst` when nothing reads it.
+// - `Vector` reads address `c` too, and `imm` tells what it does.
 // - `Branch` and `Select` test `c`, a value or a fused comparison.
 // - A part of a vector loop reads `imm` values from argument `b`, like a call.
 struct Inst
@@ -309,7 +311,7 @@ impl Body
                 uses.add(inst.c)
             }
 
-        case .AtomicCompare:
+        case .AtomicCompare, .Vector:
             uses.add(inst.a)
             uses.add(inst.b)
             uses.add(inst.c)
@@ -673,8 +675,9 @@ private impl Body
             .values[copy.b].uses += 1
             .values[copy.c].uses += 1
 
-        case .Select, .MemEqual, .AtomicCompare:
-            copy.c = cast(u32, inst.imm)
+        case .Select, .MemEqual, .AtomicCompare, .Vector:
+            copy.c               = cast(u32, inst.imm)
+            copy.imm             = inst.op == .Vector ? inst.detail : inst.imm
             .values[copy.a].uses += 1
             .values[copy.b].uses += 1
             .values[copy.c].uses += 1
@@ -997,7 +1000,7 @@ private impl Body
             .forward(ref inst.a)
             .forward(ref inst.b)
 
-        case .Select, .MemEqual, .AtomicCompare:
+        case .Select, .MemEqual, .AtomicCompare, .Vector:
             .forward(ref inst.a)
             .forward(ref inst.b)
             .forward(ref inst.c)

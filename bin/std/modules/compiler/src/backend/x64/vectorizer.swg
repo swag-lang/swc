@@ -468,8 +468,8 @@ private impl Vectorizer
             case .Call, .CallHost, .CallIndirect, .MemCopy, .MemZero, .Prefetch:
                 return false
 
-            case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
-                 .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+            case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr,
+                 .AtomicXor, .AtomicExchange, .AtomicCompare, .Vector:
                 return false
 
             case .DivS, .DivU, .RemS, .RemU:

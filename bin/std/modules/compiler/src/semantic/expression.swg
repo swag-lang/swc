@@ -649,7 +649,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
             return foundOperand(body, lent, node)
         }
 
-        if loadMissing(program, left.first)
+        if loadMissing(program, left.first, text)
         {
             return memberOf(body, left, node, access)
         }
@@ -1373,7 +1373,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
     {
         base  = body.placeOf(value)
         flags = value.flags & (OperandFlags.Mutable | .Let | .Constant | .Parameter | .Temporary)
-        if value.hasWritableElements()
+        if value.hasWritableElements() and not isVector(body.program, value.type)
         {
             flags = value.flags & .Temporary | .Mutable
         }
@@ -1381,6 +1381,12 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
         if record.flags & .Const
         {
             flags &= ~OperandFlags.Mutable
+        }
+
+        if record.flags & .Simd
+        {
+            // A lane of a computed vector can be named.
+            flags &= ~OperandFlags.Temporary
         }
     }
     else

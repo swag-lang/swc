@@ -203,6 +203,9 @@ private func shapeOf(types: *const TypeTable, type: TypeId)->InfoShape
     case .Slice:
         return {.Slice, #sizeof(Swag.TypeInfoSlice), "TypeInfoSlice"}
 
+    case .Array where record.flags & .Simd:
+        return {.Simd, #sizeof(Swag.TypeInfoSimd), "TypeInfoSimd"}
+
     case .Array:
         return {.Array, #sizeof(Swag.TypeInfoArray), "TypeInfoArray"}
 
@@ -509,6 +512,10 @@ private func completeInfo(program: *Program, key: u64)
 
     case .Variadic:
         program.relocate(offset + #offsetof(Swag.TypeInfoVariadic.rawType), describe(program, record.element))
+
+    case .Array where record.flags & .Simd:
+        program.relocate(offset + #offsetof(Swag.TypeInfoSimd.laneType), describe(program, record.element))
+        program.writeData(offset + #offsetof(Swag.TypeInfoSimd.count), 8, record.count)
 
     case .Array:
         let last = types.leafOf(type)

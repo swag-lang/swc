@@ -311,6 +311,19 @@ private impl IrVerifier
         return found == type or .fails("% is value % of type %, not %", name, value, nameOf(found), nameOf(type))
     }
 
+    mtd requireVector(inst: *const IrInst)->bool
+    {
+        let code = inst.detail & 0xFF
+        if code >= #typeof(IrVector).values.count
+        {
+            return .fails("vector operation % does not exist", code)
+        }
+
+        let op = vectorOpOf(inst.detail)
+        return acceptsLanes(op, inst.type) or
+               .fails("operation % does not work on lanes of type %", unwrap #typeof(IrVector).values[code].name, nameOf(inst.type))
+    }
+
     mtd requireInteger(type: IrType)->bool => isInteger(type) or .fails("works on integers, not on %", nameOf(type))
     mtd requireFloat(type: IrType)->bool   => isFloat(type) or .fails("works on floats, not on %", nameOf(type))
 
@@ -388,6 +401,12 @@ private impl IrVerifier
                    .require("a", inst.a, .I64) and
                    .require("b", inst.b, type) and
                    (inst.op != .AtomicCompare or .require("imm", cast(u32, inst.imm), type))
+
+        case .Vector:
+            return .require("a", inst.a, .I64) and
+                   .require("b", inst.b, .I64) and
+                   .require("imm", cast(u32, inst.imm), .I64) and
+                   .requireVector(inst)
 
         case .MemEqual:
             return .require("dst", inst.dst, .I8) and

@@ -458,8 +458,8 @@ private impl ValueNumbering
         case .Call, .CallHost:
             .visitCall(inst)
 
-        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
-             .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr,
+             .AtomicXor, .AtomicExchange, .AtomicCompare, .Vector:
 
             // Another thread can change the memory: what follows reads it again.
             .visitCall(inst)

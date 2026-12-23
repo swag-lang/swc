@@ -82,6 +82,7 @@ enum TypeFlags: u16
     Method  = 0x10       // Function type declared with `mtd`
     Unnamed = 0x20       // Array literal whose elements still adapt to their context
     Open    = 0x40       // Remaining arguments of any type, written `...`
+    Simd    = 0x200      // Array of 16 or 32 bytes that is one value, written `#simd [N] T`
     Generic = 0x100      // Struct that waits for its generic arguments, which only has a description
     Named   = 0x80       // Type of a declared function, with the names of its parameters
     Native  = 0x200      // Function type that follows the C convention
@@ -317,7 +318,7 @@ impl TypeTable
             index: indexer,
             count: count,
             size: item.size * #wrap count,
-            align: item.align})
+            align: flags & .Simd ? 16 : item.align})
     }
 
     // Returns the type of the elements of an array, past the dimensions written together.
@@ -740,6 +741,7 @@ impl TypeTable
             return
 
         case .Array:
+            text.append(record.flags & .Simd ? "#simd " : "")
             .appendDimensions(text, type)
             var element = record.element
             if record.flags & .Joined

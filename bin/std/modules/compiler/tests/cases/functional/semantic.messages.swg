@@ -108,11 +108,11 @@
     let source =
         """#main
            {
-               var a: #simd [4] f32
+               var a: #simd [3] f32
                discard a
            }"""
     let expected =
-        """3:12 sema_err_not_supported: this type is not supported yet by this compiler"""
+        """3:12 sema_err_simd_shape: a '#simd' vector accepts one-dimensional 16-byte or 32-byte shapes, found '[3] f32'; [help] use a supported shape such as '#simd [4] f32' or '#simd [8] f32'"""
     expectMessages(source, expected)
 }
 
@@ -121,11 +121,10 @@
     let source =
         """#main
            {
-               var a = 1
-               discard Swag.vecSplat(a)
+               Swag.breakpoint()
            }"""
     let expected =
-        """4:18 sema_err_not_supported: this intrinsic is not supported yet by this compiler"""
+        """3:10 sema_err_not_supported: this intrinsic is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 

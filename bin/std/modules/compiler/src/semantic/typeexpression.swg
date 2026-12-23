@@ -105,6 +105,9 @@ func resolveType(body: *Body, node: NodeId)->TypeId
     case .ArrayType:
         return resolveArray(body, node)
 
+    case .SimdType:
+        return resolveVector(body, node)
+
     case .TupleType:
         return resolveTuple(body, node)
 

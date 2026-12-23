@@ -8,21 +8,25 @@ private const MathSources: [3] [..] const u8 = [
     #include("../../../../../runtime/math.swg"), #include("../../../../../runtime/math.single.swg"),
     #include("../../../../../runtime/math.tables.swg")]
 
+private const CpuSource: [..] const u8 = #include("../../../../../runtime/cpu.swg")
+
 private const ReflectionSource: [..] const u8 = #include("../../../../../runtime/reflection.swg")
 
 // Number of sources a program can receive after its own.
-const LibrarySources = 6_u32
+const LibrarySources = 8_u32
 
 // Holds the sources of the runtime a program uses. They are only read when something needs them.
 struct Library
 {
     mathScope:   SymbolId           // Scope of the mathematical functions, once they are read
     memoryScope: SymbolId           // Scope of what works on ranges of bytes, once it is read
+    vectorScope: SymbolId           // Scope of what works on ranges of vectors, once it is read
+    hasCpu:      bool               // The declarations about the processor are read
     infoUnit:    u32                // Source of the records that describe types, or zero before it is read
     infoType:    TypeId             // Struct `Swag.TypeInfo`, or `Invalid` before it is known
     count:       u32                // Number of sources read
-    files:       [6] SourceFile     // Texts
-    syntaxes:    [6] SyntaxUnit     // Tokens and trees
+    files:       [8] SourceFile     // Texts
+    syntaxes:    [8] SyntaxUnit     // Tokens and trees
 }
 
 // Adds a source of the compiler to the program, and returns its number.
@@ -95,13 +99,33 @@ func loadReflection(program: *Program)->bool
 }
 
 // Reads them when a name that was not found in the `Swag` namespace can be one of theirs.
-func loadMissing(program: *Program, place: SymbolId)->bool
+func loadMissing(program: *Program, place: SymbolId, name: string)->bool
 {
     let symbol = ref program.symbols[place]
-    return symbol.parent == RootSymbol and
-           program.library.infoUnit == 0 and
-           program.names.get(symbol.name) == "Swag" and
-           loadReflection(program)
+    if symbol.parent != RootSymbol or program.names.get(symbol.name) != "Swag"
+    {
+        return false
+    }
+
+    return name == "hasCpuFeature" or name == "CpuFeature"
+           ? loadCpu(program)
+           : program.library.infoUnit == 0 and loadReflection(program)
+}
+
+// Reads the declarations that tell what the processor can do, unless they are already known.
+private func loadCpu(program: *Program)->bool
+{
+    if program.library.hasCpu
+    {
+        return false
+    }
+
+    let outer = enterDeclaration(program, RootSymbol)
+    defer leaveDeclaration(program, outer)
+    program.library.hasCpu = true
+    discard addLibrary(program, "cpu", cast(string, CpuSource), RootSymbol)
+    flushPostponed(program)
+    return true
 }
 
 // Returns the namespace of the runtime, or zero.
@@ -150,16 +174,21 @@ func callMath(body: *Body, name: string, type: TypeId, values: [..] const Operan
 // Calls a function of the compiler that works on a range of bytes, with values of the types of its parameters.
 func callMemory(body: *Body, name: string, values: [..] const Operand, node: NodeId)->Operand
 {
+    return callText(body, ref body.program.library.memoryScope, "memory", MemoryText, name, values, node)
+}
+
+// Calls a function of a source of the compiler, which is read the first time in a scope of its own.
+func callText(body: *Body, space: *SymbolId, title, text, name: string, values: [..] const Operand, node: NodeId)->Operand
+{
     let program = body.program
-    let library = ref program.library
-    if library.memoryScope == 0
+    if deref space == 0
     {
-        let space = program.declare({kind: .Namespace, state: .Done, name: program.names.intern("Swag.memory"), parent: RootSymbol, token: NoToken})
-        library.memoryScope = space
-        discard addLibrary(program, "memory", MemoryText, space)
+        let label = Format.toString("Swag.%", title)
+        deref space = program.declare({kind: .Namespace, state: .Done, name: program.names.intern(label), parent: RootSymbol, token: NoToken})
+        discard addLibrary(program, title, text, deref space)
     }
 
-    let index = program.symbols[program.find(library.memoryScope, program.names.intern(name))].index
+    let index = program.symbols[program.find(deref space, program.names.intern(name))].index
     resolveSignature(program, index)
     return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
 }

@@ -81,7 +81,7 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
         return rejectNonValue(body, value, operand)
     }
 
-    let isArray = body.kindOf(value.type) == .Array
+    let isArray = body.kindOf(value.type) == .Array and not isVector(program, value.type)
     if value.kind == .Data and body.isAggregate(value.type)
     {
         let type = isArray ? types.blockPointerTo(value.type, .Const) : types.pointerTo(value.type, .Const)
@@ -172,6 +172,11 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
     if told.kind != .Nothing
     {
         return told
+    }
+
+    if isVector(program, value.type) and operator != .KwdDeref
+    {
+        return applyUnaryVector(body, operator, value, node)
     }
 
     let type = value.type
@@ -397,8 +402,10 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
     let leftNode  = tree.child(node, Slot.BinaryExpr.Left)
     let rightNode = tree.child(node, Slot.BinaryExpr.Right)
     let hint      = body.kindOf(expected) == .Enum ? expected : 0_u32
-    let left      = evaluateValue(body, leftNode, hint)
-    let isEnum    = not left.isError() and body.kindOf(left.type) == .Enum
+    var left      = evaluateValue(body, leftNode, hint)
+    keepLeftVector(body, ref left, leftNode, rightNode)
+
+    let isEnum = not left.isError() and body.kindOf(left.type) == .Enum
 
     // Two literals between which a condition chooses adapt to the other operand as one would.
     let isLoose = not left.isError() and
@@ -468,6 +475,11 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
         }
 
         return result
+    }
+
+    if isVector(program, left.type) or isVector(program, right.type)
+    {
+        return applyVector(body, operator, left, right, node, leftNode, rightNode)
     }
 
     let leftKind  = body.kindOf(left.type)
@@ -636,7 +648,7 @@ private func foldLiterals(body: *Body, operator: TokenKind, left, right: Operand
     return literalOf(result)
 }
 
-private func rejectDivision(body: *Body, node, rightNode: NodeId)->Operand
+func rejectDivision(body: *Body, node, rightNode: NodeId)->Operand
 {
     body.program.reportToken(body.unit, .SafetyErrDivisionZero, body.tree().node(node).token)
     body.report(.SemaNoteZeroDivisorHere, rightNode)
@@ -1045,6 +1057,11 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
     if told.kind != .Nothing
     {
         return told
+    }
+
+    if isVector(program, left.type) or isVector(program, right.type)
+    {
+        return compareVectors(body, operator, left, right, node, leftNode, rightNode)
     }
 
     let leftKind  = body.kindOf(left.type)

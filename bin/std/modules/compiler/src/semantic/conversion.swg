@@ -68,8 +68,8 @@ struct CastPlan
     function: u32              // Function that does it, for `Set` and `Cast`
 }
 
-private func plan(step: CastStep)->CastPlan => {step: step, problem: .SemaErrCannotCast}
-private func refuse(problem: DiagnosticId = .SemaErrCannotCast)->CastPlan => {step: .Fail, problem: problem}
+func plan(step: CastStep)->CastPlan => {step: step, problem: .SemaErrCannotCast}
+func refuse(problem: DiagnosticId = .SemaErrCannotCast)->CastPlan => {step: .Fail, problem: problem}
 
 // Decides how a value becomes one of a strict alias, or stops being one.
 //
@@ -156,6 +156,12 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
         return types.allowsNull(target) ? plan(.Null) : refuse()
     }
 
+    let isAddress = source.kind == .Pointer or source.kind == .BlockPointer
+    if isVector(program, target) and not isAddress or isVector(program, value.type)
+    {
+        return planVector(program, value, target, context)
+    }
+
     if context.bits
     {
         return planBitCast(program, value.type, target)
@@ -183,7 +189,6 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
        not (value.flags & .Checked) and
        value.kind != .Data and
        value.kind != .Function and
-       not isFilled and
        result.kind != .Array and
        not isBoolTest and
        not isNumber

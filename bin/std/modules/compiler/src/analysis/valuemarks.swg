@@ -209,20 +209,16 @@ impl FunctionMarks
             .counts.removeBack()
         }
 
-<<<<<<< /tmp/tmp.GXwS91zEIy/c
         while .numbers.count != 0 and .numbers.back() >= count
         {
             .numbers.removeBack()
         }
 
-||||||| /tmp/tmp.GXwS91zEIy/b
-=======
         while .encoded.count != 0 and .encoded.back() >= values
         {
             .encoded.removeBack()
         }
 
->>>>>>> /tmp/tmp.GXwS91zEIy/m
         while .renewals.count != 0 and .renewals.back() >= count
         {
             .renewals.removeBack()

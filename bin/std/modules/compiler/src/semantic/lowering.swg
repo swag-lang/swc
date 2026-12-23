@@ -248,13 +248,7 @@ namespace Swag
         {
             if .kind == 0 { return null }
             settleError(cast(*Error, cast(u64, me)))
-<<<<<<< /tmp/tmp.GXwS91zEIy/c
             let words = [cast(*const void, ref .content[0]), cast(*const void, .kind)]
-||||||| /tmp/tmp.GXwS91zEIy/b
-            let words = [cast(u64, ref .content[0]), .kind]
-=======
-            let words: [2] maybe *const void = [ref .content[0], cast(maybe *const void, .kind)]
->>>>>>> /tmp/tmp.GXwS91zEIy/m
             return deref cast(*const maybe any, ref words)
         }
         mtd opDrop() { dropError(me) }

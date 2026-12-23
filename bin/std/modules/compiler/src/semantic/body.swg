@@ -698,16 +698,6 @@ impl Body
             return
         }
 
-<<<<<<< /tmp/tmp.GXwS91zEIy/c
-        let type = .irType(target.type)
-        .builder.store(type, target.first, target.bits, .scalar(value))
-        if type == .I64 and value.kind == .Value and isNumber(.program, target.type)
-        {
-            .builder.markNumberStore()
-        }
-||||||| /tmp/tmp.GXwS91zEIy/b
-        .builder.store(.irType(target.type), target.first, target.bits, .scalar(value))
-=======
         // The number that tells which object it is shows nothing where it is kept.
         let type  = .irType(target.type)
         var given = .scalar(value)
@@ -717,7 +707,6 @@ impl Body
         }
 
         .builder.store(type, target.first, target.bits, given)
->>>>>>> /tmp/tmp.GXwS91zEIy/m
     }
 
     // Writes a constant, already of the type of the place, in the module data.

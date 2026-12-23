@@ -261,7 +261,6 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
                     }
                     #main { var a: maybe any; keep(ref a) }""", .SanityErrBorrowEscape)
 }
-<<<<<<< /tmp/tmp.GXwS91zEIy/c
 
 // The address of a variable that becomes a number is no longer a view, wherever the number goes.
 #test
@@ -288,8 +287,6 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
                     }"""
     expectOutput(source, "truetruetrue")
 }
-||||||| /tmp/tmp.GXwS91zEIy/b
-=======
 
 // The number of an address tells which object it is, and shows nothing.
 #test
@@ -477,4 +474,3 @@ const ListText = """struct List { count: u64; data: maybe [*] u64 }
               Swag.print(rows.list.count, " ", rows.second == rows.first + 4)
           }""", "8 true")
 }
->>>>>>> /tmp/tmp.GXwS91zEIy/m

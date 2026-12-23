@@ -197,7 +197,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   correct.
 - Done when: a native test counts the owners of every form above, in both configurations.
 
-<<<<<<< HEAD
 ### compiler.frontend.032 — The help on number suffixes shows a retired spelling
 
 - Evidence: `let a = 12abc` reports `lex_err_invalid_number_suffix` with the help "use an apostrophe for
@@ -345,7 +344,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: give a literal the same rule in both cases. The proposal is to refuse both, as the compiler written in
   Swag does: the receiver must then be a variable, which shows that it changes.
 - Done when: both functions get the same answer, and a test covers a literal and the result of a function.
-=======
+
 ### compiler.frontend.041 — Assigning a moved String copies its bytes
 
 - Evidence: `target = #move source` between two `String` values keeps the buffer of `source` when it
@@ -360,4 +359,3 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the four forms (local or field on each side) and the aggregate literal keep the buffer and empty the
   source, in JIT and native execution.
 - Related: language.design.057, language.design.058.
->>>>>>> refs/wip/odt

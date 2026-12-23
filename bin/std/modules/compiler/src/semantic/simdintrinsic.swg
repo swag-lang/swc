@@ -259,6 +259,20 @@ private func turn(code: *VectorCode, shape: VectorShape, a: IrValue, count: Oper
 {
     let builder = ref code.body.builder
     let mask    = cast(u64, shape.bits - 1)
+    if count.kind == .Constant and count.bits % 8 == 0 and shape.bits > 8
+    {
+        // The bytes only change places.
+        let bytes = shape.bits / 8
+        let steps = cast(u32, count.bits & mask) / 8
+        var places: [32] u64
+        for i in 32_u32
+        {
+            places[i] = i / bytes * bytes + (i + (isLeft ? bytes - steps : steps)) % bytes
+        }
+
+        return steps ? moveBytes(code, a, places) : code.copy(a)
+    }
+
     var amount: IrValue
     var back:   IrValue
     if count.kind == .Constant
@@ -749,47 +763,166 @@ private func moveLanes(code: *VectorCode, shape: VectorShape, value, places: IrV
 // Moves lanes whose places are known. Those from `count` on belong to `second`.
 private func shuffleKnown(code: *VectorCode, shape: VectorShape, first, second: IrValue, lanes: [16] u64)->IrValue
 {
+    // Bytes from 32 on are the ones of `second`.
+    let size = cast(u64, shape.bits / 8)
+    let all  = code.size()
+    var lefts, rights: [32] u64
     var usesFirst  = false
     var usesSecond = false
-    for i in shape.count
+    for i in all
     {
-        usesFirst  = usesFirst or lanes[i] < shape.count
-        usesSecond = usesSecond or lanes[i] >= shape.count
+        let lane     = lanes[i / size]
+        let isSecond = lane >= shape.count
+        let place    = lane % shape.count * size + i % size
+        lefts[i]     = isSecond ? NoPlace : place
+        rights[i]    = isSecond ? place : NoPlace
+        usesFirst    = usesFirst or not isSecond
+        usesSecond   = usesSecond or isSecond
     }
 
-    if shape.isWide
+    if not usesFirst or not usesSecond
     {
-        // Lanes of 64 bits are pairs of the ones that the machine moves.
-        var places: [8] u64
-        var marks:  [8] u64
-        let pieces = 8 / shape.count
-        for i in 8_u64
+        let source = usesFirst ? first : second
+        let result = moveBytesOf(code, source, usesFirst ? lefts : rights)
+        return result == source ? code.copy(source) : result
+    }
+
+    for isTurned in [false, true]
+    {
+        let one    = isTurned ? second : first
+        let two    = isTurned ? first : second
+        let result = joinBytes(code, one, two, isTurned ? rights : lefts, isTurned ? lefts : rights)
+        if result != NoValue
         {
-            let lane = lanes[i / pieces]
-            places[i] = lane % shape.count * pieces + i % pieces
-            marks[i]  = lane < shape.count ? 0xFFFF_FFFF : 0
+            return result
+        }
+    }
+
+    if size >= 4
+    {
+        var selector = 0_u8
+        for i in all / 4
+        {
+            selector |= lefts[i * 4] == NoPlace ? 1_u8 << cast(u32, i) : 0
         }
 
-        let table = code.known(4, places)
-        let left  = usesFirst ? code.run(.PermuteWide, .I32, first, table) : NoValue
-        let right = usesSecond ? code.run(.PermuteWide, .I32, second, table) : NoValue
-        return not usesFirst ? right : not usesSecond ? left : code.choose(code.known(4, marks), left, right)
+        return code.run(.Blend, .I32, moveBytesOf(code, first, lefts), moveBytesOf(code, second, rights), selector)
     }
 
-    var lefts:  [16] u64
-    var rights: [16] u64
-    let size = cast(u64, shape.bits / 8)
-    for i in 16_u64
+    return code.either(moveBytes(code, first, lefts), moveBytes(code, second, rights))
+}
+
+private const NoPlace = 0xFF_u64     // The byte is not one of this vector
+
+// Returns the result of the one operation that takes the bytes of two vectors to their places, or `NoValue`.
+private func joinBytes(code: *VectorCode, one, two: IrValue, lefts, rights: [32] u64)->IrValue
+{
+    let all = code.size()
+    if code.isWide
     {
-        let lane = lanes[i / size]
-        let byte = lane % shape.count * size + i % size
-        lefts[i]  = lane < shape.count ? byte : 0x80
-        rights[i] = lane < shape.count ? 0x80 : byte
+        // Whole halves.
+        var selector = 0_u8
+        var isWhole  = true
+        for i in all
+        {
+            let isRight = lefts[i] == NoPlace
+            let place   = isRight ? rights[i] : lefts[i]
+            let half    = cast(u8, place / 16) + (isRight ? 2 : 0)
+            isWhole  = isWhole and place % 16 == i % 16 and (i % 16 == 0 or (selector >> cast(u32, i / 16 * 4) & 3) == half)
+            selector |= i % 16 == 0 ? half << cast(u32, i / 16 * 4) : 0
+        }
+
+        if isWhole
+        {
+            return code.run(.PickHalves, .I32, one, two, selector)
+        }
     }
 
-    let left  = usesFirst ? code.run(.Permute, .I8, first, code.known(1, lefts)) : NoValue
-    let right = usesSecond ? code.run(.Permute, .I8, second, code.known(1, rights)) : NoValue
-    return not usesFirst ? right : not usesSecond ? left : code.either(left, right)
+    // Lanes in turn from the two vectors.
+    for type in [IrType.I8, .I16, .I32, .I64]
+    {
+        let size = sizeOf(type)
+        for isHigh in [false, true]
+        {
+            var holds = true
+            for i in all
+            {
+                let half    = i % 16
+                let lane    = half / size
+                let place   = i / 16 * 16 + (isHigh ? 8_u64 : 0) + lane / 2 * size + half % size
+                holds = holds and (lane % 2 ? rights[i] : lefts[i]) == place
+            }
+
+            if holds
+            {
+                return code.run(isHigh ? .UnpackHigh : .UnpackLow, type, one, two)
+            }
+        }
+    }
+
+    // The end of a vector and the start of the other one.
+    let start = lefts[0]
+    if start == NoPlace or start >= 16
+    {
+        return NoValue
+    }
+
+    for i in all
+    {
+        let place = i % 16 + start
+        let half  = i / 16 * 16
+        if (place < 16 ? lefts[i] : rights[i]) != half + place % 16
+        {
+            return NoValue
+        }
+    }
+
+    return code.run(.ByteAlign, .I8, one, two, cast(u8, start))
+}
+
+// Moves the bytes of one vector. Nothing reads the ones of the result that have no place.
+private func moveBytesOf(code: *VectorCode, value: IrValue, places: [32] u64)->IrValue
+{
+    let all = code.size()
+    var isSame  = true
+    var isNear  = true      // Each byte stays in its half
+    var isLanes = true      // Lanes of 32 bits move as a whole
+    for i in all where places[i] != NoPlace
+    {
+        isSame  = isSame and places[i] == i
+        isNear  = isNear and places[i] / 16 == i / 16
+        isLanes = isLanes and places[i] % 4 == i % 4 and places[i] / 4 == places[i / 4 * 4] / 4
+    }
+
+    if isSame
+    {
+        return value
+    }
+
+    if not isLanes
+    {
+        return moveBytes(code, value, places)
+    }
+
+    var table: [8] u64
+    for i in all / 4
+    {
+        table[i] = places[i * 4] == NoPlace ? i : places[i * 4] / 4
+    }
+
+    return code.run(isNear ? .PermuteLanes : .PermuteWide, .I32, value, code.known(4, table))
+}
+
+// Moves the bytes of one vector inside its halves. The ones without a place become zero.
+private func moveBytes(code: *VectorCode, value: IrValue, places: [32] u64)->IrValue
+{
+    var table: [32] u64
+    for i in code.size()
+    {
+        table[i] = places[i] == NoPlace ? 0x80 : places[i] % 16
+    }
+
+    return code.run(.Permute, .I8, value, code.known(1, table))
 }
 
 // Adds one half of the 104-bit products of numbers of 52 bits.

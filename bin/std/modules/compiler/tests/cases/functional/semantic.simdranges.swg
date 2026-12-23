@@ -205,3 +205,114 @@ using Core
            }"""
     expectOutput(source, "")
 }
+
+// Patterns that the compiler knows, close to what one instruction does or to nothing.
+#test
+{
+    struct Shape
+    {
+        type:  string
+        lane:  string
+        count: u32
+    }
+
+    const Shapes: [6] Shape = [{"#simd [16] u8", "u8", 16}, {"#simd [8] u16", "u16", 8}, {"#simd [4] u32", "u32", 4}, {"#simd [2] u64", "u64", 2}, {"#simd [8] u32", "u32", 8}, {"#simd [4] u64", "u64", 4}]
+    for seed in seedCount(2)
+    {
+        var dice = IrDice{seed}
+        var text = String.from(
+            #raw """func check(name: string, turn: u32, actual, expected: u64)
+               {
+                   if actual != expected { Swag.print(name, turn, " ") }
+               }
+               #main
+               {
+                   var from, other: [32] u8
+                   for i in 32 { from[i] = cast(u8, i + 1); other[i] = cast(u8, 200 - i) }
+            """)
+        for ref shape in Shapes
+        {
+            text.append(Format.toString("scope { let x = deref cast(*const %, ref from[0]); let y = deref cast(*const %, ref other[0])\n", shape.type, shape.type))
+            let count = shape.count
+            let half  = count / 2
+            for turn in 18_u32
+            {
+                // The lanes in order from somewhere, in turn from two places, the ones in place, or anything.
+                let kind    = turn % 6
+                let isPair  = dice.chance(60)
+                let limit   = isPair ? count * 2 : count
+                let start   = dice.below(limit)
+                let next    = dice.below(limit)
+                let noise   = dice.chance(20)
+                var pattern: String
+                var checks:  String
+                for i in count
+                {
+                    var lane = dice.below(limit)
+                    switch kind
+                    {
+                    case 0: lane = start + i
+                    case 1: lane = (i % 2 ? next : start) + i / 2
+                    case 2: lane = i + (dice.chance(50) ? count : 0)
+                    case 3: lane = i ^ start
+                    case 4: lane = (i < half ? start : next) / half * half + i % half
+                    default: break
+                    }
+
+                    if noise and dice.chance(20)
+                    {
+                        lane = dice.below(limit)
+                    }
+
+                    lane %= limit
+                    pattern.append(i ? ", " : "")
+                    pattern.append(Format.toString("%", lane))
+                    checks.append(Format.toString("check(\"%.%/\", %, r[%], %[%]); ", shape.lane, count, turn, i, lane < count ? "x" : "y", lane % count))
+                }
+
+                text.append(Format.toString("scope { let r = %(x%, [%]); % }\n", isPair ? "Swag.vecShuffle2" : "Swag.vecShuffle", isPair ? ", y" : "", pattern, checks))
+            }
+
+            text.append("}\n")
+        }
+
+        text.append("}\n")
+        expectOutput(text.toString(), "")
+    }
+}
+
+// Rotations by bytes, and products of lanes of 64 bits with bits that are known to be zero.
+#test
+{
+    let source =
+        #raw """func number(value: u64)->u64 => value
+           #main
+           {
+               let a: #simd [4] u64 = [number(0x8123456789ABCDEF), number(0xFEDCBA9876543210), number(3), number(1 << 51)]
+               let b: #simd [2] u64 = [number(0x0102030405060708), number(0xFFFFFFFF00000001)]
+               let c = cast #bit (#simd [8] u32, a)
+               let d = cast #bit (#simd [16] u16, a)
+               let r0 = Swag.ror(a, 24_u8)
+               let r1 = Swag.rol(a, 24_u8)
+               let r2 = Swag.ror(b, 32_u8)
+               let r3 = Swag.rol(c, 8_u8)
+               let r4 = Swag.ror(d, 8_u8)
+               let r5 = Swag.rol(b, 0_u8)
+               for i in 4 { if r0[i] != Swag.ror(a[i], 24) or r1[i] != Swag.rol(a[i], 24) { Swag.print("a", i) } }
+               for i in 2 { if r2[i] != Swag.ror(b[i], 32) or r5[i] != b[i] { Swag.print("b", i) } }
+               for i in 8 { if r3[i] != Swag.rol(c[i], 8) { Swag.print("c", i) } }
+               for i in 16 { if r4[i] != Swag.ror(d[i], 8) { Swag.print("d", i) } }
+               let low: #simd [4] u64 = Swag.vecSplatWide(0xFFFFFFFF_u64)
+               let some: #simd [4] u64 = Swag.vecSplatWide(0xFFFFFFFFFF_u64)
+               let p = (a & low) * (r0 & low)
+               let q = (a & some) * (r0 & low)
+               let s = (a >> 32) * (r0 >> 31)
+               for i in 4
+               {
+                   if p[i] != (a[i] & 0xFFFFFFFF) * #wrap (r0[i] & 0xFFFFFFFF) { Swag.print("p", i) }
+                   if q[i] != (a[i] & 0xFFFFFFFFFF) * #wrap (r0[i] & 0xFFFFFFFF) { Swag.print("q", i) }
+                   if s[i] != (a[i] >> 32) * #wrap (r0[i] >> 31) { Swag.print("s", i) }
+               }
+           }"""
+    expectOutput(source, "")
+}

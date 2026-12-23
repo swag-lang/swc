@@ -348,6 +348,20 @@ private impl Lanes
                 .write(type, i, selector ? value >> selector | value << (width - selector) : value)
             }
 
+        case .PickHalves:
+            for i in 32
+            {
+                let half  = selector >> cast(u32, i / 16 * 4) & 3
+                let place = cast(u64, half & 1) * 16 + i % 16
+                .write(.I8, i, half < 2 ? .a(.I8, place) : .b(.I8, place))
+            }
+
+        case .Blend:
+            for i in count
+            {
+                .write(.I32, i, selector >> cast(u32, i) & 1 ? .b(.I32, i) : .a(.I32, i))
+            }
+
         case .PermuteLanes:
             for i in count
             {

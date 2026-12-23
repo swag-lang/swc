@@ -49,6 +49,8 @@ enum IrVector: u8
     ByteAlign          // The 16 bytes from byte `selector` of a followed by b, which is at most 16
     PermuteWide        // Each 32-bit lane of the 32 bytes is the one of a that the lane of b tells
     PermuteLanes       // Each 32-bit lane is the one of the same half of a that the lane of b tells
+    PickHalves         // Each half of the 32 bytes is one of the four of a and of b, that two bits of `selector` tell: 0 and 1, 4 and 5
+    Blend              // Each 32-bit lane is the one of b where a bit of `selector` is set, and the one of a elsewhere
     Splat              // Every lane is the one at a
     Sqrt               // t = square root of a
     Floor              // t = a rounded toward minus infinity
@@ -165,7 +167,7 @@ func acceptsLanes(op: IrVector, type: IrType)->bool
     case .Shl, .ShrU:                                           return isInt and type != .I8
     case .ShrS, .PackU, .PackS:                                 return type == .I16 or type == .I32
     case .SignMask:                                             return type == .I8 or type == .I32 or type == .I64
-    case .TruncToInt, .PermuteLanes:                            return type == .I32
+    case .TruncToInt, .PermuteLanes, .PickHalves, .Blend:       return type == .I32
     case .RotateRight:                                          return type == .I32 or type == .I64
     case .MulAdd52Low, .MulAdd52High:                           return type == .I64
     case .Extract, .Insert, .Constant:                          return false

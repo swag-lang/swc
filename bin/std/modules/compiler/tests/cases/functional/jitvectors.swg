@@ -14,7 +14,7 @@ struct VectorCase
 
 func hasInstruction(op: IrVector, isWide: bool)->bool
 {
-    if op == .PermuteWide
+    if op == .PermuteWide or op == .PickHalves
     {
         return isWide
     }
@@ -61,10 +61,10 @@ func listCases(cases: *Array!{VectorCase})
                     continue
                 }
 
-                let selectors = op == .ByteAlign ? 17_u8 : op == .Sha1Rounds ? 4 : op == .MulCarryless ? 18 : op == .RotateRight ? cast(u8, widthOf(type) * 8) : 1
+                let selectors = op == .ByteAlign ? 17_u8 : op == .Sha1Rounds ? 4 : op == .MulCarryless ? 18 : op == .RotateRight ? cast(u8, widthOf(type) * 8) : op == .PickHalves ? 52 : op == .Blend ? (isWide ? 255 : 16) : 1
                 for selector in selectors
                 {
-                    if op != .MulCarryless or selector & 14 == 0
+                    if selector & (op == .MulCarryless ? 14 : op == .PickHalves ? 0xCC : 0) == 0
                     {
                         cases.add({op, type, vectorDetail(op, isWide, cast(u8, selector))})
                     }

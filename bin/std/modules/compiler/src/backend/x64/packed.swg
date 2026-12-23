@@ -67,6 +67,8 @@ func formOf(op: IrVector, type: IrType)->PackedForm
     case .ByteAlign:        return form(0x0F, .Op0F3A)
     case .PermuteWide:      return form(0x36, .Op0F38)
     case .PermuteLanes:     return form(0x0C, .Op0F38)
+    case .PickHalves:       return form(0x46, .Op0F3A)
+    case .Blend:            return form(0x02, .Op0F3A)
     case .Splat:            return form(SplatOpcodes[size], .Op0F38)
     case .Sqrt:             return form(0x51, .Op0F, kind)
     case .Floor:            return form(type == .F64 ? 0x09 : 0x08, .Op0F3A)
@@ -110,6 +112,7 @@ func trailOf(op: IrVector, type: IrType, selector: u8)->{ has: bool, byte: u8 }
     case .Ceil:  return {has: true, byte: 0x0A}
     case .Trunc: return {has: true, byte: 0x0B}
     case .ByteAlign, .MulCarryless, .Sha1Rounds: return {has: true, byte: selector}
+    case .PickHalves, .Blend: return {has: true, byte: selector}
     default:     return {has: false, byte: 0}
     }
 }

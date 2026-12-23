@@ -157,6 +157,9 @@ struct Inliner
 
         budget:      u64      // Instructions that the caller can still gain
         asked:       u64      // The same, for the functions that ask to be copied
+        folded:      u64      // The same, for those that the constants of the call make shorter
+        constants:   Array!{bool}     // Values of the caller that are constants
+        isKnown:     Array!{bool}     // Values of a callee that the constants of a call give
         isCopied:    bool     // The calls to look at come from copies, for a part
         bringsCalls: bool     // A function chosen in a loop makes calls
     }
@@ -172,6 +175,9 @@ private const KeptRegisters   = 6       // Registers that keep their value durin
 private const AlwaysInlined   = 6       // Instructions that cost no more than the call
 private const MinGrowthBudget = 200     // Instructions a caller can always gain
 private const MinAskedBudget  = 2000    // The same, for the functions that ask to be copied
+private const MinFoldedBudget = 400     // The same, for those that the constants of the call make shorter
+private const MaxFoldedSize   = 120     // Instructions of a function called in a loop with constants
+private const MinFolded       = 4       // Instructions that the constants of a call must remove
 
 impl Inliner
 {
@@ -186,6 +192,7 @@ impl Inliner
 
         .budget   = Swag.max(function.code.count, MinGrowthBudget)
         .asked    = Swag.max(function.code.count, MinAskedBudget)
+        .folded   = Swag.max(function.code.count, MinFoldedBudget)
         .isCopied = false
         if not .chooseCalls(module, function, index, calls)
         {
@@ -365,6 +372,7 @@ private impl Inliner
         .chosen.clear()
         .findLoops(function)
         .bringsCalls = false
+        .constants.clear()
         var count = 0_u32
         var found = false
         var depth = 0_s32
@@ -381,13 +389,23 @@ private impl Inliner
 
                 // Nothing tells how many times a call that comes from a copy is in the program.
                 let callers = .isCopied ? 2_u32 : calls.callers[target]
+                let isFit   = size <= sizeLimitOf(callee, callers, depth > 0)
                 var chosen  = target != index and
                              not calls.isRecursive[target] and
                              not callee.isKept and
                              sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
-                             size <= sizeLimitOf(callee, callers, depth > 0) and
+                             (isFit or (depth > 0 and size <= MaxFoldedSize)) and
                              (function.isStrictFloat or not needsStrictFloat(callee))
-                if chosen and size > AlwaysInlined
+                if chosen and not isFit
+                {
+                    let rest = .sizeWithConstants(function, callee, ref function.code[at])
+                    chosen = rest <= Math.min(.folded, MaxLoopSize)
+                    if chosen
+                    {
+                        .folded -= rest
+                    }
+                }
+                else if chosen and size > AlwaysInlined
                 {
                     // The copy of the only call adds no code to the program.
                     let isMoved = callee.isLocal and callers == 1
@@ -413,6 +431,57 @@ private impl Inliner
         }
 
         return found
+    }
+
+    // Estimates the instructions that remain of `callee` once the constants that `call` gives it are known.
+    mtd sizeWithConstants(function, callee: *IrFunction, call: *const IrInst)->u64
+    {
+        if not .constants.count
+        {
+            reset(ref .constants, function.values.count, false)
+            for ref inst in function.code where inst.op == .Const
+            {
+                .constants[inst.dst] = true
+            }
+        }
+
+        reset(ref .isKnown, callee.values.count, false)
+        for i in callee.paramCount
+        {
+            .isKnown[i] = .constants[function.arguments[call.b + i]]
+        }
+
+        var folded, count: u64
+        for ref inst in callee.code
+        {
+            if inst.op == .Const
+            {
+                .isKnown[inst.dst] = true
+                count              += 1
+                continue
+            }
+
+            // What reads memory or changes something stays.
+            let traits = traitsOf(inst.op)
+            if not (traits & .Writes) or not (traits & .ReadsA) or traits & (.LoadsMemory | .Effect)
+            {
+                continue
+            }
+
+            var isKnown = true
+            visitReads(callee, inst)
+            {
+                isKnown = isKnown and .isKnown[deref operand]
+            }
+
+            if isKnown
+            {
+                .isKnown[inst.dst] = true
+                folded             += 1
+            }
+        }
+
+        return folded < MinFolded ? callee.code.count : callee.code.count - folded - count
     }
 
     // Finds the blocks between the start of a loop and its last jump back: a front end writes them in

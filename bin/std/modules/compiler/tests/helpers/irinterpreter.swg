@@ -8,12 +8,34 @@ struct IrInterpreter
     module: *const IrModule
     trap:   u32 = NoValue       // Code of the trap that stopped it
     steps:  u64 = 1_000_000     // Instructions left before it gives up, with trap `GaveUp`
+    frames: Array!{InterpretedFrame}     // Stack variables of the functions being run, the last one called last
+}
+
+private struct InterpretedFrame
+{
+    first: u64
+    count: u64
 }
 
 const GaveUp = 0x100_u32
 
 impl IrInterpreter
 {
+    // Tells whether an access stays in the stack variables of one of the functions being run.
+    private mtd isInside(address, size: u64)->bool
+    {
+        for frame in .frames
+        {
+            let offset = address - #wrap frame.first
+            if offset <= frame.count and offset + size <= frame.count
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     mtd run(index: u32, args: [..] const u64)->u64
     {
         let function = ref .module.functions[index]
@@ -34,6 +56,7 @@ impl IrInterpreter
 
         memory.reserve(memory.count + 16)
         let base = (cast(u64, memory.storage()) + 15) & ~15_u64
+        .frames.add(InterpretedFrame{base, memory.count})
 
         var block = 0_u32
         var at    = 0_u32
@@ -51,11 +74,10 @@ impl IrInterpreter
             .steps -= 1
 
             // A program reduced from another one can compute an address outside its slots.
-            func isInside(first, count, address, size: u64)->bool => address - #wrap first <= count and address - #wrap first + size <= count
             var isValid = true
             if isAtomic(inst.op)
             {
-                if not isInside(base, memory.count, values[inst.a], widthOf(type))
+                if not .isInside(values[inst.a], widthOf(type))
                 {
                     .trap = GaveUp
                     return 0
@@ -89,10 +111,10 @@ impl IrInterpreter
 
             switch inst.op
             {
-            case .Load, .Store: isValid = isInside(base, memory.count, values[inst.a] + #wrap inst.imm, widthOf(type))
-            case .MemCopy:      isValid = isInside(base, memory.count, values[inst.a], inst.imm) and isInside(base, memory.count, values[inst.b], inst.imm)
-            case .MemEqual:     isValid = isInside(base, memory.count, values[inst.a], values[inst.imm]) and isInside(base, memory.count, values[inst.b], values[inst.imm])
-            case .MemZero:      isValid = isInside(base, memory.count, values[inst.a], inst.imm)
+            case .Load, .Store: isValid = .isInside(values[inst.a] + #wrap inst.imm, widthOf(type))
+            case .MemCopy:      isValid = .isInside(values[inst.a], inst.imm) and .isInside(values[inst.b], inst.imm)
+            case .MemEqual:     isValid = .isInside(values[inst.a], values[inst.imm]) and .isInside(values[inst.b], values[inst.imm])
+            case .MemZero:      isValid = .isInside(values[inst.a], inst.imm)
             case .DivS, .DivU, .RemS, .RemU: isValid = values[inst.b] != 0
             default:            break
             }
@@ -114,6 +136,7 @@ impl IrInterpreter
                 at    = 0
 
             case .Return:
+                discard .frames.popBack()
                 return type == .Void ? 0 : values[inst.a]
 
             case .Trap:

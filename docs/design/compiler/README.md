@@ -134,6 +134,14 @@ it, so discuss the contract before the code.
 - `buildNative` returns the bytes of a file and calls no other tool. The code comes from the emitter of
   the JIT, and `code.swg` is all that a file format sees of it.
 - A host function becomes an imported symbol. A program that needs none is a static executable.
+- `contractFloats` rounds a product and the sum that follows once instead of twice. The library leaves it
+  off. The driver sets it for what it builds in `release`, as `swc` does, so a release executable can
+  differ in the last digit from the interpreter, the JIT, `run`, and the code run at compile time. A function
+  under `Swag.StrictFloat` always rounds twice, and the inliner never copies its products and sums in a
+  caller that is not strict.
+- `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
+  gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
+  result of the caller. `packer.swg` relies on it to work on several fields of a result at once.
 - A module states which bytes at the start of its data never change. Only an executable can protect
   them when the rest of the data changes.
 

@@ -351,3 +351,47 @@
            #main { Swag.print(pick(1_s32), " ", pick(2.0_f64)) }"""
     expectOutput(source, "11 22")
 }
+
+// A large result is built where the caller wants it, which is never something the function can read.
+#test
+{
+    let source =
+        """struct Row { cells: [20] s64, count: s64 }
+           struct Pair { first, second: Row }
+           func start()->Row
+           {
+               var row: Row
+               for i in 20 { row.cells[i] = i }
+               row.count = 20
+               return row
+           }
+
+           func turn(from: Row)->Row
+           {
+               var row: Row
+               for i in 20 { row.cells[i] = from.cells[19 - i] * 2 }
+               row.count = from.count + 1
+               return row
+           }
+
+           #[Swag.Inline]
+           func cellOf(row: Row, i: u32)->s64
+           {
+               Swag.assert(i < 20)
+               return row.cells[i]
+           }
+
+           #main
+           {
+               var row = start()
+               for 3 { row = turn(row) }
+               Swag.print(row.cells[0], " ", row.cells[19], " ", row.count)
+               var pair: Pair
+               pair.second = row
+               pair.second = turn(pair.second)
+               pair.first  = turn(pair.second)
+               pair = {pair.second, pair.first}
+               Swag.print(" ", cellOf(pair.first, 1), " ", cellOf(pair.second, 1), " ", pair.first.count)
+           }"""
+    expectOutput(source, "152 0 23 16 576 24")
+}

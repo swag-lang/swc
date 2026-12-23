@@ -16,8 +16,10 @@ enum VectorShape: u8
 {
     Constant        // The bits `imm` in every eight bytes, through the loop
     Broadcast       // The scalar `scalar` in every lane, through the loop
-    Accumulator     // Partial results that `Accumulate` operations add to; starts with `scalar`
+    Index           // The number of the iteration, that constant `b` makes grow
+    Accumulator     // Partial results that `Accumulate` and `Keep` change; starts with `scalar`
     Load            // Reads `from` lanes at address `address`, extended to `type`
+    Pick            // Reads one of `imm` elements of type `from`, extended to `type` without a sign
     Store           // Writes `a` at address `address`, the low `from` of each lane; `b` is the mask of these bits
     Unary           // `code` on `a`
     Binary          // `code` on `a` and `b`
@@ -26,7 +28,17 @@ enum VectorShape: u8
     MulHigh         // High half of the 64-bit products of `a` and `b`, which is the same in every lane
     MulAdd          // `code` on the product of `a` and `b`, and on `c`
     Blend           // The lanes of `a` where mask `c` is set, those of `b` elsewhere
+    Widen           // The lanes of `a`, extended to twice their size
+    Narrow          // The low half of the lanes of `a`
     Accumulate      // `code` on accumulator `a` and `b`
+    Keep            // Accumulator `a` takes the lanes of `b` where mask `c` is set
+}
+
+impl VectorShape
+{
+    // Returns whether one register serves all the copies.
+    #[Swag.Inline]
+    mtd const isShared()->bool => me == .Constant or me == .Broadcast
 }
 
 // Copies of each operation in one step of a vector loop, at most.
@@ -37,26 +49,74 @@ private const MaxFields = 4_u32
 
 const VectorBytes = 32_u32
 
+// Registers that one operation fills, at most.
+const MaxVectors = 8_u32
+
+const NoLevel = 0xFF_u8
+
+// Opcodes that add up neighbor lanes: the distances between bytes, and the products of words.
+const PairSumBytes = 0xF6_u16
+const PairSumWords = 0xF5_u16
+
 // Holds one operation on vectors of 32 bytes. The operands are indices of operations.
 struct VectorOp
 {
     shape:    VectorShape
     type:     IrType     // Type of a lane
     from:     IrType     // Type of a lane in memory
-    isSigned: bool       // `Load`: the extension keeps the sign; `MulHigh`: the lanes are signed
+    isSigned: bool       // `Load`: the extension keeps the sign; `MulHigh`: the lanes are signed; `Keep`: it changes the lanes whose mask is not set
     isRead:   bool       // Another operation has it as an operand
-    isSplit:  bool       // `Accumulator`: the start counts once, not in every lane
-    code:     VectorCode
-    a:        u32 = NoValue
-    b:        u32 = NoValue
-    c:        u32 = NoValue
-    address:  u32 = NoValue
-    scalar:   u32 = NoValue
-    imm:      u64
-    fields:   u32     // Bit set of the fields it computes
-    last:     u32     // Last operation that reads it
-    regs:     [MaxCopies] Reg
-    temp:     Reg     // `MulHigh`: a register it can change
+    isSplit:  bool       // `Accumulator`: the start counts once, not in every lane; without `scalar`, it is zero
+    isMax:    bool       // `Accumulator` of a search: the greatest element wins
+    isLast:   bool       // `Accumulator` of a search: the last of equal elements wins
+    isMask:   bool       // Each lane is all ones or all zeros
+
+    // `Widen` and `Narrow`: a wide value keeps the halves of each register apart. `Widen` then takes the
+    // high half of its lanes from `b`.
+    isInterleaved: bool
+
+    level:   u8     // Each copy takes `1 << level` registers
+    code:    VectorCode
+    a:       u32 = NoValue
+    b:       u32 = NoValue
+    c:       u32 = NoValue
+    address: u32 = NoValue
+    scalar:  u32 = NoValue
+    imm:     u64
+    max:     u64     // The greatest value of a lane, read without a sign
+    fields:  u32     // Bit set of the fields it computes
+    last:    u32     // Last operation that reads it
+    regs:    [MaxVectors] Reg
+    temp:    Reg     // `MulHigh`: a register it can change
+}
+
+impl VectorOp
+{
+    // Returns the number of registers that hold its result.
+    #[Swag.Inline]
+    mtd const registers(copies: u32)->u32 => .shape.isShared() ? 1_u32 : copies << .level
+
+    // Returns the register that holds part `k` of its result.
+    #[Swag.Inline]
+    mtd const register(k: u32)->Reg => .regs[.shape.isShared() ? 0_u32 : k]
+}
+
+// Returns the operations that `op` reads.
+func operandsOf(op: *const VectorOp)->[3] u32
+{
+    return [op.a, op.shape == .Shift ? NoValue : op.b, op.c]
+}
+
+// Returns the integer type whose size has logarithm `size`.
+func integerOf(size: u8)->IrType
+{
+    switch size
+    {
+    case 0:  return .I8
+    case 1:  return .I16
+    case 2:  return .I32
+    default: return .I64
+    }
 }
 
 // Holds one vector loop.
@@ -64,8 +124,9 @@ struct VectorLoop
 {
     first:    u32     // Its operations in [[Body.vectorOps]]
     end:      u32
-    copies:   u32     // Vectors that each operation works on
-    clobbers: u32     // Registers it uses
+    copies:   u32         // Vectors that each operation works on
+    clobbers: u32         // Registers it uses
+    spares:   [4] Reg     // Registers that are free after the loop, when a search needs them
 }
 
 // Returns the code of `op` on two vectors of `type`, with opcode zero when there is none.
@@ -168,6 +229,15 @@ func mulAddCodeOf(form: InstForm)->u16
     }
 }
 
+func greatestSigned(type: IrType)->u64 => zeroExtend(type, Swag.U64.Max) >> 1
+
+func exchange(a, b: *u32)
+{
+    let first = deref a
+    deref a = deref b
+    deref b = first
+}
+
 // Returns `bits`, a lane of type `type`, repeated over eight bytes.
 func repeatLane(type: IrType, bits: u64)->u64
 {
@@ -187,7 +257,8 @@ private enum FactKind: u8
     Invariant     // The same in every iteration
     Linear        // Grows by `step`
     Vector        // Operation `index` computes it
-    Partial       // What accumulator `index` holds after `phase` operations
+    Partial       // What total `index` holds after `phase` operations
+    Search        // Whether an element beats the best one, for search `index`
 }
 
 // Holds a scalar known before the loop, folded as far as possible.
@@ -217,7 +288,12 @@ private struct Fact
     step:   s64
     grows:  u32      // An induction value: position of the instruction that makes it grow, plus one
     needed: bool     // Its first value is computed before the loop
-    start:  Known
+
+    // A truth value: the lanes hold a mask instead of one, or its opposite.
+    isMask:    bool
+    isInverse: bool
+
+    start: Known
 }
 
 // Gathers the accesses whose distance is known: they differ by their offset only.
@@ -245,11 +321,56 @@ private struct ExtendGuard
     isSigned: bool
 }
 
+// Tells what a value carried from one iteration to the next holds in the end.
+private enum TotalKind: u8
+{
+    Sum          // The merge of the partial results
+    Best         // The best element that a search found
+    Position     // What `linear` was in the iteration of this element
+}
+
 private struct Accumulated
 {
-    value: u32            // The value carried from one iteration to the next
-    phase: u32            // Operations so far
-    group: VectorCode     // Operation that merges two partial results
+    kind:      TotalKind
+    value:     u32               // The value carried from one iteration to the next
+    op:        u32               // Its accumulator, or `NoValue` when nothing uses it
+    phase:     u32               // Operations so far
+    group:     VectorCode        // Operation that merges two partial results
+    side:      u32 = NoValue     // Accumulator of 32-bit lanes for small numbers added to a wider total
+    sideCount: u32               // The most that one iteration adds to it
+    search:    u32
+    linear:    u32
+}
+
+// An operand to merge in a total. It waits for the end of the analysis when a condition can follow.
+private struct Addend
+{
+    total:     u32
+    phase:     u32
+    type:      IrType
+    code:      VectorCode     // How it is merged
+    b:         u32
+    mask:      u32 = NoValue     // Only the lanes set there count
+    isInverse: bool     // Only those that are not set
+    isAdd:     bool     // It is added, or subtracted with `isMinus`
+    isMinus:   bool
+    identity:  u64     // The operand that changes nothing
+}
+
+// Looks for the first or the last of the greatest or least elements of an array.
+private struct Search
+{
+    best:       u32      // Total that holds the element
+    value:      u32      // Operation that reads the elements
+    mask:       u32      // Operation that compares them with the best one
+    isInverse:  bool     // The mask holds the opposite
+    isMax:      bool
+    isLast:     bool     // Equal elements replace each other
+    isFound:    bool     // The best element is updated, so the fields above are final
+    isSigned:   bool
+    isDirected: bool     // The next field is known
+    isFlipped:  bool     // An element is taken when the comparison is false
+    index:      u32 = NoValue     // Accumulator of the iterations
 }
 
 // Stands, as the target of a jump, for the scalar loop that finishes the work.
@@ -267,6 +388,7 @@ private const IsNew = 0x8000_0000_u32
 // guards     compute the number of iterations, and jump to the scalar loop when something is wrong
 // setup      fill the vectors that live through the loop
 // step       work on `lanes * copies` iterations, and again
+// rest       work on `lanes` iterations once, when there are enough of them left
 // totals     reduce the accumulators, then go to the scalar loop or past it
 // ```
 //
@@ -279,27 +401,34 @@ struct Vectorizer
 {
     private
     {
-        target:   maybe *Body
-        facts:    Array!{Fact}
-        touched:  Array!{u32}     // Values whose fact is not empty
-        growing:  Array!{u32}     // Induction values
-        groups:   Array!{AccessGroup}
-        accesses: Array!{Access}
-        guards:   Array!{ExtendGuard}
-        totals:   Array!{Accumulated}
-        insts:    Array!{Inst}      // The new instructions
-        blocks:   Array!{Block}     // The new blocks
-        entries:  Array!{u32}       // New index of each block, for a jump from outside its loop
-        moved:    Array!{u32}       // New position of each instruction
-        fresh:    Array!{u32}       // New blocks written here
-        block:    u32               // Loop being converted
-        first:    u32               // Its instructions
-        end:      u32
-        firstOp:  u32
-        fields:   u32     // Fields of an element
-        field:    u32     // Field that the current instruction works on, or `NoValue`
-        stride:   u32     // Fields that the addresses suggest, or zero
-        hasStore: bool
+        target:    maybe *Body
+        facts:     Array!{Fact}
+        touched:   Array!{u32}     // Values whose fact is not empty
+        growing:   Array!{u32}     // Induction values
+        groups:    Array!{AccessGroup}
+        accesses:  Array!{Access}
+        guards:    Array!{ExtendGuard}
+        totals:    Array!{Accumulated}
+        addends:   Array!{Addend}
+        searches:  Array!{Search}
+        lowering:  VectorLowering
+        insts:     Array!{Inst}      // The new instructions
+        blocks:    Array!{Block}     // The new blocks
+        entries:   Array!{u32}       // New index of each block, for a jump from outside its loop
+        moved:     Array!{u32}       // New position of each instruction
+        spares:    [4] Reg           // Registers for the end of a search
+        fresh:     Array!{u32}       // New blocks written here
+        block:     u32               // Loop being converted
+        first:     u32               // Its instructions
+        end:       u32
+        firstOp:   u32
+        fields:    u32     // Fields of an element
+        field:     u32     // Field that the current instruction works on, or `NoValue`
+        stride:    u32     // Fields that the addresses suggest, or zero
+        hasStore:  bool
+        isPatient: bool     // A condition can apply to what a total merged
+        laneSize:  u8       // Size of the lanes that fill one register
+        mostCount: u64      // The vector loop is right up to this number of iterations
 
         // Control of the loop
         counter:        u32
@@ -326,8 +455,14 @@ impl Vectorizer
         var isStarted = false
         for k in body.blocks.count
         {
-            let index = cast(u32, k)
-            if .isCandidate(index) and (.analyze(index, 1) or (.stride and .analyze(index, .stride)))
+            let index       = cast(u32, k)
+            let isCandidate = .isCandidate(index)
+            if isCandidate
+            {
+                .restoreCounter(index)
+            }
+
+            if isCandidate and (.analyze(index, 1) or (.stride and .analyze(index, .stride)))
             {
                 if not isStarted
                 {
@@ -345,8 +480,8 @@ impl Vectorizer
                 }
 
                 let entry  = cast(u32, .blocks.count)
-                let copies = Math.max(.fields, 2)
-                if .build(copies) or (.fields != 3 and .build(copies / 2))
+                let copies = .fields == 1 ? .mostCopies() : .fields
+                if .build(copies) or (.fields != 3 and copies > 1 and .build(copies / 2))
                 {
                     .appendLoop(index, entry)
                     continue
@@ -390,6 +525,91 @@ private impl Vectorizer
                info.end - info.first <= MaxInstructions
     }
 
+    // Makes the counter of a loop grow in place when the loop computes its next value apart:
+    // `t = i + 1; ...; i = t; if t < n` becomes `...; i = i + 1; if i < n`.
+    //
+    // That comes from a loop that also reads the next element. The scalar loop saves a register too.
+    mtd restoreCounter(block: u32)
+    {
+        let info    = .body().blocks[block]
+        let compare = ref .body().insts[.body().insts[info.end - 1].c]
+        if compare.flags & (.MemA | .MemB)
+        {
+            return
+        }
+
+        for operand in [compare.a, (compare.flags & .ImmB) ? NoValue : compare.b] where operand != NoValue
+        {
+            // Only the copy and the comparison may read the next value.
+            let value = .body().values[operand]
+            if value.defs != 1 or value.uses != 2
+            {
+                continue
+            }
+
+            var sum:   maybe *Inst
+            var copy:  maybe *Inst
+            var isBad: bool
+            for i in info.first until info.end
+            {
+                let inst = ref .body().insts[i]
+                if inst.op == .Nop or inst.dst == NoValue
+                {
+                    continue
+                }
+
+                if inst.dst == operand
+                {
+                    sum   = inst
+                    isBad = inst.op != .Add or
+                            not (inst.flags & .ImmB) or
+                            (inst.flags & (.MemA | .Fused)) or
+                            inst.a == operand
+                    if isBad
+                    {
+                        break
+                    }
+                }
+                else if sum and inst.dst == sum.a
+                {
+                    isBad = copy != null or inst.op != .Copy or inst.a != operand or inst.type != sum.type
+                    copy  = inst
+                    if isBad
+                    {
+                        break
+                    }
+                }
+            }
+
+            if isBad or not sum or not copy or compare.a == compare.b
+            {
+                continue
+            }
+
+            // The counter loses no use: the comparison takes the one of the sum.
+            let counter = sum.a
+            copy.op    = .Add
+            copy.a     = counter
+            copy.imm   = sum.imm
+            copy.flags = sum.flags
+            sum.op     = .Nop
+            sum.dst    = NoValue
+            if compare.a == operand
+            {
+                compare.a = counter
+            }
+            else
+            {
+                compare.b = counter
+            }
+
+            .body().values[counter].uses += 1
+            .body().values[operand].uses = 0
+            .body().values[operand].defs = 0
+            return
+        }
+    }
+
     // Finds the operations of loop `block`, whose elements have `fields` fields.
     mtd analyze(block, fields: u32)->bool
     {
@@ -404,6 +624,8 @@ private impl Vectorizer
         .accesses.clear()
         .guards.clear()
         .totals.clear()
+        .addends.clear()
+        .searches.clear()
         .facts.resize(.body().values.count)
         .block       = block
         .first       = .body().blocks[block].first
@@ -414,6 +636,8 @@ private impl Vectorizer
         .stride      = 0
         .hasStore    = false
         .needsScalar = false
+        .isPatient   = false
+        .mostCount   = Swag.U64.Max
         if not .countReferences() or not .findCount()
         {
             return false
@@ -445,10 +669,15 @@ private impl Vectorizer
             }
         }
 
+        .field = fields == 1 ? 0 : NoValue
+        for addend in .addends
+        {
+            .merge(addend)
+        }
+
         if .body().vectorOps.count == .firstOp or
            not .checkResults() or
-           not .haveSameSize() or
-           not .haveAllFields()
+           not (fields == 1 ? .lower() : .haveSameSize() and .haveAllFields())
         {
             .body().vectorOps.resize(.firstOp)
             return false
@@ -480,6 +709,9 @@ private impl Vectorizer
 
             case .Store:
                 .hasStore = true
+
+            case .Select:
+                .isPatient = true
 
             default:
                 break
@@ -626,8 +858,8 @@ private impl Vectorizer
         {
             let type = .body().values[value].type
             fact.kind  = .Partial
-            fact.index = .addOp(VectorOp{shape: .Accumulator, type: type, scalar: value, imm: .totals.count})
-            .totals.add(Accumulated{value: value})
+            fact.index = cast(u32, .totals.count)
+            .totals.add(Accumulated{value: value, op: .addOp(VectorOp{shape: .Accumulator, type: type, scalar: value})})
         }
 
         return deref fact
@@ -644,12 +876,111 @@ private impl Vectorizer
         }
 
         .body().vectorOps.add(op)
+        .body().vectorOps.backPtr().max = .greatestOf(op)
         if .field != NoValue
         {
             .body().vectorOps.backPtr().fields = 1_u32 << .field
         }
 
         return cast(u32, .body().vectorOps.count - 1)
+    }
+
+    // Returns the greatest value that a lane of `op` can hold, read without a sign.
+    mtd greatestOf(op: VectorOp)->u64
+    {
+        let most = zeroExtend(op.type, Swag.U64.Max)
+        if isFloat(op.type) or op.isMask
+        {
+            return most
+        }
+
+        let a = op.a == NoValue ? most : .body().vectorOps[op.a].max
+        let b = op.b == NoValue or op.shape == .Shift ? most : .body().vectorOps[op.b].max
+        switch op.shape
+        {
+        case .Constant:
+            return zeroExtend(op.type, op.imm)
+
+        case .Narrow:
+            return Math.min(a, most)
+
+        case .Load, .Pick:
+            return op.isSigned and op.type != op.from ? most : zeroExtend(op.from, Swag.U64.Max)
+
+        case .Blend:
+            return Math.max(a, b)
+
+        case .Widen:
+            return a <= greatestSigned(.body().vectorOps[op.a].type) or not op.isSigned ? a : most
+
+        case .MulHigh:
+            return op.isSigned ? most : (a * b) >> 32
+
+        case .Shift:
+            let count = cast(u32, op.imm)
+            if op.b == 6
+            {
+                return a <= most >> count ? a << count : most
+            }
+
+            return op.b == 2 or a <= greatestSigned(op.type) ? a >> count : most
+
+        case .Binary:
+            break
+
+        default:
+            return most
+        }
+
+        if op.code.map == .Op0F38
+        {
+            switch op.code.opcode
+            {
+            case 0x3A, 0x3B: return Math.min(a, b)
+            case 0x3E, 0x3F: return Math.max(a, b)
+            case 0x40:       return a == 0 or b <= most / a ? a * b : most
+            default:         return most
+            }
+        }
+
+        switch op.code.opcode
+        {
+        case 0xDB, 0xDA:
+            return Math.min(a, b)
+
+        case 0xDE:
+            return Math.max(a, b)
+
+        case 0xDF:
+            return b
+
+        case 0xFC, 0xFD, 0xFE, 0xD4:
+            return a <= most - b ? a + b : most
+
+        case 0xD5:
+            return a == 0 or b <= most / a ? a * b : most
+
+        case 0xE4:
+            return (a * b) >> 16
+
+        case PairSumBytes:
+            return 8 * 255
+
+        case PairSumWords:
+            return a <= greatestSigned(.I16) and b <= greatestSigned(.I16) ? 2 * a * b : most
+
+        case 0xEB, 0xEF:
+
+            // No bit is set above the highest one.
+            let bits = 64 - Math.leadingZeros(a | b)
+            return bits >= 64 ? most : (1_u64 << cast(u32, bits)) - 1
+
+        case 0xF8, 0xF9, 0xFA, 0xFB:
+            return .body().vectorOps[op.a].shape == .Constant and b <= a ? a : most
+
+        default:
+            return most
+        }
     }
 
     mtd findOp(op: VectorOp)->u32
@@ -744,9 +1075,13 @@ private impl Vectorizer
                 return NoValue
             }
 
-            let op = ref .body().vectorOps[fact.index]
-            op.isRead = true
-            return sizeLog2(op.type) == sizeLog2(type) ? fact.index : NoValue
+            if fact.isMask
+            {
+                return .numberOf(fact, type)
+            }
+
+            .body().vectorOps[fact.index].isRead = true
+            return .resize(fact.index, type)
 
         default:
             return NoValue
@@ -772,9 +1107,10 @@ private impl Vectorizer
     mtd setVector(value, op: u32)->bool
     {
         let fact = ref .facts[value]
-        fact.kind  = .Vector
-        fact.index = op
-        fact.field = .field
+        fact.kind   = .Vector
+        fact.index  = op
+        fact.field  = .field
+        fact.isMask = false
         return op != NoValue
     }
 
@@ -788,11 +1124,13 @@ private impl Vectorizer
         case .Copy:
             let source = .factOf(inst.a, at)
             let fact   = ref .facts[inst.dst]
-            fact.kind  = source.kind
-            fact.index = source.index
-            fact.phase = source.phase
-            fact.field = source.field
-            fact.step  = source.step
+            fact.kind      = source.kind
+            fact.index     = source.index
+            fact.phase     = source.phase
+            fact.field     = source.field
+            fact.step      = source.step
+            fact.isMask    = source.isMask
+            fact.isInverse = source.isInverse
             return source.kind != .None
 
         case .Select:
@@ -805,7 +1143,7 @@ private impl Vectorizer
                 return true
             }
 
-            return .setVector(inst.dst, .loadOp(inst.c, inst.type, at))
+            return .setVector(inst.dst, .wideLoadOp(inst.c, inst.type, at))
 
         default:
             break
@@ -817,9 +1155,14 @@ private impl Vectorizer
         }
 
         let traits = traits(inst.op)
-        if not (traits & .Pure) or (traits & .Compare)
+        if not (traits & .Pure)
         {
             return false
+        }
+
+        if traits & .Compare
+        {
+            return .classifyCompare(inst, at)
         }
 
         if inst.flags & (.MemA | .MemB)
@@ -836,7 +1179,7 @@ private impl Vectorizer
         {
             switch .factOf(uses.items[u], at).kind
             {
-            case .None:             return false
+            case .None, .Search:    return false
             case .Vector, .Partial: isVector = true
             case .Linear:           isLinear = true
             case .Invariant:        break
@@ -998,14 +1341,20 @@ private impl Vectorizer
         let isStore = op.shape == .Store
         let size    = 1_u32 << sizeLog2(op.from)
         let step    = .addressStep(index, at)
+        var added   = op
         if step != size * .fields
         {
-            if .fields == 1 and step > size and step <= size * MaxFields and not (step & (size - 1))
+            if .fields > 1 or step <= size or step > size * MaxFields or (step & (size - 1))
             {
-                .stride = cast(u32, step) >> sizeLog2(op.from)
+                return NoValue
             }
 
-            return NoValue
+            .stride = cast(u32, step) >> sizeLog2(op.from)
+            added   = pickOf(op, .stride)
+            if added.shape != .Pick
+            {
+                return NoValue
+            }
         }
 
         let address = .body().addresses[index]
@@ -1041,67 +1390,115 @@ private impl Vectorizer
             }
         }
 
-        let result = .addOp(op)
+        let result = .addOp(added)
         .accesses.add(Access{result, group, disp, isStore})
         .accesses.backPtr().at[.field] = at
         return result
     }
 
-    mtd loadOp(address: u32, type: IrType, at: u32)->u32
+    mtd loadOp(address: u32, type: IrType, at: u32)->u32 => .resize(.wideLoadOp(address, type, at), type)
+
+    // Does the same, but elements apart from each other can come in larger lanes.
+    mtd wideLoadOp(address: u32, type: IrType, at: u32)->u32
     {
         return .accessOp(VectorOp{shape: .Load, type: type, from: type}, address, at)
     }
 
+    // Returns the operation that loads one of `stride` elements, or `op` when shuffles do not do it.
+    func pickOf(op: VectorOp, stride: u32)->VectorOp
+    {
+        // The elements of half a register come from 16 bytes.
+        let isPair = stride == 2
+        if op.shape != .Load or sizeLog2(op.from) > (isPair ? 1_u8 : 0)
+        {
+            return op
+        }
+
+        let type = isPair and op.from == .I8 ? IrType.I16 : .I32
+        return VectorOp{shape: .Pick, type: type, from: op.from, imm: stride}
+    }
+
     mtd classifyStore(inst: *const Inst, at: u32)->bool
     {
-        let value = .storedOperand(inst, at)
-        if value == NoValue
+        var value = NoValue
+        if inst.flags & .ImmB
         {
-            return .classifyNarrowStore(inst, at)
+            value = .constantOp(inst.type, inst.imm)
+        }
+        else
+        {
+            let fact = .factOf(inst.b, at)
+            if fact.kind == .Vector and sizeLog2(.body().vectorOps[fact.index].type) > sizeLog2(inst.type)
+            {
+                return .classifyNarrowStore(inst, fact, at)
+            }
+
+            value = .operand(inst.b, inst.type, at)
         }
 
         let store = VectorOp{shape: .Store, type: inst.type, from: inst.type, a: value}
-        return .accessOp(store, inst.c, at) != NoValue
+        return value != NoValue and .accessOp(store, inst.c, at) != NoValue
     }
 
     // Stores the low bits of lanes that are wider than the elements in memory.
-    mtd classifyNarrowStore(inst: *const Inst, at: u32)->bool
+    mtd classifyNarrowStore(inst: *const Inst, fact: Fact, at: u32)->bool
     {
-        if inst.flags & .ImmB
+        if not .setField(fact.field)
         {
             return false
         }
 
-        let fact = .factOf(inst.b, at)
-        if fact.kind != .Vector or not .setField(fact.field)
+        var value = fact.index
+        if fact.isMask
+        {
+            value = .numberOf(fact, .body().vectorOps[value].type)
+        }
+
+        // Go back to what was extended.
+        while .body().vectorOps[value].shape == .Widen and sizeLog2(.body().vectorOps[value].type) > sizeLog2(inst.type)
+        {
+            value = .body().vectorOps[value].a
+        }
+
+        // A store takes a half or a quarter of the lanes.
+        if value != NoValue and .body().vectorOps[value].type == .I64 and inst.type != .I32
+        {
+            value = .resize(value, .I32)
+        }
+
+        if value == NoValue
         {
             return false
         }
 
-        let op   = ref .body().vectorOps[fact.index]
+        value = .lowOf(value, inst.type == .I8 ? [IrType.I8, .I16] : [inst.type, inst.type])
+        let op   = ref .body().vectorOps[value]
         let type = op.type
-        if isFloat(type) or
-           isFloat(inst.type) or
-           sizeLog2(type) <= sizeLog2(inst.type) or
-           (type == .I64 and inst.type != .I32)
+        op.isRead = true
+        if sizeLog2(type) == sizeLog2(inst.type)
+        {
+            return .accessOp(VectorOp{shape: .Store, type: inst.type, from: inst.type, a: value}, inst.c, at) != NoValue
+        }
+
+        if isFloat(type) or isFloat(inst.type)
         {
             return false
         }
 
-        // Taking one half of the bits of a pair of lanes needs no mask.
-        op.isRead = true
-        let mask  = type == .I64 ? NoValue : .constantOp(type, Swag.U64.Max >> (64 - (8_u32 << sizeLog2(inst.type))))
-        let store = VectorOp{shape: .Store, type: type, from: inst.type, a: fact.index, b: mask}
+        // Packing saturates, except for one half of the bits of a pair of lanes.
+        let most  = zeroExtend(inst.type, Swag.U64.Max)
+        let mask  = type == .I64 or op.max <= most ? NoValue : .constantOp(type, most)
+        let store = VectorOp{shape: .Store, type: type, from: inst.type, a: value, b: mask}
         return .accessOp(store, inst.c, at) != NoValue
-    }
-
-    mtd storedOperand(inst: *const Inst, at: u32)->u32
-    {
-        return (inst.flags & .ImmB) ? .constantOp(inst.type, inst.imm) : .operand(inst.b, inst.type, at)
     }
 
     mtd classifyVector(inst: *const Inst, at: u32)->bool
     {
+        if .classifyTruth(inst, at)
+        {
+            return true
+        }
+
         switch inst.op
         {
         case .ExtendS, .ExtendU:
@@ -1145,8 +1542,8 @@ private impl Vectorizer
         case .SqrtF:
             return .addUnary(inst, inst.type, VectorCode{inst.type == .F64 ? .P66 : .None, .Op0F, 0x51}, at)
 
-        case .IntToFloatS:
-            return inst.type == .F32 and .addUnary(inst, .I32, VectorCode{.None, .Op0F, 0x5B}, at)
+        case .IntToFloatS, .IntToFloatU:
+            return .classifyIntToFloat(inst, at)
 
         case .FloatToIntS:
             return inst.type == .I32 and .addUnary(inst, .F32, VectorCode{.PF3, .Op0F, 0x5B}, at)
@@ -1254,6 +1651,40 @@ private impl Vectorizer
         return .addOp(VectorOp{shape: .Binary, type: type, code: vectorCodeOf(op, type), a: a, b: b})
     }
 
+    // Converts integers of at most 32 bits to floats of 32 bits.
+    mtd classifyIntToFloat(inst: *const Inst, at: u32)->bool
+    {
+        const Convert   = VectorCode{.None, .Op0F, 0x5B}
+        const LowStart  = 0x4B00_0000_u64     // 2^23, whose last bit is worth 1
+        const HighStart = 0x5300_0000_u64     // 2^39, whose last bit is worth 2^16
+        const BothStart = 0x5300_0080_u64     // Their sum
+
+        let from = .body().values[inst.a].type
+        if inst.type != .F32 or from == .I64
+        {
+            return false
+        }
+
+        let isSigned = inst.op == .IntToFloatS
+        let a        = .widen(.operand(inst.a, from, at), .I32, isSigned)
+        if a == NoValue
+        {
+            return false
+        }
+
+        if isSigned or .body().vectorOps[a].max <= greatestSigned(.I32)
+        {
+            return .setVector(inst.dst, .addOp(VectorOp{shape: .Unary, type: .F32, code: Convert, a: a}))
+        }
+
+        // Put each half in the low bits of a float. Both are exact and only the last addition rounds.
+        let low   = .binaryOp(.And, .I32, a, .constantOp(.I32, 0xFFFF))
+        let first = .binaryOp(.Or, .I32, low, .constantOp(.I32, LowStart))
+        let high  = .binaryOp(.Or, .I32, .shiftOp(.ShrU, .I32, a, 16), .constantOp(.I32, HighStart))
+        let rest  = .binaryOp(.SubF, .F32, high, .constantOp(.I32, BothStart))
+        return .setVector(inst.dst, .binaryOp(.AddF, .F32, rest, first))
+    }
+
     // Shifts each lane of `a` by `amount` bits.
     mtd shiftOp(op: IrOp, type: IrType, a: u32, amount: u64)->u32
     {
@@ -1291,21 +1722,24 @@ private impl Vectorizer
         return a != NoValue and .setVector(inst.dst, .addOp(VectorOp{shape: .Unary, type: inst.type, code: code, a: a}))
     }
 
-    // An extension belongs to the load it follows.
     mtd classifyExtension(inst: *const Inst, at: u32)->bool
     {
         let from     = .body().values[inst.a].type
         let isSigned = inst.op == .ExtendS
         if inst.flags & .MemA
         {
-            let index = .loadOp(inst.c, from, at)
+            let index = .wideLoadOp(inst.c, from, at)
             if index == NoValue
             {
                 return false
             }
 
-            .body().vectorOps[index].type     = inst.type
-            .body().vectorOps[index].isSigned = isSigned
+            if .fields == 1
+            {
+                return .setVector(inst.dst, .extendLow(index, from, inst.type, isSigned))
+            }
+
+            .extendLoad(index, inst.type, isSigned)
             return .setVector(inst.dst, index)
         }
 
@@ -1315,6 +1749,12 @@ private impl Vectorizer
             return false
         }
 
+        if .fields == 1
+        {
+            return .setVector(inst.dst, fact.isMask ? .numberOf(fact, inst.type) : .extendLow(fact.index, from, inst.type, isSigned))
+        }
+
+        // An extension belongs to the load it follows.
         let op = ref .body().vectorOps[fact.index]
         if op.shape != .Load or op.from != from
         {
@@ -1331,12 +1771,553 @@ private impl Vectorizer
             return false
         }
 
-        op.type     = inst.type
-        op.isSigned = isSigned
+        .extendLoad(fact.index, inst.type, isSigned)
         return .setVector(inst.dst, fact.index)
     }
 
-    // Adds operand `b` of `inst` to the accumulator of `partial`.
+    // Makes load `index` extend what it reads to `type`, which changes the values its lanes can hold.
+    mtd extendLoad(index: u32, type: IrType, isSigned: bool)
+    {
+        let op = ref .body().vectorOps[index]
+        op.type     = type
+        op.isSigned = isSigned
+        op.max      = .greatestOf(deref op)
+    }
+
+    // Extends the low bits of `index`, those of type `from`, to type `type`.
+    mtd extendLow(index: u32, from, type: IrType, isSigned: bool)->u32
+    {
+        let size = sizeLog2(.body().vectorOps[index].type)
+        if size < sizeLog2(type) or size == sizeLog2(from) or (isSigned and type == .I64)
+        {
+            return .widen(.resize(index, from), type, isSigned)
+        }
+
+        let wide = .resize(index, type)
+        if wide == NoValue
+        {
+            return NoValue
+        }
+
+        let most = zeroExtend(from, Swag.U64.Max)
+        if .body().vectorOps[wide].max <= (isSigned ? greatestSigned(from) : most)
+        {
+            return wide
+        }
+
+        if not isSigned
+        {
+            return .binaryOp(.And, type, wide, .constantOp(type, most))
+        }
+
+        let unused = (8_u32 << sizeLog2(type)) - (8_u32 << sizeLog2(from))
+        return .shiftOp(.ShrS, type, .shiftOp(.Shl, type, wide, unused), unused)
+    }
+
+    // Returns an operation of the loop with the same shape, type, operand and sign, or `NoValue`.
+    mtd findTwin(op: VectorOp)->u32
+    {
+        for i in .firstOp until cast(u32, .body().vectorOps.count)
+        {
+            let other = ref .body().vectorOps[i]
+            if other.shape == op.shape and
+               other.a == op.a and
+               other.type == op.type and
+               other.isSigned == op.isSigned
+            {
+                return i
+            }
+        }
+
+        return NoValue
+    }
+
+    // Extends the lanes of operation `index` to integers of type `type`.
+    mtd widen(index: u32, type: IrType, isSigned: bool)->u32
+    {
+        var at = index
+        while at != NoValue and sizeLog2(.body().vectorOps[at].type) < sizeLog2(type)
+        {
+            let from = .body().vectorOps[at]
+            if isFloat(from.type)
+            {
+                return NoValue
+            }
+
+            let next = integerOf(sizeLog2(from.type) + 1)
+            if from.shape == .Constant
+            {
+                at = .constantOp(next, isSigned ? cast #bit(u64, signExtend(from.type, from.imm)) : from.max)
+                continue
+            }
+
+            // The two extensions of a value without a sign are the same.
+            let isKept = isSigned and not from.isMask and from.max > greatestSigned(from.type)
+            let op     = VectorOp{shape: .Widen, type: next, isSigned: isKept, isMask: from.isMask, a: at}
+            let twin   = .findTwin(op)
+            at = twin != NoValue ? twin : .addOp(op)
+        }
+
+        return at
+    }
+
+    // Returns the low bits of operation `index` in the first of `types` whose lanes can compute them, or
+    // `index` when none can.
+    mtd lowOf(index: u32, types: [2] IrType)->u32
+    {
+        const MostSteps = 64_u32     // An operation read several times is visited as often
+
+        if .fields > 1
+        {
+            return index
+        }
+
+        for type in types where not isFloat(type)
+        {
+            var steps = MostSteps
+            let low   = .computeLow(index, type, ref steps)
+            if low != NoValue
+            {
+                return low
+            }
+        }
+
+        return index
+    }
+
+    // Does what operation `index` does on lanes of type `type`, not larger than its own. Returns
+    // `NoValue` when the low bits depend on others, or when that takes more than `steps` operations.
+    mtd computeLow(index: u32, type: IrType, steps: *u32)->u32
+    {
+        let op = .body().vectorOps[index]
+        if sizeLog2(op.type) <= sizeLog2(type)
+        {
+            return sizeLog2(op.type) == sizeLog2(type) ? index : NoValue
+        }
+
+        if not deref steps or isFloat(op.type)
+        {
+            return NoValue
+        }
+
+        deref steps -= 1
+        switch op.shape
+        {
+        case .Constant:
+            return .constantOp(type, op.imm)
+
+        case .Pick:
+
+            // Packing what was picked is cheap.
+            let next = integerOf(sizeLog2(op.type) - 1)
+            let half = VectorOp{shape: .Narrow, type: next, a: index}
+            let twin = .findTwin(half)
+            return .computeLow(twin != NoValue ? twin : .addOp(half), type, steps)
+
+        case .Widen:
+            if sizeLog2(.body().vectorOps[op.a].type) < sizeLog2(type)
+            {
+                return .widen(op.a, type, op.isSigned)
+            }
+
+            return .computeLow(op.a, type, steps)
+
+        case .Shift:
+
+            // A shift to the right needs every bit, and bytes have no shift.
+            let isLeft = op.b == 6
+            let most   = zeroExtend(type, Swag.U64.Max) >> (op.b == 4 ? 1_u32 : 0)
+            if type == .I8 or
+               op.imm >= 8_u32 << sizeLog2(type) or
+               (not isLeft and .body().vectorOps[op.a].max > most)
+            {
+                return NoValue
+            }
+
+            let a = .computeLow(op.a, type, steps)
+            return a == NoValue ? NoValue : .shiftOp(isLeft ? .Shl : .ShrU, type, a, op.imm)
+
+        case .Binary:
+            for known in [IrOp.Add, .Sub, .Mul, .And, .Or, .Xor]
+            {
+                let code = vectorCodeOf(known, op.type)
+                if code.opcode != op.code.opcode or
+                   code.map != op.code.map or
+                   not vectorCodeOf(known, type).opcode
+                {
+                    continue
+                }
+
+                let a = .computeLow(op.a, type, steps)
+                let b = a == NoValue ? NoValue : .computeLow(op.b, type, steps)
+                return b == NoValue ? NoValue : .binaryOp(known, type, a, b)
+            }
+
+            return NoValue
+
+        default:
+            return NoValue
+        }
+    }
+
+    // Returns the low bits of the lanes of operation `index`, in lanes of the size of `type`, which is
+    // not larger. A mask can become larger too.
+    mtd resize(index: u32, type: IrType)->u32
+    {
+        let size = sizeLog2(type)
+        var at   = index
+        if at != NoValue and sizeLog2(.body().vectorOps[at].type) > size
+        {
+            at = .lowOf(at, [type, type])
+        }
+
+        while at != NoValue and sizeLog2(.body().vectorOps[at].type) > size
+        {
+            let from = .body().vectorOps[at]
+            if .fields > 1 or isFloat(from.type)
+            {
+                return NoValue
+            }
+
+            let next = integerOf(sizeLog2(from.type) - 1)
+            if from.shape == .Widen
+            {
+                at = from.a
+                continue
+            }
+
+            if from.shape == .Constant
+            {
+                at = .constantOp(next, from.imm)
+                continue
+            }
+
+            let op   = VectorOp{shape: .Narrow, type: next, isMask: from.isMask, a: at}
+            let twin = .findTwin(op)
+            at = twin != NoValue ? twin : .addOp(op)
+        }
+
+        if at == NoValue or sizeLog2(.body().vectorOps[at].type) == size
+        {
+            return at
+        }
+
+        return .fields == 1 and .body().vectorOps[at].isMask ? .widen(at, integerOf(size), true) : NoValue
+    }
+
+    // Returns the zeros and ones, of type `type`, that the mask of `fact` stands for.
+    mtd numberOf(fact: Fact, type: IrType)->u32
+    {
+        if .fields > 1 or isFloat(type)
+        {
+            return NoValue
+        }
+
+        let from = .body().vectorOps[fact.index].type
+        let bits = .maskedOp(fact.index, fact.isInverse, .constantOp(from, 1))
+        return sizeLog2(from) > sizeLog2(type) ? .resize(bits, type) : .widen(bits, type, false)
+    }
+
+    // Keeps the lanes of `value` where `mask`, of the same size, is set, or where it is not.
+    mtd maskedOp(mask: u32, isInverse: bool, value: u32)->u32
+    {
+        let type = .body().vectorOps[mask].type
+        let code = isInverse ? VectorCode{.P66, .Op0F, 0xDF} : vectorCodeOf(.And, type)
+        return .addOp(VectorOp{shape: .Binary, type: type, code: code, a: mask, b: value})
+    }
+
+    // Classifies an operation between truth values that masks hold. Returns false when it is not one.
+    mtd classifyTruth(inst: *const Inst, at: u32)->bool
+    {
+        if inst.type != .I8 or .fields > 1 or (inst.flags & (.MemA | .MemB))
+        {
+            return false
+        }
+
+        let isBitwise = inst.op == .And or inst.op == .Or or inst.op == .Xor
+        if not isBitwise and inst.op != .Eq and inst.op != .Ne
+        {
+            return false
+        }
+
+        let left = .factOf(inst.a, at)
+        if left.kind != .Vector or not left.isMask
+        {
+            return false
+        }
+
+        let fact = ref .facts[inst.dst]
+        if inst.flags & .ImmB
+        {
+            let bit       = inst.imm & 0xFF
+            let isKept    = (inst.op == .And or inst.op == .Eq) ? bit == 1 : (inst.op != .And and bit == 0)
+            let isChanged = (inst.op == .Xor or inst.op == .Ne) ? bit == 1 : (inst.op == .Eq and bit == 0)
+            if not isKept and not isChanged
+            {
+                return false
+            }
+
+            discard .setVector(inst.dst, left.index)
+            fact.isMask    = true
+            fact.isInverse = left.isInverse != isChanged
+            return true
+        }
+
+        let right = .factOf(inst.b, at)
+        if right.kind != .Vector or not right.isMask
+        {
+            return false
+        }
+
+        // The narrower of the two costs less.
+        let x    = ref .body().vectorOps[left.index]
+        let y    = ref .body().vectorOps[right.index]
+        let type = integerOf(Math.min(sizeLog2(x.type), sizeLog2(y.type)))
+        var a    = .resize(left.index, type)
+        var b    = .resize(right.index, type)
+        var op   = VectorOp{shape: .Binary, type: type, isMask: true}
+        var isInverse: bool
+        if inst.op == .And or inst.op == .Or
+        {
+            // `not a or not b` is `not (a and b)`, and `not a and b` has its own operation.
+            let isAnd = (inst.op == .And) != (left.isInverse and right.isInverse)
+            if left.isInverse == right.isInverse
+            {
+                op.code   = vectorCodeOf(isAnd ? .And : .Or, type)
+                isInverse = left.isInverse
+            }
+            else
+            {
+                op.code   = VectorCode{.P66, .Op0F, 0xDF}
+                isInverse = inst.op == .Or
+                if right.isInverse != isInverse
+                {
+                    exchange(ref a, ref b)
+                }
+            }
+        }
+        else
+        {
+            op.code   = vectorCodeOf(.Xor, type)
+            isInverse = (left.isInverse != right.isInverse) != (inst.op == .Eq)
+        }
+
+        op.a = a
+        op.b = b
+        discard .setVector(inst.dst, .addOp(op))
+        fact.isMask    = true
+        fact.isInverse = isInverse
+        return true
+    }
+
+    mtd classifyCompare(inst: *const Inst, at: u32)->bool
+    {
+        if .fields > 1
+        {
+            return false
+        }
+
+        var uses:     UseList
+        var isVector: bool
+        .body().collectUses(inst, ref uses)
+        for u in uses.count
+        {
+            let kind = .factOf(uses.items[u], at).kind
+            isVector = isVector or kind != .Invariant
+        }
+
+        let fact = ref .facts[inst.dst]
+        if not isVector and not (inst.flags & (.MemA | .MemB))
+        {
+            fact.kind = .Invariant
+            return true
+        }
+
+        if .classifyTruth(inst, at)
+        {
+            return true
+        }
+
+        let known = .conditionOf(inst, at)
+        fact.kind      = known.kind
+        fact.index     = known.index
+        fact.field     = known.field
+        fact.isMask    = known.isMask
+        fact.isInverse = known.isInverse
+        return known.kind != .None
+    }
+
+    // Returns what comparison `compare` gives: a mask, or the choices of a search.
+    mtd conditionOf(compare: *const Inst, at: u32)->Fact
+    {
+        if not (compare.flags & (.MemA | .MemB | .ImmB))
+        {
+            let left  = .factOf(compare.a, at)
+            let right = .factOf(compare.b, at)
+            if (left.kind == .Partial) != (right.kind == .Partial)
+            {
+                return .startSearch(compare, left, right, at)
+            }
+        }
+
+        var x: u32
+        var y: u32
+        return .comparedOperands(compare, at, ref x, ref y) ? .maskOf(compare, x, y) : Fact{}
+    }
+
+    // Finds what `compare` compares, in the order that its operation states.
+    mtd comparedOperands(compare: *const Inst, at: u32, x, y: *u32)->bool
+    {
+        let first     = .firstOperand(compare, at)
+        let second    = .secondOperand(compare, at)
+        let isSwapped = (compare.flags & .Swapped) == .Swapped
+        deref x = isSwapped ? second : first
+        deref y = isSwapped ? first : second
+        return first != NoValue and second != NoValue
+    }
+
+    mtd maskOf(compare: *const Inst, x, y: u32)->Fact
+    {
+        var isOpposite: bool
+        let mask = .compareOp(compare.op, compare.type, x, y, ref isOpposite)
+        return mask == NoValue ? Fact{} : Fact{kind: .Vector, index: mask, field: .field, isMask: true, isInverse: isOpposite}
+    }
+
+    // Starts the search of the greatest or least element, for a comparison with the best one so far.
+    mtd startSearch(compare: *const Inst, left, right: Fact, at: u32)->Fact
+    {
+        let isBestLeft = left.kind == .Partial
+        let isStrict   = compare.op == .LtS or compare.op == .LtU or compare.op == .LtF
+        let isLast     = compare.op == .LeS or compare.op == .LeU or compare.op == .LeF
+        let partial    = isBestLeft ? left : right
+        let type       = compare.type
+        if .fields > 1 or
+           not (isStrict or isLast) or
+           sizeLog2(type) < 2 or
+           (type == .I64 and (compare.op == .LtU or compare.op == .LeU)) or
+           .totals[partial.index].phase != 0 or
+           .totals[partial.index].kind != .Sum
+        {
+            return Fact{}
+        }
+
+        let value = .operand(isBestLeft ? compare.b : compare.a, type, at)
+        if value == NoValue
+        {
+            return Fact{}
+        }
+
+        let best    = .totals[partial.index].op
+        let isFirst = isBestLeft != ((compare.flags & .Swapped) == .Swapped)
+        var isOpposite: bool
+        let mask    = .compareOp(compare.op, type, isFirst ? best : value, isFirst ? value : best, ref isOpposite)
+        if mask == NoValue
+        {
+            return Fact{}
+        }
+
+        .totals[partial.index].kind   = .Best
+        .totals[partial.index].search = cast(u32, .searches.count)
+        .searches.add(Search{
+            best: partial.index,
+            value: value,
+            mask: mask,
+            isInverse: isOpposite,
+            isSigned: compare.op == .LtS or compare.op == .LeS,
+            isMax: isFirst,
+            isLast: isLast})
+        return Fact{kind: .Search, index: cast(u32, .searches.count - 1)}
+    }
+
+    // Classifies the choice between an element and the best one so far, or between their positions.
+    mtd classifySearch(inst: *const Inst, condition: Fact, at: u32)->bool
+    {
+        let search    = ref .searches[condition.index]
+        let left      = .factOf(inst.a, at)
+        let right     = .factOf(inst.b, at)
+        let isOldLeft = left.kind == .Partial
+        if isOldLeft == (right.kind == .Partial)
+        {
+            return false
+        }
+
+        // An element that is not ordered is never taken.
+        let isFlipped = isOldLeft != ((inst.flags & .Invert) == .Invert)
+        let old       = isOldLeft ? left : right
+        let new       = isOldLeft ? right : left
+        let best      = ref .body().vectorOps[.totals[search.best].op]
+        let type      = best.type
+        if (isFlipped and isFloat(type)) or
+           (search.isDirected and isFlipped != search.isFlipped) or
+           old.phase != 0 or
+           .totals[old.index].phase != 0
+        {
+            return false
+        }
+
+        search.isDirected = true
+        search.isFlipped  = isFlipped
+        let total = ref .totals[old.index]
+        if old.index == search.best
+        {
+            if new.kind != .Vector or
+               new.isMask or
+               new.index != search.value or
+               inst.type != type or
+               search.isFound
+            {
+                return false
+            }
+
+            search.isFound   = true
+            search.isInverse = search.isInverse != isFlipped
+            search.isMax     = search.isMax != isFlipped
+            search.isLast    = search.isLast != isFlipped
+            best.code        = extremumCodeOf(type, search.isSigned, search.isMax)
+
+            // The lanes also remember the iteration, to know which of them won.
+            let whole  = integerOf(sizeLog2(type))
+            let number = .addOp(VectorOp{shape: .Index, type: whole})
+            search.index = .addOp(VectorOp{shape: .Accumulator, type: whole})
+            .keep(total.op, search.value, search)
+            .keep(search.index, number, search)
+            .mostCount = Math.min(.mostCount, cast(u64, Swag.S32.Max))
+        }
+        else
+        {
+            if (new.kind != .Linear and new.kind != .Invariant) or
+               total.kind != .Sum or
+               (inst.type != .I32 and inst.type != .I64)
+            {
+                return false
+            }
+
+            total.kind   = .Position
+            total.search = condition.index
+            total.linear = isOldLeft ? inst.b : inst.a
+        }
+
+        total.phase = 1
+        .setPartial(inst.dst, old.index, 1)
+        return true
+    }
+
+    // Makes `total` take the lanes of `value` where `search` finds a better element.
+    mtd keep(total, value: u32, search: *const Search)
+    {
+        let type = .body().vectorOps[total].type
+        discard .addOp(VectorOp{shape: .Keep, type: type, isSigned: search.isInverse, a: total, b: value, c: search.mask})
+    }
+
+    mtd setPartial(dst, total, phase: u32)
+    {
+        let fact = ref .facts[dst]
+        fact.kind  = .Partial
+        fact.index = total
+        fact.phase = phase
+    }
+
+    // Adds operand `b` of `inst` to the total of `partial`.
     mtd accumulate(inst: *const Inst, partial: Fact, b: u32)->bool
     {
         if traits(inst.op) & .Float or inst.op == .Mul or b == NoValue
@@ -1344,20 +2325,31 @@ private impl Vectorizer
             return false
         }
 
-        let isSplit = inst.op == .Add or inst.op == .Sub or inst.op == .Xor
-        return .addPartial(inst.dst, inst.type, partial, b, vectorCodeOf(inst.op, inst.type), vectorCodeOf(inst.op == .Sub ? .Add : inst.op, inst.type), isSplit)
+        let isMinus = inst.op == .Sub
+        let isAdd   = inst.op == .Add or isMinus
+        let addend  = Addend{
+            total: partial.index,
+            type: inst.type,
+            code: vectorCodeOf(inst.op, inst.type),
+            b: b,
+            isAdd: isAdd,
+            isMinus: isMinus,
+            identity: inst.op == .And ? Swag.U64.Max : 0_u64}
+        return .addPartial(inst.dst, partial, addend, vectorCodeOf(isMinus ? .Add : inst.op, inst.type), isAdd or inst.op == .Xor)
     }
 
-    mtd addPartial(dst: u32, type: IrType, partial: Fact, b: u32, code, group: VectorCode, isSplit: bool)->bool
+    // Records that `dst` holds the total of `partial` with `addend`.
+    mtd addPartial(dst: u32, partial: Fact, addend: Addend, group: VectorCode, isSplit: bool)->bool
     {
-        let op    = ref .body().vectorOps[partial.index]
-        let total = ref .totals[op.imm]
+        let total = ref .totals[partial.index]
+        let op    = ref .body().vectorOps[total.op]
         if .fields > 1 or
-           b == NoValue or
-           not code.opcode or
+           addend.b == NoValue or
+           not addend.code.opcode or
            not group.opcode or
-           type != op.type or
-           partial.phase != total.phase
+           addend.type != op.type or
+           partial.phase != total.phase or
+           total.kind != .Sum
         {
             return false
         }
@@ -1374,23 +2366,349 @@ private impl Vectorizer
         }
 
         total.phase += 1
-        let fact = ref .facts[dst]
-        fact.kind  = .Partial
-        fact.index = partial.index
-        fact.phase = total.phase
-        discard .addOp(VectorOp{shape: .Accumulate, type: type, code: code, a: partial.index, b: b})
+        .setPartial(dst, partial.index, total.phase)
+        var it = addend
+        it.phase = total.phase
+        if .isPatient
+        {
+            .addends.add(it)
+        }
+        else
+        {
+            .merge(it)
+        }
+
         return true
     }
 
-    mtd classifySelect(inst: *const Inst, at: u32)->bool
+    // Classifies the choice between a total and what it was a few operations before.
+    mtd classifyLateChoice(inst: *const Inst, condition, left, right: Fact)->bool
     {
-        if not (inst.flags & .Fused)
+        let isNewLeft = left.phase > right.phase
+        let new       = isNewLeft ? left : right
+        let old       = isNewLeft ? right : left
+        let total     = ref .totals[new.index]
+        if condition.kind != .Vector or
+           not condition.isMask or
+           left.index != right.index or
+           left.phase == right.phase or
+           new.phase != total.phase or
+           total.kind != .Sum
         {
             return false
         }
 
-        let compare  = ref .body().insts[inst.c]
-        let position = inst.c
+        for ref addend in .addends where addend.total == new.index and addend.phase > old.phase
+        {
+            if addend.mask != NoValue
+            {
+                return false
+            }
+
+            addend.mask      = condition.index
+            addend.isInverse = (condition.isInverse != ((inst.flags & .Invert) == .Invert)) == isNewLeft
+        }
+
+        total.phase += 1
+        .setPartial(inst.dst, new.index, total.phase)
+        return true
+    }
+
+    // Writes the operations that add `addend` to its total.
+    mtd merge(addend: Addend)
+    {
+        if addend.isAdd and not isFloat(addend.type)
+        {
+            .mergeSum(addend)
+            return
+        }
+
+        var b = addend.b
+        if addend.mask != NoValue
+        {
+            let mask = .resize(addend.mask, addend.type)
+            if addend.identity
+            {
+                let none = .constantOp(addend.type, addend.identity)
+                b = .addOp(VectorOp{shape: .Blend, type: addend.type, a: addend.isInverse ? none : b, b: addend.isInverse ? b : none, c: mask})
+            }
+            else
+            {
+                b = .maskedOp(mask, addend.isInverse, b)
+            }
+        }
+
+        let total = .totals[addend.total].op
+        discard .addOp(VectorOp{shape: .Accumulate, type: addend.type, code: addend.code, a: total, b: b})
+    }
+
+    // Returns the lanes that `index` extends, as long as they have at least size `least`, and tells
+    // whether the extension keeps a sign.
+    mtd rootOf(index: u32, least: u8, isSigned: *bool)->u32
+    {
+        var at = index
+        while true
+        {
+            let op = ref .body().vectorOps[at]
+            if op.shape != .Widen or sizeLog2(.body().vectorOps[op.a].type) < least
+            {
+                return at
+            }
+
+            // Zeros put above a signed value are not an extension of it.
+            if at != index and op.isSigned and not deref isSigned
+            {
+                return at
+            }
+
+            deref isSigned = op.isSigned
+            at = op.a
+        }
+    }
+
+    // Adds, in the narrowest lanes that hold it, an integer to its total.
+    mtd mergeSum(addend: Addend)
+    {
+        var isMinus  = addend.isMinus
+        var isSigned = false
+        var root     = addend.b
+        if addend.mask != NoValue
+        {
+            let least = sizeLog2(.body().vectorOps[addend.mask].type)
+            let op    = .body().vectorOps[root]
+            let from  = integerOf(least)
+            let value = signExtend(addend.type, op.imm)
+            if op.shape == .Constant and
+               least < sizeLog2(addend.type) and
+               Math.abs(value) <= cast(s64, greatestSigned(from))
+            {
+                isMinus = isMinus != (value < 0)
+                root    = .constantOp(from, cast(u64, Math.abs(value)))
+            }
+            else
+            {
+                root = .rootOf(root, least, ref isSigned)
+            }
+
+            root = .maskedOp(.resize(addend.mask, .body().vectorOps[root].type), addend.isInverse, root)
+        }
+        else
+        {
+            root = .rootOf(root, 0, ref isSigned)
+        }
+
+        let pairs = .pairsOf(root, addend.type)
+        if pairs != NoValue
+        {
+            .addTo(addend.total, addend.type, pairs, isMinus)
+            return
+        }
+
+        let op    = .body().vectorOps[root]
+        let width = sizeLog2(addend.type)
+        isSigned = isSigned and op.max > greatestSigned(op.type)
+        if sizeLog2(op.type) == width
+        {
+            .addTo(addend.total, addend.type, root, isMinus)
+            return
+        }
+
+        switch op.type
+        {
+        case .I8:
+            if not isSigned
+            {
+                .addTo(addend.total, addend.type, .pairOp(PairSumBytes, .I64, root, .constantOp(.I8, 0)), isMinus)
+                return
+            }
+
+            if width >= 2
+            {
+                let pairs = .addOp(VectorOp{shape: .Binary, type: .I16, code: VectorCode{.P66, .Op0F38, 0x04}, a: .constantOp(.I8, 1), b: root})
+                .addWide(addend, .pairOp(PairSumWords, .I32, pairs, .constantOp(.I16, 1)), true, isMinus)
+                return
+            }
+
+        case .I16:
+            if op.max <= greatestSigned(.I16) or isSigned
+            {
+                // A mask is minus one: its square counts.
+                let mask = .countedMask(root)
+                let pair = mask != NoValue ? mask : root
+                let sum  = .pairOp(PairSumWords, .I32, pair, mask != NoValue ? mask : .constantOp(.I16, 1))
+                if mask != NoValue
+                {
+                    .body().vectorOps[sum].max = 2
+                }
+
+                .addWide(addend, sum, isSigned, isMinus)
+                return
+            }
+
+        case .I32:
+            .addWide(addend, root, isSigned, isMinus)
+            return
+
+        default:
+            break
+        }
+
+        .addTo(addend.total, addend.type, .widen(root, addend.type, isSigned), isMinus)
+    }
+
+    // Returns the sums of neighbor products of words, or of neighbor distances between bytes, when `index`
+    // computes them, or `NoValue`.
+    mtd pairsOf(index: u32, type: IrType)->u32
+    {
+        let op = .body().vectorOps[index]
+        if op.type == .I32 and
+           type == .I32 and
+           op.shape == .Binary and
+           op.code.map == .Op0F38 and
+           op.code.opcode == 0x40
+        {
+            let a = .wordsOf(op.a)
+            let b = .wordsOf(op.b)
+            return a == NoValue or b == NoValue ? NoValue : .pairOp(PairSumWords, .I32, a, b)
+        }
+
+        let less = op.a == NoValue ? op : .body().vectorOps[op.a]
+        if op.shape == .Unary and
+           not isFloat(op.type) and
+           sizeLog2(type) > 0 and
+           sizeLog2(op.type) > 0 and
+           less.shape == .Binary and
+           less.code.map == .Op0F and
+           less.code.opcode == vectorCodeOf(.Sub, less.type).opcode
+        {
+            var isSigned: bool
+            let a = .rootOf(less.a, 0, ref isSigned)
+            let x = isSigned ? NoValue : a
+            isSigned = false
+            let b = .rootOf(less.b, 0, ref isSigned)
+            let y = isSigned ? NoValue : b
+            if x != NoValue and
+               y != NoValue and
+               .body().vectorOps[x].type == .I8 and
+               .body().vectorOps[y].type == .I8
+            {
+                return .pairOp(PairSumBytes, .I64, x, y)
+            }
+        }
+
+        return NoValue
+    }
+
+    // Returns 16-bit lanes with the values, read with a sign, of the 32-bit lanes of `index`, or
+    // `NoValue`.
+    mtd wordsOf(index: u32)->u32
+    {
+        let op = .body().vectorOps[index]
+        if op.shape == .Constant
+        {
+            let value = signExtend(.I32, op.max)
+            return value == signExtend(.I16, op.max) ? .constantOp(.I16, op.max) : NoValue
+        }
+
+        if op.shape != .Widen
+        {
+            return NoValue
+        }
+
+        let from = .body().vectorOps[op.a]
+        return from.type == .I16 and (op.isSigned or from.max <= greatestSigned(.I16)) ? op.a : NoValue
+    }
+
+    // Adds up neighbor lanes of the products of `a` and `b`, or of their differences.
+    mtd pairOp(opcode: u16, type: IrType, a, b: u32)->u32
+    {
+        return .addOp(VectorOp{shape: .Binary, type: type, code: VectorCode{.P66, .Op0F, opcode}, a: a, b: b})
+    }
+
+    // Returns the mask whose lanes `index` turns into ones, or `NoValue`.
+    mtd countedMask(index: u32)->u32
+    {
+        let op = .body().vectorOps[index]
+        if op.shape != .Binary or op.b == NoValue or op.code.opcode != 0xDB or op.code.map != .Op0F
+        {
+            return NoValue
+        }
+
+        let one = ref .body().vectorOps[op.b]
+        return .body().vectorOps[op.a].isMask and one.shape == .Constant and one.max == 1 ? op.a : NoValue
+    }
+
+    // Adds 32-bit lanes to a total of 32 or 64 bits.
+    mtd addWide(addend: Addend, lanes: u32, isSigned, isMinus: bool)
+    {
+        const MostSide = 2_u64
+
+        if addend.type != .I64
+        {
+            .addTo(addend.total, .I32, lanes, isMinus)
+            return
+        }
+
+        let most = .body().vectorOps[lanes].max
+        if most > MostSide
+        {
+            .addTo(addend.total, .I64, .widen(lanes, .I64, isSigned), isMinus)
+            return
+        }
+
+        // Lanes of 32 bits can count as long as the loop is not too long.
+        let total = ref .totals[addend.total]
+        if total.side == NoValue
+        {
+            total.side = .addOp(VectorOp{shape: .Accumulator, type: .I32, isSplit: true, code: vectorCodeOf(.Add, .I32)})
+        }
+
+        total.sideCount += cast(u32, Math.max(most, 1))
+        .mostCount      = Math.min(.mostCount, cast(u64, Swag.S32.Max) / total.sideCount)
+        .addLanes(total.side, .I32, lanes, isMinus)
+    }
+
+    mtd addTo(total: u32, type: IrType, lanes: u32, isMinus: bool)
+    {
+        .addLanes(.totals[total].op, type, lanes, isMinus)
+    }
+
+    mtd addLanes(accumulator: u32, type: IrType, lanes: u32, isMinus: bool)
+    {
+        // To add one where a mask is set is to subtract the mask.
+        let mask    = .countedMask(lanes)
+        let isOther = mask != NoValue
+        let code    = vectorCodeOf(isMinus != isOther ? .Sub : .Add, type)
+        discard .addOp(VectorOp{shape: .Accumulate, type: type, code: code, a: accumulator, b: isOther ? mask : lanes})
+    }
+
+    // Returns `index` in lanes of half the size, when an extension that keeps the sign or not gives it
+    // back, or `NoValue`.
+    mtd halfOf(index: u32, isSigned: bool)->u32
+    {
+        let op = .body().vectorOps[index]
+        if op.shape == .Widen
+        {
+            let isSame = op.isSigned == isSigned or
+                         (not op.isSigned and .body().vectorOps[op.a].max <= greatestSigned(.body().vectorOps[op.a].type))
+            return isSame ? op.a : NoValue
+        }
+
+        if op.shape != .Constant or op.type == .I8 or isFloat(op.type)
+        {
+            return NoValue
+        }
+
+        let type  = integerOf(sizeLog2(op.type) - 1)
+        let value = isSigned ? zeroExtend(op.type, cast #bit(u64, signExtend(type, op.max))) : zeroExtend(type, op.max)
+        return value == op.max ? .constantOp(type, op.max) : NoValue
+    }
+
+    mtd classifySelect(inst: *const Inst, at: u32)->bool
+    {
+        let isFused  = (inst.flags & .Fused) == .Fused
+        let compare  = isFused ? ref .body().insts[inst.c] : inst
+        let position = isFused ? inst.c : at
         let isFloat  = (traits(compare.op) & .Float) == .Float
         let isBelow  = compare.op == .LtS or
                        compare.op == .LtU or
@@ -1399,9 +2717,9 @@ private impl Vectorizer
                        compare.op == .LeU
         let isSigned = compare.op == .LtS or compare.op == .LeS
 
-        // `x < y ? x : y`, with an accumulator on one side.
-        let hasPlain = not (compare.flags & (.MemA | .MemB | .ImmB | .Swapped))
-        if isBelow and hasPlain and inst.type == compare.type
+        // `x < y ? x : y`, with a total on one side.
+        let hasPlain = isFused and not (compare.flags & (.MemA | .MemB | .ImmB | .Swapped))
+        if isBelow and hasPlain and inst.type == compare.type and not isFloat
         {
             let isSame    = inst.a == compare.a and inst.b == compare.b
             let isCrossed = inst.a == compare.b and inst.b == compare.a
@@ -1411,70 +2729,177 @@ private impl Vectorizer
                 let code  = extremumCodeOf(inst.type, isSigned, isMax)
                 let left  = .factOf(inst.a, at)
                 let right = .factOf(inst.b, at)
-                if left.kind == .Partial or right.kind == .Partial
+                if code.opcode and (left.kind == .Partial or right.kind == .Partial)
                 {
-                    let isLeft  = left.kind == .Partial
-                    let partial = isLeft ? left : right
-                    let other   = .operand(isLeft ? inst.b : inst.a, inst.type, at)
-                    return not isFloat and .addPartial(inst.dst, inst.type, partial, other, code, code, false)
+                    let isLeft   = left.kind == .Partial
+                    let greatest = isSigned ? greatestSigned(inst.type) : zeroExtend(inst.type, Swag.U64.Max)
+                    let addend   = Addend{
+                        total: isLeft ? left.index : right.index,
+                        type: inst.type,
+                        code: code,
+                        b: .operand(isLeft ? inst.b : inst.a, inst.type, at),
+                        identity: not isMax ? greatest : isSigned ? greatest + 1 : 0}
+                    return .addPartial(inst.dst, isLeft ? left : right, addend, code, false)
                 }
             }
         }
 
-        var x = .firstOperand(compare, position)
-        var y = .secondOperand(compare, position)
+        var condition: Fact
+        if not isFused
+        {
+            condition = .factOf(inst.c, at)
+        }
+        else if hasPlain and (.factOf(compare.a, position).kind == .Partial or .factOf(compare.b, position).kind == .Partial)
+        {
+            condition = .conditionOf(compare, position)
+        }
+        else
+        {
+            var x: u32
+            var y: u32
+            if not .comparedOperands(compare, position, ref x, ref y)
+            {
+                return false
+            }
+
+            // The minimum or the maximum of two vectors.
+            let a         = .operand(inst.a, inst.type, at)
+            let b         = .operand(inst.b, inst.type, at)
+            let isInverse = (inst.flags & .Invert) == .Invert
+            let isExact   = not isFloat or compare.op == .LtF
+            if isBelow and
+               isExact and
+               inst.type == compare.type and
+               ((a == x and b == y) or (a == y and b == x))
+            {
+                // The machine gives the second operand when they are equal or not ordered.
+                let isMax = (a == x) == isInverse
+                let code  = extremumCodeOf(inst.type, isSigned, isMax)
+                if code.opcode
+                {
+                    let least = VectorOp{shape: .Binary, type: inst.type, code: code, a: isMax ? y : x, b: isMax ? x : y}
+                    return .setVector(inst.dst, .addOp(least))
+                }
+            }
+
+            condition = .maskOf(compare, x, y)
+        }
+
+        if condition.kind == .Search
+        {
+            return .classifySearch(inst, condition, at)
+        }
+
+        if condition.kind != .Vector or not condition.isMask or not .setField(condition.field)
+        {
+            return false
+        }
+
+        let left  = .factOf(inst.a, at)
+        let right = .factOf(inst.b, at)
+        if left.kind == .Partial or right.kind == .Partial
+        {
+            return left.kind == right.kind and .classifyLateChoice(inst, condition, left, right)
+        }
+
         let a = .operand(inst.a, inst.type, at)
         let b = .operand(inst.b, inst.type, at)
-        if x == NoValue or
-           y == NoValue or
-           a == NoValue or
-           b == NoValue or
-           sizeLog2(inst.type) != sizeLog2(compare.type)
+        if a == NoValue or b == NoValue
         {
             return false
         }
 
-        if compare.flags & .Swapped
-        {
-            let other = x
-            x = y
-            y = other
-        }
+        let isKept = condition.isInverse == ((inst.flags & .Invert) == .Invert)
+        return .setVector(inst.dst, .choose(condition.index, isKept ? a : b, isKept ? b : a))
+    }
 
-        let isInverse = (inst.flags & .Invert) == .Invert
-        let isExact   = not isFloat or compare.op == .LtF
-        if isBelow and
-           isExact and
-           inst.type == compare.type and
-           ((a == x and b == y) or (a == y and b == x))
+    // Returns the lanes of `x` where `mask` is set, and those of `y` elsewhere.
+    mtd choose(mask, x, y: u32)->u32
+    {
+        // Choose before an extension, not after it.
+        var a        = x
+        var b        = y
+        let size     = sizeLog2(.body().vectorOps[mask].type)
+        let type     = .body().vectorOps[a].type
+        let isSigned = (.body().vectorOps[a].shape == .Widen and .body().vectorOps[a].isSigned) or
+                       (.body().vectorOps[b].shape == .Widen and .body().vectorOps[b].isSigned)
+        while .fields == 1 and sizeLog2(.body().vectorOps[a].type) > size
         {
-            // The machine gives the second operand when they are equal or not ordered.
-            let isMax = (a == x) == isInverse
-            let code  = extremumCodeOf(inst.type, isSigned, isMax)
-            if code.opcode
+            let left  = .halfOf(a, isSigned)
+            let right = .halfOf(b, isSigned)
+            if left == NoValue or right == NoValue
             {
-                let least = VectorOp{shape: .Binary, type: inst.type, code: code, a: isMax ? y : x, b: isMax ? x : y}
-                return .setVector(inst.dst, .addOp(least))
+                break
             }
+
+            a = left
+            b = right
         }
 
-        var isOpposite: bool
-        let mask = .compareOp(compare.op, compare.type, x, y, ref isOpposite)
-        if mask == NoValue
+        let lanes = .body().vectorOps[a].type
+        let bits  = .resize(mask, lanes)
+        if bits == NoValue
         {
-            return false
+            return NoValue
         }
 
-        let isKept = isOpposite == isInverse
-        let blend  = VectorOp{shape: .Blend, type: inst.type, a: isKept ? a : b, b: isKept ? b : a, c: mask}
-        return .setVector(inst.dst, .addOp(blend))
+        var chosen = .absoluteOf(bits, a, b)
+        if chosen == NoValue
+        {
+            chosen = .addOp(VectorOp{shape: .Blend, type: lanes, a: a, b: b, c: bits})
+        }
+
+        return sizeLog2(lanes) == sizeLog2(type) ? chosen : .widen(chosen, type, isSigned)
+    }
+
+    // Returns the absolute value that `mask ? a : b` computes, or `NoValue`.
+    mtd absoluteOf(mask, a, b: u32)->u32
+    {
+        let ops  = .body().vectorOps.storage()
+        let test = ref ops[mask]
+        let type = test.type
+        let size = sizeLog2(type)
+        if .fields > 1 or
+           size > 2 or
+           test.shape != .Binary or
+           test.code.opcode != vectorCodeOf(.LtS, type).opcode or
+           test.code.map != .Op0F
+        {
+            return NoValue
+        }
+
+        // `0 > x`, or `x > 0` and `x > -1`.
+        let isNegative = ops[test.a].shape == .Constant and ops[test.a].max == 0
+        let isPositive = ops[test.b].shape == .Constant and (ops[test.b].max == 0 or ops[test.b].max == zeroExtend(type, Swag.U64.Max))
+        if isNegative == isPositive
+        {
+            return NoValue
+        }
+
+        let x        = isNegative ? test.b : test.a
+        let opposite = isNegative ? a : b
+        let less     = ref ops[opposite]
+        if (isNegative ? b : a) != x or
+           less.shape != .Binary or
+           less.code.opcode != vectorCodeOf(.Sub, type).opcode or
+           less.b != x or
+           ops[less.a].shape != .Constant or
+           ops[less.a].max != 0
+        {
+            return NoValue
+        }
+
+        let result = .addOp(VectorOp{shape: .Unary, type: type, code: VectorCode{.P66, .Op0F38, 0x1C + cast(u16, size)}, a: x})
+        .body().vectorOps[result].max = greatestSigned(type) + 1
+        return result
     }
 
     // Returns the mask of the lanes where `op` holds, or fails when `isOpposite` is set.
     mtd compareOp(op: IrOp, type: IrType, x, y: u32, isOpposite: *bool)->u32
     {
-        var a = x
-        var b = y
+        let lanes = integerOf(sizeLog2(type))
+        var a     = x
+        var b     = y
         var code:  VectorCode
         var least: bool
         switch op
@@ -1482,7 +2907,7 @@ private impl Vectorizer
         case .EqF, .NeF, .LtF, .LeF:
             let predicate = op == .EqF ? 0_u64 : op == .NeF ? 4 : op == .LtF ? 0x11 : 0x12
             let packed    = VectorCode{type == .F64 ? .P66 : .None, .Op0F, 0xC2}
-            return .addOp(VectorOp{shape: .Compare, type: type, code: packed, a: x, b: y, imm: predicate})
+            return .addOp(VectorOp{shape: .Compare, type: lanes, isMask: true, code: packed, a: x, b: y, imm: predicate})
 
         case .Eq:
             code = vectorCodeOf(.Eq, type)
@@ -1519,16 +2944,140 @@ private impl Vectorizer
         {
             // `a <= b` when `a` is the least of them.
             let minimum = extremumCodeOf(type, false, false)
-            if not minimum.opcode
+            if minimum.opcode
             {
-                return NoValue
+                b    = .addOp(VectorOp{shape: .Binary, type: type, code: minimum, a: a, b: b})
+                code = vectorCodeOf(.Eq, type)
             }
-
-            b    = .addOp(VectorOp{shape: .Binary, type: type, code: minimum, a: a, b: b})
-            code = vectorCodeOf(.Eq, type)
+            else
+            {
+                // Without such an operation, move the numbers so that their signs order them.
+                let sign = .constantOp(type, greatestSigned(type) + 1)
+                a    = .binaryOp(.Xor, type, a, sign)
+                b    = .binaryOp(.Xor, type, b, sign)
+                code = vectorCodeOf(.LtS, type)
+                deref isOpposite = op == .LeU
+            }
         }
 
-        return .addOp(VectorOp{shape: .Binary, type: type, code: code, a: a, b: b})
+        return .addOp(VectorOp{shape: .Binary, type: lanes, isMask: true, code: code, a: a, b: b})
+    }
+
+    // Fits the operations to registers.
+    mtd lower()->bool
+    {
+        if not .lowering.run(.body(), .firstOp, ref .laneSize)
+        {
+            return false
+        }
+
+        // Follow the operations where they went.
+        var kept = 0_u32
+        for access in .accesses
+        {
+            let op = .lowering.newIndex(access.op)
+            if op != NoValue
+            {
+                .accesses[kept]    = access
+                .accesses[kept].op = op
+                kept += 1
+            }
+        }
+
+        .accesses.resize(kept)
+        for ref total in .totals
+        {
+            total.op   = .lowering.newIndex(total.op)
+            total.side = .lowering.newIndex(total.side)
+        }
+
+        // Each accumulator of a search knows the other one.
+        for ref search in .searches
+        {
+            search.index = .lowering.newIndex(search.index)
+            let op    = .totals[search.best].op
+            let best  = ref .body().vectorOps[op]
+            let index = ref .body().vectorOps[search.index]
+            best.b        = search.index
+            index.b       = op
+            best.isSigned = search.isSigned
+            best.isMax    = search.isMax
+            best.isLast   = search.isLast
+            index.isLast  = search.isLast
+        }
+
+        return .body().vectorOps.count != .firstOp
+    }
+
+    // Returns whether a step can work on the low halves of the registers, the others being zero.
+    mtd canHalve()->bool
+    {
+        // Larger lanes leave few iterations to the scalar loop.
+        if .fields > 1 or .laneSize != 0
+        {
+            return false
+        }
+
+        for i in .firstOp until cast(u32, .body().vectorOps.count)
+        {
+            let op = ref .body().vectorOps[i]
+            switch op.shape
+            {
+            case .Load, .Store:
+                if op.level or op.type != op.from
+                {
+                    return false
+                }
+
+            case .Widen, .Narrow:
+                if not op.isInterleaved
+                {
+                    return false
+                }
+
+            case .Accumulate:
+
+                // Zero must not change the total, and a constant has no zero.
+                var isFound: bool
+                for known in [IrOp.Add, .Sub, .Or, .Xor] where not .body().vectorOps[op.b].shape.isShared()
+                {
+                    let code = vectorCodeOf(known, op.type)
+                    isFound = isFound or (code.opcode == op.code.opcode and code.map == op.code.map)
+                }
+
+                if not isFound
+                {
+                    return false
+                }
+
+            case .Pick, .MulHigh, .Index, .Keep:
+                return false
+
+            default:
+                break
+            }
+        }
+
+        return true
+    }
+
+    // Returns the number of copies to try first.
+    mtd mostCopies()->u32
+    {
+        const Common = 32_u32
+
+        // Lanes of several sizes come with more elements at once, which a short loop does not have.
+        let lanes = VectorBytes >> .laneSize
+        for i in .firstOp until cast(u32, .body().vectorOps.count)
+        {
+            let op = ref .body().vectorOps[i]
+            if op.level or op.code.opcode == PairSumBytes or op.code.opcode == PairSumWords
+            {
+                return lanes * 2 > Common ? 1_u32 : 2
+            }
+        }
+
+        return 2
     }
 
     // Checks what the loop leaves behind.
@@ -1541,10 +3090,15 @@ private impl Vectorizer
             if fact.kind != .Partial or
                not total.phase or
                fact.phase != total.phase or
-               .body().vectorOps[fact.index].scalar != total.value
+               .totals[fact.index].value != total.value
             {
                 return false
             }
+        }
+
+        for search in .searches where not search.isFound
+        {
+            return false
         }
 
         for value in .touched
@@ -1556,7 +3110,7 @@ private impl Vectorizer
             }
 
             // Only the scalar loop computes the last value of anything else.
-            let isTotal = fact.kind == .Partial and fact.phase == .totals[.body().vectorOps[fact.index].imm].phase
+            let isTotal = fact.kind == .Partial and fact.phase == .totals[fact.index].phase
             if not isTotal
             {
                 .needsScalar = true
@@ -1579,6 +3133,7 @@ private impl Vectorizer
             }
         }
 
+        .laneSize = size
         return true
     }
 
@@ -1606,8 +3161,7 @@ private impl Vectorizer
 // Registers.
 private impl Vectorizer
 {
-    // Gives a register to each of the `copies` results of each operation. Returns false when there
-    // are not enough.
+    // Gives a register to each of the results of each operation. Returns false when there are not enough.
     mtd assign(copies: u32, clobbers: *u32)->bool
     {
         let ops   = .body().vectorOps.storage()
@@ -1615,12 +3169,14 @@ private impl Vectorizer
         for i in .firstOp until count
         {
             ops[i].last = i
-            for operand in [ops[i].a, ops[i].shape == .Shift ? NoValue : ops[i].b, ops[i].c]
+            if ops[i].registers(copies) > MaxVectors
             {
-                if operand != NoValue
-                {
-                    ops[operand].last = i
-                }
+                return false
+            }
+
+            for operand in operandsOf(ref ops[i]) where operand != NoValue
+            {
+                ops[operand].last = i
             }
         }
 
@@ -1630,34 +3186,36 @@ private impl Vectorizer
         for i in .firstOp until count
         {
             let op = ref ops[i]
-            switch op.shape
+            if not op.shape.isShared() and op.shape != .Accumulator and op.shape != .Index
             {
-            case .Constant, .Broadcast:
-                op.last = NoValue
-                if not .take(op, 0, ref free, ref used)
+                continue
+            }
+
+            // Merging the partial results takes two registers.
+            op.last = NoValue
+            for c in Math.max(op.registers(copies), op.shape == .Accumulator ? 2 : 1)
+            {
+                if not .take(op, c, ref free, ref used)
+                {
+                    return false
+                }
+            }
+        }
+
+        // The end of a search takes other ones, and the loop uses them too.
+        if .searches.count
+        {
+            var spare = free
+            for ref reg in .spares
+            {
+                if not spare
                 {
                     return false
                 }
 
-                for c in 1 until copies
-                {
-                    op.regs[c] = op.regs[0]
-                }
-
-            case .Accumulator:
-
-                // Merging the partial results takes two registers.
-                op.last = NoValue
-                for c in Math.max(copies, 2)
-                {
-                    if not .take(op, c, ref free, ref used)
-                    {
-                        return false
-                    }
-                }
-
-            default:
-                break
+                deref reg = FirstXmm + cast(u8, Math.trailingZeros(spare))
+                spare     &= spare - 1
+                used      |= 1_u32 << (deref reg - FirstXmm)
             }
         }
 
@@ -1691,25 +3249,51 @@ private impl Vectorizer
                 op.temp = op.regs[0]
             }
 
-            for c in copies
+            let registers = op.registers(copies)
+            switch op.shape
             {
-                for operand in [op.a, op.shape == .Shift ? NoValue : op.b, op.c]
+            case .Constant, .Broadcast, .Accumulator, .Index:
+                break
+
+            case .Store, .Accumulate, .Keep:
+                for k in MaxVectors
                 {
-                    if operand != NoValue and ops[operand].last == i
+                    .release(op, i, k, copies, ref free)
+                }
+
+            case .Widen:
+
+                // The part written first may not replace what the other one reads.
+                let first = op.isInterleaved ? 0_u32 : 1
+                for k in registers / 2
+                {
+                    if not .take(op, k * 2 + first, ref free, ref used)
                     {
-                        free |= 1_u32 << (ops[operand].regs[c] - FirstXmm)
+                        return false
+                    }
+
+                    .release(op, i, k, copies, ref free)
+                    if not .take(op, k * 2 + 1 - first, ref free, ref used)
+                    {
+                        return false
                     }
                 }
 
-                switch op.shape
+            case .Narrow:
+                for k in registers
                 {
-                case .Constant, .Broadcast, .Accumulator, .Store:
-                    break
+                    .release(op, i, k * 2, copies, ref free)
+                    .release(op, i, k * 2 + 1, copies, ref free)
+                    if not .take(op, k, ref free, ref used)
+                    {
+                        return false
+                    }
+                }
 
-                case .Accumulate:
-                    op.regs[c] = ops[op.a].regs[c]
-
-                default:
+            default:
+                for k in registers
+                {
+                    .release(op, i, k, copies, ref free)
 
                     // A fused operation writes one of its operands: prefer one that nothing needs.
                     var isTaken: bool
@@ -1718,12 +3302,12 @@ private impl Vectorizer
                         for operand in [op.c, op.a, op.b] where not isTaken and ops[operand].last == i
                         {
                             isTaken    = true
-                            op.regs[c] = ops[operand].regs[c]
-                            free       &= ~(1_u32 << (op.regs[c] - FirstXmm))
+                            op.regs[k] = ops[operand].regs[k]
+                            free       &= ~(1_u32 << (op.regs[k] - FirstXmm))
                         }
                     }
 
-                    if not isTaken and not .take(op, c, ref free, ref used)
+                    if not isTaken and not .take(op, k, ref free, ref used)
                     {
                         return false
                     }
@@ -1731,7 +3315,7 @@ private impl Vectorizer
                     // A result that nothing reads.
                     if op.last == i
                     {
-                        free |= 1_u32 << (op.regs[c] - FirstXmm)
+                        free |= 1_u32 << (op.regs[k] - FirstXmm)
                     }
                 }
             }
@@ -1744,6 +3328,19 @@ private impl Vectorizer
 
         deref clobbers = used << FirstXmm
         return true
+    }
+
+    // Gives back part `k` of the operands that operation `op`, at `index`, is the last one to read.
+    mtd release(op: *const VectorOp, index, k, copies: u32, free: *u32)
+    {
+        for operand in operandsOf(op) where operand != NoValue
+        {
+            let from = ref .body().vectorOps[operand]
+            if from.last == index and k < from.registers(copies)
+            {
+                deref free |= 1_u32 << (from.regs[k] - FirstXmm)
+            }
+        }
     }
 
     mtd take(op: *VectorOp, copy: u32, free, used: *u32)->bool
@@ -2094,6 +3691,11 @@ private impl Vectorizer
             .need(guard.source)
         }
 
+        for total in .totals where total.kind == .Position
+        {
+            .need(total.linear)
+        }
+
         for i in .firstOp until cast(u32, .body().vectorOps.count)
         {
             if .body().vectorOps[i].shape == .Broadcast
@@ -2233,8 +3835,16 @@ private impl Vectorizer
 
     mtd buildLoop(copies, clobbers: u32)->bool
     {
-        let lanes = VectorBytes >> sizeLog2(.body().vectorOps[.firstOp].type)
-        let width = lanes * copies / .fields
+        let width = (VectorBytes >> .laneSize) * copies / .fields
+        for i in .firstOp until cast(u32, .body().vectorOps.count)
+        {
+            let op = .body().vectorOps[i]
+            if op.shape == .Index
+            {
+                .body().vectorOps[op.b].imm = repeatLane(op.type, width)
+            }
+        }
+
         .isScalarUsed = false
         .beginBlock(.depth - 1)
         .computeStarts()
@@ -2262,10 +3872,21 @@ private impl Vectorizer
             count = .binary(.Add, .I64, count, constant(.I64, 1))
         }
 
-        let least = constant(.I64, width - (.needsScalar ? 0 : 1))
+        // A last step works on one copy, or on half of the only one.
+        let hasRest = copies == 2 ? .fields == 1 : copies == 1 and .canHalve()
+        let rest    = hasRest ? width / 2 : width
+        let least   = constant(.I64, rest - (.needsScalar ? 0 : 1))
         if not .require(.LtU, .I64, least, count)
         {
             return false
+        }
+
+        if .mostCount < (.type == .I32 ? zeroExtend(.I32, Swag.U64.Max) : Swag.U64.Max)
+        {
+            if not .require(.LeU, .I64, count, constant(.I64, .mostCount))
+            {
+                return false
+            }
         }
 
         for guard in .guards
@@ -2288,15 +3909,20 @@ private impl Vectorizer
         }
 
         let most   = .needsScalar ? .binary(.Sub, .I64, count, constant(.I64, 1)) : count
-        let mask   = 0_u64 - #wrap width
-        let rounds = .binary(.And, .I64, most, constant(.I64, mask))
-        if not .checkOverlaps(width, rounds)
+        let rounds = .binary(.And, .I64, most, constant(.I64, 0_u64 - #wrap width))
+        if rounds.kind == .Constant and not rounds.bits
         {
             return false
         }
 
-        .writeStep(copies, clobbers, width, rounds)
-        .writeEnd(count, rounds)
+        let all = rest == width ? rounds : .binary(.And, .I64, most, constant(.I64, 0_u64 - #wrap rest))
+        if not .checkOverlaps(width, all)
+        {
+            return false
+        }
+
+        .writeSteps(copies, clobbers, width, rounds, all)
+        .writeEnd(count, all)
         return true
     }
 
@@ -2465,7 +4091,8 @@ private impl Vectorizer
             imm: .body().arguments.count - firstArgument})
     }
 
-    mtd writeStep(copies, clobbers, width: u32, rounds: Known)
+    // Writes the loop over the `rounds` first iterations, and the last step up to iteration `all`.
+    mtd writeSteps(copies, clobbers, width: u32, rounds, all: Known)
     {
         // Fill the vectors that live through the loop.
         let setup = .body().arguments.count
@@ -2480,7 +4107,10 @@ private impl Vectorizer
 
             case .Accumulator:
                 op.address = op.scalar
-                .body().arguments.add(op.address)
+                if op.address != NoValue
+                {
+                    .body().arguments.add(op.address)
+                }
 
             default:
                 break
@@ -2500,16 +4130,31 @@ private impl Vectorizer
         let bound    = .valueOrConstant(elements)
         let index    = .body().addTemporary(.I64)
         .emit(Inst{op: .Const, type: .I64, dst: index, a: NoValue, b: NoValue, c: NoValue})
+
+        // An address cannot multiply its index by three.
+        var triple = NoValue
+        for access in .accesses where triple == NoValue and .groups[access.group].step / .fields == 3
+        {
+            triple = .body().addTemporary(.I64)
+            .emit(Inst{op: .Const, type: .I64, dst: triple, a: NoValue, b: NoValue, c: NoValue})
+        }
+
         .addPart(.Setup, NoValue, setup)
 
         let step = .body().arguments.count
         .body().arguments.add(index)
+        if triple != NoValue
+        {
+            .body().arguments.add(triple)
+        }
+
         for ref access in .accesses
         {
-            let group = ref .groups[access.group]
-            var place = group.start
-            place.index = index
-            place.scale = cast(u8, Math.trailingZeros(group.step / .fields))
+            let group    = ref .groups[access.group]
+            var place    = group.start
+            let isTriple = group.step / .fields == 3
+            place.index = isTriple ? triple : index
+            place.scale = isTriple ? 0_u8 : cast(u8, Math.trailingZeros(group.step / .fields))
             place.disp  += access.disp
             .body().vectorOps[access.op].address = .body().addAddress(place)
             if place.kind == .Value
@@ -2518,16 +4163,55 @@ private impl Vectorizer
             }
         }
 
-        // Jump to the next block, which is the loop.
-        let loop = cast(u32, .blocks.count) | IsNew
-        .emit(Inst{op: .Jump, dst: NoValue, a: loop})
-        .beginBlock(.depth)
-        .addPart(.Step, NoValue, step)
-        .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: index, a: index, b: NoValue, c: NoValue, imm: width * .fields})
+        // Without enough iterations for the loop, go straight to the last step, two blocks after it.
+        let loop      = cast(u32, .blocks.count) | IsNew
+        let isKnown   = rounds.kind == .Constant and all.kind == .Constant
+        let hasRest   = isKnown ? rounds.bits != all.bits : rounds.value != all.value
+        let isTested  = hasRest and not isKnown
+        let arguments = .body().arguments.count - step
         var isTrue: bool
+        if isTested
+        {
+            discard .compare(.Eq, .I64, rounds, constant(.I64, 0), ref isTrue)
+            .branch((loop + 2) | IsNew, loop)
+        }
+        else
+        {
+            .emit(Inst{op: .Jump, dst: NoValue, a: loop})
+        }
+
+        .beginBlock(.depth)
+        .addPart(.Step, NoValue, step, copies)
+        if triple != NoValue
+        {
+            .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: triple, a: triple, b: NoValue, c: NoValue, imm: width * 3})
+        }
+
+        .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: index, a: index, b: NoValue, c: NoValue, imm: width * .fields})
         discard .compare(.LtU, .I64, Known{value: index}, bound, ref isTrue)
         .branch(loop, cast(u32, .blocks.count) | IsNew)
-        .body().vectorLoops.add(VectorLoop{.firstOp, cast(u32, .body().vectorOps.count), copies, clobbers})
+        .body().vectorLoops.add(VectorLoop{.firstOp, cast(u32, .body().vectorOps.count), copies, clobbers, .spares})
+        if not hasRest
+        {
+            return
+        }
+
+        if isTested
+        {
+            .beginBlock(.depth - 1)
+            discard .compare(.Eq, .I64, rounds, all, ref isTrue)
+            .branch((loop + 3) | IsNew, (loop + 2) | IsNew)
+        }
+
+        .beginBlock(.depth - 1)
+        .addPart(.Step, NoValue, step, copies / 2)
+        with let part = .lastInst()
+        {
+            .a   -= 1
+            .imm = arguments
+        }
+
+        .emit(Inst{op: .Jump, dst: NoValue, a: cast(u32, .blocks.count) | IsNew})
     }
 
     // Returns `known` in a form that an instruction of a loop can use.
@@ -2541,15 +4225,47 @@ private impl Vectorizer
     mtd writeEnd(count, rounds: Known)
     {
         .beginBlock(.depth - 1)
-        for total, k in .totals
+        var sides: Array!{u32}
+        for ref total in .totals where total.kind != .Position
         {
-            .body().values[total.value].defs += 1
-            .addPart(.Total, total.value, .body().arguments.count, cast(u32, k))
-            .lastInst().a -= 1
+            if total.op != NoValue
+            {
+                .writeTotal(total.value, total.op)
+            }
+
+            if total.side != NoValue
+            {
+                sides.add(.body().addTemporary(.I32))
+                .writeTotal(sides.back(), total.side)
+            }
         }
 
+        var positions: Array!{u32}
+        for ref search in .searches
+        {
+            positions.add(.body().addTemporary(.I32))
+            .writeTotal(positions.back(), search.index)
+        }
+
+        // Nothing but the parts above may run before the end of the vector code.
         .addPart(.Leave, NoValue, .body().arguments.count)
         .lastInst().a -= 1
+        var next = 0_u32
+        for ref total in .totals
+        {
+            if total.side != NoValue
+            {
+                let wide = .extend(Known{value: sides[next]}, true)
+                .body().values[total.value].defs += 1
+                .emit(Inst{op: .Add, type: .I64, dst: total.value, a: total.value, b: wide.value, c: NoValue})
+                next += 1
+            }
+
+            if total.kind == .Position
+            {
+                .writePosition(total, positions[total.search])
+            }
+        }
 
         // Another name of a total has its value too.
         if not .needsScalar
@@ -2562,7 +4278,7 @@ private impl Vectorizer
                     continue
                 }
 
-                let total = .body().vectorOps[fact.index].scalar
+                let total = .totals[fact.index].value
                 if value != total and .body().values[value].uses != fact.uses
                 {
                     .body().values[value].defs += 1
@@ -2594,6 +4310,40 @@ private impl Vectorizer
             .emit(Inst{op: .Jump, dst: NoValue, a: isDone ? exit : ScalarLoop})
             .isScalarUsed = .isScalarUsed or not isDone
         }
+    }
+
+    // Merges the partial results of accumulator `op` in `value`.
+    mtd writeTotal(value, op: u32)
+    {
+        .body().values[value].defs += 1
+        .addPart(.Total, value, .body().arguments.count, op)
+        .lastInst().a -= 1
+    }
+
+    // Gives `total` what it held in iteration `at`, which a search chose.
+    mtd writePosition(total: *const Accumulated, at: u32)
+    {
+        // A negative number tells that no element was better than the first best one.
+        let type    = .body().values[total.value].type
+        let isFound = .compute(.Ne, .I8, at, NoValue, Swag.U64.Max)
+        .lastInst().type = .I32
+
+        var chosen = .startOf(total.linear)
+        let step   = .facts[total.linear].step
+        if .facts[total.linear].kind == .Linear
+        {
+            let count = type == .I64 ? .extend(Known{value: at}, false) : Known{value: at}
+            chosen = .binary(.Add, type, chosen, .binary(.Mul, type, count, constant(type, cast #bit(u64, step))))
+        }
+
+        .body().values[total.value].defs += 1
+        .emit(Inst{
+            op: .Select,
+            type: type,
+            dst: total.value,
+            a: .valueOf(chosen, type),
+            b: total.value,
+            c: isFound.value})
     }
 
     // Makes induction `value` hold what it has after `rounds` iterations.

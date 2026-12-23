@@ -225,13 +225,16 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
 
 // Returns the place of the result for the variable that every `return` names, which nothing then
 // moves.
+//
+// A small value that owns nothing is better in registers, then written once.
 private func resultPlace(body: *Body, name: NameId, type: TypeId)->Operand
 {
+    const MaxRegisterSize = 64
     let isResult = name == body.returnedName and
                    name != 0 and
                    type == body.returnType and
                    body.resultAddress != NoValue and
-                   lifetimeOf(body.program, type) != .Zero
+                   (lifetimeOf(body.program, type) != .Zero or body.sizeOf(type) > MaxRegisterSize)
     return isResult ? Operand.place(type, body.resultAddress, flags: .Temporary) : Operand.nothing()
 }
 

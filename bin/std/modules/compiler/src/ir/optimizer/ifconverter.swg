@@ -29,6 +29,7 @@ private enum Conversion: u8
     No
     Both
     Returns     // Both ways return a value
+    Guards      // One way only branches again, with the other way as one of its own
 }
 
 // Tells that one side gives `value` to `variable`.
@@ -57,7 +58,12 @@ impl IfConverter
             }
 
             .kinds[block] = .conversionOf(function, graph, block)
-            found         = found or .kinds[block] != .None
+            if .kinds[block] == .None and .isGuard(function, graph, block)
+            {
+                .kinds[block] = .Guards
+            }
+
+            found = found or .kinds[block] != .None
         }
 
         if found
@@ -89,7 +95,12 @@ private impl IfConverter
     mtd conversionOf(function: *IrFunction, graph: *const FlowGraph, block: u32)->Conversion
     {
         let last = deref function.terminatorOf(block)
-        let kind = .shapeOf(function, graph, block, last)
+        return .weigh(function, last, .shapeOf(function, graph, block, last))
+    }
+
+    // Returns `kind`, or nothing when it would make too much code run each time.
+    mtd weigh(function: *IrFunction, last: IrInst, kind: Conversion)->Conversion
+    {
         if kind == .None
         {
             return .None
@@ -138,6 +149,68 @@ private impl IfConverter
         return computed <= (hasFloat ? 0_u32 : MaxComputed) and results <= limit ? kind : Conversion.None
     }
 
+    // Tells whether `if a and b { x } else { y }` starts at `block`, as two branches with the same `y`,
+    // when both sides can become selections once the branches are one.
+    mtd isGuard(function: *IrFunction, graph: *const FlowGraph, block: u32)->bool
+    {
+        let first = function.terminatorOf(block)
+        for inner in [first.a, first.b]
+        {
+            let other = inner == first.a ? first.b : first.a
+            let last  = function.terminatorOf(inner)
+            if inner == other or
+               inner == block or
+               last.op != .Branch or
+               last.a == last.b or
+               (last.a != other and last.b != other) or
+               not .isTest(function, graph, inner)
+            {
+                continue
+            }
+
+            let far = last.a == other ? last.b : last.a
+            if not .isSide(function, graph, inner, far) or not .isSide(function, graph, inner, other, block)
+            {
+                continue
+            }
+
+            let a = function.terminatorOf(far)
+            let b = function.terminatorOf(other)
+            if a.op == b.op and (a.op == .Return ? a.type != .Void : a.a == b.a)
+            {
+                return .weigh(function, deref last, a.op == .Return ? .Returns : .Both) != .None
+            }
+        }
+
+        return false
+    }
+
+    // Tells whether `block`, which has one predecessor, only computes the condition it branches on.
+    mtd isTest(function: *IrFunction, graph: *const FlowGraph, block: u32)->bool
+    {
+        const MaxSize = 3_u32
+
+        let it = function.blocks[block]
+        if it.count > MaxSize or graph.predecessorsOf(block).count != 1
+        {
+            return false
+        }
+
+        for at in it.first until it.first + it.count - 1
+        {
+            let inst = ref function.code[at]
+            if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or
+               inst.op == .SqrtF or
+               inst.op == .DivF or
+               (inst.op != .Nop and .definitions[inst.dst] > 1)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     mtd shapeOf(function: *IrFunction, graph: *const FlowGraph, block: u32, last: IrInst)->Conversion
     {
         let yes = .isSide(function, graph, block, last.a)
@@ -157,8 +230,9 @@ private impl IfConverter
         return no and b.op == .Jump and b.a == last.a ? .No : Conversion.None
     }
 
-    // Tells whether `side` only computes a few things after `block`, and then goes on or returns.
-    mtd isSide(function: *IrFunction, graph: *const FlowGraph, block, side: u32)->bool
+    // Tells whether `side` only computes a few things after `block`, or `second` if there is one, and
+    // then goes on or returns.
+    mtd isSide(function: *IrFunction, graph: *const FlowGraph, block, side: u32, second = NoValue)->bool
     {
         const MaxSize = 10_u32
 
@@ -167,7 +241,7 @@ private impl IfConverter
         if side == block or
            it.count > MaxSize or
            (last != .Jump and last != .Return) or
-           graph.predecessorsOf(side).count != 1
+           graph.predecessorsOf(side).count != (second == NoValue ? 1_u64 : 2)
         {
             return false
         }
@@ -196,7 +270,11 @@ private impl IfConverter
             let kind  = .kinds[i]
             let last  = function.code[block.first + block.count - 1]
             .code.add(rangeOf(ref function.code, block.first, kind == .None ? block.count : block.count - 1))
-            if kind != .None
+            if kind == .Guards
+            {
+                .joinGuards(function, last)
+            }
+            else if kind != .None
             {
                 .yes.clear()
                 .no.clear()
@@ -221,6 +299,41 @@ private impl IfConverter
 
         swap(ref function.code, ref .code)
         swap(ref function.blocks, ref .blocks)
+    }
+
+    // Ends a block with the two conditions that `first`, its branch, starts to test.
+    mtd joinGuards(function: *IrFunction, first: IrInst)
+    {
+        let isFirst = .isBranchTo(function, first.a, first.b)
+        let inner   = isFirst ? first.a : first.b
+        let other   = isFirst ? first.b : first.a
+        let it      = function.blocks[inner]
+        let last    = function.code[it.first + it.count - 1]
+        .code.add(rangeOf(ref function.code, it.first, it.count - 1))
+
+        // `inner` runs when one condition holds, and goes on to its own side when the other one does.
+        let far     = last.a == other ? last.b : last.a
+        let left    = isFirst ? first.dst : .opposite(function, first.dst, first.position)
+        let right   = last.a == far ? last.dst : .opposite(function, last.dst, first.position)
+        let both    = function.addValue(.I8)
+        .code.add(IrInst{.And, .I8, both, left, right, first.position, 0})
+        .code.add(IrInst{.Branch, first.type, both, far, other, first.position, 0})
+    }
+
+    // Tells whether `block` is the inner test, which has `other` as one of its ways.
+    mtd isBranchTo(function: *IrFunction, block, other: u32)->bool
+    {
+        let last = function.terminatorOf(block)
+        return last.op == .Branch and (last.a == other or last.b == other)
+    }
+
+    mtd opposite(function: *IrFunction, condition, position: u32)->u32
+    {
+        let zero   = function.addValue(.I8)
+        let result = function.addValue(.I8)
+        .code.add(IrInst{.Const, .I8, zero, NoValue, NoValue, position, 0})
+        .code.add(IrInst{.Eq, .I8, result, condition, zero, position, 0})
+        return result
     }
 
     // Copies the code of `side`, where each variable it writes becomes a value of its own. Returns

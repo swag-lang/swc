@@ -94,6 +94,7 @@ struct Body
     checks:         SafetyChecks            // Mistakes the code detects
     isNative:       bool                    // The function types follow the C convention
     warnings:       WarningLevels           // Levels that the attributes around give to the warnings
+    isStrictFloat:  bool                    // `Swag.StrictFloat` holds around, which the declarations inherit
     resultAddress:  IrValue = NoValue       // Where to write a result that lives in memory
     errorAddress:   IrValue = NoValue       // Where to write the error of a function that can fail
     errors:         Array!{ErrorTarget}     // What handles errors around the current position, the innermost one last

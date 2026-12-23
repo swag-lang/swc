@@ -682,6 +682,8 @@ struct CompilerMemory
     stop:     CompilerMessage     // What stopped it
     warnings: Array!{CompilerMessage}
     hasPanic: bool
+    printed:  String     // What it printed
+    canPrint: bool
 }
 
 // Holds a message of the program at compile time and its place.
@@ -704,6 +706,7 @@ impl CompilerMemory
         }
 
         .warnings.clear()
+        .printed.clear()
         .blocks.clear()
         .size = 0
     }
@@ -810,7 +813,7 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
 }
 
 // Copies the text that starts at one argument and has the size in the next one.
-private func readText(call: *const InterpreterHostCall, first: u64)->String
+func readText(call: *const InterpreterHostCall, first: u64)->String
 {
     let count = call.arguments[first + 1]
     let text  = call.interpreter.readable(call.arguments[first], count)

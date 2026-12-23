@@ -91,7 +91,7 @@ impl ImportedSources
             if .cache.length and Directory.exists(source)
             {
                 cached.open(.cache, .options, source, .script != null ? .script.stampOfSources(source) : 0)
-                if cached.load(ref .read[index], .options.workers)
+                if not .options.isRebuild and cached.load(ref .read[index], .options.workers)
                 {
                     return ref .read[index]
                 }

@@ -40,29 +40,6 @@ impl Printed
         }
     }
 
-    // Writes a float that is too large for its whole part to be an integer.
-    mtd appendScientific(value: f64)
-    {
-        var mantissa = Math.abs(value)
-        var exponent = 0_u64
-        while mantissa >= 10
-        {
-            mantissa /= 10
-            exponent += 1
-        }
-
-        .text.append(value < 0 ? "-" : "")
-        for i in 17
-        {
-            let digit = cast(u8, mantissa)
-            .text.append(cast(u8, '0' + digit))
-            .text.append(i ? "" : ".")
-            mantissa = (mantissa - cast(f64, digit)) * 10
-        }
-
-        .text.appendFormat("e+%", exponent)
-    }
-
     // Writes what is left.
     mtd flush()
     {
@@ -461,41 +438,7 @@ private func hostFunction(name: string)->maybe *const void
     private func printUnsigned(printed: *Printed, value: u64) { printed.text.appendFormat("%", value) }
     private func printBool(printed: *Printed, value: bool) { printed.text.append(value ? "true" : "false") }
 
-    // Writes a float as `Swag.print` does: a single zero after a whole number, or eight decimals.
-    private func printFloat(printed: *Printed, value: f64)
-    {
-        if not Math.isFinite(value)
-        {
-            printed.text.append(value != value ? "nan" : value < 0 ? "-inf" : "inf")
-            return
-        }
-
-        let size = Math.abs(value)
-        if size >= 9.2e18
-        {
-            printed.appendScientific(value)
-            return
-        }
-
-        var integer = cast(u64, size)
-        var decimal = cast(u64, (size - cast(f64, integer)) * 1e8 + 0.5)
-        if decimal >= 100_000_000
-        {
-            integer += 1
-            decimal = 0
-        }
-
-        printed.text.append(value < 0 ? "-" : "")
-        printed.text.appendFormat("%.", integer)
-        var place = 10_000_000_u64
-        while decimal != 0 and decimal < place
-        {
-            printed.text.append("0")
-            place /= 10
-        }
-
-        printed.text.appendFormat("%", decimal)
-    }
+    private func printFloat(printed: *Printed, value: f64) { Semantic.appendPrinted(ref printed.text, value) }
 
     private func floor(x: f64)->f64 => Swag.floor(x)
     private func ceil(x: f64)->f64  => Swag.ceil(x)

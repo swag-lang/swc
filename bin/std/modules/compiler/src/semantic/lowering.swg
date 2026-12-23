@@ -98,6 +98,7 @@ struct LoweredProgram
     // without one, or without [[Compiler.LoweringOptions.tellsAdded]].
     public addedError: String
 
+    public printed:  String             // What the code that ran at compile time printed
     public included: Array!{String}     // Paths of the files that `#include` read
 
     // Errors that were not reported because something not supported yet was left out, which can be their only reason.
@@ -474,6 +475,7 @@ internal impl Lowering
         }
 
         result.included = #move .program.included
+        result.printed  = #move .program.printed
         result.module   = #move .program.module
         return result
     }
@@ -520,6 +522,7 @@ internal impl Lowering
         split.calls     = program.addData(count, 1)
         result.module   = program.module
         result.included = program.included
+        result.printed  = #move program.printed
         return result
     }
 
@@ -610,8 +613,8 @@ internal impl Lowering
             case .Init:
                 result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
-            case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset,
-                 .View, .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields, .Entry:
+            case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
+                 .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields, .Entry:
                 break
             }
         }

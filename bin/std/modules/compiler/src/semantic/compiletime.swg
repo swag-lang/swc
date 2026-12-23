@@ -469,6 +469,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     }
 
     var memory: CompilerMemory
+    memory.canPrint = canPrint(body, code)
     defer memory.release()
     bindHosts(program, ref image, ref interpreter, ref memory)
     let limit = Math.min(StepLimit, program.steps)
@@ -532,6 +533,11 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return Operand.error()
     }
 
+    if not tellPrinted(body, ref memory, node)
+    {
+        return Operand.error()
+    }
+
     for ref warning in memory.warnings
     {
         reportMessage(body, warning, node)
@@ -551,6 +557,41 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     }
 
     return body.loadData(value.type, offset)
+}
+
+// Keeps what an evaluation printed, for whoever compiles the program. Only `#run` and a function with `Swag.ConstExpr`
+// can print: this reports the others and returns false.
+private func tellPrinted(body: *Body, memory: *CompilerMemory, node: NodeId)->bool
+{
+    if memory.printed.isEmpty()
+    {
+        return true
+    }
+
+    if not memory.canPrint
+    {
+        discard body.reject(.SemaErrExprNotConst, node)
+        return false
+    }
+
+    body.program.printed.append(memory.printed.toString())
+    memory.printed.clear()
+    return true
+}
+
+// Returns whether an evaluation can print: it is a `#run`, or it calls itself a function with `Swag.ConstExpr`.
+private func canPrint(body: *const Body, code: *const IrFunction)->bool
+{
+    let program = body.program
+    for ref inst in code.code where inst.op == .Call
+    {
+        if program.functions[program.owners[inst.a]].attributes.flags & .ConstExpr
+        {
+            return true
+        }
+    }
+
+    return body.readsGlobals
 }
 
 // Returns whether the code of an image calls a function of a shared library.
@@ -625,6 +666,11 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     native.begin()
     defer native.end()
     let trap = native.run(module)
+    if not tellPrinted(body, memory, node)
+    {
+        return Operand.error()
+    }
+
     for ref warning in memory.warnings
     {
         reportMessage(body, warning, node)
@@ -792,9 +838,28 @@ private func bindHosts(program: *Program, image: *const Image, interpreter: *Int
     for i in program.module.hosts.count
     {
         let call = runtimeCallOf(program, cast(u32, i))
-        if call >= cast(u8, RuntimeCall.Floor) and call != Swag.U8.Max
+        if call == Swag.U8.Max or call == cast(u8, RuntimeCall.Context)
+        {
+            continue
+        }
+
+        if call >= cast(u8, RuntimeCall.Floor)
         {
             interpreter.bindHost(cast(u32, i), func|call|(request) => runMath(request, call))
+        }
+        else if not memory.canPrint
+        {
+            continue
+        }
+        else if call == cast(u8, RuntimeCall.PrintText)
+        {
+            interpreter.bindHost(cast(u32, i), func|memory|(request) { memory.printed.append(readText(request, 1).toString()) })
+        }
+        else
+        {
+            const Kinds: [?] RuntimeCall = [.PrintText, .PrintSigned, .PrintUnsigned, .PrintFloat, .PrintBool, .PrintAddress]
+            let kind = Kinds[call]
+            interpreter.bindHost(cast(u32, i), func|memory, kind|(request) { appendPrinted(ref memory.printed, kind, request.arguments[1]) })
         }
     }
 }
@@ -1182,7 +1247,15 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->O
     default:             reason = "it was stopped"
     }
 
-    body.report(.SemaErrCompilerError, node, {"because", reason})
+    if result.status == .HostMissing and not body.readsGlobals
+    {
+        body.report(.SemaErrExprNotConst, node)
+    }
+    else
+    {
+        body.report(.SemaErrCompilerError, node, {"because", reason})
+    }
+
     let place = stopPlace(body.program, result.position)
     if place.token != NoToken
     {

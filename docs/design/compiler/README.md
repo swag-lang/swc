@@ -57,6 +57,10 @@ evaluation that calls a function of a shared library starts again as machine cod
 guard as a program. One evaluation at a time does so in the process. Outside of `#run`, the function needs
 `Swag.ConstExpr`. This is only possible when the program is made for the system that compiles it.
 
+Under the same condition, an evaluation can print. The text waits until the evaluation has a value, because one
+that starts again would print twice, and comes out before the program runs. The code of a script that prints
+while it is compiled is not kept, so that each run says the same.
+
 Threads share the optimizer and the generation of machine code, and their number never changes the result. A
 thread takes a function when all those it can reach are optimized, except the ones that reach it too: between
 these, a function only waits for the ones it can copy, which are not recursive, and `FunctionQueue` gives the
@@ -163,6 +167,9 @@ it, so discuss the contract before the code.
 - The convention of C is that of the target system. The IR has no structure, so `foreign.swg` turns each one into
   words: on Linux in the registers that its parts choose, on Windows in one integer register for 1, 2, 4 or 8
   bytes and by the address of a copy for the rest. The backend only sees integers and floats.
+- C can call a function of the program by its address. When its signature has a structure or a small integer,
+  the address is that of an entry, a function that turns the words of C into the arguments of Swag. An entry can
+  have the convention of Windows in a program of Linux.
 - A program reads the sources of the runtime of its target: `os.win32.swg` or the `os.linux.*.swg` ones.
 - Windows finds how to leave a function from its prologue: pushes, one move of the stack pointer, then the vector
   registers. The epilogue is read from its instructions, so it must stay `add rsp`, `pop`, `ret`.
@@ -228,6 +235,8 @@ it, so discuss the contract before the code.
 - The file states what the compilation read: the text of the script and of each `module.swg`, the names, sizes
   and dates of the sources of the modules, the files that the sources include, the places where an import was
   searched without success, and the compiler itself. A run that finds one of them changed compiles again.
+  `--rebuild` does so in any case, and `clean --cache` removes the files, or those that no run has used for some
+  days with `--cache-days`.
 - The first run of another script, or of one that changed, does not parse the modules again: their tokens and
   their trees are kept in `modules`, beside the code, in one file for each module. It takes 32 ms with `core`,
   where a run without any cache takes 45 ms. The files of the modules of `bin/std` have 90 MB.

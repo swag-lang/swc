@@ -45,6 +45,7 @@ func run(options: *const Options, writer: *RecordWriter)->s32
         let hasCode  = options.command != .Syntax and
                        options.command != .Sema and
                        options.command != .Format and
+                       options.command != .Clean and
                        options.command != .Doc
         let shownOptions = hasCode ? configurationName(options.configuration) : ""
         writer.stage("command", outcome, [title.toString(), shownOptions, errors.toString(), warnings.toString()], watch.elapsedMicroseconds())
@@ -95,6 +96,11 @@ private impl Session
 {
     mtd run()->s32
     {
+        if .options.command == .Clean
+        {
+            return Cleaner{.options, .writer}.run()
+        }
+
         if .options.module.length or .options.workspace.length
         {
             return .runModules()
@@ -153,7 +159,7 @@ private impl Session
         {
             cache.open(.options, path)
             var image: ScriptImage
-            if cache.load(ref image)
+            if not .options.isRebuild and cache.load(ref image)
             {
                 var kept = SourceProgram{options: .options, writer: .writer}
                 kept.runImage(ref image, path)

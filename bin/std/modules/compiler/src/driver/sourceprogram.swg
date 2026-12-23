@@ -30,22 +30,23 @@ struct SourceProgram
 
     private
     {
-        set:       SourceSet
-        isRuntime: bool                        // The sources are those of the runtime
-        sources:   Array!{LoweringSource}      // Sources without a syntax error, those of the imports first
-        modules:   Array!{LoweringModule}      // The imports, then the module of the sources
-        needs:     Array!{u32}                 // Index of every import
-        expected:  Array!{ExpectationList}     // What each source expects, for the test command
-        reported:  Array!{u64}                 // Number of diagnostics of each source already written
-        lowered:   LoweredProgram
-        paths:     Array!{String}     // Sources of a script that an earlier command compiled
-        printed:   Printed
-        early:     maybe *EarlyStart     // Set when the program runs before all of it is compiled
-        watch:     Time.Stopwatch        // Time of the two parts of the command
-        isReady:   bool                  // The second part has something to do
-        made:      Array!{u8}            // Bytes of the file to write
-        madeCount: u64                   // Number of functions of the program it holds
-        making:    Time.Stopwatch        // Time that this file takes
+        set:        SourceSet
+        isRuntime:  bool                        // The sources are those of the runtime
+        sources:    Array!{LoweringSource}      // Sources without a syntax error, those of the imports first
+        modules:    Array!{LoweringModule}      // The imports, then the module of the sources
+        needs:      Array!{u32}                 // Index of every import
+        expected:   Array!{ExpectationList}     // What each source expects, for the test command
+        reported:   Array!{u64}                 // Number of diagnostics of each source already written
+        lowered:    LoweredProgram
+        paths:      Array!{String}     // Sources of a script that an earlier command compiled
+        printed:    Printed
+        hasPrinted: bool                  // What ran at compile time printed something
+        early:      maybe *EarlyStart     // Set when the program runs before all of it is compiled
+        watch:      Time.Stopwatch        // Time of the two parts of the command
+        isReady:    bool                  // The second part has something to do
+        made:       Array!{u8}            // Bytes of the file to write
+        madeCount:  u64                   // Number of functions of the program it holds
+        making:     Time.Stopwatch        // Time that this file takes
     }
 }
 
@@ -294,16 +295,16 @@ impl SourceProgram
         }
     }
 
-    // Returns what the program receives after its name: what `swc` gives to the tests, or the arguments of a script.
+    // Returns what the program receives after its name: the arguments of the options, then what `swc` gives to tests.
     //
     // They ask the library to keep the tests away from the machine: what these write goes to a directory of their
     // own, or to the workspace that holds their sources.
     private mtd const runArguments(sandbox: string)->Array!{String}
     {
-        var result: #returntype
+        var result = .options.arguments
         if .options.command != .Test
         {
-            return .options.arguments
+            return result
         }
 
         result.add("swag.test")
@@ -377,6 +378,10 @@ impl SourceProgram
     // Writes the diagnostics that are new and that no source expects.
     private mtd report()
     {
+        // What ran at compile time printed before the compiler found the rest.
+        .hasPrinted = .hasPrinted or not .lowered.printed.isEmpty()
+        .writer.write(.lowered.printed)
+        .lowered.printed.clear()
         for ref item in .imports
         {
             // A warning is for the one who compiles the module itself.
@@ -552,7 +557,7 @@ impl SourceProgram
     private mtd saveImage(image: *const ScriptImage, program: *const LoweredProgram)
     {
         let cache = unwrap .cache
-        if .set.units[0].diagnostics.items.isEmpty()
+        if .set.units[0].diagnostics.items.isEmpty() and not .hasPrinted and program.printed.isEmpty()
         {
             cache.watchIncluded(program.included.toSlice())
             cache.save(image)

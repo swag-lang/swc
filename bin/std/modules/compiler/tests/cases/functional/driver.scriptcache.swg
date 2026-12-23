@@ -64,6 +64,10 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
                  Utf8.contains(cast([..] const u8, stopped), "exit 5\n"),
                  stopped.toString())
 
+    // A run can ask to compile the script again.
+    requireRun(ref work, "--rebuild a.swgs", "42 3\nexit 0\n", false)
+    requireRun(ref work, "a.swgs", "42 3\nexit 0\n", true)
+
     // Each configuration has its own code.
     requireRun(ref work, "-bc release a.swgs", "42 3\nexit 0\n", false)
     requireRun(ref work, "-bc release a.swgs", "42 3\nexit 0\n", true)

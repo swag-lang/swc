@@ -128,6 +128,7 @@ struct Program
     foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
     module:          IrModule                           // Result
     messages:        Array!{TrapMessage}                // Texts of the assertions
+    printed:         String                             // What the code that ran at compile time printed, until someone takes it
     included:        Array!{String}                     // Paths of the files that `#include` read
     dataMap:         DataMap                            // Where the values and the addresses of its data are
     owners:          Array!{u32}                        // Record of each function of the module
@@ -249,6 +250,7 @@ impl Program
         .provided.clear()
         .messages.clear()
         .included.clear()
+        .printed.clear()
         .lookup.clear()
         .nameHeads.clear()
         .optimized.clear()

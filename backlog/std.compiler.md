@@ -246,10 +246,10 @@ in the `compiler.*` files.
 
 ### std.compiler.023 — Offer the commands that only the C++ compiler has
 
-- Evidence: `swcs` has no `new`, `clean`, `fix`, `info` and `smoke`. Nothing removes the code that it keeps for
-  the scripts, and no option asks to ignore it, as `--rebuild` does for `swc`.
-- Next: write `clean` and `--rebuild`, then compare the options of the shared commands with
-  `swc help <command>`.
+- Evidence: `swcs` has no `new`, `fix`, `info` and `smoke`. The shared commands lack `--tag`, `--module-file`,
+  `--work-dir`, `--warn-as-error`, `--warn-disable`, `--optim-level`, `--debug`, `--config-file` and the
+  `--no-test-jit` of `test`, which `--engine` replaces.
+- Next: add the options that the scripts of `tools/` give, `--tag` first.
 - Done when: `tools/tool.py` runs every task of the repository with `swcs` in place of `swc`.
 - Related: std.compiler.009, std.compiler.015, std.compiler.020
 

@@ -180,6 +180,14 @@ impl NativeRun
 
 private func running()->maybe *NativeRun => cast(maybe *NativeRun, g_Running)
 
+private func printValue(call: RuntimeCall, bits: u64)
+{
+    if let run = running()
+    {
+        appendPrinted(ref run.memory.printed, call, bits)
+    }
+}
+
 // Returns the function that stands for one that the compiler provides at compile time.
 private func hostFunction(name: string)->maybe *const void
 {
@@ -193,6 +201,11 @@ private func hostFunction(name: string)->maybe *const void
     case "Swag.__ReleaseMemory": return cast(*const void, ref releaseMemory)
     case "Swag.__ReadArguments": return cast(*const void, ref readArguments)
     case "Swag.__StopWithPanic": return cast(*const void, ref stopWithPanic)
+    case "Swag.PrintText":       return cast(*const void, ref printText)
+    case "Swag.PrintSigned":     return cast(*const void, ref printSigned)
+    case "Swag.PrintUnsigned", "Swag.PrintAddress": return cast(*const void, ref printUnsigned)
+    case "Swag.PrintFloat":      return cast(*const void, ref printFloat)
+    case "Swag.PrintBool":       return cast(*const void, ref printBool)
     default: return null
     }
 }
@@ -242,6 +255,19 @@ private func hostFunction(name: string)->maybe *const void
             return
         }
     }
+
+    private func printText(_: u64, text: [*] const u8, count: u64, _: u8)
+    {
+        if let run = running()
+        {
+            run.memory.printed.append(Swag.makeString(text, count))
+        }
+    }
+
+    private func printSigned(_: u64, value: s64)   => printValue(.PrintSigned, cast #bit (u64, value))
+    private func printUnsigned(_: u64, value: u64) => printValue(.PrintUnsigned, value)
+    private func printFloat(_: u64, value: f64)    => printValue(.PrintFloat, cast #bit (u64, value))
+    private func printBool(_: u64, value: bool)    => printValue(.PrintBool, value ? 1 : 0)
 
     // The compiler has no arguments to give.
     private func readArguments(_, _, _: u64)->u64 => 0

@@ -32,6 +32,11 @@ func removeUnusedFunctions(module: *IrModule, kept: [..] const u32)->Array!{u32}
         reach(ref moved, ref pending, function)
     }
 
+    if module.trapped != NoValue
+    {
+        reach(ref moved, ref pending, module.trapped)
+    }
+
     for ref it in module.relocations where it.isFunction
     {
         reach(ref moved, ref pending, cast(u32, it.target))
@@ -65,6 +70,7 @@ func removeUnusedFunctions(module: *IrModule, kept: [..] const u32)->Array!{u32}
     }
 
     module.functions.resize(count)
+    module.trapped = module.trapped == NoValue ? NoValue : moved[module.trapped]
     for ref function in module.functions
     {
         for ref inst in function.code where namesFunction(inst.op)
@@ -101,6 +107,11 @@ private func markLocal(module: *IrModule, kept: [..] const u32)
     for function in kept
     {
         module.functions[function].isLocal = false
+    }
+
+    if module.trapped != NoValue
+    {
+        module.functions[module.trapped].isLocal = false
     }
 
     for ref it in module.relocations where it.isFunction

@@ -25,25 +25,71 @@ enum OptimizationLevel: u8
 // ```swag
 // optimizeModule(ref module, .Full)
 // ```
-func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full)
+//
+// At most `workers` threads take part, or one per processor when it is zero. The result does not depend
+// on their number.
+func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32)
 {
+    // Threads take longer to start than a small module to optimize.
+    const MinParallelSize = 4000_u64
     if level == .None
     {
         return
     }
 
-    var optimizer: Optimizer
-    optimizer.optimize(module, level)
+    var size = 0_u64
+    for ref function in module.functions
+    {
+        size += function.code.count
+    }
+
+    var plan: OptimizationPlan
+    plan.start(module, level)
+    let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
+    Driver.forEachIndex(count, count, func|ref plan, module, level|(_: u64)
+    {
+        var optimizer: Optimizer
+        optimizer.run(module, level, ref plan)
+    })
+}
+
+// Holds what the threads that optimize a module share.
+internal struct OptimizationPlan
+{
+    calls:      CallOrder     // Calls of the module before any is replaced
+    links:      CallOrder     // The same, with the functions whose address is taken
+    kept:       KeptFunctions
+    signatures: Signatures
+    queue:      FunctionQueue
+}
+
+internal impl OptimizationPlan
+{
+    mtd start(module: *IrModule, level: OptimizationLevel)
+    {
+        .calls.build(module)
+        if level == .Full
+        {
+            var parameters: ParameterPropagator
+            parameters.run(module, ref .calls)
+        }
+
+        .links.build(module, hasAddresses: true)
+        .kept.start(module)
+        .signatures.start(module)
+        .queue.start(module, ref .calls, ref .links)
+    }
 }
 
 // Runs the passes on one function after the other, and keeps their memory in between.
 internal struct Optimizer
 {
-    calls:      CallOrder
+    plan:       maybe *OptimizationPlan
+    alone:      OptimizationPlan     // Used when no other thread takes part
     lifter:     VectorLifter
-    parameters: ParameterPropagator
     evaluator:  CallEvaluator
     inliner:    Inliner
+    indirects:  IndirectResolver
     graph:      FlowGraph
     cfg:        CfgSimplifier
     slots:      SlotPromoter
@@ -55,6 +101,7 @@ internal struct Optimizer
     recursion:  RecursionRemover
     tests:      ConditionMerger
     ifs:        IfConverter
+    closer:     LoopCloser
     rotator:    LoopRotator
     unroller:   LoopUnroller
     indices:    IndexSimplifier
@@ -76,27 +123,33 @@ internal impl Optimizer
     // Improves every function of `module`, whatever was optimized before.
     mtd optimize(module: *IrModule, level: OptimizationLevel)
     {
-        .calls.build(module)
-        .evaluator.start(module)
-        if level == .Full
-        {
-            .parameters.run(module, ref .calls)
-        }
+        .alone.start(module, level)
+        .run(module, level, ref .alone)
+    }
 
-        for function in .calls.order
+    // Improves the functions that `plan` gives to this thread.
+    mtd run(module: *IrModule, level: OptimizationLevel, plan: *OptimizationPlan)
+    {
+        .plan = plan
+        .evaluator.start(module, ref plan.kept, ref plan.links)
+        var function = plan.queue.next(NoValue)
+        while function != NoValue
         {
             .optimizeFunction(module, function, level)
+            function = plan.queue.next(function)
         }
     }
 
+    // Improves a function. The code of those that reach it too must not be read, except by the inliner.
     mtd optimizeFunction(module: *IrModule, index: u32, level: OptimizationLevel)
     {
         let function = ref module.functions[index]
         .separateArguments(function)
+        .evaluator.startFunction(index)
         if level == .Full
         {
             discard .evaluator.run(module, function)
-            discard .inliner.run(module, index, ref .calls)
+            discard .inliner.run(module, index, ref .plan!.calls, ref .plan.links)
         }
 
         discard .lifter.run(module, function)
@@ -109,6 +162,10 @@ internal impl Optimizer
         }
 
         .numberValues(module, function)
+        if level == .Full
+        {
+            .resolveIndirects(module, function, index)
+        }
 
         if level == .Full and .evaluator.run(module, function)
         {
@@ -116,7 +173,7 @@ internal impl Optimizer
             .numberValues(module, function)
         }
 
-        if level == .Full and .calls.isRecursive[index]
+        if level == .Full and .plan!.calls.isRecursive[index]
         {
             .unfoldRecursion(module, function, index)
         }
@@ -189,12 +246,39 @@ internal impl Optimizer
         .deadCode.compact(function)
     }
 
+    // Copies the functions that are called through a variable, once their address is known.
+    mtd resolveIndirects(module: *IrModule, function: *IrFunction, index: u32)
+    {
+        // A copy can hold such a call too.
+        const MaxRounds = 3
+        for MaxRounds
+        {
+            if not .indirects.run(module, function, index, ref .plan!.links)
+            {
+                return
+            }
+
+            // The numbering before can have left blocks that nothing reaches.
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            if not .inliner.runAgain(module, index, ref .plan.calls, ref .plan.links)
+            {
+                return
+            }
+
+            discard .cfg.run(function)
+            discard .slots.run(function)
+            discard .forwardSlots(module, function)
+            .numberValues(module, function)
+        }
+    }
+
     // Turns recursive calls into loops, then puts several levels of the other ones in one call.
     mtd unfoldRecursion(module: *IrModule, function: *IrFunction, index: u32)
     {
         if function.code.count <= MaxUnfoldedSize
         {
-            .evaluator.keep(function, index)
+            .plan!.kept.keep(function, index)
         }
 
         if .recursion.run(function, index)
@@ -300,9 +384,17 @@ internal impl Optimizer
     {
         .graph.build(function)
         .graph.findLoops()
+        let isClosed = .closer.run(function, ref .graph)
+        if isClosed
+        {
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
         if not .rotator.run(function, ref .graph)
         {
-            return false
+            return isClosed
         }
 
         discard .cfg.run(function)
@@ -377,7 +469,7 @@ internal impl Optimizer
     {
         .graph.build(function)
         .webs.run(function, ref .graph)
-        .numbers.run(module, function, ref .graph, ref .webs.definitions)
+        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures)
         .deadCode.run(function)
     }
 

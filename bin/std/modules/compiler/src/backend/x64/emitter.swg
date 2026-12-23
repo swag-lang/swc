@@ -40,6 +40,7 @@ enum Routine: u8
     Enter      // Calls the function at `rax` for the host, with `r11` stack arguments
     Trap       // Stops with trap `eax`
     Unwind     // Goes back to the innermost call from the host
+    Raise      // Tells the program about a trap, whose number, position and site are the arguments, then stops
 }
 
 // The entry of a function for a caller of unknown origin takes this many bytes before its body.
@@ -82,6 +83,16 @@ private struct TableUse
     table: u32
 }
 
+// Holds a constant that a part of the code needs. A displacement to the pool counts in requests then,
+// after the bit masks.
+struct PoolRequest
+{
+    parts: [4] u64
+    count: u32     // Number of `parts` used
+}
+
+const RequestSize = cast(u32, #sizeof([4] u64))
+
 // Holds a jump to code that stops the program, written after the function.
 private struct ColdJump
 {
@@ -107,9 +118,12 @@ struct Emitter
     abi:            Abi
     asm:            Assembler
     pool:           Array!{u64}     // Constants, 16-byte aligned
+    isPart:         bool            // The constants are only listed in `requests`, for whoever joins the parts
+    requests:       Array!{PoolRequest}
     sites:          Array!{TrapSite}
     functions:      Array!{u32}     // Offset of the body of each function
-    routines:       [3] u32         // Offset of each [[Routine]]
+    sizes:          Array!{u32}     // Bytes of the body of each function
+    routines:       [4] u32         // Offset of each [[Routine]]
     checkStack:     bool
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
     isNative:       bool
@@ -174,6 +188,8 @@ impl Emitter
         .map.clear()
         .functions.clear()
         .functions.resize(.module.functions.count)
+        .sizes.clear()
+        .sizes.resize(.module.functions.count)
         if not .isNative
         {
             .emitRoutines()
@@ -187,10 +203,22 @@ impl Emitter
     // Writes function `index` of the module.
     mtd emit(index: u32)
     {
+        .prepare(index)
+        .write()
+    }
+
+    // Chooses the instructions and the registers of function `index`.
+    mtd prepare(index: u32)
+    {
         .function = index
         .body.contractFloats = .contractFloats and not .module.functions[index].isStrictFloat
         .body.build(.module, index)
         .allocator.run(ref .body, ref .abi)
+    }
+
+    // Writes the function that was prepared. It can be written several times.
+    mtd write()
+    {
         .emitStub()
 
         let start  = .asm.size()
@@ -198,7 +226,7 @@ impl Emitter
         let sites  = .sites.count
         let frames = .map.frames.count
         let lines  = .map.lines.count
-        .functions[index] = start
+        .functions[.function] = start
         .longJumps        = false
         .farJumps.clear()
         .guessSizes()
@@ -215,7 +243,58 @@ impl Emitter
             .emitBody()
         }
 
+        .sizes[.function] = .asm.size() - start
         .map.endFunction(.asm.size())
+    }
+
+    // Returns whether the function that was prepared has a loop, whose start is aligned.
+    mtd const hasLoop()->bool
+    {
+        for ref block in .body.blocks where block.isLoop
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns the offset of a constant in the pool, where it is added if needed.
+    mtd poolOffset(bits: u64)->s32
+    {
+        // The first entries are the masks. Only the recent ones are worth searching.
+        var i = .pool.count
+        while i > 4 and i + 64 > .pool.count
+        {
+            i -= 1
+            if .pool[i] == bits
+            {
+                return cast(s32, i * 8)
+            }
+        }
+
+        .pool.add(bits)
+        return cast(s32, (.pool.count - 1) * 8)
+    }
+
+    // Returns the offset of 32 bytes that go together.
+    mtd poolOffset(parts: [4] u64)->s32
+    {
+        var i = .pool.count
+        while i >= 8 and i + 64 > .pool.count
+        {
+            i -= 1
+            if i + 4 <= .pool.count and
+               .pool[i] == parts[0] and
+               .pool[i + 1] == parts[1] and
+               .pool[i + 2] == parts[2] and
+               .pool[i + 3] == parts[3]
+            {
+                return cast(s32, i * 8)
+            }
+        }
+
+        .pool.add(parts)
+        return cast(s32, (.pool.count - 4) * 8)
     }
 
     // Returns the offset of the entry of `function` that any code can call.
@@ -291,6 +370,22 @@ private impl Emitter
             .emitThreadEntry(savedFloats, vectorBytes, saves)
             leaveThread = asm.size()
             .emitThreadExit(savedFloats, vectorBytes)
+        }
+
+        if .module.trapped != NoValue
+        {
+            // The function that stops does not go on: its registers are free.
+            asm.need(64)
+            .routines[cast(u8, Routine.Raise)] = asm.size()
+            asm.mov(true, Rbx, .abi.intArgs[2])
+            asm.aluImm(.And, true, regOperand(Rsp), -16)
+            if .abi.shadow
+            {
+                asm.aluImm(.Sub, true, regOperand(Rsp), cast(s32, .abi.shadow))
+            }
+
+            asm.callTo(.Function, .module.trapped)
+            asm.mov(true, Rax, Rbx)
         }
 
         // The first trap is the one to report.
@@ -420,6 +515,18 @@ private impl Emitter
             asm.aluImm(.Sub, true, regOperand(Rsp), cast(s32, .abi.shadow))
         }
 
+        if .module.trapped != NoValue
+        {
+            // This one can go elsewhere, and what comes next never returns.
+            asm.mov(true, Rbx, .abi.intArgs[0])
+            asm.mov(true, R12, .abi.intArgs[1])
+            asm.mov(true, R13, .abi.intArgs[2])
+            asm.callTo(.Function, .module.trapped)
+            asm.mov(true, .abi.intArgs[0], Rbx)
+            asm.mov(true, .abi.intArgs[1], R12)
+            asm.mov(true, .abi.intArgs[2], R13)
+        }
+
         asm.callTo(.Function, .trap)
         asm.undefined()
     }
@@ -472,6 +579,7 @@ private impl Emitter
         .labels.resize(.body.blocks.count)
         .labels.fill(NoLabel)
         .layFrame()
+        .atBody = false
         if .isNative
         {
             .notePrologue()
@@ -1002,18 +1110,22 @@ private impl Emitter
     // Stops the program at trap site `site`, counted from one.
     mtd emitStop(site: u32)
     {
-        if not .isNative
+        let from = ref .sites[site - 1]
+        if not .isNative and (.module.trapped == NoValue or from.reason == .StackOverflow)
         {
             .asm.movImm(Rax, site)
             .asm.jumpTo(.Label, cast(u8, Routine.Trap))
             return
         }
 
-        let from = ref .sites[site - 1]
         .asm.movImm(.abi.intArgs[0], from.code)
         .asm.movImm(.abi.intArgs[1], from.position)
-        .asm.movImm(.abi.intArgs[2], from.function)
-        if .trap == NoValue
+        .asm.movImm(.abi.intArgs[2], .isNative ? from.function : site)
+        if not .isNative
+        {
+            .asm.jumpTo(.Label, cast(u8, Routine.Raise))
+        }
+        else if .trap == NoValue
         {
             .asm.undefined()
         }
@@ -1147,22 +1259,7 @@ private impl Emitter
     }
 
     // Returns the place of a constant in the pool.
-    mtd poolMem(bits: u64)->Mem
-    {
-        // The first entries are the masks. Only the recent ones are worth searching.
-        var i = .pool.count
-        while i > 4 and i + 64 > .pool.count
-        {
-            i -= 1
-            if .pool[i] == bits
-            {
-                return Mem{fix: .Pool, disp: cast(s32, i * 8)}
-            }
-        }
-
-        .pool.add(bits)
-        return Mem{fix: .Pool, disp: cast(s32, (.pool.count - 1) * 8)}
-    }
+    mtd poolMem(bits: u64)->Mem => .isPart ? .request({[bits, 0, 0, 0], 1}) : Mem{fix: .Pool, disp: .poolOffset(bits)}
 
     // Returns the place of a constant for a vector register.
     mtd poolOf(type: IrType, bits: u64)->Mem
@@ -1171,24 +1268,13 @@ private impl Emitter
     }
 
     // Returns the place of 32 bytes that go together.
-    mtd poolVector(parts: [4] u64)->Mem
-    {
-        var i = .pool.count
-        while i >= 8 and i + 64 > .pool.count
-        {
-            i -= 1
-            if i + 4 <= .pool.count and
-               .pool[i] == parts[0] and
-               .pool[i + 1] == parts[1] and
-               .pool[i + 2] == parts[2] and
-               .pool[i + 3] == parts[3]
-            {
-                return Mem{fix: .Pool, disp: cast(s32, i * 8)}
-            }
-        }
+    mtd poolVector(parts: [4] u64)->Mem => .isPart ? .request({parts, 4}) : Mem{fix: .Pool, disp: .poolOffset(parts)}
 
-        .pool.add(parts)
-        return Mem{fix: .Pool, disp: cast(s32, (.pool.count - 4) * 8)}
+    // Lists a constant, and returns the place that stands for it until the parts are joined.
+    mtd request(item: PoolRequest)->Mem
+    {
+        .requests.add(item)
+        return Mem{fix: .Pool, disp: cast(s32, .requests.count * RequestSize)}
     }
 
     // Moves an operand to a register, over the width of `type`.
@@ -1542,7 +1628,7 @@ private impl Emitter
             .emitTruth(inst)
 
         case .Select:
-            .emitSelect(inst)
+            .emitSelect(inst, at)
 
         case .ExtendS:
             .emitExtendSigned(inst)
@@ -2579,7 +2665,7 @@ private impl Emitter
         .storePlace(inst.dst, target)
     }
 
-    mtd emitSelect(inst: *const Inst)
+    mtd emitSelect(inst: *const Inst, at: u32)
     {
         if inst.form == .Count
         {
@@ -2587,12 +2673,17 @@ private impl Emitter
             return
         }
 
-        var test = .emitCondition(inst)
         if isFloat(inst.type)
         {
-            .emitSelectFloat(inst, test)
+            if not .emitMaskedSelect(inst, at)
+            {
+                .emitSelectFloat(inst, .emitCondition(inst))
+            }
+
             return
         }
+
+        var test = .emitCondition(inst)
 
         // A test that needs both flags is false when either move applies.
         var chosen = inst.a
@@ -2629,6 +2720,108 @@ private impl Emitter
 
     #[Swag.Inline]
     mtd const livesIn(value: u32, reg: Reg)->bool => .allocator.places[value] == reg and not .body.values[value].remat
+
+    // Chooses between two floats without a jump, when the condition compares floats of the same type.
+    mtd emitMaskedSelect(inst: *const Inst, at: u32)->bool
+    {
+        if inst.form == .SameFlags or not (inst.flags & .Fused)
+        {
+            return false
+        }
+
+        let compare = ref .body.insts[inst.c]
+        if not (traits(compare.op) & .Float) or compare.type != inst.type
+        {
+            return false
+        }
+
+        // The scratch registers hold the mask and one value.
+        let double     = inst.type == .F64
+        let scratch    = .abi.floatScratch
+        let target     = .floatTarget(inst.dst)
+        let isInverted = (inst.flags & .Invert) == .Invert
+        let yes        = isInverted ? inst.b : inst.a
+        let no         = isInverted ? inst.a : inst.b
+        let isPlain    = not (compare.flags & (.MemA | .MemB))
+        let isMin      = yes == compare.a and no == compare.b
+        let isMax      = yes == compare.b and no == compare.a
+        let isExtreme  = compare.op == .LtF and isPlain and (isMin or isMax)
+        if not isExtreme and not .isInRegister(yes) and not .isInRegister(no)
+        {
+            return false
+        }
+
+        // Another test can read the flags of this one. `at` is not in the block that is copied.
+        if .isCopying or .sharesFlags(at)
+        {
+            discard .emitCondition(inst)
+        }
+
+        // `a < b ? a : b` is the minimum of the machine, which gives its second operand with a NaN or two
+        // zeros. The maximum does the same for `b > a ? b : a`.
+        if isExtreme
+        {
+            let left = .registerOf(yes, scratch)
+            .asm.scalar(double, isMin ? 0x5D : 0x5F, target, left, .source(no, scratch + 1))
+            .storePlace(inst.dst, target)
+            return true
+        }
+
+        // Fill the scratch register with ones or zeros, then take the bits of either value.
+        var code: u8
+        switch compare.op
+        {
+        case .EqF: code = 0
+        case .NeF: code = 4
+        case .LtF: code = 1
+        default:   code = 2
+        }
+
+        var left = scratch
+        if compare.flags & .MemA
+        {
+            .asm.movFloat(double, scratch, memOperand(.addressOf(compare.c)))
+        }
+        else
+        {
+            left = .registerOf(compare.a, scratch)
+        }
+
+        let right = (compare.flags & .MemB) ? memOperand(.addressOf(compare.c)) : .source(compare.b, scratch + 1)
+        .asm.vex(false, double ? .PF2 : .PF3, .Op0F, 0xC2, scratch, left, right, trail: 1)
+        .asm.byte(code)
+        let first  = .registerOf(no, scratch + 1)
+        let second = .registerOf(yes, scratch + 1)
+        .asm.vex(false, .P66, .Op0F3A, double ? 0x4B : 0x4A, target, first, regOperand(second))
+        .asm.byte((scratch - FirstXmm) << 4)
+        .storePlace(inst.dst, target)
+        return true
+    }
+
+    mtd const isInRegister(value: u32)->bool => not .body.values[value].remat and .regOf(value) != NoReg
+
+    // Returns whether an instruction after `at` reads the flags that the one there tests.
+    mtd const sharesFlags(at: u32)->bool
+    {
+        const MaxDistance = 8_u32
+
+        let end = .body.blocks[.block].end
+        for i in at + 1 until Math.min(end, at + 1 + MaxDistance)
+        {
+            let next = ref .body.insts[i]
+            if (next.op == .Select or next.op == .Branch) and next.form == .SameFlags
+            {
+                return true
+            }
+
+            if not .body.keepsFlags(next)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
 
     mtd emitSelectFloat(inst: *const Inst, test: FlagTest)
     {
@@ -4089,6 +4282,11 @@ private impl Emitter
         switch op.shape
         {
         case .Constant:
+            if op.isPooled
+            {
+                return
+            }
+
             if op.imm == Swag.U64.Max
             {
                 asm.vex(true, .P66, .Op0F, 0x76, dst, dst, regOperand(dst))
@@ -4179,6 +4377,13 @@ private impl Emitter
         .asm.vex(true, .P66, .Op0F38, Opcodes[size], dst, NoReg, from)
     }
 
+    // Returns part `c` of the result of operation `index`, or the memory that holds a constant.
+    mtd vectorOperand(index, c: u32)->Operand
+    {
+        let op = ref .body.vectorOps[index]
+        return op.isPooled ? memOperand(.poolVector([op.imm, op.imm, op.imm, op.imm])) : regOperand(op.register(c))
+    }
+
     mtd emitVectorStep(op: *const VectorOp, copies: u32)
     {
         let asm = ref .asm
@@ -4261,6 +4466,13 @@ private impl Emitter
                 .emitFetch(op, c, op.registers(copies), mem)
 
             case .Store:
+                if op.imm
+                {
+                    .emitTripleStore(op, a, c + 1 == registers, mem)
+                    mem.disp += cast(s32, VectorBytes / 4 * 3)
+                    continue
+                }
+
                 if op.c != NoValue
                 {
                     let mask = ops[op.c].register(c)
@@ -4277,7 +4489,7 @@ private impl Emitter
                 asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, NoReg, regOperand(a))
 
             case .Binary:
-                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].register(c)))
+                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, .vectorOperand(op.b, c))
 
             case .MulHigh:
 
@@ -4297,7 +4509,7 @@ private impl Emitter
                 .emitVectorMulAdd(op, dst, a, ops[op.b].register(c), ops[op.c].register(c))
 
             case .Compare:
-                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, regOperand(ops[op.b].register(c)))
+                asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, .vectorOperand(op.b, c), trail: 1)
                 asm.byte(cast(u8, op.imm))
 
             case .Shift:
@@ -4305,10 +4517,36 @@ private impl Emitter
                 asm.byte(cast(u8, op.imm))
 
             case .Blend:
-                asm.vex(not .isHalfStep, .P66, .Op0F3A, 0x4C, dst, ops[op.b].register(c), regOperand(a))
+                asm.vex(not .isHalfStep, .P66, .Op0F3A, 0x4C, dst, ops[op.b].register(c), .vectorOperand(op.a, c), trail: 1)
                 asm.byte((ops[op.c].register(c) - FirstXmm) << 4)
             }
         }
+    }
+
+    // Stores the three low bytes of each lane of `a`. What follows them in memory can change unless
+    // `isLast`.
+    mtd emitTripleStore(op: *const VectorOp, a: Reg, isLast: bool, mem: Mem)
+    {
+        const Together = [0x0908_0605_0402_0100_u64, 0x8080_8080_0E0D_0C0A, 0x0908_0605_0402_0100, 0x8080_8080_0E0D_0C0A]
+
+        let asm = ref .asm
+        let dst = op.regs[0]
+        var end = mem
+        end.disp += 12
+        asm.vex(true, .P66, .Op0F38, 0x00, dst, a, memOperand(.poolVector(Together)))
+        asm.vex(false, .None, .Op0F, 0x11, dst, NoReg, memOperand(mem))
+        if not isLast
+        {
+            asm.vex(true, .P66, .Op0F3A, 0x39, dst, NoReg, memOperand(end))
+            asm.byte(1)
+            return
+        }
+
+        .takeHighHalf(dst, dst)
+        asm.vex(false, .P66, .Op0F, 0xD6, dst, NoReg, memOperand(end))
+        end.disp += 8
+        asm.vex(false, .P66, .Op0F3A, 0x16, dst, NoReg, memOperand(end))
+        asm.byte(2)
     }
 
     // Stores the low bits of each lane, two vectors at a time.
@@ -4331,12 +4569,12 @@ private impl Emitter
             var b      = isWide ? ops[op.a].register(c + 1) : second
             if op.b != NoValue
             {
-                let mask = ops[op.b].regs[0]
-                asm.vex(true, .P66, .Op0F, 0xDB, first, a, regOperand(mask))
+                let mask = .vectorOperand(op.b, 0)
+                asm.vex(true, .P66, .Op0F, 0xDB, first, a, mask)
                 a = first
                 if isWide
                 {
-                    asm.vex(true, .P66, .Op0F, 0xDB, second, b, regOperand(mask))
+                    asm.vex(true, .P66, .Op0F, 0xDB, second, b, mask)
                     b = second
                 }
             }
@@ -4455,7 +4693,7 @@ private impl Emitter
         let size = sizeLog2(from.type)
         if op.isInterleaved
         {
-            let high = regOperand(.body.vectorOps[op.b].register(c / 2))
+            let high = .vectorOperand(op.b, c / 2)
             asm.vex(not .isHalfStep, .P66, .Op0F, 0x60 + size, op.regs[c], a, high)
             asm.vex(not .isHalfStep, .P66, .Op0F, 0x68 + size, op.regs[c + 1], a, high)
             return

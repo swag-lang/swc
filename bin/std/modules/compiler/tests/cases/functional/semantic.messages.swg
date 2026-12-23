@@ -1219,7 +1219,7 @@
             #assert(#typeof(x) == u8) }
            #main { f(4, true) }"""
     let expected =
-        """3:10 sema_err_compiler_assert: compile-time assertion evaluated to false"""
+        """3:2 sema_err_compiler_assert: compile-time assertion evaluated to false"""
     expectMessages(source, expected)
 }
 
@@ -1376,7 +1376,7 @@
             #assert(#typeof(a) == f64) }
            #main { f(true) }"""
     let expected =
-        """2:10 sema_err_compiler_assert: compile-time assertion evaluated to false"""
+        """2:2 sema_err_compiler_assert: compile-time assertion evaluated to false"""
     expectMessages(source, expected)
 }
 
@@ -1387,7 +1387,7 @@
             #assert(#typeof(a) == f64) }
            #main { f(true) }"""
     let expected =
-        """2:10 sema_err_compiler_assert: compile-time assertion evaluated to false"""
+        """2:2 sema_err_compiler_assert: compile-time assertion evaluated to false"""
     expectMessages(source, expected)
 }
 
@@ -1449,7 +1449,7 @@
             Swag.print(a) }
            #main { f(true) }"""
     let expected =
-        """2:10 sema_err_compiler_assert: compile-time assertion evaluated to false"""
+        """2:2 sema_err_compiler_assert: compile-time assertion evaluated to false"""
     expectMessages(source, expected)
 }
 
@@ -1459,7 +1459,7 @@
         """func f(b: bool) => b ? 1.5 : 1
            #main { #assert(#typeof(f(true)) == f32) }"""
     let expected =
-        """2:17 sema_err_compiler_assert: compile-time assertion evaluated to false"""
+        """2:9 sema_err_compiler_assert: compile-time assertion evaluated to false"""
     expectMessages(source, expected)
 }
 

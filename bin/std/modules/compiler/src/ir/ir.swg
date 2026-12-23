@@ -269,4 +269,9 @@ struct IrModule
     public distances:   Array!{u64}                // Offsets in `data` of the 4-byte distances from their own end to other data
     public variables:   Array!{IrVariable}         // The ones that can move in `data`, in the order of their offsets
     public interpreted: u64                        // Offset plus one in `data` of the word that is one when an interpreter runs the module, or zero
+
+    // Function that a trap calls with its number and its position, or `NoValue`. The trap stops the program when
+    // this function returns. An interpreter does not call it.
+    public trapped: u32 = NoValue
+    public sources: u64     // Offset plus one in `data` of the lines of the sources, for the reports, or zero
 }

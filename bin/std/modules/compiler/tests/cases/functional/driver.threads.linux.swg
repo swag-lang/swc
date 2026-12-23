@@ -158,3 +158,99 @@ private func expectEverywhere(source, expected: string)
         """
     expectEverywhere(Source, "true three 32 21 10 \n")
 }
+
+// What stops a program goes to who catches it, with its text and its place, and the program goes on.
+#test
+{
+    const Source = #raw """
+        #[Swag.NoInline, Swag.Safety(.BoundCheck, true)]
+        func at(values: [..] const s32, i: u64)->s32 => values[i]
+        #[Swag.NoInline, Swag.Safety(.Math, true)]
+        func divide(a, b: s32)->s32 => a / b
+        #[Swag.NoInline, Swag.Safety(.Overflow, true)]
+        func add(a, b: s32)->s32 => a + b
+
+        func say(caught: Swag.CaughtPanic)
+        {
+            Swag.print(caught.raised, " ", caught.message(), " ", caught.loc.lineStart, "\n")
+        }
+
+        #[Swag.Safety(.Assert, true)]
+        #main
+        {
+            say(Swag.catchPanic(func() { Swag.assert(false, "known text") }))
+            say(Swag.catchPanic(func() { Swag.assert(false) }))
+            say(Swag.catchPanic(func() { discard at([1, 2], 7) }))
+            say(Swag.catchPanic(func() { discard divide(1, 0) }))
+            say(Swag.catchPanic(func() { discard add(Swag.S32.Max, 1) }))
+            var count = 0
+            say(Swag.catchPanic(func|ref count|()
+            {
+                let texts = ["zero", "one"]
+                count = 1
+                Swag.assert(false, texts[count])
+            }))
+            say(Swag.catchPanic(func|ref count|() { count = 5 }))
+            Swag.print(count, "\n")
+        }
+        """
+    const Expected = "true known text 17\ntrue assertion does not hold 18\ntrue index is outside the collection 3\ntrue division by zero 5\ntrue integer overflow 7\ntrue one 27\nfalse  0\n5\n"
+    expectEverywhere(Source, Expected)
+}
+
+// Each text is found in its own record, and each place in its own source.
+#test
+{
+    const Source = #raw """
+        #[Swag.NoInline] func first(k: s32) { Swag.require(k < 5, "first text") }
+        #[Swag.NoInline] func second(k: s32) { Swag.require(k < 5, "second text") }
+        #[Swag.NoInline] func third(k: s32) { Swag.require(k < 5, "third text") }
+
+        #main
+        {
+            for item in [ref third, ref first, ref second]
+            {
+                let caught = Swag.catchPanic(func|item|() { item(33) })
+                Swag.print(caught.message(), " ", caught.loc.lineStart, "\n")
+            }
+        }
+        """
+    expectEverywhere(Source, "third text 4\nfirst text 2\nsecond text 3\n")
+}
+
+// An error that leaves a thread, or that is kept for later, has its texts with it.
+#test
+{
+    const Source = #raw """
+        struct Bad
+        {
+            using base: Swag.BaseError
+            k: s32
+        }
+
+        #[Swag.NoInline]
+        func work() fail
+        {
+            var text: [40] u8
+            let source = "the text of the worker"
+            for c, i in source { text[i] = c }
+            fail Bad{{Swag.makeString(ref text[0], source.count)}, 7}
+        }
+
+        #main
+        {
+            catch parallel for 300 { try work() } as e
+            {
+                let bad = expect cast(Bad, e)
+                Swag.print(bad.message, " ", bad.k, "\n")
+            }
+
+            var saved: Swag.Error
+            catch work() as e { saved.capture(e) }
+            catch { fail Bad{{"another one"}, 1} }
+            let error = saved.value()
+            Swag.print((expect cast(Bad, error)).message, "\n")
+        }
+        """
+    expectEverywhere(Source, "the text of the worker 7\nthe text of the worker\n")
+}

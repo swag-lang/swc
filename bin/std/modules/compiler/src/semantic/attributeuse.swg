@@ -84,6 +84,29 @@ func nodeOfUse(program: *const Program, uses: u32, name: string)->NodeId
     return 0
 }
 
+// Returns whether a test has a tag that starts with `integration.`, which a run leaves out unless it asks for it.
+func isIntegration(program: *const Program, uses: u32)->bool
+{
+    var item = uses
+    while item != 0
+    {
+        let use = ref program.attributeUses[item - 1]
+        if use.known != 0 and program.names.get(use.known) == "TestTag" and use.call != 0
+        {
+            let tree = program.treeOf(use.unit)
+            let list = tree.childList(use.call, Slot.CallExpr.Arguments)
+            if list.count == 1 and tree.kindOf(list[0]) == .StringLiteral
+            {
+                return Utf8.startsWith(cast([..] const u8, program.tokenText(use.unit, tree.node(list[0]).token)), "\"integration.")
+            }
+        }
+
+        item = use.previous
+    }
+
+    return false
+}
+
 // Checks the attributes that the program declares where they are written. Returns whether this asks for functions.
 func checkAttributes(program: *Program)->bool
 {
@@ -170,7 +193,7 @@ func adoptUse(program: *Program, index: u32)->bool
         return false
     }
 
-    var body  = Body.forConstants(program, use.unit, use.place)
+    var body   = Body.forConstants(program, use.unit, use.place)
     let scoped = evaluateQuietly(ref body, tree.child(use.name, Slot.MemberAccessExpr.Left))
     if scoped.kind != .Scope or program.find(scoped.first, name) != 0
     {

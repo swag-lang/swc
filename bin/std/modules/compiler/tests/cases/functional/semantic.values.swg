@@ -878,3 +878,134 @@
            #main { let a = A{1, 2}; Swag.print(f(a)); let b: B = a; Swag.print(b.y) }"""
     expectOutput(source, "1.02.0")
 }
+
+// A constant without a type has the one that a variable of the same value would have.
+#test
+{
+    let source =
+        """const Mark = 9.0
+           const Precise = 0.45
+           const Side = 32
+           func width()->u32 => 4
+           #main
+           {
+               const Local = 9.0
+               var single = 2_f32
+               var wide = 5_u64
+               let small: u8 = Side
+               Swag.print(#stringof(#typeof(Mark)), #stringof(#typeof(Precise)), #stringof(#typeof(Side)), #stringof(#typeof(Local * single)), " ")
+               Swag.print(#stringof(#typeof(Mark * 0.45)), #stringof(#typeof(Side * width())), #stringof(#typeof(Side * wide)), small, " ")
+               for x in Side
+               {
+                   Swag.print(-x, #stringof(#typeof(x)), " ")
+                   break
+               }
+
+               for x in 0_u64 until Side
+               {
+                   Swag.print(#stringof(#typeof(x)), "\\n")
+                   break
+               }
+           }"""
+    expectOutput(source, "f32f64s32f32 f32u32u6432 0s32 u64\n")
+}
+
+// `#cfg` names the configuration of the program.
+#test
+{
+    let source =
+        """#main
+           {
+               #static if #cfg == "release"
+               {
+                   Swag.print("release\\n")
+               }
+               else if #cfg == "devmode"
+               {
+                   Swag.print("other\\n")
+               }
+           }"""
+    expectOutput(source, "other\n")
+}
+
+// The buffer of an array of arrays points to the innermost elements.
+#test
+{
+    let source =
+        """const Pairs: [2, 3] s32 = [[1, 2, 3], [4, 5, 6]]
+           #main
+           {
+               var copy = Pairs
+               let last = copy.buffer + 3
+               last[0] = 9
+               Swag.print((Pairs.buffer + 3)[1], copy[1, 0], #stringof(#typeof(last)), "\\n")
+           }"""
+    expectOutput(source, "59[*] s32\n")
+}
+
+// A character that a number moves is a character, and no longer a literal that adapts.
+#test
+{
+    let source =
+        """func digit(value: u8)->u8 => value < 10 ? '0' + value : 'a' + (value - 10)
+           func point(value: u8)->u32 => '0' + value
+           #main { Swag.print(digit(3), point(3), cast(u8, '0' + digit(1)), '0'_u8 + digit(1)) }"""
+    let expected =
+        """1:30 sema_err_cannot_cast: return value has type 'rune', but function 'digit' returns 'u8'
+           1:30 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func a(x: maybe *maybe *const u8)->bool => deref unwrap x == null
+           func b(x: maybe **void)->bool => deref unwrap x == null
+           #main { var p: maybe [*] u8 = null
+            var q: maybe *void = null
+            Swag.print(b(ref q), a(ref p)) }"""
+    expectOutput(source, "truetrue")
+}
+
+#test
+{
+    let source =
+        """func a(x: **s32) { discard x }
+           #main { var n = 1
+            let p: *const s32 = ref n
+            a(ref p) }"""
+    let expected =
+        """4:4 sema_err_cannot_cast: argument 1 for call to 'a' has type '*const *const s32', but parameter 'x' needs '**s32'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f!{T}()->T { const O = cast(T, #sizeof(T) == 1 ? 255 : (#sizeof(T) == 2 ? 65535 : 1))
+            return O }
+           const K: u8 = 1 == 1 ? 255 : 65535
+           #main { Swag.print(f!{u8}(), " ", f!{u16}(), " ", f!{f32}(), " ", K) }"""
+    expectOutput(source, "255 65535 1.0 255")
+}
+
+#test
+{
+    let source =
+        """const K: u8 = 1 == 2 ? 255 : 65535
+           #main { discard K }"""
+    let expected =
+        """1:30 sema_err_literal_overflow: literal '65535' overflows type 'u8'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """#main { const N = 3
+            const M = 4_u64
+            for i in N { let q = i * M
+             #assert(#typeof(q) == s32)
+             Swag.print(q) } }"""
+    expectOutput(source, "048")
+}

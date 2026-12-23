@@ -847,14 +847,17 @@ struct Box { a: s32, list: [2] s32, part: Inner, away: maybe *s32 }
 func set(p: *s32) { deref p = 7 }
 func give(p: *Box) { p.a = 7 }
 func see(p: *const Box)->s32 => p.a
+func same(p: *s32)->*s32 => p
 """
 
 #test
 {
-    // A method that writes nothing in its receiver takes a 'let', whatever it writes elsewhere.
+    // A method that is not proven to write its receiver takes a 'let', whatever it writes elsewhere.
     for code in ["=> .a", "=> .list[1]", "=> .part.look()", "=> .part.read()", "=> see(me)", "=> (deref me).a",
                  "{ var sum = 0; for v in .list { sum += v }; return sum }", "{ if .away { deref .away = 3 }; return .a }",
-                 "{ var other = deref me; other.a = 5; return .a }"]
+                 "{ var other = deref me; other.a = 5; return .a }", "{ let p = ref .list[1]; return deref p }",
+                 "{ let v = 3; var p = ref v; p = same(ref .a); return deref p }", "{ var s = Inner{1}; with s { .v = 7 }; return s.v }",
+                 "{ let look = me; return look.a }"]
     {
         let source = Format.toString("%impl Box { mtd look()->s32 % }\n#[Swag.NoInline] func make()->Box => Box{a: 7}\n#main { let box = make(); discard box.look(); Swag.print(box.a) }", LetTypes, code)
         expectOutput(source.toString(), "7")
@@ -863,13 +866,29 @@ func see(p: *const Box)->s32 => p.a
 
 #test
 {
-    // One that writes it by itself, through a part of it, or through what it calls does not.
+    // One that is proven to write it by itself, through a part of it, or through what it calls does not.
     for code in [".a = 7", ".list[1] = 7", ".part.v = 7", ".part.put()", ".clear()", "me.clear()", "set(ref .a)",
                  "set(ref .list[0])", "give(me)", "let p = me; p.a = 7", "for ref v in .list { deref v = 7 }", "with .part { .v = 7 }",
                  "let f = func|ref a = .a|() { a = 7 }; f()", ".a, .part.v = 7"]
     {
         let source = Format.toString("%impl Box { mtd clear() { .a = 7 }; mtd act() { % } }\n#[Swag.NoInline] func make()->Box => Box{a: 1}\n#main { let box = make(); box.act() }", LetTypes, code)
-        expectMessages(source.toString(), "9:27 sema_err_cannot_cast_const: 'act' needs a receiver of type '*Box', but it is called on '*const Box'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver")
+        expectMessages(source.toString(), "10:27 sema_err_cannot_cast_const: 'act' needs a receiver of type '*Box', but it is called on '*const Box'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver")
+    }
+}
+
+// A part of a constant receiver takes such a method too when a dot comes first, and nothing else constant does.
+#test
+{
+    let types  = "struct S { x: s32 }\nimpl S { mtd get()->s32 => .x; mtd put() { .x = 1 } }\n"
+    let source = Format.toString("%struct T { part: S, list: [2] S }\nimpl T { mtd const sum()->s32 => .part.get() + .list[1].get() }\n#main { let t = T{S{3}, [S{4}, S{5}]}; Swag.print(t.sum()) }", types)
+    expectOutput(source.toString(), "8")
+
+    for code, i in ["me.part.get()", ".away.get()", ".part.put()"]
+    {
+        let refused  = Format.toString("%struct T { part: S, away: *const S }\nimpl T { mtd const act() { % } }\n#main { let s = S{3}; let t = T{S{4}, ref s}; t.act() }", types, code)
+        let name     = i == 2 ? "put" : "get"
+        let expected = Format.toString("4:28 sema_err_cannot_cast_const: '%' needs a receiver of type '*S', but it is called on '*const S'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver", name)
+        expectMessages(refused.toString(), expected.toString())
     }
 }
 

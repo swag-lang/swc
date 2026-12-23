@@ -17,16 +17,17 @@ enum CastRole: u8
 // Describes a requested conversion.
 struct CastContext
 {
-    isGiven: bool         // An element of an array literal, which a struct takes as a field does
-    role:    CastRole     // What the value is for
-    wraps:   bool         // `#wrap`: values out of range are cut
-    bits:    bool         // `#bit`: the bits are kept as they are
-    isOpen:  bool         // One of the arguments that a `...` takes, read-only or not
-    unconst: bool         // `#unconst`: a read-only target can become writable
-    name:    NameId       // Declaration the value is for
-    callee:  NameId       // Function or struct that holds this declaration
-    index:   u32          // Argument number, from one
-    isAlone: bool         // The functions of the structs take no part
+    isGiven:  bool         // An element of an array literal, which a struct takes as a field does
+    role:     CastRole     // What the value is for
+    wraps:    bool         // `#wrap`: values out of range are cut
+    bits:     bool         // `#bit`: the bits are kept as they are
+    isOpen:   bool         // One of the arguments that a `...` takes, read-only or not
+    unconst:  bool         // `#unconst`: a read-only target can become writable
+    name:     NameId       // Declaration the value is for
+    callee:   NameId       // Function or struct that holds this declaration
+    index:    u32          // Argument number, from one
+    isNative: bool         // Given to a function of another language, whose declaration tells less about the pointers behind a pointer
+    isAlone:  bool         // The functions of the structs take no part
 }
 
 // Names how a value is converted.
@@ -634,7 +635,12 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
         let pointed = program.types.get(source.element)
         let isFirst = pointed.kind == .Array and
                       (pointed.element == result.element or program.types.leafOf(source.element) == result.element)
-        let isAlike = source.element == result.element or pointsAlike(program, source.element, result.element)
+        let isAsWide = source.kind == .BlockPointer or result.kind == .Pointer or explicit
+        let isAlike  = source.element == result.element or
+                       isAsWide and
+                       pointsAlike(program, source.element, result.element) or
+                       context.isNative and
+                       pointsAsNative(program, source.element, result.element)
         if not isView and not isFirst and not isAlike and result.kind == .Pointer
         {
             var offset = 0_u64
@@ -719,16 +725,44 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
 
 // Returns whether two pointed types are the same, but for the kind of the pointers they hold.
 //
-// A slot that accepts null is not seen as one that does not, nor the opposite.
+// Tells whether a pointer can point to what holds another pointer, of type `source`, as if it held a `target`.
+//
+// Whether the inner one accepts null does not count. It can become read-only, and never writable.
 private func pointsAlike(program: *Program, source, target: TypeId)->bool
 {
     let left      = program.types.get(source)
     let right     = program.types.get(target)
     let isPointer = left.kind == .Pointer or left.kind == .BlockPointer
-    return isPointer and
-           (right.kind == .Pointer or right.kind == .BlockPointer) and
-           left.flags == right.flags and
-           (left.element == right.element or pointsAlike(program, left.element, right.element))
+    if not isPointer or
+       right.kind != .Pointer and
+       right.kind != .BlockPointer or
+       left.flags & .Const and
+       not (right.flags & .Const)
+    {
+        return false
+    }
+
+    if left.element == right.element or left.element == Native.Void or right.element == Native.Void
+    {
+        return true
+    }
+
+    return (left.kind == right.kind or left.kind == .BlockPointer) and pointsAlike(program, left.element, right.element)
+}
+
+// Returns whether another language sees the same thing behind two pointers: it does not tell which ones can be null,
+// nor which ones start a block, and can only be promised more.
+private func pointsAsNative(program: *Program, source, target: TypeId)->bool
+{
+    let left  = program.types.get(source)
+    let right = program.types.get(target)
+    if left.kind != .Pointer and left.kind != .BlockPointer or right.kind != .Pointer and right.kind != .BlockPointer
+    {
+        return false
+    }
+
+    return not (left.flags & .Const and not (right.flags & .Const)) and
+           (left.element == right.element or pointsAsNative(program, left.element, right.element))
 }
 
 // Finds where a struct holds a `base` lent with `using`, directly or through another one.
@@ -1197,7 +1231,7 @@ func isAddressKind(kind: TypeKind)->bool => kind == .Pointer or kind == .BlockPo
 private func isMember(program: *Program, type: TypeId, bits: u64)->bool
 {
     let layout = program.types.enumOf(type)
-    if layout.isFlags
+    if layout.isFlags or layout.isOpen
     {
         return true
     }

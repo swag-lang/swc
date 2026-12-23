@@ -62,6 +62,7 @@ internal struct Optimizer
     sinker:     AddressSinker
     ranges:     RangeSplitter
     threader:   JumpThreader
+    divisions:  DivisionMerger
 
     arguments: Array!{IrValue}
 }
@@ -151,6 +152,7 @@ internal impl Optimizer
         {
             .unrollLoops(module, function)
             .moveInvariants(module, function)
+            discard .divisions.run(function)
         }
 
         .graph.build(function)

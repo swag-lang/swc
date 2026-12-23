@@ -131,3 +131,28 @@ math operations use `Core.Math`. The module design lives in
   opcodes that no test executes.
 - Done when: every supported opcode is executed by a test, a long random run has no unexplained
   difference, and each error found has a fixed test.
+
+### std.softgpu.019 — Remove the remaining silent differences of the interpreter
+
+- Evidence: found by reading the code, not reproduced. `OpFRem` and `OpFMod` compute
+  `x - y * trunc(x / y)` (`floor` for `OpFMod`), which is inexact for large quotients at every width.
+  The execution modes that round 32-bit floats toward zero or flush their subnormals are ignored
+  without a message. Aliased workgroup blocks (`WorkgroupMemoryExplicitLayout`) are accepted but do
+  not share their bytes. The checked mode reports a conversion of a float outside the range of an
+  8, 16 or 64-bit integer, but not of a 32-bit one.
+- Next: write a module for each, then fix it or refuse it, and report the conversion in the checked
+  mode if the shaders of Prism stay without a report.
+- Done when: each case has an exact test, or a message that refuses it.
+- Related: std.softgpu.002, std.softgpu.017
+
+### std.softgpu.020 — Check the opt-in paths of the CPU device against Vulkan
+
+- Evidence: `CpuDeviceOptions.meshShaders` and `CpuDeviceOptions.rayQuery` are off by default, because
+  the renderer takes other paths when a device reports them. Their pictures match the vertex path
+  and the traversal in the shaders, both on the CPU. No Vulkan driver compared them: the front face
+  of a ray query comes from the specification alone. Virtual shadow maps through the mesh stages
+  have no comparison, `GL_EXT_ray_tracing_position_fetch` is refused, and mesh workgroups and the
+  builds of acceleration structures run on one thread.
+- Next: compare the traced and meshlet passes with a Vulkan driver, the orientation of faces first.
+- Done when: both paths match a driver, or each difference is explained.
+- Related: std.softgpu.017

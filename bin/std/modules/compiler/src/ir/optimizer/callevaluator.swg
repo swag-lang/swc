@@ -20,6 +20,9 @@ struct CallEvaluator
         given:      Array!{u64}
         contracts:  Array!{Answer}         // Tells which functions a processor can round in another way
 
+        simple:     Array!{IrFunction}     // Functions as they were before their recursion was unfolded
+        simpleOf:   Array!{u32}            // Index there of each function, or `NoValue`
+
         frames:    Array!{EvaluatedCall}
         registers: Array!{EvaluatedValue}
         memory:    Array!{u8}              // Stack variables of the calls in progress
@@ -86,8 +89,19 @@ impl CallEvaluator
         .budget = ModuleBudget
         .results.clear()
         .arguments.clear()
+        .simple.clear()
+        reset(ref .simpleOf, module.functions.count, NoValue)
         reset(ref .buckets, BucketCount, NoValue)
         reset(ref .contracts, module.functions.count, Answer.Unknown)
+    }
+
+    // Keeps the code of function `index` as it is now, to run it whatever it becomes.
+    //
+    // Levels of a recursion put in one call repeat what separate calls would have remembered.
+    mtd keep(function: *const IrFunction, index: u32)
+    {
+        .simpleOf[index] = cast(u32, .simple.count)
+        .simple.add(deref function)
     }
 
     // Replaces calls of `function` by their result, and tells whether there was one.
@@ -201,10 +215,15 @@ private impl CallEvaluator
         return true
     }
 
+    mtd codeOf(module: *const IrModule, index: u32)->*const IrFunction
+    {
+        return .simpleOf[index] == NoValue ? ref module.functions[index] : ref .simple[.simpleOf[index]]
+    }
+
     // Starts a call, or takes its result when it is known. Returns false when it cannot be computed.
     mtd enter(module: *const IrModule, index: u32, arguments: [..] const EvaluatedValue, result: u32)->bool
     {
-        let function = ref module.functions[index]
+        let function = .codeOf(module, index)
         var known    = NoValue
         if .canRemember(function, arguments)
         {
@@ -292,7 +311,7 @@ private impl CallEvaluator
     mtd step(module: *const IrModule)->bool
     {
         let frame    = .frames.back()
-        let function = ref module.functions[frame.function]
+        let function = .codeOf(module, frame.function)
         let at       = .computeUntilExit(function, frame)
         if at == NoValue
         {

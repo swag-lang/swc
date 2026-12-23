@@ -97,13 +97,9 @@ internal impl Optimizer
             .numberValues(module, function)
         }
 
-        if level == .Full and .calls.isRecursive[index] and .recursion.run(function, index)
+        if level == .Full and .calls.isRecursive[index]
         {
-            // The new loop can hold a call that is worth following too.
-            discard .inliner.runOnItself(function, index)
-            .separateArguments(function)
-            discard .cfg.run(function)
-            .numberValues(module, function)
+            .unfoldRecursion(module, function, index)
         }
 
         var changed = .cfg.run(function)
@@ -132,6 +128,31 @@ internal impl Optimizer
         .copies.run(function, ref .graph)
         .deadCode.run(function)
         .deadCode.compact(function)
+    }
+
+    // Turns recursive calls into loops, then puts several levels of the other ones in one call.
+    mtd unfoldRecursion(module: *IrModule, function: *IrFunction, index: u32)
+    {
+        if function.code.count <= MaxUnfoldedSize
+        {
+            .evaluator.keep(function, index)
+        }
+
+        if .recursion.run(function, index)
+        {
+            .separateArguments(function)
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+
+        .graph.build(function)
+        if .inliner.unfold(function, index, ref .graph)
+        {
+            .separateArguments(function)
+            discard .cfg.run(function)
+            .numberValues(module, function)
+        }
     }
 
     // A copy can be read by another one.

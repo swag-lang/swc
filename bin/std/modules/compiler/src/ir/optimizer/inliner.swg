@@ -147,12 +147,17 @@ struct Inliner
         blocks:   Array!{IrBlock}
         chosen:   Array!{bool}     // Tells which of the calls, in order, are replaced
         original: IrFunction       // Copy of a function that is inserted in itself
+        liveness: CallLiveness
+        total:    RecursionTotal
+        shared:   u32 = NoValue     // Value of the callee that is one of the caller too
     }
 }
 
 private const MaxCalleeSize   = 24      // Instructions
 private const MaxCalleeSlots  = 128     // Bytes of stack variables
 private const MaxInlinedSize  = 400     // Instructions of a function that asks to be copied
+const MaxUnfoldedSize         = 160     // Instructions of a function that holds copies of itself
+private const KeptRegisters   = 6       // Registers that keep their value during a call
 private const AlwaysInlined   = 6       // Instructions that cost no more than the call
 private const MinGrowthBudget = 200     // Instructions a caller can always gain
 private const MinAskedBudget  = 2000    // The same, for the functions that ask to be copied
@@ -207,22 +212,60 @@ impl Inliner
 
 impl Inliner
 {
-    // Replaces the only call that function `index` makes to itself by its code, once: half of the
-    // calls are gone. Returns false when it is too large or makes several.
-    mtd runOnItself(function: *IrFunction, index: u32)->bool
+    // Puts several levels of the calls that function `index` makes to itself in one call, and tells
+    // whether there was one. `graph` must be built.
+    //
+    // Each level keeps its values during the calls of the next ones, so their number stops at what
+    // the registers can hold: writing them to memory costs as much as the calls.
+    mtd unfold(function: *IrFunction, index: u32, graph: *const FlowGraph)->bool
     {
-        var count = 0_u32
-        for ref inst in function.code where inst.op == .Call and inst.a == index
+        var calls = 0_u64
+        for ref inst in function.code where isCallTo(inst, index)
         {
-            count += 1
+            calls += 1
         }
 
-        if count != 1 or not isSmall(function)
+        if calls == 0
         {
             return false
         }
 
-        .original = deref function
+        let size      = function.code.count
+        var total     = size
+        var remaining = calls
+        if size * (calls + 1) <= MaxUnfoldedSize and sizeOfSlots(function) <= MaxCalleeSlots
+        {
+            let kept = Swag.max(.liveness.countKept(function, index, graph), 1)
+            var held = kept
+            .original = deref function
+            .total.find(function, index)
+            .shared = .total.value
+            let level = Swag.max(.shared == NoValue ? kept : kept - 1, 1)
+            while total + size * remaining <= MaxUnfoldedSize and held + level <= KeptRegisters
+            {
+                total     += size * remaining
+                remaining *= calls
+                held      += level
+                .insertLevel(function, index)
+            }
+
+            .shared = NoValue
+        }
+
+        return total != size
+    }
+}
+
+private impl Inliner
+{
+    // Replaces the calls that `function` makes to itself by the code it had at the start.
+    mtd insertLevel(function: *IrFunction, index: u32)
+    {
+        if .shared != NoValue
+        {
+            .total.absorbCalls(function, index)
+        }
+
         .newIndex.clear()
         var next = 0_u32
         for ref block in function.blocks
@@ -237,13 +280,13 @@ impl Inliner
 
         .code.clear()
         .blocks.clear()
-        for ref block in .original.blocks
+        for ref block in function.blocks
         {
             var first = cast(u32, .code.count)
             for at in block.first until block.first + block.count
             {
-                let inst = .original.code[at]
-                if isCallTo(ref inst, index)
+                let inst = function.code[at]
+                if isCallTo(inst, index)
                 {
                     .insertCallee(function, ref .original, inst, first)
                     first = cast(u32, .code.count)
@@ -259,7 +302,6 @@ impl Inliner
 
         swap(ref function.code, ref .code)
         swap(ref function.blocks, ref .blocks)
-        return true
     }
 }
 
@@ -331,6 +373,7 @@ private impl Inliner
     mtd insertCallee(function, callee: *IrFunction, call: IrInst, first: u32)
     {
         let firstValue    = cast(u32, function.values.count)
+        let shared        = .shared
         let firstSlot     = cast(u32, function.slots.count)
         let firstArgument = cast(u32, function.arguments.count)
         let firstBlock    = cast(u32, .blocks.count) + 1
@@ -339,7 +382,7 @@ private impl Inliner
         function.slots.add(callee.slots.toSlice())
         for argument in callee.arguments
         {
-            function.arguments.add(argument + firstValue)
+            function.arguments.add(argument == shared ? shared : argument + firstValue)
         }
 
         for i in callee.paramCount
@@ -357,6 +400,11 @@ private impl Inliner
             {
                 var inst   = callee.code[at]
                 let traits = traitsOf(inst.op)
+                if inst.op == .Const and inst.dst == shared
+                {
+                    continue
+                }
+
                 if inst.op == .Return
                 {
                     if call.dst != NoValue and inst.type != .Void
@@ -381,13 +429,13 @@ private impl Inliner
                 {
                     visitReads(function, ref inst)
                     {
-                        deref operand += firstValue
+                        deref operand = deref operand == shared ? shared : deref operand + firstValue
                     }
                 }
 
                 if writesValue(ref inst)
                 {
-                    inst.dst += firstValue
+                    inst.dst = inst.dst == shared ? shared : inst.dst + firstValue
                 }
 
                 switch inst.op
@@ -424,16 +472,16 @@ private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call
 
 private func isSmall(callee: *const IrFunction)->bool
 {
-    if callee.code.count > MaxCalleeSize
-    {
-        return false
-    }
+    return callee.code.count <= MaxCalleeSize and sizeOfSlots(callee) <= MaxCalleeSlots
+}
 
+private func sizeOfSlots(function: *const IrFunction)->u64
+{
     var size = 0_u64
-    for ref slot in callee.slots
+    for ref slot in function.slots
     {
         size += slot.size
     }
 
-    return size <= MaxCalleeSlots
+    return size
 }

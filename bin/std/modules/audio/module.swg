@@ -9,7 +9,7 @@ plays its first enabled PCM, G.711, ADPCM, AAC, ALAC, FLAC, Opus, Vorbis, AC-3, 
 Uncompressed channels that an MP4, QuickTime or Core Audio file stores in another order come out in the order of WAVE.
 [[Audio.SoundFile.tryDetectFormat]] identifies a supported sound format from a bounded prefix.
 Container readers can expose indexed AAC-LC, HE-AAC, AC-3, E-AC-3, DTS, FLAC, ALAC, MPEG Layers II and III, WavPack,
-QuickTime IMA ADPCM, DVD linear PCM, Vorbis, and Opus access units without copying their media payload,
+QuickTime IMA ADPCM, DVD, AES3 and planar linear PCM, Vorbis, and Opus access units without copying their media payload,
 or scattered chunks of any fixed-width encoding: integer and floating-point PCM in both byte orders, and G.711. Opening a packet
 format walks its frame headers and the audio stays on disk. The compressed decoders are
 implemented in Swag and add no platform codec dependency.

@@ -149,9 +149,13 @@ private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
     switch encoding
     {
     case .Ac3: return 6
-    case .AacLc, .AacLatm, .Dts, .Eac3, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack: return 8
+
+    case .AacLc, .AacLatm, .Dts, .Eac3, .Flac, .Alac, .Vorbis,
+         .Opus, .PcmDvd, .PcmAes3, .PcmPlanar, .WavPack:
+        return 8
+
     case .AdpcmMs, .AdpcmIma, .AdpcmImaQt, .Mp3, .Mp2, .Ape: return 2
-    default:   return 0
+    default: return 0
     }
 }
 
@@ -206,6 +210,8 @@ enum SoundFileEncoding
     Alac           // Apple Lossless Audio Codec packets.
     WavPack        // WavPack blocks, one packet holding those of every channel.
     Ape            // Monkey's Audio frames, cut into pieces that follow each other.
+    PcmAes3        // Linear PCM of 8-channel AES3 elements, whose configuration is the mask of the channels to decode.
+    PcmPlanar      // Fixed-width samples, those of each channel together. The configuration is their encoding, in one byte.
 }
 
 // Configures an indexed compressed sound stream.

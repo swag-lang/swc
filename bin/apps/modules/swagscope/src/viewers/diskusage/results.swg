@@ -96,13 +96,15 @@ impl Panel
         let root      = ref .projected.root
         let usage     = .visibleUsage()
         let allocated = .preview.hasTotals ? .query.allocated : .projected.allocated
+        let size      = displaySize(allocated ? usage.allocatedBytes : usage.logicalBytes)
         let measure   = allocated and usage.filesWithoutAllocation ? labels.ui_Unknown :
-                        displaySize(allocated ? usage.allocatedBytes : usage.logicalBytes).toString()
+                        size.toString()
         let ready = .preview.hasTotals or (.projected.ready and not .awaitingFirstProjection)
         .summary.setText(ready ? Format.toString(labels.ui_Amount, measure) : "")
+        let many  = Format.toString(labels.ui_Many, .paths.count)
         let paths = root.id ? root.path.toString() :
                     .paths.count == 1 ? .paths[0].toString() :
-                    Format.toString(labels.ui_Many, .paths.count).toString()
+                    many.toString()
         .summary.toolTip = paths
         .sourceLabel.setText(Path.fileName(paths) orelse paths)
         .sourceLabel.toolTip = paths

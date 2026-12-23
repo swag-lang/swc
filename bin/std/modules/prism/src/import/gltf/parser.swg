@@ -1014,7 +1014,7 @@ impl Parser
         for request in .glossinessImages
         {
             let metalness = ScalarSource{image: ref none, channel: .Blue}
-            let roughness = ScalarSource{image: ref scene.images[request.source], channel: .Alpha, offset: 1, scale: -request.factor}
+            let roughness = ScalarSource{image: ref scene.images[request.source], channel: .Alpha, curve: {1, -request.factor}}
             var image     = packMetallicRoughness(metalness, roughness, limits)
             try checkImportCancellation("glTF")
             bytes += image.pixels.count

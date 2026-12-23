@@ -80,9 +80,11 @@ The scene then holds the stage at its `startTimeCode`:
 - Basis, NURBS and Hermite curves, as tubes, or as ribbons when they have normals. Hair with too many of them is
   drawn with fewer and wider ones, listed as `UsdGeomBasisCurves density`.
 - Point instancers, as nodes with instances. The instances of a skinned prototype share its pose; the
-  lights, the cameras and the animated transforms of a prototype are left out, and listed.
+  lights, the cameras and the animated transforms of a prototype are left out, and listed. When the
+  places, turns or scales of the instances change over time, each instance is a node that the clip moves,
+  up to 16384 of them. Instances that change number or prototype stay as they start, and are listed.
 - Distant, sphere, rect, disk and cylinder lights, in photometric units, and cameras.
-- Dome lights, added up in [[Prism.Scene.environment]].
+- Dome lights, added up in [[Prism.Scene.environment]]. Their animation is listed.
 - Skeletons, blend shapes with their inbetweens, and materials with their UDIM tiles. The
   `UsdPreviewSurface` network of a material is read, unless its MaterialX network says more, at any
   time, and holds only known nodes.
@@ -91,7 +93,9 @@ The scene then holds the stage at its `startTimeCode`:
   other variant set stays with its selection, and is listed in [[Prism.Scene.ignoredExtensions]].
 - The animation of transforms, visibility, skeletons, blend shapes and the points of gprims, as one clip. A
   transform stack that is not a translation, a rotation and a scale is sampled, and loses its shear
-  if it has one. The points of a mesh become morph targets, one per sample.
+  if it has one. The points of a mesh become morph targets, one per sample, as do the widths of points
+  and curves and the tangents and normals of curves. The size of a solid, the faces of a mesh and the
+  primvars that change over time stay as they start, and are listed.
 - In the same clip, the time samples of lights, cameras and constant shader inputs, converted as the
   values at rest are: an exposure becomes an intensity, a focal length a field of view. Keyframes
   are added where the conversion bends, and what USD holds is held. The kind of a light, the

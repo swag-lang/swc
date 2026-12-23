@@ -240,6 +240,13 @@ namespace
         }
     }
 
+    // An expansion evaluates an argument once into an unnamed variable, which the body then
+    // reads in place of the parameter. Other anonymous slots belong to an expression.
+    bool isExpandedArgument(const SymbolVariable& symVar)
+    {
+        return symVar.hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage) && symVar.decl() && symVar.decl()->is(AstNodeId::SingleVarDecl);
+    }
+
     SemaEscapeInfo variableStorageInfo(Sema& sema, const SymbolVariable& symVar, AstNodeRef sourceRef, TypeRef typeRef)
     {
         if (symVar.isClosureCapture())
@@ -273,9 +280,11 @@ namespace
         else
         {
             // An implicit field access reaches caller-owned storage through 'me'.
-            // Root it at the receiver so returned borrows feed the function summary.
+            // Root it at the receiver so returned borrows feed the function summary. The
+            // variable that holds the argument of an expansion is no such field.
             const SymbolFunction* currentFn = sema.currentFunction();
             if (currentFn &&
+                !isExpandedArgument(symVar) &&
                 currentFn->hasExtraFlag(SymbolFunctionFlagsE::Method) &&
                 !currentFn->parameters().empty())
             {
@@ -288,13 +297,6 @@ namespace
         }
 
         return info;
-    }
-
-    // An expansion evaluates an argument once into an unnamed variable, which the body then
-    // reads in place of the parameter. Other anonymous slots belong to an expression.
-    bool isExpandedArgument(const SymbolVariable& symVar)
-    {
-        return symVar.hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage) && symVar.decl() && symVar.decl()->is(AstNodeId::SingleVarDecl);
     }
 
     const SymbolVariable* identifierVariable(Sema& sema, AstNodeRef nodeRef)
@@ -1516,6 +1518,18 @@ namespace
         if (!isDirectBorrowCarrier(resultType) || resultType.isReference())
             return false;
 
+        // The elements of a string are bytes: a carrier read out of it is a part of the string.
+        // Behind a pointer, the borrow known here is the one of the slot that holds the string.
+        const TypeRef indexedTypeRef = SemaHelpers::unwrapAliasRefType(sema.ctx(), expressionTypeRef(sema, indexedRef));
+        if (indexedTypeRef.isValid() && sema.typeMgr().get(indexedTypeRef).isAnyString())
+        {
+            AstNodeRef valueRef = sema.resolvedNodeRef(indexedRef);
+            while (valueRef.isValid() && sema.node(valueRef).is(AstNodeId::ParenExpr))
+                valueRef = sema.resolvedNodeRef(sema.node(valueRef).cast<AstParenExpr>().nodeExprRef);
+
+            return valueRef.isValid() && sema.node(valueRef).is(AstNodeId::UnaryExpr) && Token::isDeref(sema.token(sema.node(valueRef).codeRef()).id);
+        }
+
         // A struct container reached through 'opIndex', or a raw pointer opened with
         // 'expr[]', has no element type of its own here: a non-reference carrier result is
         // the element loaded out by value.
@@ -2458,6 +2472,26 @@ namespace
         return nullptr;
     }
 
+    // The operand whose view an expression hands over as it is, or in part: 'try f().view()'
+    // and 'f().view()[1 to]'.
+    AstNodeRef forwardedViewOperand(Sema& sema, AstNodeRef exprRef)
+    {
+        const AstNode& node = sema.node(exprRef);
+        if (const auto* management = node.safeCast<AstErrorManagementExpr>())
+            return management->nodeFallbackRef.isInvalid() ? management->nodeExprRef : AstNodeRef::invalid();
+
+        AstNodeRef indexedRef = AstNodeRef::invalid();
+        if (const auto* index = node.safeCast<AstIndexExpr>())
+            indexedRef = index->nodeExprRef;
+        else if (const auto* list = node.safeCast<AstIndexListExpr>())
+            indexedRef = list->nodeExprRef;
+        if (indexedRef.isInvalid())
+            return AstNodeRef::invalid();
+
+        const TypeRef resultTypeRef = expressionTypeRef(sema, exprRef);
+        return isDirectBorrowCarrier(sema, resultTypeRef) && !indexReadsElementByValue(sema, resultTypeRef, indexedRef) ? indexedRef : AstNodeRef::invalid();
+    }
+
     // Snapshot arguments while their flow state is valid; read final callee summaries
     // after semantic jobs complete. Capture checks for escaping borrows and summary
     // edges for caller parameters. The once-per-call Argument hook also collects
@@ -2494,6 +2528,23 @@ namespace
                 resolvedRef = sema.resolvedNodeRef(node.cast<AstAsCastExpr>().nodeExprRef);
             else if (node.is(AstNodeId::ErrorManagementExpr) && Token::isPresenceAssertion(sema.token(node.codeRef()).id))
                 resolvedRef = sema.resolvedNodeRef(node.cast<AstErrorManagementExpr>().nodeExprRef);
+            else if (const AstNodeRef viewedRef = forwardedViewOperand(sema, resolvedRef); viewedRef.isValid())
+            {
+                // The view leaves the statement that drops the result it reads. Other borrows
+                // stay out: a receiver is judged as a whole here, and correct code changes one
+                // of its fields while a view of another is in use.
+                SemaEscapeDeferredCallSnapshot result;
+                if (!captureOpaqueCallBorrows(sema, viewedRef, false, result, budget))
+                    return false;
+
+                for (SemaEscapeDeferredCheck& check : result.checks)
+                {
+                    if (check.diagId == DiagnosticId::sanity_err_borrow_temporary)
+                        outCapture.checks.push_back(std::move(check));
+                }
+
+                return !outCapture.checks.empty();
+            }
             else
                 break;
         }

@@ -126,3 +126,82 @@ const Flap = """int[] faceVertexCounts = [4]
         }
     }
 }
+
+// Widths, tangents and normals that change move the surface of points that stay.
+#test
+{
+    const Row = "point3f[] points = [(0, 0, 0), (4, 0, 0)]\n"
+    let cloud = expect sceneOfUsda(Format.toString("def Points \"Body\" { % float[] widths.timeSamples = { 0: [0, 2], 24: [2, 2] } }", Row))
+    let node  = nodeNamed(ref cloud, "Body")
+    Swag.require(cloud.ignoredExtensions.isEmpty() and cloud.meshes[0].targetCount() == 1)
+    for time in [0_f32, 0.5, 1]
+    {
+        let pose = poseAt(ref cloud, node, time)
+        Swag.require(isNear(pose.positions[0], cloud.meshes[0].primitives[0].normals[0] * time))
+        Swag.require(isNear(pose.positions[4], Vector3{4, 0, 0} + pose.normals[4]))
+    }
+
+    // A tube that starts without width keeps the ends it needs later.
+    const Line = "uniform token type = \"linear\"\nint[] curveVertexCounts = [2]\n"
+    let tube = expect sceneOfUsda(Format.toString("def BasisCurves \"Body\" { % % float[] primvars:widths.timeSamples = { 0: [0], 24: [2] } }", Line, Row))
+    Swag.require(tube.ignoredExtensions.isEmpty() and tube.meshes[0].targetCount() == 1)
+    for time in [0_f32, 0.5, 1]
+    {
+        let box = poseAt(ref tube, nodeNamed(ref tube, "Body"), time).bounds()
+        Swag.require(Math.abs(box.size().x - 4) < 1e-4 and Math.abs(Math.max(box.max.y, box.max.z) - time) < 1e-4)
+    }
+
+    let ribbon = expect sceneOfUsda(Format.toString("""def BasisCurves "Body" { % %
+                                                       float[] widths = [2] (interpolation = "constant")
+                                                       normal3f[] normals.timeSamples = { 0: [(0, 0, 1), (0, 0, 1)], 24: [(0, 1, 0), (0, 1, 0)] } }""", Line, Row))
+    Swag.require(ribbon.ignoredExtensions.isEmpty())
+    let flat   = poseAt(ref ribbon, nodeNamed(ref ribbon, "Body"), 0).bounds()
+    let turned = poseAt(ref ribbon, nodeNamed(ref ribbon, "Body"), 1).bounds()
+    Swag.require(isNear(flat.max, {4, 1, 0}) and isNear(turned.max, {4, 0, 1}))
+
+    // The curve leaves its ends at rest along the line, and rises between them as its tangents turn.
+    let bent = expect sceneOfUsda(Format.toString("""def HermiteCurves "Body" { % int[] curveVertexCounts = [2]
+                                                     float[] widths = [0.002] (interpolation = "constant")
+                                                     vector3f[] tangents.timeSamples = { 0: [(4, 0, 0), (4, 0, 0)], 24: [(4, 0, 8), (4, 0, -8)] } }""", Row))
+    Swag.require(bent.ignoredExtensions.isEmpty() and bent.meshes[0].targetCount() == 1)
+    for time in [0_f32, 1]
+    {
+        let box = poseAt(ref bent, nodeNamed(ref bent, "Body"), time).bounds()
+        Swag.require(Math.abs(box.max.z - 2 * time) < 0.01 and Math.abs(box.max.x - 4) < 0.01)
+    }
+}
+
+// Points and widths sampled at different times are both exact at the samples of the other.
+#test
+{
+    let scene = expect sceneOfUsda("""def Points "Body"
+                                      {
+                                          point3f[] points.timeSamples = { 0: [(0, 0, 0)], 24: [(0, 0, 4)] }
+                                          float[] widths.timeSamples = { 0: [2], 12: [6], 24: [2] }
+                                      }""")
+    let node  = nodeNamed(ref scene, "Body")
+    Swag.require(scene.ignoredExtensions.isEmpty() and scene.meshes[0].targetCount() == 2)
+    for expected in [[0_f32, 0, 1], [0.25, 1, 2], [0.5, 2, 3], [0.75, 3, 2], [1, 4, 1]]
+    {
+        let pose = poseAt(ref scene, node, expected[0])
+        Swag.require(isNear(pose.positions[0], Vector3{0, 0, expected[1]} + pose.normals[0] * expected[2]))
+    }
+}
+
+// What stays as it starts is named, once it really changes.
+#test
+{
+    const Square = "int[] faceVertexCounts = [4]\nint[] faceVertexIndices = [0, 1, 2, 3]\npoint3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]\nuniform token subdivisionScheme = \"none\"\n"
+    const Cases  = [["def Sphere \"Body\" { double radius.timeSamples = { 0: 1, 24: % } }", "1", "2", "UsdGeomSphere.radius.timeSamples"],
+                    ["def Cube \"Body\" { color3f[] primvars:displayColor.timeSamples = { 0: [(1, 0, 0)], 24: [(%, 0, 0)] } }", "1", "0", "primvars:displayColor.timeSamples"]]
+    for item in Cases
+    {
+        let same = expect sceneOfUsda(Format.toString(item[0], item[1]))
+        Swag.require(same.ignoredExtensions.isEmpty(), item[3])
+        let changed = expect sceneOfUsda(Format.toString(item[0], item[2]))
+        Swag.require(changed.ignoredExtensions.count == 1 and changed.ignoredExtensions[0] == item[3], item[3])
+    }
+
+    let lit = expect sceneOfUsda(Format.toString("def Mesh \"Body\" { % normal3f[] normals.timeSamples = { 0: [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)], 24: [(1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] } }", Square))
+    Swag.require(lit.ignoredExtensions.count == 1 and lit.ignoredExtensions[0] == "UsdGeomMesh.normals.timeSamples")
+}

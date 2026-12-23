@@ -2902,7 +2902,9 @@ internal impl IWnd for HtmlView
                .keyboardLinkOrder(.focusedLink) != Swag.U64.Max
             {
                 evt.accepted = true
-                let url = .document.attribute(.focusedLink, "href")
+
+                // Following the link can replace the document that holds its address.
+                let url = String.from(.document.attribute(.focusedLink, "href"))
                 if not .activateLink(url)
                 {
                     .sigLinkActivated.call(me, url)

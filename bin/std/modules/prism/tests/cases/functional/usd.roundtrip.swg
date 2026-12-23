@@ -125,8 +125,8 @@ func requireNear(actual, expected: f32, tolerance = 1e-3_f32)
         discard addNode(ref scene, Usd.NoNode, Node{light: cast(u32, light), scale: {2, 2, 2}})
     }
 
-    scene.cameras.add(Camera{verticalFov: Angle.fromDegrees(40), aspect: 2, nearPlane: 0.1, farPlane: 50})
-    scene.cameras.add(Camera{kind: .Orthographic, xMagnify: 3, yMagnify: 2, nearPlane: 1, farPlane: 10})
+    scene.cameras.add(Camera{verticalFov: Angle.fromDegrees(40), aspect: 2, nearPlane: 0.1, farPlane: 50, xShift: 0.5, yShift: -0.25})
+    scene.cameras.add(Camera{kind: .Orthographic, xMagnify: 3, yMagnify: 2, nearPlane: 1, farPlane: 10, yShift: 1.5})
     discard addNode(ref scene, Usd.NoNode, Node{camera: 0, scale: {0.02, 0.02, 0.02}})
     discard addNode(ref scene, Usd.NoNode, Node{camera: 1, scale: {2, 3, 4}})
 
@@ -163,6 +163,11 @@ func requireNear(actual, expected: f32, tolerance = 1e-3_f32)
         Swag.require(read.cameras[1].kind == .Orthographic)
         requireNear(read.cameras[1].xMagnify, 3)
         requireNear(read.cameras[1].yMagnify, 2)
+        for ref expected, index in scene.cameras
+        {
+            requireNear(read.cameras[index].xShift, expected.xShift)
+            requireNear(read.cameras[index].yShift, expected.yShift)
+        }
     }
 }
 

@@ -13,6 +13,9 @@ private const MaxMaterialSlots = 16 * 1024 * 1024_u64
 
 private const LightTypeProperty = "LightType"
 
+// The type of the lights with a surface, after those of the point, directional and spot lights.
+private const AreaLight = 3_s64
+
 // One `Model` object and the scene node it became.
 struct ModelEntry
 {
@@ -98,6 +101,11 @@ impl SceneBuilder
     {
         try .orderModels()
         try .addNodes()
+        if .graph.hidesTextures
+        {
+            .scene.noteIgnored(IgnoredLayers)
+        }
+
         .decodeImages()
         for index in .models.count
         {
@@ -294,7 +302,8 @@ impl SceneBuilder
                 {
                 case "Mesh", "NurbsSurface", "Line": try .placeMesh(index, link.object, slots, geometric)
                 case "NurbsCurve": .scene.skippedPrimitives += 1
-                default: break
+                case "Shape":      break
+                default:           .scene.noteIgnored(Format.toString("FBX % geometry", validName(graph.classOf(link.object))))
                 }
 
             case .Attribute:
@@ -648,10 +657,11 @@ impl SceneBuilder
 
         case "Light":
 
-            // Kinds 3 and 4, area and volume lights, state no size Prism could use.
+            // Kind 4, a light that fills a volume, states neither its shape nor how far it shines.
             let kind = graph.integerProperty(attribute, LightTypeProperty, 0)
-            if kind < 0 or kind > 2
+            if kind < 0 or kind > AreaLight
             {
+                .scene.noteIgnored(kind == AreaLight + 1 ? "FBX volume light" : "FBX light of an unknown type")
                 return
             }
 
@@ -659,6 +669,11 @@ impl SceneBuilder
             node.light    = cast(u32, .scene.lights.count)
             var light = .lightOf({graph, attribute})
             light.name = node.name
+            if kind == AreaLight
+            {
+                .sizeLight(ref light, .worldOf(index))
+            }
+
             .scene.lights.add(#move light)
             .place(attribute, node.light)
 
@@ -678,6 +693,40 @@ impl SceneBuilder
         }
 
         .placed[attribute].add(index)
+    }
+
+    // Returns the transform of model `index` to world space at rest.
+    private mtd const worldOf(index: u32)->Matrix4x4
+    {
+        var result = Matrix4x4.createIdentity()
+        var model  = index
+        while model != Missing
+        {
+            result = result.multiplied(.scene.nodes[.models[model].node].localTransform())
+            model  = .models[model].parent
+        }
+
+        return .space.isIdentity() ? result : result.multiplied(.scene.nodes[0].localTransform())
+    }
+
+    // Gives area light `light` its size: one unit of the file, as large as `world` makes it. The file
+    // states a brightness and no luminance, so the light keeps the intensity a point light would have
+    // in front of it, whatever its size.
+    private mtd const sizeLight(light: *Light, world: Matrix4x4)
+    {
+        // The face lies along X and Z, and shines down Y.
+        let x = world.transformDirection(Vector3.UnitX).length()
+        let y = world.transformDirection(Vector3.UnitY).length()
+        let z = world.transformDirection(Vector3.UnitZ).length()
+        if light.kind == .Rect
+        {
+            light.width     = x
+            light.height    = z
+            light.intensity *= light.luminancePerCandela()
+            return
+        }
+
+        light.radius = (x + y + z) / 6
     }
 
     // Converts the camera that `reader` reads, without its name.
@@ -706,6 +755,17 @@ impl SceneBuilder
             return result
         }
 
+        // The film moves by inches, and shows more of its side.
+        const FilmWidth  = 0.816_f32
+        const FilmHeight = 0.612_f32
+        let filmWidth  = number(reader, "FilmWidth", FilmWidth)
+        let filmHeight = number(reader, "FilmHeight", FilmHeight)
+        if filmWidth > 0 and filmHeight > 0
+        {
+            result.xShift = number(reader, "FilmOffsetX", 0) / (filmWidth / 2)
+            result.yShift = number(reader, "FilmOffsetY", 0) / (filmHeight / 2)
+        }
+
         // The aperture mode says which of the redundant angles is the authored one.
         let half = func(degrees: f32)->f32 => Math.tan(Math.toRadians(Math.clamp(degrees, 0.01, 179)) / 2)
         var slope: f32     // Half the height of the view at a distance of one.
@@ -726,7 +786,7 @@ impl SceneBuilder
 
         case 3:
             const MillimetersPerInch = 25.4_f32
-            let film  = number(reader, "FilmHeight", 0.612) * MillimetersPerInch
+            let film  = filmHeight * MillimetersPerInch
             let focal = number(reader, "FocalLength", 35)
             slope = film > 0 and focal > 0 ? film / 2 / focal : 0
 
@@ -742,13 +802,20 @@ impl SceneBuilder
         return result
     }
 
-    // Converts the light that `reader` reads, without its name.
+    // Converts the light that `reader` reads, without its name nor the size of an area light.
     mtd const lightOf(reader: PropertyReader)->Light
     {
-        let kind = reader.integer(LightTypeProperty, 0)
+        const Kinds  = [LightKind.Point, LightKind.Directional, LightKind.Spot, LightKind.Rect]
+        const Sphere = 1
+        var kind = Kinds[cast(u64, Math.clamp(reader.integer(LightTypeProperty, 0), 0, AreaLight))]
+        if kind == .Rect and reader.integer("AreaLightShape", 0) == Sphere
+        {
+            kind = .Point
+        }
+
         with var result: #returntype
         {
-            .kind      = kind == 0 ? .Point : kind == 1 ? .Directional : .Spot
+            .kind      = kind
             .color     = reader.color("Color", {1, 1, 1})
             .intensity = cast(f32, Math.max(reader.real("Intensity", 100), 0) / 100)
         }

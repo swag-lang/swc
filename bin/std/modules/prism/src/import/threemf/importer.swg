@@ -953,7 +953,7 @@ private impl Builder
         {
             // The complement of the glossiness times its factor. Nothing is metallic.
             metalness = {image: ref first, channel: .Red}
-            roughness = {image: ref second, channel: isShared ? .Alpha : .Red, offset: 1, scale: -display.roughness}
+            roughness = {image: ref second, channel: isShared ? .Alpha : .Red, curve: {1, -display.roughness}}
         }
 
         var image = packMetallicRoughness(metalness, roughness, .decodeOptions(.options.maxInputBytes))

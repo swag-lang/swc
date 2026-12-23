@@ -197,7 +197,10 @@ in the `compiler.*` files.
   callbacks from other threads, and report a trap or a stack overflow. 395 sources of `bin/unittests/jit` pass, and
   399 on Linux. Its code has no unwind table (`RtlAddFunctionTable`), and an access to a bad address ends the
   compiler itself, on both systems.
-- Next: turn a fault inside JIT code into a stop of the program, then run the tests of the module on Windows.
+- Evidence: on 2026-12-23, on Windows 11, the 2398 tests of the module pass in Release and in `devmode`. They
+  had never linked there. One fault was in the module: the text of the Windows runtime had an unused parameter,
+  which the analysis refuses. `lowerRuntime` only asserts that its text has no error, so `swcs` in Release hid it.
+- Next: turn a fault inside JIT code into a stop of the program.
 - Done when: the tests of the module pass on Windows in Release and in `devmode`, and a trap in JIT
   code returns to the host.
 - Related: std.compiler.010
@@ -206,7 +209,9 @@ in the `compiler.*` files.
 
 - Evidence: `swcs` builds itself for Linux and, from either system, for Windows, in about 1.6 s. Under Wine, the
   Windows program builds a second generation, which builds an identical third one.
-- Next: add this check to the repository health campaign, with a real Windows.
+- Evidence: on 2026-12-23, on Windows 11, the `swcs` that `swc` builds makes a first generation, and the first,
+  the second and the third generations are identical files. Each build takes 0.5 s.
+- Next: add this check to the repository health campaign.
 - Done when: the second and the third generation are identical files on each host, and that check is
   part of the repository health campaign.
 - Evidence: the module uses only what `core` and the language offer, so it is its own first large

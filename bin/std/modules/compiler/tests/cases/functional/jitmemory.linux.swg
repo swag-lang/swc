@@ -1,3 +1,6 @@
+#global if #os == Swag.TargetOs.Linux
+#global private
+
 using Core
 
 #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]

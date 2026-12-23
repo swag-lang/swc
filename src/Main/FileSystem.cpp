@@ -122,15 +122,6 @@ fs::path FileSystem::compilerResourceRoot(const fs::path& exeFullName)
     if (fs::is_directory(exeDir / "runtime", ec))
         return lexicallyNormalize(exeDir);
 
-    // Repository distributions share the runtime from the checkout they belong to.
-    const fs::path publishedDir = exeDir.parent_path();
-    if (publishedDir.filename() == "published" && (exeDir.filename() == "windows" || exeDir.filename() == "linux"))
-    {
-        const fs::path binDir = publishedDir.parent_path();
-        if (binDir.filename() == "bin" && fs::is_directory(binDir / "runtime", ec))
-            return lexicallyNormalize(binDir);
-    }
-
     ec.clear();
     const fs::path repositoryBinDir = exeDir.parent_path() / "bin";
     if (fs::is_directory(repositoryBinDir / "runtime", ec))

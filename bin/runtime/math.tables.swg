@@ -125,6 +125,25 @@ namespace __Math
     const Log4 = 0.14286419718067114_f64
     const Log5 = -0.1250076890754099_f64
 
+    // (exp(x) - 1 - x - x^2 / 2) / x^3, up to 3 / 16.
+    const Growth0 = 0.16666666666666666_f64
+    const Growth1 = 0.041666666666666664_f64
+    const Growth2 = 0.008333333333333248_f64
+    const Growth3 = 0.001388888888888875_f64
+    const Growth4 = 0.00019841269842391004_f64
+    const Growth5 = 2.4801587302956385e-05_f64
+    const Growth6 = 2.7557312811756895e-06_f64
+    const Growth7 = 2.755731291403477e-07_f64
+    const Growth8 = 2.5068749239981388e-08_f64
+    const Growth9 = 2.08905088993824e-09_f64
+
+    // 1 / cbrt(x) from 1 to 2, roughly.
+    const Root0 = 1.6700078215576695_f64
+    const Root1 = -1.1728832213372462_f64
+    const Root2 = 0.695485690638073_f64
+    const Root3 = -0.2212391994893817_f64
+    const Root4 = 0.028591242267268675_f64
+
     // The same functions, to the precision an 'f32' result needs.
 
     // (sin(x) - x) / x^3 in x^2, within half a step of the table.
@@ -182,6 +201,15 @@ namespace __Math
     const ExpF0 = 0.005415212348124267_f64
     const ExpF1 = 1.4662269132726992e-05_f64
     const ExpF2 = 2.646643118461742e-08_f64
+
+    // (exp(x) - 1 - x) / x^2, up to 1 / 4.
+    const GrowthF0 = 0.49999999999996714_f64
+    const GrowthF1 = 0.16666666676499314_f64
+    const GrowthF2 = 0.041666666683502_f64
+    const GrowthF3 = 0.008333322721477455_f64
+    const GrowthF4 = 0.001388887542169351_f64
+    const GrowthF5 = 0.00019872695270327907_f64
+    const GrowthF6 = 2.4836056385925216e-05_f64
 
     // (ln(1 + x) - x + x^2 / 2) / x^3, up to 0.00575.
     const LogF0 = 0.3333333332515714_f64

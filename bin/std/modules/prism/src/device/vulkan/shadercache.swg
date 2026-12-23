@@ -18,9 +18,8 @@ struct ShaderCacheOptions
 {
     public
     {
-        cook:     Cook.CacheOptions          // Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.
-        compile:  bool = true                // Whether to cook what no tier holds. Discovers shaderc when no compiler is supplied.
-        compiler: maybe Shader.ICompiler     // Application compiler used when `compile` is true. It must outlive the cache.
+        cook:    Cook.CacheOptions     // Tiers of the cooked shaders: a local one, a baked set read-only, a shared one.
+        compile: bool = true           // Whether to cook what no tier holds.
         includeDirectories: [..] const string = []     // Directories `#include "name"` searches after the directory of the including file.
     }
 }
@@ -64,23 +63,22 @@ other, found by the content it is made from in any tier, and compiled only when 
 The key of a shader hashes its text with line endings normalized, its stage, entry point,
 dialect, [[Prism.Vulkan.Shader.Source]] `compileOptions`, sorted definitions, device features, target
 ([[Prism.Vulkan.Shader.TargetEnvironment]]), include directories and compiler identity
-([[Prism.Vulkan.Shader.ICompiler.compilerIdentity]]), along with the key of every included file. Included files are
+([[Prism.Vulkan.Shader.Compiler.identity]]), along with the key of every included file. Included files are
 discovered dependencies of a [[Prism.Cook.Graph]]: each file is an asset of its own, keyed by its
 content and includes, and a manifest beside the shader lists them. A later lookup finds the shader
 without reading its text again, and a changed include cooks again exactly the shaders above it
 ([[Prism.Cook.ReverseIndex]]).
 
-A cache without a compiler (`compile` off, or shaderc not installed) still finds what any tier
-holds. Its keys then name the compilers listed by the local tiers in
-[[Prism.ShaderToolchainFileName]]: a baked set shipped read-only with a program lists the compiler
-that cooked it, so a program that ships no compiler finds the shaders its build cooked. A cache
-with a compiler looks the shaders of its own compiler up first, then those of the listed ones,
-and cooks with its own.
+A cache that does not compile (`compile` off) still finds what any tier holds. Its keys then
+name the compilers listed by the local tiers in [[Prism.ShaderToolchainFileName]]: a baked set
+shipped read-only with a program lists the compiler that cooked it, so the program finds the
+shaders its build cooked. A cache that compiles looks the shaders of its own compiler up first,
+then those of the listed ones, and cooks with its own.
 
 [[Prism.ShaderCache.find]] only looks up, on the calling thread, and never compiles: a frame uses it
 and draws with a fallback while [[Prism.ShaderCache.load]] cooks on another thread. The cache is
 opened in place, must not move once open, and is safe to use from several threads; compilations
-on different threads run in parallel, each with a shaderc compiler of its own.
+on different threads run in parallel.
 
 ```swag
 let tiers: [1] Cook.Tier = [{path: "cache/shaders"}]
@@ -94,9 +92,8 @@ struct ShaderCache
 {
     store:           Cook.Cache
     compiler:        Shader.Compiler
-    provider:        maybe Shader.ICompiler
-    observerLock:    Swag.Mutex     // Guards the compile observer.
-    hasCompiler:     bool
+    observerLock:    Swag.Mutex         // Guards the compile observer.
+    compiles:        bool               // Whether what no tier holds is cooked.
     toolchains:      Array!{String}     // Identities keys may name: the compiler's first, then those the local tiers list.
     directories:     Array!{String}
     assetsLock:      Swag.Mutex
@@ -105,7 +102,6 @@ struct ShaderCache
     includeCooker:   IncludeAssetCooker
     countersLock:    Swag.Mutex
     counters:        ShaderCacheStats
-    loadFailure:     String     // Why no compiler is available, when `compile` asked for one.
     compileObserver: maybe func||()
     profileCapture:  maybe *ProfileSnapshot
     viewActivity:    maybe *ViewActivityLog     // Set once before the view starts preparing pipelines.
@@ -145,11 +141,9 @@ impl ShaderCache
     // Prefix of the names of include assets, before the path of the file.
     const IncludePrefix = "include:"
 
-    // Opens the tiers of `options`, selects the supplied or discovered compiler when `compile`
-    // is enabled, and reads the compiler identities from the local tiers.
+    // Opens the tiers of `options` and reads the compiler identities from the local ones.
     //
-    // A missing compiler is not an error: [[Prism.ShaderCache.compilerError]] tells why, and only the
-    // tiers answer.
+    // With `compile` off, only the tiers answer.
     mtd open(options: ShaderCacheOptions)
     {
         .store.open(options.cook)
@@ -160,44 +154,24 @@ impl ShaderCache
             .directories.add(directory)
         }
 
-        if options.compile
+        .compiles = options.compile
+        if .compiles
         {
-            .provider = options.compiler
-            if not .provider
-            {
-                catch
-                {
-                    .compiler = try Shader.Compiler.load()
-                    .provider = ref .compiler
-                }
-                    as error
-                {
-                    .loadFailure = Errors.message(error)
-                }
-            }
-
-            if let provider = .provider
-            {
-                .hasCompiler = true
-                .toolchains.add(provider.compilerIdentity())
-            }
+            .toolchains.add(Shader.Compiler.identity())
         }
 
         for tier in options.cook.tiers where not tier.shared
         {
             .readToolchains(tier.path)
-            if .hasCompiler and tier.access != .Read
+            if .compiles and tier.access != .Read
             {
                 .recordToolchain(tier.path)
             }
         }
     }
 
-    // Returns why no compiler is available, when the options asked for one; empty otherwise.
-    mtd const compilerError()->string => .loadFailure
-
-    // Returns whether a compiler is loaded: what no tier holds can be cooked.
-    mtd const canCompile()->bool => .hasCompiler
+    // Returns whether what no tier holds can be cooked.
+    mtd const canCompile()->bool => .compiles
 
     // Sets an optional observer called immediately before a cache miss reaches the compiler.
     //
@@ -246,7 +220,7 @@ impl ShaderCache
 
         if result.origin == .Missing and .toolchains.isEmpty()
         {
-            result.error = "no compiler is loaded and no tier lists the compiler of its shaders"
+            result.error = "compilation is off and no tier lists the compiler of its shaders"
         }
 
         .count(result.origin == .Missing ? ref .counters.missing : ref .counters.found)
@@ -255,7 +229,7 @@ impl ShaderCache
 
     // Returns the SPIR-V of `source`: found in a tier, else compiled with the compiler of the
     // cache and published to its writable tiers; missing, with the reason, when no tier holds it
-    // and there is no compiler, or when it does not compile.
+    // and the cache does not compile, or when the source is invalid.
     mtd cook(source: Source)->CookedShader
     {
         var result = .find(source)
@@ -264,9 +238,9 @@ impl ShaderCache
             return result
         }
 
-        if not .hasCompiler
+        if not .compiles
         {
-            result.error = Format.toString("the shader '%' is cooked in no tier and no compiler is available", source.fileName)
+            result.error = Format.toString("the shader '%' is cooked in no tier and compilation is off", source.fileName)
             return result
         }
 
@@ -276,13 +250,13 @@ impl ShaderCache
     // Returns the SPIR-V of `source`, as [[Prism.ShaderCache.cook]] does.
     //
     // Fails with the compiler's diagnostics when the source does not compile, and when no tier
-    // holds the shader and no compiler is loaded.
+    // holds the shader and the cache does not compile.
     mtd load(source: Source)->Array!{u32} fail
     {
         var result = .cook(source)
         if result.origin == .Missing
         {
-            if not .hasCompiler
+            if not .compiles
             {
                 fail Errors.FileNotFoundError{Errors.mkString(result.error)}
             }
@@ -455,7 +429,7 @@ internal impl ShaderCache
         defer #nofail reportViewCook(.viewActivity, .Shaders, .Finished)
         let shader = .profileCapture?.beginWork("Compile GLSL to SPIR-V", pipeline: true) orelse ProfileWork{}
         defer shader.finish(asset: source.fileName)
-        return try (unwrap .provider).compileShader(source)
+        return try .compiler.compile(source)
     }
 
     // Adds one to a counter.
@@ -635,7 +609,7 @@ impl Cook.IAssetProvider for ShaderCache
 impl Cook.ICooker for ShaderAssetCooker
 {
     mtd impl identity()->Cook.Cooker => ShaderCooker
-    mtd impl isAvailable()->bool     => .cache?.hasCompiler orelse false
+    mtd impl isAvailable()->bool     => .cache?.compiles orelse false
 
     mtd impl cook(context: *Cook.CookContext) fail
     {

@@ -510,6 +510,24 @@ alias ConstF64 = Const!{f64}
     func pow(x, y: f32) => Swag.pow(x, y)
     func pow(x, y: f64) => Swag.pow(x, y)
 
+    // Returns Euler's number raised to the power `x`, minus one, exact also for a small `x`.
+    func expm1(x: f32) => Swag.expm1(x)
+    func expm1(x: f64) => Swag.expm1(x)
+
+    // Returns the natural logarithm of `1 + x`, exact also for a small `x`.
+    func log1p(x: f32) => Swag.log1p(x)
+    func log1p(x: f64) => Swag.log1p(x)
+
+    // Returns the cube root of `x`, which has the sign of `x`.
+    func cbrt(x: f32) => Swag.cbrt(x)
+    func cbrt(x: f64) => Swag.cbrt(x)
+
+    // Returns the square root of `x * x + y * y`, without the overflow of a square.
+    //
+    // The result is infinite when one number is, even if the other is NaN.
+    func hypot(x, y: f32) => Swag.hypot(x, y)
+    func hypot(x, y: f64) => Swag.hypot(x, y)
+
     // Returns `x * y + z`.
     //
     // The product rounds to the result type before the addition. Each operation keeps its

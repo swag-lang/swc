@@ -36,6 +36,7 @@ func isNan(a: f32)->bool   => (cast #bit (u32, a) & 0x7FFF_FFFF) > 0x7F80_0000
             Swag.require(same(Swag.sinh(x), x))
             Swag.require(same(Swag.tanh(x), x))
             Swag.require(same(Swag.asinh(x), x))
+            Swag.require(bits > 2 or same(Swag.expm1(x), x) and same(Swag.log1p(x), x))
             Swag.require(same(Swag.atanh(x), x))
             Swag.require(Swag.cos(x) == 1 and Swag.cosh(x) == 1 and Swag.exp(x) == 1 + x)
 
@@ -47,6 +48,8 @@ func isNan(a: f32)->bool   => (cast #bit (u32, a) & 0x7FFF_FFFF) > 0x7F80_0000
             Swag.require(same(Swag.sinh(y), y))
             Swag.require(same(Swag.tanh(y), y))
             Swag.require(same(Swag.asinh(y), y))
+            Swag.require(same(Swag.expm1(y), y))
+            Swag.require(same(Swag.log1p(y), y))
             Swag.require(same(Swag.atanh(y), y))
         }
     }
@@ -132,6 +135,58 @@ func isNan(a: f32)->bool   => (cast #bit (u32, a) & 0x7FFF_FFFF) > 0x7F80_0000
                  Swag.exp(-104.0 + o) == 0 and
                  Swag.exp2(128.0 + o) == j and
                  Swag.exp2(-150.0 + o) == 0)
+}
+
+// The small results, the roots and the hypotenuse.
+#test
+{
+    let i = inf()
+    let z = zero()
+    let n = nan()
+    Swag.require(isNan(Swag.expm1(n)) and isNan(Swag.log1p(n)) and isNan(Swag.cbrt(n)))
+    Swag.require(isNan(Swag.hypot(n, 1.0)) and isNan(Swag.hypot(1.0, n)) and isNan(Swag.hypot(n, n)))
+    Swag.require(Swag.expm1(i) == i and
+                 Swag.expm1(-i) == -1 and
+                 Swag.expm1(710.0 + z) == i and
+                 Swag.expm1(-50.0 + z) == -1)
+    Swag.require(Swag.log1p(i) == i and
+                 Swag.log1p(-1.0 + z) == -i and
+                 isNan(Swag.log1p(-1.5 + z)) and
+                 isNan(Swag.log1p(-i)))
+    Swag.require(Swag.cbrt(i) == i and Swag.cbrt(-i) == -i and same(Swag.cbrt(-z), -z) and same(Swag.cbrt(z), z))
+    Swag.require(Swag.hypot(-i, n) == i and
+                 Swag.hypot(n, i) == i and
+                 Swag.hypot(i, -i) == i and
+                 same(Swag.hypot(-z, -z), z))
+    Swag.require(Swag.hypot(-3.0, z) == 3 and
+                 Swag.hypot(1.0e308 + z, 1.7e308) == i and
+                 Swag.hypot(make(3), make(4)) == make(5))
+
+    let j = cast(f32, i)
+    let o = cast(f32, z)
+    let m = cast(f32, n)
+    Swag.require(isNan(Swag.expm1(m)) and
+                 isNan(Swag.log1p(m)) and
+                 isNan(Swag.cbrt(m)) and
+                 isNan(Swag.hypot(m, 1 + o)))
+    Swag.require(Swag.expm1(j) == j and
+                 Swag.expm1(-j) == -1 and
+                 Swag.log1p(j) == j and
+                 Swag.log1p(-1 + o) == -j and
+                 isNan(Swag.log1p(-j)))
+    Swag.require(Swag.cbrt(-j) == -j and
+                 same(Swag.cbrt(-o), -o) and
+                 Swag.hypot(-j, m) == j and
+                 Swag.hypot(m, j) == j)
+    Swag.require(same(Swag.hypot(-o, -o), o) and Swag.hypot(3.0e38 + o, 3.0e38) == j)
+
+    // The cube of a small integer is exact, so its root is too.
+    for k in 1 to 2000
+    {
+        let root = cast(f64, k)
+        Swag.require(Swag.cbrt(root * root * root) == root)
+        Swag.require(Swag.hypot(3 * root, 4 * root) == 5 * root)
+    }
 }
 
 // Every integer power of two is exact, in both directions.

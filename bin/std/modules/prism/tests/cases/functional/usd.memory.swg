@@ -5,7 +5,11 @@ using Core, Core.Math
 // Importing and exporting give back every block they allocate, however often they run. A process
 // that opens documents all day would grow otherwise.
 
-// Runs `action` until its caches are filled, then requires that more runs keep no block.
+// Requires that `action` reaches a state where runs in a row keep no block.
+//
+// A worker thread keeps the blocks its context allocates the first time it needs them, and which run
+// wakes a given worker is up to the scheduler. A block kept once starts the count again; an action
+// that keeps a block each time it runs never gets there.
 func requireNoKeptBlock(action: func||())
 {
     func liveBlocks()->u64
@@ -14,18 +18,23 @@ func requireNoKeptBlock(action: func||())
         return allocator.stats().countAlloc
     }
 
-    for 2
+    const StableRuns = 4
+    let maxRuns = 16 + 4 * Swag.workerCount()
+    var live    = liveBlocks()
+    var stable  = 0
+    for maxRuns
     {
         action()
+        let now = liveBlocks()
+        stable = now == live ? stable + 1 : 0
+        live   = now
+        if stable == StableRuns
+        {
+            return
+        }
     }
 
-    let live = liveBlocks()
-    for 4
-    {
-        action()
-    }
-
-    Swag.require(liveBlocks() == live)
+    Swag.require(false, "each run keeps blocks")
 }
 
 // Names longer than a string stores in place, so that each copy of one takes a block.

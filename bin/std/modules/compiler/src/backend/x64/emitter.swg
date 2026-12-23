@@ -88,6 +88,9 @@ struct MoveList
 }
 
 // Writes the machine code of the functions of a module, one after the other.
+//
+// The code is for this process by default: it stops through the routines, and shares a [[Context]]
+// with the host. With `isNative` it stands alone, and [[generateNative]] describes what it needs.
 struct Emitter
 {
     module:     *const IrModule
@@ -98,6 +101,8 @@ struct Emitter
     functions:  Array!{u32}     // Offset of the body of each function
     routines:   [3] u32         // Offset of each [[Routine]]
     checkStack: bool
+    isNative:   bool
+    trap:       u32 = NoValue     // Function that native code calls to stop, if any
 
     private
     {
@@ -136,7 +141,14 @@ impl Emitter
         .sites.clear()
         .functions.clear()
         .functions.resize(.module.functions.count)
-        .emitRoutines()
+        if not .isNative
+        {
+            .emitRoutines()
+        }
+        else if .trap != NoValue
+        {
+            .emitNativeTrap()
+        }
     }
 
     // Writes function `index` of the module.
@@ -300,9 +312,32 @@ private impl Emitter
         }
     }
 
+    // Writes the call of the trap function of native code, with the code, the position and the function
+    // of the trap in the first three integer arguments.
+    mtd emitNativeTrap()
+    {
+        let asm = ref .asm
+        asm.need(64)
+        .routines[cast(u8, Routine.Trap)] = asm.size()
+        asm.aluImm(.And, true, regOperand(Rsp), -16)
+        if .abi.shadow
+        {
+            asm.aluImm(.Sub, true, regOperand(Rsp), cast(s32, .abi.shadow))
+        }
+
+        asm.callTo(.Function, .trap)
+        asm.undefined()
+    }
+
     // Writes the entry of the function for the host, which ends where the body starts.
     mtd emitStub()
     {
+        if .isNative
+        {
+            .asm.alignCode()
+            return
+        }
+
         let function = ref .module.functions[.function]
         var cursor: ArgumentCursor
         for i in function.paramCount
@@ -641,11 +676,34 @@ private impl Emitter
 
     mtd emitCold()
     {
-        .asm.need(.cold.count * 16)
+        .asm.need(.cold.count * 32)
         for jump in .cold
         {
             .patch(jump.end, .asm.size())
-            .asm.movImm(Rax, jump.site)
+            .emitStop(jump.site)
+        }
+    }
+
+    // Stops the program at trap site `site`, counted from one.
+    mtd emitStop(site: u32)
+    {
+        if not .isNative
+        {
+            .asm.movImm(Rax, site)
+            .asm.jumpTo(.Label, cast(u8, Routine.Trap))
+            return
+        }
+
+        let from = ref .sites[site - 1]
+        .asm.movImm(.abi.intArgs[0], from.code)
+        .asm.movImm(.abi.intArgs[1], from.position)
+        .asm.movImm(.abi.intArgs[2], from.function)
+        if .trap == NoValue
+        {
+            .asm.undefined()
+        }
+        else
+        {
             .asm.jumpTo(.Label, cast(u8, Routine.Trap))
         }
     }
@@ -751,7 +809,11 @@ private impl Emitter
         }
     }
 
-    mtd hostMem(index: u32)->Mem => .poolMem(cast(u64, .module.hosts[index].address))
+    // Returns the place that holds the address of a host function.
+    mtd hostMem(index: u32)->Mem
+    {
+        return .isNative ? Mem{fix: .Host, target: index} : .poolMem(cast(u64, .module.hosts[index].address))
+    }
 
     // Returns the place of a constant in the pool.
     mtd poolMem(bits: u64)->Mem
@@ -1101,8 +1163,7 @@ private impl Emitter
             .emitEpilogue()
 
         case .Trap:
-            .asm.movImm(Rax, .addSite(.Trap, cast(u8, inst.imm), inst.position))
-            .asm.jumpTo(.Label, cast(u8, Routine.Trap))
+            .emitStop(.addSite(.Trap, cast(u8, inst.imm), inst.position))
         }
     }
 
@@ -2443,6 +2504,11 @@ private impl Emitter
             .checkPending()
 
         default:
+            if .isNative
+            {
+                asm.callOperand(regOperand(R11))
+                break
+            }
 
             // A function of this program needs no entry from the host: call its body.
             asm.lea(true, R10, Mem{fix: .Label, target: CodeStart})
@@ -2467,6 +2533,11 @@ private impl Emitter
     // Goes back to the host when the program was stopped during a call out of it.
     mtd checkPending()
     {
+        if .isNative
+        {
+            return
+        }
+
         .asm.compareImm(2, memOperand(contextMem(cast(s32, #offsetof(Context.pending)))), 0)
         .asm.jumpTo(.NotEqual, .Label, cast(u8, Routine.Unwind))
     }

@@ -1,0 +1,52 @@
+#global if #os == Swag.TargetOs.Linux
+#global private
+
+using Core
+
+// Runs random programs as one native process, and those that trap one by one.
+func checkBatch(batch: *ElfBatch)
+{
+    let directory = ElfDirectory.create()
+    let options   = batch.finish()
+    let check     = verifyModule(ref batch.module)
+    Swag.require(check.isValid(), check.message.toString())
+    let bytes   = expect buildNative(ref batch.module, options)
+    let file    = directory.add("batch", bytes.toSlice())
+    let process = expect Env.runProcess(file.toString())
+    Swag.require(process.exitCode() == 0)
+
+    // One more argument for each program that traps.
+    var arguments: Array!{string}
+    for i in Math.min(batch.traps.count, 8_u64)
+    {
+        arguments.add("x")
+        let stopped = expect Env.runProcess(file.toString(), arguments.toSlice())
+        Swag.require(stopped.exitCode() == cast(s32, TrapExit + batch.traps[i]))
+    }
+}
+
+#test
+{
+    var batch: ElfBatch
+    batch.begin()
+    for seed in 60_u64
+    {
+        batch.addFuzz(seed, seed & 1 ? .Full : .None)
+    }
+
+    Swag.require(batch.cases.count > 100 and batch.traps.count > 0)
+    checkBatch(ref batch)
+}
+
+#test
+{
+    var batch: ElfBatch
+    batch.begin()
+    for seed in 60_u64
+    {
+        batch.addRandom(seed, seed & 1 ? .Full : .None)
+    }
+
+    Swag.require(batch.cases.count > 30)
+    checkBatch(ref batch)
+}

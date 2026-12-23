@@ -101,12 +101,14 @@ in the `compiler.*` files.
 
 ### std.compiler.010 — Emit native objects and executables
 
-- Next: write the code, the data and the relocations of an `IrModule` as an ELF object, link it with
-  the system linker and run it. Then add COFF and the internal link of the C++ backend.
+- Evidence: `buildNative` writes ELF objects, and static or dynamic executables without a linker. Of
+  the 365 sources of `bin/unittests` that the semantic pass accepted, 364 became executables that ended
+  without error, and the last one prints, which has no native implementation yet. There is no shared
+  library, no COFF, no unwind information and no position-independent executable.
+- Next: give the printing host functions a native implementation with std.compiler.009, then write
+  shared libraries, then COFF.
 - Done when: `bin/unittests/native` passes from executables and shared libraries emitted on Linux and
   Windows.
-- Evidence: the IR already separates code, data and relocations, but the only consumer of
-  machine code is the JIT.
 - Related: std.compiler.009, std.compiler.011
 
 ### std.compiler.011 — Describe programs to a debugger

@@ -21,6 +21,10 @@ There are no fixture files.
   chains of blocks end.
 - `cases/functional/semantic.*.swg`: small programs from their text to their output or their
   messages. `expectOutput` runs each one in the interpreter and in the JIT, optimized or not.
+- `cases/functional/elf.*.swg`, `native.swg`: the files that `buildNative` writes, read back by
+  `helpers/elfreader.swg`, and the options it refuses.
+- `cases/functional/native.*.linux.swg`: executables that run in a temporary directory, including random
+  programs compared with the interpreter. Only Linux runs them.
 - `cases/functional/sourcefile.swg`, `diagnostics.swg`: text ownership, locations, message templates.
 
 `helpers/lexer/helpers.swg` holds the shared checks. `requireDiagnostic` compares the identifier, the

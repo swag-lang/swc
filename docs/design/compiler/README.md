@@ -37,6 +37,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists |
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux, never built for Windows |
+| Native | `src/backend/native/` | ELF object or executable, from an `IrModule` | Exists for Linux on x86-64 |
 
 The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:
 it runs on every target, and a program that behaves differently in the two shows a defect of one.
@@ -97,6 +98,14 @@ it, so discuss the contract before the code.
 - Host functions are declared by the host with their machine types. A module calls nothing else
   outside itself.
 - An instruction holds the source offset it comes from.
+
+### Native
+
+- `buildNative` returns the bytes of a file and calls no other tool. The code comes from the emitter of
+  the JIT, and `code.swg` is all that a file format sees of it.
+- A host function becomes an imported symbol. A program that needs none is a static executable.
+- A module states which bytes at the start of its data never change. Only an executable can protect
+  them when the rest of the data changes.
 
 ### Semantic
 

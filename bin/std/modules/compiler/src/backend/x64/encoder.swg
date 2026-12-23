@@ -82,6 +82,7 @@ enum FixupKind: u8
     Pool         // A constant, by byte offset in the pool
     Context      // A field of the program context, by byte offset
     Data         // A byte of the module data
+    Host         // The slot that holds the address of a host function, by index
     CodeSize     // Not a displacement: the size of the code
 }
 
@@ -195,6 +196,30 @@ impl Assembler
             deref cast(*u64, .at) = value
             .at += 8
         }
+    }
+
+    // Fills with breakpoints up to a multiple of 16 bytes.
+    mtd alignCode()
+    {
+        .need(16)
+        while .size() & 15
+        {
+            .byte(0xCC)
+        }
+    }
+
+    // Stops with an invalid instruction.
+    mtd undefined()
+    {
+        .byte(0x0F)
+        .byte(0x0B)
+    }
+
+    // Asks the system for service `rax`.
+    mtd systemCall()
+    {
+        .byte(0x0F)
+        .byte(0x05)
     }
 
     // Writes the prefixes and the opcode. An opcode above 0xFF belongs to the 0F map.

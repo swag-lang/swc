@@ -67,12 +67,12 @@ private func targetOf(emitter: *const Emitter, layout: Layout, fixup: *const Fix
 {
     switch fixup.kind
     {
-    case .Function:        return emitter.functions[fixup.target]
-    case .Stub:            return emitter.stubOf(fixup.target)
-    case .Label:           return fixup.target == CodeStart ? 0 : emitter.routines[fixup.target]
-    case .Pool:            return layout.pool
-    case .Context:         return layout.data
-    case .Data:            return layout.data + cast(u32, #sizeof(Context))
-    case .None, .CodeSize: return 0
+    case .Function: return emitter.functions[fixup.target]
+    case .Stub:     return emitter.stubOf(fixup.target)
+    case .Label:    return fixup.target == CodeStart ? 0 : emitter.routines[fixup.target]
+    case .Pool:     return layout.pool
+    case .Context:  return layout.data
+    case .Data:     return layout.data + cast(u32, #sizeof(Context))
+    case .None, .Host, .CodeSize: return 0
     }
 }

@@ -599,12 +599,44 @@ namespace
 
         return typeRef;
     }
+
+    // Whether a declared local has the type of some return storage. The function names every
+    // local, including the temporary that receives the result of each inline expansion, so most
+    // functions prove without walking their body that no local can be built in a return slot.
+    bool mayHoldReturnStorageLocal(CodeGen& codeGen)
+    {
+        const SymbolFunction& function = codeGen.function();
+        const AstNode*        decl     = function.decl();
+        if (!decl || decl->isNot(AstNodeId::FunctionDecl))
+            return true;
+
+        const auto& locals = function.localVariables();
+        if (locals.empty())
+            return false;
+
+        const auto typeKey = [&codeGen](const TypeRef typeRef) {
+            return codeGen.typeMgr().unwrapAlias(codeGen.ctx(), typeRef).get();
+        };
+
+        FlatKeySet storageTypes;
+        if (const TypeRef typeRef = returnStorageTypeRef(codeGen, nullptr); typeRef.isValid())
+            storageTypes.insert(typeKey(typeRef));
+        for (const SymbolVariable* local : locals)
+        {
+            if (local->isCompilerTemporary())
+                storageTypes.insert(typeKey(local->typeRef()));
+        }
+
+        return !storageTypes.empty() && std::ranges::any_of(locals, [&](const SymbolVariable* local) {
+            return !local->isCompilerTemporary() && storageTypes.contains(typeKey(local->typeRef()));
+        });
+    }
 }
 
 void CodeGenMoveElision::selectReturnStorageLocals(CodeGen& codeGen)
 {
     const AstNodeRef rootRef = codeGen.function().declNodeRef();
-    if (rootRef.isInvalid())
+    if (rootRef.isInvalid() || !mayHoldReturnStorageLocal(codeGen))
         return;
 
     ReturnStorageWalk walk;

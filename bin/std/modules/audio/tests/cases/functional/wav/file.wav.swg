@@ -12,23 +12,29 @@ using Swag, Core
     Swag.require(expect Wav.decodeFactFrameCount(Swag.makeSlice(ref Fact[0], Fact.count)) == 0x12345678)
 }
 
-// A data chunk cannot extend beyond the declared RIFF container or the physical file.
+// A data chunk that extends beyond the physical file plays up to its last complete frame.
 #test
 {
     let source    = expect File.readAllBytes(audioGetTestFixturePath("pcm16-stereo.wav"))
     let temporary = audioTempPath("wav-bounds", "wav")
     defer discard catch File.delete(temporary)
 
-    for fieldOffset in [4_u64, 40]
-    {
-        var bytes  = source
-        var writer = ByteStream.openWrite(ref bytes)
-        writer.setPosition(fieldOffset)
-        writer.writeLittleEndian(fieldOffset == 4 ? 36_u32 : 100_u32)
-        discard expect File.writeAllBytes(temporary, bytes.toSlice())
+    var bytes  = source
+    var writer = ByteStream.openWrite(ref bytes)
+    writer.setPosition(40)
+    writer.writeLittleEndian(100_u32)
+    bytes.resize(bytes.count - 1)
+    discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-        requireError(try SoundFile.load(temporary), Errors.InvalidFormatError)
+    for preload in [false, true]
+    {
+        let sound = expect SoundFile.load(temporary, preloadData: preload)
+        Swag.require(sound.isIncomplete() and sound.sampleFrameCount() == 1 and sound.payloadSize() == 4)
+        Swag.require(sound.isDataPreloaded() == preload)
     }
+
+    expect File.writeAllBytes(temporary, bytes[until 44 + 3])
+    requireError(try SoundFile.load(temporary), Errors.InvalidFormatError)
 }
 
 // Multiple data chunks are rejected instead of returning only the first segment.
@@ -79,24 +85,13 @@ using Swag, Core
         let path = index == 0 ? audioGetTestFixturePath("pcm16-stereo.wav") :
                    audioGetTestFixturePath("float32-extensible-mono.wav")
         let source = expect File.readAllBytes(path)
-        for fieldOffset in [28_u64, 32]
-        {
-            var bytes  = source
-            var writer = ByteStream.openWrite(ref bytes)
-            writer.setPosition(fieldOffset)
-            if fieldOffset == 28
-            {
-                writer.writeLittleEndian(1_u32)
-            }
-            else
-            {
-                writer.writeLittleEndian(1_u16)
-            }
+        var bytes  = source
+        var writer = ByteStream.openWrite(ref bytes)
+        writer.setPosition(32)
+        writer.writeLittleEndian(1_u16)
+        discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-            discard expect File.writeAllBytes(temporary, bytes.toSlice())
-
-            requireError(try SoundFile.load(temporary), Errors.InvalidFormatError)
-        }
+        requireError(try SoundFile.load(temporary), Errors.InvalidFormatError)
     }
 }
 

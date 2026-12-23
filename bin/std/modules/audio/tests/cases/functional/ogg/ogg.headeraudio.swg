@@ -37,7 +37,7 @@ private func oggTestPage(source: [..] const u8, wantedIndex: u64)->OggTestPage f
     fail InvalidFormatError{"Ogg test fixture has too few pages"}
 }
 
-private func oggRefreshTestChecksum(page: *Array!{u8})
+func oggRefreshTestChecksum(page: *Array!{u8})
 {
     for index in 4
     {

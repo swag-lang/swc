@@ -336,7 +336,8 @@ are also available.
   with the body after an authored break when the page geometry matches. Supported continuation
   captions appear before the continued text. Tracked changes show their
   markup or their accepted projection, with next and previous change navigation, and comments
-  return to their authored ranges. Multi-column sections, revisions inside headers,
+  return to their authored ranges. Equations keep their fractions, scripts, radicals, matrices and
+  operators, and a notice says when some are simplified. Multi-column sections, revisions inside headers,
   footnotes and comments, charts and complex table or drawing fidelity are not reproduced.
 - `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,

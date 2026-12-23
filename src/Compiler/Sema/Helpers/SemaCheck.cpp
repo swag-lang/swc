@@ -1585,8 +1585,14 @@ Result SemaCheck::unusedVariables(Sema& sema, const SymbolFunction& sym)
         if (!local || local->hasExtraFlag(SymbolVariableFlagsE::Parameter))
             continue;
 
+        // A referenced local has nothing to report; its name was collected above.
+        if (local->isReferenced())
+            continue;
+
         // A local with opDrop is a guard: its scoped lifetime is its use.
-        const bool guard = sema.typeMgr().hasLifecycleOperator(sema.ctx(), local->typeRef(), &SymbolStruct::opDrop);
+        const auto isGuard = [&] {
+            return sema.typeMgr().hasLifecycleOperator(sema.ctx(), local->typeRef(), &SymbolStruct::opDrop);
+        };
 
         // Callee locals count here only when this body supplied their names
         // through a caller alias or injected code.
@@ -1595,7 +1601,7 @@ Result SemaCheck::unusedVariables(Sema& sema, const SymbolFunction& sym)
             const SourceCodeRef& aliasRef = local->callerNameRef();
             if (aliasRef.isValid())
             {
-                if (local->isReferenced() || guard || std::ranges::find(usedAliasNames, aliasRef) != usedAliasNames.end() || std::ranges::find(reportedAliasNames, aliasRef) != reportedAliasNames.end())
+                if (std::ranges::find(usedAliasNames, aliasRef) != usedAliasNames.end() || std::ranges::find(reportedAliasNames, aliasRef) != reportedAliasNames.end() || isGuard())
                     continue;
 
                 auto diag = SemaError::report(sema, DiagnosticId::sema_err_unused_variable, aliasRef);
@@ -1615,7 +1621,7 @@ Result SemaCheck::unusedVariables(Sema& sema, const SymbolFunction& sym)
                 continue;
         }
 
-        if (guard || !isReportedUnused(sema, *local))
+        if (!isReportedUnused(sema, *local) || isGuard())
             continue;
 
         SemaError::report(sema, DiagnosticId::sema_err_unused_variable, *local).report(sema.ctx());

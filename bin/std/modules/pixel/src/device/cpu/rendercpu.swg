@@ -3583,7 +3583,7 @@ private impl RenderCpu
                         let firstTwo = base1 * ws1 + first
                         let sum      = Math.mulAdd(base2, ws2, firstTwo)
                         let distance = Math.Simd.select(sum > thresh, half - Math.abs(sum - bias), sum - half)
-                        let amount   = Math.max(Math.min(distance / covWidth + half, one), zero)
+                        let amount   = Math.clamp(distance / covWidth + half, zero, one)
 
                         // Each alpha fits exactly into the f32 mantissa at 2^23.
                         let alphaF = cast #bit(Math.Simd.F32x4, alpha + 0x4B00_0000_u32) - 8_388_608.0_f32

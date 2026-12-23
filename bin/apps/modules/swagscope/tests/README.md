@@ -1837,6 +1837,15 @@ SHA-256 `3ab8bd0ca32c83f96c4af9347e04d82cc84760bf2bec6e0701b6c1fd666e6d12`.
 
 - License: same as this repository.
 
+## docx/equations/libreoffice-math.docx
+
+`docx/equations/libreoffice-math.docx` is a repository-authored document of 12 formulas saved by
+LibreOffice 24.2.7.2. It has a folder of its own because `viewer.docx.styles.encre` shows the number of
+files beside its document.
+SHA-256 `5aa20bc09b3e046a861bb7f41f346a7e73414cafaf5edd92f9e71f1544d17cee`.
+
+- License: same as this repository.
+
 ## docx/tracked-changes.docx
 
 `docx/tracked-changes.docx` is a repository-authored WordprocessingML package written for Swag Scope

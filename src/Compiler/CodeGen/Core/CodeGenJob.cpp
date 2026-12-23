@@ -81,13 +81,19 @@ CodeGenJob::CodeGenJob(const TaskContext& ctx, Sema& sema, SymbolFunction& symbo
     }
 }
 
-void CodeGenJob::initSemaAndCodeGen()
+void CodeGenJob::initSema()
 {
     SWC_ASSERT(nodePayloadCtx_ != nullptr);
 
     ownedSema_ = std::make_unique<Sema>(ctx(), *nodePayloadCtx_, false);
     ownedSema_->enableLocalLoweringPayloads();
-    codeGen_ = std::make_unique<CodeGen>(*ownedSema_);
+}
+
+Sema* CodeGenJob::trySema()
+{
+    if (!ownedSema_ && !finished_)
+        initSema();
+    return ownedSema_.get();
 }
 
 #if SWC_DEV_MODE
@@ -102,17 +108,20 @@ JobResult CodeGenJob::exec()
     const JobResult result = execImpl();
 
     // Finished jobs remain in the compiler until module end; release their
-    // sema/codegen maps and stacks now. Sleeping jobs need them to resume.
+    // sema/codegen maps and stacks now. A job sleeping outside its lowering waits on
+    // symbols alone, so thousands of parked jobs keep no walk state either. Only a
+    // paused lowering needs both to resume, and a wait on an excluded symbol needs the
+    // Sema that recorded its single retry.
     if (result != JobResult::Sleep)
-        releaseSemaAndCodeGen();
+    {
+        finished_ = true;
+        codeGen_.reset();
+    }
+
+    if (finished_ || (!codeGen_ && ownedSema_ && !ownedSema_->hasExcludedWaitRetries()))
+        ownedSema_.reset();
 
     return result;
-}
-
-void CodeGenJob::releaseSemaAndCodeGen()
-{
-    codeGen_.reset();
-    ownedSema_.reset();
 }
 
 JobResult CodeGenJob::execImpl()
@@ -133,7 +142,7 @@ JobResult CodeGenJob::execImpl()
     }
 
     if (!ownedSema_)
-        initSemaAndCodeGen();
+        initSema();
 
     const Result selfWaitResult = sema().waitSemaCompleted(symbolFunc_, symbolFunc_->codeRef());
     if (selfWaitResult != Result::Continue)
@@ -213,6 +222,8 @@ JobResult CodeGenJob::execImpl()
         }
 
         SWC_ASSERT(root_.isValid());
+        if (!codeGen_)
+            codeGen_ = std::make_unique<CodeGen>(sema());
         const Result codeGenResult = codeGen_->exec(*symbolFunc_, root_);
         if (codeGenResult != Result::Continue)
             return abortCodeGen(ctx(), *symbolFunc_, codeGenResult);
@@ -221,6 +232,7 @@ JobResult CodeGenJob::execImpl()
         readsCalleeClobbers_        = builder && builder->backendBuildCfg().runsCostlyOptimizations();
         symbolFunc_->classifyLoweredBody(directCallees_);
         symbolFunc_->setCodeGenPreSolved(ctx());
+        codeGen_.reset();
     }
 
     if (!bodyEmitted_)

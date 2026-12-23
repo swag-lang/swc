@@ -1,5 +1,5 @@
 //! Format: MPEG-4 AAC in an Audio Data Transport Stream.
-//! Supported: Native `.aac` files: ADTS frames of Low Complexity audio, with or without the frame checksum, indexed by walking their headers.
+//! Supported: Native `.aac` files: ADTS frames of Low Complexity audio, with or without the frame checksum, indexed by walking their headers. ID3 tags and damaged bytes between frames are skipped.
 //! Not supported: Audio Data Interchange Format, profiles other than Low Complexity, and writing ADTS.
 //! Role: This file owns ADTS traversal, the decoder configuration it implies, and the streamed packet sound it builds.
 //
@@ -116,8 +116,9 @@ internal func elementaryConfig(bytes: [..] const u8)->Array!{u8} fail
     return lowComplexityConfig(header.rateIndex, header.channelIndex)
 }
 
-internal func matchesFileHeader(bytes: [..] const u8)->bool
+internal func matchesFileHeader(file: [..] const u8)->bool
 {
+    let bytes = file[Math.min(Mp3.audioStart(file), file.count) until]
     if bytes.count < 7 or bytes[0] != 0xFF or (bytes[1] & 0xF6) != 0xF0
     {
         return false
@@ -149,11 +150,65 @@ func lowComplexityConfig(rateIndex, channelIndex: u32)->Array!{u8}
     return result
 }
 
+private func hasSyncWord(bytes: [..] const u8)->bool => bytes[0] == 0xFF and (bytes[1] & 0xF6) == 0xF0
+
+// Finds the next frame at or after `start`, or returns the size of the file when none is left.
+//
+// The bits of a sync word also occur inside coded audio, so a frame counts only when another one of
+// the same shape, a tag, or the end of the file follows it.
+private func findFrame(source: *ByteSource, start: u64)->u64 fail
+{
+    let fileBytes = source.size()
+    var offset    = start
+    while fileBytes - offset >= 7
+    {
+        try source.seek(offset)
+        let bytes = try source.peek(Math.min(HeaderBytes, fileBytes - offset))
+        var scan  = 0_u64
+        while scan < bytes.count and bytes[scan] != 0xFF
+        {
+            scan += 1
+        }
+
+        if scan
+        {
+            offset += scan
+            continue
+        }
+
+        let header = catch readAdtsHeader(bytes) orelse AdtsHeader{}
+        var left   = fileBytes - offset
+        if header.frameBytes and header.frameBytes <= left
+        {
+            left -= header.frameBytes
+            if left < 7
+            {
+                return offset
+            }
+
+            try source.seek(offset + header.frameBytes)
+            let after = try source.peek(Math.min(HeaderBytes, left))
+            let next  = catch readAdtsHeader(after) orelse AdtsHeader{}
+            if (next.sampleRate == header.sampleRate and next.channels == header.channels) or
+               after[until 3] == cast([..] const u8, "TAG") or
+               after[until 3] == cast([..] const u8, "ID3")
+            {
+                return offset
+            }
+        }
+
+        offset += 1
+    }
+
+    return fileBytes
+}
+
 // Opens a native ADTS file as a streamed packet sound.
 //
 // The audio stays in the file: opening walks the frame headers to build the packet index every
 // voice then reads through. Each packet starts past the transport header, which is what the
-// codec expects and what a container would have stripped for it.
+// codec expects and what a container would have stripped for it. Joined recordings leave tags
+// between frames, and a recording taken from a broadcast can start inside one.
 internal func openFile(path: string)->SoundFile fail
 {
     var source    = try ByteSource.openFile(path)
@@ -163,22 +218,18 @@ internal func openFile(path: string)->SoundFile fail
         fail InvalidFormatError{"file carries no ADTS frame"}
     }
 
-    var packets: Array!{SoundPacket}
-    var config:  Array!{u8}
+    var packets:    Array!{SoundPacket}
+    var config:     Array!{u8}
     var byteOffset   = 0_u64
     var totalFrames  = 0_u64
     var sampleRate   = 0_u32
     var channelCount = 0_u32
     var windowStart  = 0_u64
-    var window       = try source.peek(Math.min(HeaderBytes, fileBytes))
+    var window:     [..] const u8 = []
+    var incomplete: bool
 
     for
     {
-        if byteOffset > fileBytes
-        {
-            break
-        }
-
         if fileBytes - byteOffset < 7
         {
             break
@@ -193,7 +244,16 @@ internal func openFile(path: string)->SoundFile fail
         }
 
         let offset = byteOffset - windowStart
-        let header = try readAdtsHeader(window[offset until offset + length])
+        let bytes  = window[offset until offset + length]
+        if not hasSyncWord(bytes)
+        {
+            let tagEnd = try Mp3.skipMetadata(ref source, byteOffset)
+            byteOffset = tagEnd != byteOffset ? tagEnd : try findFrame(ref source, byteOffset + 1)
+            window     = []
+            continue
+        }
+
+        let header = try readAdtsHeader(bytes)
         if header.blocks != 1
         {
             fail UnsupportedFormatError{"ADTS frames with multiple raw data blocks are not supported"}
@@ -201,6 +261,7 @@ internal func openFile(path: string)->SoundFile fail
 
         if header.frameBytes > fileBytes - byteOffset
         {
+            incomplete = true
             break
         }
 
@@ -212,6 +273,7 @@ internal func openFile(path: string)->SoundFile fail
         }
         else if header.sampleRate != sampleRate or header.channels != channelCount
         {
+            incomplete = true
             break
         }
 
@@ -245,11 +307,13 @@ internal func openFile(path: string)->SoundFile fail
     }
 
     source.close()
-    return try SoundFile.openPacketStream(path,
-                                          .AacLc,
-                                          sampleRate,
-                                          channelCount,
-                                          totalFrames,
-                                          packets.toSlice(),
-                                          config.toSlice())
+    var result = try SoundFile.openPacketStream(path,
+                                                .AacLc,
+                                                sampleRate,
+                                                channelCount,
+                                                totalFrames,
+                                                packets.toSlice(),
+                                                config.toSlice())
+    result.incomplete = incomplete
+    return result
 }

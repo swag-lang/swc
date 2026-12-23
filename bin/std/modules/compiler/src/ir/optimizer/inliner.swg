@@ -6,6 +6,8 @@ using Core
 struct CallOrder
 {
     order:       Array!{u32}
+    cycles:      Array!{u32}     // Where the functions that reach each other start in `order`, then its end
+    cycleOf:     Array!{u32}     // Index in `cycles` for each function
     isRecursive: Array!{bool}
 
     private
@@ -13,8 +15,6 @@ struct CallOrder
         callers:   Array!{u32}     // Number of calls to each function, before any is replaced
         firstCall: Array!{u32}     // Where the calls of each function start in `calls`
         calls:     Array!{u32}
-        firstLink: Array!{u32}     // The same for `links`
-        links:     Array!{u32}     // The functions that each one calls or takes the address of
         number:    Array!{u32}     // Order of the visit of each function, or `NoValue`
         low:       Array!{u32}     // Earliest function each one reaches
         isOpen:    Array!{bool}
@@ -31,36 +31,33 @@ private struct Visit
 
 impl CallOrder
 {
-    // Reads the direct calls of `module`, and orders its functions as Tarjan does. Taking the address of
-    // a function counts as a call, since the one that does it can find out that it calls it.
-    mtd build(module: *const IrModule)
+    // Reads the direct calls of `module`, and orders its functions as Tarjan does.
+    //
+    // With `hasAddresses`, taking the address of a function counts as a call: the optimizer can find that
+    // it is one.
+    mtd build(module: *const IrModule, hasAddresses = false)
     {
         let count = module.functions.count
         reset(ref .callers, count, 0)
         .calls.clear()
         .firstCall.clear()
-        .links.clear()
-        .firstLink.clear()
         for ref function in module.functions
         {
             .firstCall.add(cast(u32, .calls.count))
-            .firstLink.add(cast(u32, .links.count))
-            for ref inst in function.code where inst.op == .Call or inst.op == .FuncAddress
+            for ref inst in function.code where inst.op == .Call or hasAddresses and inst.op == .FuncAddress
             {
-                .links.add(inst.a)
-                if inst.op == .Call
-                {
-                    .calls.add(inst.a)
-                    .callers[inst.a] += 1
-                }
+                .calls.add(inst.a)
+                .callers[inst.a] += 1
             }
         }
 
         .firstCall.add(cast(u32, .calls.count))
-        .firstLink.add(cast(u32, .links.count))
         .order.clear()
+        .cycles.clear()
+        .cycles.add(0)
         .open.clear()
         .visits.clear()
+        reset(ref .cycleOf, count, 0)
         reset(ref .isRecursive, count, false)
         reset(ref .number, count, NoValue)
         reset(ref .low, count, 0)
@@ -76,6 +73,9 @@ impl CallOrder
             }
         }
     }
+
+    // Returns the functions that `function` calls.
+    mtd const callsOf(function: u32)->[..] const u32 => .calls.toSlice()[.firstCall[function] until .firstCall[function + 1]]
 }
 
 private impl CallOrder
@@ -87,7 +87,7 @@ private impl CallOrder
         .isOpen[function] = true
         deref clock       += 1
         .open.add(function)
-        .visits.add(Visit{function, .firstLink[function]})
+        .visits.add(Visit{function, .firstCall[function]})
     }
 
     // Follows one link of the function being visited, or ends its visit.
@@ -95,9 +95,9 @@ private impl CallOrder
     {
         let visit    = .visits.backPtr()
         let function = visit.function
-        if visit.link != .firstLink[function + 1]
+        if visit.link != .firstCall[function + 1]
         {
-            let callee = .links[visit.link]
+            let callee = .calls[visit.link]
             visit.link += 1
             if .number[callee] == NoValue
             {
@@ -134,6 +134,7 @@ private impl CallOrder
             let member = .open.popBack()
             .isOpen[member] = false
             .order.add(member)
+            .cycleOf[member] = cast(u32, .cycles.count - 1)
             if isCycle
             {
                 .isRecursive[member] = true
@@ -144,12 +145,14 @@ private impl CallOrder
                 break
             }
         }
+
+        .cycles.add(cast(u32, .order.count))
     }
 }
 
 // Replaces the calls to small functions by their code.
 //
-// Callees must be optimized before their callers, which [[Compiler.CallOrder]] gives. What comes
+// Callees must be optimized before their callers, which [[Compiler.FunctionQueue]] ensures. What comes
 // from a callee takes the position of the call, the only one that belongs to the source of the
 // caller. What can stop the program keeps its own, so that a stop is reported where it happens.
 struct Inliner
@@ -194,7 +197,9 @@ private const MinFolded       = 4       // Instructions that they must remove
 impl Inliner
 {
     // Replaces calls of function `index`, and tells whether there was one.
-    mtd run(module: *IrModule, index: u32, calls: *const CallOrder)->bool
+    //
+    // `calls` holds the direct calls of the module, and `links` the functions whose address is taken too.
+    mtd run(module: *IrModule, index: u32, calls, links: *const CallOrder)->bool
     {
         let function = ref module.functions[index]
         if calls.firstCall[index] == calls.firstCall[index + 1]
@@ -206,7 +211,7 @@ impl Inliner
         .asked    = Swag.max(function.code.count, MinAskedBudget)
         .folded   = Swag.max(function.code.count, MinFoldedBudget)
         .isCopied = false
-        if not .chooseCalls(module, function, index, calls)
+        if not .chooseCalls(module, function, index, calls, links)
         {
             return false
         }
@@ -217,7 +222,7 @@ impl Inliner
         if .bringsCalls
         {
             .isCopied = true
-            if .chooseCalls(module, function, index, calls)
+            if .chooseCalls(module, function, index, calls, links)
             {
                 .replaceCalls(module, function)
             }
@@ -227,14 +232,14 @@ impl Inliner
     }
 
     // Does the same for the calls of function `index` that were found since, and the other ones left.
-    mtd runAgain(module: *IrModule, index: u32, calls: *const CallOrder)->bool
+    mtd runAgain(module: *IrModule, index: u32, calls, links: *const CallOrder)->bool
     {
         let function = ref module.functions[index]
         .budget   = Swag.max(function.code.count, MinGrowthBudget)
         .asked    = Swag.max(function.code.count, MinAskedBudget)
         .folded   = Swag.max(function.code.count, MinFoldedBudget)
         .isCopied = true
-        if not .chooseCalls(module, function, index, calls)
+        if not .chooseCalls(module, function, index, calls, links)
         {
             return false
         }
@@ -395,7 +400,7 @@ private impl Inliner
     }
 
     // Selects the calls to replace, and numbers the blocks as they will be afterwards.
-    mtd chooseCalls(module: *IrModule, function: *IrFunction, index: u32, calls: *const CallOrder)->bool
+    mtd chooseCalls(module: *IrModule, function: *IrFunction, index: u32, calls, links: *const CallOrder)->bool
     {
         .newIndex.clear()
         .chosen.clear()
@@ -416,12 +421,14 @@ private impl Inliner
                 let callee = ref module.functions[target]
                 let size   = callee.code.count
 
-                // Nothing tells how many times a call that comes from a copy is in the program.
+                // Nothing tells how many times a call that comes from a copy is in the program. Such a call can
+                // name a function of the same cycle that another thread is changing.
                 let callers = .isCopied ? 2_u32 : calls.callers[target]
                 let isFit   = size <= sizeLimitOf(callee, callers, depth > 0)
                 var chosen  = target != index and
                              not calls.isRecursive[target] and
                              not callee.isKept and
+                             (not .isCopied or links.cycleOf[target] != links.cycleOf[index]) and
                              sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
                              (isFit or (depth > 0 and size <= MaxFoldedSize)) and
                              (function.isStrictFloat or not needsStrictFloat(callee))

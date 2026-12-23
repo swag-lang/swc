@@ -62,6 +62,7 @@ struct Renderer
     frameSlot:              u32                      // Slot of the last frame.
     lastMeasure:            FrameMeasure             // The frame the profiler published last, once the last frame joined.
     dropRetainedShadows:    bool                     // Whether the next frame draws the shadows it would retain again.
+    worldBounds:            WorldBounds              // What the instances of the last lit world take.
     deviceThread:           maybe *Swag.Executor     // Runs the device jobs of a frame; null for the thread that renders.
     viewPreparation:        ViewPreparation          // What the preparation of the view being drawn hands to its passes.
     viewPasses:             maybe *ViewPasses        // The passes of the view being drawn, once a view was.

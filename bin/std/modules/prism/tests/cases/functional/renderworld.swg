@@ -816,3 +816,52 @@ func changedSince(world: *const RenderWorld, cursor: ChangeCursor)->Array!{u32}
         Swag.require(live == (node == 1 ? 4_u32 : 3))
     }
 }
+
+// The box of the world holds the box of every instance exactly, and the one kept while the world
+// stands still follows every change.
+#test
+{
+    func requireBounds(world: *const RenderWorld, kept: *WorldBounds)
+    {
+        var expected: Bounds
+        for box in world.boxes
+        {
+            expected.add(box.toBounds())
+        }
+
+        let result = world.bounds()
+        Swag.require(result.min == expected.min and result.max == expected.max)
+        let held = kept.of(world)
+        Swag.require(held.min == expected.min and held.max == expected.max)
+    }
+
+    var world: RenderWorld
+    var kept:  WorldBounds
+    requireBounds(ref world, ref kept)
+
+    var scene = hierarchy()
+    world.extract(ref scene)
+    requireBounds(ref world, ref kept)
+
+    var handles: Array!{InstanceHandle}
+    for index in 9
+    {
+        let place = Vector3{cast(f32, index) * 3.7 - 11, cast(f32, index % 4) * -2.3, cast(f32, index % 3) * 5.1}
+        handles.add(world.add(0, Matrix4x4.createTranslation(place)))
+        requireBounds(ref world, ref kept)
+    }
+
+    world.setTransform(handles[4], Matrix4x4.createTranslation({0, 90, 0}))
+    requireBounds(ref world, ref kept)
+    world.setLocalBounds(handles[8], Bounds{{-40, 0, 0}, {-30, 1, 1}})
+    requireBounds(ref world, ref kept)
+    world.setLocalBounds(handles[2], Bounds{})
+    requireBounds(ref world, ref kept)
+    world.remove(handles[4])
+    requireBounds(ref world, ref kept)
+
+    var other = world
+    requireBounds(ref other, ref kept)
+    world.clear()
+    requireBounds(ref world, ref kept)
+}

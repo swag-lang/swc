@@ -273,7 +273,7 @@ internal impl Renderer
             }
 
             let mark = profiler.beginJob("lighting bounds")
-            deref bounds = world.bounds()
+            deref bounds = renderer.worldBounds.of(world)
             profiler.endJob(mark)
         }
 

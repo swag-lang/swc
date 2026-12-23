@@ -204,6 +204,12 @@ func lowerFunction(program: *Program, index: u32)
         return
     }
 
+    if info.kind == .Entry
+    {
+        lowerEntry(program, index)
+        return
+    }
+
     program.depth += DeclarationWeight
     defer program.depth -= DeclarationWeight
     if program.depth > DepthLimit

@@ -640,6 +640,12 @@ private impl Interpreter
             return .HostMissing
         }
 
+        let known = host.isIndirect ? .functionAt(cast(u64, address)) : NoValue
+        if known != NoValue
+        {
+            return .callWords(known, arguments, count)
+        }
+
         // The address of an interpreted function means nothing outside of the interpreter.
         let params = rangeOf(ref .paramTypes, host.firstParam, host.paramCount)
         for i in count where params[i] == .I64 and .functionAt(arguments[i]) != NoValue
@@ -657,12 +663,39 @@ private impl Interpreter
         return callNative(address, host.returnType, host.words, params, arguments, result) ? .Finished : .HostMissing
     }
 
+    // Runs a function that returns the address of two words, and copies them at the address that is the last argument.
+    // The one before is that of the function, which can take fewer arguments.
+    mtd callWords(index: u32, arguments: [*] const u64, count: u64)->InterpreterStatus
+    {
+        let params = cast(u64, .decoder.functions[index].params)
+        if params + 2 > count
+        {
+            return .BadCall
+        }
+
+        let result = .call(index, Swag.makeSlice(arguments, params))
+        if not result.isFinished()
+        {
+            return result.status
+        }
+
+        const WordsSize = 16_u64
+        let target = arguments[count - 1]
+        if .readable(result.value, WordsSize) == null or .readable(target, WordsSize) == null
+        {
+            return .BadAddress
+        }
+
+        Memory.copy(cast([*] u8, target), cast([*] const u8, result.value), WordsSize)
+        return .Finished
+    }
+
     // Runs `entry`, whose arguments are in `firstRegisters`, until it returns.
     //
     // The state of the running function lives in locals and its callers wait in `frames`.
     mtd run(entry: u32, firstRegisters: [*] u64)->InterpreterResult
     {
-        let functions     = .decoder.functions.storage()
+        var functions     = .decoder.functions.storage()
         let frames        = unwrap .frames
         let firstDepth    = .depth
         let memoryStart   = .addressAt(0)
@@ -672,7 +705,8 @@ private impl Interpreter
 
         // Decoding a function can move them.
         var code: [*] const ByteInst = .decoder.code.storage()
-        var lists = .decoder.lists.storage()
+        var lists  = .decoder.lists.storage()
+        var before = cast(u64, code)
 
         var function  = entry
         var inst      = code + functions[entry].code
@@ -775,6 +809,22 @@ private impl Interpreter
             }
         }
 
+        // Gives the callers the code where it is now, which decoding a function can move.
+        #[Swag.Mixin]
+        func follow()
+        {
+            let now = cast(u64, code)
+            if now != before
+            {
+                for i in firstDepth until depth
+                {
+                    frames[i].code = code + (cast(u64, frames[i].code) - before) / #sizeof(ByteInst)
+                }
+
+                before = now
+            }
+        }
+
         // The function to call, and the registers of its arguments.
         var callee = 0_u32
         var list   = lists
@@ -833,8 +883,17 @@ private impl Interpreter
                 .depth       = depth
                 .stackTop    = stack + caller.frame - memoryStart
                 .registerTop = cast(u64, arguments + count - registerStart)
-                status       = .callHost(callee, arguments, ref registers[inst.d])
-                budget       = .budget
+                let at = inst - code
+                status = .callHost(callee, arguments, ref registers[inst.d])
+                budget = .budget
+
+                // A function of the program can have run, and been decoded.
+                functions = .decoder.functions.storage()
+                code      = .decoder.code.storage()
+                lists     = .decoder.lists.storage()
+                follow()
+                inst      = code + at
+                stoppedAt = inst
             }
 
             if status != .Finished
@@ -1528,15 +1587,11 @@ private impl Interpreter
                 return .stop(reason, stoppedAt, function)
 
             case .Decode:
-                let before = cast(u64, code)
                 .decoder.decodeFunction(function)
-                code = .decoder.code.storage()
-                for i in firstDepth until depth
-                {
-                    frames[i].code = code + (cast(u64, frames[i].code) - before) / #sizeof(ByteInst)
-                }
-
-                lists  = .decoder.lists.storage()
+                functions = .decoder.functions.storage()
+                code      = .decoder.code.storage()
+                lists     = .decoder.lists.storage()
+                follow()
                 inst   = code + functions[function].code - 1
                 budget -= functions[function].count
                 if budget < 0

@@ -1063,7 +1063,7 @@ private func shift(body: *Body, isLeft: bool, modifiers: u16, left, right: Opera
             var bits = 0_u64
             discard foldShift(kind, isLeft, value.bits, amount.magnitude, false, wraps, ref bits)
             var result = Operand.constant(value.type, bits)
-            result.count = kind == .IntegerLiteral ? bits >> 63 : 0
+            result.count = kind == .IntegerLiteral and value.count != 0 ? bits >> 63 : 0
             return result
         }
     }

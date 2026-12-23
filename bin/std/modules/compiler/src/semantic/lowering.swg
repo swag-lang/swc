@@ -611,7 +611,7 @@ internal impl Lowering
                 result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
             case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset,
-                 .View, .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:
+                 .View, .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields, .Entry:
                 break
             }
         }

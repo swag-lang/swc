@@ -1943,6 +1943,7 @@ private impl Emitter
                 .load(isFloat(.typeOf(inst.a)) ? Xmm0 : Rax, inst.a)
             }
 
+            .loadWords()
             .emitEpilogue()
 
         case .Trap:
@@ -4242,6 +4243,34 @@ private impl Emitter
             else
             {
                 .asm.store(3, mem, ints ? Rdx : Rax)
+                ints += 1
+            }
+        }
+    }
+
+    // Puts the structure whose address is in `rax` in the two registers where C expects it.
+    mtd loadWords()
+    {
+        let words = .module.functions[.function].words
+        if words[0] == .Void
+        {
+            return
+        }
+
+        .asm.need(3 * MaxInstruction)
+        .asm.mov(true, R10, Rax)
+        var ints, floats: u8
+        for type, i in words
+        {
+            let mem = Mem{base: R10, disp: cast(s32, i * 8)}
+            if type == .F64
+            {
+                .asm.movFloat(true, Xmm0 + floats, memOperand(mem))
+                floats += 1
+            }
+            else
+            {
+                .asm.loadZero(3, ints ? Rdx : Rax, mem)
                 ints += 1
             }
         }

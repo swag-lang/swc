@@ -1377,6 +1377,30 @@ func boxValue(body: *Body, value: Operand, target: TypeId, node: NodeId, isArgum
     return result
 }
 
+// Returns whether the arguments that a `...` takes hold what a pointer points at rather than the pointer.
+//
+// It cannot write there, so it takes the value as its reader expects it. A type stays what it is.
+func isBoxedAsPointed(body: *Body, value: Operand)->bool
+{
+    if not value.isValue()
+    {
+        return false
+    }
+
+    let record = body.typeOf(value.type)
+    return record.kind == .Pointer and
+           cast(bool, record.flags & .Const) and
+           (not (record.flags & .Maybe) or cast(bool, value.flags & .Checked)) and
+           not isInfoPointer(body.program, value.type)
+}
+
+// Makes a dynamic value of what a pointer points at.
+func boxPointed(body: *Body, value: Operand, target: TypeId)->Operand
+{
+    let info = describe(body.program, body.typeOf(value.type).element)
+    return Operand.value(target, body.scalar(value), body.builder.compute(.GlobalAddress, .I64, imm: info))
+}
+
 // Returns the type of what a dynamic value known at compile time holds.
 func boxedType(program: *const Program, value: Operand)->TypeId
 {

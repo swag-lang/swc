@@ -436,6 +436,12 @@ private func lowerPrint(body: *Body, node: NodeId, value: Operand)
     }
 
     body.locate(node)
+    if isBoxedAsPointed(body, value)
+    {
+        lowerPrint(body, node, pointedBy(body, value, node))
+        return
+    }
+
     let family = body.kindOf(value.type)
     if family == .Any or isInfoPointer(body.program, value.type)
     {
@@ -452,7 +458,7 @@ private func lowerPrint(body: *Body, node: NodeId, value: Operand)
         return
     }
 
-    if family == .Enum or TypeTable.isAggregate(family) or family == .Slice
+    if family == .Enum or TypeTable.isAggregate(family) or family == .Slice or family == .Void
     {
         lowerPrint(body, node, body.program.stringOperand("?"))
         return

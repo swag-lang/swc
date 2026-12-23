@@ -123,18 +123,6 @@ math operations use `Core.Math`. The module design lives in
   path for the same geometry.
 - Related: std.softgpu.013
 
-### std.softgpu.015 — Execute ray queries
-
-- Evidence: 17 shaders of the same 740 use `GL_EXT_ray_query` (15 compute, 1 vertex and 1
-  fragment). The CPU device reports `rayQuery=false`, so the traced shadows, occlusion and
-  reflections have no deterministic reference.
-- Next: bind acceleration structures to a CPU one, and implement initialize, proceed, confirm,
-  terminate and the intersection getters. Look first at the ray code Prism already has on the
-  CPU.
-- Done when: hits, misses, any-hit candidates, masks, culling flags and instance transforms have
-  exact tests, and the traced passes have CPU goldens.
-- Related: std.softgpu.002
-
 ### std.softgpu.016 — Execute 8, 16 and 64-bit types and subgroups
 
 - Evidence: a language suite of 234 valid shaders has 78 that are refused. 21 of them need

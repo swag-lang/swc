@@ -274,9 +274,8 @@ internal impl CpuSlots
 // on it unchanged: it draws the shaders of the Vulkan device, compiled with the same prelude, and
 // reads the same bindless tables.
 //
-// The device has no mesh shaders, and has ray queries when [[Prism.CpuDeviceOptions.rayQuery]] asks for
-// them. It runs one queue: the three queue kinds
-// execute in submission order. [[Prism.IDevice.features]] says what it supports. Its timestamps
+// The device has no mesh shaders, and has ray queries when [[Prism.CpuDeviceOptions.rayQuery]] asks
+// for them. It runs one queue: the three queue kinds execute in submission order. [[Prism.IDevice.features]] says what it supports. Its timestamps
 // count `1000` nanoseconds per write, and its pipeline statistics read zero.
 #[Swag.ReflectPublic]
 struct CpuDevice

@@ -39,22 +39,23 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full)
 // Runs the passes on one function after the other, and keeps their memory in between.
 internal struct Optimizer
 {
-    calls:     CallOrder
-    evaluator: CallEvaluator
-    inliner:   Inliner
-    graph:     FlowGraph
-    cfg:       CfgSimplifier
-    slots:     SlotPromoter
-    forwarder: SlotForwarder
-    webs:      WebRenamer
-    numbers:   ValueNumbering
-    deadCode:  DeadCodeEliminator
-    recursion: RecursionRemover
-    ifs:       IfConverter
-    rotator:   LoopRotator
-    indices:   IndexSimplifier
-    mover:     LoopInvariantMover
-    copies:    CopyCoalescer
+    calls:      CallOrder
+    parameters: ParameterPropagator
+    evaluator:  CallEvaluator
+    inliner:    Inliner
+    graph:      FlowGraph
+    cfg:        CfgSimplifier
+    slots:      SlotPromoter
+    forwarder:  SlotForwarder
+    webs:       WebRenamer
+    numbers:    ValueNumbering
+    deadCode:   DeadCodeEliminator
+    recursion:  RecursionRemover
+    ifs:        IfConverter
+    rotator:    LoopRotator
+    indices:    IndexSimplifier
+    mover:      LoopInvariantMover
+    copies:     CopyCoalescer
 
     arguments: Array!{IrValue}
 }
@@ -66,6 +67,11 @@ internal impl Optimizer
     {
         .calls.build(module)
         .evaluator.start(module)
+        if level == .Full
+        {
+            .parameters.run(module, ref .calls)
+        }
+
         for function in .calls.order
         {
             .optimizeFunction(module, function, level)

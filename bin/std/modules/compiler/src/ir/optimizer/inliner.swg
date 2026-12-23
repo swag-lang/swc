@@ -10,6 +10,7 @@ struct CallOrder
 
     private
     {
+        callers:   Array!{u32}     // Number of calls to each function, before any is replaced
         firstCall: Array!{u32}     // Where the calls of each function start in `calls`
         calls:     Array!{u32}
         number:    Array!{u32}     // Order of the visit of each function, or `NoValue`
@@ -32,6 +33,7 @@ impl CallOrder
     mtd build(module: *const IrModule)
     {
         let count = module.functions.count
+        reset(ref .callers, count, 0)
         .calls.clear()
         .firstCall.clear()
         for ref function in module.functions
@@ -40,6 +42,7 @@ impl CallOrder
             for ref inst in function.code where inst.op == .Call
             {
                 .calls.add(inst.a)
+                .callers[inst.a] += 1
             }
         }
 
@@ -142,18 +145,21 @@ struct Inliner
 {
     private
     {
-        newIndex: Array!{u32}
-        code:     Array!{IrInst}
-        blocks:   Array!{IrBlock}
-        chosen:   Array!{bool}     // Tells which of the calls, in order, are replaced
-        original: IrFunction       // Copy of a function that is inserted in itself
-        liveness: CallLiveness
-        total:    RecursionTotal
-        shared:   u32 = NoValue     // Value of the callee that is one of the caller too
+        newIndex:  Array!{u32}
+        code:      Array!{IrInst}
+        blocks:    Array!{IrBlock}
+        chosen:    Array!{bool}     // Tells which of the calls, in order, are replaced
+        loopEdges: Array!{s32}      // Loops that start less those that end before each block
+        original:  IrFunction       // Copy of a function that is inserted in itself
+        liveness:  CallLiveness
+        total:     RecursionTotal
+        shared:    u32 = NoValue     // Value of the callee that is one of the caller too
     }
 }
 
 private const MaxCalleeSize   = 24      // Instructions
+private const MaxLoopSize     = 48      // Instructions of a function called in a loop
+private const MaxOnlySize     = 120     // Instructions of a function called in one place
 private const MaxCalleeSlots  = 128     // Bytes of stack variables
 private const MaxInlinedSize  = 400     // Instructions of a function that asks to be copied
 const MaxUnfoldedSize         = 160     // Instructions of a function that holds copies of itself
@@ -329,12 +335,15 @@ private impl Inliner
     {
         .newIndex.clear()
         .chosen.clear()
+        .findLoops(function)
         var budget = Swag.max(function.code.count, MinGrowthBudget)
         var asked  = Swag.max(function.code.count, MinAskedBudget)
         var count  = 0_u32
         var found  = false
-        for ref block in function.blocks
+        var depth  = 0_s32
+        for ref block, i in function.blocks
         {
+            depth += .loopEdges[i]
             .newIndex.add(count)
             count += 1
             for at in block.first until block.first + block.count where function.code[at].op == .Call
@@ -345,7 +354,8 @@ private impl Inliner
                 var chosen = target != index and
                              not calls.isRecursive[target] and
                              not callee.isKept and
-                             (isSmall(callee) or callee.isInlined and size <= MaxInlinedSize)
+                             sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
+                             size <= sizeLimitOf(callee, calls.callers[target], depth > 0)
                 if chosen and size > AlwaysInlined
                 {
                     let left = callee.isInlined ? ref asked : ref budget
@@ -366,6 +376,28 @@ private impl Inliner
         }
 
         return found
+    }
+
+    // Finds the blocks between the start of a loop and its last jump back: a front end writes them in
+    // the order of the source.
+    mtd findLoops(function: *IrFunction)
+    {
+        reset(ref .loopEdges, function.blocks.count + 1, 0)
+        for ref block, i in function.blocks
+        {
+            let last = ref function.code[block.first + block.count - 1]
+            if (last.op == .Jump or last.op == .Branch) and last.a <= i
+            {
+                .loopEdges[last.a] += 1
+                .loopEdges[i + 1]  -= 1
+            }
+
+            if last.op == .Branch and last.b <= i
+            {
+                .loopEdges[last.b] += 1
+                .loopEdges[i + 1]  -= 1
+            }
+        }
     }
 
     // Ends the block that starts at `first` where `call` is, then adds the blocks of `callee`. What
@@ -470,9 +502,21 @@ private impl Inliner
 
 private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call and inst.a == index
 
-private func isSmall(callee: *const IrFunction)->bool
+// Returns how many instructions a function can have to be copied in place of one of its calls.
+private func sizeLimitOf(callee: *const IrFunction, callers: u32, isInLoop: bool)->u64
 {
-    return callee.code.count <= MaxCalleeSize and sizeOfSlots(callee) <= MaxCalleeSlots
+    if callee.isInlined
+    {
+        return MaxInlinedSize
+    }
+
+    // The copy of the only call replaces the function.
+    if callee.isLocal and callers == 1
+    {
+        return MaxOnlySize
+    }
+
+    return isInLoop ? MaxLoopSize : MaxCalleeSize
 }
 
 private func sizeOfSlots(function: *const IrFunction)->u64

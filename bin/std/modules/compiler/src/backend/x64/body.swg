@@ -862,6 +862,14 @@ private impl Body
         return info.defs == 1 and info.lastDef ? ref .insts[info.lastDef - 1] : null
     }
 
+    // Returns the instruction that computed `value` for the one being optimized, or null when it is not
+    // known. Another instruction can compute the same value in another block.
+    mtd latestDef(value: u32)->maybe *Inst
+    {
+        let info = ref .values[value]
+        return info.lastDef > .first ? ref .insts[info.lastDef - 1] : .onlyDef(value)
+    }
+
     // Returns whether `value` still holds what it held at position `since`.
     mtd isStable(value: u32, since: u32)->bool
     {
@@ -1461,9 +1469,10 @@ private impl Body
             return false
         }
 
-        let def   = .onlyDef(address.base)
+        let def   = .latestDef(address.base)
         let since = .values[address.base].lastDef
-        let uses  = .values[address.base].uses
+        let defs  = Math.max(.values[address.base].defs, 1)
+        let uses  = (.values[address.base].uses + defs - 1) / defs     // Of each computation
         if not def or def.type != .I64
         {
             return false
@@ -1487,7 +1496,7 @@ private impl Body
 
             if inner.kind == .Data
             {
-                .dataBase = hasIndex ? NoValue : address.base
+                .dataBase = hasIndex or defs > 1 ? NoValue : address.base
             }
 
             address.kind = inner.kind
@@ -1569,7 +1578,7 @@ private impl Body
             return false
         }
 
-        let def   = .onlyDef(address.index)
+        let def   = .latestDef(address.index)
         let since = .values[address.index].lastDef
         if not def or def.type != .I64
         {

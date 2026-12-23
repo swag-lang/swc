@@ -80,7 +80,7 @@ The C++ JIT page allocator and `bin/runtime`'s `__hostPage*` hooks have separate
 | Runtime monotonic clock and hardware features | `bin/runtime/os.win32.swg`, `__hostMonotonic*`, `__hostHasAvx2` | CLOCK_MONOTONIC and glibc CPU feature queries pass JIT probes |
 | Runtime arguments, byte output, native library loading and termination | `bin/runtime/os.win32.swg`, `bin/runtime/commandline.swg`, `__osCommandLine`, `__printString`, `__loaddll`, `__exit*` | Native argc/argv preserves empty values, spaces, quotes, backslashes and UTF-8 across shared imports; dynamically loaded modules retain argument bytes and order through unload; JIT libc termination calls report compiler diagnostics |
 | Runtime test fault recovery, stack capture, image and debug-section access | `bin/runtime/os.win32.swg`, `__hostTest*`, `__hostCatchCall`, `__hostResume`, `__captureStack`, `__host*DebugSection` | Linux signal recovery passes JIT and native ELF probes, including stack overflow, captured-error cleanup and prior-handler restoration; PE and ELF share LZ4 runtime symbol tables with delta-encoded entries. PE also reads legacy LZNT1 tables. Linked ELF runtime symbol tables resolve native frames across executable, static and shared modules; stripped images retain ordinary panic reporting. Bootstrap JIT and native probes cover empty/bounded destinations, extreme skip counts, ordered frames and addresses without loader-owned images |
-| Runtime hosted math | `bin/runtime/os.win32.swg`, UCRT imports | glibc/libm bindings execute through System V; GNU ELF linking supplies libc and libm |
+| Runtime math | `bin/runtime/math*.swg`, shared by every host | The same Swag code computes `Swag.sin` to `Swag.pow` on both hosts, at compile time and at runtime; no C math library is imported |
 | Standard raw Linux ABI | `bin/std/modules/linux` | glibc descriptors, filesystem, inotify/poll, spawn/wait/signals, mappings, entropy, secure-clear, loader and clock declarations; isolated and cross-module calls pass in JIT and native ELF |
 | Scope QOI worker confinement | `bin/apps/modules/swagscope/src/viewers/image/worker.sandbox.linux.swg` | The private Linux x86-64 worker checks its inherited anonymous pipes, closes other descriptors and sets resource limits and a seccomp filter before reading input. Its request protocol asks the parent for bounded byte ranges and returns RGBA pixels. |
 | Core directories, files, streams, mappings, metadata, paths and watches | `bin/std/modules/core/src/filesystem/*.win32.swg` | Streams/mappings, directories, statx metadata, POSIX opening/sharing and inotify watches implemented. Mount-namespace directory roots, mount-ID-based remote filesystem classification, available-space queries, regular-file version queries that follow symbolic links, and a borrowed FileStream descriptor are available. SCC range reads, discontinuous ByteSource reads and ByteSink patches use `pread` and `pwrite` with explicit offsets. FileStream writes batches of byte buckets with `writev` and resumes partial transfers. New SCC files use sparse zero padding for large alignment gaps, including an explicit final file extension when needed. Descriptor ownership, filesystem-space, split-pipe and signaled blocked-read/large-write cases pass JIT/native. Public filesystem (9), mapped memory (2), watcher (10 plus kernel-queue overflow stress) and 44 broader common cases pass JIT/native; other interrupted I/O and permission races remain |
@@ -107,7 +107,7 @@ interop remains deliberately Windows-only; it does not need a Linux implementati
 
 The `bin/runtime/os.linux*.swg` bootstrap executes guarded compile-time code and host-boundary
 probes for glibc TLS, thread cleanup, futex synchronization, page reservations, process anchors,
-monotonic clocks, procfs pressure, libm and argument vectors. C declarations and callbacks resolve
+monotonic clocks, procfs pressure and argument vectors. C declarations and callbacks resolve
 the ABI of their own compilation, including a Linux compiler instance inside a Windows-targeted
 process. Compiler-owned pthread callbacks retire before JIT code is unmapped; both compiler
 builds pass teardown and joined-thread probes. Native ELF startup, exact argument vectors,
@@ -121,11 +121,11 @@ architectures and freestanding builds have no validated target contract yet.
 
 | Target | C/math libraries | Thread and loader interfaces | Current link support |
 | --- | --- | --- | --- |
-| Windows x86-64 | UCRT (`ucrtbase` at runtime, `ucrt` link input) | Kernel32 and the existing Windows host imports | Windows toolchain discovery, COFF and PE |
-| GNU/Linux x86-64 | glibc (`libc.so.6`) and libm (`libm.so.6`, `-lm`) | POSIX threads (`-pthread`) and `dlopen`/`dlsym` (`-ldl` for toolchain compatibility) | System V JIT execution; internally linked ELF executables, shared objects and GNU static archives without a C compiler or external linker, with CRT startup, `-lc -lm -ldl -pthread` |
+| Windows x86-64 | None required by the runtime; the UCRT when a module or a static archive asks for it | Kernel32 and the existing Windows host imports | Windows toolchain discovery, COFF and PE |
+| GNU/Linux x86-64 | glibc (`libc.so.6`); libm (`libm.so.6`, `-lm`) only when a module imports it | POSIX threads (`-pthread`) and `dlopen`/`dlsym` (`-ldl` for toolchain compatibility) | System V JIT execution; internally linked ELF executables, shared objects and GNU static archives without a C compiler or external linker, with CRT startup, `-lc -lm -ldl -pthread` |
 | Freestanding | No selected contract | No implicit hosted services | Not implemented |
 
 Modern glibc integrates pthread and dl symbols into libc; keeping the toolchain flags does not
 mean shipping private copies of those libraries. The Linux C++ host-test launcher currently uses
 libc/libstdc++, `-pthread` and `-ldl`, with the C++ toolchain supplying its own startup objects.
-Linux runtime math should use the host libm before considering a separately owned implementation.
+Runtime math needs no library: `bin/runtime/math.swg` returns the same bits on every target.

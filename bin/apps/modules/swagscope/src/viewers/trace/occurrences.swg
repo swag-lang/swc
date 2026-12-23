@@ -5,11 +5,26 @@ using Core, Gui, Pixel
 
 struct OccurrenceFilters
 {
-    selectedTracks, measuredRange: bool
-    minDurationUs:                 f64
-    maxDurationUs:                 f64 = Swag.F64.Max
-    argumentKey, argumentValue:    String
-    replacePredicates:             bool
+    #[CommandLine.ArgParams(help: "Keep only the selected tracks.")]
+    selectedTracks: bool
+
+    #[CommandLine.ArgParams(help: "Keep only the measured interval.")]
+    measuredRange: bool
+
+    #[CommandLine.ArgParams(help: "Shortest duration to keep, in microseconds.")]
+    minDurationUs: f64
+
+    #[CommandLine.ArgParams(help: "Longest duration to keep, in microseconds.")]
+    maxDurationUs: f64 = Swag.F64.Max
+
+    #[CommandLine.ArgParams(help: "Name of an argument the event must have.")]
+    argumentKey: String
+
+    #[CommandLine.ArgParams(help: "Value that argument must have.")]
+    argumentValue: String
+
+    #[CommandLine.ArgParams(help: "Drop the filters in force before these.")]
+    replacePredicates: bool
 }
 
 struct Occurrence

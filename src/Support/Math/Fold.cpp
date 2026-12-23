@@ -383,6 +383,13 @@ namespace Math
                 outResult.add(third);
                 return FoldStatus::Ok;
 
+            case FoldIntrinsicTernaryFloatOp::FusedMulAdd:
+                if (first.bitWidth() == 32)
+                    outResult = ApFloat(std::fma(first.asFloat(), second.asFloat(), third.asFloat()));
+                else
+                    outResult = ApFloat(std::fma(first.asDouble(), second.asDouble(), third.asDouble()));
+                return FoldStatus::Ok;
+
             default:
                 return FoldStatus::Unsupported;
         }

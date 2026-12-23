@@ -59,6 +59,7 @@ needs 'typeinfo' and cannot exist in the bootstrap.
 | 'Inline()' | Require inlining |
 | 'NoInline()' | Ask the backend not to inline |
 | 'Optimize(level: bool)' | Enable or disable optimized code generation |
+| 'StrictFloat()' | Ignore the floating-point permissions of the build |
 
 'PrintAst' and 'PrintMicro' are development aids: they write compiler output and
 should not be used for program logic.
@@ -70,6 +71,17 @@ removing 'Inline'. Remove the attribute or make the body exportable, for example
 by exposing a helper it calls. A reference to a hidden member of an opaque type
 also prevents export. Intrinsics such as assertions, context access, and atomic
 operations do not prevent a body from being exposed.
+
+A build configuration may let the optimizer assume that no NaN, infinity or negative
+zero occurs, and merge a multiplication with an addition. 'StrictFloat' withdraws those
+permissions in a function, a block or a file: the results then depend neither on the
+configuration nor on the optimizer. The policy of a function applies to the bodies inlined
+in it, so add 'NoInline' to a function that must keep its own.
+
+```swag
+#[Swag.StrictFloat, Swag.NoInline]
+func isNan(value: f64)->bool => value != value
+```
 
 # Testing
 

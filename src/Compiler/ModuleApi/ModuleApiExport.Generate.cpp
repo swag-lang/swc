@@ -1326,7 +1326,7 @@ namespace
 
         // A source annotation can understate what the body actually does. Once the body
         // disappears, only its completed, merged summary may become the importer's contract.
-        static constexpr std::string_view BODY_ATTRIBUTES[] = {"Inline", "NoInline", "Safety", "Sanity", "Optimize", "Warning", "BorrowSummary"};
+        static constexpr std::string_view BODY_ATTRIBUTES[] = {"Inline", "NoInline", "Safety", "Sanity", "Optimize", "StrictFloat", "Warning", "BorrowSummary"};
 
         removeModuleApiAttributes(ctx, prefix, BODY_ATTRIBUTES);
         trimTrailingModuleApiDeclarationSeparator(prefix);

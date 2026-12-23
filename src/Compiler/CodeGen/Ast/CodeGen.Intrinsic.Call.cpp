@@ -1808,7 +1808,7 @@ namespace
         return Result::Continue;
     }
 
-    Result codeGenMulAdd(CodeGen& codeGen, const AstIntrinsicCallExpr& node)
+    Result codeGenMulAdd(CodeGen& codeGen, const AstIntrinsicCallExpr& node, const MicroOp op)
     {
         const auto children = codeGen.ast().nodeRefs(node.spanChildrenRef);
         SWC_ASSERT(children.size() == 3);
@@ -1831,7 +1831,7 @@ namespace
         CodeGenNodePayload& resultPayload = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
         resultPayload.reg                 = codeGen.nextVirtualRegisterForType(resultTypeRef, resultType);
         builder.emitLoadRegReg(resultPayload.reg, aReg, opBits);
-        builder.emitOpTernaryRegRegReg(resultPayload.reg, bReg, cReg, MicroOp::MultiplyAdd, opBits);
+        builder.emitOpTernaryRegRegReg(resultPayload.reg, bReg, cReg, op, opBits);
         return Result::Continue;
     }
 
@@ -3017,6 +3017,11 @@ namespace
                 break;
 
             case TokenId::IntrinsicMulAdd:
+                op       = laneBits == 32 ? MicroOp::VecMultiplyAddF32 : MicroOp::VecMultiplyAddF64;
+                isMulAdd = true;
+                break;
+            case TokenId::IntrinsicFusedMulAdd:
+                op       = laneBits == 32 ? MicroOp::VecProductAddF32 : MicroOp::VecProductAddF64;
                 isMulAdd = true;
                 break;
 
@@ -3178,8 +3183,6 @@ namespace
             const MicroReg aReg = loadArg(0);
             const MicroReg bReg = loadArg(1);
             const MicroReg cReg = loadArg(2);
-            if (tokId == TokenId::IntrinsicMulAdd)
-                op = laneBits == 32 ? MicroOp::VecMultiplyAddF32 : MicroOp::VecMultiplyAddF64;
             builder.emitLoadRegReg(resultPayload.reg, aReg, vectorBits);
             builder.emitOpTernaryRegRegReg(resultPayload.reg, bReg, cReg, op, vectorBits);
             outHandled = true;
@@ -3338,7 +3341,9 @@ Result AstIntrinsicCallExpr::codeGenPostNode(CodeGen& codeGen) const
             return codeGenBitCount(codeGen, *this, BitCountKind::Lz);
 
         case TokenId::IntrinsicMulAdd:
-            return codeGenMulAdd(codeGen, *this);
+            return codeGenMulAdd(codeGen, *this, MicroOp::MultiplyAdd);
+        case TokenId::IntrinsicFusedMulAdd:
+            return codeGenMulAdd(codeGen, *this, MicroOp::FloatProductAdd);
         case TokenId::IntrinsicMulWide:
             return codeGenMulWide(codeGen, *this);
 

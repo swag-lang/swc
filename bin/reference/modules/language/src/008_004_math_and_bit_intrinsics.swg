@@ -74,4 +74,31 @@ rounding operations for 'f32' and 'f64'. Results keep the input precision.
 /**
 The complete family is indexed in the keyword chapter. Domain checks such as a
 negative square root depend on the active safety and sanity configuration.
+
+The runtime computes 'Swag.sin' to 'Swag.pow' itself instead of calling the C library of the
+platform. A call returns the same bits on every host, in every build configuration, and in a
+constant expression. An 'f64' result is less than one unit in the last place away from the
+exact value.
 */
+#test
+{
+    const Folded = Swag.exp(1.5_f64)
+
+    var x = 1.5_f64
+    Swag.require(Swag.exp(x) == Folded)
+}
+
+/**
+# Multiplication and Addition
+
+'Swag.mulAdd' rounds the product, then the sum. 'Swag.fusedMulAdd' keeps the exact product
+and rounds once. The rounding error of a product is therefore one operation away.
+*/
+#test
+{
+    const A = 1.000000007450580596923828125_f64
+    const B = 0.999999992549419403076171875_f64
+
+    Swag.require(Swag.mulAdd(A, B, -1.0) == 0)
+    Swag.require(Swag.fusedMulAdd(A, B, -1.0) == -5.551115123125783e-17)
+}

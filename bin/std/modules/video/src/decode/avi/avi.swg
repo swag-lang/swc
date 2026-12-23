@@ -1,5 +1,5 @@
 //! Format: Audio Video Interleave (AVI/RIFF) decoder component.
-//! Supported: Motion JPEG, MPEG-4 Part 2, start-code-delimited H.264, H.265, MPEG-1 and MPEG-2, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
+//! Supported: Motion JPEG, MPEG-4 Part 2, start-code-delimited H.264, H.265, MPEG-1 and MPEG-2, VP8, VP9, AV1, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
 //! 16-bit RGB565 under BI_BITFIELDS. Also reads 24-/32-bit RGB video, integer PCM, and MPEG Layer II and III
 //! audio with complete frames in each AVI chunk, plus classic idx1 and OpenDML indexes across RIFF AVIX continuations.
 //! Not supported: RGB BI_BITFIELDS masks other than RGB555 and RGB565, or other video codecs.
@@ -666,7 +666,7 @@ struct Decoder
         isJpeg:          bool                   // Whether frames are complete JPEG images.
         isCoded:         bool                   // Whether frames are planes of an MPEG-4 Part 2 stream.
         isElementary:    bool                   // Whether `track` holds the pictures.
-        track:           ElementaryTrack        // Pictures of the codecs that mark their units with start codes.
+        track:           ElementaryTrack        // Pictures of the codecs that tell where they start.
         slotRate:        FrameRate              // Rate of the slots, some of which can lack a picture.
         pictureOnly:     bool                   // Whether the reader opens without sound tracks.
         isRgb565:        bool                   // Whether uncompressed rows use explicit RGB565 masks.
@@ -718,7 +718,7 @@ impl IDecoder for Decoder
         }
         else if .isElementary
         {
-            try .track.open(source, .frames.toSlice())
+            try .track.open(source, .frames.toSlice(), .info.width, .info.height)
             .frames.free()
             try .describeElementaryPictures()
         }
@@ -1689,6 +1689,9 @@ private impl Decoder
         {
         case .Avc:  .info.codecName = "H.264 / AVC"
         case .Hevc: .info.codecName = "H.265 / HEVC"
+        case .Vp8:  .info.codecName = "VP8"
+        case .Vp9:  .info.codecName = "VP9"
+        case .Av1:  .info.codecName = "AV1"
         default:    .info.codecName = Mpeg2.codecName(video.mpeg2.decoder.sequence.isMpeg1)
         }
 

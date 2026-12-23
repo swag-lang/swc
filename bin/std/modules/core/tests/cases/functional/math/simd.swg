@@ -171,6 +171,7 @@ const CoreSimdS64Min = -9_223_372_036_854_775_807_s64 - 1
     Swag.require(Math.ceil(Simd.splat(1.5_f32))[0] == 2)
     Swag.require(Math.trunc(Simd.splat(-1.5_f64))[0] == -1)
     Swag.require(Math.mulAdd(x, x, x)[1] == 20)
+    Swag.require(Math.fma(x, x, x)[1] == 20)
 
     let lo = Math.min(a, Simd.splat(0_s16))
     let hi = Math.max(a, Simd.splat(0_s16))

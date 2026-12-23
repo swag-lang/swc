@@ -7,5 +7,6 @@ func describeCommand(event: *CommandStateEvent, spec: Core.Commands.Spec)
     event.help             = spec.description
     event.argumentHelp     = spec.argumentHelp
     event.argumentRequired = spec.argumentRequired
+    event.argumentType     = spec.argumentType
     event.updatedFields    |= .Name
 }

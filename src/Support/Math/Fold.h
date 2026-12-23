@@ -80,6 +80,7 @@ namespace Math
     enum class FoldIntrinsicTernaryFloatOp : uint8_t
     {
         MulAdd,
+        FusedMulAdd,
     };
 
     struct FoldBinaryIntOptions

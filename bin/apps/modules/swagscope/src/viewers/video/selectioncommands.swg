@@ -18,19 +18,52 @@ namespace FilmCommands
     const RedoSeek        = "scope.video.redoSeek"
 }
 
-private struct VolumeOptions { percent: u32; step: s32 }
-private struct SpeedOptions { rate: f64 }
-private struct AudioOptions { track: u32 }
-private struct SubtitleOptions { source: SubtitleSource; track: u32 }
+private struct VolumeOptions
+{
+    #[CommandLine.ArgParams(help: "Volume, from 0 to 100.")]
+    percent: u32
+
+    #[CommandLine.ArgParams(help: "Raise the volume with 1, or lower it with -1.")]
+    step: s32
+}
+private struct SpeedOptions
+{
+    #[CommandLine.ArgParams(help: "Playback speed, such as 1.5.")]
+    rate: f64
+}
+private struct AudioOptions
+{
+    #[CommandLine.ArgParams(help: "Number of the audio track, from 1.")]
+    track: u32
+}
+private struct SubtitleOptions
+{
+    #[CommandLine.ArgParams(help: "Where the subtitles come from.")]
+    source: SubtitleSource
+
+    #[CommandLine.ArgParams(help: "Number of the subtitle track, from 1.")]
+    track: u32
+}
 
 private struct SubtitleStyleOptions
 {
-    font:     SubtitleFont
-    size:     SubtitleSize
-    effect:   SubtitleEffect
+    #[CommandLine.ArgParams(help: "Font of the subtitles.")]
+    font: SubtitleFont
+
+    #[CommandLine.ArgParams(help: "Size of the subtitles.")]
+    size: SubtitleSize
+
+    #[CommandLine.ArgParams(help: "Effect around the letters.")]
+    effect: SubtitleEffect
+
+    #[CommandLine.ArgParams(help: "Place of the subtitles in the picture.")]
     position: SubtitlePosition
-    color:    SubtitleColor
-    delay:    f64
+
+    #[CommandLine.ArgParams(help: "Color of the subtitles.")]
+    color: SubtitleColor
+
+    #[CommandLine.ArgParams(help: "Delay of the subtitles, in seconds.")]
+    delay: f64
 }
 
 impl Panel
@@ -148,7 +181,7 @@ impl Panel
     mtd describeSubtitleStyleCommands(entries: *Viewer.LensEntries)
     {
         let local = texts()
-        entries.addArgumentCommand(FilmCommands.SubtitleStyle, local.ui_SubtitleAppearance, .Appearance, func|view = me|(args) { view.setNamedSubtitleStyle(args) }, list: false, argumentHelp: "Use --font, --size, --effect, --position or --color with a style name, or --delay with a number of seconds.")
+        entries.addArgumentCommand(FilmCommands.SubtitleStyle, local.ui_SubtitleAppearance, .Appearance, func|view = me|(args) { view.setNamedSubtitleStyle(args) }, list: false, argumentHelp: "Use --font, --size, --effect, --position or --color with a style name, or --delay with a number of seconds.", argumentType: SubtitleStyleOptions)
         if entries.prefix == .Line or (entries.prefix == .None and entries.query.isEmpty())
         {
             return
@@ -206,22 +239,25 @@ impl Panel
                                    func|view = me|(args) { view.setNamedSpeed(args) },
                                    disabled: not ready,
                                    list: false,
-                                   argumentHelp: "Use --rate with a supported playback multiplier, for example --rate=1.5.")
+                                   argumentHelp: "Use --rate with a supported playback multiplier, for example --rate=1.5.",
+                                   argumentType: SpeedOptions)
         entries.addArgumentCommand(FilmCommands.Audio,
                                    local.cmd_AudioTrack,
                                    .AudioTracks,
                                    func|view = me|(args) { view.selectNamedAudioTrack(args) },
                                    disabled: not ready,
                                    list: false,
-                                   argumentHelp: "Use --track with a one-based audio track number.")
+                                   argumentHelp: "Use --track with a one-based audio track number.",
+                                   argumentType: AudioOptions)
         entries.addArgumentCommand(FilmCommands.Subtitle,
                                    local.cmd_Subtitles,
                                    .Wrap,
                                    func|view = me|(args) { view.selectNamedSubtitle(args) },
                                    disabled: not ready,
                                    list: false,
-                                   argumentHelp: "Use --source=Off, Embedded, or Sidecar and supply a one-based --track for Embedded or Sidecar.")
-        entries.addArgumentCommand(FilmCommands.Volume, appStrings().ui_Volume, .Volume, func|view = me|(args) { view.setNamedVolume(args) }, disabled: not ready, list: false, argumentHelp: "Use --percent with a volume from 0 to 100, or --step=1 or --step=-1 to raise or lower it.")
+                                   argumentHelp: "Use --source=Off, Embedded, or Sidecar and supply a one-based --track for Embedded or Sidecar.",
+                                   argumentType: SubtitleOptions)
+        entries.addArgumentCommand(FilmCommands.Volume, appStrings().ui_Volume, .Volume, func|view = me|(args) { view.setNamedVolume(args) }, disabled: not ready, list: false, argumentHelp: "Use --percent with a volume from 0 to 100, or --step=1 or --step=-1 to raise or lower it.", argumentType: VolumeOptions)
         if not ready or entries.prefix == .Line or (entries.prefix == .None and entries.query.isEmpty())
         {
             return

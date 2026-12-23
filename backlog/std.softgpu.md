@@ -14,10 +14,10 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.002 — Support the remaining SPIR-V features
 
-- Evidence: the parser rejects ray queries, mesh and task stages, subgroup operations, `Float16`,
-  `Int16` and `Int8`, `OpSpecConstantOp`, `OpPtrAccessChain`, physical storage buffers,
-  `OpImageTexelPointer`, `InterpolateAt*`, the `MinLod` operand, cube arrays, 1D and rectangle
-  images, and sparse images.
+- Evidence: the parser rejects `OpSpecConstantOp`, `OpPtrAccessChain`, physical storage buffers,
+  `OpImageTexelPointer`, `InterpolateAt*`, helper invocation queries, the `MinLod` operand, cube
+  arrays, 1D and rectangle images, and sparse images. The larger features have their own entries:
+  std.softgpu.013 to std.softgpu.017.
 - Next: choose the smallest feature with a concrete test shader and implement its SPIR-V contract.
 - Done when: supported SPIR-V constructs have exact-answer tests and unsupported ones are reported
   clearly.
@@ -100,3 +100,77 @@ math operations use `Core.Math`. The module design lives in
 - Done when: the mixed-depth cases select the expected
   surface and the fully clamped test cases still match.
 - Related: std.softgpu.005
+
+### std.softgpu.012 — Report undefined behavior in shaders
+
+- Evidence: the interpreter gives every undefined operation a quiet, repeatable result: a
+  division by zero gives 0 and unset variables start at zero. Such a shader passes here and can
+  misbehave on a GPU. Comparing the GLSL compiler with its reference met several: indices
+  outside constant arrays, unset variables, and divisions moved above the test guarding them.
+- Next: add a checked mode that reports the operation, the shader line when `OpLine` gives it,
+  and the invocation: dynamic indices out of bounds, integer division by zero, shifts by the
+  width or more, math functions outside their domain, implicit derivatives a quad does not
+  fully reach, and results that change with the contents of unset variables. Turn it on in
+  Prism's tests, where a report fails the test, and keep the unchecked path at its speed.
+- Done when: each kind has a test that is reported and a guarded one that is not, the renderer's
+  own shaders run without a report, and the unchecked benchmark is unchanged.
+- Related: std.softgpu.002, std.softgpu.006
+
+### std.softgpu.013 — Execute fragment shaders that read `gl_PrimitiveID`
+
+- Evidence: of 740 shaders that Prism's tests compile, 65 are refused. 19 of them are the
+  fragment shaders of the visibility buffer, refused only because `gl_PrimitiveID` declares the
+  `Geometry` capability, which the parser rejects whole.
+- Next: accept the capability on a fragment stage, give `PrimitiveId` from the rasterizer, and
+  keep refusing the geometry stage itself with a clear message. Do the same for `Layer` and
+  `ViewportIndex`.
+- Done when: the visibility shaders run on the software device, and tests check the identifier
+  for lists, strips, instances and clipped triangles.
+- Related: std.softgpu.002
+
+### std.softgpu.014 — Execute mesh and task shaders
+
+- Evidence: 14 mesh and 15 task shaders of the same 740 are refused, so no CPU test checks what
+  they emit. Only `spirv-val` and the Vulkan tests cover them.
+- Next: run a task workgroup with its payload and `OpEmitMeshTasksEXT`, then a mesh workgroup
+  with its output arrays and `OpSetMeshOutputsEXT`, and hand the result to the rasterizer.
+- Done when: the meshlet shaders of the renderer run, and their picture is the one of the vertex
+  path for the same geometry.
+- Related: std.softgpu.013
+
+### std.softgpu.015 — Execute ray queries
+
+- Evidence: 17 shaders of the same 740 use `GL_EXT_ray_query` (15 compute, 1 vertex and 1
+  fragment). The CPU device reports `rayQuery=false`, so the traced shadows, occlusion and
+  reflections have no deterministic reference.
+- Next: bind acceleration structures to a CPU one, and implement initialize, proceed, confirm,
+  terminate and the intersection getters. Look first at the ray code Prism already has on the
+  CPU.
+- Done when: hits, misses, any-hit candidates, masks, culling flags and instance transforms have
+  exact tests, and the traced passes have CPU goldens.
+- Related: std.softgpu.002
+
+### std.softgpu.016 — Execute 8, 16 and 64-bit types and subgroups
+
+- Evidence: a language suite of 234 valid shaders has 78 that are refused. 21 of them need
+  `Float64`, about 17 need 8 or 16-bit types, and most of the `Float64` ones are subgroup tests
+  that use every type at once. 14 more need the tessellation or geometry stages.
+- Next: add the integer widths, then `Float16` with one defined rounding, then `Float64`.
+  Define a fixed subgroup size and implement the vote, ballot, arithmetic, shuffle and quad
+  operations on it. Leave tessellation and geometry refused until Prism needs them.
+- Done when: each width and subgroup operation has exact tests with the same bits on Windows and
+  Linux.
+- Related: std.softgpu.001, std.softgpu.002
+
+### std.softgpu.017 — Compare the interpreter with a second implementation
+
+- Evidence: the bit-exact comparisons of GLSL compilers run both modules on `SoftGpu`, so an
+  error of the interpreter itself is the same on both sides and stays unseen. The tests with exact
+  answers cover chosen cases only.
+- Next: generate small valid shaders (integer and float expressions, control flow, structs,
+  arrays, packing, images), run each on `SoftGpu` and through a Vulkan driver, and compare. Require
+  equal integers, and floats within the bounds the SPIR-V environment for Vulkan gives. Record the
+  opcodes that no test executes.
+- Done when: every supported opcode is executed by a test, a long random run has no unexplained
+  difference, and each error found has a fixed test.
+- Related: std.softgpu.012

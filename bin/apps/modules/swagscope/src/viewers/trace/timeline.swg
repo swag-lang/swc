@@ -35,7 +35,11 @@ private enum MeasureEdge
 
 struct TraceInterval
 {
-    startUs, endUs: f64
+    #[CommandLine.ArgParams(help: "Start of the interval, in microseconds.")]
+    startUs: f64
+
+    #[CommandLine.ArgParams(help: "End of the interval, in microseconds.")]
+    endUs: f64
 }
 
 impl TraceInterval

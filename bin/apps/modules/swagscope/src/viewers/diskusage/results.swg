@@ -16,6 +16,7 @@ private struct UsageSummary
 
 private struct FilterOptions
 {
+    #[CommandLine.ArgParams(help: "Part of a name or of a path.")]
     text: String
 }
 
@@ -25,11 +26,13 @@ const TypeSortAction   = "scope.diskUsage.sortFileTypes"
 
 private struct TypeFilterOptions
 {
+    #[CommandLine.ArgParams(help: "Extension with its dot, or nothing for the files that have none.")]
     extension: String
 }
 
 private struct TypeSortOptions
 {
+    #[CommandLine.ArgParams(help: "Column that orders the file types.")]
     column: TypeSortColumn
 }
 

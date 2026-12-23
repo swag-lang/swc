@@ -74,28 +74,40 @@ private const CommandIds = [TraceCommands.Fit, TraceCommands.ZoomIn, TraceComman
 
 private struct FollowFlowRequest
 {
+    #[CommandLine.ArgParams(help: "Index of the link, as the dependencies list it.")]
     link: u32
 }
 
 private struct CounterRangeRequest
 {
+    #[CommandLine.ArgParams(help: "Index of the counter track, from 0.")]
     track: u32
-    startUs, endUs: f64
+
+    #[CommandLine.ArgParams(help: "Start of the interval, in microseconds.")]
+    startUs: f64
+
+    #[CommandLine.ArgParams(help: "End of the interval, in microseconds.")]
+    endUs: f64
 }
 
 private struct GroupCollapseRequest
 {
-    group:     u32
+    #[CommandLine.ArgParams(help: "Index of the group, from 0.")]
+    group: u32
+
+    #[CommandLine.ArgParams(help: "Fold the group, or unfold it.")]
     collapsed: bool
 }
 
 private struct TrackFilterRequest
 {
+    #[CommandLine.ArgParams(help: "Part of the name or of the identifier of a track or process. Empty shows them all.")]
     query: String
 }
 
 private struct TrackSelectionRequest
 {
+    #[CommandLine.ArgParams(help: "Index of a visible track, from 0.")]
     track: u32
 }
 
@@ -107,9 +119,17 @@ private struct SortRangeRequest
 
 private struct SelectEventRequest
 {
-    track, event: u32
-    reveal:       bool = true
-    frame:        bool = true
+    #[CommandLine.ArgParams(help: "Index of the track, from 0.")]
+    track: u32
+
+    #[CommandLine.ArgParams(help: "Index of the event in its track, from 0.")]
+    event: u32
+
+    #[CommandLine.ArgParams(help: "Bring the event into view.")]
+    reveal: bool = true
+
+    #[CommandLine.ArgParams(help: "Fit the view to the event.")]
+    frame: bool = true
 }
 
 struct TraceViewState
@@ -224,7 +244,7 @@ impl Panel
         }
 
         let select = commandInfo(TraceCommands.Select)
-        entries.addArgumentCommand(TraceCommands.Select, select.title, select.glyph, func|view = me|(args) { catch view.runCommand(TraceCommands.Select, args) }, disabled: .commandDisabled(TraceCommands.Select), list: false, argumentHelp: texts().args_Select)
+        entries.addArgumentCommand(TraceCommands.Select, select.title, select.glyph, func|view = me|(args) { catch view.runCommand(TraceCommands.Select, args) }, disabled: .commandDisabled(TraceCommands.Select), list: false, argumentHelp: texts().args_Select, argumentType: SelectEventRequest)
         for id in [TraceCommands.Range, TraceCommands.Measure, TraceCommands.SortAnalysis,
                    TraceCommands.SortOccurrences, TraceCommands.OccurrenceFilters, TraceCommands.SetGroupCollapsed,
                    TraceCommands.FilterTracks, TraceCommands.SelectTrack, TraceCommands.SetFrameBudget]
@@ -236,7 +256,8 @@ impl Panel
                                        func|view = me, id|(args) { catch view.runCommand(id, args) },
                                        disabled: .commandDisabled(id),
                                        list: false,
-                                       argumentHelp: traceArgumentHelp(id))
+                                       argumentHelp: traceArgumentHelp(id),
+                                       argumentType: traceArgumentType(id))
         }
     }
 
@@ -678,6 +699,21 @@ impl Panel
                 try receive(report)
             }
         }
+    }
+}
+
+// Returns the struct the tokens of the window command `id` are parsed into.
+private func traceArgumentType(id: string)->typeinfo
+{
+    switch id
+    {
+    case TraceCommands.SortAnalysis, TraceCommands.SortOccurrences: return SortRangeRequest
+    case TraceCommands.OccurrenceFilters: return OccurrenceFilters
+    case TraceCommands.SetGroupCollapsed: return GroupCollapseRequest
+    case TraceCommands.FilterTracks:      return TrackFilterRequest
+    case TraceCommands.SelectTrack:       return TrackSelectionRequest
+    case TraceCommands.SetFrameBudget:    return FrameAnalysisOptions
+    default: return TraceInterval
     }
 }
 

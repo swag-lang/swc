@@ -1,7 +1,7 @@
-//! Format: Start-code-delimited pictures inside an Audio Video Interleave file.
-//! Supported: H.264/AVC, H.265/HEVC, MPEG-1 and MPEG-2 pictures, pictures shown out of the order they are stored in, and slots without a picture.
+//! Format: Coded pictures inside an Audio Video Interleave file whose codec states where they start.
+//! Supported: H.264/AVC, H.265/HEVC, MPEG-1, MPEG-2, VP8, VP9 and AV1 pictures, pictures shown out of the order they are stored in, and slots without a picture.
 //! Not supported: H.264 and H.265 units that state their length in place of a start code.
-//! Role: This file reads the chunks of the picture stream as one elementary stream, and gives each picture its slot on screen.
+//! Role: This file reads the chunks of the picture stream as one elementary stream or as packets, and gives each picture its slot on screen.
 //
 #global namespace Avi
 #global internal
@@ -34,14 +34,15 @@ private const Mpeg2FourCcs: [7] u32 = [
     0x1000_0001,
     0x1000_0002]
 
-// The pictures of a stream whose codec marks its units with start codes.
+// The pictures of a stream whose codec marks its units with start codes, or tells keys and shown
+// pictures from its packets.
 //
-// A chunk normally holds one picture. Nothing here relies on it: the chunks are read one after
-// the other as the stream the encoder made, and the pictures are found by their content.
+// A chunk normally holds one picture. The codecs with start codes do not rely on it: their chunks are
+// read one after the other as the stream the encoder made, and the pictures are found by their content.
 #[Swag.NoCopy]
 struct ElementaryTrack
 {
-    kind:   PictureKind             // `Avc`, `Hevc` or `Mpeg2`.
+    kind:   PictureKind             // `Avc`, `Hevc`, `Mpeg2`, `Vp8`, `Vp9` or `Av1`.
     layout: MpegPs.StreamLayout     // Where the bytes of the stream lie in the file.
     source: ByteSource              // The stream, on its own.
     video:  PictureStream
@@ -64,16 +65,26 @@ impl ElementaryTrack
             return {true, PictureKind.Hevc}
         }
 
+        switch upper
+        {
+        case fourCc('V'_u32, 'P'_u32, '8'_u32, '0'_u32): return {true, PictureKind.Vp8}
+        case fourCc('V'_u32, 'P'_u32, '9'_u32, '0'_u32): return {true, PictureKind.Vp9}
+        case fourCc('A'_u32, 'V'_u32, '0'_u32, '1'_u32): return {true, PictureKind.Av1}
+        }
+
         return {Slice.contains(Mpeg2FourCcs, upper), PictureKind.Mpeg2}
     }
 
     // Finds the pictures in the chunks `frames` lists, one for each slot.
     //
     // This track must stay where it is from then on.
-    mtd open(source: *ByteSource, frames: [..] const FrameEntry) fail
+    mtd open(source: *ByteSource, frames: [..] const FrameEntry, width, height: s32) fail
     {
         switch .kind
         {
+        case .Vp8, .Vp9, .Av1:
+            try .indexPackets(source, frames, width, height)
+
         case .Avc:
             var parser: MpegTs.AvcParser
             try .index(source, frames, ref parser)
@@ -86,6 +97,36 @@ impl ElementaryTrack
             var parser: MpegTs.Mpeg2Parser
             try .index(source, frames, ref parser)
         }
+    }
+
+    private mtd indexPackets(source: *ByteSource, frames: [..] const FrameEntry, width, height: s32) fail
+    {
+        var index: PacketIndex
+        var position = 0_u64
+        for entry, slot in frames where entry.size
+        {
+            let size = cast(u64, entry.size)
+            if entry.offset > source.size() or size > source.size() - entry.offset
+            {
+                fail InvalidFormatError{"AVI frame payload is truncated"}
+            }
+
+            try source.seek(entry.offset)
+            let data = try source.peek(size)
+            try index.add(.kind, data[until size], SampleEntry{offset: position, size: size, presentationTime: cast(s64, slot)})
+            .layout.append({offset: entry.offset, size: size})
+            position += size
+        }
+
+        index.finish()
+        if index.frames.isEmpty()
+        {
+            fail InvalidFormatError{"AVI video stream has no displayed picture"}
+        }
+
+        .slots  = frames.count
+        .source = try source.openLayout(ref .layout, .ReadWrite | .Delete)
+        try .video.open(.kind, [], index.frames.toSlice(), [], width, height, index.undisplayed.toSlice())
     }
 
     private mtd index(source: *ByteSource, frames: [..] const FrameEntry, parser: MpegTs.IPictureParser) fail

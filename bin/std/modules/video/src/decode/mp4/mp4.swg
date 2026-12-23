@@ -967,12 +967,7 @@ impl Layout
                 try candidate.parse(source, box.end)
                 candidate.foldNegativeOffsets()
                 if candidate.hasTooManySamples and
-                   (candidate.isJpeg or
-                    candidate.isCodedVideo() or
-                    candidate.isAac or
-                    candidate.isMpegAudio or
-                    candidate.isAc3 or
-                    candidate.textKind != .None)
+                   (candidate.isAac or candidate.isMpegAudio or candidate.isAc3)
                 {
                     fail UnsupportedFormatError{"MP4 sample count exceeds the supported range"}
                 }
@@ -1621,7 +1616,7 @@ impl Track
             case SampleDescriptionId: .parseSampleDescription(source, box.end)
             case TimeToSampleId:      .parseTimeToSample(source, box.end)
             case SampleToChunkId:     .parseSampleToChunk(source, box.end)
-            case SampleSizeId:        .parseSoundOrPictureSizes(source, box.end)
+            case SampleSizeId:        .parseTrackSizes(source, box.end)
             case ChunkOffsetId:       .parseChunkOffsets(source, box.end, false)
             case ChunkOffset64Id:     .parseChunkOffsets(source, box.end, true)
             case SyncSampleId:        .parseSyncSamples(source, box.end)
@@ -2196,14 +2191,14 @@ impl Track
         }
     }
 
-    // Reads the sizes, and leaves out a table with too many of them. Uncompressed sound has one
+    // Reads the sizes, and leaves out a sound table with too many of them. Uncompressed sound has one
     // sample for each instant, which only matters when the track is played.
     #[Swag.Propagate]
-    private mtd parseSoundOrPictureSizes(source: *ByteSource, end: u64) fail
+    private mtd parseTrackSizes(source: *ByteSource, end: u64) fail
     {
         var error: Swag.Error
         catch .parseSampleSizes(source, end) into error
-        if not .hasTooManySamples
+        if not .hasTooManySamples or .handler != AudioHandlerId
         {
             error.raise()
         }

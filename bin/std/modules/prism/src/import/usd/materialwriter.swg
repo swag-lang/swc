@@ -135,7 +135,7 @@ impl SceneWriter
             .writeInput(shader, "inputs:diffuseColor", {color.x, color.y, color.z}, base, "rgb")
         }
 
-        try .writeOpacity(material, shader, source, base)
+        try .writeOpacity(material, shader, source, base, isMasked: .masksAlpha(source))
 
         // Metalness, roughness, occlusion and normals.
         let surface = try .writeTexture(material, source, .MetallicRoughness, scale: {1, source.roughness, source.metallic, 1})
@@ -180,7 +180,13 @@ impl SceneWriter
     private mtd writeUnlit(material, shader: u32, source: Material, isColored: bool) fail
     {
         let color = source.baseColor
-        let base  = try .writeTexture(material, source, .BaseColor, scale: color)
+        var baked: String
+        if .masksAlpha(source)
+        {
+            baked = try .bakedOpacity(source)
+        }
+
+        let base = try .writeTexture(material, source, .BaseColor, scale: color, baked: baked)
         .writeInput(shader, "inputs:diffuseColor", Vector3.Zero, "", "")
         .writeInput(shader, "inputs:metallic", 0, "", "")
         .writeInput(shader, "inputs:roughness", 1, "", "")
@@ -194,7 +200,7 @@ impl SceneWriter
             .writeInput(shader, "inputs:emissiveColor", {color.x, color.y, color.z}, base, "rgb")
         }
 
-        try .writeOpacity(material, shader, source, base)
+        try .writeOpacity(material, shader, source, base, isMasked: not baked.isEmpty())
     }
 
     // Reports whether the opacity of `source` is the product of two textures, the alpha of the base
@@ -207,13 +213,13 @@ impl SceneWriter
     }
 
     // Writes how the alpha of the base color, from the texture prim `base` if there is one, the
-    // opacity texture and the transmission cover the background.
-    private mtd writeOpacity(material, shader: u32, source: Material, base: string) fail
+    // opacity texture and the transmission cover the background. `isMasked` tells that the alpha of
+    // the base color hides the opacity texture.
+    private mtd writeOpacity(material, shader: u32, source: Material, base: string, isMasked: bool) fail
     {
         if source.alphaMode != .Opaque
         {
-            // The alpha of the base color hides the opacity texture when both have texels.
-            let mask = .masksAlpha(source) ? String{} : try .writeTexture(material, source, .Opacity, scale: {source.baseColor.w, 1, 1, 1})
+            let mask = isMasked ? String{} : try .writeTexture(material, source, .Opacity, scale: {source.baseColor.w, 1, 1, 1})
             if mask.isEmpty()
             {
                 .writeInput(shader, "inputs:opacity", source.baseColor.w, base, "a")
@@ -293,13 +299,13 @@ impl SceneWriter
 
     // Writes the texture that `slot` reads as a shader prim named after the slot, with the
     // coordinates it reads, and returns its path. Returns an empty string when the slot has no
-    // image.
+    // image. The shader reads the file `baked` instead when there is one.
     //
     // The shader outputs `sample * scale + bias`.
-    private mtd writeTexture(material: u32, source: Material, slot: TextureSlot, scale: Vector4, bias: Vector4 = {})->String fail
+    private mtd writeTexture(material: u32, source: Material, slot: TextureSlot, scale: Vector4, bias: Vector4 = {}, baked: string = "")->String fail
     {
         let reference = source.texture(slot)
-        let file      = try .textureFile(reference)
+        let file      = baked.count ? String.from(baked) : try .textureFile(reference)
         if file.isEmpty()
         {
             return {}

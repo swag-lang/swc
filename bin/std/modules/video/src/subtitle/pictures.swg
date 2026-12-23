@@ -122,6 +122,7 @@ struct PictureTrack
         stored:  Array!{u8}            // Packets of a source that is not a file.
         unit:    Array!{u8}            // DVD unit of which the last packets are still to come.
         pieces:  u64                   // Number of packets it takes so far.
+        begun:   f64                   // Time of the first of them, which is that of the unit.
     }
 }
 
@@ -246,10 +247,12 @@ impl PictureTrack
 
         // Writers that copy a DVD can leave a unit in the packets it was cut into.
         var whole  = payload
+        var time   = seconds
         var pieces = 0_u64
-        if .format == .VobSub and .joinUnit(payload)
+        if .format == .VobSub and .joinUnit(payload, seconds)
         {
             whole  = .unit.toSlice()
+            time   = .begun
             pieces = .pieces - 1
         }
 
@@ -262,7 +265,7 @@ impl PictureTrack
         if summary.beginsSet
         {
             .sets.add({
-                startSeconds: seconds + summary.delay,
+                startSeconds: time + summary.delay,
                 duration: summary.duration > 0 ? summary.duration : duration,
                 firstPacket: .packets.count - pieces,
                 isShown: summary.isShown,
@@ -284,13 +287,14 @@ impl PictureTrack
     }
 
     // Adds a packet to the DVD unit in progress. Returns whether `unit` then holds several packets.
-    private mtd joinUnit(payload: [..] const u8)->bool
+    private mtd joinUnit(payload: [..] const u8, seconds: f64)->bool
     {
         let goesOn = .pieces != 0 and not isWholeUnit(.unit.toSlice())
         if not goesOn or summarizeVobSub(payload).isShown
         {
             .unit.clear()
             .pieces = 0
+            .begun  = seconds
         }
 
         .unit.add(payload)

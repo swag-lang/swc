@@ -209,16 +209,6 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   rate, and streams with a lossy extension play all their channels and bands.
 - Related: std.audio.001
 
-### std.audio.025 — Open audio-only MP4 files through `SoundFile`
-
-- Evidence: the MP4 reader of `std/video` offers ALAC tracks beside AAC, AC-3 and MPEG layers, and Scope plays them
-  through it. `SoundFile.load` still refuses `.m4a` and `.m4b`, because the box and sample-table parser is in
-  `std/video`, which depends on this module.
-- Next: move the parser of ISO BMFF sound tracks here, as the Matroska one, and let `std/video` call it.
-- Done when: AAC-LC and ALAC `.m4a` files open through the sound entry point with bounded indexed
-  reads, and seek respects the container edits.
-- Related: app.scope.audio.008, std.video.059
-
 ### std.audio.026 — Show and use the markers and loops of a sound
 
 - Evidence: `SoundMarkers.read` gives the cue points, labels and `smpl` loops of WAVE files, the `MARK` points
@@ -240,7 +230,7 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   FLAC was tested with files that FFmpeg opens, and not with one of Apple's tools.
 - Next: check FLAC and 5.1 Opus with files made by Apple's tools.
 - Done when: every CAF file of the FATE suite plays, or is refused with a codec the module has not.
-- Related: std.audio.025, std.audio.026
+- Related: std.audio.026
 
 ### std.audio.030 — Decode the last E-AC-3 tools: enhanced coupling, pre-noise, more than eight channels
 
@@ -263,4 +253,4 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   of the suite out.
 - Next: read correction files or older Monkey's Audio versions only when files that need them turn up.
 - Done when: the decision changes.
-- Related: std.audio.025, std.video.048
+- Related: std.video.048

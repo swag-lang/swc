@@ -133,17 +133,14 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   slides and sections on request, and links, page addresses and the reading position stay stable.
 - Related: app.scope.pptx.006
 
-### app.scope.pptx.012 — Search slide text and speaker notes across a deck
+### app.scope.pptx.012 — Search picture descriptions and drawn ODP chart labels
 
-- Evidence: slides and notes share a panel and authored speaker text is available through the
-  lens. The outline only filters slide titles and the shared presentation adapter does not
-  register content search for either deck format.
-  `HtmlView` highlights a match only inside one text node, so a word split across two runs first
-  needs a small addition to the HTML engine.
-- Next: add a bounded index of visible slide text, stored alternative descriptions and notes,
-  with targets that identify slide ID and text region.
-- Done when: PPTX and ODP can search slide text and notes independently, selecting a result opens
-  the intended slide/region, and searching in a large deck preserves cancellation and lazy loads.
+- Evidence: shared search reads the text a slide shows, or its speaker notes in the notes mode. The
+  alternative descriptions stored with pictures are not shown, so they are not found. An ODP chart
+  is one picture on the fitted slide; its series and values are found only in the text mode.
+- Next: keep the description of a picture with its place on the slide, as the target of a match, and
+  write ODP chart labels as positioned text, as PPTX charts do.
+- Done when: PPTX and ODP find those words, and a match opens its slide and marks or outlines them.
 
 ### app.scope.pptx.013 — Render remaining background fills and master decorations
 

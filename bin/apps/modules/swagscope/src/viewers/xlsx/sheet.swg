@@ -37,7 +37,16 @@ struct Row
     hidden:       bool
     autoHeight:   bool     // The producer stored no height; readers fit the row to its text.
     defaultStyle: u32 = Swag.U32.Max
+    fit:          u32 = Swag.U32.Max     // The entry of `Sheet.rowFits` that decides an automatic height.
+    wrappedLines: u32     // The estimated lines of wrapped text, or 0 when every text takes one line.
     cells:        Array!{Cell}
+}
+
+// The cell styles that decide the automatic height of the rows that share them.
+struct RowFit
+{
+    styles: Array!{u32}
+    table:  u32     // One more than the index of the structured table that covers the row, or 0.
 }
 
 struct Column
@@ -228,6 +237,7 @@ struct Sheet
     frozenRows:             u32
     frozenColumns:          u32
     freeSplit:              FreeSplit
+    rowFits:                Array!{RowFit}
     private cellStrings          = ConcatBuffer{granularity: 64 * 1024}
 }
 
@@ -244,6 +254,120 @@ impl Sheet
         let storage = .cellStrings.reserveInPlace(value.count)
         Memory.copy(storage, value.buffer, value.count)
         return Swag.makeString(storage, value.count)
+    }
+
+    // Groups the rows whose automatic height depends on the same cell styles, so the grid measures
+    // each group once instead of visiting every cell. The loading worker calls it once the sheet is
+    // complete. A row left out is measured by itself.
+    mtd indexRowFits(styles: *const CellStyles)
+    {
+        const FitLimit = 256_u64
+        var fit: RowFit
+        var recent = 0_u64
+        for ref row in .rows
+        {
+            row.fit = Swag.U32.Max
+            row.wrappedLines = 0
+            if not row.autoHeight or row.cells.isEmpty() or not .tableOfRow(row.index, ref fit.table)
+            {
+                continue
+            }
+
+            fit.styles.clear()
+            var merged = false
+            for ref cell in row.cells where cell.text.count and cell.column < .columns.count
+            {
+                merged = merged or cell.merge != Swag.U32.Max
+                if fit.styles.isEmpty() or (fit.styles.back() != cell.style and not fit.styles.contains(cell.style))
+                {
+                    fit.styles.add(cell.style)
+                }
+            }
+
+            if merged
+            {
+                continue
+            }
+
+            var match = Swag.U64.Max
+            for offset in .rowFits.count
+            {
+                let index = (recent + offset) % .rowFits.count
+                let known = ref .rowFits[index]
+                if known.table == fit.table and Slice.equals(known.styles.toSlice(), fit.styles.toSlice())
+                {
+                    match = index
+                    break
+                }
+            }
+
+            if match == Swag.U64.Max
+            {
+                if .rowFits.count == FitLimit
+                {
+                    continue
+                }
+
+                match = .rowFits.count
+                .rowFits.add(fit)
+            }
+
+            recent  = match
+            row.fit = cast(u32, match)
+            row.wrappedLines = .estimateWrappedLines(row, styles)
+        }
+    }
+
+    // A row at the edge of a structured table, or inside a pivot table, has a look of its own.
+    private mtd const tableOfRow(index: u32, table: *u32)->bool
+    {
+        deref table = 0
+        if not .hasNamedStyles
+        {
+            return true
+        }
+
+        for ref item, position in .structuredTables where index >= item.range.first.row and index <= item.range.last.row
+        {
+            if index <= item.range.first.row + 1 or index == item.range.last.row
+            {
+                return false
+            }
+
+            deref table = cast(u32, position) + 1
+        }
+
+        for ref pivot in .pivots where index >= pivot.range.first.row and index <= pivot.range.last.row
+        {
+            return false
+        }
+
+        return true
+    }
+
+    // No glyph advance exceeds the font size, so a text that fits by that bound takes one line.
+    private mtd const estimateWrappedLines(row: *const Row, styles: *const CellStyles)->u32
+    {
+        var lines = 0_u32
+        for ref cell in row.cells where cell.text.count and cell.column < .columns.count
+        {
+            let look = styles.look(cell.style)
+            if not look.alignment.wrap or look.alignment.rotation
+            {
+                continue
+            }
+
+            let width   = Math.max(.columns[cell.column].width - 6 - cast(f32, look.alignment.indent) * 6, 1)
+            let advance = look.font.size * 4 / 3
+            if cast(f32, cell.text.count) * advance * 1.25 <= width and not Utf8.contains(cell.text, '\n'_rune)
+            {
+                continue
+            }
+
+            lines = Math.max(lines, cast(u32, Math.min(cast(f32, cell.text.count) * advance * 0.5 / width, 400)) + 1)
+        }
+
+        return lines
     }
 
     mtd const details()->String

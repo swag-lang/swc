@@ -26,16 +26,19 @@ private struct VolumeOptions
     #[CommandLine.ArgParams(help: "Raise the volume with 1, or lower it with -1.")]
     step: s32
 }
+
 private struct SpeedOptions
 {
     #[CommandLine.ArgParams(help: "Playback speed, such as 1.5.")]
     rate: f64
 }
+
 private struct AudioOptions
 {
     #[CommandLine.ArgParams(help: "Number of the audio track, from 1.")]
     track: u32
 }
+
 private struct SubtitleOptions
 {
     #[CommandLine.ArgParams(help: "Where the subtitles come from.")]
@@ -120,7 +123,7 @@ impl Panel
             .selectSubtitle(.Off)
 
         case .Embedded:
-            if options.track and index < .video.subtitleTrackCount()
+            if options.track and index < .embeddedSubtitleCount()
             {
                 .selectSubtitle(.Embedded, index)
             }
@@ -288,11 +291,10 @@ impl Panel
         }
 
         entries.addInvocation(FilmCommands.Subtitle, ["--source=Off"], Format.toString("% · %", local.ui_OptionSubtitles, local.ui_SubtitleOff), .Wrap, checked: .subtitleSource == .Off)
-        for index in .video.subtitleTrackCount()
+        for index in .embeddedSubtitleCount()
         {
-            let track = unwrap .video.subtitleTrack(index)
             let token = Format.toString("--track=%", index + 1)
-            let title = Format.toString("% · %", local.ui_OptionSubtitles, subtitleTrackTitle(index, track))
+            let title = Format.toString("% · %", local.ui_OptionSubtitles, subtitleTrackTitle(index, .embeddedSubtitleTags(index).name))
             entries.addInvocation(FilmCommands.Subtitle,
                                   ["--source=Embedded", token.toString()],
                                   title,
@@ -303,7 +305,7 @@ impl Panel
         for track, index in .subtitleOverlay.sidecars
         {
             let token = Format.toString("--track=%", index + 1)
-            let title = Format.toString("% · %", local.ui_OptionSubtitles, subtitleTrackTitle(cast(u32, index), track))
+            let title = Format.toString("% · %", local.ui_OptionSubtitles, subtitleTrackTitle(cast(u32, index), track.displayName()))
             entries.addInvocation(FilmCommands.Subtitle,
                                   ["--source=Sidecar", token.toString()],
                                   title,

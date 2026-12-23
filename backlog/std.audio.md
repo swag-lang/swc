@@ -224,22 +224,24 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 
 ### std.audio.026 — Show and use the markers and loops of a sound
 
-- Evidence: `SoundMarkers.read` gives the cue points, labels and `smpl` loops of WAVE files, and the `MARK` points
-  and `INST` loops of AIFF files (`src/file/markers.swg`). Nothing uses them: Scope does not show them, a
-  voice cannot loop over a range, and the writers do not keep them. CAF has its own `mark` and `regn`
-  chunks, which are not read.
-- Next: read the CAF chunks into the same types with a file that has them.
+- Evidence: `SoundMarkers.read` gives the cue points, labels and `smpl` loops of WAVE files, the `MARK` points
+  and `INST` loops of AIFF files, and the `mark`, `regn` and `strg` chunks of CAF files (`src/file/markers.swg`).
+  The CAF ones follow Apple's specification and synthetic files: no sample and no other reader was at hand.
+  Nothing uses the markers: Scope does not show them, a voice cannot loop over a range, and the writers do not
+  keep them.
+- Next: compare a CAF file that Apple's tools wrote with markers and regions.
 - Decision: whether Scope shows the markers and plays the loops (app.scope.audio.004, app.scope.audio.008).
 - Done when: the markers of the three formats agree with reference readers, and the applications show them.
 - Related: std.audio.019, app.scope.audio.004, app.scope.audio.008
 
 ### std.audio.027 — Read the remaining codecs of Apple Core Audio Format
 
-- Evidence: `SoundFile` reads PCM, G.711, AAC, ALAC, IMA ADPCM, mono and stereo Opus, AC-3, E-AC-3 and MPEG
-  layers in CAF (`src/file/caf/caf.swg`), and refuses the rest by name. The FATE suite also has a
-  four-channel Opus file, whose packet layout Apple does not document, FLAC has a configuration that no
-  sample at hand shows, and iLBC, USAC, AAC-ELD and AAC 7.1 need a decoder.
-- Next: take FLAC with a file made by Apple's tools, and read its markers with std.audio.026.
+- Evidence: `SoundFile` reads PCM, G.711, AAC through 7.1, ALAC, FLAC, IMA ADPCM, Opus, AC-3, E-AC-3 and MPEG
+  layers in CAF (`src/file/caf/caf.swg`), and refuses the rest by name. iLBC, USAC and AAC-ELD need a
+  decoder. Opus with more than two channels plays when each packet holds one mono stream for each channel, as
+  in the FATE file; one that codes the channels of a surround sound together is refused, without a sample.
+  FLAC was tested with files that FFmpeg opens, and not with one of Apple's tools.
+- Next: check FLAC and 5.1 Opus with files made by Apple's tools.
 - Done when: every CAF file of the FATE suite plays, or is refused with a codec the module has not.
 - Related: std.audio.025, std.audio.026
 

@@ -17,6 +17,7 @@ struct ExplorerNameFacts
     plugin: u64 = Swag.U64.Max     // The viewer the name selects, or `U64.Max` when it selects none.
     icon:   ThemeIcons
     media:  bool     // A film or a piece of music with online or tagged facts.
+    probe:  u64      // The largest file [[probeEntry]] reads under this name, or zero when it reads none.
 }
 
 // One immediate child of a filesystem or archive location.
@@ -105,6 +106,7 @@ impl ExplorerEntry
             facts.plugin = plugins.namePlugin(.viewerFileName(), ref plugin) ? plugin : Swag.U64.Max
             facts.icon   = Theme.fileIcon(.name)
             facts.media  = albumAudio(.name) or Reader.canOpen(.name)
+            facts.probe  = probeSizeLimit(.name)
         }
 
         return facts
@@ -411,6 +413,25 @@ private func readHead(path: string, limit: u64)->Array!{u8} fail
     result.resize(Math.min(try stream.size(), limit))
     result.resize(try stream.read(result.toSlice()))
     return result
+}
+
+// Returns the largest file [[probeEntry]] reads under `name`, or zero when it reads none.
+private func probeSizeLimit(name: string)->u64
+{
+    let extension = entryExtension(name) orelse ""
+    if probeKind(extension, ProbeArchiveExtensions)
+    {
+        return ProbeWholeLimit
+    }
+
+    let probed = probeKind(extension, [".mp3", ".flac", ".pdf", ".zip", ".cbz", ".mid", ".midi", ".ipynb"]) or
+                 probeKind(extension, ProbeImageExtensions) or
+                 probeKind(extension, ProbeMarkdownExtensions) or
+                 probeKind(extension, ProbeCodeExtensions) or
+                 probeKind(extension, ProbeOfficeExtensions) or
+                 probeKind(extension, ProbeTableExtensions) or
+                 probeKind(extension, ProbeFontExtensions)
+    return probed ? Swag.U64.Max : 0
 }
 
 // Reads what a cell shows of `entry` and the facts written under it. Returns whether the file

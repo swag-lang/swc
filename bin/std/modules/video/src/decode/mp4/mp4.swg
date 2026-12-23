@@ -291,10 +291,13 @@ struct Track
     hasSignedOffsets:   bool     // Composition offsets are signed in every version of their table.
     hasSyncSampleTable: bool     // Whether the classic sample table explicitly records sync samples.
 
-    properties: TrackProperties
-    infoIndex:  u32     // Entry of the track in the container description.
-    textKind:   TimedTextKind
-    textDescriptionCount: u32     // Sample entries of a text track, all of the same kind.
+    properties:           TrackProperties
+    infoIndex:            u32     // Entry of the track in the container description.
+    textKind:             TimedTextKind
+    headerWidth:          u32     // Dimensions the track header states, in whole pixels.
+    headerHeight:         u32
+    subpictureSetup:      Array!{u8}     // Palette of a DVD subtitle track, as its descriptor stores it.
+    textDescriptionCount: u32            // Sample entries of a text track, all of the same kind.
 
     laterDescriptions: Array!{SampleDescription}     // The sample entries of a picture track after the first one.
     sampleSets:        Array!{Array!{u8}}            // Parameter sets of each entry when the samples use several.
@@ -1449,6 +1452,12 @@ impl Track
         let v = try source.readBigEndian!{u32}()
         try source.skip(8)
         let w = try source.readBigEndian!{u32}()
+        if end - source.position() >= 8
+        {
+            .headerWidth  = (try source.readBigEndian!{u32}()) >> 16
+            .headerHeight = (try source.readBigEndian!{u32}()) >> 16
+        }
+
         if u or v or w != 0x4000_0000
         {
             return
@@ -2906,6 +2915,7 @@ struct Decoder
         video:                 PictureStream
         soundTracks:           Array!{SoundFile}
         subtitleTracks:        Array!{Subtitle.Track}
+        pictureSubtitles:      Array!{Subtitle.PictureTrack}
         container:             ContainerInfo
         skipsText:             bool     // The reader exposes no subtitle track, so none is read.
         presentationTimes:     Array!{s64}
@@ -2943,9 +2953,10 @@ public func openReader(fileName: string, pictureOnly = false)->Reader fail
     }
     else
     {
-        result.audioDecoder    = decoder
-        result.subtitleDecoder = decoder
-        result.container       = ref decoder.container
+        result.audioDecoder     = decoder
+        result.subtitleDecoder  = decoder
+        result.pictureSubtitles = decoder
+        result.container        = ref decoder.container
     }
 
     result.info = try (result.decoder).open(ref result.source)

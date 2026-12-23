@@ -39,6 +39,7 @@ struct IndexNode
     origin:     u32 = NoIndexNode     // For the image of a class in a referencing layer stack: the node it is implied by.
     sibling:    u32                   // Order of the arc among those of its kind and site.
     below:      u32                   // Levels of namespace between the prim whose arc this is and this prim.
+    joined:     u32                   // Levels of namespace between this prim and the one whose index the site joined.
     depth:      u32                   // Arcs up to the root.
     stack:      u32                   // Index in `LayerSet.stacks`.
     path:       String                // Without the variants the site is in.
@@ -83,6 +84,169 @@ private struct EmptySite
 }
 
 private func isClassArc(kind: ArcKind)->bool => kind == .Inherit or kind == .Specialize
+
+// Orders the sites of an index by strength.
+private struct SiteWalk
+{
+    index:      *const PrimIndex
+    children:   Array!{Array!{u32}}     // Of each node, strongest first.
+    order:      Array!{u32}             // The nodes visited so far.
+    ranks:      Array!{u32}             // Place of each node among those of its container.
+    containers: Array!{u32}             // Closest specialized site around each node, or `NoIndexNode`.
+}
+
+private impl SiteWalk
+{
+    // Adds `node` with what is below it to the order, except the specialized sites.
+    mtd visit(node: u32)
+    {
+        .order.add(node)
+        for child in .children[node] where .index.nodes[child].kind != .Specialize
+        {
+            .visit(child)
+        }
+    }
+
+    // Tells where every node is.
+    mtd rankSites()
+    {
+        func rank(walk: *SiteWalk, node, container: u32, next: *u32)
+        {
+            walk.ranks[node]      = deref next
+            walk.containers[node] = container
+            deref next            += 1
+            for child in walk.children[node]
+            {
+                rank(walk, child, walk.index.nodes[node].kind == .Specialize ? node : container, next)
+            }
+        }
+
+        .ranks.resize(.children.count)
+        .containers.resize(.children.count)
+        var next = 0_u32
+        rank(me, 0, NoIndexNode, ref next)
+    }
+
+    // Returns the authored arc that the specialized site `node` stands for, and how many layer stacks
+    // carried it from there.
+    mtd const sourceOf(node: u32)->{node, distance: u32}
+    {
+        var result: #returntype = {node, 0}
+        while .index.nodes[result.node].origin != NoIndexNode
+        {
+            result.node     = .index.nodes[result.node].origin
+            result.distance += 1
+        }
+
+        return result
+    }
+
+    // Reports whether `node` is `around` or below it.
+    mtd const isInside(node, around: u32)->bool
+    {
+        var current = node
+        while current != NoIndexNode and current != around
+        {
+            current = .index.nodes[current].parent
+        }
+
+        return current == around
+    }
+
+    // Compares the strength of two specialized sites, which OpenUSD copies under the root of the index
+    // when they join it. The result is negative when `a` is stronger.
+    mtd const compareSpecialized(a, b: u32)->s32
+    {
+        let first  = .sourceOf(a)
+        let second = .sourceOf(b)
+
+        // The prim itself passes before the ones around it, but not before what leads to it.
+        if not .isInside(first.node, second.node) and not .isInside(second.node, first.node)
+        {
+            let depths = .index.nodes[a].joined <=> .index.nodes[b].joined
+            if depths != 0
+            {
+                return depths
+            }
+        }
+
+        if first.node != second.node
+        {
+            return .comparePlaces(first.node, second.node)
+        }
+
+        // Both stand for one arc, that layer stacks carried further. The original of the image that is
+        // under the root comes after it.
+        let firstOrigin  = .originOf(a)
+        let secondOrigin = .originOf(b)
+        if firstOrigin == secondOrigin
+        {
+            return .index.nodes[a].parent == 0 ? -1 : 1
+        }
+
+        let depths = .hierarchyDepth(firstOrigin) <=> .hierarchyDepth(secondOrigin)
+        if depths != 0
+        {
+            return depths
+        }
+
+        // What the referencing layer stacks say of a site comes first, the outermost before.
+        let distanceA = first.distance + (.index.nodes[a].parent == 0 ? 0_u32 : 1)
+        let distanceB = second.distance + (.index.nodes[b].parent == 0 ? 0_u32 : 1)
+        return distanceA != distanceB ? distanceB <=> distanceA : .comparePlaces(firstOrigin, secondOrigin)
+    }
+
+    // Returns the node that the copy of `node` under the root comes from: itself, unless it is there
+    // already.
+    mtd const originOf(node: u32)->u32
+    {
+        let site = ref .index.nodes[node]
+        return site.parent == 0 and site.origin != NoIndexNode ? site.origin : node
+    }
+
+    // Returns the depth in namespace, in its own layer stack, of the prim with the arc to the first of
+    // the classes that lead to `node`.
+    mtd const hierarchyDepth(node: u32)->u64
+    {
+        let nodes   = ref .index.nodes
+        let below   = nodes[node].below
+        var current = nodes[node].parent
+        while isClassArc(nodes[current].kind) and nodes[current].below == below
+        {
+            current = nodes[current].kind == .Specialize ? 0 : nodes[current].parent
+        }
+
+        if current == 0
+        {
+            return 0
+        }
+
+        let depth = pathDepth(nodes[nodes[current].parent].path)
+        return depth - Math.min(depth, cast(u64, nodes[current].below))
+    }
+
+    // Compares the places of two arcs: those outside of any specialized site, then those inside of
+    // each one.
+    mtd const comparePlaces(a, b: u32)->s32
+    {
+        // The sites that the prim itself specializes are already under the root, in their own order.
+        let isOwnA = .index.nodes[a].parent == 0 and .index.nodes[a].kind == .Specialize
+        let isOwnB = .index.nodes[b].parent == 0 and .index.nodes[b].kind == .Specialize
+        let outer  = isOwnA ? a : .containers[a]
+        let other  = isOwnB ? b : .containers[b]
+        if outer == other or (isOwnA and isOwnB)
+        {
+            return .ranks[a] <=> .ranks[b]
+        }
+
+        if outer == NoIndexNode or other == NoIndexNode
+        {
+            return outer == NoIndexNode ? -1 : 1
+        }
+
+        return .compareSpecialized(outer, other)
+    }
+}
 
 impl PrimIndex
 {
@@ -144,95 +308,11 @@ impl PrimIndex
 
     // Returns the nodes from the strongest to the weakest.
     //
-    // The specialized sites are weaker than everything else, wherever their arcs are. Those that
-    // the prim itself specializes come before the ones of the prims around it, and what a site
-    // specializes in turn follows it.
+    // The specialized sites are weaker than everything else, wherever their arcs are, each one with
+    // what it brings.
     mtd const strengthOrder()->Array!{u32}
     {
-        struct Walk
-        {
-            index:       *const PrimIndex
-            children:    Array!{Array!{u32}}
-            order:       Array!{u32}
-            specialized: Array!{u32}
-            ranks:       Array!{u32}     // Order in which the specialized sites of a site are met.
-        }
-
-        // Adds `node` with what is below it, except the specialized sites, which go to `found`.
-        func visit(walk: *Walk, node: u32, order, found: *Array!{u32})
-        {
-            order.add(node)
-            for child in walk.children[node]
-            {
-                if walk.index.nodes[child].kind != .Specialize
-                {
-                    visit(walk, child, order, found)
-                }
-                else if walk.index.nodes[child].origin == NoIndexNode
-                {
-                    found.add(child)
-                }
-            }
-        }
-
-        // Lists the specialized sites of the tree of `node`, in the order in which they are met.
-        // `around` holds the ones that lead to `node`.
-        func list(walk: *Walk, node: u32, around: Array!{u32})
-        {
-            var order: Array!{u32}
-            var found: Array!{u32}
-            visit(walk, node, ref order, ref found)
-            for site, rank in found
-            {
-                walk.ranks[site] = cast(u32, rank)
-            }
-
-            found.sort(func|walk|(a, b)
-            {
-                let depths = walk.index.nodes[a].below <=> walk.index.nodes[b].below
-                return depths != 0 ? depths : walk.ranks[a] <=> walk.ranks[b]
-            })
-
-            for site in found
-            {
-                // What the referencing layer stacks say of the site comes first, the outermost before.
-                // They are implied one from the other, from the innermost.
-                var images: Array!{u32} = [site]
-                for index in site + 1 until walk.index.nodes.count
-                {
-                    let origin = walk.index.nodes[index].origin
-                    if origin != NoIndexNode and images.contains(origin)
-                    {
-                        images.add(cast(u32, index))
-                    }
-                }
-
-                Slice.reverse(images.toSlice())
-                var inner: Array!{u32} = around
-                for image in images
-                {
-                    // A site that the prim itself specializes passes before those of the prims around
-                    // it, but not before the ones that lead to it.
-                    var place = 0_u64
-                    let below = walk.index.nodes[image].below
-                    while place < walk.specialized.count and
-                          (walk.index.nodes[walk.specialized[place]].below <= below or around.contains(walk.specialized[place]))
-                    {
-                        place += 1
-                    }
-
-                    walk.specialized.insertAt(place, image)
-                    inner.add(image)
-                }
-
-                for image in images
-                {
-                    list(walk, image, inner)
-                }
-            }
-        }
-
-        var walk = Walk{index: me}
+        var walk = SiteWalk{index: me}
         if .nodes.count == 1
         {
             walk.order.add(0)
@@ -250,14 +330,30 @@ impl PrimIndex
             children.sort(func|me|(a, b) => me.compareSiblings(a, b))
         }
 
-        walk.ranks.resize(.nodes.count)
-        var ignored: Array!{u32}
-        list(ref walk, 0, {})
-        visit(ref walk, 0, ref walk.order, ref ignored)
-
-        for site in walk.specialized
+        walk.visit(0)
+        var specialized: Array!{u32}
+        for ref node, index in .nodes where node.kind == .Specialize
         {
-            visit(ref walk, site, ref walk.order, ref ignored)
+            if walk.ranks.isEmpty()
+            {
+                walk.rankSites()
+            }
+
+            // One that comes back to a site around it has no strict place: the first that fits is
+            // the one OpenUSD gives it.
+            let site  = cast(u32, index)
+            var place = 0_u64
+            while place < specialized.count and walk.compareSpecialized(site, specialized[place]) >= 0
+            {
+                place += 1
+            }
+
+            specialized.insertAt(place, site)
+        }
+
+        for site in specialized
+        {
+            walk.visit(site)
         }
 
         return walk.order
@@ -458,6 +554,7 @@ impl Indexer
             child.origin    = node.origin == NoIndexNode ? NoIndexNode : images[node.origin]
             child.sibling   = node.sibling
             child.below     = node.below + 1
+            child.joined    = node.joined + 1
             child.depth     = node.depth
             child.stack     = node.stack
             child.path      = childPath(node.path, name)
@@ -506,6 +603,12 @@ impl Indexer
         }
         else
         {
+            // Arcs that lead into each other can make a path longer each time around.
+            if pathDepth(path) > .layers.limits.maxDepth
+            {
+                fail limitError("USD arcs lead to a prim nested more than % levels deep", .layers.limits.maxDepth)
+            }
+
             let parent = try .indexOf(stack, parentPath(path), isUnique: isUnique)
             if parent == NoIndexNode
             {
@@ -989,6 +1092,7 @@ impl Indexer
             }
 
             let map = NamespaceMap.compose(.maps[parent.rootMap], .maps[node.map])
+            node.joined  = 0
             node.offset  = composeOffsets(index.nodes[site.parent].offset, node.offset)
             node.depth   = parent.depth + 1
             node.rootMap = try .addMap(map)
@@ -1311,6 +1415,18 @@ impl Indexer
 
         return result
     }
+}
+
+// Returns the number of levels of the absolute path of a prim.
+private func pathDepth(path: string)->u64
+{
+    var result = 0_u64
+    for character in path where character == '/'
+    {
+        result += 1
+    }
+
+    return result
 }
 
 // Reports whether `path` is the absolute path of a prim, of at most `maxDepth` levels.

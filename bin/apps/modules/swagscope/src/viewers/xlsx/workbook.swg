@@ -25,6 +25,18 @@ struct WorksheetCancelledError
     using base: Swag.BaseError
 }
 
+// Receives the first rows of a large sheet while the worker still reads the others. It takes the
+// workbook, which holds only that sheet, out of the pointer.
+alias PublishFirstRows = func||(*Workbook)
+
+// Where the rows of a worksheet part lie.
+private struct SheetDataRange
+{
+    drawingId: String
+    first:     u64     // The offset after the opening tag of `sheetData`.
+    end:       u64     // The offset of its closing tag.
+}
+
 // A spreadsheet and its document properties, with cells in workbook sheet order.
 struct Workbook
 {
@@ -274,8 +286,10 @@ private func appendSheet(result: *Sheet,
                          modelBudget: u64,
                          defaults: *const SheetStyleDefaults,
                          richText: *Array!{CellRichText},
-                         requested: maybe *const RequestedWorksheetCells = null)->String fail
+                         requested: maybe *const RequestedWorksheetCells = null,
+                         rowLimit = Swag.U64.Max)->SheetDataRange fail
 {
+    var range:       #returntype
     var scan           = Package.Scanner.create(source)
     var token:       Package.Token
     var row:         Row
@@ -296,9 +310,14 @@ private func appendSheet(result: *Sheet,
     var kind:        String
     var value:       String
     var formula:     String
-    var drawingId:   String
-    while scan.next(ref token)
+    while true
     {
+        let at = scan.offset
+        if not scan.next(ref token)
+        {
+            break
+        }
+
         if Swag.isCancelled()
         {
             fail WorksheetCancelledError{}
@@ -311,9 +330,14 @@ private func appendSheet(result: *Sheet,
 
         if token.kind == .Start
         {
-            if token.isElement("drawing") and drawingId.isEmpty()
+            if token.isElement("sheetData")
             {
-                drawingId = token.attribute("id") orelse ""
+                range.first = scan.offset
+                range.end   = scan.offset
+            }
+            else if token.isElement("drawing") and range.drawingId.isEmpty()
+            {
+                range.drawingId = token.attribute("id") orelse ""
             }
             else if token.isElement("row")
             {
@@ -346,10 +370,13 @@ private func appendSheet(result: *Sheet,
                     row.defaultStyle = catch StrConv.toU32(token.attribute("s") orelse "0") { fail Errors.InvalidFormatError{texts().err_Invalid} }
                 }
 
-                if requested
+                let hidden = token.attribute("hidden")
+                row.hidden     = hidden == "1" or hidden == "true"
+                row.autoHeight = true
+                if let height = token.attribute("ht")
                 {
-                    let hidden = token.attribute("hidden")
-                    row.hidden = hidden == "1" or hidden == "true"
+                    row.height     = try dimension(height, 409.5) * 4 / 3
+                    row.autoHeight = false
                 }
 
                 result.rowCount     = cast(u32, rowNumber)
@@ -506,9 +533,17 @@ private func appendSheet(result: *Sheet,
                 {
                     result.rows.add(row)
                     row.cells.clear()
+                    if result.rows.count == rowLimit
+                    {
+                        return range
+                    }
                 }
 
                 inRow = false
+            }
+            else if token.isElement("sheetData")
+            {
+                range.end = at
             }
         }
         else if inCell and inFormula
@@ -526,7 +561,7 @@ private func appendSheet(result: *Sheet,
         fail Errors.InvalidFormatError{texts().err_Invalid}
     }
 
-    return drawingId
+    return range
 }
 
 // Small packages can publish all sheets for less work than scheduling a second load.
@@ -534,6 +569,10 @@ private const SmallWorkbookBytes  = 256 * 1024_u64
 private const ReferencePartBytes  = 64 * 1024 * 1024_u64
 private const ReferenceInputBytes = 128 * 1024 * 1024_u64
 private const ReferenceModelBytes = 8 * 1024 * 1024_u64
+
+// A larger worksheet shows its first rows before the worker has read them all.
+private const PreviewPartBytes = 4 * 1024 * 1024_u64
+private const PreviewRows      = 256_u64
 
 func checkWorkbookVersion(fileName: string, version: File.Version) fail
 {
@@ -579,16 +618,80 @@ private impl WorksheetReader
         }
     }
 
-    mtd read(book: *Workbook, reference: *SheetReference, index: u64) fail
+    // Publishes the first rows of a large sheet, with its columns, merged cells and saved view.
+    // `source` is not validated yet, so a sheet that does not read cleanly publishes nothing.
+    mtd const publishFirstRows(book: *const Workbook, reference: *const SheetReference, index: u64, source: string, theme: *const Package.OfficeTheme, publish: PublishFirstRows) fail
+    {
+        var preview: Workbook
+        var sheet    = worksheetPlaceholder(reference)
+        let defaults = try SheetStyleDefaults.parse(source, beforeSheetData: true)
+        let range    = try appendSheet(ref sheet, source, ref .shared, ref .formats, .budget, ref defaults, ref preview.richText, rowLimit: PreviewRows)
+        let end      = Utf8.lastIndexOf(source, "sheetData>")
+        if sheet.rows.count < PreviewRows or end == Swag.U64.Max or end < range.first
+        {
+            return
+        }
+
+        // The last row number gives the scroll bar its final extent.
+        var outline = String.from(source[0 until range.first])
+        let close   = Utf8.lastIndexOf(source[range.first until end], "</")
+        let last    = Utf8.lastIndexOf(source[range.first until end], "row r=\"")
+        if close == Swag.U64.Max or last == Swag.U64.Max
+        {
+            return
+        }
+
+        outline += source[range.first + close to]
+        try sheet.readGeometry(outline, .digitWidth, defaults: ref defaults)
+        if sheet.savedView.topLeft != UnsetWorksheetAddress and sheet.savedView.topLeft.row + 64 > sheet.rows.back().index
+        {
+            return
+        }
+
+        let digits = source[range.first + last + 7 until end]
+        let count  = Utf8.indexOf(digits, '"'_rune)
+        let rows   = count == Swag.U64.Max ? 0 : catch StrConv.toU32(digits[0 until count]) orelse 0
+        if rows <= 1_048_576
+        {
+            sheet.rowCount = Math.max(sheet.rowCount, rows)
+        }
+
+        preview.styles        = try CellStyles.parse(.styleSource, theme)
+        preview.formats       = try CellFormats.parse(.styleSource, .date1904)
+        preview.sourceVersion = book.sourceVersion
+        preview.cacheBudget   = book.cacheBudget
+        preview.activeSheet   = book.activeSheet
+        preview.hiddenSheets  = book.hiddenSheets
+        preview.definedNames  = book.definedNames
+        preview.loads.resize(book.sheets.count)
+        for ref placeholder in book.sheets
+        {
+            preview.sheets.add(Sheet{name: placeholder.name, hidden: placeholder.hidden, chartSheet: placeholder.chartSheet, referenceOnly: true})
+        }
+
+        sheet.indexRowFits(ref preview.styles)
+        preview.sheets[index] = #move sheet
+        preview.loads[index]  = .Ready
+        preview.moveSheetRichText()
+        publish(ref preview)
+    }
+
+    mtd read(book: *Workbook, reference: *SheetReference, index: u64, publish: maybe PublishFirstRows = null) fail
     {
         if Swag.isCancelled()
         {
             fail WorksheetCancelledError{}
         }
 
-        var sheet    = worksheetPlaceholder(reference)
-        let source   = try .parts.text(reference.path, limit: .budget)
-        let defaults = try SheetStyleDefaults.parse(source)
+        var sheet   = worksheetPlaceholder(reference)
+        let content = try .parts.rawText(reference.path, required: true, limit: .budget)
+        if publish and content.count > PreviewPartBytes
+        {
+            discard catch .publishFirstRows(book, reference, index, content, ref .theme, publish)
+        }
+
+        try Package.validatePartXml(content, .parts.invalidMessage, .parts.tooLargeMessage)
+        let defaults = try SheetStyleDefaults.parse(content, beforeSheetData: true)
         let richBase = book.richText.count
         var stored   = false
         defer if not stored
@@ -596,7 +699,11 @@ private impl WorksheetReader
             book.richText.resize(richBase)
         }
 
-        reference.drawingId = try appendSheet(ref sheet, source, ref .shared, ref .formats, .budget, ref defaults, ref book.richText)
+        // The other readers look only at what surrounds the rows, which can be most of the part.
+        let range  = try appendSheet(ref sheet, content, ref .shared, ref .formats, .budget, ref defaults, ref book.richText)
+        var source = String.from(content[0 until range.first])
+        source += content[range.end to]
+        reference.drawingId = range.drawingId
         if not sheet.chartSheet
         {
             if Utf8.contains(source, "sparklineGroup")
@@ -638,13 +745,8 @@ private impl WorksheetReader
                 reference.dataBars = readDataBars(source, ref .colors)
             }
 
-            for ref row in sheet.rows
-            {
-                for ref cell in row.cells where book.styles.look(cell.style).limited
-                {
-                    sheet.simplifiedStyles = true
-                }
-            }
+            sheet.simplifiedStyles = book.styles.drawsLimited(ref sheet)
+            sheet.indexRowFits(ref book.styles)
         }
 
         var bytes = sheet.readingBytes
@@ -691,7 +793,14 @@ private impl WorksheetReader
         let defaults = try SheetStyleDefaults.parse(source, beforeSheetData: true)
         var sheet    = worksheetPlaceholder(reference, referenceOnly: true)
         var richText: Array!{CellRichText}
-        discard try appendSheet(ref sheet, source, ref .shared, ref .formats, deref modelBudget, ref defaults, ref richText, requested: selection)
+        discard try appendSheet(ref sheet,
+                                source,
+                                ref .shared,
+                                ref .formats,
+                                deref modelBudget,
+                                ref defaults,
+                                ref richText,
+                                requested: selection)
         if sheet.readingBytes > deref modelBudget
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
@@ -860,7 +969,7 @@ impl Workbook
         return .loads.isEmpty() ? .richText.toSlice() : .sheets[index].viewerRichText.toSlice()
     }
 
-    private mtd moveSheetRichText()
+    internal mtd moveSheetRichText()
     {
         for ref sheet in .sheets
         {
@@ -898,7 +1007,7 @@ impl Workbook
     }
 
     // Reads visible cell values without executing workbook macros, formulas, or links.
-    func load(fileName: string, prioritizeActive = false, requested = Swag.U64.Max)->Workbook fail
+    func load(fileName: string, prioritizeActive = false, requested = Swag.U64.Max, publish: maybe PublishFirstRows = null)->Workbook fail
     {
         let archive   = try Archive.Zip.load(fileName)
         let parts     = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge, opcNames: true}
@@ -1007,7 +1116,7 @@ impl Workbook
                 }
             }
 
-            try reader.read(ref result, ref sheets[target], target)
+            try reader.read(ref result, ref sheets[target], target, publish)
             result.loads[target] = .Ready
             active               = target
             dependencies         = reader.dependencies(ref result, sheets.toSlice(), target)

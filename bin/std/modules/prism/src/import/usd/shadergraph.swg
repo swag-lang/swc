@@ -104,6 +104,8 @@ struct ShaderGraph
     reads:   Array!{TextureRead}
     readsDisplayColor: bool
     steps:   u32
+    factors: bool                     // Whether a product of two textures leaves the second one in `other`.
+    other:   Signal                   // The second texture of the last such product, not authored without one.
     cutoff:  f32                      // Opacity below which a comparison node hides the surface, zero without one.
     unknown: Array!{String}           // Nodes that were not understood: what they feed is wrong.
     lost:    Array!{String}           // Features understood that a scene cannot hold.
@@ -191,6 +193,7 @@ impl ShaderGraph
         .code   = code
         .steps  = 0
         .cutoff = 0
+        .other  = {}
         .readsDisplayColor = false
         .reads.clear()
         .unknown.clear()

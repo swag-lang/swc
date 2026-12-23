@@ -230,6 +230,7 @@ struct Layer
     mbHeight:           u32
     timeIncrementBits:  u32  = 1
     timeResolution:     u32  = 30
+    statedResolution:   u32     // What the layer states when its planes use another resolution, or zero.
     quantType:          u32
     quantPrecision:     u32  = 5
     bitsPerPixel:       u32  = 8
@@ -359,7 +360,8 @@ impl Layer
         }
 
         try reader.marker()
-        .timeResolution = reader.read(16)
+        .timeResolution   = reader.read(16)
+        .statedResolution = 0
         try reader.marker()
         if not .timeResolution
         {
@@ -477,6 +479,40 @@ impl Layer
     }
 }
 
+impl Layer
+{
+    // Corrects the width of the plane time when the planes use another one than the layer states.
+    //
+    // Some encoders write a layer that does not fit the stream, and the marker after the time is then
+    // missing. The width is the first one with a plausible header behind it: the marker, a coded plane
+    // and the threshold of zero that encoders use.
+    mtd fitTimeIncrement(reader: *const BitReader, codingType: u32)
+    {
+        var probe = deref reader
+        discard probe.read(.timeIncrementBits)
+        if probe.bit()
+        {
+            return
+        }
+
+        // A plane that predicts forward states its rounding, of either value, before the threshold.
+        let isForward = codingType == VopPredicted or (codingType == VopSprite and .spriteEnable == SpriteGlobalMotion)
+        for bits in 1_u32 to 15
+        {
+            probe = deref reader
+            discard probe.read(bits)
+            let end = probe.read(isForward ? 6 : 5)
+            if isForward ? (end & 0x37) == 0x30 : end == 0x18
+            {
+                .statedResolution  = .statedResolution ? .statedResolution : .timeResolution
+                .timeIncrementBits = bits
+                .timeResolution    = Math.max(.timeResolution, 1_u32 << bits)
+                return
+            }
+        }
+    }
+}
+
 // What one video object plane header states.
 struct PlaneHeader
 {
@@ -501,7 +537,7 @@ impl PlaneHeader
 }
 
 // Reads a video object plane header, clause 6.2.5.
-func readPlaneHeader(layer: *const Layer, reader: *BitReader, header: *PlaneHeader) fail
+func readPlaneHeader(layer: *Layer, reader: *BitReader, header: *PlaneHeader) fail
 {
     deref header      = {}
     header.codingType = reader.read(2)
@@ -519,6 +555,7 @@ func readPlaneHeader(layer: *const Layer, reader: *BitReader, header: *PlaneHead
     }
 
     try reader.marker()
+    layer.fitTimeIncrement(reader, header.codingType)
     header.timeIncrement = reader.read(layer.timeIncrementBits)
     if header.timeIncrement >= layer.timeResolution
     {

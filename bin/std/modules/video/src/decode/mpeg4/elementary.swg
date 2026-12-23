@@ -152,7 +152,15 @@ impl ElementaryReader
     // Gives the stream the average rate of its pictures.
     private mtd readRate() fail
     {
-        let count      = .video.IPictureTrack.frameCount()
+        let count = .video.IPictureTrack.frameCount()
+
+        // The planes then count in ticks of unknown length, and only their order is certain.
+        if .clock.layer.statedResolution
+        {
+            .rate = try FrameRate.create(.clock.layer.statedResolution, 1)
+            return
+        }
+
         let resolution = cast(u64, .clock.layer.timeResolution)
         .start = .video.IPictureTrack.presentationTimeAtRank(0)
         let span = .video.IPictureTrack.presentationTimeAtRank(count - 1) - .start
@@ -267,6 +275,11 @@ impl ITimedDecoder for ElementaryReader
 {
     mtd impl frameTimestamp(index: u64)->f64
     {
+        if .clock.layer.statedResolution
+        {
+            return cast(f64, Math.min(index, .video.IPictureTrack.frameCount())) / .clock.layer.statedResolution
+        }
+
         let ticks = index < .video.IPictureTrack.frameCount() ? .video.IPictureTrack.presentationTimeAtRank(index) : .end
         return cast(f64, ticks - .start) / cast(f64, .clock.layer.timeResolution)
     }

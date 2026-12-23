@@ -41,6 +41,7 @@ struct AvcStream
     annexSets:          Array!{AnnexPictureSet}     // Every definition of a stream that has several, in stream order.
     annexPacket:        Array!{u8}                  // Conversion scratch shared by the frame submitter.
     prefix:             Array!{u8}                  // Bytes the container took off the front of every stored frame.
+    sampleSets:         Array!{Array!{u8}}          // Parameter sets that samples of a container ask for by number.
     decodeLimit:        u64 = Swag.U64.Max          // Exclusive decode-order ceiling during seek preroll.
     nextDecode:         u64                         // Next sample to hand a frame context.
     nextRank:           u64                         // Display rank the next decode call returns.
@@ -572,6 +573,11 @@ impl AvcStream
             }
 
             try readStoredFrame(source, entry, .prefix.toSlice(), payload)
+            if entry.parameterSets
+            {
+                payload.insertAt(0, .sampleSets[entry.parameterSets - 1].toSlice())
+            }
+
             if .readsAnnexB
             {
                 try packAnnexAccessUnit(payload.toSlice(), ref .annexPacket)

@@ -194,7 +194,7 @@ internal struct Track
     isForced:              bool
     uid:                   u64            // Identity the track keeps when it is copied into another file.
     hasEncodings:          bool           // The track states an encoding this reader does not undo.
-    isZlib:                bool           // It is the compression of every frame, which subtitles undo.
+    isZlib:                bool           // It is the compression of every frame, which pictures and subtitles undo.
     headerStrip:           Array!{u8}     // Bytes a writer took off the front of every frame.
     videoSamples:          Array!{SampleEntry}
     fields:                H264.FieldPairing     // Recognizes the blocks that hold one field of an H.264 frame.
@@ -392,7 +392,7 @@ private impl Track
 
     mtd const isPlayableVideo()->bool
     {
-        if not .isEnabled or .hasEncodings or .kind != VideoTrackType
+        if not .isEnabled or (.hasEncodings and not .isZlib) or .kind != VideoTrackType
         {
             return false
         }
@@ -1832,8 +1832,9 @@ private impl Layout
     // every frame of a track begins with the same bytes stores them once and takes them off, which
     // is what mkvmerge does by default to several codecs. Anything else — a compressed or an
     // encrypted track — is recorded as an encoding this reader cannot undo, and the track is not
-    // offered rather than offered wrong. Subtitles are the exception: writers compress them with
-    // zlib, and their packets are few enough to be restored when the index reads them.
+    // offered rather than offered wrong. Pictures and subtitles are the exception: writers compress
+    // them with zlib. Pictures are restored when they are decoded, and subtitles, whose packets are
+    // few, when the index reads them.
     mtd parseContentEncodings(cursor: *Cursor, encodings: Element, track: *Track) fail
     {
         var count = 0_u32
@@ -1878,6 +1879,9 @@ private impl Layout
                 kind = try cursor.readUnsigned(element)
 
             case ContentCompressionId:
+
+                // A compression that names no algorithm is zlib.
+                algorithm = ZlibAlgorithm
                 while not cursor.atEnd(element.end)
                 {
                     let field = try cursor.readElement(element.end)
@@ -2103,7 +2107,14 @@ private impl Layout
                 return false
             }
 
-            let element = try cursor.readElement(cluster.end)
+            // Damage in one cluster loses the blocks after it, and the next cluster starts afresh.
+            var damage: Swag.Error
+            let element = catch cursor.readElement(cluster.end) into damage orelse {}
+            if damage.value() != null
+            {
+                break
+            }
+
             if element.id == ClusterTimestampId
             {
                 clusterTimestamp = try cursor.readUnsigned(element)
@@ -2524,17 +2535,29 @@ private impl Layout
                     timestamp += cast(s64, offset)
                 }
 
+                // Some codecs state in the packet what the index needs, and others only their setup.
+                var stored = cursor.bytes[frameOffset until frameOffset + size]
+                var inflated: Array!{u8}
+                if track.isZlib and
+                   (track.codecId == RealVideoCodecId or
+                    track.hasUndisplayedPackets() or
+                    (track.videoSamples.isEmpty() and track.needsInlineSetup()))
+                {
+                    inflated = try inflateFrame(stored)
+                    stored   = inflated.toSlice()
+                }
+
                 if track.codecId == RealVideoCodecId
                 {
-                    timestamp = try track.realVideoClock.presentationTime(cursor.bytes[frameOffset until frameOffset + size], track.headerStrip.toSlice(), timestamp)
+                    timestamp = try track.realVideoClock.presentationTime(stored, track.headerStrip.toSlice(), timestamp)
                 }
 
                 // The container random-access flag describes the first lace. VP8, VP9 and AV1 packets
                 // have their own, including in independently coded laces.
-                var sample = SampleEntry{frameOffset, size, timestamp, isSync and index == 0}
+                var sample = SampleEntry{frameOffset, size, timestamp, isSync and index == 0, isDeflated: track.isZlib}
                 if track.hasUndisplayedPackets()
                 {
-                    let packet = try .classifyPacket(cursor.bytes[frameOffset until frameOffset + size], track)
+                    let packet = try .classifyPacket(stored, track)
                     sample.isSync = packet.startsWithKey
                     if not packet.showsPicture or (flags & 0x08)
                     {
@@ -2565,8 +2588,6 @@ private impl Layout
                 track.videoSamples.add(sample)
                 if track.videoSamples.count == 1 and track.needsInlineSetup()
                 {
-                    let end    = Math.min(frameOffset + size, cursor.bytes.count)
-                    let stored = cursor.bytes[frameOffset until end]
                     if track.isMpeg2()
                     {
                         // Any bytes the track strips belong to the headers this looks for.
@@ -3196,6 +3217,8 @@ private impl Decoder
         {
             .info.codecName = "H.264 / AVC"
             var probe: H264.Decoder
+            probe.containerWidth  = video.width
+            probe.containerHeight = video.height
             try probe.configure(video.codecPrivate.toSlice())
             let sps = probe.firstSps()
             if not sps

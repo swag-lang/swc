@@ -3797,3 +3797,58 @@ ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -f lavfi -i sine=440:r=16000 -t 3 -c:v 
 - License: same as this repository.
 
 The digest in the test comes from FFmpeg, which shows the same ten pictures.
+## Films with two sample entries
+
+Generated for this repository. FFmpeg 6.1.1 codes two films, and a script then joins their samples in one track:
+three pictures of the first film, three of the second, and the last three of the first.
+
+```
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25 -frames:v 6 -pix_fmt yuv420p -c:v libx264 \
+  -x264-params keyint=3:min-keyint=3:scenecut=0:bframes=0:cabac=1 -bitexact a.mp4
+ffmpeg -f lavfi -i testsrc=s=96x64:r=25 -frames:v 3 -pix_fmt yuv420p -c:v libx264 \
+  -x264-params keyint=3:min-keyint=3:scenecut=0:bframes=0:cabac=1 -crf 20 -bitexact b.mp4
+```
+
+- `ffmpeg-h264-two-entries.mp4`: H.264 pictures of 64 by 48 and of 96 by 64.
+  4,843 bytes, SHA-256: `ce76e7c9c6d7e0d2f8f8ab5b689fba1e124fc3c158562ee3eabb1963c237c16d`.
+- `ffmpeg-hevc-two-entries.mp4`: the same films coded by `libx265` with the same parameters, without `cabac`.
+  8,177 bytes, SHA-256: `ddd3b209e6390fdea0edb8f2cd034e22bab3a2117d16a86a22ab960b5a52c6de`.
+- License: same as this repository.
+
+The digests in the test come from FFmpeg with `-autoscale 0`.
+## Matroska pictures compressed with zlib
+
+Generated for this repository. FFmpeg 6.1.1 codes six pictures, and a script then writes them in two clusters,
+each block compressed with zlib:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25 -frames:v 6 -pix_fmt yuv420p -c:v libx264 \
+  -x264-params keyint=3:min-keyint=3:scenecut=0:bframes=0:cabac=1 -bitexact a.mp4
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25 -frames:v 6 -pix_fmt yuv420p -c:v libvpx-vp9 -g 3 \
+  -lag-in-frames 0 -bitexact v.mp4
+```
+
+- `ffmpeg-h264-zlib.mkv`: H.264. 2,544 bytes, SHA-256:
+  `98c56a6963f626a51b23e80d40bbaba1480a223b5eecfa6f7e78bff23c993d1f`.
+- `ffmpeg-vp9-zlib.mkv`: VP9. 2,595 bytes, SHA-256:
+  `6984b37ff185f0fa9312a667090bfc788a95cfd2d5bb041a90fb3cc54afc526b`.
+- License: same as this repository.
+
+The digests in the test come from FFmpeg.
+## VP8, VP9 and AV1 in AVI
+
+Generated for this repository by FFmpeg 6.1.1:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25 -frames:v 15 -pix_fmt yuv420p <codec> -g 6 -bitexact <file>
+```
+
+- `ffmpeg-vp8.avi`: `-c:v libvpx -auto-alt-ref 1 -lag-in-frames 8 -b:v 200k`.
+  11,906 bytes, SHA-256: `fbed9a4b2b0c00fe69769ab830836db8e2f5bac292de68df6c90e1a49d78638a`.
+- `ffmpeg-vp9.avi`: `-c:v libvpx-vp9`.
+  9,786 bytes, SHA-256: `fc9c9fd6edac49fc4f7b67428ed30d9e9bda24b3d41bab0fcecd107f3ba78591`.
+- `ffmpeg-av1.avi`: `-c:v libaom-av1 -cpu-used 6`.
+  7,702 bytes, SHA-256: `c7bc9253b3ed102e0c2909491d271f1ddf3655e2192475bcdfa0f833188893aa`.
+- License: same as this repository.
+
+The digests in the test come from FFmpeg.

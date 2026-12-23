@@ -449,25 +449,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   FATE `mov` folder; fixtures and refusals of truncated entries are committed.
 - Related: std.video.047, std.audio.025, app.scope.video.020
 
-### std.video.060 — Open the last refused or incomplete files of the FATE suite
-
-- Evidence: a sweep of the FATE containers against FFmpeg 6.1 leaves these differences. `loewe.ts` gives
-  5 H.265 pictures for 17, and `pmtchange.ts` loses pictures at its program change. `dovi-p5.mp4` and
-  `dovi-p81.mp4` keep their parameter sets in the stream only. `mp4-init-nonkeyframe.mp4`,
-  `multi-stsd-edits.mov`, `frag_overlap.mp4` and `prores_zlib.mkv` are refused or incomplete, and so is
-  `V_UNCOMPRESSED` in Matroska. `frame_num_gap_wrap` gives 38 H.264 pictures for 25 and
-  `reference-b-reorder` 21 for 20. AVI has no VP8, VP9 or AV1 packets. RealMedia files have a video
-  decoder and no container. Also refused: `extradata-reload-multi-stsd.mov` and `thezerotheorem-cut.mp4`
-  (sample-to-chunk table), `twofields_packet.mp4` (pixel-aspect box of zero), `mp4-with-mov-in24-ver.mp4`
-  and `clip43qt3-hi.mov` (sample count limit), `faststart-4gb-overflow.mov`,
-  `extended_atom_size_probe`, `demo.m4v` (MPEG-4 marker bit) and `test7_cut.mkv` ("element size exceeds its
-  parent"). `crop-to-container-dims-canon.mov` shows 1,088 rows for 1,080. `1242-small.mkv` (AAC) and
-  `RRSF49-short.webm` (Vorbis) play without their sound.
-- Next: start with the parameter sets in the stream and the transport streams, which real recordings
-  use. Share the packet classification of `ivf.swg` with AVI.
-- Done when: each file matches FFmpeg, or its refusal states why it cannot be played.
-- Related: std.video.047, std.video.051
-
 ### std.video.062 — Keep playing after a damaged or missing picture
 
 - Evidence: a decoder stops at the first error, so everything after it is lost. FFmpeg shows the damaged
@@ -482,7 +463,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   the next key picture after an error, and publish which pictures are missing.
 - Done when: each file above plays to its end with the same pictures as FFmpeg outside the damaged
   ranges, and the caller can tell a damaged picture from a correct one.
-- Related: std.video.048, std.video.060
+- Related: std.video.048
 
 ### std.video.063 — Play VP8, VP9, AV1 and HEVC streams that change size
 
@@ -508,13 +489,13 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   need no new decoder for their common content.
 - Next: read FLV with H.264 and AAC, then raw AV1 OBU streams through the demuxing of `ivf.swg`.
 - Done when: each container above has its own entry, a reader, or a refusal that names it.
-- Related: std.video.047, std.video.060, std.video.065
+- Related: std.video.047, std.video.065
 
 ### std.video.065 — Choose which remaining video codecs to decode
 
 - Evidence: FATE streams in these codecs are refused, and none has a decoder in the module.
   - Professional: DNxHD and DNxHR, CineForm, DV and DVCPRO HD, HAP, Ut Video, uncompressed `v210` and
-    `r210`, APV.
+    `r210`, Matroska `V_UNCOMPRESSED`, APV.
   - Internet and disc: VC-1 and Windows Media Video, MS-MPEG-4, Theora and VP3, VP6.
   - Recent: H.266 (VVC) and EVC.
   - Old QuickTime and AVI: Cinepak, Animation (`rle `), RPZA, SMC, Sorenson Video 1 and 3, Microsoft RLE,

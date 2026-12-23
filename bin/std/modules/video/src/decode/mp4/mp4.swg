@@ -75,9 +75,12 @@ const AvcCodecIds: [2] u32 = [
 
 // `hvc1` keeps its parameter sets in the sample entry alone; `hev1` may repeat them in the access
 // units as well. Both are read the same way, because the decoder accepts either source.
-const HevcCodecIds: [2] u32 = [
+// The Dolby Vision names mean the same two things.
+const HevcCodecIds: [4] u32 = [
     fourCc('h'_u32, 'v'_u32, 'c'_u32, '1'_u32),
-    fourCc('h'_u32, 'e'_u32, 'v'_u32, '1'_u32)]
+    fourCc('h'_u32, 'e'_u32, 'v'_u32, '1'_u32),
+    fourCc('d'_u32, 'v'_u32, 'h'_u32, '1'_u32),
+    fourCc('d'_u32, 'v'_u32, 'h'_u32, 'e'_u32)]
 
 // QuickTime names MPEG video in the sample entry, which then holds no setup headers.
 const Mpeg2CodecIds: [4] u32 = [
@@ -215,6 +218,7 @@ struct FrameEntry
     size:        u64
     fieldOffset: u64     // Where the second field lives when the track stores it as its own sample.
     fieldSize:   u64     // Its size in bytes, or zero.
+    description: u32     // Sample entry of the track that describes the frame, from zero.
 }
 
 // One complete sample described by a movie fragment.
@@ -329,6 +333,10 @@ struct Track
     infoIndex:  u32     // Entry of the track in the container description.
     textKind:   TimedTextKind
     textDescriptionCount: u32     // Sample entries of a text track, all of the same kind.
+
+    laterDescriptions: Array!{SampleDescription}     // The sample entries of a picture track after the first one.
+    sampleSets:        Array!{Array!{u8}}            // Parameter sets of each entry when the samples use several.
+    hasTooManySamples: bool     // The sample tables exceed the limit and were left out.
 }
 
 private impl Track
@@ -919,18 +927,25 @@ impl Layout
             fail InvalidFormatError{"MP4 fragmented video must start with a key frame"}
         }
 
+        // A recorder can cut a fragment short and write its end again in the next one, which then
+        // replaces the pictures from its own start.
+        if isPicture and fragment.samples[0].isKeyFrame
+        {
+            track.dropFragmentSamplesFrom(fragment.samples[0].decodeTime)
+        }
+
         for sample in fragment.samples
         {
             if track.fragments.count and sample.decodeTime < track.fragments.back().endTime()
             {
-                if isPicture
-                {
-                    fail InvalidFormatError{"MP4 fragment decode times overlap"}
-                }
-
                 // Sound and text that go back repeat what the track already holds.
                 if sample.decodeTime <= track.fragments.back().decodeTime
                 {
+                    if isPicture
+                    {
+                        fail InvalidFormatError{"MP4 fragment decode times overlap"}
+                    }
+
                     continue
                 }
             }
@@ -950,6 +965,18 @@ impl Layout
                 var candidate: Track
                 candidate.hasSignedOffsets = .fileType.majorBrand == QuickTimeBrandId
                 try candidate.parse(source, box.end)
+                candidate.foldNegativeOffsets()
+                if candidate.hasTooManySamples and
+                   (candidate.isJpeg or
+                    candidate.isCodedVideo() or
+                    candidate.isAac or
+                    candidate.isMpegAudio or
+                    candidate.isAc3 or
+                    candidate.textKind != .None)
+                {
+                    fail UnsupportedFormatError{"MP4 sample count exceeds the supported range"}
+                }
+
                 .trackIds.add(candidate.id)
                 .describeTrack(ref candidate)
                 if candidate.handler == VideoHandlerId or candidate.handler == PictureHandlerId
@@ -1632,6 +1659,14 @@ impl Track
             return
         }
 
+        try .parsePictureEntry(source, entry)
+        try source.seek(entry.end)
+        try .parseLaterDescriptions(source, count - 1, end)
+    }
+
+    // Reads one sample entry of a picture track and the decoder configuration it holds.
+    internal mtd parsePictureEntry(source: *ByteSource, entry: Box) fail
+    {
         if 28 > entry.end - entry.data
         {
             fail InvalidFormatError{"MP4 visual sample entry is truncated"}
@@ -1716,11 +1751,13 @@ impl Track
                 fail InvalidFormatError{"MP4 pixel-aspect-ratio box is truncated"}
             }
 
-            .pixelAspectWidth  = try source.readBigEndian!{u32}()
-            .pixelAspectHeight = try source.readBigEndian!{u32}()
-            if not .pixelAspectWidth or not .pixelAspectHeight
+            // A zero ratio states nothing, and the one of the stream then applies.
+            let width  = try source.readBigEndian!{u32}()
+            let height = try source.readBigEndian!{u32}()
+            if width and height
             {
-                fail InvalidFormatError{"MP4 pixel-aspect-ratio box has a zero dimension"}
+                .pixelAspectWidth  = width
+                .pixelAspectHeight = height
             }
         }
         else if child.kind == ColorInformationId and .colorDescription.kind == .None
@@ -1958,6 +1995,30 @@ impl Track
     }
 
     // Reads the composition offset table.
+    // Reads the offsets of an unsigned table as signed when they reach far past the whole track.
+    //
+    // Some writers store negative offsets in such a table. Taken as stated, one of them would move
+    // its picture two billion ticks ahead.
+    mtd foldNegativeOffsets()
+    {
+        const Limit = 0x8000_0000_s64
+        var duration = 0_u64
+        for entry in .times
+        {
+            duration += #wrap cast(u64, entry.sampleCount) * entry.sampleDelta
+        }
+
+        if duration >= Limit
+        {
+            return
+        }
+
+        for ref entry in .ctsEntries where entry.offset >= Limit
+        {
+            entry.offset -= 2 * Limit
+        }
+    }
+
     mtd parseCompositionOffsets(source: *ByteSource, end: u64) fail
     {
         if 8 > end - source.position()
@@ -2146,9 +2207,12 @@ impl Track
         discard readFullBox(source)
         let fixedSize = source.readBigEndian!{u32}()
         let count     = source.readBigEndian!{u32}()
+
+        // Uncompressed sound has one sample for each instant. It only matters when the track is played.
         if count > MaxClassicSampleCount
         {
-            fail UnsupportedFormatError{"MP4 sample count exceeds the supported range"}
+            .hasTooManySamples = true
+            return
         }
 
         if not fixedSize and cast(u64, count) * 4 > end - source.position()
@@ -2284,6 +2348,27 @@ impl Track
         .times.add({1, sample.duration})
         .sizes.add(sample.size)
         .fragments.add(sample)
+    }
+
+    // Removes the fragment samples decoded at or after `decodeTime`, unless all of them are.
+    mtd dropFragmentSamplesFrom(decodeTime: u64)
+    {
+        if .fragments.isEmpty() or decodeTime <= .fragments[0].decodeTime
+        {
+            return
+        }
+
+        while .fragments.back().decodeTime >= decodeTime
+        {
+            .fragments.removeBack()
+            .times.removeBack()
+            .sizes.removeBack()
+        }
+
+        while .syncSamples.count and .syncSamples.back() >= .fragments.count
+        {
+            .syncSamples.removeBack()
+        }
     }
 
     // Turns the classic sample tables of the track into the samples of a first fragment.
@@ -2539,7 +2624,7 @@ impl Track
             }
 
             let mapping = .chunks[tableIndex]
-            let descriptionCount = Math.max(.textDescriptionCount, 1)
+            let descriptionCount = Math.max(.textDescriptionCount, cast(u32, .laterDescriptions.count) + 1)
             if not mapping.samplesPerChunk or
                not mapping.descriptionIndex or
                mapping.descriptionIndex > descriptionCount
@@ -2571,7 +2656,7 @@ impl Track
                     fail InvalidFormatError{"MP4 sample runs past the end of the stream"}
                 }
 
-                result.add({offset, size})
+                result.add(FrameEntry{offset: offset, size: size, description: mapping.descriptionIndex - 1})
                 offset      += size
                 sampleIndex += 1
             }
@@ -2837,9 +2922,10 @@ impl IDecoder for Decoder
         var videoOrigin         = 0_s64
         if layout.hasVideo
         {
-            .info.isoBmffColor  = layout.track.colorDescription
-            frames              = try layout.track.buildFrames(source.size())
-            times               = try layout.track.sampleTimes()
+            .info.isoBmffColor = layout.track.colorDescription
+            frames = try layout.track.buildFrames(source.size())
+            try layout.track.selectDescriptions(frames.toSlice())
+            times = try layout.track.sampleTimes()
             presentationEndTime = try layout.track.samplePresentationEnd(times.toSlice())
             if layout.track.isAvc
             {
@@ -2996,13 +3082,17 @@ impl IDecoder for Decoder
                 samples.reserve(frames.count)
                 for frame, index in frames
                 {
+                    // Each group states its sets again when they change along the track.
+                    let startsSets = layout.track.sampleSets.count and
+                                     (syncFlags[index] or frame.description != frames[index - 1].description)
                     samples.add(SampleEntry{
                         offset: frame.offset,
                         size: frame.size,
                         presentationTime: times[index],
                         isSync: syncFlags[index] != 0,
                         fieldOffset: frame.fieldOffset,
-                        fieldSize: frame.fieldSize})
+                        fieldSize: frame.fieldSize,
+                        parameterSets: startsSets ? frame.description + 1 : 0})
                 }
 
                 if layout.track.isMpeg2
@@ -3012,6 +3102,10 @@ impl IDecoder for Decoder
                 else if layout.track.isProRes
                 {
                     try readProResSetup(source, samples.toSlice(), ref layout.track.videoConfig)
+                }
+                else if (layout.track.isAvc or layout.track.isHevc) and samples.count
+                {
+                    try completeConfiguration(source, samples[0], layout.track.pictureKind(), ref layout.track.videoConfig)
                 }
 
                 .isCoded = true

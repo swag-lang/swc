@@ -257,3 +257,18 @@ const Mpeg4Cases = [
     check(Mpeg4.ReversibleIntraLen, Mpeg4.ReversibleIntraCod, Mpeg4.ReversibleIntraTree)
     check(Mpeg4.ReversibleInterLen, Mpeg4.ReversibleInterCod, Mpeg4.ReversibleInterTree)
 }
+
+// A layer can state another time resolution than its planes use. The width of their time is then taken
+// from the marker behind it, and the pictures follow each other at the rate the layer states.
+#test
+{
+    var bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-mpeg4-stream.m4v").toString())
+
+    // The resolution of 25 ends inside this byte, and becomes 5.
+    Swag.require(bytes[24] == 0b1100_1101)
+    bytes[24] = 0b0010_1101
+    var reader = expect Reader.openMemory("stream.m4v", bytes.toSlice())
+    Swag.require(reader.frameCount() == 34 and videoPlanesDigest(ref reader) == "3401F98DB3FD59A1F841EE413F731948")
+    Swag.require(reader.frameRate() == expect FrameRate.create(5, 1))
+    Swag.require(Math.isEqualEpsilon(reader.frameTimestamp(10), 2.0, 0.0001) and reader.frameAtTime(2.1) == 10)
+}

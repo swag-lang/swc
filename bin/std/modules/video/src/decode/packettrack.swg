@@ -32,6 +32,62 @@ struct PacketSummary
     startsWithKey: bool
 }
 
+// Builds the two packet lists of a `PacketTrack` from packets in decode order.
+//
+// The packets themselves tell whether they are keys and whether they show a picture.
+struct PacketIndex
+{
+    frames:      Array!{SampleEntry}
+    undisplayed: Array!{SampleEntry}
+    waiting:     u32      // Undisplayed packets that no displayed one follows yet.
+    hasKey:      bool     // One of them is a key.
+}
+
+impl PacketIndex
+{
+    // Appends the packet `data` of a VP8, VP9 or AV1 stream, which `sample` places.
+    mtd add(kind: PictureKind, data: [..] const u8, sample: SampleEntry) fail
+    {
+        const MaxPackets = 1 << 22_u64
+        if .frames.count + .undisplayed.count == MaxPackets
+        {
+            fail UnsupportedFormatError{"picture packet index exceeds the decoder limits"}
+        }
+
+        var summary: PacketSummary
+        switch kind
+        {
+        case .Vp9: summary = Vp9.summarizePacket(data)
+        case .Av1: summary = Av1.summarizePacket(data)
+        default:   summary = {showsPicture: (data[0] & 0x10) != 0, startsWithKey: (data[0] & 1) == 0}
+        }
+
+        var entry = sample
+        entry.isSync = summary.startsWithKey
+        if not summary.showsPicture
+        {
+            .undisplayed.add(entry)
+            .waiting += 1
+            .hasKey  = .hasKey or summary.startsWithKey
+            return
+        }
+
+        entry.undisplayedBefore    = .waiting
+        entry.undisplayedKeyBefore = .hasKey
+        .frames.add(entry)
+        .waiting = 0
+        .hasKey  = false
+    }
+
+    // Leaves out the packets after the last displayed picture, whose content nothing shows.
+    mtd finish()
+    {
+        .undisplayed.resize(.undisplayed.count - .waiting)
+        .waiting = 0
+        .hasKey  = false
+    }
+}
+
 // Stored packets in decode order and the displayed ranks that select them.
 //
 // These formats show their pictures in the order they decode them, but may store packets that only
@@ -179,7 +235,7 @@ impl PacketTrack
             fail UnsupportedFormatError{"picture packet exceeds the encoded input limit"}
         }
 
-        if .prefix.isEmpty()
+        if .prefix.isEmpty() and not sample.isDeflated
         {
             try source.seek(sample.offset)
             let bytes = try source.peek(sample.size)

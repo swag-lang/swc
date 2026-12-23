@@ -105,8 +105,14 @@ struct Decoder
     setsRevision:  u64      // Counts the definitions read, so that a lane knows when another one has newer sets.
     setsUncertain: bool     // A seek left the lanes with the sets of different places.
     nalLengthSize: u32
-    rbsp:          Array!{u8}             // Unescape scratch, reused across NAL units.
-    preparedRbsp:  Array!{Array!{u8}}     // Owns the bytes of deferred slices until their lane decodes them.
+
+    // Frame size the container states, or zero. A camera may code whole macroblocks and leave the
+    // rows to hide to the container.
+    containerWidth:  s32
+    containerHeight: s32
+
+    rbsp:         Array!{u8}             // Unescape scratch, reused across NAL units.
+    preparedRbsp: Array!{Array!{u8}}     // Owns the bytes of deferred slices until their lane decodes them.
 
     sps: maybe *Sps     // Active sequence set of the current picture.
     pps: maybe *Pps     // Active picture set of the current picture.
@@ -1402,6 +1408,7 @@ impl Decoder
 
         var parsed: Sps
         try parsed.parse(.rbsp.toSlice(), readVuiTiming)
+        parsed.cropToContainer(.containerWidth, .containerHeight)
         let first = .firstSps()
         if first and first.separateColourPlanes != parsed.separateColourPlanes
         {

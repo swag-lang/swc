@@ -101,13 +101,15 @@ private impl LongTermReference
 #[Swag.NoCopy]
 struct Decoder
 {
-    sps:         [16] Sps
-    pps:         [64] Pps
-    activeSps:   maybe *const Sps
-    activePps:   maybe *const Pps
-    spsBytes:    [16] Array!{u8}     // The definition behind each sequence set, without its unit header.
-    ppsBytes:    [64] Array!{u8}
-    waitingSets: Array!{u8}     // Set units received while a picture is open, each after its 32-bit size.
+    sps:           [16] Sps
+    pps:           [64] Pps
+    activeSps:     maybe *const Sps
+    activePps:     maybe *const Pps
+    spsBytes:      [16] Array!{u8}     // The definition behind each sequence set, without its unit header.
+    ppsBytes:      [64] Array!{u8}
+    setsRevision:  u64            // Counts the definitions read, so that a lane knows when another one has newer sets.
+    setsUncertain: bool           // A seek left the lanes with the sets of different places.
+    waitingSets:   Array!{u8}     // Set units received while a picture is open, each after its 32-bit size.
 
     dpb:            [MaxDpbFrames] Frame
     current:        maybe *Frame
@@ -233,13 +235,14 @@ impl Decoder
         }
 
         .waitingSets.clear()
-        .current      = null
-        .activeSps    = null
-        .activePps    = null
-        .firstPicture = true
-        .pocMsb       = 0
-        .prevPocLsb   = 0
-        .prevPocMsb   = 0
+        .setsUncertain = true
+        .current       = null
+        .activeSps     = null
+        .activePps     = null
+        .firstPicture  = true
+        .pocMsb        = 0
+        .prevPocLsb    = 0
+        .prevPocMsb    = 0
     }
 
     // Starts from the prediction state published by the preceding frame lane.
@@ -260,6 +263,28 @@ impl Decoder
         .firstPicture   = previous.firstPicture
         .noRaslOutput   = previous.noRaslOutput
         .raslSuppressed = previous.raslSuppressed
+    }
+
+    // Takes over the parameter sets that the preceding picture found in band.
+    mtd inheritParameterSets(previous: *const Decoder) fail
+    {
+        if .setsRevision == previous.setsRevision and not .setsUncertain
+        {
+            return
+        }
+
+        for ref sequence, id in previous.sps where sequence.valid
+        {
+            discard try .readParameterSet(NalSps, previous.spsBytes[id].toSlice())
+        }
+
+        for ref picture, id in previous.pps where picture.valid
+        {
+            discard try .readParameterSet(NalPps, previous.ppsBytes[id].toSlice())
+        }
+
+        .setsRevision  = previous.setsRevision
+        .setsUncertain = false
     }
 
     // Releases the frame storage borrowed by this lane's logical decoded-picture buffer.
@@ -344,6 +369,7 @@ impl Decoder
             .spsBytes[identifier].clear()
             .spsBytes[identifier].add(payload)
             .rereadPictureSets(identifier)
+            .setsRevision += #wrap 1
             return {identifier, true}
         }
 
@@ -368,6 +394,7 @@ impl Decoder
         try .readPictureSet(identifier)
         .ppsBytes[identifier].clear()
         .ppsBytes[identifier].add(payload)
+        .setsRevision += #wrap 1
         return {identifier, true}
     }
 

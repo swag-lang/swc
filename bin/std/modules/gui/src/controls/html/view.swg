@@ -254,6 +254,7 @@ struct HtmlView
         // to this view until its outcome is published and its storage released; the one asked for
         // meanwhile starts from the state the view has by then.
         progressive:     bool
+        passages:        HtmlDocumentText     // The text of the current tree once a passage was revealed, or empty.
         layoutPending:   bool     // Whether a file read to its end still waits for its first complete layout.
         preparation:     maybe *HtmlPreparation
         nextPreparation: HtmlPreparationKind
@@ -592,6 +593,7 @@ internal impl HtmlView
             return
         }
 
+        .passages = {}
         .canvas.clearTitleTip()
         .canvas.pressedDisclosure = HtmlNoNode
         let viewport      = .layoutViewportSize()
@@ -1642,7 +1644,13 @@ internal impl HtmlView
             return length != 0
         }
 
-        let places = HtmlDocumentText.read(ref .document).locate(offset, length)
+        // Stepping through the matches of a long document reads its text once.
+        if .passages.runs.isEmpty()
+        {
+            .passages = HtmlDocumentText.read(ref .document)
+        }
+
+        let places = .passages.locate(offset, length)
         return places.first.node != HtmlNoNode and .markSearch(places.first, places.last)
     }
 
@@ -1716,9 +1724,9 @@ internal impl HtmlView
 
         if .horizontalPagination
         {
-            for box in .layout.boxes
+            for ref box in .layout.boxes
             {
-                for item in box.items where item.visible and item.node == .searchNode and item.sourceEnd > .searchStart
+                for ref item in box.items where item.visible and item.node == .searchNode and item.sourceEnd > .searchStart
                 {
                     discard .showPage(.layout.pageAt(item.y))
                     return

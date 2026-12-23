@@ -407,14 +407,18 @@ impl DocumentOutline
     private mtd listHeadings()
     {
         let filter = assume Text.NameFilter.create(.filter)
-        let end    = Math.min(.listed + RowStep, .headings.count)
-        for heading in .headings.toSlice()[.listed until end] where filter.isMatch(heading.title.toString())
+        let end    = .rows.count + RowStep
+        while .listed < .headings.count and .rows.count < end
         {
-            .add(heading.title, heading.level, heading.sourceOffset)
+            let heading = ref .headings[.listed]
+            .listed += 1
+            if filter.isMatch(heading.title.toString())
+            {
+                .add(heading.title, heading.level, heading.sourceOffset)
+            }
         }
 
-        .listed = end
-        if end < .headings.count
+        if .listed < .headings.count
         {
             .rowTimer = .addTimer(1_ms)
             return

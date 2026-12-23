@@ -866,6 +866,15 @@ impl HtmlLayout
         return box
     }
 
+    // Gives a box the accumulated items in a buffer of their size, and keeps the growing one for the
+    // next paragraph.
+    private mtd takeItems(box: u32, pending: *Array!{HtmlInlineItem})
+    {
+        .boxes[box].items.reserve(pending.count)
+        .boxes[box].items.add(pending.toSlice())
+        pending.clear()
+    }
+
     // Moves the accumulated inline items into the box, wrapping them in an anonymous block when
     // the box already holds block children and the two would otherwise fight over the same flow.
     private mtd flushInline(box: u32, pending: *Array!{HtmlInlineItem}, final: bool)
@@ -887,8 +896,7 @@ impl HtmlLayout
         let ownsInline = .boxes[box].kind == .Block
         if final and ownsInline and .boxes[box].children.isEmpty()
         {
-            .boxes[box].items = #move deref pending
-            pending.clear()
+            .takeItems(box, pending)
             return
         }
 
@@ -897,8 +905,7 @@ impl HtmlLayout
 
         let wrapper = .newBox(HtmlNoNode, .addStyle(anonymous), .Block)
         .boxes[wrapper].parent = box
-        .boxes[wrapper].items  = #move deref pending
-        pending.clear()
+        .takeItems(wrapper, pending)
         .boxes[box].children.add(wrapper)
     }
 
@@ -1220,8 +1227,8 @@ private impl HtmlLayout
                     item.kind        = .Break
                     item.style       = styleIndex
                     item.node        = node
-                    item.sourceStart = index
-                    item.sourceEnd   = index + eat
+                    item.sourceStart = cast(u32, index)
+                    item.sourceEnd   = cast(u32, index + eat)
                     pending.add(#move item)
                 }
                 else
@@ -1242,10 +1249,10 @@ private impl HtmlLayout
                 item.kind        = .Tab
                 item.style       = styleIndex
                 item.node        = node
-                item.textStart   = stored.start
-                item.textCount   = stored.count
-                item.sourceStart = index
-                item.sourceEnd   = index + 1
+                item.textStart   = cast(u32, stored.start)
+                item.textCount   = cast(u32, stored.count)
+                item.sourceStart = cast(u32, index)
+                item.sourceEnd   = cast(u32, index + 1)
                 item.width       = style.tabSize > 0 ? style.tabSize : .measure(styleIndex, "    ")
                 item.ascent      = font.ascent
                 item.descent     = -font.descent
@@ -1280,10 +1287,10 @@ private impl HtmlLayout
                 item.kind        = .Space
                 item.style       = styleIndex
                 item.node        = node
-                item.textStart   = stored.start
-                item.textCount   = stored.count
-                item.sourceStart = index
-                item.sourceEnd   = end
+                item.textStart   = cast(u32, stored.start)
+                item.textCount   = cast(u32, stored.count)
+                item.sourceStart = cast(u32, index)
+                item.sourceEnd   = cast(u32, end)
                 item.width       = .measure(styleIndex, .inlineText(ref item)) + style.wordSpacing * cast(f32, spaces)
                 item.ascent      = font.ascent
                 item.descent     = -font.descent
@@ -1353,10 +1360,10 @@ private impl HtmlLayout
                 item.kind        = .Text
                 item.style       = styleIndex
                 item.node        = node
-                item.textStart   = stored.start
-                item.textCount   = stored.count
-                item.sourceStart = fragStart
-                item.sourceEnd   = fragEnd + shyEat
+                item.textStart   = cast(u32, stored.start)
+                item.textCount   = cast(u32, stored.count)
+                item.sourceStart = cast(u32, fragStart)
+                item.sourceEnd   = cast(u32, fragEnd + shyEat)
                 item.width       = .measure(styleIndex, .inlineText(ref item))
                 item.ascent      = font.ascent
                 item.descent     = -font.descent
@@ -1412,7 +1419,7 @@ private impl HtmlLayout
             {
                 if previous.node == node
                 {
-                    previous.sourceEnd = sourceEnd
+                    previous.sourceEnd = cast(u32, sourceEnd)
                 }
 
                 return
@@ -1429,10 +1436,10 @@ private impl HtmlLayout
         item.kind        = .Space
         item.style       = styleIndex
         item.node        = node
-        item.textStart   = stored.start
-        item.textCount   = stored.count
-        item.sourceStart = sourceStart
-        item.sourceEnd   = sourceEnd
+        item.textStart   = cast(u32, stored.start)
+        item.textCount   = cast(u32, stored.count)
+        item.sourceStart = cast(u32, sourceStart)
+        item.sourceEnd   = cast(u32, sourceEnd)
         item.width       = .measure(styleIndex, " ") + .styles[styleIndex].wordSpacing
         item.ascent      = font.ascent
         item.descent     = -font.descent
@@ -3213,13 +3220,13 @@ private impl HtmlLayout
         }
 
         var tail: HtmlInlineItem = .boxes[box].items[index]
-        tail.textStart    += fit
-        tail.textCount    -= fit
+        tail.textStart    += cast(u32, fit)
+        tail.textCount    -= cast(u32, fit)
         tail.width        = .measure(styleIndex, .inlineText(ref tail))
-        tail.sourceStart  = Math.min(tail.sourceStart + fit, tail.sourceEnd)
+        tail.sourceStart  = Math.min(tail.sourceStart + cast(u32, fit), tail.sourceEnd)
         tail.continuation = true
 
-        .boxes[box].items[index].textCount  = fit
+        .boxes[box].items[index].textCount  = cast(u32, fit)
         .boxes[box].items[index].width      = .measure(styleIndex, text[0 until fit])
         .boxes[box].items[index].sourceEnd  = tail.sourceStart
         .boxes[box].items[index].softHyphen = false

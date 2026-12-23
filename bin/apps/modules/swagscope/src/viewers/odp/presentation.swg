@@ -107,6 +107,7 @@ func polygonClipPath(pointsText, viewBoxText: string)->String
 private struct Reader
 {
     fileName:          string = ""
+    tooLarge:          string = ""     // What the reader of this format says of a page beyond its limits.
     archive:           maybe *const Archive.Zip
     late styles:       *const Styles
     width:             f32    = 960
@@ -270,7 +271,7 @@ private impl Reader
         }
         else if target.count and .archive and not .textPreview
         {
-            let parts = Package.PartReader{.fileName, .archive, texts().err_Invalid, texts().err_TooLarge}
+            let parts = Package.PartReader{.fileName, .archive, texts().err_Invalid, .tooLarge}
             var chart = Ods.readChartObject(ref parts, target.toString())
             if chart.series.isEmpty()
             {
@@ -305,7 +306,7 @@ private impl Reader
         .textBytes     += shape.html.count + shape.readingTextHtml.count
         if .textBytes > 32 * 1024 * 1024
         {
-            fail Errors.OverflowError{texts().err_TooLarge}
+            fail Errors.OverflowError{.tooLarge}
         }
 
         return true
@@ -841,7 +842,7 @@ private impl Reader
                     inlineData.add(String{})
                     if paths.count > 8
                     {
-                        fail Errors.OverflowError{texts().err_TooLarge}
+                        fail Errors.OverflowError{.tooLarge}
                     }
                 }
 
@@ -886,7 +887,7 @@ private impl Reader
                     binaryData.append(byte)
                     if binaryData.count > 4 * 1024 * 1024
                     {
-                        fail Errors.OverflowError{texts().err_TooLarge}
+                        fail Errors.OverflowError{.tooLarge}
                     }
                 }
             }
@@ -908,7 +909,7 @@ private impl Reader
 
             if description.count > 1024
             {
-                fail Errors.OverflowError{texts().err_TooLarge}
+                fail Errors.OverflowError{.tooLarge}
             }
         }
 
@@ -991,7 +992,7 @@ private impl Reader
         .textBytes += result.html.count + result.readingTextHtml.count
         if .textBytes > 32 * 1024 * 1024
         {
-            fail Errors.OverflowError{texts().err_TooLarge}
+            fail Errors.OverflowError{.tooLarge}
         }
 
         return result
@@ -1437,7 +1438,7 @@ private impl Reader
         .textBytes += page.backgroundHtml.count
         if .textBytes > 32 * 1024 * 1024
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.UnsupportedFormatError{.tooLarge}
         }
     }
 
@@ -1571,7 +1572,7 @@ private impl Reader
                         .textBytes       += result.notesHtml.count
                         if .textBytes > 32 * 1024 * 1024
                         {
-                            fail Errors.OverflowError{texts().err_TooLarge}
+                            fail Errors.OverflowError{.tooLarge}
                         }
 
                         notesAt = Swag.U64.Max
@@ -1589,7 +1590,7 @@ private impl Reader
                         result.omittedImages += shape.omittedImages
                         if result.shapes.count > 2048
                         {
-                            fail Errors.OverflowError{texts().err_TooLarge}
+                            fail Errors.OverflowError{.tooLarge}
                         }
                     }
 
@@ -1747,11 +1748,14 @@ private impl DrawingPages
         }
     }
 
+    mtd const tooLarge()->string => .graphics ? Odg.texts().err_TooLarge : texts().err_TooLarge
+
     mtd const decodePage(index: u64, textPreview: bool)->Pptx.SlidePage fail
     {
         let range = ref .pages[index]
         var reader: Reader
         reader.fileName         = .fileName
+        reader.tooLarge         = .tooLarge()
         reader.archive          = .packaged ? ref .archive : null
         reader.styles           = ref .styles
         reader.textPreview      = textPreview
@@ -1806,7 +1810,7 @@ private impl DrawingPages
 
         if page.shapes.count > 2048 or page.title.count > 4096
         {
-            fail Errors.OverflowError{texts().err_TooLarge}
+            fail Errors.OverflowError{.tooLarge()}
         }
 
         return page

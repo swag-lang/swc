@@ -485,6 +485,15 @@ func completeSymbols(host: *Testing.HeadlessHost, view: *Code.Panel)
         view.symbolLoad.task.wait()
         host.pump()
     }
+
+    // A long list of symbols reaches the outline in steps.
+    if let outline = view.symbolOutline
+    {
+        while outline.rowTimer
+        {
+            host.fireTimer(outline.rowTimer)
+        }
+    }
 }
 
 // The outline lists the symbols of the whole file, and choosing one past the resident window

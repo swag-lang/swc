@@ -185,6 +185,14 @@ impl HtmlView
     // Leaves a pass over a large document to a worker. Returns false when the view does it itself.
     mtd deferPreparation(kind: HtmlPreparationKind)->bool
     {
+        // The layout on screen stays until the new one arrives, but the theme it was made with may be
+        // gone by then: its text is drawn with the fonts of the current one.
+        if .layout.theme != null and .layout.theme != .theme()
+        {
+            .layout.theme = .theme()
+            .layout.forgetFonts()
+        }
+
         // The opening of a document still loading is small enough to follow at once; the pass that
         // completes the document then starts again from what changed.
         if .preparation and .preparation.kind == .Load and not .preparation.disposing
@@ -286,6 +294,9 @@ impl HtmlView
     {
         if .preparation
         {
+            // The members the worker writes must outlive its last look at them.
+            .preparation.task.cancel()
+            .preparation.task.wait()
             Memory.delete(.preparation)
             .preparation     = null
             .nextPreparation = .None
@@ -361,6 +372,7 @@ impl HtmlView
             .parser     = #move work.parser
             .sourceDone = true
             .bytesRead  = work.sourceSize
+            .passages   = {}
             .images.clear()
             if work.kind == .Window
             {

@@ -167,8 +167,10 @@ private func lowerExpression(body: *Body, node: NodeId)
             callee = tree.child(callee, Slot.MemberAccessExpr.Name)
         }
 
-        let name = body.program.tokenText(body.unit, tree.node(callee).token)
-        if kind == .CallExpr and body.isDiscardable
+        let name      = body.program.tokenText(body.unit, tree.node(callee).token)
+        let intrinsic = IntrinsicKind.fromName(name)
+        let isUpdate  = intrinsic >= .AtomicAdd and intrinsic <= .AtomicXor and intrinsic != .AtomicGet
+        if kind == .CallExpr ? body.isDiscardable : isUpdate
         {
             return
         }

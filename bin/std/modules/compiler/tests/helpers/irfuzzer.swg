@@ -254,7 +254,7 @@ impl IrFuzzer
         let type  = FuzzTypes[.random(4)]
         let float = FuzzTypes[4 + .random(2)]
         .budget -= 1
-        switch .random(23)
+        switch .random(24)
         {
         case 0 to 5:
             let left = .pick(type)
@@ -321,8 +321,36 @@ impl IrFuzzer
         case 20:
             .call()
 
+        case 23:
+            .atomic(type)
+
         default:
             .control()
+        }
+    }
+
+    // Changes an integer in memory at once. Half of the results are not used.
+    private mtd atomic(type: IrType)
+    {
+        const Ops: [6] IrOp = [.AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare]
+
+        let b     = ref .builder
+        let place = .address(type)
+        if not .random(6)
+        {
+            b.raw(.AtomicStore, type, NoValue, place, .pick(type), 0)
+            b.raw(.Prefetch, .Void, NoValue, .pick(.I64), NoValue, 0)
+            .keep(b.emit(.AtomicLoad, type, type, place))
+            return
+        }
+
+        let op     = Ops[.random(6)]
+        let given  = .pick(type)
+        let wanted = op != .AtomicCompare ? 0_u32 : .random(2) ? b.load(type, place) : .pick(type)
+        let result = b.emit(op, type, type, place, given, wanted)
+        if .random(2)
+        {
+            .keep(result)
         }
     }
 

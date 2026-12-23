@@ -1001,6 +1001,16 @@ private impl Interpreter
                     Swag.memset(cast([*] void, destination), 0, size)
                 }
 
+            case .Atomic:
+                let address = registers[inst.a]
+                if not .canAccess(address, 1_u64 << inst.size)
+                {
+                    return .stopOnAddress(address, inst, function)
+                }
+
+                registers[inst.d] = runAtomic(inst.extra, inst.size, address, registers[inst.b], registers[inst[1].a])
+                inst += 1
+
             // Calls
             case .Call:
                 callee = inst.a
@@ -1145,6 +1155,39 @@ private impl Interpreter
     private func asF64(bits: u64)->f64     => cast #bit (f64, bits)
     private func bitsOf(value: f32)->u64   => cast #bit (u32, value)
     private func bitsOf(value: f64)->u64   => cast #bit (u64, value)
+}
+
+// Runs the atomic operation numbered `op` on the integer of `1 << size` bytes at `address`, and returns
+// what was there.
+#[Swag.NoInline]
+private func runAtomic(op: u16, size: u8, address, value, expected: u64)->u64
+{
+    switch size
+    {
+    case 0:  return accessAtomic!{u8}(op, address, value, expected)
+    case 1:  return accessAtomic!{u16}(op, address, value, expected)
+    case 2:  return accessAtomic!{u32}(op, address, value, expected)
+    default: return accessAtomic!{u64}(op, address, value, expected)
+    }
+}
+
+private func accessAtomic!{T}(op: u16, address, value, expected: u64)->T
+{
+    let place  = cast(*T, address)
+    let number = cast #wrap (T, value)
+    switch op
+    {
+    case cast(u8, IrOp.AtomicLoad):     return Swag.atomicLoad(place)
+    case cast(u8, IrOp.AtomicAdd):      return Swag.atomicAdd(place, number)
+    case cast(u8, IrOp.AtomicAnd):      return Swag.atomicAnd(place, number)
+    case cast(u8, IrOp.AtomicOr):       return Swag.atomicOr(place, number)
+    case cast(u8, IrOp.AtomicXor):      return Swag.atomicXor(place, number)
+    case cast(u8, IrOp.AtomicExchange): return Swag.atomicExchange(place, number)
+    case cast(u8, IrOp.AtomicCompare):  return Swag.atomicCompareExchange(place, cast #wrap (T, expected), number)
+    }
+
+    Swag.atomicStore(place, number)
+    return 0
 }
 
 // Converts a float to an integer of `size` bits. The result is unspecified when it does not fit.

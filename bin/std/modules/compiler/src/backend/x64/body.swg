@@ -33,6 +33,10 @@ private func traitsOf(op: IrOp)->OpTrait
     case .FuncAddress, .HostAddress:           return .Pure | .Address
     case .Store, .MemCopy, .MemZero:           return .Writes
     case .Call, .CallHost, .CallIndirect:      return .Writes
+    case .Prefetch, .AtomicLoad:               return .Writes
+    case .AtomicStore, .AtomicAdd, .AtomicAnd: return .Writes | .TwoOperands
+    case .AtomicOr, .AtomicXor:                return .Writes | .TwoOperands
+    case .AtomicExchange, .AtomicCompare:      return .Writes | .TwoOperands
     case .MemEqual:                            return .Zero
     case .Nop, .Jump, .Branch, .Return, .Trap: return .Zero
     default:                                   return .Pure
@@ -114,6 +118,7 @@ enum InstForm: u8
 // - `Load`, `Store`, `MemZero` and `SlotAddress` work on address `c`, and `MemCopy` reads from
 //   address `a`. `Store` keeps `imm` for its value.
 // - `MemEqual` compares `c` bytes, or `imm` of them with `ImmB`.
+// - `AtomicCompare` expects `c`. The other ones that change memory have no `dst` when nothing reads it.
 // - `Branch` and `Select` test `c`, a value or a fused comparison.
 // - A part of a vector loop reads `imm` values from argument `b`, like a call.
 struct Inst
@@ -303,6 +308,11 @@ impl Body
             {
                 uses.add(inst.c)
             }
+
+        case .AtomicCompare:
+            uses.add(inst.a)
+            uses.add(inst.b)
+            uses.add(inst.c)
 
         case .MemCopy:
             .addressUses(inst.a, uses)
@@ -663,7 +673,7 @@ private impl Body
             .values[copy.b].uses += 1
             .values[copy.c].uses += 1
 
-        case .Select, .MemEqual:
+        case .Select, .MemEqual, .AtomicCompare:
             copy.c = cast(u32, inst.imm)
             .values[copy.a].uses += 1
             .values[copy.b].uses += 1
@@ -987,7 +997,7 @@ private impl Body
             .forward(ref inst.a)
             .forward(ref inst.b)
 
-        case .Select, .MemEqual:
+        case .Select, .MemEqual, .AtomicCompare:
             .forward(ref inst.a)
             .forward(ref inst.b)
             .forward(ref inst.c)
@@ -1046,6 +1056,15 @@ private impl Body
 
         case .Branch, .Select:
             .fuseCondition(inst)
+
+        case .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor:
+
+            // Without its result, the operation is one instruction.
+            if not .values[inst.dst].uses and .values[inst.dst].defs == 1
+            {
+                .values[inst.dst].defs = 0
+                inst.dst = NoValue
+            }
 
         case .DivS, .DivU, .RemS, .RemU:
             .simplifyDivision(inst, block)
@@ -2020,7 +2039,8 @@ private impl Body
     {
         switch inst.op
         {
-        case .Call, .CallHost, .CallIndirect, .Truncate, .FloatToIntU: return true
+        case .Call, .CallHost, .CallIndirect, .Truncate, .FloatToIntU, .AtomicCompare: return true
+        case .AtomicLoad: return false
         case .Const, .Load, .ExtendU, .ShrU, .DivU, .RemU: return false
         default: break
         }

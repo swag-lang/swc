@@ -259,6 +259,9 @@ private impl Allocator
                 return 1_u32 << Rcx
             }
 
+        case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:
+            return inst.dst == NoValue ? 0 : 1_u32 << Rax
+
         case .MemEqual:
             return (1_u32 << Rcx) | (1_u32 << Rsi) | (1_u32 << Rdi)
 
@@ -423,8 +426,10 @@ private impl Allocator
                     .intervals[inst.dst].cost += cost
                 }
 
-                // A divisor must survive the registers a division destroys.
-                let isLate = traits(inst.op) == .TwoOperands and not (inst.flags & .ImmB)
+                // A divisor must survive the registers a division destroys, and so must the address and the
+                // operand of an atomic operation.
+                let isLate   = traits(inst.op) == .TwoOperands and not (inst.flags & .ImmB)
+                let isAtomic = isAtomic(inst.op)
                 var uses: UseList
                 body.collectUses(inst, ref uses)
                 for u in uses.count
@@ -432,7 +437,7 @@ private impl Allocator
                     let value = uses.items[u]
                     if not values[value].remat
                     {
-                        .addRange(value, from, i * 4 + (isLate and value == inst.b ? 3_u32 : 1))
+                        .addRange(value, from, i * 4 + (isLate and value == inst.b or isAtomic and (value == inst.a or value == inst.b) ? 3_u32 : 1))
                         .intervals[value].cost += cost
                     }
                 }
@@ -521,6 +526,12 @@ private impl Allocator
         case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not,
              .AddF, .SubF, .MulF, .DivF, .NegF, .Select:
             .intervals[inst.dst].hintValue = inst.form == .None ? inst.a : inst.b
+
+        case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:
+            if inst.dst != NoValue
+            {
+                .intervals[inst.dst].hintReg = Rax
+            }
 
         case .Shl, .ShrS, .ShrU:
             .intervals[inst.dst].hintValue = inst.a

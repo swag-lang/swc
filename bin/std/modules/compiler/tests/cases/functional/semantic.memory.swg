@@ -1,0 +1,133 @@
+// Ranges of bytes and atomic operations of the language.
+
+// Moves ranges of every size, with every overlap, to compare with a copy made apart.
+#test
+{
+    let source =
+        """func check(size, from, target: u64)->bool
+           {
+               var bytes, wanted: [96] u8
+               for i in bytes.count { bytes[i] = cast(u8, (i * 37 + 11) & 0xFF) }
+               for i in bytes.count { wanted[i] = bytes[i] }
+               for i in size { wanted[target + i] = bytes[from + i] }
+               Swag.memmove(ref bytes[target], ref bytes[from], size)
+               for i in bytes.count { if bytes[i] != wanted[i] { return false } }
+               return true
+           }
+           func fill(size: u64)->bool
+           {
+               var bytes: [96] u8
+               Swag.memset(ref bytes[3], 0xC5, size)
+               for i in bytes.count { if bytes[i] != (i >= 3 and i < 3 + size ? 0xC5_u8 : 0) { return false } }
+               return true
+           }
+           func copy(size: u64)->bool
+           {
+               var bytes, others: [96] u8
+               for i in bytes.count { bytes[i] = cast(u8, i + 1) }
+               Swag.memcpy(ref others[5], ref bytes[2], size)
+               for i in others.count { if others[i] != (i >= 5 and i < 5 + size ? cast(u8, i - 2) : 0) { return false } }
+               return true
+           }
+           #main
+           {
+               var bad = 0
+               for size in [0_u64, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 18, 31, 32, 33, 49]
+               {
+                   for shift in [0_u64, 1, 3, 8, 15, 16, 17, 33]
+                   {
+                       if not check(size, 5, 5 + shift) { bad += 1 }
+                       if not check(size, 5 + shift, 5) { bad += 1 }
+                   }
+                   if not fill(size) { bad += 1 }
+                   if not copy(size) { bad += 1 }
+               }
+               Swag.print(bad)
+           }"""
+    expectOutput(source, "0")
+}
+
+// Compares ranges that differ at every place, whose sign follows the first difference.
+#test
+{
+    let source =
+        """#main
+           {
+               var bad = 0
+               for size in 40_u64
+               {
+                   var a, b: [48] u8
+                   for i in a.count { a[i] = 0x80; b[i] = 0x80 }
+                   if Swag.memcmp(ref a[1], ref b[1], size) != 0 { bad += 1 }
+                   for at in size
+                   {
+                       b[1 + at] = 0xFF
+                       if at + 1 < size { b[2 + at] = 0 }
+                       let first  = Swag.memcmp(ref a[1], ref b[1], size)
+                       let second = Swag.memcmp(ref b[1], ref a[1], size)
+                       if first >= 0 or second <= 0 { bad += 1 }
+                       b[1 + at] = 0x80
+                       if at + 1 < size { b[2 + at] = 0x80 }
+                   }
+               }
+               Swag.print(bad)
+           }"""
+    expectOutput(source, "0")
+}
+
+// Gives what was there, for each size and sign, and accepts that nothing reads it.
+#test
+{
+    let source =
+        """func run!{T}(first, second: T)
+           {
+               var a: T = first
+               Swag.atomicAdd(ref a, second)
+               Swag.print(a == first + #wrap second, " ")
+               Swag.print(Swag.atomicExchange(ref a, first) == first + #wrap second, " ")
+               Swag.print(Swag.atomicAnd(ref a, second) == first, a == first & second, " ")
+               Swag.print(Swag.atomicOr(ref a, first) == first & second, a == first, " ")
+               Swag.print(Swag.atomicXor(ref a, second) == first, a == first ^ second, " ")
+               Swag.print(Swag.atomicCompareExchange(ref a, first, second) == first ^ second, a == first ^ second, " ")
+               Swag.print(Swag.atomicCompareExchange(ref a, first ^ second, second) == first ^ second, a == second, " ")
+               Swag.atomicStore(ref a, first)
+               Swag.print(Swag.atomicLoad(ref a) == first, "/")
+           }
+           #main
+           {
+               run!{u8}(0xF3, 0x35)
+               run!{s8}(-100, -90)
+               run!{u16}(0xFFF0, 0x1234)
+               run!{s16}(-30000, -30000)
+               run!{u32}(0xFFFF_FFF0, 0x1234_5678)
+               run!{s32}(-5, 7)
+               run!{u64}(0xFFFF_FFFF_FFFF_FFF0, 0x1234_5678_9ABC_DEF0)
+               run!{s64}(-5, 7)
+               var number = 5
+               Swag.prefetch(ref number)
+               Swag.prefetch(null)
+           }"""
+    const Line = "true true truetrue truetrue truetrue truetrue truetrue true/"
+    var expected: String
+    for 8
+    {
+        expected += Line
+    }
+
+    expectOutput(source, expected)
+}
+
+// Refuses what cannot be changed.
+#test
+{
+    let source =
+        """#main
+           {
+               let a = 1
+               discard Swag.atomicAdd(ref a, 1)
+           }"""
+    let expected =
+        """4:18 sema_err_no_overload_match: no overload of 'Swag.atomicAdd' accepts the supplied arguments
+4:18 sema_note_operand_has_type: operand has type '*const s32'"""
+    expectMessages(source, expected)
+}

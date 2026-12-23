@@ -450,9 +450,23 @@ impl IrRandomizer
         {
             .keep(b.op(.Load, type, place.address, imm: place.offset))
         }
-        else if kind < 86
+        else if kind < 80
         {
             b.store(type, place.address, .operand(type), place.offset)
+        }
+        else if kind < 86
+        {
+            // The address of an atomic operation has no offset of its own.
+            let number  = isFloat(type) ? IrType.I32 : type
+            let address = b.op(.Add, .I64, place.address, b.integer(.I64, place.offset))
+            let given   = .operand(number)
+            switch .dice.below(4)
+            {
+            case 0:  .keep(b.op(.AtomicAdd, number, address, given))
+            case 1:  .keep(b.op(.AtomicCompare, number, address, given, .operand(number)))
+            case 2:  .keep(b.op(.AtomicLoad, number, address))
+            default: b.emit({op: .AtomicStore, type: number, dst: NoValue, a: address, b: given})
+            }
         }
         else if kind < 90
         {

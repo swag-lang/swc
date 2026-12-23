@@ -71,14 +71,20 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
          .ATan2, .Sinh, .Cosh, .Tanh, .Exp, .Exp2, .Log, .Log2, .Log10, .MulAdd, .FusedMulAdd:
         return lowerMath(body, kind, node, list, ref values)
 
-    case .MakeSlice, .MakeString:   return lowerView(body, kind, node, list, ref values)
-    case .MemCpy, .MemSet, .MemCmp: return lowerMemory(body, kind, node, list, ref values)
+    case .MakeSlice, .MakeString: return lowerView(body, kind, node, list, ref values)
+    case .MemCpy, .MemMove, .MemSet, .MemCmp: return lowerMemory(body, kind, node, list, ref values)
+    case .Prefetch: return lowerPrefetch(body, node, values[0])
+
+    case .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor,
+         .AtomicXchg, .AtomicCmpXchg, .AtomicGet, .AtomicSet:
+        return lowerAtomic(body, kind, node, list, ref values)
+
     case .Rol, .Ror, .CountOnes, .TrailingZeros, .LeadingZeros, .ByteSwap: return lowerBits(body, kind, node, list, ref values)
-    case .KindOf:                   return lowerKindOf(body, values[0], list[0])
-    case .MakeAny:                  return lowerMakeAny(body, values[0], values[1], list[0], list[1])
-    case .TypeCmp:                  return lowerTypeCmp(body, node, list, ref values)
-    case .MulWide:                  return lowerMulWide(body, node, list, ref values)
-    default:                        return body.unsupported(node, "this intrinsic")
+    case .KindOf:  return lowerKindOf(body, values[0], list[0])
+    case .MakeAny: return lowerMakeAny(body, values[0], values[1], list[0], list[1])
+    case .TypeCmp: return lowerTypeCmp(body, node, list, ref values)
+    case .MulWide: return lowerMulWide(body, node, list, ref values)
+    default:       return body.unsupported(node, "this intrinsic")
     }
 }
 
@@ -752,81 +758,4 @@ private func lowerView(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
 
     let type = kind == .MakeString ? Native.String : types.sliceOf(record.element, record.flags & .Const)
     return Operand.value(type, body.scalar(values[0]), body.scalar(count))
-}
-
-private func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
-{
-    let builder = ref body.builder
-    for i in kind == .MemSet ? 1 : 2
-    {
-        let record = body.typeOf(values[i].type)
-        if not TypeTable.isAddress(record.kind) or
-           record.kind == .Function or
-           i == 0 and
-           kind != .MemCmp and
-           cast(bool, record.flags & .Const)
-        {
-            return rejectArgument(body, values[i], node)
-        }
-    }
-
-    let size = convert(body, values[2], Native.U64, list[2])
-    let fill = kind == .MemSet ? convert(body, values[1], Native.U8, list[1]) : Operand.nothing()
-    if size.isError() or fill.isError()
-    {
-        return Operand.error()
-    }
-
-    let first = body.scalar(values[0])
-    if size.kind == .Constant and kind == .MemCpy
-    {
-        builder.copyMemory(first, 0, body.scalar(values[1]), 0, size.bits)
-        return Operand.nothing()
-    }
-
-    if size.kind == .Constant and kind == .MemSet and fill.kind == .Constant and fill.bits == 0
-    {
-        builder.clearMemory(first, 0, size.bits)
-        return Operand.nothing()
-    }
-
-    // One byte at a time.
-    let count  = body.scalar(size)
-    let second = body.scalar(kind == .MemSet ? fill : values[1])
-    let index  = builder.newValue(.I64)
-    let result = builder.newValue(.I32)
-    let test   = builder.addBlock()
-    let next   = builder.addBlock()
-    let step   = builder.addBlock()
-    let after  = builder.addBlock()
-    builder.copyTo(index, builder.constant(.I64, 0))
-    builder.copyTo(result, builder.constant(.I32, 0))
-    if kind == .MemCmp
-    {
-        // Look for the difference only when there is one.
-        builder.branch(builder.compute(.MemEqual, .I8, first, second, count), after, test)
-    }
-
-    builder.begin(test)
-    builder.branch(builder.compare(.LtU, .I64, index, count), next, after)
-    builder.begin(next)
-    let target = builder.compute(.Add, .I64, first, index)
-    let other  = kind == .MemSet ? second : builder.load(.I8, builder.compute(.Add, .I64, second, index))
-    if kind == .MemCmp
-    {
-        let left  = builder.compute(.ExtendU, .I32, builder.load(.I8, target))
-        let right = builder.compute(.ExtendU, .I32, other)
-        builder.copyTo(result, builder.compute(.Sub, .I32, left, right))
-        builder.branch(builder.compare(.Eq, .I32, left, right), step, after)
-    }
-    else
-    {
-        builder.store(.I8, target, 0, other)
-    }
-
-    builder.begin(step)
-    builder.copyTo(index, builder.compute(.Add, .I64, index, builder.constant(.I64, 1)))
-    builder.jump(test)
-    builder.begin(after)
-    return kind == .MemCmp ? Operand.value(Native.S32, result) : Operand.nothing()
 }

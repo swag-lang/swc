@@ -114,12 +114,18 @@ private func appendInstruction(buffer: *ConcatBuffer, module: *const IrModule, f
          .FloatToIntS, .FloatToIntU, .FloatToFloat, .BitCast:
         Format.append(buffer, " v%.%", inst.a, typeName(function, inst.a))
 
-    case .Load:
+    case .Load, .AtomicLoad:
         appendAddress(buffer, inst)
 
-    case .Store:
+    case .Store, .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange:
         appendAddress(buffer, inst)
         Format.append(buffer, ", v%", inst.b)
+
+    case .AtomicCompare:
+        Format.append(buffer, " [v%], v% ? v%", inst.a, inst.imm, inst.b)
+
+    case .Prefetch:
+        Format.append(buffer, " [v%]", inst.a)
 
     case .MulAddF:
         Format.append(buffer, " v% * v% + v%", inst.a, inst.b, inst.imm)

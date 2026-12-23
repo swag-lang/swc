@@ -1,0 +1,209 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// What works on ranges of bytes whose size is only known when the program runs.
+//
+// The first and the last bytes are read before any is written, so that the ranges can overlap.
+const MemoryText = #raw """
+#[Swag.Inline]
+func read!{T}(address: [*] const u8, at: u64)->T => deref cast(*const T, address + at)
+
+#[Swag.Inline]
+func write!{T}(address: [*] u8, at: u64, value: T) { deref cast(*T, address + at) = value }
+
+// Copies a range of `size` to twice `size` bytes.
+#[Swag.Inline]
+func moveEnds!{T}(target: [*] u8, source: [*] const u8, count, size: u64)
+{
+    let first = read!{T}(source, 0)
+    let last  = read!{T}(source, count - size)
+    write!{T}(target, 0, first)
+    write!{T}(target, count - size, last)
+}
+
+func move(target: [*] u8, source: [*] const u8, count: u64)
+{
+    if count > 16 { moveLong(target, source, count) }
+    else if count >= 8 { moveEnds!{u64}(target, source, count, 8) }
+    else if count >= 4 { moveEnds!{u32}(target, source, count, 4) }
+    else if count >= 2 { moveEnds!{u16}(target, source, count, 2) }
+    else if count == 1 { target[0] = source[0] }
+}
+
+func moveLong(target: [*] u8, source: [*] const u8, count: u64)
+{
+    if cast(u64, target) - #wrap cast(u64, source) >= count
+    {
+        // The target does not start inside of the source.
+        let end    = count - 16
+        let first  = read!{u64}(source, end)
+        let second = read!{u64}(source, end + 8)
+        var at     = 0_u64
+        while at < end
+        {
+            let low  = read!{u64}(source, at)
+            let high = read!{u64}(source, at + 8)
+            write!{u64}(target, at, low)
+            write!{u64}(target, at + 8, high)
+            at += 16
+        }
+
+        write!{u64}(target, end, first)
+        write!{u64}(target, end + 8, second)
+        return;
+    }
+
+    let first  = read!{u64}(source, 0)
+    let second = read!{u64}(source, 8)
+    var at     = count
+    while at > 16
+    {
+        at -= 16
+        let low  = read!{u64}(source, at)
+        let high = read!{u64}(source, at + 8)
+        write!{u64}(target, at, low)
+        write!{u64}(target, at + 8, high)
+    }
+
+    write!{u64}(target, 0, first)
+    write!{u64}(target, 8, second)
+}
+
+func fill(target: [*] u8, value: u8, count: u64)
+{
+    let pattern = cast(u64, value) * 0x0101_0101_0101_0101_u64
+    if count >= 8
+    {
+        var at = 0_u64
+        while at < count - 8
+        {
+            write!{u64}(target, at, pattern)
+            at += 8
+        }
+
+        write!{u64}(target, count - 8, pattern)
+    }
+    else if count >= 4
+    {
+        let half = cast(u32, pattern >> 32)
+        write!{u32}(target, 0, half)
+        write!{u32}(target, count - 4, half)
+    }
+    else
+    {
+        for i in count { target[i] = value }
+    }
+}
+
+func compare(left, right: [*] const u8, count: u64)->s32
+{
+    var at = 0_u64
+    while count - at >= 8
+    {
+        let bits = read!{u64}(left, at) ^ read!{u64}(right, at)
+        if bits != 0
+        {
+            at += Swag.trailingZeros(bits) >> 3
+            return cast(s32, left[at]) - cast(s32, right[at])
+        }
+
+        at += 8
+    }
+
+    while at < count
+    {
+        if left[at] != right[at] { return cast(s32, left[at]) - cast(s32, right[at]) }
+        at += 1
+    }
+
+    return 0
+}
+"""
+
+// Tells whether `value` is the address of something that can be read, and written with `isWritten`.
+func isMemory(body: *Body, value: Operand, isWritten: bool)->bool
+{
+    let record = body.typeOf(value.type)
+    return value.isValue() and
+           TypeTable.isAddress(record.kind) and
+           record.kind != .Function and
+           record.kind != .Null and
+           (not isWritten or not (record.flags & .Const))
+}
+
+// Copies, clears or compares a range of bytes.
+func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
+{
+    let builder = ref body.builder
+    for i in kind == .MemSet ? 1 : 2 where not isMemory(body, values[i], i == 0 and kind != .MemCmp)
+    {
+        return rejectArgument(body, values[i], node)
+    }
+
+    let size = convert(body, values[2], Native.U64, list[2])
+    let fill = kind == .MemSet ? convert(body, values[1], Native.U8, list[1]) : Operand.nothing()
+    if size.isError() or fill.isError()
+    {
+        return Operand.error()
+    }
+
+    let first  = body.scalar(values[0])
+    let second = kind == .MemSet ? NoValue : body.scalar(values[1])
+    if size.kind == .Constant and kind == .MemCpy
+    {
+        builder.copyMemory(first, 0, second, 0, size.bits)
+        return Operand.nothing()
+    }
+
+    if size.kind == .Constant and kind == .MemSet and fill.kind == .Constant and fill.bits == 0
+    {
+        builder.clearMemory(first, 0, size.bits)
+        return Operand.nothing()
+    }
+
+    let types  = ref body.program.types
+    let bytes  = types.blockPointerTo(Native.U8)
+    let source = types.blockPointerTo(Native.U8, .Const)
+    if kind == .MemSet
+    {
+        return callMemory(body, "fill", [Operand.value(bytes, first), fill, size], node)
+    }
+
+    if kind != .MemCmp
+    {
+        return callMemory(body, "move", [Operand.value(bytes, first), Operand.value(source, second), size], node)
+    }
+
+    // Look for the difference only when there is one.
+    let count  = body.scalar(size)
+    let result = builder.newValue(.I32)
+    let differ = builder.addBlock()
+    let after  = builder.addBlock()
+    builder.copyTo(result, builder.constant(.I32, 0))
+    builder.branch(builder.compute(.MemEqual, .I8, first, second, count), after, differ)
+    builder.begin(differ)
+    let order = callMemory(body, "compare", [Operand.value(source, first), Operand.value(source, second), size], node)
+    builder.copyTo(result, body.scalar(order))
+    builder.begin(after)
+    return Operand.value(Native.S32, result)
+}
+
+// Brings a place of the memory closer, whatever its address.
+func lowerPrefetch(body: *Body, node: NodeId, value: Operand)->Operand
+{
+    let kind = body.kindOf(value.type)
+    if kind == .Null
+    {
+        return Operand.nothing()
+    }
+
+    if not isMemory(body, value, false)
+    {
+        return rejectArgument(body, value, node)
+    }
+
+    body.builder.emit({op: .Prefetch, dst: NoValue, a: body.scalar(value), b: NoValue})
+    return Operand.nothing()
+}

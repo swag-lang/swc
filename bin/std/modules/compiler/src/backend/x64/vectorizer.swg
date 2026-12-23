@@ -465,7 +465,11 @@ private impl Vectorizer
             let inst = ref .body().insts[i]
             switch inst.op
             {
-            case .Call, .CallHost, .CallIndirect, .MemCopy, .MemZero:
+            case .Call, .CallHost, .CallIndirect, .MemCopy, .MemZero, .Prefetch:
+                return false
+
+            case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
+                 .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
                 return false
 
             case .DivS, .DivU, .RemS, .RemU:

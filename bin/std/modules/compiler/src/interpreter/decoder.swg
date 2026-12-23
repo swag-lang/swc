@@ -623,6 +623,16 @@ private impl Decoder
             .emit(.MemZero, 0, inst.a)
             .emitConstant(0, inst.imm)
 
+        case .Prefetch:
+            break
+
+        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
+             .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+            let into = d == NoValue ? .scratch : d
+            let size = cast(u8, Math.trailingZeros(sizeOf(type)))
+            .emit(.Atomic, into, inst.a, inst.op == .AtomicLoad ? inst.a : inst.b, size, cast(u8, inst.op))
+            .emit(.Move, 0, inst.op == .AtomicCompare ? cast(u32, inst.imm) : 0)
+
         case .Call, .CallHost, .CallIndirect:
             .decodeCall(inst)
 

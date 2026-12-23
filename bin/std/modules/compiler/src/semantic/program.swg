@@ -160,14 +160,15 @@ impl Program
         .genericArgs.clear()
         .instances.clear()
         .instanceKeys.clear()
-        .instance          = 0
-        .quiet             = 0
-        .hushed            = 0
-        .texts             = 0
-        .library.mathScope = 0
-        .library.infoUnit  = 0
-        .library.infoType  = Native.Invalid
-        .library.count     = 0
+        .instance            = 0
+        .quiet               = 0
+        .hushed              = 0
+        .texts               = 0
+        .library.mathScope   = 0
+        .library.memoryScope = 0
+        .library.infoUnit    = 0
+        .library.infoType    = Native.Invalid
+        .library.count       = 0
         .literals.clear()
         .literalData.clear()
         .owners.clear()

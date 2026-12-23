@@ -46,7 +46,11 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
         case .Load:                                                            traits = Unary | IrTraits.LoadsMemory
         case .MemEqual:                                                        traits = Binary | IrTraits.ReadsImm | IrTraits.LoadsMemory
         case .Store, .MemCopy:                                                 traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.Effect
-        case .MemZero:                                                         traits = IrTraits.ReadsA | IrTraits.Effect
+        case .MemZero, .Prefetch:                                              traits = IrTraits.ReadsA | IrTraits.Effect
+        case .AtomicLoad:                                                      traits = Unary | IrTraits.LoadsMemory | IrTraits.Effect
+        case .AtomicStore:                                                     traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.Effect
+        case .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange:   traits = Binary | IrTraits.LoadsMemory | IrTraits.Effect
+        case .AtomicCompare:                                                   traits = Binary | IrTraits.ReadsImm | IrTraits.LoadsMemory | IrTraits.Effect
         case .Call, .CallHost:                                                 traits = IrTraits.Writes | IrTraits.ReadsList | IrTraits.Effect
         case .CallIndirect:                                                    traits = Unary | IrTraits.ReadsList | IrTraits.Effect
         case .Jump, .Trap:                                                     traits = IrTraits.Ends | IrTraits.Effect
@@ -104,6 +108,10 @@ func signedOf(bits: u64, type: IrType)->s64
     let unused = 64 - sizeOf(type) * 8
     return cast #bit (s64, bits << unused) >> unused
 }
+
+// Tells whether `op` accesses memory at once, for the other threads.
+#[Swag.Inline]
+func isAtomic(op: IrOp)->bool => op >= .AtomicLoad and op <= .AtomicCompare
 
 // Returns the name of an operation, of a type or of a trap, as the sources spell it.
 func nameOf(op: IrOp)->string     => unwrap #typeof(IrOp).values[cast(u8, op)].name

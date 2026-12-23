@@ -458,7 +458,13 @@ private impl ValueNumbering
         case .Call, .CallHost:
             .visitCall(inst)
 
-        case .Jump, .Return, .Trap:
+        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
+             .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+
+            // Another thread can change the memory: what follows reads it again.
+            .visitCall(inst)
+
+        case .Jump, .Return, .Trap, .Prefetch:
             .emit(deref inst)
 
         default:

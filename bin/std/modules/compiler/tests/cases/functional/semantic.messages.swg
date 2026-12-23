@@ -159,7 +159,7 @@
         """#main
            {
                var a = 1
-               discard Swag.atomicAdd(ref a, 1)
+               discard Swag.vecSplat(a)
            }"""
     let expected =
         """4:18 sema_err_not_supported: this intrinsic is not supported yet by this compiler"""

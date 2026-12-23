@@ -147,6 +147,9 @@ enum ByteOp: u8
     MemZero
     MemEqual     // d = the same bytes at a and b; the next word holds the register of the size in a
 
+    // The integer of 1 << `size` bytes at a, in one access; `extra` is the operation, on b and on the `a` of the next word
+    Atomic
+
     Call             // d = function a, arguments at b
     CallHost         // d = host function a, arguments at b
     CallIndirect     // d = the function at address a, signature then arguments at b

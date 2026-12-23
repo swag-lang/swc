@@ -215,6 +215,16 @@ impl Assembler
         }
     }
 
+    // Writes an instruction on an integer of `1 << sizeLog2` bytes that no other processor interrupts.
+    //
+    // `opcode` is the one of the form on 32 bits, which follows the one on bytes.
+    mtd locked(sizeLog2: u8, opcode: u32, mem: Mem, reg: Reg)
+    {
+        let rex: u8 = sizeLog2 == 3 ? 0x48 : not sizeLog2 and reg >= 4 ? 0x40 : 0
+        .byte(0xF0)
+        .rm(sizeLog2 == 1 ? 0x66 : 0, sizeLog2 ? opcode : opcode - 1, rex, reg, mem)
+    }
+
     // Fills with breakpoints up to a multiple of 16 bytes.
     mtd alignCode()
     {

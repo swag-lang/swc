@@ -361,8 +361,21 @@ private impl IrVerifier
         case .MemCopy:
             return .require("a", inst.a, .I64) and .require("b", inst.b, .I64)
 
-        case .MemZero:
+        case .MemZero, .Prefetch:
             return .require("a", inst.a, .I64)
+
+        case .AtomicLoad:
+            return .requireInteger(type) and .require("dst", inst.dst, type) and .require("a", inst.a, .I64)
+
+        case .AtomicStore:
+            return .requireInteger(type) and .require("a", inst.a, .I64) and .require("b", inst.b, type)
+
+        case .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+            return .requireInteger(type) and
+                   .require("dst", inst.dst, type) and
+                   .require("a", inst.a, .I64) and
+                   .require("b", inst.b, type) and
+                   (inst.op != .AtomicCompare or .require("imm", cast(u32, inst.imm), type))
 
         case .MemEqual:
             return .require("dst", inst.dst, .I8) and

@@ -11,17 +11,18 @@ private const MathSources: [3] [..] const u8 = [
 private const ReflectionSource: [..] const u8 = #include("../../../../../runtime/reflection.swg")
 
 // Number of sources a program can receive after its own.
-const LibrarySources = 5_u32
+const LibrarySources = 6_u32
 
 // Holds the sources of the runtime a program uses. They are only read when something needs them.
 struct Library
 {
-    mathScope: SymbolId           // Scope of the mathematical functions, once they are read
-    infoUnit:  u32                // Source of the records that describe types, or zero before it is read
-    infoType:  TypeId             // Struct `Swag.TypeInfo`, or `Invalid` before it is known
-    count:     u32                // Number of sources read
-    files:     [5] SourceFile     // Texts
-    syntaxes:  [5] SyntaxUnit     // Tokens and trees
+    mathScope:   SymbolId           // Scope of the mathematical functions, once they are read
+    memoryScope: SymbolId           // Scope of what works on ranges of bytes, once it is read
+    infoUnit:    u32                // Source of the records that describe types, or zero before it is read
+    infoType:    TypeId             // Struct `Swag.TypeInfo`, or `Invalid` before it is known
+    count:       u32                // Number of sources read
+    files:       [6] SourceFile     // Texts
+    syntaxes:    [6] SyntaxUnit     // Tokens and trees
 }
 
 // Adds a source of the compiler to the program, and returns its number.
@@ -144,4 +145,21 @@ func callMath(body: *Body, name: string, type: TypeId, values: [..] const Operan
     }
 
     return body.unsupported(node, "this mathematical function")
+}
+
+// Calls a function of the compiler that works on a range of bytes, with values of the types of its parameters.
+func callMemory(body: *Body, name: string, values: [..] const Operand, node: NodeId)->Operand
+{
+    let program = body.program
+    let library = ref program.library
+    if library.memoryScope == 0
+    {
+        let space = program.declare({kind: .Namespace, state: .Done, name: program.names.intern("Swag.memory"), parent: RootSymbol, token: NoToken})
+        library.memoryScope = space
+        discard addLibrary(program, "memory", MemoryText, space)
+    }
+
+    let index = program.symbols[program.find(library.memoryScope, program.names.intern(name))].index
+    resolveSignature(program, index)
+    return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
 }

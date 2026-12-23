@@ -53,6 +53,40 @@ impl IrInterpreter
             // A program reduced from another one can compute an address outside its slots.
             func isInside(first, count, address, size: u64)->bool => address - #wrap first <= count and address - #wrap first + size <= count
             var isValid = true
+            if isAtomic(inst.op)
+            {
+                if not isInside(base, memory.count, values[inst.a], widthOf(type))
+                {
+                    .trap = GaveUp
+                    return 0
+                }
+
+                // One thread runs: the operation is a load, then a store.
+                var old: u64
+                let place = cast([*] u8, values[inst.a])
+                let given = inst.b != NoValue ? values[inst.b] : 0
+                Memory.copy(ref old, place, widthOf(type))
+                var next = old
+                switch inst.op
+                {
+                case .AtomicAdd:     next = old + given
+                case .AtomicAnd:     next = old & given
+                case .AtomicOr:      next = old | given
+                case .AtomicXor:     next = old ^ given
+                case .AtomicStore, .AtomicExchange: next = given
+                case .AtomicCompare: next = old == values[inst.imm] ? given : old
+                default:             break
+                }
+
+                Memory.copy(place, ref next, widthOf(type))
+                if inst.dst != NoValue
+                {
+                    values[inst.dst] = old
+                }
+
+                continue
+            }
+
             switch inst.op
             {
             case .Load, .Store: isValid = isInside(base, memory.count, values[inst.a] + #wrap inst.imm, widthOf(type))
@@ -86,7 +120,7 @@ impl IrInterpreter
                 .trap = cast(u32, inst.imm)
                 return 0
 
-            case .Nop:
+            case .Nop, .Prefetch:
                 break
 
             case .Const:

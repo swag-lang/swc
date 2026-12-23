@@ -1233,6 +1233,21 @@ private impl Emitter
         case .MemEqual:
             .emitMemEqual(inst)
 
+        case .Prefetch:
+            .asm.rm(0, 0x118, 0, 1, Mem{base: .registerOf(inst.a, R11)})
+
+        case .AtomicLoad:
+            let target = .intTarget(inst.dst)
+            .asm.loadZero(sizeLog2(inst.type), target, Mem{base: .registerOf(inst.a, R11)})
+            .storePlace(inst.dst, target)
+
+        case .AtomicStore:
+            let place = Mem{base: .registerOf(inst.a, R11)}
+            .asm.store(sizeLog2(inst.type), place, .registerOf(inst.b, R10))
+
+        case .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+            .emitAtomic(inst)
+
         case .Call, .CallHost, .CallIndirect:
             .emitCall(inst)
 
@@ -1253,6 +1268,78 @@ private impl Emitter
         case .Trap:
             .emitStop(.addSite(.Trap, cast(u8, inst.imm), inst.position))
         }
+    }
+
+    // Returns a register that holds the integer `value`: its own, or `scratch`.
+    mtd registerOf(value: u32, scratch: Reg)->Reg
+    {
+        let reg = .body.values[value].remat ? NoReg : .regOf(value)
+        if reg != NoReg
+        {
+            return reg
+        }
+
+        .load(scratch, value)
+        return scratch
+    }
+
+    // Changes an integer in memory and gives what was there. `rax` is free, except for the value expected.
+    mtd emitAtomic(inst: *const Inst)
+    {
+        let size = sizeLog2(inst.type)
+        let mem  = Mem{base: .registerOf(inst.a, R11)}
+        var what = Alu.Add
+        switch inst.op
+        {
+        case .AtomicAnd:
+            what = .And
+
+        case .AtomicOr:
+            what = .Or
+
+        case .AtomicXor:
+            what = .Xor
+
+        case .AtomicExchange:
+            .load(R10, inst.b)
+            .asm.rm(size == 1 ? 0x66 : 0, size ? 0x87 : 0x86, size == 3 ? 0x48 : 0, R10, mem)
+            .storePlace(inst.dst, R10)
+            return
+
+        case .AtomicCompare:
+            let value = .registerOf(inst.b, R10)
+            .load(Rax, inst.c)
+            .asm.locked(size, 0x1B1, mem, value)
+            .storePlace(inst.dst, Rax)
+            return
+
+        default:
+            break
+        }
+
+        if inst.dst == NoValue
+        {
+            .asm.locked(size, 0x01 | (cast(u32, what) << 3), mem, .registerOf(inst.b, R10))
+            return
+        }
+
+        if what == .Add
+        {
+            .load(R10, inst.b)
+            .asm.locked(size, 0x1C1, mem, R10)
+            .storePlace(inst.dst, R10)
+            return
+        }
+
+        // Try again as long as another thread changes the integer in the meantime.
+        .asm.loadZero(size, Rax, mem)
+        let retry = .asm.size()
+        .load(R10, inst.b)
+        .asm.alu(what, size == 3, R10, regOperand(Rax))
+        .asm.locked(size, 0x1B1, mem, R10)
+        .asm.byte(0x75)
+        .asm.byte(cast #wrap(u8, retry - #wrap (.asm.size() + 1)))
+        .storePlace(inst.dst, Rax)
     }
 
     // Returns the register to compute `value` in.

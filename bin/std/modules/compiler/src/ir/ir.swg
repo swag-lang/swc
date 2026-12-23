@@ -21,67 +21,76 @@ enum IrType: u8
 // does not state its sign nor its payload.
 enum IrOp: u8
 {
-    Nop               // Does nothing
-    Const             // d = imm, the bits of the value; an `F32` uses the low 32 bits
-    Copy              // d = a
-    Add               // d = a + b, wrapping
-    Sub               // d = a - b, wrapping
-    Mul               // d = a * b, wrapping
-    DivS              // d = a / b, signed; the most negative value over -1 wraps
-    DivU              // d = a / b, unsigned
-    RemS              // d = a % b, signed; the most negative value over -1 gives 0
-    RemU              // d = a % b, unsigned
-    And               // d = a & b
-    Or                // d = a | b
-    Xor               // d = a ^ b
-    Shl               // d = a << b; `b` has type `T` and is below the width
-    ShrS              // d = a >> b, keeping the sign
-    ShrU              // d = a >> b, filling with zeros
-    Neg               // d = -a, wrapping
-    Not               // d = ~a
-    AddF              // d = a + b, float
-    SubF              // d = a - b, float
-    MulF              // d = a * b, float
-    DivF              // d = a / b, float
-    NegF              // d = -a, float
-    SqrtF             // d = square root of a
-    MulAddF           // d = a * b + value `imm`, float, rounded once
-    Eq                // d: I8 = a == b; `T` is the type of the operands, as for every comparison
-    Ne                // d: I8 = a != b
-    LtS               // d: I8 = a < b, signed
-    LeS               // d: I8 = a <= b, signed
-    LtU               // d: I8 = a < b, unsigned
-    LeU               // d: I8 = a <= b, unsigned
-    EqF               // d: I8 = a == b, float; false with a NaN
-    NeF               // d: I8 = a != b, float; true with a NaN
-    LtF               // d: I8 = a < b, float; false with a NaN
-    LeF               // d: I8 = a <= b, float; false with a NaN
-    Select            // d = value `imm` ? a : b; the condition is an `I8`, 0 or 1
-    ExtendS           // d: T = a sign-extended from its own type
-    ExtendU           // d: T = a zero-extended from its own type
-    Truncate          // d: T = low bits of a
-    IntToFloatS       // d: T = signed integer a
-    IntToFloatU       // d: T = unsigned integer a; from I64 to F32, it is first rounded to F64
-    FloatToIntS       // d: T = float a toward zero, signed
-    FloatToIntU       // d: T = float a toward zero, unsigned
-    FloatToFloat      // d: T = float a of the other width
-    BitCast           // d: T = the bits of a, of the same width
-    Load              // d: T = memory at a + imm (signed offset)
-    Store             // memory at a + imm = b, of type T
-    SlotAddress       // d = address of stack slot a, plus imm
-    GlobalAddress     // d = address of byte imm of the module data
-    FuncAddress       // d = address of function a of the module
-    HostAddress       // d = address of host function a of the module
-    MemCopy           // copies imm bytes from b to a; the ranges do not overlap
-    MemZero           // clears imm bytes at a
-    MemEqual          // d: I8 = the value `imm`: I64 bytes at a and b are the same; it can read all of them
-    Call              // d = function a of the module (args at b, imm of them)
-    CallHost          // d = host function a of the module (args at b, imm of them), C convention
-    CallIndirect      // d = the function whose address is value a (args at b, imm of them), C convention
-    Jump              // goes to block a
-    Branch            // goes to block a when value `d` is 1, to block b when it is 0
-    Return            // returns value a, or nothing when T is `Void`
-    Trap              // stops the program with trap code imm; never returns
+    Nop                // Does nothing
+    Const              // d = imm, the bits of the value; an `F32` uses the low 32 bits
+    Copy               // d = a
+    Add                // d = a + b, wrapping
+    Sub                // d = a - b, wrapping
+    Mul                // d = a * b, wrapping
+    DivS               // d = a / b, signed; the most negative value over -1 wraps
+    DivU               // d = a / b, unsigned
+    RemS               // d = a % b, signed; the most negative value over -1 gives 0
+    RemU               // d = a % b, unsigned
+    And                // d = a & b
+    Or                 // d = a | b
+    Xor                // d = a ^ b
+    Shl                // d = a << b; `b` has type `T` and is below the width
+    ShrS               // d = a >> b, keeping the sign
+    ShrU               // d = a >> b, filling with zeros
+    Neg                // d = -a, wrapping
+    Not                // d = ~a
+    AddF               // d = a + b, float
+    SubF               // d = a - b, float
+    MulF               // d = a * b, float
+    DivF               // d = a / b, float
+    NegF               // d = -a, float
+    SqrtF              // d = square root of a
+    MulAddF            // d = a * b + value `imm`, float, rounded once
+    Eq                 // d: I8 = a == b; `T` is the type of the operands, as for every comparison
+    Ne                 // d: I8 = a != b
+    LtS                // d: I8 = a < b, signed
+    LeS                // d: I8 = a <= b, signed
+    LtU                // d: I8 = a < b, unsigned
+    LeU                // d: I8 = a <= b, unsigned
+    EqF                // d: I8 = a == b, float; false with a NaN
+    NeF                // d: I8 = a != b, float; true with a NaN
+    LtF                // d: I8 = a < b, float; false with a NaN
+    LeF                // d: I8 = a <= b, float; false with a NaN
+    Select             // d = value `imm` ? a : b; the condition is an `I8`, 0 or 1
+    ExtendS            // d: T = a sign-extended from its own type
+    ExtendU            // d: T = a zero-extended from its own type
+    Truncate           // d: T = low bits of a
+    IntToFloatS        // d: T = signed integer a
+    IntToFloatU        // d: T = unsigned integer a; from I64 to F32, it is first rounded to F64
+    FloatToIntS        // d: T = float a toward zero, signed
+    FloatToIntU        // d: T = float a toward zero, unsigned
+    FloatToFloat       // d: T = float a of the other width
+    BitCast            // d: T = the bits of a, of the same width
+    Prefetch           // brings the memory at a closer, whatever the address; changes nothing
+    Load               // d: T = memory at a + imm (signed offset)
+    Store              // memory at a + imm = b, of type T
+    SlotAddress        // d = address of stack slot a, plus imm
+    GlobalAddress      // d = address of byte imm of the module data
+    FuncAddress        // d = address of function a of the module
+    HostAddress        // d = address of host function a of the module
+    MemCopy            // copies imm bytes from b to a; the ranges do not overlap
+    MemZero            // clears imm bytes at a
+    MemEqual           // d: I8 = the value `imm`: I64 bytes at a and b are the same; it can read all of them
+    AtomicLoad         // d: T = integer at a, in one access, as for the next ones; no other access moves across it
+    AtomicStore        // integer at a = b
+    AtomicAdd          // d: T = integer at a, which becomes d + b, wrapping
+    AtomicAnd          // d: T = integer at a, which becomes d & b
+    AtomicOr           // d: T = integer at a, which becomes d | b
+    AtomicXor          // d: T = integer at a, which becomes d ^ b
+    AtomicExchange     // d: T = integer at a, which becomes b
+    AtomicCompare      // d: T = integer at a, which becomes b when it was value `imm`
+    Call               // d = function a of the module (args at b, imm of them)
+    CallHost           // d = host function a of the module (args at b, imm of them), C convention
+    CallIndirect       // d = the function whose address is value a (args at b, imm of them), C convention
+    Jump               // goes to block a
+    Branch             // goes to block a when value `d` is 1, to block b when it is 0
+    Return             // returns value a, or nothing when T is `Void`
+    Trap               // stops the program with trap code imm; never returns
 }
 
 // Names what [[Compiler.IrOp.Trap]] reports.

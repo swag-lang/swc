@@ -96,7 +96,9 @@ private impl LoopInvariantMover
             for at in block.first until block.first + block.count
             {
                 let inst = ref function.code[at]
-                if inst.op != .Load and traitsOf(inst.op) & .Effect and not (traitsOf(inst.op) & .Ends)
+                if inst.op != .Prefetch and
+                   traitsOf(inst.op) & .Effect and
+                   not (traitsOf(inst.op) & .Ends)
                 {
                     .isChanging[loop] = true
                 }

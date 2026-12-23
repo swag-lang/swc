@@ -21,7 +21,7 @@ namespace PostRaPeephole
     bool tryMergeWideZeroStores(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* clear = inst.ops(*ctx.operands);
-        if (ctx.passContext->usesWideVectorValues || !ctx.encoder || !ctx.encoder->supportsWideZeroStores() || !clear || !clear[0].reg.isFloat() || ctx.isClaimed(ref))
+        if (ctx.passContext->usesWideVectorValues || !ctx.encoder || !ctx.encoder->supportsWideZeroStores() || !clear[0].reg.isFloat())
             return false;
         struct Pair
         {
@@ -72,7 +72,7 @@ namespace PostRaPeephole
     // removes it only after every reader has gone.
     bool reuseLocalStoresForSpillReloads(MicroPassContext& context)
     {
-        if (!context.builder || context.spillAreaLo >= context.spillAreaHi)
+        if (context.spillAreaLo >= context.spillAreaHi)
             return false;
         const MicroReg stack = CallConv::get(context.callConvKind).stackPointer;
         const MicroReg local = context.debugStackBasePhysReg;
@@ -244,7 +244,7 @@ namespace PostRaPeephole
     // the register, and the call cannot change the frame slot.
     bool forwardPrivateFrameReloads(Context& ctx)
     {
-        if (!ctx.builder || !ctx.localStackBase.isValid())
+        if (!ctx.localStackBase.isValid())
             return false;
 
         const MicroControlFlowGraph& cfg = ctx.builder->controlFlowGraph();
@@ -461,7 +461,7 @@ namespace PostRaPeephole
     bool tryFoldDeadScalarMemoryUpdate(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
         const MicroInstrOperand* load = loadInst.ops(*ctx.operands);
-        if (!load || !load[0].reg.isInt() || !load[1].reg.isInt() || load[0].reg == load[1].reg)
+        if (!load[0].reg.isInt() || !load[1].reg.isInt() || load[0].reg == load[1].reg)
             return false;
 
         const MicroInstrRef updateRef  = ctx.nextRef(loadRef);
@@ -556,7 +556,7 @@ namespace PostRaPeephole
     bool tryErasePrivateFrameReloadAfterBranch(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
         const MicroInstrOperand* load = loadInst.ops(*ctx.operands);
-        if (!load || !load[0].reg.isInt() || !ctx.isPrivateFrameBase(load[1].reg) ||
+        if (!load[0].reg.isInt() || !ctx.isPrivateFrameBase(load[1].reg) ||
             load[0].reg == load[1].reg || load[2].opBits != MicroOpBits::B64)
             return false;
 
@@ -602,7 +602,7 @@ namespace PostRaPeephole
     bool tryThreadJumpToJump(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || inst.numOperands < 3 || ctx.isClaimed(ref) || !ctx.builder)
+        if (inst.numOperands < 3)
             return false;
 
         const auto&    cfg   = ctx.builder->controlFlowGraph();
@@ -638,7 +638,7 @@ namespace PostRaPeephole
     bool tryInvertBranchOverJump(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[0].cpuCond == MicroCond::Unconditional)
+        if (ops[0].cpuCond == MicroCond::Unconditional)
             return false;
         MicroCond inverted = MicroCond::Unconditional;
         if (!MicroPassHelpers::invertCondition(inverted, ops[0].cpuCond))
@@ -734,7 +734,7 @@ namespace PostRaPeephole
     bool tryShareReturnEpilogue(Context& ctx, const MicroInstrRef branchRef, const MicroInstr& branchInst)
     {
         const MicroInstrOperand* branchOps = branchInst.ops(*ctx.operands);
-        if (!branchOps || branchOps[0].cpuCond == MicroCond::Unconditional)
+        if (branchOps[0].cpuCond == MicroCond::Unconditional)
             return false;
         MicroCond inverted = MicroCond::Unconditional;
         if (!MicroPassHelpers::invertCondition(inverted, branchOps[0].cpuCond))
@@ -812,7 +812,7 @@ namespace PostRaPeephole
     bool tryEraseRedundantIntegerSelfCopy(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || ops[0].reg != ops[1].reg || !ops[0].reg.isInt())
+        if (ops[0].reg != ops[1].reg || !ops[0].reg.isInt())
             return false;
         const bool signExtend = inst.op == MicroInstrOpcode::LoadSignedExtRegReg;
         if (signExtend ? ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32 : ops[2].opBits != MicroOpBits::B32)
@@ -842,7 +842,7 @@ namespace PostRaPeephole
         const auto*    loadOps         = inst.ops(*ctx.operands);
         const uint32_t destBitsIndex   = inst.op == MicroInstrOpcode::LoadZeroExtAmcRegMem ? 3 : 2;
         const uint32_t sourceBitsIndex = inst.op == MicroInstrOpcode::LoadZeroExtAmcRegMem ? 4 : 3;
-        if (!loadOps || !loadOps[0].reg.isInt() ||
+        if (!loadOps[0].reg.isInt() ||
             (loadOps[destBitsIndex].opBits != MicroOpBits::B32 && loadOps[destBitsIndex].opBits != MicroOpBits::B64) ||
             loadOps[sourceBitsIndex].opBits != MicroOpBits::B8)
             return false;
@@ -915,7 +915,7 @@ namespace PostRaPeephole
     bool tryFoldByteLoadSubtractExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* load = inst.ops(*ctx.operands);
-        if (!load || inst.numOperands < 7 || load[3].opBits != MicroOpBits::B8 ||
+        if (inst.numOperands < 7 || load[3].opBits != MicroOpBits::B8 ||
             load[4].opBits != MicroOpBits::B64 || load[1].reg.isInstructionPointer())
             return false;
         const MicroReg reg = load[0].reg;
@@ -953,8 +953,7 @@ namespace PostRaPeephole
     bool tryDropSignExtendBeforeNarrowCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const MicroInstrOperand* extend = inst.ops(*ctx.operands);
-        if (!extend ||
-            extend[2].opBits != MicroOpBits::B64 || extend[3].opBits != MicroOpBits::B32 ||
+        if (extend[2].opBits != MicroOpBits::B64 || extend[3].opBits != MicroOpBits::B32 ||
             !extend[0].reg.isInt() || !extend[1].reg.isInt())
             return false;
 
@@ -1006,7 +1005,7 @@ namespace PostRaPeephole
     bool tryEraseRepeatedVectorClear(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const auto* clear = inst.ops(*ctx.operands);
-        if (!clear || !clear[0].reg.isFloat() || clear[1].opBits != MicroOpBits::B128 || ctx.isClaimed(ref))
+        if (!clear[0].reg.isFloat() || clear[1].opBits != MicroOpBits::B128)
             return false;
 
         SmallVector<MicroInstrRef, 8> proof;
@@ -1050,7 +1049,7 @@ namespace PostRaPeephole
     bool tryEraseFloatClearBeforeFullWrite(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         const MicroInstrOperand* ops = inst.ops(*ctx.operands);
-        if (!ops || !ops[0].reg.isFloat())
+        if (!ops[0].reg.isFloat())
             return false;
         const MicroReg reg = ops[0].reg;
 
@@ -1093,11 +1092,11 @@ namespace PostRaPeephole
     // argument's original bits, and the two moves become dead.
     bool tryFoldFloatReturnXorCopyChain(Context& ctx, const MicroInstrRef firstCopyRef, const MicroInstr& firstCopyInst)
     {
-        if (ctx.isClaimed(firstCopyRef) || !ctx.passContext || !ctx.passContext->usesFloatReturnRegOnRet)
+        if (!ctx.passContext || !ctx.passContext->usesFloatReturnRegOnRet)
             return false;
 
         const auto* firstCopy = firstCopyInst.ops(*ctx.operands);
-        if (!firstCopy || !firstCopy[0].reg.isFloat() || firstCopy[1].reg != ctx.floatReturn ||
+        if (!firstCopy[0].reg.isFloat() || firstCopy[1].reg != ctx.floatReturn ||
             (firstCopy[2].opBits != MicroOpBits::B32 && firstCopy[2].opBits != MicroOpBits::B64))
             return false;
 
@@ -1142,7 +1141,7 @@ namespace PostRaPeephole
     // return diamond around a float comparison can become MINSS/MAXSS directly.
     bool tryFoldFloatReturnSelectDiamond(Context& ctx, const MicroInstrRef firstCopyRef, const MicroInstr&)
     {
-        if (ctx.isClaimed(firstCopyRef) || !ctx.passContext || !ctx.passContext->usesFloatReturnRegOnRet)
+        if (!ctx.passContext || !ctx.passContext->usesFloatReturnRegOnRet)
             return false;
 
         std::array<MicroInstrRef, 9> refs;

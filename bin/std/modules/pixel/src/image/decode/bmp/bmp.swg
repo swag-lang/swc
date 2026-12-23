@@ -113,14 +113,6 @@ struct Masks
 // Decodes Windows BMP/DIB images, including palettes, bitfields, and RLE data.
 internal struct Decoder {}
 
-func checkBuffer(ptr, last: [*] const u8, size: u64) fail
-{
-    if ptr > last or size > cast(u64, last - ptr)
-    {
-        fail InvalidFormatError{"invalid source buffer"}
-    }
-}
-
 func rowStride(width: s32, bitCount: u16)->u64 => ((cast(u64, width) * cast(u64, bitCount) + 31) / 32) * 4
 
 func defaultPaletteCount(bitCount: u16)->u32

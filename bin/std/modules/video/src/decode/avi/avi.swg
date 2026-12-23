@@ -732,7 +732,7 @@ impl IDecoder for Decoder
     }
 
     mtd impl syncFrameAt(index: u64)->u64 =>
-        .isCoded ? .pictures.syncRankAt(index) : .isElementary ? .track.video.syncRankAt(index) : index
+        .isCoded ? .pictures.IPictureTrack.syncRankAt(index) : .isElementary ? .track.video.syncRankAt(index) : index
 
     mtd impl seekFrame(_: *ByteSource, index: u64) fail
     {
@@ -757,8 +757,8 @@ impl IDecoder for Decoder
         if .isCoded
         {
             .nextIndex = NoFrameIndex
-            .pictures.seekTo(current)
-            try .pictures.decodeNext(source, target)
+            .pictures.IPictureTrack.seekTo(current)
+            try .pictures.IPictureDecoder.decodeNext(source, target)
             .nextIndex = current + 1
             return
         }
@@ -940,8 +940,8 @@ impl IPlanarDecoder for Decoder
         }
         else
         {
-            .pictures.seekTo(current)
-            try .pictures.decodeNextPlanes(source, target)
+            .pictures.IPictureTrack.seekTo(current)
+            try .pictures.IPictureDecoder.decodeNextPlanes(source, target)
         }
 
         .nextIndex = current + 1
@@ -1687,9 +1687,9 @@ private impl Decoder
         .info.frameCount    = video.frameCount()
         switch .track.kind
         {
-        case PictureAvc:  .info.codecName = "H.264 / AVC"
-        case PictureHevc: .info.codecName = "H.265 / HEVC"
-        default:          .info.codecName = Mpeg2.codecName(video.mpeg2.decoder.sequence.isMpeg1)
+        case .Avc:  .info.codecName = "H.264 / AVC"
+        case .Hevc: .info.codecName = "H.265 / HEVC"
+        default:    .info.codecName = Mpeg2.codecName(video.mpeg2.decoder.sequence.isMpeg1)
         }
 
         // A slot without a picture prolongs the one before it: fewer pictures last as long.

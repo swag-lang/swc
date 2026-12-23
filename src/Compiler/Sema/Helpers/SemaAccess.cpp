@@ -144,9 +144,7 @@ namespace
         diag.addArgument(Diagnostic::ARG_SYM, field.name(sema.ctx()));
         diag.addArgument(Diagnostic::ARG_TYPE, ownerStruct.getFullScopedName(sema.ctx()));
 
-        diag.addNote(DiagnosticId::sema_note_field_access_declared_here);
-        diag.last().addArgument(Diagnostic::ARG_SYM, field.name(sema.ctx()));
-        diag.last().addSpan(field.codeRange(sema.ctx()));
+        SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_field_access_declared_here, field);
 
         return diag;
     }
@@ -209,9 +207,7 @@ Result SemaAccess::checkMemberAccess(Sema& sema, const Symbol& sym, const Source
         Diagnostic diag = SemaError::report(sema, DiagnosticId::sema_err_method_private, codeRef);
         diag.addArgument(Diagnostic::ARG_SYM, method.name(sema.ctx()));
         diag.addArgument(Diagnostic::ARG_TYPE, methodOwner->getFullScopedName(sema.ctx()));
-        diag.addNote(DiagnosticId::sema_note_method_access_declared_here);
-        diag.last().addArgument(Diagnostic::ARG_SYM, method.name(sema.ctx()));
-        diag.last().addSpan(method.codeRange(sema.ctx()));
+        SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_method_access_declared_here, method);
         diag.report(sema.ctx());
         return Result::Error;
     }

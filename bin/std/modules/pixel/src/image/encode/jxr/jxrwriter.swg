@@ -145,10 +145,10 @@ private func tileCut(index, count, extent, commonSpan: u32)->u32
 
 private func putDirectoryEntry(output: *ConcatBuffer, tag, typeId: u16, count, value: u32)
 {
-    output.addNative(Math.nativeToLittleEndian(tag))
-    output.addNative(Math.nativeToLittleEndian(typeId))
-    output.addNative(Math.nativeToLittleEndian(count))
-    output.addNative(Math.nativeToLittleEndian(value))
+    output.addLittleEndian(tag)
+    output.addLittleEndian(typeId)
+    output.addLittleEndian(count)
+    output.addLittleEndian(value)
 }
 
 private struct DirectoryFields
@@ -158,9 +158,9 @@ private struct DirectoryFields
 
 private func reserveDirectoryValue(output: *ConcatBuffer, tag: u16)->ConcatBufferPosition
 {
-    output.addNative(Math.nativeToLittleEndian(tag))
-    output.addNative(Math.nativeToLittleEndian(4_u16))
-    output.addNative(Math.nativeToLittleEndian(1_u32))
+    output.addLittleEndian(tag)
+    output.addLittleEndian(4_u16)
+    output.addLittleEndian(1_u32)
     let value = output.position()
     output.addNative(0_u32)
     return value
@@ -209,7 +209,7 @@ private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, al
     let profileOffset = directoryEnd + metadataStorage(xmp)
     let streamOffset  = profileOffset + metadataStorage(profile)
     output.addBytes(Signature)
-    output.addNative(Math.nativeToLittleEndian(DirectoryOffset))
+    output.addLittleEndian(DirectoryOffset)
     if alpha and depth == .Byte
     {
         output.addBytes(associated ? PremultipliedRgbaGuid : RgbaGuid)
@@ -240,7 +240,7 @@ private func writeFileHeader(output: *ConcatBuffer, width, height: u32, gray, al
         output.addNative(pixel)
     }
 
-    output.addNative(Math.nativeToLittleEndian(entries))
+    output.addLittleEndian(entries)
 
     putMetadataEntry(output, 0x02BC, 1, xmp, directoryEnd)
     putMetadataEntry(output, 0x8773, 7, profile, profileOffset)
@@ -1658,13 +1658,13 @@ internal impl IImageEncoder for Encoder
         let end       = buf.position()
         let alphaSize = cast(u32, buf.count() - alphaStart)
         buf.setPosition(fields.imageLength)
-        buf.addNative(Math.nativeToLittleEndian(cast(u32, alphaStart - start)))
+        buf.addLittleEndian(cast(u32, alphaStart - start))
         if separateAlpha
         {
             buf.setPosition(fields.alphaOffset)
-            buf.addNative(Math.nativeToLittleEndian(cast(u32, alphaStart - begin)))
+            buf.addLittleEndian(cast(u32, alphaStart - begin))
             buf.setPosition(fields.alphaLength)
-            buf.addNative(Math.nativeToLittleEndian(alphaSize))
+            buf.addLittleEndian(alphaSize)
         }
 
         buf.setPosition(end)

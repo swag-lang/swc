@@ -425,6 +425,10 @@ backends are the supported architecture. Refresh measurements before using them 
   `RenderCpu.rasterScanFill`, the EXR scanline worker closure, and `Exr.decodePizHuffman`.
 - Evidence: a variant of the workspace case with an explicit inline between `specialized` and
   `adjust` varies across repeated builds with four workers.
+- Evidence: some functions sharing a location still have equal tie keys in `core`, so discovery
+  order names them. `round` and `finalRound`, local to the generic `xorFourHardware` in `aes.swg`,
+  have no enclosing function in `nativeLexicalParent`; instances of `Crypto.secureClear` differ only
+  by anonymous records of equal text. A parallel `truetype` rebuild swaps the ordinals of such a pair.
 - Progress: indexed native link partitions derive from the function count, so worker count
   no longer changes function placement. The workspace case compares parallel and serial builds.
 - Progress: debug records omit synthetic inline results and loop storage. Those slots

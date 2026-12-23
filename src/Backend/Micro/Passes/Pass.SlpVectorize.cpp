@@ -2395,7 +2395,7 @@ namespace
 
         // Build the seed groups: complete 16-byte chunks of candidates.
         VectorPlan             plan;
-        const bool             canLoadMask = fn.context->builder && fn.context->taskContext && fn.context->taskContext->hasCompiler();
+        const bool             canLoadMask = fn.context->hasCompiler();
         TreeBudgetStop         budgetStop;
         TreeBuilder            builder(scan, plan, *fn.context, fn.encoder && fn.encoder->supportsNonDestructiveFloatBinary(), canLoadMask, fn.remarks ? &budgetStop : nullptr);
         std::vector<SeedGroup> vectorized;
@@ -3044,7 +3044,7 @@ namespace
     Result runSlp(MicroPassContext& context, LaneShape shape, SlpDefinitionScan& scan, bool& outChanged, const SlpRemarks* remarks)
     {
         outChanged = false;
-        if (!context.builder || !context.instructions || !context.operands || !context.encoder)
+        if (!context.encoder)
             return Result::Continue;
 
         const Runtime::BuildCfgBackend& backendCfg = context.builder->backendBuildCfg();
@@ -3123,7 +3123,7 @@ Result MicroSlpVectorizePass::run(MicroPassContext& context)
 {
     const bool                exposedScalarValues = SlpVectorize::exposeScalarValues(context);
     std::optional<SlpRemarks> remarks;
-    if (context.taskContext && context.taskContext->hasCompiler() && context.builder)
+    if (context.hasCompiler())
     {
         if (auto* report = context.taskContext->compiler().optimizerRemarks())
         {

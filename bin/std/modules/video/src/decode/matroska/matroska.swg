@@ -486,49 +486,49 @@ private impl Track
                                           .codecId == ProResCodecId
 
     // Which coded picture format this track names.
-    mtd const pictureKind()->u32
+    mtd const pictureKind()->PictureKind
     {
         if .codecId == Vp8CodecId
         {
-            return PictureVp8
+            return PictureKind.Vp8
         }
 
         if .codecId == Vp9CodecId
         {
-            return PictureVp9
+            return PictureKind.Vp9
         }
 
         if .codecId == Av1CodecId
         {
-            return PictureAv1
+            return PictureKind.Av1
         }
 
         if .codecId == RealVideoCodecId
         {
-            return PictureRealVideo
+            return PictureKind.RealVideo
         }
 
         if .codecId == HevcCodecId
         {
-            return PictureHevc
+            return PictureKind.Hevc
         }
 
         if .isMpeg2()
         {
-            return PictureMpeg2
+            return PictureKind.Mpeg2
         }
 
         if .codecId == ProResCodecId
         {
-            return PictureProRes
+            return PictureKind.ProRes
         }
 
         if .codecId == Mpeg4CodecId or .codecId == VfwCodecId
         {
-            return PictureMpeg4
+            return PictureKind.Mpeg4
         }
 
-        return PictureAvc
+        return PictureKind.Avc
     }
 
     mtd const soundEncoding()->SoundFileEncoding
@@ -3098,8 +3098,8 @@ private impl Decoder
     {
         const Names = ["VP8", "VP9", "AV1"]
         let kind         = track.pictureKind()
-        let name         = Names[kind == PictureVp8 ? 0 : (kind == PictureVp9 ? 1 : 2)]
-        let maxDimension = kind == PictureVp8 ? 0x3FFF_s32 : 0x1_0000_s32
+        let name         = Names[kind == PictureKind.Vp8 ? 0 : (kind == PictureKind.Vp9 ? 1 : 2)]
+        let maxDimension = kind == PictureKind.Vp8 ? 0x3FFF_s32 : 0x1_0000_s32
         if track.width <= 0 or
            track.height <= 0 or
            track.width > maxDimension or
@@ -3108,7 +3108,7 @@ private impl Decoder
             fail InvalidFormatError{Errors.mkString(Format.toString("Matroska % track has invalid coded dimensions", name))}
         }
 
-        if kind == PictureVp9
+        if kind == PictureKind.Vp9
         {
             try Vp9.readCodecFeatures(track.codecPrivate.toSlice()).checkSupported()
         }
@@ -3138,14 +3138,14 @@ private impl Decoder
         {
             try .configurePacketMetadata(video)
         }
-        else if video.pictureKind() == PictureRealVideo
+        else if video.pictureKind() == PictureKind.RealVideo
         {
             .info.codecName = "RealVideo 4"
             let size = try RealVideo.configurationSize(video.videoConfiguration())
             .info.width  = size.width
             .info.height = size.height
         }
-        else if video.pictureKind() == PictureMpeg2
+        else if video.pictureKind() == PictureKind.Mpeg2
         {
             var probe: Mpeg2.Decoder
             try probe.configure(video.videoConfiguration())
@@ -3165,7 +3165,7 @@ private impl Decoder
             .info.width     = cast(s32, header.width)
             .info.height    = cast(s32, header.height)
         }
-        else if video.pictureKind() == PictureMpeg4
+        else if video.pictureKind() == PictureKind.Mpeg4
         {
             .info.codecName = "MPEG-4 Part 2"
 
@@ -3317,7 +3317,7 @@ private impl Decoder
     // packet without a picture is seen.
     mtd noteUndisplayedPackets()
     {
-        .countsPictures = .countsPictures or .video.kind == PictureVp8 or .streamUndisplayedCount != 0
+        .countsPictures = .countsPictures or .video.kind == PictureKind.Vp8 or .streamUndisplayedCount != 0
     }
 
     mtd targetTimestamp(index: u64)->s64

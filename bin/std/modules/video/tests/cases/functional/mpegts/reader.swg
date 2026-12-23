@@ -12,8 +12,7 @@ const ProgramMapPid = 0x1000_u32
 const PicturePid    = 0x100_u32
 const SoundPid      = 0x101_u32
 
-func fixtureBytes(name: string)->Array!{u8}  => expect File.readAllBytes(videoFixturePath(Format.toString("%.ts", name)))
-func fixtureHashes(name: string)->Array!{u8} => expect File.readAllBytes(videoFixturePath(Format.toString("%.sha256", name)))
+func fixtureBytes(name: string)->Array!{u8} => expect File.readAllBytes(videoFixturePath(Format.toString("%.ts", name)))
 
 func requireHash(picture: *const PlanarFrame, hashes: *const Array!{u8}, index: u64)
 {
@@ -99,7 +98,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
 #test
 {
     var reader = expect Reader.open(videoFixturePath(Format.toString("%.ts", AvcName)))
-    let hashes = fixtureHashes(AvcName)
+    let hashes = videoPictureHashes(AvcName)
     Swag.require(reader.frameCount() == 40 and hashes.count == 40 * 32)
     Swag.require(reader.width() == 128 and reader.height() == 96)
     Swag.require(reader.frameRate() == expect FrameRate.create(25, 1))
@@ -161,7 +160,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
 #test
 {
     let bytes  = fixtureBytes(HevcName)
-    let hashes = fixtureHashes(HevcName)
+    let hashes = videoPictureHashes(HevcName)
     var reader = expect Reader.openMemory("stream.ts", bytes.toSlice())
     Swag.require(reader.frameCount() == 24 and reader.frameRate() == expect FrameRate.create(24, 1))
     Swag.require(reader.streamInfo().codecName == "H.265 / HEVC")
@@ -194,7 +193,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
 #test
 {
     let bytes  = fixtureBytes(AvcName)
-    let hashes = fixtureHashes(AvcName)
+    let hashes = videoPictureHashes(AvcName)
     for form in 3
     {
         let before = form == 0 ? 4_u64 : 0_u64
@@ -242,7 +241,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
 #test
 {
     let path   = videoFixturePath(Format.toString("%.ts", TwoName))
-    let hashes = fixtureHashes(TwoName)
+    let hashes = videoPictureHashes(TwoName)
     var first  = expect Reader.open(path)
     Swag.require(first.programCount() == 2 and first.program(0).number == 10 and first.program(1).number == 20)
     Swag.require(first.program(0).soundTrackCount == 1 and first.program(1).soundTrackCount == 0)
@@ -269,7 +268,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
     for name in [AvcName, HevcName]
     {
         var bytes  = fixtureBytes(name)
-        let hashes = fixtureHashes(name)
+        let hashes = videoPictureHashes(name)
         let once   = hashes.count / 32
         let copy   = bytes
         bytes.add(copy.toSlice())
@@ -294,7 +293,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
 #test
 {
     let bytes  = fixtureBytes(AvcName)
-    let hashes = fixtureHashes(AvcName)
+    let hashes = videoPictureHashes(AvcName)
     let whole  = expect Reader.openMemory("stream.ts", bytes.toSlice())
     let at     = packetOf(bytes.toSlice(), PicturePid, 40)
     for form in 4

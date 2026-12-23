@@ -10,54 +10,30 @@ const KodakWordBits    = 352_u32
 const KodakChromaStrip = 360_u32
 const KodakWordStrip   = 368_u32
 
-func putKodakInteger(bytes: [..] u8, offset, size: u64, value: u32, littleEndian: bool)
-{
-    for index in size
-    {
-        let shift = (littleEndian ? index : size - index - 1) * 8
-        bytes[offset + index] = cast(u8, (value >> shift) & 255)
-    }
-}
-
-func writeKodakDirectory(bytes: [..] u8, offset, next: u32, fields: [..] const ([4] u32), littleEndian: bool)
-{
-    putKodakInteger(bytes, offset, 2, cast(u32, fields.count), littleEndian)
-    for field, index in fields
-    {
-        let tag = offset + 2 + index * 12
-        putKodakInteger(bytes, tag, 2, field[0], littleEndian)
-        putKodakInteger(bytes, tag + 2, 2, field[1], littleEndian)
-        putKodakInteger(bytes, tag + 4, 4, field[2], littleEndian)
-        putKodakInteger(bytes, tag + 8, field[1] == 3 and field[2] == 1 ? 2 : 4, field[3], littleEndian)
-    }
-
-    putKodakInteger(bytes, offset + 2 + fields.count * 12, 4, next, littleEndian)
-}
-
 func makeKodakFixture(littleEndian: bool)->Array!{u8}
 {
     var result: #returntype
     result.resize(KodakWordStrip + 6)
     let bytes = result.toSlice()
-    putKodakInteger(bytes, 0, 2, littleEndian ? 0x4949_u32 : 0x4D4D_u32, littleEndian)
-    putKodakInteger(bytes, 2, 2, 42, littleEndian)
-    putKodakInteger(bytes, 4, 4, KodakRoot, littleEndian)
+    putTiffNumber(bytes, 0, 2, littleEndian ? 0x4949_u32 : 0x4D4D_u32, littleEndian)
+    putTiffNumber(bytes, 2, 2, 42, littleEndian)
+    putTiffNumber(bytes, 4, 4, KodakRoot, littleEndian)
     const Chroma: [14][4] u32 = [[254, 4, 1, 1], [256, 4, 1, 3], [257, 4, 1, 1], [258, 3, 3, KodakChromaBits],
                                  [259, 3, 1, 65000], [262, 3, 1, 6], [271, 2, 6, KodakMake], [273, 4, 1, KodakChromaStrip],
                                  [274, 3, 1, 8], [277, 3, 1, 3], [278, 4, 1, 1], [279, 4, 1, 8], [284, 3, 1, 1], [65001, 4, 1, 8]]
     const Rgb: [10][4] u32 = [[254, 4, 1, 1], [256, 4, 1, 1], [257, 4, 1, 1], [258, 3, 3, KodakWordBits],
                               [259, 3, 1, 1], [262, 3, 1, 2], [273, 4, 1, KodakWordStrip], [277, 3, 1, 3],
                               [278, 4, 1, 1], [279, 4, 1, 6]]
-    writeKodakDirectory(bytes, KodakRoot, KodakThumbnail, Chroma, littleEndian)
-    writeKodakDirectory(bytes, KodakThumbnail, 0, Rgb, littleEndian)
+    putTiffDirectory(bytes, KodakRoot, Chroma, KodakThumbnail, littleEndian)
+    putTiffDirectory(bytes, KodakThumbnail, Rgb, 0, littleEndian)
 
     const Make: [6] u8 = ['K', 'o', 'd', 'a', 'k', 0]
     Memory.copy(result.storage() + KodakMake, Make.buffer, Make.count)
     for sample in 3
     {
-        putKodakInteger(bytes, KodakChromaBits + sample * 2, 2, 12, littleEndian)
-        putKodakInteger(bytes, KodakWordBits + sample * 2, 2, 16, littleEndian)
-        putKodakInteger(bytes, KodakWordStrip + sample * 2, 2, 256, littleEndian)
+        putTiffNumber(bytes, KodakChromaBits + sample * 2, 2, 12, littleEndian)
+        putTiffNumber(bytes, KodakWordBits + sample * 2, 2, 16, littleEndian)
+        putTiffNumber(bytes, KodakWordStrip + sample * 2, 2, 256, littleEndian)
     }
 
     return #move result
@@ -79,7 +55,7 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
         var payload: [12] u8
         for word, index in Words
         {
-            putKodakInteger(payload, index * 2, 2, word, littleEndian)
+            putTiffNumber(payload, index * 2, 2, word, littleEndian)
         }
 
         let absolute = expect Raw.unpackKodakBlock(payload, 8, values.buffer, littleEndian, true, true)
@@ -122,7 +98,7 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
         requireError(try Image.decode("preview.dcr", bytes, {maxPixels: 7}), UnsupportedFormatError)
 
         // The declared strip still fits, but its final block ends beyond the encoded bytes.
-        putKodakInteger(bytes, KodakRoot + 2 + 13 * 12 + 8, 4, 9, littleEndian)
+        putTiffNumber(bytes, KodakRoot + 2 + 13 * 12 + 8, 4, 9, littleEndian)
         expect File.writeAllBytes(fileName, bytes)
         requireError(try Raw.loadPreview(fileName), InvalidFormatError)
     }
@@ -150,9 +126,9 @@ func makeKodakFixture(littleEndian: bool)->Array!{u8}
         let red  = 512 + (block / 2) % 512
         let blue = 512 + (block & 1) * 128
         let word = red | (700_u32 << 10) | (blue << 20)
-        putKodakInteger(bytes, at + HeaderSize, 2, word & 65535, false)
-        putKodakInteger(bytes, at + HeaderSize + 2, 2, word >> 16, false)
-        putKodakInteger(bytes, Index + block * 4, 4, at + BlockSize, false)
+        putTiffNumber(bytes, at + HeaderSize, 2, word & 65535, false)
+        putTiffNumber(bytes, at + HeaderSize + 2, 2, word >> 16, false)
+        putTiffNumber(bytes, Index + block * 4, 4, at + BlockSize, false)
     }
 
     let calibration: Raw.KodakCalibration

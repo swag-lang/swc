@@ -162,3 +162,17 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: make the diagnostic of this case print the payload kind and flags of the node, then repeat
   `sema --rebuild-module` on Prism with several `--num-cores` values until it occurs again.
 - Done when: the cause is found and a test forces the job order that exposes it.
+
+### compiler.frontend.029 — An anonymous record in a non-copyable generic struct is itself non-copyable
+
+- Evidence: in the Video module, `FrameLanes!{F, Capacity}`, marked `#[Swag.NoCopy]`, held a field
+  `queue: [Capacity] {lane: u32, rank: u64}`. `let oldest = .queue[.head]` was refused with
+  `sema_err_cannot_copy_nocopy`, naming the type `{lane: u32, rank: u64}`. A named private struct
+  with the same two fields compiles; `src/decode/framelanes.swg` uses `QueuedLane` for that reason.
+- Lead: six reductions outside the module all compiled, so the order of the semantic jobs may matter.
+  The attribute frame of the generic struct may still be current when its instantiation declares
+  the anonymous one; see the attribute handling in `Sema.Attributes.cpp` and `Sema.Struct.cpp`.
+- Impact: a correct program is rejected, and the message blames a type that has no attribute.
+- Next: put the anonymous record back in `framelanes.swg` to reproduce, then print the attribute flags of
+  the anonymous struct where it is declared.
+- Done when: the anonymous record compiles there and a native test covers the shape.

@@ -1547,59 +1547,43 @@ bool SemaClone::canQualifyImplicitReceiverFields(Sema& sema, const Ast& sourceAs
 {
     // A body that takes a reference or moves a value may hand out a view into an aggregate
     // field, whose borrow and constness state the qualified access does not carry.
-    bool takesReference = false;
-    {
-        SmallVector<AstNodeRef> pending{bodyRef};
-        while (!pending.empty() && !takesReference)
-        {
-            const AstNodeRef ref = pending.back();
-            pending.pop_back();
-            if (ref.isInvalid())
-                continue;
+    const auto takesReference = [&](AstNodeRef, const AstNode& node) {
+        if (!node.is(AstNodeId::UnaryExpr))
+            return Ast::VisitResult::Continue;
 
-            const auto& node = sourceAst.node(ref);
-            if (node.is(AstNodeId::UnaryExpr))
-            {
-                const SourceView* srcView = resolveCloneSourceView(sema, sourceAst, node);
-                const TokenId     tokId   = srcView ? srcView->token(node.tokRef()).id : TokenId::Invalid;
-                takesReference            = tokId == TokenId::Invalid ||
-                                 tokId == TokenId::KwdRef ||
-                                 tokId == TokenId::SymAmpersand ||
-                                 tokId == TokenId::ModifierMove ||
-                                 tokId == TokenId::ModifierCopy ||
-                                 tokId == TokenId::ModifierFwd;
-            }
-            node.collectChildrenFromAst(pending, sourceAst);
+        const SourceView* srcView = resolveCloneSourceView(sema, sourceAst, node);
+        switch (srcView ? srcView->token(node.tokRef()).id : TokenId::Invalid)
+        {
+            case TokenId::Invalid:
+            case TokenId::KwdRef:
+            case TokenId::SymAmpersand:
+            case TokenId::ModifierMove:
+            case TokenId::ModifierCopy:
+            case TokenId::ModifierFwd:
+                return Ast::VisitResult::Stop;
+            default:
+                return Ast::VisitResult::Continue;
         }
-    }
+    };
+
+    const bool takesNoReference = Ast::visit(sourceAst, bodyRef, takesReference);
 
     // An implicit field is projected when it is the base of a member access or of an index
     // that selects one element (a range would slice the field's storage).
-    SmallVector<AstNodeRef> pending{bodyRef};
     SmallVector<AstNodeRef> projected;
-    while (!pending.empty())
-    {
-        const AstNodeRef ref = pending.back();
-        pending.pop_back();
-        if (ref.isInvalid())
-            continue;
-
-        const auto& node = sourceAst.node(ref);
+    return Ast::visit(sourceAst, bodyRef, [&](AstNodeRef ref, const AstNode& node) {
         if (node.is(AstNodeId::AutoMemberAccessExpr))
         {
-            const bool isProjected = !takesReference && std::ranges::find(projected, ref) != projected.end();
-            if (resolvedImplicitReceiverField(sema, sourceAst, ref, receiver, isProjected).isInvalid())
-                return false;
-            continue;
+            const bool isProjected = takesNoReference && std::ranges::find(projected, ref) != projected.end();
+            return resolvedImplicitReceiverField(sema, sourceAst, ref, receiver, isProjected).isInvalid() ? Ast::VisitResult::Stop : Ast::VisitResult::Skip;
         }
 
         if (const auto* access = node.safeCast<AstMemberAccessExpr>())
             projected.push_back(access->nodeLeftRef);
         else if (const auto* index = node.safeCast<AstIndexExpr>(); index && index->nodeArgRef.isValid() && !sourceAst.node(index->nodeArgRef).is(AstNodeId::RangeExpr))
             projected.push_back(index->nodeExprRef);
-        node.collectChildrenFromAst(pending, sourceAst);
-    }
-    return true;
+        return Ast::VisitResult::Continue;
+    });
 }
 
 AstNodeRef SemaClone::cloneAst(Sema& sema, AstNodeRef nodeRef, const CloneContext& cloneContext)

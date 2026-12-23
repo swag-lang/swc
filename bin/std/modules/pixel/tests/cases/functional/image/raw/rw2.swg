@@ -1,13 +1,5 @@
 using Swag, Core, Core.Errors
 
-private func writeRw2TestField(writer: *ByteStream, tag, kind: u16, count, value: u32)
-{
-    writer.writeLittleEndian(tag)
-    writer.writeLittleEndian(kind)
-    writer.writeLittleEndian(count)
-    writer.writeLittleEndian(value)
-}
-
 private func addRw2TestThumbnail(jpeg, thumbnail: [..] const u8)->Array!{u8}
 {
     var tiff: Array!{u8}
@@ -19,11 +11,11 @@ private func addRw2TestThumbnail(jpeg, thumbnail: [..] const u8)->Array!{u8}
     writer.writeLittleEndian(42_u16)
     writer.writeLittleEndian(FirstDirectory)
     writer.writeLittleEndian(1_u16)
-    writeRw2TestField(ref writer, 0x0112, 3, 1, 6)
+    writeLittleTiffEntry(ref writer, 0x0112, 3, 1, 6)
     writer.writeLittleEndian(NextDirectory)
     writer.writeLittleEndian(2_u16)
-    writeRw2TestField(ref writer, 0x0201, 4, 1, ThumbnailOffset)
-    writeRw2TestField(ref writer, 0x0202, 4, 1, cast(u32, thumbnail.count))
+    writeLittleTiffEntry(ref writer, 0x0201, 4, 1, ThumbnailOffset)
+    writeLittleTiffEntry(ref writer, 0x0202, 4, 1, cast(u32, thumbnail.count))
     writer.writeLittleEndian(0_u32)
     writer.writeBytes(thumbnail)
 
@@ -51,9 +43,9 @@ private func makeRw2TestFile(preview, largest: [..] const u8, padded = false, co
     writer.writeLittleEndian(HeaderSize)
     writer.writeBytes(Signature)
     writer.writeLittleEndian(3_u16)
-    writeRw2TestField(ref writer, 0x002E, 7, cast(u32, preview.count), FirstJpeg)
-    writeRw2TestField(ref writer, 0x0112, 3, 1, 6)
-    writeRw2TestField(ref writer, 0x0127, 7, cast(u32, largest.count + padding), corrupt ? Swag.U32.Max : FirstJpeg + cast(u32, preview.count))
+    writeLittleTiffEntry(ref writer, 0x002E, 7, cast(u32, preview.count), FirstJpeg)
+    writeLittleTiffEntry(ref writer, 0x0112, 3, 1, 6)
+    writeLittleTiffEntry(ref writer, 0x0127, 7, cast(u32, largest.count + padding), corrupt ? Swag.U32.Max : FirstJpeg + cast(u32, preview.count))
     writer.writeLittleEndian(0_u32)
     writer.writeBytes(preview)
     writer.writeBytes(largest)

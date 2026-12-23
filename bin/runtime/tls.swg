@@ -78,7 +78,7 @@ private func __tlsCreatePtr(id: u64)->maybe *void
 // allocation because the normal Swag allocator itself reaches this path.
 func __tlsVarPtr(idSlot: *u64, size: u64, alignment: u32, init: *const void)->maybe *void
 {
-    var id = Swag.atomicCompareExchange(idSlot, 0, 0)
+    var id = Swag.atomicLoad(idSlot)
     if id == 0
     {
         let slot = __hostThreadStorageAlloc(ref __releaseTlsVar)

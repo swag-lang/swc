@@ -144,7 +144,7 @@ func failsCreate(events: #move Array!{Midi.Event}, seconds: f64)->bool
     defer voice.destroy()
     expect voice.seekSampleFrame(4 * Rate)
     expect voice.play()
-    discard expect voice.updateNoSound()
+    discard expect voice.updateNative()
     Swag.require(voice.playbackSampleFrame() == 5 * Rate and player.position == 5 * Rate)
 
     requireError(try sound.readPayload(0, 16), Errors.UnsupportedFormatError)

@@ -268,11 +268,7 @@ namespace
                     tryDropFrameWriteGuard(ctx, it.current, *it);
                 continue;
             }
-            for (const PatternFn fn : reg.patternsFor(it->op))
-            {
-                if (fn(ctx, it.current, *it))
-                    break;
-            }
+            MicroPeephole::tryPatterns(ctx, reg, it.current, *it);
         }
         // Forwarding needs a load after an earlier load or store.
         return hasForwardableLoad;
@@ -283,6 +279,7 @@ Result MicroInstructionCombinePass::run(MicroPassContext& context)
 {
     SWC_ASSERT(context.instructions != nullptr);
     SWC_ASSERT(context.operands != nullptr);
+    SWC_ASSERT(context.builder != nullptr);
     if (context.instructions->count() == 0)
         return Result::Continue;
 
@@ -291,6 +288,7 @@ Result MicroInstructionCombinePass::run(MicroPassContext& context)
     std::optional<MicroSsaState> localSsa;
     MicroSsaState&               ssaScratch = context.ssaState ? *context.ssaState : localSsa.emplace();
     const MicroSsaState*         ssa        = MicroSsaState::ensureFor(context, ssaScratch);
+    SWC_ASSERT(ssa != nullptr);
 
     // Retain the rewrite, relocation and loop-set capacities on this worker.
     // Every fact below describes one function and is reset before scanning it.
@@ -324,37 +322,34 @@ Result MicroInstructionCombinePass::run(MicroPassContext& context)
     ctx.builder      = context.builder;
     ctx.stackPointer = CallConv::get(context.callConvKind).stackPointer;
     FlatKeyMap<uint32_t> borrowArgs;
-    if (ctx.builder)
+    const auto&          relocations = ctx.builder->codeRelocations();
+    ctx.relocated.reserve(relocations.size());
+    const bool    hasCompiler = context.hasCompiler();
+    IdentifierRef enterBorrowId;
+    IdentifierRef leaveBorrowId;
+    if (!relocations.empty() && hasCompiler)
     {
-        const auto& relocations = ctx.builder->codeRelocations();
-        ctx.relocated.reserve(relocations.size());
-        const bool    hasCompiler = context.taskContext && context.taskContext->hasCompiler();
-        IdentifierRef enterBorrowId;
-        IdentifierRef leaveBorrowId;
-        if (!relocations.empty() && hasCompiler)
+        const IdentifierManager& idMgr = context.taskContext->idMgr();
+        enterBorrowId                  = idMgr.runtimeFunction(IdentifierManager::RuntimeFunctionKind::ValueBorrowEnter);
+        leaveBorrowId                  = idMgr.runtimeFunction(IdentifierManager::RuntimeFunctionKind::ValueBorrowLeave);
+    }
+    for (size_t index = 0; index < relocations.size(); ++index)
+    {
+        const MicroRelocation& reloc = relocations[index];
+        if (reloc.instructionRef.isValid())
         {
-            const IdentifierManager& idMgr = context.taskContext->idMgr();
-            enterBorrowId                  = idMgr.runtimeFunction(IdentifierManager::RuntimeFunctionKind::ValueBorrowEnter);
-            leaveBorrowId                  = idMgr.runtimeFunction(IdentifierManager::RuntimeFunctionKind::ValueBorrowLeave);
-        }
-        for (size_t index = 0; index < relocations.size(); ++index)
-        {
-            const MicroRelocation& reloc = relocations[index];
-            if (reloc.instructionRef.isValid())
+            size_t& slot = ctx.relocated.getOrInsert(reloc.instructionRef.get());
+            slot         = slot ? Context::K_NO_UNIQUE_RELOCATION : index + 1;
+            if (hasCompiler && reloc.targetSymbol)
             {
-                size_t& slot = ctx.relocated.getOrInsert(reloc.instructionRef.get());
-                slot         = slot ? Context::K_NO_UNIQUE_RELOCATION : index + 1;
-                if (hasCompiler && reloc.targetSymbol)
-                {
-                    const IdentifierRef idRef = reloc.targetSymbol->idRef();
-                    // Registration passes four arguments; release passes the record alone.
-                    if (idRef == enterBorrowId)
-                        borrowArgs.getOrInsert(reloc.instructionRef.get()) = 4;
-                    else if (idRef == leaveBorrowId)
-                        borrowArgs.getOrInsert(reloc.instructionRef.get()) = 1;
-                    else if (reloc.targetSymbol->isFunction() && reloc.targetSymbol->cast<SymbolFunction>().isPure() && !reloc.targetSymbol->cast<SymbolFunction>().isForeign())
-                        borrowArgs.getOrInsert(reloc.instructionRef.get()) = K_PURE_CALLEE;
-                }
+                const IdentifierRef idRef = reloc.targetSymbol->idRef();
+                // Registration passes four arguments; release passes the record alone.
+                if (idRef == enterBorrowId)
+                    borrowArgs.getOrInsert(reloc.instructionRef.get()) = 4;
+                else if (idRef == leaveBorrowId)
+                    borrowArgs.getOrInsert(reloc.instructionRef.get()) = 1;
+                else if (reloc.targetSymbol->isFunction() && reloc.targetSymbol->cast<SymbolFunction>().isPure() && !reloc.targetSymbol->cast<SymbolFunction>().isForeign())
+                    borrowArgs.getOrInsert(reloc.instructionRef.get()) = K_PURE_CALLEE;
             }
         }
     }

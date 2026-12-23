@@ -33,7 +33,7 @@ Result MicroSanityPass::run(MicroPassContext& context)
 {
     context.passChanged = false;
 
-    if (!context.instructions || !context.operands || !context.taskContext || !context.builder)
+    if (!context.taskContext)
         return Result::Continue;
     if (context.instructions->count() == 0)
         return Result::Continue;

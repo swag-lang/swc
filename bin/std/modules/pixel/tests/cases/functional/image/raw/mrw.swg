@@ -2,14 +2,6 @@
 
 using Swag, Core, Core.Errors
 
-func writeMrwEntry(writer: *ByteStream, tag, kind: u16, count, value: u32)
-{
-    writer.writeBigEndian(tag)
-    writer.writeBigEndian(kind)
-    writer.writeBigEndian(count)
-    writer.writeBigEndian(value)
-}
-
 func makeMrwFixture(jpeg, thumb: [..] const u8, repair, badPreview: bool, usePair = false)->Array!{u8}
 {
     const ExifOffset = 62_u32
@@ -24,27 +16,27 @@ func makeMrwFixture(jpeg, thumb: [..] const u8, repair, badPreview: bool, usePai
     writer.writeBigEndian(0x4D4D002A_u32)
     writer.writeBigEndian(8_u32)
     writer.writeBigEndian(4_u16)
-    writeMrwEntry(ref writer, 0x0112, 3, 1, 6 << 16)
-    writeMrwEntry(ref writer, 0x0201, 4, 1, thumbBytes ? jpegOffset + jpegBytes : 0)
-    writeMrwEntry(ref writer, 0x0202, 4, 1, thumbBytes)
-    writeMrwEntry(ref writer, 0x8769, 4, 1, ExifOffset)
+    writeBigTiffEntry(ref writer, 0x0112, 3, 1, 6)
+    writeBigTiffEntry(ref writer, 0x0201, 4, 1, thumbBytes ? jpegOffset + jpegBytes : 0)
+    writeBigTiffEntry(ref writer, 0x0202, 4, 1, thumbBytes)
+    writeBigTiffEntry(ref writer, 0x8769, 4, 1, ExifOffset)
     writer.writeBigEndian(0_u32)
 
     writer.writeBigEndian(1_u16)
-    writeMrwEntry(ref writer, 0x927C, 7, noteBytes, NoteOffset)
+    writeBigTiffEntry(ref writer, 0x927C, 7, noteBytes, NoteOffset)
     writer.writeBigEndian(0_u32)
 
     let previewOffset = badPreview ? jpegOffset + jpegBytes + thumbBytes : jpegOffset
     if usePair
     {
         writer.writeBigEndian(2_u16)
-        writeMrwEntry(ref writer, 0x0088, 4, 1, previewOffset)
-        writeMrwEntry(ref writer, 0x0089, 4, 1, jpegBytes)
+        writeBigTiffEntry(ref writer, 0x0088, 4, 1, previewOffset)
+        writeBigTiffEntry(ref writer, 0x0089, 4, 1, jpegBytes)
     }
     else
     {
         writer.writeBigEndian(1_u16)
-        writeMrwEntry(ref writer, 0x0081, 7, jpegBytes, previewOffset)
+        writeBigTiffEntry(ref writer, 0x0081, 7, jpegBytes, previewOffset)
     }
 
     writer.writeBigEndian(0_u32)

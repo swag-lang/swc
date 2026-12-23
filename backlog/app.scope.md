@@ -149,17 +149,6 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   choosing a replacement restores that cell, and rejected private paths remain unrecorded.
 - Related: app.scope.viewers.003, app.scope.viewers.005
 
-### app.scope.026 — Keep pinned places when their location is still being checked
-
-- Evidence: `ViewerPrivacy.serializeState` writes a pinned folder only once its mount policy is
-  known, and `ViewerWindow.saveState` does not wait for that background check. A state saved while
-  a stalled location is still being checked therefore leaves its pin out of the settings file.
-  No test checks the pins after a restart.
-- Next: keep in the written state the saved pins whose check has not finished, without recording
-  private ones, and test a restart with an unavailable pinned folder.
-- Done when: pinned places survive a restart, including while their location is unavailable or
-  still being checked.
-
 ### app.scope.027 — Report Linux desktop actions that fail after launch
 
 - Evidence: `ViewerWindow.runFileAction` shows a localized failure when `Env` refuses Open, Open

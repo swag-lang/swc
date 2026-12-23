@@ -2,14 +2,6 @@
 
 using Swag, Core, Core.Errors
 
-func sonyClassicField(writer: *ByteStream, tag, kind: u16, count, value: u32)
-{
-    writer.writeLittleEndian(tag)
-    writer.writeLittleEndian(kind)
-    writer.writeLittleEndian(count)
-    writer.writeLittleEndian(value)
-}
-
 #test
 {
     const Packed:  [16] u8  = [0x38, 0xB1, 0x45, 0x96, 0x4D, 0x62, 0x8B, 0x2C, 0x41, 0x65, 0x8A, 0x2C, 0x9A, 0xCB, 0x14, 0x58]
@@ -24,22 +16,22 @@ func sonyClassicField(writer: *ByteStream, tag, kind: u16, count, value: u32)
     writer.writeLittleEndian(42_u16)
     writer.writeLittleEndian(RootOffset)
     writer.writeLittleEndian(16_u16)
-    sonyClassicField(ref writer, 254, 4, 1, 0)
-    sonyClassicField(ref writer, 256, 4, 1, 2)
-    sonyClassicField(ref writer, 257, 4, 1, 2)
-    sonyClassicField(ref writer, 258, 3, 1, 12)
-    sonyClassicField(ref writer, 259, 3, 1, 32767)
-    sonyClassicField(ref writer, 262, 3, 1, 32803)
-    sonyClassicField(ref writer, 271, 2, 5, MakeOffset)
-    sonyClassicField(ref writer, 272, 2, 10, ModelOffset)
-    sonyClassicField(ref writer, 273, 4, 1, StripOffset)
-    sonyClassicField(ref writer, 274, 3, 1, 6)
-    sonyClassicField(ref writer, 277, 3, 1, 1)
-    sonyClassicField(ref writer, 278, 3, 1, 2)
-    sonyClassicField(ref writer, 279, 4, 1, Packed.count)
-    sonyClassicField(ref writer, 284, 3, 1, 1)
-    sonyClassicField(ref writer, 33421, 3, 2, 0x0002_0002)
-    sonyClassicField(ref writer, 33422, 1, 4, 0x0201_0100)
+    writeLittleTiffEntry(ref writer, 254, 4, 1, 0)
+    writeLittleTiffEntry(ref writer, 256, 4, 1, 2)
+    writeLittleTiffEntry(ref writer, 257, 4, 1, 2)
+    writeLittleTiffEntry(ref writer, 258, 3, 1, 12)
+    writeLittleTiffEntry(ref writer, 259, 3, 1, 32767)
+    writeLittleTiffEntry(ref writer, 262, 3, 1, 32803)
+    writeLittleTiffEntry(ref writer, 271, 2, 5, MakeOffset)
+    writeLittleTiffEntry(ref writer, 272, 2, 10, ModelOffset)
+    writeLittleTiffEntry(ref writer, 273, 4, 1, StripOffset)
+    writeLittleTiffEntry(ref writer, 274, 3, 1, 6)
+    writeLittleTiffEntry(ref writer, 277, 3, 1, 1)
+    writeLittleTiffEntry(ref writer, 278, 3, 1, 2)
+    writeLittleTiffEntry(ref writer, 279, 4, 1, Packed.count)
+    writeLittleTiffEntry(ref writer, 284, 3, 1, 1)
+    writeLittleTiffEntry(ref writer, 33421, 3, 2, 0x0002_0002)
+    writeLittleTiffEntry(ref writer, 33422, 1, 4, 0x0201_0100)
     writer.writeLittleEndian(0_u32)
     writer.writeBytes(cast([..] const u8, "SONY\0\0"))
     writer.writeBytes(cast([..] const u8, "DSLR-A330\0"))

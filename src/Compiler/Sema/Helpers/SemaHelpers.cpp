@@ -1454,18 +1454,7 @@ namespace
 
     void collectNarrowLoopBodyWrites(Sema& sema, AstNodeRef bodyRef, SmallVector8<IdentifierRef>& outRoots, bool& outKillAll, bool& outImplicitMemberWrite)
     {
-        SmallVector<AstNodeRef> stack;
-        stack.push_back(bodyRef);
-
-        while (!stack.empty() && !outKillAll)
-        {
-            const AstNodeRef nodeRef = stack.back();
-            stack.pop_back();
-
-            if (nodeRef.isInvalid())
-                continue;
-
-            const AstNode& node = sema.node(nodeRef);
+        Ast::visit(sema.ast(), bodyRef, [&](AstNodeRef, const AstNode& node) {
             switch (node.id())
             {
                 case AstNodeId::AssignStmt:
@@ -1489,8 +1478,8 @@ namespace
                     break;
             }
 
-            node.collectChildrenFromAst(stack, sema.ast());
-        }
+            return outKillAll ? Ast::VisitResult::Stop : Ast::VisitResult::Continue;
+        });
     }
 }
 

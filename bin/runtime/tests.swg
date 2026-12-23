@@ -127,35 +127,39 @@ func __isTestRun()->bool
     return false
 }
 
+// Returns what follows `prefix` in `text`, or null when `text` does not start with it.
+private func textAfterPrefix(text, prefix: string)->maybe string
+{
+    if text.count < prefix.count or Swag.memcmp(text.buffer, prefix.buffer, prefix.count)
+    {
+        return null
+    }
+
+    return Swag.makeString(text.buffer + prefix.count, text.count - prefix.count)
+}
+
 // The compiler normalizes both sides before launching the artifact. Matching here keeps the
 // executable independent of a particular invocation's file filters.
 func __isTestFileSelected(path: string)->bool
 {
-    let prefix    = "swag.test-file="
     var hasFilter = false
-
     for arg in Swag.args()
     {
-        if arg.count < prefix.count or Swag.memcmp(arg.buffer, prefix.buffer, prefix.count)
+        let filter = textAfterPrefix(arg, "swag.test-file=")
+        if filter == null
         {
             continue
         }
 
         hasFilter = true
-        let filterCount = cast(u64, arg.count - prefix.count)
-        if filterCount > path.count
+        if filter.count > path.count
         {
             continue
         }
 
-        if not filterCount
+        for offset in path.count - filter.count + 1
         {
-            return true
-        }
-
-        for offset in path.count - filterCount + 1
-        {
-            if not Swag.memcmp(path.buffer + offset, arg.buffer + prefix.count, filterCount)
+            if not Swag.memcmp(path.buffer + offset, filter.buffer, filter.count)
             {
                 return true
             }
@@ -170,17 +174,15 @@ func __isTestFileSelected(path: string)->bool
 // depend on hardware or an interactive desktop.
 func __isTestTagSelected(tag: string)->bool
 {
-    let prefix = "swag.test-tag="
     var hasInclude, included: bool
-
     for arg in Swag.args()
     {
-        if arg.count < prefix.count or Swag.memcmp(arg.buffer, prefix.buffer, prefix.count)
+        let filter = textAfterPrefix(arg, "swag.test-tag=")
+        if filter == null
         {
             continue
         }
 
-        let filter = Swag.makeString(arg.buffer + prefix.count, arg.count - prefix.count)
         if filter.count and filter.buffer[0] == '!'
         {
             let excluded = Swag.makeString(filter.buffer + 1, filter.count - 1)
@@ -201,8 +203,7 @@ func __isTestTagSelected(tag: string)->bool
         return included
     }
 
-    let integration = "integration."
-    return tag.count < integration.count or Swag.memcmp(tag.buffer, integration.buffer, integration.count) != 0
+    return textAfterPrefix(tag, "integration.") == null
 }
 
 // Optimizations stay off: recovery re-enters this function with the registers captured before the

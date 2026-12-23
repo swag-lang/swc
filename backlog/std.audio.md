@@ -186,17 +186,6 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   without an extra or skipped sample across buffer boundaries; seek, pause and stop are deterministic.
 - Related: std.audio.003, std.audio.018
 
-### std.audio.020 — Read and write RF64 for long PCM recordings
-
-- Evidence: the WAVE reader and writer declare RF64 unsupported, and the writer is limited to
-  RIFF-size recordings. libsndfile supports RF64 as a distinct 64-bit WAVE format.
-  [libsndfile format list](https://github.com/libsndfile/libsndfile/blob/master/docs/formats.md)
-- Next: parse `ds64` sizes in the bounded PCM reader and prototype a writer that reserves the
-  header space necessary to publish a valid RF64 prefix before crossing the RIFF size limit.
-- Done when: an independently generated recording beyond 4 GiB opens and seeks without loading
-  the media into memory; a native long recording reopens after a flush or interruption and its
-  frame count and end samples agree with a reference reader.
-
 ### std.audio.022 — Decode the low-delay and xHE-AAC profiles
 
 - Evidence: `Audio.Aac` decodes AAC-LC and HE-AAC, versions 1 and 2, but refuses the error-resilient
@@ -327,10 +316,10 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   (`.mka`) and Wave64 (`.w64`). TrueHD also occurs in the transport streams of std.video.048.
 - Decision: which of them the module reads. WavPack and Monkey's Audio are the lossless formats found
   in music collections, `.mka` needs only an entry point to the Matroska reader, and Wave64 is a WAVE
-  file with 64-bit sizes, close to the RF64 work of std.audio.020.
+  file with 64-bit sizes, like RF64, which `Wav` reads.
 - Next: decide the list, then give each chosen format its own entry with a FATE fixture.
 - Done when: every format above has an entry, a reader, or a refusal that names it.
-- Related: std.audio.020, std.audio.025, std.video.048
+- Related: std.audio.025, std.video.048
 
 ### std.audio.035 — Recognize AC-3 and DTS carried in a PCM WAVE file
 

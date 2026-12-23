@@ -461,7 +461,7 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 
         if engine == .Jit and not isOptimized
         {
-            optimizeModule(ref lowered.module, levelOf(options.configuration))
+            optimizeModule(ref lowered.module, levelOf(options.configuration), 1)
             isOptimized = true
         }
 
@@ -523,10 +523,12 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 // would then refuse to start.
 private func runFile(options: *const Options, sources: [..] const LoweringSource, isTest: bool, stop: string, index: u64, starting: *Swag.Mutex)->String
 {
+    // The sources already take every thread.
     let choices = ProgramOptions{
         lowering: {safety: safetyOf(options.configuration, isTest), configuration: configurationName(options.configuration)},
         level: levelOf(options.configuration),
         isTest: isTest,
+        workers: 1,
         native: {output: .Executable, contractFloats: contractsFloats(options.configuration)}}
     let program = catch compileProgram(sources, choices)
     {

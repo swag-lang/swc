@@ -25,22 +25,65 @@ enum OptimizationLevel: u8
 // ```swag
 // optimizeModule(ref module, .Full)
 // ```
-func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full)
+//
+// At most `workers` threads take part, or one per processor when it is zero. The result does not depend
+// on their number.
+func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32)
 {
+    // Threads take longer to start than a small module to optimize.
+    const MinParallelSize = 4000_u64
     if level == .None
     {
         return
     }
 
-    var optimizer: Optimizer
-    optimizer.optimize(module, level)
+    var size = 0_u64
+    for ref function in module.functions
+    {
+        size += function.code.count
+    }
+
+    var plan: OptimizationPlan
+    plan.start(module, level)
+    let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
+    Driver.forEachIndex(count, count, func|ref plan, module, level|(_: u64)
+    {
+        var optimizer: Optimizer
+        optimizer.run(module, level, ref plan)
+    })
+}
+
+// Holds what the threads that optimize a module share.
+internal struct OptimizationPlan
+{
+    calls: CallOrder     // Calls of the module before any is replaced
+    links: CallOrder     // The same, with the functions whose address is taken
+    kept:  KeptFunctions
+    queue: CycleQueue
+}
+
+internal impl OptimizationPlan
+{
+    mtd start(module: *IrModule, level: OptimizationLevel)
+    {
+        .calls.build(module)
+        if level == .Full
+        {
+            var parameters: ParameterPropagator
+            parameters.run(module, ref .calls)
+        }
+
+        .links.build(module, hasAddresses: true)
+        .kept.start(module)
+        .queue.start(ref .links)
+    }
 }
 
 // Runs the passes on one function after the other, and keeps their memory in between.
 internal struct Optimizer
 {
-    calls:      CallOrder
-    parameters: ParameterPropagator
+    plan:       maybe *OptimizationPlan
+    alone:      OptimizationPlan     // Used when no other thread takes part
     evaluator:  CallEvaluator
     inliner:    Inliner
     graph:      FlowGraph
@@ -74,27 +117,37 @@ internal impl Optimizer
     // Improves every function of `module`, whatever was optimized before.
     mtd optimize(module: *IrModule, level: OptimizationLevel)
     {
-        .calls.build(module)
-        .evaluator.start(module)
-        if level == .Full
-        {
-            .parameters.run(module, ref .calls)
-        }
+        .alone.start(module, level)
+        .run(module, level, ref .alone)
+    }
 
-        for function in .calls.order
+    // Improves the functions that `plan` gives to this thread.
+    mtd run(module: *IrModule, level: OptimizationLevel, plan: *OptimizationPlan)
+    {
+        .plan = plan
+        .evaluator.start(module, ref plan.kept)
+        var cycle = plan.queue.next(NoValue)
+        while cycle != NoValue
         {
-            .optimizeFunction(module, function, level)
+            for function in plan.queue.functionsOf(cycle)
+            {
+                .optimizeFunction(module, function, level)
+            }
+
+            cycle = plan.queue.next(cycle)
         }
     }
 
+    // Improves a function. Those that it can reach are optimized, except the ones that reach it too.
     mtd optimizeFunction(module: *IrModule, index: u32, level: OptimizationLevel)
     {
         let function = ref module.functions[index]
         .separateArguments(function)
+        .evaluator.startFunction()
         if level == .Full
         {
             discard .evaluator.run(module, function)
-            discard .inliner.run(module, index, ref .calls)
+            discard .inliner.run(module, index, ref .plan!.calls)
         }
 
         discard .cfg.run(function)
@@ -112,7 +165,7 @@ internal impl Optimizer
             .numberValues(module, function)
         }
 
-        if level == .Full and .calls.isRecursive[index]
+        if level == .Full and .plan!.calls.isRecursive[index]
         {
             .unfoldRecursion(module, function, index)
         }
@@ -179,7 +232,7 @@ internal impl Optimizer
     {
         if function.code.count <= MaxUnfoldedSize
         {
-            .evaluator.keep(function, index)
+            .plan!.kept.keep(function, index)
         }
 
         if .recursion.run(function, index)

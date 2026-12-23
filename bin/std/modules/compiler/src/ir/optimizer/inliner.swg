@@ -6,6 +6,7 @@ using Core
 struct CallOrder
 {
     order:       Array!{u32}
+    cycles:      Array!{u32}     // Where the functions that reach each other start in `order`, then its end
     isRecursive: Array!{bool}
 
     private
@@ -30,7 +31,10 @@ private struct Visit
 impl CallOrder
 {
     // Reads the direct calls of `module`, and orders its functions as Tarjan does.
-    mtd build(module: *const IrModule)
+    //
+    // With `hasAddresses`, taking the address of a function counts as a call: the optimizer can find that
+    // it is one.
+    mtd build(module: *const IrModule, hasAddresses = false)
     {
         let count = module.functions.count
         reset(ref .callers, count, 0)
@@ -39,7 +43,7 @@ impl CallOrder
         for ref function in module.functions
         {
             .firstCall.add(cast(u32, .calls.count))
-            for ref inst in function.code where inst.op == .Call
+            for ref inst in function.code where inst.op == .Call or hasAddresses and inst.op == .FuncAddress
             {
                 .calls.add(inst.a)
                 .callers[inst.a] += 1
@@ -48,6 +52,8 @@ impl CallOrder
 
         .firstCall.add(cast(u32, .calls.count))
         .order.clear()
+        .cycles.clear()
+        .cycles.add(0)
         .open.clear()
         .visits.clear()
         reset(ref .isRecursive, count, false)
@@ -65,6 +71,9 @@ impl CallOrder
             }
         }
     }
+
+    // Returns the functions that `function` calls.
+    mtd const callsOf(function: u32)->[..] const u32 => .calls.toSlice()[.firstCall[function] until .firstCall[function + 1]]
 }
 
 private impl CallOrder
@@ -133,6 +142,8 @@ private impl CallOrder
                 break
             }
         }
+
+        .cycles.add(cast(u32, .order.count))
     }
 }
 

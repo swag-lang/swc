@@ -475,6 +475,23 @@ private func reachesChoice(body: *const Body, node: NodeId)->bool
     return tree.kindOf(inner) == .BinaryExpr or isLooseChoice(body, inner)
 }
 
+// Returns whether the operand of a cast to a number has a type of its own, which the cast converts from.
+// The arms of `?:` would otherwise be converted one by one, without the modifiers of the cast.
+func keepsItsType(body: *const Body, node: NodeId, type: TypeId)->bool
+{
+    let tree  = body.tree()
+    var inner = insideParens(tree, node)
+    while tree.kindOf(inner) == .UnaryExpr
+    {
+        inner = insideParens(tree, tree.slot(inner, 0))
+    }
+
+    let kind = tree.kindOf(inner)
+    return TypeTable.isNumeric(body.kindOf(type)) and
+           (kind == .ConditionalExpr or kind == .IntrinsicCallExpr) and
+           not isLooseChoice(body, inner)
+}
+
 // Returns whether an expression chooses between literals, which have no type of their own.
 private func isLooseChoice(body: *const Body, node: NodeId)->bool
 {

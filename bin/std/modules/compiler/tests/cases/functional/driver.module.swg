@@ -58,7 +58,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = #command == Swag.CompilerCommand.Test ? .Executable : .SharedLibrary\n    cfg.backendSubKind = .Default\n    cfg.safetyGuards |= .Assert\n}\n")
     work.add("m/src/a.swg", "public func check(x: s32) { Swag.assert(x == 1) }\n#main { check(2) }\n")
     let built = work.run("build -mf m -bc release")
-    Swag.require(Utf8.contains(cast([..] const u8, built), ", m.so\n"), built.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, built), #os == Swag.TargetOs.Windows ? ", m.dll\n" : ", m.so\n"), built.toString())
     let ran = work.run("run -mf m -bc release")
     Swag.require(Utf8.contains(cast([..] const u8, ran), "assertion does not hold"), ran.toString())
     work.add("m/module.swg", "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.safetyGuards = .None\n}\n")

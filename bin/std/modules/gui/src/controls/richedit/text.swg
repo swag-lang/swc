@@ -189,7 +189,7 @@ impl RichEditCtrl
                 // A new display line has no preceding glyph to kern against.
                 let info  = .computeTextDrawInfo(line.styles[i])
                 let font  = info.drawFont.resolveRune(line.chars[i], searchSystemFallback)
-                let glyph = font.getGlyphDescByIndex(font.glyphIndex(line.chars[i]))
+                let glyph = font.getGlyphMetrics(font.glyphIndex(line.chars[i]))
                 next = Painter.advanceTextX(x, 0, glyph.advanceX, info).rightX
             }
 

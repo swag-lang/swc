@@ -702,14 +702,13 @@ impl RecordScreenChoices
         let recorder = .hud.recorder
         if id == AllScreensChoiceId
         {
-            .hud.sendCommandEvent(ActionRecording.SelectScreen, ["--all"])
+            .hud.sendCommand!{RecordingScreenOptions}(ActionRecording.SelectScreen, {all: true})
             return
         }
 
         for index in recorder.main.monitors.count where id == Format.toString("record.screen.%", index)
         {
-            let option = Format.toString("--screen=%", index + 1)
-            .hud.sendCommandEvent(ActionRecording.SelectScreen, [option.toString()])
+            .hud.sendCommand!{RecordingScreenOptions}(ActionRecording.SelectScreen, {screen: index + 1})
         }
     }
 

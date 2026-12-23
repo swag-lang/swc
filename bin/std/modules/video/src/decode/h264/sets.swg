@@ -611,6 +611,27 @@ impl Sps
 
     // Returns the visible frame height, in pixels.
     mtd const height()->s32 => .mbHeight * 16 - .cropTop - .cropBottom
+
+    // Hides what the container leaves out of the last macroblock column and row, unless the
+    // stream already moves the corner of the picture.
+    mtd cropToContainer(width, height: s32)
+    {
+        let hiddenRight  = .width() - width
+        let hiddenBottom = .height() - height
+        let fits         = width > 0 and height > 0 and hiddenRight >= 0 and hiddenBottom >= 0
+        if not fits or
+           .cropLeft or
+           .cropTop or
+           (width + 15) / 16 != (.width() + 15) / 16 or
+           (height + 15) / 16 != (.height() + 15) / 16 or
+           (hiddenRight | hiddenBottom) & 1
+        {
+            return
+        }
+
+        .cropRight  += hiddenRight
+        .cropBottom += hiddenBottom
+    }
 }
 
 // Reads the H.264/HEVC Table E-1 sample aspect ratio from a VUI.

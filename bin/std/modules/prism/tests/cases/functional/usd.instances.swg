@@ -154,3 +154,67 @@ using Core, Core.Math
 
     Swag.panic("an endless instance was accepted", #curlocation)
 }
+
+// Instances that move are nodes of their own, each with the meshes of its prototype under it.
+#test
+{
+    let scene = expect sceneOfUsda("""def PointInstancer "Set"
+                                      {
+                                          rel prototypes = </Set/Box>
+                                          int[] protoIndices = [0, 0, 0]
+                                          int64[] ids = [1, 2, 3]
+                                          int64[] invisibleIds = [1]
+                                          point3f[] positions.timeSamples = { 0: [(9, 9, 9), (1, 0, 0), (2, 0, 0)], 24: [(8, 8, 8), (1, 0, 6), (2, 0, 0)] }
+                                          quath[] orientations.timeSamples = { 0: [(1, 0, 0, 0), (1, 0, 0, 0), (1, 0, 0, 0)], 48: [(1, 0, 0, 0), (1, 0, 0, 0), (0, 0, 0, 1)] }
+                                          float3[] scales = [(1, 1, 1), (2, 2, 2), (3, 3, 3)]
+                                          def Cube "Box"
+                                          {
+                                              double3 xformOp:translate = (0, 0, 5)
+                                              uniform token[] xformOpOrder = ["xformOp:translate"]
+                                          }
+                                      }""")
+    Swag.require(scene.ignoredExtensions.isEmpty() and scene.meshes.count == 1)
+    let set = ref scene.nodes[nodeNamed(ref scene, "Set")]
+    Swag.require(set.children.count == 2 and set.instances.isEmpty())
+
+    let first  = ref scene.nodes[set.children[0]]
+    let second = ref scene.nodes[set.children[1]]
+    Swag.require(isNear(first.translation, {1, 0, 0}) and
+                 isNear(first.scale, {2, 2, 2}) and
+                 isNear(second.scale, {3, 3, 3}))
+    let box = ref scene.nodes[first.children[0]]
+    Swag.require(box.mesh == 0 and isNear(box.translation, {0, 0, 5}))
+
+    // Each instance has the channels of what changes for it.
+    let clip = ref scene.animations[0]
+    Swag.require(clip.channels.count == 2)
+    Swag.require(clip.channels[0].target == set.children[0] and clip.channels[0].path == .Translation)
+    Swag.require(clip.channels[1].target == set.children[1] and clip.channels[1].path == .Rotation)
+    var place: [3] f32
+    sampleValues(ref clip.samplers[clip.channels[0].sampler], 0.5, place)
+    Swag.require(isNear({place[0], place[1], place[2]}, {1, 0, 3}))
+    let turn = ref clip.samplers[clip.channels[1].sampler]
+    Swag.require(turn.times.back() == 2 and Math.abs(turn.values[6]) > 0.999)
+}
+
+// Instances that no longer match from one sample to the next stay as they start, and are listed.
+#test
+{
+    func instancer(arrays: string)->Scene
+    {
+        return expect sceneOfUsda(Format.toString("def PointInstancer \"Set\" { rel prototypes = </Set/Box>\n%\ndef Cube \"Box\" {} }", arrays))
+    }
+
+    const Moves = "point3f[] positions.timeSamples = { 0: [(0, 0, 0), (1, 0, 0)], 24: [(0, 0, 1), (1, 0, 1)] }\n"
+    let grown = instancer("int[] protoIndices = [0, 0]\npoint3f[] positions.timeSamples = { 0: [(0, 0, 0), (1, 0, 0)], 24: [(0, 0, 0)] }")
+    Swag.require(grown.nodes[0].instances.count == 2 and grown.animations.isEmpty())
+    Swag.require(grown.ignoredExtensions.count == 1 and grown.ignoredExtensions[0] == "UsdGeomPointInstancer.positions.timeSamples")
+
+    let swapped = instancer(Format.toString("%int[] protoIndices = [0, 0]\nint64[] ids.timeSamples = { 0: [1, 2], 24: [2, 1] }", Moves))
+    Swag.require(swapped.nodes[0].instances.count == 2 and swapped.animations.isEmpty())
+    Swag.require(swapped.ignoredExtensions.count == 2 and swapped.ignoredExtensions[0] == "UsdGeomPointInstancer.ids.timeSamples")
+
+    let shown = instancer(Format.toString("%int[] protoIndices = [0, 0]\nint64[] invisibleIds.timeSamples = { 0: [], 24: [1] }", Moves))
+    Swag.require(shown.nodes[0].children.count == 2 and shown.animations[0].channels.count == 2)
+    Swag.require(shown.ignoredExtensions.count == 1 and shown.ignoredExtensions[0] == "UsdGeomPointInstancer.invisibleIds.timeSamples")
+}

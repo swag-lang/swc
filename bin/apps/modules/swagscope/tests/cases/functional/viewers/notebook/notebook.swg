@@ -238,7 +238,109 @@ using Core, Gui, Pixel, Viewers
     let fileName = scopeTestFixturePath("ipynb/field-notes.ipynb")
     let result   = openTestViewer(Notebook.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
     Swag.require(result.view != null and result.view is Notebook.Panel)
-    Swag.require(result.details == "3 cells")
+    let panel = assume cast(*Notebook.Panel, result.view)
+    settleNotebook(ref host, panel)
+    Swag.require(panel.countText() == "3 cells")
+    Swag.require(not panel.markdown!.hasUnloadedSource())
+}
+
+// Delivers the parsed notebook, then lays out what the view wants of it.
+func settleNotebook(host: *Testing.HeadlessHost, panel: *Notebook.Panel)
+{
+    panel.load.task.wait()
+    for 4_096
+    {
+        Swag.drainWork()
+        host.pump()
+        if not panel.load.isPending() and panel.markdown and not panel.markdown.isLoading()
+        {
+            return
+        }
+
+        host.fireTimers()
+        discard host.render(ref host.surfaceWnd)
+    }
+
+    Swag.require(false, "the notebook did not settle")
+}
+
+func windowCount(wnd: *Wnd)->u64
+{
+    var result = 1_u64
+    for child in wnd.children
+    {
+        result += windowCount(child)
+    }
+
+    return result
+}
+
+// A long notebook only holds windows for the cells around the reading position. The outline
+// reaches the others, and the whole document can be copied from any of them.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Cells = 3_000_u64
+    var source = String.from(#raw """{"nbformat":4,"cells":[""")
+    for index in Cells
+    {
+        if index
+        {
+            source += ","
+        }
+
+        source += Format.toString(#raw """
+            {"cell_type":"markdown","source":"# Station %\n\nReading number % of the survey."},
+            {"cell_type":"code","source":"measure(%)","outputs":[{"output_type":"stream","text":"value %"}]}
+            """, index, index, index, index)
+    }
+
+    source += "]}"
+    let fileName = Testing.tempFilePath("scope-long-notebook-", ".ipynb")
+    discard expect File.writeAllText(fileName, source.toString())
+    defer discard catch File.delete(fileName)
+
+    var host: Testing.HeadlessHost
+    let window  = framedViewerWindow(ref host, fileName, false)
+    let panel   = assume cast(*Notebook.Panel, window.currentView)
+    let outline = panel.outline
+    settleNotebook(ref host, panel)
+    let view = unwrap panel.markdown
+    Swag.require(panel.cellCount == Cells * 2 and outline.headings.count == Cells * 2 + 1)
+    Swag.require(windowCount(view) < 1_000, Format.toString("% windows", windowCount(view)))
+
+    for row in [Cells * 2 - 40, Cells, 0]
+    {
+        let offset = outline.headings[row].sourceOffset
+        outline.sigSelected.call(outline, offset)
+        settleNotebook(ref host, panel)
+        Swag.require(view.readingOffset() == offset, Format.toString("heading %", row))
+        Swag.require(windowCount(view) < 1_000, Format.toString("% windows", windowCount(view)))
+    }
+
+    view.selectAll()
+    let text = view.selectedText()
+    Swag.require(Utf8.startsWith(text, "Station 0\nReading number 0 of the survey."), text.toString()[until 80])
+    Swag.require(Utf8.contains(text.toString(), Format.toString("Reading number % of the survey.", Cells - 1).toString()))
+    view.clearSelection()
+    Swag.require(not view.hasSelection() and view.selectedText().isEmpty())
+}
+
+// Saved images stay out of the text, which names them by index.
+#test
+{
+    let red      = Image.create(1, 1, .RGBA8, [0xFF_u8, 0, 0, 0xFF])
+    let bytes    = expect Png.encodeToBytes(red)
+    let png      = Base64.encode(bytes.toSlice())
+    let input    = Format.toString(#raw """
+        {"cells":[{"cell_type":"code","source":[],"outputs":[
+            {"output_type":"display_data","data":{"image/png":"%"}}]}],"nbformat":4}
+        """, png)
+    let document = expect Notebook.parseNotebook(input)
+    var images: Array!{String}
+    let text     = Notebook.renderMarkdown(ref document, ref images)
+    Swag.require(images.count == 1 and images[0] == Format.toString("data:image/png;base64,%", png))
+    Swag.require(Utf8.contains(text, "![Saved image](data:0)") and not Utf8.contains(text.toString(), png.toString()))
 }
 
 // Notebook Markdown headings from both authored cells and the rendered cell labels navigate to
@@ -248,7 +350,7 @@ using Core, Gui, Pixel, Viewers
     var host: Testing.HeadlessHost
     let window  = framedViewerWindow(ref host, scopeTestFixturePath("ipynb/field-notes.ipynb"), false)
     let panel   = assume cast(*Notebook.Panel, window.currentView)
-    let view    = panel.markdown
+    let view    = unwrap panel.markdown
     let outline = assume cast(*DocumentOutline, window.currentSidePanelHost!.children[0].children[0])
     Swag.require(outline.rows.count >= 4 and outline.rowTitles[0].toString() == "Wetland survey")
     outline.toggle.setChecked(true)
@@ -264,6 +366,7 @@ using Core, Gui, Pixel, Viewers
     defer expect host.app.setLanguage(ReferenceLanguage)
     outline.list.selectLine(1)
     expect host.app.setLanguage("fr")
+    settleNotebook(ref host, panel)
     Swag.require(window.currentView == panel)
     Swag.require(outline.rowTitles[0].toString() == "Wetland survey")
     Swag.require(Utf8.startsWith(outline.rowTitles[1], "Cellule de code"))

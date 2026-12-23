@@ -39,7 +39,7 @@ public struct PopupMenuItem
     public
     {
         using item: Item           // Embedded label, icon, identifier, and user data.
-        rightName:  RichString     // Optional right-aligned shortcut label.
+        shortcut:   String         // Optional shortcut, drawn as key caps at the end of the entry.
 
         // Re-reads 'name' on every layout, or `null` when the label was set once.
         nameResolver: maybe MenuLabelResolver
@@ -360,15 +360,10 @@ public impl IWnd for MenuCtrl
                 continue
             }
 
-            // A shortcut is a measure, so it is written in the fixed-width face, small and faint.
-            if not .flags.has(.HideShortcuts) and not it.rightName.isEmpty()
+            if not .flags.has(.HideShortcuts) and not it.shortcut.isEmpty()
             {
-                format.palette[0]    = colorRightText
-                format.horzAlignment = .Right
-                format.vertAlignment = .Center
-                format.flags         = .Clip
-                format.font          = theme.createDefaultFontFamilyFs(metrics.menuPopup_ShortcutSize)
-                painter.drawRichString(labelPos, ref it.rightName, format)
+                let keysX = labelPos.right() - keyCapsWidth(me, it.shortcut)
+                paintKeyCaps(me, painter, keysX, textCenterY, it.shortcut, isHot or it.disabled ? colorRightText : Color{})
             }
 
             // Submenu marker
@@ -1026,7 +1021,7 @@ impl MenuCtrl
 
             if evt.updatedFields.has(.Shortcut)
             {
-                it.rightName.set(evt.shortcut)
+                it.shortcut   = evt.shortcut
                 layoutChanged = true
             }
 
@@ -1340,13 +1335,9 @@ impl MenuCtrl
                 w = Painter.shapeRun(labelText, labelFont, letterSpacing: metrics.sectionLabel_LetterSpacing).metrics.width
             }
 
-            if not .flags.has(.HideShortcuts) and not it.rightName.isEmpty()
+            if not .flags.has(.HideShortcuts) and not it.shortcut.isEmpty()
             {
-                var shortcutFormat = rsf
-                shortcutFormat.font = .theme().createDefaultFontFamilyFs(metrics.menuPopup_ShortcutSize)
-                it.rightName.compute()
-                Pixel.Painter.computeLayout({0, 0, MaxTextLayoutExtent, MaxTextLayoutExtent}, ref it.rightName, shortcutFormat, deviceScale)
-                w += it.rightName.boundRect.width + rsf.font.regular.height * 3
+                w += keyCapsWidth(me, it.shortcut) + rsf.font.regular.height * 2
             }
 
             // A submenu row paints a chevron after the text column. Reserve that band while
@@ -1847,7 +1838,7 @@ public impl MenuCtrl
     //
     // Copies both the label and identifier, so temporary filesystem entries can fill a menu.
     #[Swag.Discardable]
-    mtd addItem(name: maybe string, id: WndId, icon: Icon = {}, rightName: maybe string = null, disabled = false, checked = false)->*PopupMenuItem
+    mtd addItem(name: maybe string, id: WndId, icon: Icon = {}, shortcut: maybe string = null, disabled = false, checked = false)->*PopupMenuItem
     {
         with let mitem = me.items.allocate()
         {
@@ -1855,7 +1846,7 @@ public impl MenuCtrl
             .icon      = icon
             .commandId = id
             .id        = .commandId.toString()
-            .rightName = rightName orelse ""
+            .shortcut  = shortcut orelse ""
             .disabled  = disabled
             .checked   = checked
         }
@@ -1872,9 +1863,9 @@ public impl MenuCtrl
     // of independent toggles. Add every entry of the group this way, the chosen one and the
     // others alike: the group still reserves its marker column so the wording stays aligned.
     #[Swag.Discardable]
-    mtd addRadioItem(name: maybe string, id: WndId, checked = false, rightName: maybe string = null, disabled = false)->*PopupMenuItem
+    mtd addRadioItem(name: maybe string, id: WndId, checked = false, shortcut: maybe string = null, disabled = false)->*PopupMenuItem
     {
-        let mitem = .addItem(name, id, rightName: rightName, disabled: disabled, checked: checked)
+        let mitem = .addItem(name, id, shortcut: shortcut, disabled: disabled, checked: checked)
         mitem.rg = .ExclusiveGroup
         return mitem
     }
@@ -1888,9 +1879,9 @@ public impl MenuCtrl
     // Use this rather than a literal for a label that has to follow a language switch; see
     // [[Gui.MenuLabelResolver]].
     #[Swag.Discardable]
-    mtd addItem(name: MenuLabelResolver, id: WndId, icon: Icon = {}, rightName: maybe string = null, disabled = false, checked = false)->*PopupMenuItem
+    mtd addItem(name: MenuLabelResolver, id: WndId, icon: Icon = {}, shortcut: maybe string = null, disabled = false, checked = false)->*PopupMenuItem
     {
-        with let mitem = .addItem(name(), id, icon, rightName, disabled, checked)
+        with let mitem = .addItem(name(), id, icon, shortcut, disabled, checked)
         {
             .nameResolver = name
         }

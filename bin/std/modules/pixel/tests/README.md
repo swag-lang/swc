@@ -228,3 +228,36 @@ folder, reduced to 64x64 with a box filter. FlightHelmet is CC0-1.0 (Gary Hsu, 2
 [KTX-Software](https://github.com/KhronosGroup/KTX-Software), unmodified, and
 `png/ktxsoftware-alpha-simple.png` is its source `tests/resources/input/png/alpha_simple.png`.
 They are Apache-2.0, Copyright The Khronos Group Inc.
+
+### Fujifilm X-Trans mosaic
+
+`raf/xtrans-lossless.raf` is a synthetic RAF without an embedded JPEG. A separate encoder wrote its
+792x12 mosaic of 14 bits with the lossless strip compression of Fujifilm cameras. The sample at
+column `x` and row `y` is `(1024 + 7*x + 31*y + ((13*x*x + 97*y) & 63) + s) & 16383`, where `s` is 9000
+when the remainder of `x*y` by 211 is 17, and zero otherwise. The file is 14,680 bytes with SHA-256
+`6ca433fa1d276b84bade822b8c5844cceb8052ee4eca2da9f30d5812e88b8e28`.
+It uses the same license as this repository.
+
+### Apple icon container
+
+`icns/generated-icons.icns` holds procedural icons that a separate Python program wrote: one- and
+four-bit icons, eight-bit ones in the system palette, 24-bit planes with and without runs, an ARGB
+icon, a PNG written by Pillow and a JPEG 2000 file written by OpenJPEG. The masks are a diamond of
+one bit and diagonal ramps of eight. A table of contents and a property list must be skipped. The
+file is 36,164 bytes with SHA-256 `ad04fa648a00f16c2edca63871eeda33c1157998fec81f5bc600300e6ad67a40`.
+It uses the same license as this repository.
+
+A separate Python program wrote four procedural Photoshop documents. `psd/layers-masks.psd` has layers
+with every kind of mask record, checked with psd-tools. The `psd/composite-cmyk-*.psd` files embed small
+made-up press profiles, one for each lookup table encoding. Their expected colors come from Little CMS
+through Pillow, with the relative colorimetric intent and without optimized tables. They use the same
+license as this repository.
+
+- `psd/layers-masks.psd` SHA-256
+  `ac5e514a296da6bc4ab91551f95f916dca460e06067d90930977ff2086c0c8e4`
+- `psd/composite-cmyk-lut8.psd` SHA-256
+  `78b0b1e2b8d281977acc1ca931073883f10256687ed0a5e99887939488e275cb`
+- `psd/composite-cmyk-lut16.psd` SHA-256
+  `bf5b51b82c2c18203daf91283dd710170e84b642c859b2c274c7db4c0640cd17`
+- `psd/composite-cmyk-lutab.psd` SHA-256
+  `cceae0a105399e81d5435f63fce4fd036ced0cd8da044059d901e45956052aca`

@@ -138,8 +138,8 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 #test
 {
     var track: Matroska.Track
-    track.kind            = Matroska.AudioTrackType
-    track.codecId         = Matroska.OpusCodecId
+    track.kind            = Audio.Matroska.AudioTrackType
+    track.codecId         = "A_OPUS"
     track.sampleRate      = 8_000
     track.audioStart      = 0
     track.audioFrameCount = 48_000
@@ -269,16 +269,6 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     requireError(try untimed.decodeFrame(0), UnsupportedFormatError)
 }
 
-// A DTS track's first core header supplies the exact 5.1 speaker mask that Matroska's channel
-// count alone cannot express.
-#test
-{
-    const Header16: [16] u8 = [0xFE, 0x7F, 0x01, 0x80, 0x3C, 0xFC, 0xB2, 0x7D, 0x00, 0x77, 0x38, 0x05, 0x09, 0x00, 0x7B, 0xEF]
-    const Header14: [16] u8 = [0x1F, 0xFF, 0xE8, 0x00, 0x07, 0xF0, 0x3C, 0x7D, 0x30, 0x9D, 0x30, 0x00, 0x14, 0xE0, 0x00, 0x09]
-    Swag.require((expect Matroska.dtsSpeakerMask(Header16)) == 0x3F)
-    Swag.require((expect Matroska.dtsSpeakerMask(Header14)) == 0x3F)
-}
-
 // Indexed duration and track timing make a file-backed stream seekable before its complete frame
 // table exists. The requested frame is indexed on demand without scanning the rest of the file.
 #test
@@ -406,6 +396,26 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(track.presentationAt(0.75).text == "First caption.")
     Swag.require(track.presentationAt(1.75).text == "First caption.\nOverlapping caption.")
     Swag.require(track.presentationAt(62.5).text == "Last line.")
+}
+
+// WebVTT cues are the same from WebM, which stores their name and settings in front of the text, and
+// from Matroska, which stores them beside it.
+#test
+{
+    for name in ["ffmpeg-vp8-webvtt.webm", "generated-vp8-webvtt.mkv"]
+    {
+        var reader = expect Reader.open(videoFixturePath(name))
+        waitForMatroskaSubtitles(ref reader, 1)
+        let track = unwrap reader.subtitleTrack(0)
+        Swag.require(track.sourceFormat() == .WebVtt and track.cueCount() == 3, name)
+        Swag.require(track.cueContent(0) == "Hello & you" and track.cueVoice(0, 0) == "Ann", name)
+        Swag.require(track.cueIdentifier(0) == "intro", name)
+        Swag.require(track.cueTimingSettings(0) == "line:10% align:start", name)
+        Swag.require(track.cueContent(1) == "Second" and not track.cueIdentifier(1).count, name)
+        Swag.require(track.cueContent(2) == "Last line\nof two" and track.cueIdentifier(2) == "third", name)
+        Swag.require(Math.abs(track.cueStartTime(0) - 0.2) < 1e-6 and Math.abs(track.cueEndTime(0) - 0.8) < 1e-6, name)
+        Swag.require(track.presentationAt(1.45).text == "Second\nLast line\nof two", name)
+    }
 }
 
 // Matroska maps every native multichannel packet codec to std/audio without copying payloads.
@@ -899,5 +909,35 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         var error: Swag.Error
         discard catch Reader.open(path, pictureOnly: true) into error
         Swag.require(error.value() is UnsupportedFormatError and Utf8.contains(Errors.message(error.value()), "V_TST"))
+    }
+}
+
+// A film describes its pictures the same way from memory as from its file.
+#test
+{
+    for name in [
+        "ffmpeg-h264-open-gop.mkv",
+        "jvt-fields-hcaff1-hhi-twice.mkv",
+        "ffmpeg-hevc-main.mkv",
+        "ffmpeg-mpeg2.mkv",
+        "ffmpeg-mpeg4-bvop.mkv",
+        "ffmpeg-prores-422.mkv",
+        "rv40-ipb.mkv",
+        "generated-vc1-simple.mkv",
+        "generated-vc1-groups.mkv",
+        "av1-aom-sizeup.mkv",
+        "vp8-inter.webm",
+        "vp9-inter.webm"]
+    {
+        let path   = videoFixturePath(name)
+        let bytes  = expect File.readAllBytes(path)
+        let file   = expect Reader.open(path)
+        let memory = expect Reader.openMemory(name, bytes.toSlice())
+        let stored = file.streamInfo()
+        let lent   = memory.streamInfo()
+        Swag.require(stored.codecName.count and lent.codecName == stored.codecName, name)
+        Swag.require(memory.width() > 0 and memory.width() == file.width() and memory.height() == file.height(), name)
+        Swag.require(memory.displayWidth() == file.displayWidth() and memory.displayHeight() == file.displayHeight(), name)
+        Swag.require(memory.frameCount() != 0, name)
     }
 }

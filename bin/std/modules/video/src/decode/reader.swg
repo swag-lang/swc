@@ -30,7 +30,11 @@ private const BuiltinDecoders = [
     builtinDecoder!{Avi.Decoder}(),
     builtinDecoder!{Mp4.Decoder}(),
     builtinDecoder!{Matroska.Decoder}(),
+    builtinDecoder!{Flv.Decoder}(),
+    builtinDecoder!{Asf.Decoder}(),
+    builtinDecoder!{Mxf.Decoder}(),
     builtinDecoder!{Ivf.Decoder}(),
+    builtinDecoder!{Av1.ElementaryReader}(),
     builtinDecoder!{Mjpeg.Decoder}(),
     builtinDecoder!{H264.AnnexBReader}(),
     builtinDecoder!{Hevc.AnnexBReader}(),
@@ -79,7 +83,7 @@ interface IDecoder
     // Returns the first frame at or after `index` that decodes without any earlier frame.
     //
     // In an intra-only format that is `index` itself; in an inter-coded one it is the next
-    // sync sample. Returns the frame count when no such frame remains, so a caller that must
+    // sync sample, or the picture that completes a gradual refresh. Returns the frame count when no such frame remains, so a caller that must
     // drop work — a player hopelessly behind its clock — can jump to the result and pay for
     // one decoded frame instead of every frame in between.
     mtd syncFrameAt(index: u64)->u64
@@ -211,6 +215,43 @@ interface IKeyPictureDecoder
     mtd seekKeyPicture(source: *ByteSource, seconds: f64)->bool fail
 }
 
+// Where the picture that [[Video.Reader.decodeFrameNear]] decoded stands in the stream.
+struct FramePosition
+{
+    public
+    {
+        index:         u64      // Rank of the frame, or an estimate of it.
+        seconds:       f64      // Time of the frame, or an estimate of it when the clock of the stream breaks before it.
+        isProvisional: bool     // The two others can change: see [[Video.Reader.resolvePosition]].
+    }
+
+    internal
+    {
+        storedAt: u64     // Where the picture lies in the file.
+        clock:    u64     // Time its container states, which tells it from its neighbors.
+    }
+}
+
+// Internal capability for a container that reaches a time its index does not cover yet.
+internal interface ITimeSeekDecoder
+{
+    // Positions the decoder on the picture at `seconds`, reading only what lies around it.
+    //
+    // Returns false when the picture has a rank already: the reader then seeks to that rank.
+    mtd seekTime(source: *ByteSource, seconds: f64, position: *FramePosition)->bool fail
+
+    // Returns `position` with its final rank, or as it is while the index does not reach it. Fails when
+    // the index will never do.
+    mtd const resolvePosition(position: FramePosition)->FramePosition fail
+}
+
+// Internal capability for a container that can state another order of play than the one of its media.
+internal interface IOrderedDecoder
+{
+    // Asks for the media as stored. It must be called before the stream opens.
+    mtd keepStoredOrder()
+}
+
 // Internal capability for a container whose sync index is in decoding order.
 internal interface ISyncPictureDecoder
 {
@@ -269,11 +310,37 @@ internal interface IFrameDiagnostics
     mtd const frameDiagnostics(index: u64)->FrameDiagnostics
 }
 
+// Consecutive frames of a stream, from `first` up to `end`, which is not one of them.
+struct FrameRange
+{
+    public
+    {
+        first: u64     // First frame of the range.
+        end:   u64     // First frame after it.
+    }
+}
+
+impl FrameRange
+{
+    // Reports whether the range holds no frame.
+    mtd const isEmpty()->bool => .first >= .end
+}
+
 // Decodes the frames of a video stream without holding the stream in memory.
 //
 // A reader owns its source and its decoder instance. Frame `index` is zero-based; decoding
 // frames in order never seeks, and decoding them out of order costs whatever random access
 // costs in that format.
+//
+// A damaged frame fails to decode, and so do the ones that predict from it. The reader conceals
+// neither and stays usable: [[Video.Reader.missingFramesAt]] tells which frames went with it and
+// where to go on. Sound and subtitle tracks do not depend on the pictures.
+//
+// Each frame has the size its picture is coded at. [[Video.Reader.width]] and [[Video.Reader.height]]
+// state the size declared when the stream opens, and some streams change it along the way: a call
+// recorded by a browser follows the network, and a broadcast can join programs of different shapes.
+// The reader scales nothing, so a consumer takes the size from the decoded frame. The shape of the
+// samples stays that of the stream.
 //
 // The stream must remain available and unchanged while the reader is open: a file-backed
 // reader keeps the file open, and a memory-backed reader borrows the bytes it was given.
@@ -292,10 +359,13 @@ struct Reader
         planarDecoder:     maybe IPlanarDecoder                 // Optional unconverted-picture capability.
         timedDecoder:      maybe ITimedDecoder                  // Optional exact-timestamp capability.
         keyPictureDecoder: maybe IKeyPictureDecoder             // Optional clean-point-by-time capability.
+        timeSeekDecoder:   maybe ITimeSeekDecoder               // Optional seek past the indexed part.
         deferred:          maybe IDeferredDecoder               // Optional deferred sample-index capability.
         programDecoder:    maybe IProgramDecoder                // Optional multiplexed-program capability.
+        listDecoder:       maybe IContainerInfoDecoder          // Finds the chapters and attachments, some of them late.
         container:         maybe *const ContainerInfo           // What the container describes beside its media, owned by the decoder.
         decoderType:       maybe *const Swag.TypeInfoStruct     // Concrete decoder type, used to release it.
+        missingFrames:     Array!{FrameRange}                   // Frames a decode found missing, sorted and apart from each other.
     }
 }
 
@@ -411,6 +481,21 @@ impl Reader
         return found
     }
 
+    // Names the container that `head` starts when it is one of those left out by choice, or returns nothing.
+    private func unsupportedContainer(head: [..] const u8)->string
+    {
+        const Containers = [
+            {name: "Ogg",       signature: "OggS"},
+            {name: "RealMedia", signature: ".RMF"},
+            {name: "NUT",       signature: "nut/multimedia container"}]
+        for container in Containers where Utf8.startsWith(head, container.signature)
+        {
+            return container.name
+        }
+
+        return ""
+    }
+
     // Chooses the decoder of a file from its name and first bytes.
     //
     // The content decides when it contradicts the extension of a built-in format. An application
@@ -478,6 +563,11 @@ impl Reader
     // [[Video.Reader.frameCount]] is zero and the duration an estimate until it is done, and decoding
     // a picture past the part read so far waits for it. A stream in memory is always read whole.
     //
+    // A Matroska file can hold an ordered edition: a default list of chapters that plays parts of the file in
+    // another order, some of them several times. The reader presents what that list plays as one timeline.
+    // Frames, sound, subtitles and chapters are all placed on it, without a gap where parts join.
+    // `storedOrder` opens the media as stored instead, and the chapters then keep their stored times.
+    //
     // One program of a transport stream is indexed. Pictures damaged by
     // lost packets are left out, with those up to the next clean decode point, and the frame
     // times keep the gap. `program` selects a program by its number, as
@@ -495,11 +585,11 @@ impl Reader
     //     try reader.decodeFrameInto(ref frame, index)
     // }
     // ```
-    func open(fileName: string, pictureOnly: bool = false, program: u32 = 0)->Reader fail
+    func open(fileName: string, pictureOnly: bool = false, program: u32 = 0, storedOrder: bool = false)->Reader fail
     {
         var result: #returntype
         result.source = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
-        try result.start(fileName, pictureOnly, program)
+        try result.start(fileName, pictureOnly, program, storedOrder)
         return result
     }
 
@@ -531,18 +621,18 @@ impl Reader
     //
     // `fileName` supplies an extension for streams whose first bytes identify no container, as
     // [[Video.Reader.open]] states. No file is opened. `bytes` is borrowed and
-    // must stay valid and unchanged until the reader is closed. `pictureOnly` and `program` have
-    // the meaning they have for [[Video.Reader.open]].
-    func openMemory(fileName: string, bytes: [..] const u8, pictureOnly: bool = false, program: u32 = 0)->Reader fail
+    // must stay valid and unchanged until the reader is closed. `pictureOnly`, `program` and `storedOrder`
+    // have the meaning they have for [[Video.Reader.open]].
+    func openMemory(fileName: string, bytes: [..] const u8, pictureOnly: bool = false, program: u32 = 0, storedOrder: bool = false)->Reader fail
     {
         var result: #returntype
         result.source = ByteSource.openMemory(bytes)
-        try result.start(fileName, pictureOnly, program)
+        try result.start(fileName, pictureOnly, program, storedOrder)
         return result
     }
 
     // Selects the decoder for `fileName`, creates its instance, and opens the source with it.
-    private mtd start(fileName: string, pictureOnly: bool, program: u32) fail
+    private mtd start(fileName: string, pictureOnly: bool, program: u32, storedOrder: bool) fail
     {
         var head: [SignatureBytes] u8
         let count    = try .source.read(head)
@@ -550,6 +640,12 @@ impl Reader
         try .source.seek(0)
         if not selected
         {
+            let name = unsupportedContainer(head[until count])
+            if name.count
+            {
+                fail UnsupportedFormatError{Errors.mkString(Format.toString("video reader does not support the '%' container", name))}
+            }
+
             fail UnsupportedFormatError{"no video decoder matches the stream"}
         }
 
@@ -562,6 +658,7 @@ impl Reader
         .planarDecoder     = Swag.makeInterface(instance, selected.type, IPlanarDecoder)
         .timedDecoder      = Swag.makeInterface(instance, selected.type, ITimedDecoder)
         .keyPictureDecoder = Swag.makeInterface(instance, selected.type, IKeyPictureDecoder)
+        .timeSeekDecoder   = Swag.makeInterface(instance, selected.type, ITimeSeekDecoder)
         .deferred          = Swag.makeInterface(instance, selected.type, IDeferredDecoder)
         .programDecoder    = Swag.makeInterface(instance, selected.type, IProgramDecoder)
         if program
@@ -586,10 +683,16 @@ impl Reader
             .pictureSubtitles = Swag.makeInterface(instance, selected.type, IPictureSubtitleDecoder)
         }
 
+        if storedOrder
+        {
+            Swag.makeInterface(instance, selected.type, IOrderedDecoder)?.keepStoredOrder()
+        }
+
         .info = try .decoder.open(ref .source)
         if not pictureOnly
         {
-            .container = Swag.makeInterface(instance, selected.type, IContainerInfoDecoder)?.containerInfo()
+            .listDecoder = Swag.makeInterface(instance, selected.type, IContainerInfoDecoder)
+            .container   = .listDecoder?.containerInfo()
         }
     }
 
@@ -619,10 +722,13 @@ impl Reader
             .planarDecoder     = null
             .timedDecoder      = null
             .keyPictureDecoder = null
+            .timeSeekDecoder   = null
             .deferred          = null
             .programDecoder    = null
             .container         = null
+            .listDecoder       = null
             .decoderType       = null
+            .missingFrames.clear()
         }
 
         .source.close()
@@ -649,17 +755,19 @@ impl Reader
     // Returns the encoded stream size in bytes, including its container and every track.
     mtd const sourceSizeBytes()->u64 => .source.size()
 
-    // Returns the frame width, in pixels.
+    // Returns the frame width the stream declares, in pixels. A decoded frame can have another one.
     mtd const width()->s32 => .info.width
 
-    // Returns the frame height, in pixels.
+    // Returns the frame height the stream declares, in pixels. A decoded frame can have another one.
     mtd const height()->s32 => .info.height
 
     // Returns the width the frames are meant to be shown at, or the stored width.
     //
     // A stream whose samples are not square states a size to show its pictures at that is not
     // the size it stores them in. Draw a frame into a rectangle of this shape and the picture
-    // has the geometry it was mastered with; use [[Video.Reader.width]] to size a buffer.
+    // has the geometry it was mastered with; use [[Video.Reader.width]] to size a buffer. For a
+    // frame of another size than the declared one, scale each side of that shape as the frame
+    // scales the declared side.
     mtd const displayWidth()->s32 => .info.displayWidth ? .info.displayWidth : .info.width
 
     // Returns the height the frames are meant to be shown at, or the stored height.
@@ -708,7 +816,7 @@ impl Reader
 
     // Returns the number of subtitle tracks that hold pictures instead of text.
     //
-    // Matroska files and MPEG transport streams expose Blu-ray PGS, DVD VobSub, and DVB subtitles
+    // Matroska, MP4, MPEG program and transport streams expose Blu-ray PGS, DVD VobSub, and DVB subtitles
     // this way. While a long file is still being indexed, the tracks list the cues known so far.
     mtd const pictureSubtitleTrackCount()->u32 => .pictureSubtitles ? .pictureSubtitles.pictureSubtitleTrackCount() : 0
 
@@ -776,23 +884,37 @@ impl Reader
         return .track(.container.pictureSubtitleTracks[index])
     }
 
+    // Returns what the container describes, with the lists found since it was opened.
+    private mtd const containerLists()->maybe *const ContainerInfo => .listDecoder ? .listDecoder.containerInfo() : .container
+
     // Returns the number of chapters the container declares, nested ones included.
-    mtd const chapterCount()->u32 => .container ? cast(u32, .container.chapters.count) : 0
+    //
+    // A Matroska file can store its chapters and attachments behind its media without saying so. They
+    // are then listed once the background index of its sound and text has read the whole file, and never when it has neither.
+    mtd const chapterCount()->u32
+    {
+        let lists = .containerLists()
+        return lists ? cast(u32, lists.chapters.count) : 0
+    }
 
     // Returns chapter `index`, or `null` past the end.
     //
     // Chapter times are on the timeline that sound and subtitle tracks share.
     // [[Video.Reader.frameAtTime]] of a start is the first picture of the chapter.
-    mtd const chapter(index: u32)->maybe *const ChapterInfo => index < .chapterCount() ? ref .container!.chapters[index] : null
+    mtd const chapter(index: u32)->maybe *const ChapterInfo => index < .chapterCount() ? ref .containerLists()!.chapters[index] : null
 
     // Returns the number of files attached to the container.
-    mtd const attachmentCount()->u32 => .container ? cast(u32, .container.attachments.count) : 0
+    mtd const attachmentCount()->u32
+    {
+        let lists = .containerLists()
+        return lists ? cast(u32, lists.attachments.count) : 0
+    }
 
     // Returns the description of attachment `index`, or `null` past the end.
     //
     // Opening a stream does not read the content of its attachments:
     // see [[Video.Reader.readAttachment]].
-    mtd const attachment(index: u32)->maybe *const AttachmentInfo => index < .attachmentCount() ? ref .container!.attachments[index] : null
+    mtd const attachment(index: u32)->maybe *const AttachmentInfo => index < .attachmentCount() ? ref .containerLists()!.attachments[index] : null
 
     // Reads the content of attachment `index` from byte `offset`, and returns how many bytes were read.
     //
@@ -919,11 +1041,12 @@ impl Reader
     // Converting a picture to packed RGB is, at high resolutions, the most expensive stage of
     // decoding it, and a consumer that draws through a renderer does not need it: hand the
     // view from [[Video.PlanarFrame.view]] to [[Pixel.IRenderer.addImage]] or
-    // [[Pixel.IRenderer.updateTexture]]. `target` keeps its storage across calls, so decoding a
-    // whole stream allocates one picture.
+    // [[Pixel.IRenderer.updateTexture]]. `target` takes the size the picture is coded at, and keeps
+    // its storage across calls, so decoding a whole stream allocates one picture.
     //
     // Fails on a stream whose codec does not produce planar pictures; ask
-    // [[Video.Reader.hasPlanarFrames]] first.
+    // [[Video.Reader.hasPlanarFrames]] first. A damaged frame fails as it does for
+    // [[Video.Reader.decodeFrameInto]].
     mtd decodeFramePlanesInto(target: *PlanarFrame, index: u64) fail
     {
         if not .decoder
@@ -942,9 +1065,19 @@ impl Reader
             fail BadParameterError{"video frame index exceeds the stream frame count"}
         }
 
+        try .rejectMissing(index)
         try .decoder.seekFrame(ref .source, index)
         .refreshDeferredInfo()
-        try .planarDecoder.decodeFramePlanes(ref .source, target)
+        var problem: Swag.Error
+        catch .planarDecoder.decodeFramePlanes(ref .source, target) into problem
+        if not .hasPlanarFrames()
+        {
+            // The layout is refused, whatever the picture is worth.
+            try raiseDecodeError(problem)
+            return
+        }
+
+        try .settleFrame(problem, index)
     }
 
     // Decodes the picture that stands for `seconds` at the least cost: a clean decode point near it.
@@ -965,7 +1098,9 @@ impl Reader
         if .keyPictureDecoder and (try .keyPictureDecoder.seekKeyPicture(ref .source, seconds))
         {
             .refreshDeferredInfo()
-            try .decoder.decodeFrame(ref .source, ref result)
+            var problem: Swag.Error
+            catch .decoder.decodeFrame(ref .source, ref result) into problem
+            try raiseDecodeError(problem)
             return result
         }
 
@@ -1025,13 +1160,41 @@ impl Reader
         return result
     }
 
-    // Decodes frame `index` into `target`, reusing its pixel storage when it matches the stream geometry.
+    // Decodes frame `index` into `target`, reusing its pixel storage when it matches the size of the frame.
+    //
+    // `target` takes the size the picture is coded at, which can change from one frame to the next.
     //
     // Decoding frames in order never seeks and never rereads what it already read, so a player
     // costs one frame of memory and one frame of work per displayed frame, whatever the length
     // of the stream. Fails past the end of the stream, which is how the end of a stream with an
     // unknown frame count is reached. Failing to decode a damaged picture may leave
     // a matching destination partially written.
+    //
+    // A frame whose picture is damaged fails with the cause, and the frames that follow it fail up
+    // to the next one that decodes on its own. Decoding resumes there, or anywhere outside that
+    // range, on this same reader.
+    //
+    // A file cut in the middle of a group starts with frames whose references are not in it. The
+    // first picture that decodes on its own stands for them: [[Video.Reader.syncFrameAt]] of zero
+    // tells which one that is.
+    //
+    // ## Example
+    //
+    // ```swag
+    // var index = 0_u64
+    // while index < reader.frameCount()
+    // {
+    //     var problem: Swag.Error
+    //     catch reader.decodeFrameInto(ref frame, index) into problem
+    //     let next = reader.missingFramesAt(index).end
+    //     if next == index
+    //     {
+    //         try problem.raise()
+    //     }
+    //
+    //     index = Math.max(next, index + 1)
+    // }
+    // ```
     mtd decodeFrameInto(target: *Image, index: u64) fail
     {
         if not .decoder
@@ -1045,9 +1208,183 @@ impl Reader
             fail BadParameterError{"video frame index exceeds the stream frame count"}
         }
 
+        try .rejectMissing(index)
         try .decoder.seekFrame(ref .source, index)
         .refreshDeferredInfo()
-        try .decoder.decodeFrame(ref .source, target)
+        var problem: Swag.Error
+        catch .decoder.decodeFrame(ref .source, target) into problem
+        try .settleFrame(problem, index)
+    }
+
+    // Decodes the frame presented at `seconds` into `target`, without waiting for the index of the stream.
+    //
+    // A long transport stream has no index of its own: the reader opens its beginning and indexes the
+    // rest in the background. A frame past that part has no known rank, so
+    // [[Video.Reader.decodeFrameInto]] waits for everything before it to be read. This method finds
+    // the frame from the times around it instead, and reads a few megabytes wherever it lies. The
+    // position it returns is then provisional, and [[Video.Reader.resolvePosition]] makes it final later.
+    //
+    // In every other stream, and in the part already indexed, the result is the frame
+    // [[Video.Reader.frameAtTime]] returns, and its position is final. Negative times give the first
+    // frame, and times past the end the last one.
+    //
+    // A time is close to the wanted one, and not exact, past a break in the clock of the stream. A damaged
+    // frame fails as it does for [[Video.Reader.decodeFrameInto]]. When its position is provisional,
+    // [[Video.Reader.missingFramesAt]] does not record it.
+    mtd decodeFrameNear(target: *Image, seconds: f64)->FramePosition fail
+    {
+        var position: FramePosition
+        if try .seekProvisional(seconds, ref position)
+        {
+            var problem: Swag.Error
+            catch .decoder!.decodeFrame(ref .source, target) into problem
+            try raiseDecodeError(problem)
+            return position
+        }
+
+        try .decodeFrameInto(target, position.index)
+        return .finalPosition(position.index)
+    }
+
+    // Decodes the frame presented at `seconds` into `target` in the codec's own planar layout.
+    //
+    // See [[Video.Reader.decodeFrameNear]] for which frame that is and what the position means, and
+    // [[Video.Reader.decodeFramePlanesInto]] for the layout.
+    mtd decodeFramePlanesNear(target: *PlanarFrame, seconds: f64)->FramePosition fail
+    {
+        var position: FramePosition
+        if .hasPlanarFrames() and (try .seekProvisional(seconds, ref position))
+        {
+            var problem: Swag.Error
+            catch .planarDecoder!.decodeFramePlanes(ref .source, target) into problem
+            try raiseDecodeError(problem)
+            return position
+        }
+
+        position.index = .wantedFrame(seconds)
+        try .decodeFramePlanesInto(target, position.index)
+        return .finalPosition(position.index)
+    }
+
+    // Returns `position` with its final rank and time once the stream is indexed that far.
+    //
+    // Until then, the result is `position` itself, still provisional. A final position does not change
+    // any more. This method reads nothing and does not move the decoder, so a player can call it on
+    // each tick. Fails with the reason when the reader cannot index the stream up to the frame.
+    mtd const resolvePosition(position: FramePosition)->FramePosition fail
+    {
+        return position.isProvisional and .timeSeekDecoder ? try .timeSeekDecoder.resolvePosition(position) : position
+    }
+
+    // Seeks to a time that no rank stands for yet. Otherwise, `position` receives the rank to decode.
+    private mtd seekProvisional(seconds: f64, position: *FramePosition)->bool fail
+    {
+        if not .decoder
+        {
+            fail BadParameterError{"video reader has no open stream"}
+        }
+
+        if .timeSeekDecoder and seconds > 0
+        {
+            if try .timeSeekDecoder.seekTime(ref .source, seconds, position)
+            {
+                return true
+            }
+
+            .refreshDeferredInfo()
+        }
+
+        position.index = .wantedFrame(seconds)
+        return false
+    }
+
+    private mtd const wantedFrame(seconds: f64)->u64
+    {
+        let index = .frameAtTime(seconds)
+        let count = .frameCount()
+        return count ? Math.min(index, count - 1) : index
+    }
+
+    private mtd const finalPosition(index: u64)->FramePosition => {index: index, seconds: .frameTimestamp(index)}
+
+    // Returns the range of frames around `index` that are known to have no picture.
+    //
+    // [[Video.Reader.decodeFrameInto]] and [[Video.Reader.decodeFramePlanesInto]] record a range
+    // when a frame turns out to be damaged. It reaches up to the next frame that a clean decode
+    // can show, and grows when that one is damaged too. Frames nobody asked for are not in it, so a
+    // damaged part that no decode has met is not known yet.
+    //
+    // `end` is the frame to go on with, and the frame count when none is left. For a frame that is
+    // not known to be missing, the range is empty and both its bounds are `index`. A failure that
+    // leaves it so is not about the picture, and the reader has nowhere to go on: it was closed or
+    // cancelled, or the container cannot be read further.
+    // [[Video.Reader.frameTimestamp]] converts the bounds to a time range. A range that reaches the
+    // frame count lasts to the end of the stream.
+    mtd const missingFramesAt(index: u64)->FrameRange
+    {
+        for range in .missingFrames where range.first <= index and index < range.end
+        {
+            return range
+        }
+
+        return {index, index}
+    }
+
+    private mtd const rejectMissing(index: u64) fail
+    {
+        if not .missingFramesAt(index).isEmpty()
+        {
+            fail InvalidFormatError{"video frame is damaged or predicts from a damaged one"}
+        }
+    }
+
+    // Records the frames that a decoding error takes with it, and raises that error.
+    private mtd settleFrame(problem: Swag.Error, index: u64) fail
+    {
+        // A stream without a frame count ends by failing, and that is not a damaged picture.
+        let cause     = problem.value()
+        let isCounted = .deferred != null or .frameCount() != 0
+        if cause is LostPictureError
+        {
+            .addMissing({index, index + 1})
+        }
+        else if isCounted and (cause is InvalidFormatError or cause is UnsupportedFormatError or cause is OverflowError)
+        {
+            .addMissing({index, Math.max(.syncFrameAt(index + 1), index + 1)})
+        }
+
+        try raiseDecodeError(problem)
+    }
+
+    // Raises the error of a decode, if any, with a type that callers know.
+    private func raiseDecodeError(problem: Swag.Error) fail
+    {
+        if problem.value() is LostPictureError
+        {
+            fail InvalidFormatError{"video frame has no picture in the stream"}
+        }
+
+        try problem.raise()
+    }
+
+    // Adds a range to the missing ones, and joins those it touches.
+    private mtd addMissing(range: FrameRange)
+    {
+        var added = range
+        var at    = 0_u64
+        while at < .missingFrames.count and .missingFrames[at].end < added.first
+        {
+            at += 1
+        }
+
+        while at < .missingFrames.count and .missingFrames[at].first <= added.end
+        {
+            added.first = Math.min(added.first, .missingFrames[at].first)
+            added.end   = Math.max(added.end, .missingFrames[at].end)
+            .missingFrames.removeAtOrdered(at)
+        }
+
+        .missingFrames.insertAt(at, added)
     }
 
     private mtd refreshDeferredInfo()

@@ -17,6 +17,32 @@ struct AnnexBNal
     size:    u64     // Payload bytes before any trailing zeros.
 }
 
+// The units of an indexed stream that no sample keeps, because their slice headers are damaged.
+//
+// Which picture they belonged to is unknown. The sample before them ends where they start: when they
+// were part of it, it lacks slices and its decode says so.
+struct AnnexBGap
+{
+    start: u64     // First byte left out.
+    end:   u64     // First byte after them, or zero when nothing is left out.
+}
+
+impl AnnexBGap
+{
+    mtd const isEmpty()->bool => not .end
+
+    // Leaves `unit` out, together with everything since the first unit left out.
+    mtd add(unit: AnnexBNal)
+    {
+        if .isEmpty()
+        {
+            .start = unit.start
+        }
+
+        .end = unit.payload + unit.size
+    }
+}
+
 // A parameter set that takes effect at one sample of a start-code-delimited stream.
 struct AnnexPictureSet
 {

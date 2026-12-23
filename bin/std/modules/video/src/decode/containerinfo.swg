@@ -52,6 +52,15 @@ struct ChapterInfo
         language:     String     // Language of `title`, or empty when unspecified.
         isHidden:     bool       // The chapter is not meant to be listed.
         isEnabled:    bool       // The chapter is meant to be played.
+
+        // Its list states an order of play: the enabled chapters of the first level play as listed, and the
+        // rest of the file does not. The reader presents the default list that way unless
+        // [[Video.Reader.open]] was asked for the stored order.
+        isOrdered: bool
+
+        // The chapter plays another file, which this reader does not open. It is listed where it would
+        // play, and lasts no time.
+        isElsewhere: bool
     }
 }
 
@@ -126,6 +135,12 @@ internal impl ContainerInfo
                 following[depth] = Swag.F64.Inf
             }
 
+            // Its times would be those of another file.
+            if chapter.isElsewhere
+            {
+                continue
+            }
+
             if chapter.endSeconds < 0
             {
                 chapter.endSeconds = following[chapter.depth]
@@ -134,17 +149,32 @@ internal impl ContainerInfo
             following[chapter.depth] = chapter.startSeconds
         }
 
-        var enclosing: [MaxChapterDepth + 1] f64
+        var enclosing, reached: [MaxChapterDepth + 1] f64
+        var edition: u32
         enclosing[0] = mediaEnd
         for ref chapter in .chapters
         {
+            if chapter.edition != edition
+            {
+                edition    = chapter.edition
+                reached[0] = 0
+            }
+
+            if chapter.isElsewhere
+            {
+                chapter.startSeconds = reached[chapter.depth]
+                chapter.endSeconds   = reached[chapter.depth]
+            }
+
             if chapter.endSeconds == Swag.F64.Inf
             {
                 chapter.endSeconds = enclosing[chapter.depth]
             }
 
-            chapter.endSeconds = Math.max(chapter.endSeconds, chapter.startSeconds)
+            chapter.endSeconds           = Math.max(chapter.endSeconds, chapter.startSeconds)
             enclosing[chapter.depth + 1] = chapter.endSeconds
+            reached[chapter.depth]       = chapter.endSeconds
+            reached[chapter.depth + 1]   = chapter.startSeconds
         }
     }
 }

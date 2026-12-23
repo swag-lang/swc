@@ -19,6 +19,8 @@ enum TypeKind: u8
     Sampler
     SampledImage
     Function
+    AccelerationStructure
+    RayQuery
 }
 
 // Marks an absent location, built-in or index in the decoded tables.
@@ -37,6 +39,7 @@ struct MemberInfo
     component:     u32
     flat:          bool
     noPerspective: bool
+    perPrimitive:  bool     // An output of a mesh shader, or an input of a fragment shader, that each primitive gives once.
 }
 
 // A decoded SPIR-V type.
@@ -48,18 +51,15 @@ struct MemberInfo
 struct TypeInfo
 {
     kind:         TypeKind
-    signed:       bool     // Signed integer.
-    bits:         u32      // Width of a scalar in bits.
-    words:        u32      // Size in words of the register layout.
-    count:        u32      // Components, columns, array length or member count.
+    signed:       bool              // Signed integer.
+    bits:         u32               // Width of a scalar in bits.
+    words:        u32               // Size in words of the register layout.
+    count:        u32               // Components, columns, array length or member count.
     elem:         u32 = NoValue     // Element type of a vector, matrix, array, or pointee type of a pointer.
-    first:        u32      // First member in the member table for a struct.
-    storage:      u32      // Storage class of a pointer.
-    arrayStride:  u32      // Byte stride of an array element in the explicit layout.
-    rowMajor:     bool     // Matrix decoration of the type when it is a matrix.
-    matrixStride: u32
-    contiguous:   bool     // The explicit layout equals the register layout.
-    block:        bool     // Struct decorated `Block` or `BufferBlock`.
+    first:        u32               // First member in the member table for a struct.
+    storage:      SpvStorage        // Storage class of a pointer.
+    arrayStride:  u32               // Byte stride of an array element in the explicit layout.
+    elemBytes:    u32 = 4           // Bytes of a component of a scalar, vector or matrix in the explicit layout.
     imageDim:     u32
     imageDepth:   u32
     imageArrayed: u32
@@ -76,6 +76,7 @@ enum ResourceKind: u8
     Image      // Sampled or storage image.
     Sampler
     SampledImage     // A combined image sampler.
+    AccelerationStructure
 }
 
 // A descriptor variable of the module.
@@ -88,7 +89,7 @@ struct ResourceVar
     type:     u32      // Pointee type of the variable.
     arrayed:  bool     // The variable is an array of descriptors.
     writable: bool
-    storage:  u32     // Storage class of the variable.
+    storage:  SpvStorage     // Storage class of the variable.
 }
 
 // Stage of an entry point.
@@ -97,6 +98,8 @@ public enum Stage
     Vertex       // Vertex shader.
     Fragment     // Fragment shader.
     Compute      // Compute shader.
+    Task         // Task shader, which launches mesh shader workgroups.
+    Mesh         // Mesh shader.
 }
 
 // One scalar or vector leaf of the interface of an entry point.
@@ -111,12 +114,17 @@ struct InterfaceLeaf
     location:      u32 = NoValue
     component:     u32
     builtIn:       u32 = NoValue
-    isFloat:       bool
     kind:          ComponentKind
     flat:          bool
     noPerspective: bool
     centroid:      bool
     perSample:     bool
+    perPrimitive:  bool
+
+    // Only for an output of a mesh shader, whose `slot` is its first word for element zero in the
+    // workgroup memory.
+    stride:  u32      // Words from an element to the next.
+    written: bool     // Some instruction writes it.
 }
 
 // Type of the components of an interface variable.
@@ -146,18 +154,20 @@ public struct InterfaceVariable
         noPerspective: bool     // Interpolated linearly in window space, without perspective correction.
         centroid:      bool     // Interpolated inside the covered area of the pixel.
         perSample:     bool     // Interpolated at each sample, which makes the shader run once per sample.
+        perPrimitive:  bool     // Given once for each primitive by a mesh shader; `flat` is set too.
     }
 }
 
 // Kind of a descriptor that a shader reads or writes.
 public enum DescriptorKind
 {
-    UniformBuffer            // Uniform buffer block.
-    StorageBuffer            // Storage buffer block.
-    SampledImage             // Image that is sampled or fetched, without a sampler.
-    StorageImage             // Image that is read and written without a sampler.
-    Sampler                  // Sampler state.
-    CombinedImageSampler     // Image and sampler bound together.
+    UniformBuffer             // Uniform buffer block.
+    StorageBuffer             // Storage buffer block.
+    SampledImage              // Image that is sampled or fetched, without a sampler.
+    StorageImage              // Image that is read and written without a sampler.
+    Sampler                   // Sampler state.
+    CombinedImageSampler      // Image and sampler bound together.
+    AccelerationStructure     // Top level acceleration structure that ray queries trace.
 }
 
 // Dimensionality of an image descriptor.
@@ -200,7 +210,7 @@ public struct EntryPoint
     {
         name:               String                        // Name of the entry point.
         stage:              Stage                         // Stage of the entry point.
-        localSize:          [3] u32                       // Workgroup size of a compute entry point, `1` otherwise.
+        localSize:          [3] u32                       // Workgroup size of a compute, task or mesh entry point, `1` otherwise.
         depthReplacing:     bool                          // A fragment shader that writes `FragDepth`.
         earlyFragmentTests: bool                          // The fragment shader asks for early depth and stencil tests.
         originUpperLeft:    bool                          // Fragment coordinates have their origin at the upper left.
@@ -216,18 +226,21 @@ public struct EntryPoint
         inputs:             Array!{InterfaceVariable}     // Inputs, sorted by location then component.
         outputs:            Array!{InterfaceVariable}     // Outputs, sorted by location then component.
         descriptors:        Array!{DescriptorBinding}     // Descriptors the entry point uses, in declaration order.
+        meshTopology:       MeshTopology                  // Primitives a mesh entry point emits.
+        maxVertices:        u32                           // Vertices a workgroup of a mesh entry point emits at most.
+        maxPrimitives:      u32                           // Primitives a workgroup of a mesh entry point emits at most.
+        writesPrimitiveId:  bool                          // The mesh shader writes `PrimitiveId`.
     }
 
-    id:       u32
     function: u32     // Index of the entry function.
     leaves:   Array!{InterfaceLeaf}
+    payload:  MeshPayload     // The payload of a task or mesh entry point.
 }
 
 // Describes a function of the decoded program.
 struct FunctionInfo
 {
-    id:         u32
-    entryPc:    u32
+    entryPc:    u32     // Position of its first instruction in the code.
     returnType: u32
     params:     Array!{u32}     // Slots of the parameters.
     paramWords: Array!{u32}

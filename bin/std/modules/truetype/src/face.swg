@@ -28,18 +28,19 @@ public struct FaceMetadata
 {
     public
     {
-        familyName:            String           // Family name, using the same name records as [[TrueType.Face.familyNameAt]].
-        styleName:             String           // Legacy subfamily name such as `Regular`, `Light`, or `Bold Italic`.
-        typographicFamilyName: String           // Preferred family name (name ID 16), falling back to `familyName`.
-        typographicStyleName:  String           // Preferred subfamily name (name ID 17), falling back to `styleName`.
-        weight:                u16  = 400       // Weight from the font, or 400/700 when only regular/bold traits are available.
-        widthClass:            u16  = 5         // Width class from 1 (ultra-condensed) to 9 (ultra-expanded); 5 is normal.
-        embedding:             u16              // Embedding permission bits of the OS/2 `fsType`, as written; zero is installable, or a face without OS/2.
-        style:                 StyleFlag        // Bold and italic traits declared by the style tables or subfamily name.
-        isFixedPitch:          bool = false     // True when the `post` table declares a nonzero fixed-pitch value.
-        italicAngle:           s32  = 0         // Signed 16.16 degrees from `post`; divide by 65536 to obtain degrees.
-        underlinePosition:     s16  = 0         // Underline center relative to the baseline, in design units.
-        underlineThickness:    s16  = 0         // Recommended underline thickness in design units.
+        familyName:            String             // Family name, using the same name records as [[TrueType.Face.familyNameAt]].
+        styleName:             String             // Legacy subfamily name such as `Regular`, `Light`, or `Bold Italic`.
+        typographicFamilyName: String             // Preferred family name (name ID 16), falling back to `familyName`.
+        typographicStyleName:  String             // Preferred subfamily name (name ID 17), falling back to `styleName`.
+        localizedFamilyNames:  Array!{String}     // Family names in other languages, from Windows name records, without the two above.
+        weight:                u16  = 400         // Weight from the font, or 400/700 when only regular/bold traits are available.
+        widthClass:            u16  = 5           // Width class from 1 (ultra-condensed) to 9 (ultra-expanded); 5 is normal.
+        embedding:             u16                // Embedding permission bits of the OS/2 `fsType`, as written; zero is installable, or a face without OS/2.
+        style:                 StyleFlag          // Bold and italic traits declared by the style tables or subfamily name.
+        isFixedPitch:          bool = false       // True when the `post` table declares a nonzero fixed-pitch value.
+        italicAngle:           s32  = 0           // Signed 16.16 degrees from `post`; divide by 65536 to obtain degrees.
+        underlinePosition:     s16  = 0           // Underline center relative to the baseline, in design units.
+        underlineThickness:    s16  = 0           // Recommended underline thickness in design units.
     }
 }
 
@@ -439,6 +440,20 @@ public impl Face
     // ```
     func metadataAt(bytes: [..] const u8, faceIndex: u32)->FaceMetadata fail => try metadataIn(bytes, faceIndex)
 
+    // Reads the metadata of every face in a font file, in face order.
+    //
+    // Reads only the tables that [[TrueType.Face.metadataAt]] needs, so a catalog can inspect large
+    // files at little cost. A WOFF1 file is read and expanded whole. The results are those of
+    // [[TrueType.Face.metadataAt]] on the bytes of the file. A file error, or an error in any face, fails.
+    //
+    // ```swag
+    // for metadata, index in try TrueType.Face.readFileMetadata("family.ttc")
+    // {
+    //     Swag.print(index, ": ", metadata.familyName.toString(), "\n")
+    // }
+    // ```
+    func readFileMetadata(fileName: string)->Array!{FaceMetadata} fail => try readFileMetadataIn(fileName)
+
     // Reads optional identity, description, and license records without loading glyphs.
     //
     // The container and zero-based `faceIndex` follow [[TrueType.Face.metadataAt]].
@@ -817,6 +832,18 @@ public impl Face
     // the multi-channel field in RGB and a true signed distance in alpha; the
     // bitmap reports [[TrueType.PixelMode.Rgba]].
     mtd renderGlyphMsdf(spread: u32 = 8) fail => try renderCurrentOutlineMsdf(ref .glyph, spread)
+
+    // Returns the extent of the bitmap [[TrueType.Face.renderGlyphMsdf]] would produce.
+    //
+    // `left` and `top` are the bearings the rendering would store in the slot, in pixels. A glyph
+    // with nothing to draw has a zero size. The slot keeps its outline and its bitmap is emptied.
+    // The distances, which are nearly all the cost of a rendering, are not evaluated: a layout can
+    // measure the glyphs of a text long before it draws them.
+    mtd measureGlyphMsdf(spread: u32 = 8)->{left, top: s32, width, rows: u32} fail
+    {
+        let frame = try measureCurrentOutlineMsdf(ref .glyph, spread)
+        return {frame.left, frame.top, cast(u32, frame.width), cast(u32, frame.rows)}
+    }
 }
 
 func lookupKerningDesignUnits(faceData: *const FaceImpl, leftGlyph, rightGlyph: u32)->s16

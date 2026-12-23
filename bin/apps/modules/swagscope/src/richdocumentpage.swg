@@ -12,6 +12,7 @@ struct RichDocumentPage!{T}
     services:  Viewer.HostServices
     view:      maybe *HtmlView
     outline:   maybe *DocumentOutline
+    search:    Viewers.Html.PageSearch
     openLinks: bool
 
     // The reader's own commands: a prefix naming them, and the callback that lists them for the lens.
@@ -53,25 +54,31 @@ impl IWnd for RichDocumentPage
             return
         }
 
-        with .view = HtmlView.createText(me, .document.html, .styleFor(ref .document))
+        // The document opens in a view already at its place, which lays its first screens out once.
+        let margin = .themeMetrics().floating_Inset
+        with .view = HtmlView.createText(me, "", .styleFor(ref .document), progressive: true)
         {
-            .dockStyle = .Center
+            .dockStyle   = .Center
+            .margin      = {margin, 0, margin, 0}
+            .linkHandler = me.linkHandler
         }
 
-        let margin = .themeMetrics().floating_Inset
-        .view.margin      = {margin, 0, margin, 0}
-        .view.linkHandler = .linkHandler
+        .status.hide()
+        .applyLayout()
+        .view.setText(.document.html)
         if .openLinks
         {
             .view.sigLinkActivated += func|page = me|(_, url)
             {
-                page.sendCommandEvent(ViewerCommands.OpenLink, [Format.toString("--url=%", url).toString()])
+                page.sendCommand!{LinkOptions}(ViewerCommands.OpenLink, {url: url})
             }
         }
 
+        // A long document opens on its beginning; its end tells the host the reading is complete.
+        .view.sigDocumentChanged += func|page = me|(_) { page.services.loadingChanged(page) }
+
+        .search.view = .view
         .outline?.bindHtml(.view)
-        .status.hide()
-        .applyLayout()
         .services.showDetails(me, .document.details())
         .services.loadingChanged(me)
     }
@@ -133,7 +140,12 @@ impl RichDocumentPage
 
         result.applyLayout()
         result.load.start(host.fileName(), ref T.load, result)
-        host.setLifecycle(Viewer.loadLifecycle(result))
+
+        host.setSearch(result.search.api())
+
+        var lifecycle = Viewer.loadLifecycle(result)
+        lifecycle.isLoading = func|page = result|()->bool => page.load.isPending() or (page.view != null and page.view.isLoading())
+        host.setLifecycle(lifecycle)
         return result
     }
 }

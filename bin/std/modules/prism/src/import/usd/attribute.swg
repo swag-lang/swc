@@ -111,6 +111,33 @@ impl Property
         return result
     }
 
+    // Returns what `numbersAt` does in single precision, without a detour for a value that no other
+    // sample blends with.
+    mtd const floatsAt(code: f64)->Array!{f32}
+    {
+        var result: #returntype
+        let value = .valueAt(code)
+        if value == null
+        {
+            return result
+        }
+
+        let before = .sampleCount() ? .sampleBefore(code) : 0
+        if before + 1 >= .sampleCount() or code <= .samples.times[before] or .holds(before)
+        {
+            return value.floats()
+        }
+
+        let numbers = .numbersAt(code)
+        result.reserve(numbers.count)
+        for number in numbers
+        {
+            result.add(cast(f32, number))
+        }
+
+        return result
+    }
+
     private mtd const sampleBefore(code: f64)->u64 => .samples.before(code)
 }
 

@@ -161,7 +161,7 @@ impl ViewerWindow
             {
                 .checked = index == workspace.active
                 .id      = TabCommands.Select
-                .arguments.add(Format.toString("--tab=%", index + 1))
+                .arguments.add(Format.toString("tab: %", index + 1))
             }
         }
     }
@@ -204,7 +204,7 @@ impl ViewerWindow
         {
         case TabCommands.Select:
             evt.help             = "Switch to the tab at the given position."
-            evt.argumentHelp     = "Use --tab with the tab number shown in the lens, starting at one."
+            evt.argumentHelp     = "Use tab: with the tab number shown in the lens, starting at one."
             evt.argumentType     = TabOptions
             evt.argumentRequired = true
             name                 = text.scene_SceneList

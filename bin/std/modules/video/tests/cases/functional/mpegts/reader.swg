@@ -449,6 +449,8 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
     retypeTrack(ref bytes, PicturePid, 0x02)
     requireOpenError(ref bytes, "MPEG transport stream program has no coded picture")
     retypeTrack(ref bytes, PicturePid, 0xEA)
+    requireOpenError(ref bytes, "MPEG transport stream program has no coded picture")
+    retypeTrack(ref bytes, PicturePid, 0x33)
     requireOpenError(ref bytes, "MPEG transport stream carries pictures in an unsupported video codec")
 
     // A track of private data leaves the sound, which memory streams do not expose but accept.
@@ -487,7 +489,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
 
     requireOpenError(ref bytes, "MPEG transport stream program is scrambled")
 
-    // Pictures in one codec and parameter sets of another size at the splice.
+    // Another program after the splice.
     bytes = fixtureBytes(TwoName)
     let other = fixtureBytes(AvcName)
     bytes.add(other.toSlice())
@@ -500,6 +502,89 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
     Swag.require(not Reader.tryDetectFormat(nothing.toSlice()))
     Memory.set(nothing.storage(), 0x47, nothing.count)
     Swag.require(not Reader.tryDetectFormat(nothing.toSlice()))
+}
+
+// Moves the packets of track `source` to the identifier `target`, in the program map too.
+func moveTrack(bytes: *Array!{u8}, source, target: u32)
+{
+    var at = 0_u64
+    while at < bytes.count
+    {
+        if pidOf(bytes.toSlice(), at) == source
+        {
+            bytes[at + 1] = cast(u8, (bytes[at + 1] & 0xE0) | (target >> 8))
+            bytes[at + 2] = cast(u8, target & 255)
+        }
+        else if pidOf(bytes.toSlice(), at) == ProgramMapPid
+        {
+            // The clock, then the first track, whose identifiers follow the section header.
+            let section = at + 5
+            let size    = 3 + (((cast(u64, bytes[section + 1]) & 15) << 8) | bytes[section + 2])
+            let info    = ((cast(u64, bytes[section + 10]) & 15) << 8) | bytes[section + 11]
+            for field in [section + 8, section + 13 + info] where pidOf(bytes.toSlice(), field - 1) == source
+            {
+                bytes[field]     = cast(u8, 0xE0 | (target >> 8))
+                bytes[field + 1] = cast(u8, target & 255)
+            }
+
+            let checksum = MpegTs.sectionChecksum(bytes.toSlice()[section until section + size - 4])
+            for index in 4_u64
+            {
+                bytes[section + size - 4 + index] = cast(u8, ((checksum >> (24 - 8 * cast(u32, index))) & 255))
+            }
+        }
+
+        at += Packet
+    }
+}
+
+// Two recordings joined end to end play one after the other, each at its own size, also when the
+// second one has its pictures in another track.
+#test
+{
+    const CodedName = "ffmpeg-ts-h264-gradual-refresh"
+    for entry in [{first: AvcName, second: CodedName, moves: false}, {first: CodedName, second: AvcName, moves: false},
+                  {first: AvcName, second: CodedName, moves: true}, {first: AvcName, second: AvcName, moves: true},
+                  {first: HevcName, second: "ffmpeg-ts-hevc-main10", moves: false},
+                  {first: "ffmpeg-ts-hevc-main10", second: HevcName, moves: true},
+                  {first: "generated-vc1-groups", second: "generated-vc1-fields-1", moves: false},
+                  {first: "generated-vc1-fields-1", second: "generated-vc1-groups", moves: true}]
+    {
+        let first  = fixtureBytes(entry.first)
+        var second = fixtureBytes(entry.second)
+        let still  = second
+        var before = expect Reader.openMemory("first.ts", first.toSlice())
+        var after  = expect Reader.openMemory("second.ts", still.toSlice())
+        let cut    = before.frameCount()
+        if entry.moves
+        {
+            moveTrack(ref second, PicturePid, 0x105)
+        }
+
+        var bytes = first
+        bytes.add(second.toSlice())
+        var reader = expect Reader.openMemory("joined.ts", bytes.toSlice())
+        let count  = reader.frameCount()
+        Swag.require(count == cut + after.frameCount())
+
+        var picture, expected: PlanarFrame
+        for index in count + 6
+        {
+            // Every picture in order, then some across the join.
+            let away = index < count ? 0 : (index - count) % Math.min(cut, count - cut)
+            let rank = index < count ? index : (index & 1 ? cut - 1 - away : cut + away)
+            expect reader.decodeFramePlanesInto(ref picture, rank)
+            expect (rank < cut ? ref before : ref after).decodeFramePlanesInto(ref expected, rank < cut ? rank : rank - cut)
+            Swag.require(picture.width == expected.width and picture.height == expected.height)
+            Swag.require(picture.luma.toSlice() == expected.luma.toSlice())
+            Swag.require(picture.chromaB.toSlice() == expected.chromaB.toSlice())
+        }
+
+        for rank in 1_u64 until count
+        {
+            Swag.require(reader.frameTimestamp(rank) > reader.frameTimestamp(rank - 1))
+        }
+    }
 }
 
 // Every prefix of a stream opens with fewer pictures or fails; none reads past its end.
@@ -517,5 +602,60 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
         }
 
         size += 401
+    }
+}
+
+// A stream with gradual refresh has one key picture. A decode that starts later, or after lost bytes,
+// shows the pictures that follow the end of the next refresh.
+#test
+{
+    const RefreshName = "ffmpeg-ts-h264-gradual-refresh"
+    let bytes = fixtureBytes(RefreshName)
+    var whole = expect Reader.openMemory("stream.ts", bytes.toSlice())
+    var originals: Array!{PlanarFrame}
+    originals.resize(whole.frameCount())
+    Swag.require(originals.count == 75)
+    for index in originals.count
+    {
+        expect whole.decodeFramePlanesInto(ref originals[index], index)
+    }
+
+    const Counts: [5] u64 = [43, 43, 44, 51, 60]
+    for form in Counts.count
+    {
+        var damaged: Array!{u8}
+        var first = 0_u64
+        switch form
+        {
+        case 0, 1:
+
+            // The program tables come before every few pictures.
+            damaged.add(bytes.toSlice()[packetOf(bytes.toSlice(), 0, 1 + form * 2) until bytes.count])
+            first = 32
+
+        default:
+            let at = packetOf(bytes.toSlice(), PicturePid, 10 + form * 25)
+            damaged.add(bytes.toSlice()[until at])
+            damaged.add(bytes.toSlice()[at + Packet until bytes.count])
+        }
+
+        var reader = expect Reader.openMemory("stream.ts", damaged.toSlice())
+        let count  = reader.frameCount()
+        Swag.require(count == Counts[form])
+        var last = 0_u64
+        for step in count * 2
+        {
+            let index = step < count ? step : count * 2 - 1 - step
+            let time  = reader.frameTimestamp(index) - reader.frameTimestamp(0)
+            let rank  = first + cast(u64, Math.round(time * 25))
+            var picture: PlanarFrame
+            expect reader.decodeFramePlanesInto(ref picture, index)
+            Swag.require(Slice.equals(picture.luma.toSlice(), originals[rank].luma.toSlice()))
+            Swag.require(Slice.equals(picture.chromaB.toSlice(), originals[rank].chromaB.toSlice()))
+            Swag.require(Slice.equals(picture.chromaR.toSlice(), originals[rank].chromaR.toSlice()))
+            last = Math.max(last, rank)
+        }
+
+        Swag.require(last == 74)
     }
 }

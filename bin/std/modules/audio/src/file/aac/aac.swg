@@ -1,5 +1,5 @@
 //! Format: MPEG-4 AAC in an Audio Data Transport Stream.
-//! Supported: Native `.aac` files: ADTS frames of Low Complexity audio, with or without the frame checksum, indexed by walking their headers. ID3 tags and damaged bytes between frames are skipped.
+//! Supported: Native `.aac` files: ADTS frames of Low Complexity and HE-AAC audio, with or without the frame checksum, indexed by walking their headers. ID3 tags and damaged bytes between frames are skipped.
 //! Not supported: Audio Data Interchange Format, profiles other than Low Complexity, and writing ADTS.
 //! Role: This file owns ADTS traversal, the decoder configuration it implies, and the streamed packet sound it builds.
 //
@@ -70,12 +70,12 @@ private func readAdtsHeader(bytes: [..] const u8)->AdtsHeader fail
     result.sampleRate = AdtsRates[cast(u64, result.rateIndex)]
 
     result.channelIndex = (cast(u32, (bytes[2] & 1)) << 2) | (cast(u32, (bytes[3] >> 6)) & 3)
-    if not result.channelIndex or result.channelIndex > 6
+    if not result.channelIndex
     {
-        fail UnsupportedFormatError{"audio decoder supports AAC channel configurations 1 through 6"}
+        fail UnsupportedFormatError{"ADTS stream has no channel configuration, which is not supported"}
     }
 
-    result.channels = result.channelIndex
+    result.channels = configuredChannels(result.channelIndex)
 
     result.frameBytes = (cast(u64, (bytes[3] & 3)) << 11) | (cast(u64, bytes[4]) << 3) | (cast(u64, bytes[5]) >> 5)
     result.blocks     = (cast(u32, bytes[6]) & 3) + 1

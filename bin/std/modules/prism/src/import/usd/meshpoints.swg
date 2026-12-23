@@ -6,6 +6,11 @@ using Core, Core.Math
 private const MaxFramePoints  = 8_000_000_u64
 private const MaxFrameWeights = 4_000_000_u64
 
+// Vertices that the targets of a prim drawn with more of them than it has points can hold.
+private const MaxTargetVertices = 32_000_000_u64
+
+const AnimatedPointsFeature = "UsdGeomPointBased.points.timeSamples"
+
 // Offsets of a mesh at full weight, over the points and corners it is drawn with.
 struct PointTarget
 {
@@ -22,39 +27,74 @@ struct PointFrames
     clip:    AnimationSampler            // Weights of the targets in time: one at its own time, zero at the others.
 }
 
-// Reads the samples of the points of the mesh `prim`, built at `points`. Between two samples points
+// Reads the samples of the points of the prim `prim`, built at `points`. Between two samples points
 // move straight, as weights that cross do. Empty for a mesh that does not move, or that is listed
 // as ignored: one whose faces change, or that has too many samples to keep.
-func readFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3)->PointFrames fail
+//
+// The attributes `shaping` give a frame at each of their samples too, even where the points stay.
+func readFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3, shaping: Array!{*const Property} = {})->PointFrames fail
 {
-    const Feature = "UsdGeomPointBased.points.timeSamples"
     var result: #returntype
-    let element  = ref builder.stage.prims[prim]
-    let property = element.property("points")
-    let count    = property == null ? 0_u64 : property.sampleCount()
-    if count < 2
+    let element = ref builder.stage.prims[prim]
+    var inputs: Array!{*const Property}
+    if let property = element.property("points") where property.sampleCount() > 1
+    {
+        inputs.add(property)
+    }
+
+    // Values of the shaping attributes that change, for the mesh as built.
+    let firstShaping = inputs.count
+    var rest: Array!{Array!{f32}}
+    for property in shaping where property.varies()
+    {
+        inputs.add(property)
+        rest.add(property.floatsAt(builder.timeStart))
+    }
+
+    if inputs.isEmpty()
     {
         return result
     }
 
-    for name in ["faceVertexCounts", "faceVertexIndices"]
+    let feature = firstShaping ? String.from(AnimatedPointsFeature) : Format.toString("UsdGeom%.%.timeSamples", element.typeName, inputs[0].name)
+    var codes: Array!{f64}
+    for input in inputs
+    {
+        codes.add(input.samples.times[0 until input.sampleCount()])
+    }
+
+    if inputs.count > 1
+    {
+        codes.sort()
+    }
+
+    var count = 0_u64
+    for code, index in codes where index == 0 or code != codes[index - 1]
+    {
+        codes[count] = code
+        count        += 1
+    }
+
+    codes.resize(count)
+
+    for name in ["faceVertexCounts", "faceVertexIndices", "surfaceFaceVertexIndices", "tetVertexIndices", "curveVertexCounts", "uKnots", "vKnots"]
     {
         if let faces = element.property(name) where faces.sampleCount() > 1
         {
-            builder.ignore(Feature)
+            builder.ignore(feature)
             return result
         }
     }
 
     if count > MaxFramePoints / points.count
     {
-        builder.ignore(Feature)
+        builder.ignore(feature)
         return result
     }
 
     let path = builder.stage.pathOf(prim)
     var targets: Array!{u32}     // One more than the target of each time, zero for the mesh as built.
-    for code in property!.samples.times.toSlice()[to count - 1]
+    for code in codes
     {
         try checkImportCancellation("USD")
 
@@ -68,11 +108,17 @@ func readFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3)->
         var offsets = try pointsOf(element, path, code)
         if offsets.count != points.count
         {
-            builder.ignore(Feature)
+            builder.ignore(feature)
             return {}
         }
 
         var isMoved: bool
+        for values, index in rest
+        {
+            let current = inputs[firstShaping + index].floatsAt(code)
+            isMoved = isMoved or not Slice.equals(current.toSlice(), values.toSlice())
+        }
+
         for ref offset, point in offsets
         {
             deref offset = deref offset - points[point]
@@ -91,7 +137,7 @@ func readFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3)->
 
     if result.codes.count > MaxFrameWeights / Math.max(targets.count, 1_u64)
     {
-        builder.ignore(Feature)
+        builder.ignore(feature)
         return {}
     }
 
@@ -100,6 +146,34 @@ func readFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3)->
     for target, key in targets where target != 0
     {
         result.clip.values[key * result.codes.count + target - 1] = 1
+    }
+
+    return result
+}
+
+// Reads the frames of `prim`, of which each target takes `vertexCount` vertices.
+func readFramesOf(builder: *SceneBuilder, prim: u32, points: [..] const Vector3, vertexCount: u64, shaping: Array!{*const Property} = {})->PointFrames fail
+{
+    let result = try readFrames(builder, prim, points, shaping)
+    if result.codes.count > MaxTargetVertices / Math.max(vertexCount, 1_u64)
+    {
+        builder.ignore(AnimatedPointsFeature)
+        return {}
+    }
+
+    return result
+}
+
+// Returns the target that brings a primitive from `positions` and `normals` to those of `goal`,
+// which has the same vertices.
+func targetTo(positions, normals, goalPositions, goalNormals: [..] const Vector3)->MorphTarget
+{
+    Swag.assert(goalPositions.count == positions.count and goalNormals.count == normals.count)
+    var result: #returntype
+    for position, vertex in positions
+    {
+        result.positions.add(goalPositions[vertex] - position)
+        result.normals.add(goalNormals[vertex] - normals[vertex])
     }
 
     return result

@@ -115,7 +115,8 @@ impl Frame
     }
 }
 
-private func reduceRow(target: [*] u8, source: [*] const u16, width: u64, shift: u32)
+// Writes one row of samples as bytes, without their `shift` lowest bits, rounded.
+func reduceRow(target: [*] u8, source: [*] const u16, width: u64, shift: u32)
 {
     let rounding = cast(u16, 1_u32 << (shift - 1))
     let packed   = Simd.splat(rounding)

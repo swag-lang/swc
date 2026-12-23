@@ -29,7 +29,7 @@ using Core, Pixel
 // [[Gui.Lens.NameResolution]] reads it. The words that follow are its argument tokens; for a command
 // that declares its options they may be written `name:value`, as bare values, as a bool name or with
 // a shortened option name, as [[Gui.Lens.ArgumentResolution]] reads them, and the line spells them
-// as `--name=value`. Tokens are split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
+// as `name: value`. Tokens are split by [[Core.CommandLine.tokenize]], and Enter runs it through [[Gui.Lens.View.runCommand]],
 // the route MCP uses. The lens shows the command, its argument help and the examples of the
 // window, and `>` alone lists the command lines run last. A line that runs lists in faint type the
 // options it can still be given, such as `[column:u32] [descending]`. From a search, `Tab` writes
@@ -115,8 +115,8 @@ struct View
     segment:           u64     // Segment the keys chose in the chosen row of an inline section, by index into its entries.
     inlineChoices:     Array!{InlineChoice}
     aboutTitleWidth:   f32             // Widest title among the rows that can show a description.
-    escapeFont:        maybe *Font     // Font of the faint words of the input band, or null until it is measured again.
-    escapeWidth:       f32             // Width of the Escape label set in `escapeFont`.
+    escapeWidth:       f32             // Width of the key that closes the lens, or zero until it is measured again.
+    foundCommand:      bool            // Whether the help page on screen is that of the one command a search found.
 }
 
 internal struct InlineChoice
@@ -237,13 +237,11 @@ impl IWnd for View
         paintFloatingShadow(me, painter, body, metrics.corner_Floating)
         paintFloatingGround(me, painter, body, metrics.corner_Floating)
 
-        // The input band: the query is the edit box; the faint name of the key that closes the
-        // lens stands at its end.
-        let escape = .escapeLabel()
-        let small  = escape.font
-        let escKey = strings().key_Escape
-        let escX   = body.right() - metrics.lens_TextInset - escape.width
-        discard paintTextLine(painter, escX, body.y + metrics.lens_InputHeight * 0.5, escKey, small, colors.faintText)
+        // The input band: the query is the edit box; the key that closes the lens stands
+        // at its end.
+        let small = .theme().createDefaultFont(metrics.defaultFontSize)
+        let escX  = body.right() - metrics.lens_TextInset - .escapeRoom()
+        paintKeyCaps(me, painter, escX, body.y + metrics.lens_InputHeight * 0.5, LensCloseKey)
         painter.fillRect(Math.Rectangle{body.x, body.y + metrics.lens_InputHeight, body.width, metrics.separator_HairlineSize}, colors.line)
 
         .paintNotice(painter, body)
@@ -415,7 +413,7 @@ impl IWnd for View
         // The Escape label is set in the font of the theme, in the words of the language.
         if evt.kind == .ThemeChanged or evt.kind == .LanguageChanged
         {
-            .escapeFont = null
+            .escapeWidth = 0
         }
 
         if (evt.kind == .ThemeChanged or evt.kind == .LanguageChanged) and .isLocallyVisible()
@@ -824,10 +822,10 @@ impl View
 
                 if state.updatedFields.has(.Shortcut)
                 {
-                    .detail = state.shortcut
+                    .shortcut = state.shortcut
                 }
 
-                // A row that cannot run says why instead of the key that would run it.
+                // A row that cannot run says why; its key stays at the end of the row.
                 if .disabled and state.updatedFields.has(.Reason)
                 {
                     .detail     = state.reason
@@ -844,7 +842,7 @@ impl View
     {
         .updateBackdrop()
         .returnFocus = .focusedWindow()
-        .escapeFont  = null
+        .escapeWidth  = 0
         .input.setPlaceholder(strings().lens_Placeholder)
         .input.style.setFont(.theme().createDefaultFontFamily(.themeMetrics().lens_InputFontSize))
         .labelPaging()
@@ -933,6 +931,7 @@ impl View
         }
 
         .results.reset(split.rest, split.prefix)
+        .foundCommand = false
 
         // At rest the lens is a palette of the context and the commands chosen last; an
         // application that declares neither lists everything, as typing an empty query would.
@@ -972,7 +971,7 @@ impl View
             {
                 let title = strings().shortcuts_Open
                 let found = match(.results.folded, title)
-                if found.matched
+                if found.matched and found.score >= ClearMatchScore
                 {
                     let section    = .results.addSection(strings().lens_Application)
                     with let entry = section.addEntry(title, found)
@@ -991,7 +990,7 @@ impl View
             {
                 if let binding = shortcutOverride(overrides, entry.bindId)
                 {
-                    entry.detail = binding.key == .None ? String{} : Input.formatKeyShortcut(binding.modifiers, binding.key)
+                    entry.shortcut = binding.key == .None ? String{} : Input.formatKeyShortcut(binding.modifiers, binding.key)
                 }
             }
         }
@@ -999,6 +998,7 @@ impl View
         .updateNotice()
         .spreadConsoleChoices()
         .rankResults()
+        .openSoleCommand()
         .buildRows()
         .buildInlineChoices()
         .scroll = 0
@@ -1274,6 +1274,26 @@ impl View
         if entry.completesOption
         {
             discard .completeCommandLine()
+            return
+        }
+
+        // The page of a found command stands for the row a search would show, and runs as that row.
+        let page = .foundCommand and .rows[.chosen].section.page
+        if page and entry.target and entry.arguments.isEmpty()
+        {
+            let receiver = entry.target
+            let command  = entry.bindId
+            if keepOpen
+            {
+                receiver.sendCommandEvent(command)
+                .refresh()
+            }
+            else
+            {
+                .close()
+                receiver.sendCommandEvent(command)
+            }
+
             return
         }
 
@@ -1634,8 +1654,8 @@ private impl View
             // The help page of a command has no label: its command line opens it, over what it is for.
             if section.page
             {
-                .rows.add(Row{section, 0, y, metrics.lens_RowHeight})
-                y += metrics.lens_RowHeight + metrics.lens_RowInset * 0.5
+                .rows.add(Row{section, 0, y, metrics.lens_RowHeight + metrics.lens_RowInset})
+                y += metrics.lens_RowHeight + metrics.lens_RowInset
             }
             else
             {
@@ -1670,7 +1690,7 @@ private impl View
                 y += height
                 if not entry.about.isEmpty() and not entry.paint and not .isConsoleRow(entry)
                 {
-                    .aboutTitleWidth = Math.max(.aboutTitleWidth, Painter.measureString(entry.title, .entryTitleFont(entry)).width)
+                    .aboutTitleWidth = Math.max(.aboutTitleWidth, Painter.measureStringSnapped(entry.title, .entryTitleFont(entry), deviceScale: .deviceScale()))
                 }
             }
 
@@ -1834,26 +1854,23 @@ private impl View
         return {body.x, top, body.width, Math.max(available - paging, 0)}
     }
 
-    // Returns the font of the faint words of the input band and the width of the Escape label set
-    // in it. The input is placed again on every keystroke, where finding the font and measuring
-    // the label cost more than the rest of the layout, so both are kept until a change of theme or
-    // language, or the next opening, forgets them.
-    mtd escapeLabel()->{font: *Font, width: f32}
+    // Returns the width of the key that closes the lens. The input is placed again on every
+    // keystroke, so it is kept until a change of theme or language, or the next opening, forgets it.
+    mtd escapeRoom()->f32
     {
-        if not .escapeFont
+        if .escapeWidth == 0
         {
-            .escapeFont  = .theme().createDefaultFont(.themeMetrics().defaultFontSize)
-            .escapeWidth = Painter.measureString(strings().key_Escape, .escapeFont).width
+            .escapeWidth = keyCapsWidth(me, LensCloseKey)
         }
 
-        return {.escapeFont, .escapeWidth}
+        return .escapeWidth
     }
 
     mtd placeInput()
     {
         let metrics = .themeMetrics()
         let body    = .body()
-        let room    = body.width - 2 * metrics.lens_TextInset - .escapeLabel().width - metrics.hintLine_GroupGap
+        let room    = body.width - 2 * metrics.lens_TextInset - .escapeRoom() - metrics.hintLine_GroupGap
         .input.setPosition(Math.Rectangle{body.x + metrics.lens_TextInset, body.y, room, metrics.lens_InputHeight})
     }
 
@@ -2217,6 +2234,15 @@ private impl View
         return {font, Math.round(font.height * 1.4)}
     }
 
+    // Returns why the command line of the help page `section` cannot run. The text belongs to the
+    // section, which keeps it for the lines that borrow it.
+    mtd pageReason(section: *Section)->string
+    {
+        let entry = ref section.entries[0]
+        section.reason = entry.declined ? refusal(entry) : entry.detail
+        return section.reason
+    }
+
     // Returns the lines of the note of `section`, wrapped between the insets of the lens, then the
     // reason the command line of a help page cannot run. The lines borrow the section.
     internal mtd noteLines(section: *Section)->Array!{NoteLine}
@@ -2231,7 +2257,7 @@ private impl View
 
         if section.page and section.entries[0].disabled
         {
-            for line in wrapText(section.entries[0].detail, font, width)
+            for line in wrapText(.pageReason(section), font, width)
             {
                 result.add(NoteLine{text: line, reason: true})
             }
@@ -2248,13 +2274,15 @@ private impl View
     }
 
     // Paints the note of `section` from the left edge of the words of the lens, in the soft ink. The
-    // reason its command line cannot run is an error once arguments are typed, a hint before.
+    // reason its command cannot run now is a caution; what is wrong with the line typed is an error, and
+    // what it still needs a hint.
     mtd paintNoteRow(painter: *Painter, rect: Math.Rectangle, section: *Section)
     {
         let colors = .themeColors()
         let note   = .noteFont()
         let left   = rect.x + .themeMetrics().lens_TextInset
-        let reason = section.page and not section.entries[0].arguments.isEmpty() ? colors.critical : colors.faintText
+        let first  = ref section.entries[0]
+        let reason = first.declined ? colors.caution : (section.page and not first.arguments.isEmpty() ? colors.critical : colors.faintText)
         for line, index in .noteLines(section)
         {
             let centerY = rect.y + (cast(f32, index) + 0.5) * note.lineHeight
@@ -2276,7 +2304,7 @@ private impl View
         }
 
         // In the console, what a command is for stands under its name.
-        if .isConsoleRow(entry) and .rowNote(entry).count
+        if .isConsoleRow(entry) and not .rowNote(entry).isEmpty()
         {
             return Math.round(metrics.lens_RowHeight + .noteFont().lineHeight * 0.75)
         }
@@ -2293,6 +2321,7 @@ private impl View
     {
         let metrics = .themeMetrics()
         let font    = .argumentFont()
+        let scale   = .deviceScale()
         let width   = .body().width - 2 * metrics.lens_TextInset
         var names:  f32
         var values: f32
@@ -2300,12 +2329,12 @@ private impl View
         {
             if entry.argument == .Value
             {
-                values = Math.max(values, Painter.measureString(entry.title, font).width)
+                values = Math.max(values, Painter.measureStringSnapped(entry.title, font, deviceScale: scale))
                 continue
             }
 
-            names  = Math.max(names, Painter.measureString(entry.title, font).width)
-            values = Math.max(values, Painter.measureString(entry.detail, font).width)
+            names  = Math.max(names, Painter.measureStringSnapped(entry.title, font, deviceScale: scale))
+            values = Math.max(values, Painter.measureStringSnapped(entry.detail, font, deviceScale: scale))
         }
 
         let value = Math.min(Math.ceil(names), width * 0.35) + metrics.hintLine_GroupGap
@@ -2329,7 +2358,7 @@ private impl View
     }
 
     // Paints an argument of the typed command in the columns it shares with the others: its name,
-    // what it takes, and what it does. One the line gives already shows its value, and fades.
+    // what it takes, and what it does. One the line gives already shows its value in the ink of the text.
     mtd paintArgumentRow(painter: *Painter, rect: Math.Rectangle, section: *Section, entry: *const Entry, chosen: bool)
     {
         if chosen
@@ -2347,16 +2376,16 @@ private impl View
         let room    = columns.about - columns.value - metrics.hintLine_GroupGap
         if entry.argument == .Value
         {
-            discard paintTextLine(painter, left + columns.value, centerY, entry.title, mono, colors.text, room)
+            discard paintTextLine(painter, left + columns.value, centerY, entry.title, mono, colors.text, room, .deviceScale())
             return
         }
 
         let given = entry.argument == .Given
-        discard paintTextLine(painter, left, centerY, entry.title, mono, given ? colors.faintText : colors.arc, columns.value - metrics.hintLine_GroupGap)
-        discard paintTextLine(painter, left + columns.value, centerY, entry.detail, mono, given ? colors.text : colors.faintText, room)
+        discard paintTextLine(painter, left, centerY, entry.title, mono, colors.arc, columns.value - metrics.hintLine_GroupGap, .deviceScale())
+        discard paintTextLine(painter, left + columns.value, centerY, entry.detail, mono, given ? colors.text : colors.faintText, room, .deviceScale())
         for line, index in .argumentAbout(section, entry)
         {
-            discard paintTextLine(painter, left + columns.about, centerY + cast(f32, index) * note.lineHeight, line, note.font, given ? colors.faintText : colors.softText)
+            discard paintTextLine(painter, left + columns.about, centerY + cast(f32, index) * note.lineHeight, line, note.font, colors.softText)
         }
     }
 
@@ -2386,11 +2415,19 @@ private impl View
         let theme    = .theme()
         let left     = rect.x + metrics.lens_TextInset
         let right    = rect.right() - metrics.lens_TextInset
-        let small    = theme.createDefaultFont(metrics.defaultFontSize - 1)
-        let about    = section.page ? "" : .rowNote(entry)
+        let small    = theme.createDefaultFont(metrics.defaultFontSize)
+        let reason   = refusal(entry)
+        let about    = section.page ? String{} : .rowNote(entry)
         let half     = about.count ? .noteFont().lineHeight * 0.5 : 0
         let centerY  = rect.vertCenter() - half
         var trailing = right
+        if not entry.shortcut.isEmpty()
+        {
+            trailing -= keyCapsWidth(me, entry.shortcut)
+            paintKeyCaps(me, painter, trailing, centerY, entry.shortcut)
+            trailing -= metrics.hintLine_GroupGap
+        }
+
         if entry.checked
         {
             let check = "✓"
@@ -2399,8 +2436,8 @@ private impl View
             trailing -= metrics.hintLine_GroupGap
         }
 
-        // The reason a help page cannot run its line stands with its note.
-        if not entry.detail.isEmpty() and not (section.page and entry.disabled)
+        // Why a command cannot run stands under it, in the place of its help.
+        if not entry.detail.isEmpty() and not entry.disabled
         {
             let font  = entry.monoDetail ? theme.createDefaultFontFs(metrics.defaultFontSize - 2) : small
             let width = Math.min(Painter.measureString(entry.detail, font).width, (trailing - left) * 0.5)
@@ -2413,12 +2450,29 @@ private impl View
         let command = .consoleTitle(entry)
         let named   = not command.isEmpty()
         let text    = named ? command.toString() : entry.title.toString()
-        let size    = metrics.lens_RowFontSize
-        let font    = named or entry.monoTitle ? theme.createDefaultFontFs(section.page ? size + 1 : size - 1) : theme.createDefaultFont(size)
-        let fitted  = fitText(text, font, trailing - left)
-        let title   = fitted.toString()
-        let top     = font.opticalLineTop(centerY)
-        if not section.page and title == text
+        let size    = metrics.lens_RowFontSize + (section.page ? 4_u32 : 0_u32)
+        let mono    = named or entry.monoTitle
+        let quiet   = mono ? theme.createDefaultFontFs(size) : theme.createDefaultFont(size)
+        let strong  = mono ? theme.createDefaultFontFs(size, .Bold) : quiet
+
+        // The family of a command reads quietly, its own name strongly, its arguments plainly.
+        var words = commandWords(text)
+        if not mono
+        {
+            words.first = 0
+            words.last  = text.count
+        }
+
+        let ink    = entry.critical ? colors.critical : (entry.disabled ? colors.softText : colors.text)
+        let top    = strong.opticalLineTop(centerY)
+        let family = text[until words.first]
+        let own    = text[words.first until words.last]
+        let given  = text[words.last until text.count]
+        let scale  = .deviceScale()
+        let ownX   = left + Painter.measureStringSnapped(family, quiet, deviceScale: scale)
+        let givenX = ownX + Painter.measureStringSnapped(own, strong, deviceScale: scale)
+        painter.pushClippingRect(Math.Rectangle{left, rect.y, Math.max(trailing - left, 0), rect.height})
+        if not section.page
         {
             var found: Match
             var spans = entry.spans.toSlice()
@@ -2433,22 +2487,27 @@ private impl View
             let mark = entry.disabled ? fadeColor(colors.highlight, 0.4) : colors.highlight
             for span in spans where span.start < text.count and span.count <= text.count - span.start
             {
-                let before = Painter.measureString(text[until span.start], font).width
-                let after  = Painter.measureString(text[until span.start + span.count], font).width
-                painter.fillRect(Math.Rectangle{Math.round(left + before), top, Math.round(after - before), font.height}, mark)
+                let first = consoleOffset(text, words.first, words.last, span.start, quiet, strong, scale)
+                let last  = consoleOffset(text, words.first, words.last, span.start + span.count, quiet, strong, scale)
+                painter.fillRect(Math.Rectangle{left + first, top, last - first, strong.height}, mark)
             }
         }
 
-        let ink = entry.critical ? colors.critical : colors.text
-        painter.drawString(left, top, title, font, entry.disabled and not section.page ? colors.disabled : ink)
+        painter.drawString(left, top, family, quiet, colors.faintText)
+        painter.drawString(ownX, top, own, strong, ink)
+        painter.drawString(givenX, top, Painter.elideString(given, quiet, Math.max(trailing - givenX, 0), .deviceScale()), quiet, ink)
+        painter.popClippingRect()
         if not entry.signature.isEmpty()
         {
-            let start     = Painter.measureString(title, font).width + metrics.hintLine_KeyGap
-            let signature = fitText(entry.signature, font, trailing - left - start)
-            painter.drawString(left + start, top, signature, font, section.page ? colors.arc : colors.faintText)
+            let start = givenX + Painter.measureString(given, quiet).width + metrics.hintLine_KeyGap
+            if start < trailing
+            {
+                let signature = Painter.elideString(entry.signature, quiet, trailing - start, .deviceScale())
+                painter.drawString(start, top, signature, quiet, entry.disabled and (entry.declined or not section.page) ? colors.faintText : colors.arc)
+            }
         }
 
-        discard paintTextLine(painter, left, rect.vertCenter() + half, about, small, entry.disabled ? colors.disabled : colors.softText, right - left)
+        discard paintTextLine(painter, left, rect.vertCenter() + half, about, small, reason.isEmpty() ? colors.softText : colors.caution, right - left, .deviceScale())
     }
 
     mtd paintSectionRow(painter: *Painter, rect: Math.Rectangle, section: *Section)
@@ -2469,6 +2528,14 @@ private impl View
 
         // The label sits low in its band, closer to the rows it opens than to the group above.
         let band = Math.Rectangle{rect.x + metrics.lens_TextInset, rect.y + rect.height - metrics.lens_RowHeight * 0.6, rect.width - 2 * metrics.lens_TextInset, metrics.lens_RowHeight * 0.4}
+        if .results.prefix == .Action
+        {
+            // The console sets its groups apart by color: its rows are all text of the same kind.
+            let font = .theme().createDefaultFont(metrics.sectionLabel_FontSize + 1, .SemiBold)
+            discard paintTextLine(painter, band.x, band.vertCenter(), label, font, .themeColors().arc, band.width, .deviceScale())
+            return
+        }
+
         SectionLabel.paint(me, painter, band, label)
     }
 
@@ -2548,7 +2615,7 @@ private impl View
 
             let font   = .theme().createDefaultFont(metrics.defaultFontSize - 1)
             let x      = combo.position.right() + metrics.iconText_Margin
-            let fitted = fitText(entry.title, font, rect.right() - metrics.lens_TextInset - x)
+            let fitted = Painter.elideString(entry.title, font, rect.right() - metrics.lens_TextInset - x, .deviceScale())
             discard paintTextLine(painter, x, rect.vertCenter(), fitted, font, .themeColors().softText)
             return
         }
@@ -2585,16 +2652,92 @@ private impl View
     }
 
     // Returns what a row of the console says under its command: what it is for, or the title the
-    // command has elsewhere when it says nothing more. A line with its arguments stands alone.
-    mtd rowNote(entry: *const Entry)->string
+    // command has elsewhere when it says nothing more. A line with its arguments stands alone,
+    // unless the query found it by that title, which then says why the row is there.
+    //
+    // A command that cannot run says why instead.
+    internal mtd rowNote(entry: *const Entry)->String
     {
-        let titled = entry.about.isEmpty() and entry.arguments.isEmpty() and not .consoleTitle(entry).isEmpty()
-        return titled ? entry.title.toString() : entry.about.toString()
+        let reason = refusal(entry)
+        if not reason.isEmpty()
+        {
+            return reason
+        }
+
+        let command = .consoleTitle(entry)
+        if not entry.about.isEmpty() or command.isEmpty()
+        {
+            return entry.about
+        }
+
+        if entry.arguments.isEmpty()
+        {
+            return entry.title
+        }
+
+        let title = match(.results.folded, entry.title)
+        let named = match(.results.folded, command)
+        let found = not .results.query.isEmpty() and title.score >= ClearMatchScore and named.score < ClearMatchScore
+        return found ? entry.title : String{}
+    }
+
+    // Opens the help page of the command a search of the console found, when it found only one: its
+    // page says everything its row would, and its arguments with it.
+    mtd openSoleCommand()
+    {
+        if .results.prefix != .Action or .results.query.isEmpty() or .results.pending or .showsCommandLine()
+        {
+            return
+        }
+
+        var command: String
+        var row:     Entry
+        var count = 0_u64
+        for section in .results.sections
+        {
+            count += section!.order.count
+            if section.order.count == 1
+            {
+                let entry = ref section.entries[section.order[0]]
+
+                // A row that already carries its values is a choice to make, not a command to learn.
+                command = entry.arguments.isEmpty() ? .consoleTitle(entry) : String{}
+                row     = deref entry
+            }
+        }
+
+        let before = .results.sections.count
+        if count != 1 or command.isEmpty() or not .addCommandLine(command)
+        {
+            return
+        }
+
+        .results.dropSections(before)
+        .foundCommand = true
+
+        // The page keeps the keys and the state its row showed: a command may name them only there.
+        with ref .results.sections[0]!.entries[0]
+        {
+            .defaultKey          = row.defaultKey
+            .alternateDefaultKey = row.alternateDefaultKey
+            if .shortcut.isEmpty()
+            {
+                .shortcut = row.shortcut
+            }
+
+            if row.checked
+            {
+                .checkable = true
+                .checked   = true
+            }
+        }
+
+        .rankResults()
     }
 
     // Spreads the choices drawn as one control over rows in the console, one command to a row.
     //
-    // Only the choices the query answers stay, unless it answers none and named their section.
+    // Only the choices the query clearly answers stay, or all of them when it names their section.
     mtd spreadConsoleChoices()
     {
         for section in .results.sections where section!.inline
@@ -2633,7 +2776,12 @@ private impl View
 
             if answers == 0
             {
-                continue
+                // Letters scattered in a title the console does not show would explain nothing.
+                let label = match(.results.folded, section.label)
+                if .results.query.isEmpty() or (label.matched and label.score >= ClearMatchScore)
+                {
+                    continue
+                }
             }
 
             var index = section.entries.count
@@ -2694,6 +2842,13 @@ private impl View
             trailing -= metrics.hintLine_GroupGap
         }
 
+        if not entry.shortcut.isEmpty()
+        {
+            trailing -= keyCapsWidth(me, entry.shortcut)
+            paintKeyCaps(me, painter, trailing, centerY, entry.shortcut, entry.disabled ? colors.disabled : Color{})
+            trailing -= metrics.hintLine_GroupGap
+        }
+
         if not entry.detail.isEmpty()
         {
             let font       = entry.monoDetail ? theme.createDefaultFontFs(metrics.defaultFontSize - 2) : small
@@ -2710,12 +2865,12 @@ private impl View
                 painter.pushClippingRect(Math.Rectangle{column, rect.y, width, rect.height})
                 if entry.pathDetail
                 {
-                    let path = Painter.elideStringMiddle(entry.detail, font, width)
+                    let path = Painter.elideStringMiddle(entry.detail, font, width, .deviceScale())
                     discard paintTextLine(painter, column, centerY, path, font, colors.faintText)
                 }
                 else
                 {
-                    discard paintTextLine(painter, column, centerY, entry.detail, font, colors.faintText, width)
+                    discard paintTextLine(painter, column, centerY, entry.detail, font, colors.faintText, width, .deviceScale())
                 }
 
                 painter.popClippingRect()
@@ -2748,18 +2903,21 @@ private impl View
             var spanTextBytes = original.count
             var fitted:  String
             var matches: Match
-            if entry.pathDetail and Painter.measureString(original, font).width > titleRoom
+
+            // Measured as the words are drawn, each letter snapped to the pixels of the screen.
+            let scale = .deviceScale()
+            if entry.pathDetail and Painter.measureStringSnapped(original, font, deviceScale: scale) > titleRoom
             {
-                fitted        = Painter.elideStringMiddle(original, font, titleRoom)
+                fitted        = Painter.elideStringMiddle(original, font, titleRoom, scale)
                 title         = fitted
                 matches       = match(.results.folded, title)
                 spans         = matches.spans.toSlice()
                 matchedBytes  = title.count
                 spanTextBytes = title.count
             }
-            else if showAbout and .aboutTitleWidth > titleRoom
+            else
             {
-                fitted = fitText(original, font, titleRoom)
+                fitted = Painter.elideString(original, font, titleRoom, scale)
                 title  = fitted.toString()
                 if title != original
                 {
@@ -2769,9 +2927,9 @@ private impl View
 
             for span in spans where span.start < matchedBytes and span.count <= spanTextBytes - span.start
             {
-                let before = Painter.measureString(title[until span.start], font).width
-                let after  = Painter.measureString(title[until Math.min(span.start + span.count, matchedBytes)], font).width
-                painter.fillRect(Math.Rectangle{Math.round(titleLeft + before), top, Math.round(after - before), font.height}, mark)
+                let before = Painter.measureStringSnapped(title[until span.start], font, deviceScale: scale)
+                let after  = Painter.measureStringSnapped(title[until Math.min(span.start + span.count, matchedBytes)], font, deviceScale: scale)
+                painter.fillRect(Math.Rectangle{titleLeft + before, top, after - before, font.height}, mark)
             }
 
             painter.drawString(titleLeft, top, title, font, inkText)
@@ -2781,7 +2939,7 @@ private impl View
 
         if showAbout
         {
-            let fitted = fitText(entry.about, small, aboutRoom)
+            let fitted = Painter.elideString(entry.about, small, aboutRoom, .deviceScale())
             discard paintTextLine(painter, aboutLeft, centerY, fitted, small, colors.faintText)
         }
     }
@@ -2803,35 +2961,38 @@ private impl View
             hintsRight = Math.min(hintsRight, .prefixRect(prefix).x - metrics.hintLine_GroupGap)
         }
 
-        let chooseWidth = keycapWidth(me, "↑↓") + metrics.hintLine_KeyGap + Painter.measureString(strings().lens_Choose, font).width
-        let goWidth     = keycapWidth(me, strings().key_Enter) + metrics.hintLine_KeyGap + Painter.measureString(strings().lens_Go, font).width
+        let chooseWidth = keyCapsWidth(me, "↑ ↓") + metrics.hintLine_KeyGap + Painter.measureString(strings().lens_Choose, font).width
+        let goWidth     = keyCapsWidth(me, strings().key_Enter) + metrics.hintLine_KeyGap + Painter.measureString(strings().lens_Go, font).width
         var x           = body.x + metrics.lens_TextInset
-        if x + chooseWidth + metrics.hintLine_GroupGap + goWidth <= hintsRight
+
+        // The page of a command that cannot run now, and offers nothing else, has nothing to choose.
+        let choosable = not .foundCommand or .chosenEntry() != null
+        if choosable and x + chooseWidth + metrics.hintLine_GroupGap + goWidth <= hintsRight
         {
-            x += paintKeycap(me, painter, x, centerY, "↑↓") + metrics.hintLine_KeyGap
+            x += paintKeyCaps(me, painter, x, centerY, "↑ ↓") + metrics.hintLine_KeyGap
             x += paintTextLine(painter, x, centerY, strings().lens_Choose, font, colors.faintText) + metrics.hintLine_GroupGap
         }
 
-        if x + goWidth <= hintsRight
+        if choosable and x + goWidth <= hintsRight
         {
-            x += paintKeycap(me, painter, x, centerY, strings().key_Enter) + metrics.hintLine_KeyGap
+            x += paintKeyCaps(me, painter, x, centerY, strings().key_Enter) + metrics.hintLine_KeyGap
             x += paintTextLine(painter, x, centerY, strings().lens_Go, font, colors.faintText) + metrics.hintLine_GroupGap
         }
 
         // A setting or a choice can be run without leaving the lens.
-        let stayWidth = keycapWidth(me, strings().key_CtrlEnter) + metrics.hintLine_KeyGap + Painter.measureString(strings().lens_Stay, font).width
+        let stayWidth = keyCapsWidth(me, strings().key_CtrlEnter) + metrics.hintLine_KeyGap + Painter.measureString(strings().lens_Stay, font).width
         if .chosenIsCheckable() and x + stayWidth <= hintsRight
         {
-            x += paintKeycap(me, painter, x, centerY, strings().key_CtrlEnter) + metrics.hintLine_KeyGap
+            x += paintKeyCaps(me, painter, x, centerY, strings().key_CtrlEnter) + metrics.hintLine_KeyGap
             x += paintTextLine(painter, x, centerY, strings().lens_Stay, font, colors.faintText) + metrics.hintLine_GroupGap
         }
 
         // A command chosen after `>` can be written into the input, to give it arguments. The keys
         // that run it come first: this hint takes only the room they leave.
-        let completeWidth = keycapWidth(me, strings().key_Tab) + metrics.hintLine_KeyGap + Painter.measureString(strings().lens_Complete, font).width
-        if .chosenIsCompletable() and x + completeWidth <= hintsRight
+        let completeWidth = keyCapsWidth(me, strings().key_Tab) + metrics.hintLine_KeyGap + Painter.measureString(strings().lens_Complete, font).width
+        if (.foundCommand or .chosenIsCompletable()) and x + completeWidth <= hintsRight
         {
-            x += paintKeycap(me, painter, x, centerY, strings().key_Tab) + metrics.hintLine_KeyGap
+            x += paintKeyCaps(me, painter, x, centerY, strings().key_Tab) + metrics.hintLine_KeyGap
             discard paintTextLine(painter, x, centerY, strings().lens_Complete, font, colors.faintText)
         }
 
@@ -2840,9 +3001,9 @@ private impl View
         {
             let rect  = .prefixRect(prefix)
             let words = prefixWords(prefix)
-            let left  = rect.x + keycapWidth(me, prefixText(prefix)) + metrics.hintLine_KeyGap
+            let left  = rect.x + keyCapsWidth(me, prefixText(prefix)) + metrics.hintLine_KeyGap
             discard paintTextLine(painter, left, centerY, words, font, colors.link)
-            discard paintKeycap(me, painter, rect.x, centerY, prefixText(prefix))
+            discard paintKeyCaps(me, painter, rect.x, centerY, prefixText(prefix))
         }
     }
 
@@ -2856,7 +3017,7 @@ private impl View
         for prefix in FooterPrefixes where .showsSourceLink(prefix)
         {
             let width = Painter.measureString(prefixWords(prefix), font).width +
-                        metrics.hintLine_KeyGap + keycapWidth(me, prefixText(prefix))
+                        metrics.hintLine_KeyGap + keyCapsWidth(me, prefixText(prefix))
             if prefix == wanted
             {
                 return {right - width, body.bottom() - metrics.lens_FooterHeight, width, metrics.lens_FooterHeight}
@@ -2968,36 +3129,7 @@ private func wrapText(text: string, font: *Font, width: f32)->Array!{string}
     return result
 }
 
-// Returns `text` cut short, and ended by an ellipsis, so that it fits in `width` set in `font`.
-private func fitText(text: string, font: *Font, width: f32)->String
-{
-    var result = String.from(text)
-    if Painter.measureString(text, font).width <= width
-    {
-        return result
-    }
-
-    var count = text.count
-    while count > 0
-    {
-        count -= 1
-
-        // Cut between whole characters.
-        if (text[count] & 0xC0) == 0x80
-        {
-            continue
-        }
-
-        var candidate = String.from(Swag.makeString(text.buffer, count))
-        candidate.append("…")
-        if Painter.measureString(candidate.toString(), font).width <= width
-        {
-            return candidate
-        }
-    }
-
-    return String{}
-}
+private const LensCloseKey = "Esc"
 
 // How many commands chosen last the lens offers at rest.
 private const RecentCount = 5
@@ -3030,10 +3162,10 @@ private func addCommandEntry(section: *Section, id: WndId, title: string, state:
 
         if state.updatedFields.has(.Shortcut)
         {
-            .detail = state.shortcut
+            .shortcut = state.shortcut
         }
 
-        // A row that cannot run says why instead of the key that would run it.
+        // A row that cannot run says why; its key stays at the end of the row.
         if .disabled and state.updatedFields.has(.Reason)
         {
             .detail     = state.reason
@@ -3155,7 +3287,8 @@ private impl View
                     }
                 }
 
-                if section.ranked and not entry.disabled
+                // The console names commands: one it cannot run now is still the one that was named.
+                if section.ranked and (not entry.disabled or .results.prefix == .Action)
                 {
                     bestAll = Math.max(bestAll, entry.score)
                 }
@@ -3310,4 +3443,63 @@ private func runCommandCallback(name: WndId, callback: *const maybe func||())
         run()
     }}
     expect operation.run()
+}
+
+// Returns why a row of the console cannot run its command, as a sentence, or nothing when it can.
+private func refusal(entry: *const Entry)->String
+{
+    if not entry.disabled or entry.monoDetail or entry.detail.isEmpty() or entry.argument != .None
+    {
+        return {}
+    }
+
+    // The reason goes on a sentence: its first word loses its capital, unless it is an acronym.
+    var reason = String.from(entry.detail)
+    let bytes  = entry.detail.toString()
+    if bytes.count > 1 and Latin1.isUpper(bytes[0]) and Latin1.isLower(bytes[1])
+    {
+        reason = String.toLower(bytes[until 1])
+        reason.append(bytes[1 until bytes.count])
+    }
+
+    return Format.toString(strings().lens_Unavailable, reason)
+}
+
+// Returns the bytes of a command line that hold the command's own name: after its family, before
+// its arguments.
+private func commandWords(text: string)->{first: u64, last: u64}
+{
+    var first = 0_u64
+    for c, index in text
+    {
+        if c == ' '
+        {
+            return {first, index}
+        }
+
+        if c == '.'
+        {
+            first = index + 1
+        }
+    }
+
+    return {first, text.count}
+}
+
+// Returns how far the byte `index` of a command line is drawn from its left edge, its own name
+// between `first` and `last` being set in `strong`.
+private func consoleOffset(text: string, first, last, index: u64, quiet, strong: *Font, scale: f32)->f32
+{
+    var result = Painter.measureStringSnapped(text[until Math.min(index, first)], quiet, deviceScale: scale)
+    if index > first
+    {
+        result += Painter.measureStringSnapped(text[first until Math.min(index, last)], strong, deviceScale: scale)
+    }
+
+    if index > last
+    {
+        result += Painter.measureStringSnapped(text[last until index], quiet, deviceScale: scale)
+    }
+
+    return result
 }

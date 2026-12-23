@@ -34,6 +34,9 @@ struct FillRegion
     count: u64     // Contours the region is made of.
 }
 
+// The share of a pixel below which a region is not drawn.
+private const MinVisibleArea = 1.0 / 512
+
 // Groups the contours of a fill-prepared list into the regions a fill triangulates.
 //
 // A region is one outer contour and the holes that follow it: a new one opens at a contour
@@ -775,6 +778,12 @@ public impl Painter
         {
             let contours = .sharedContours.toSlice()[region.first until region.first + region.count]
             let flush    = pathList.paths[region.flush]
+
+            // The antialiasing band alone would draw a region too small to be seen as a dot.
+            if contours.count == 1 and flush.polygon.area * .curFlattenScale * .curFlattenScale < MinVisibleArea
+            {
+                continue
+            }
 
             // The tessellator is fed the region's contours only when the region still has to be
             // triangulated. A page painted again has every one of them cached, and walking its

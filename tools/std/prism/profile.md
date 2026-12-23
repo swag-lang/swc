@@ -122,20 +122,20 @@ and streaming work at 96,000 spans. The report counts omitted streaming spans.
 ## Automate a capture
 
 Pass the target returned by Scope's `get_camera` or `list_commands` to `run_command` with
-`name: "prism.view.profile.toggle"` to toggle profiling. Pass `["--stop"]` to stop without
+`name: "prism.view.profile.toggle"` to toggle profiling. Pass `{"stop": true}` to stop without
 starting. Use `prism.view.profile` for explicit control or to read status.
 
 | `arguments` | Effect |
 | --- | --- |
-| `["--start"]` | Start a manual capture with a 60-second limit. |
-| `["--stop"]` | Stop the capture on this view and write its files. |
-| `["--duration-ms=2500"]` | Record for 2,500 ms. The range is 1 to 60,000 ms. |
-| `[]` | Read `phase`, `frames`, `directory`, `report`, `timeline`, and `error`. |
+| `{"start": true}` | Start a manual capture with a 60-second limit. |
+| `{"stop": true}` | Stop the capture on this view and write its files. |
+| `{"durationMs": 2500}` | Record for 2,500 ms. The range is 1 to 60,000 ms. |
+| `{}` | Read `phase`, `frames`, `directory`, `report`, `timeline`, and `error`. |
 
 Poll for `recording` before driving a camera move. After `complete`, `timeline` contains the
 absolute path to the trace. `scope.model.openProfileTimeline` opens it in Scope.
 `scope.model.revealProfileTimeline` selects that file in the file manager. On the trace viewer's
-target, `scope.trace.setRange` accepts `--start-us` and `--end-us` measured from the beginning
+target, `scope.trace.setRange` accepts `startUs:` and `endUs:` measured from the beginning
 of the trace. A different Prism host can register the capture commands with `Prism.ViewCommands`.
 The host decides when to render, so a stopped, hidden, or idle view can produce zero frames.
 
@@ -167,7 +167,7 @@ stable one. A fixed screen rectangle during a turn measures different parts of t
 
 For Bistro Exterior in Swag Scope, check the names with `scope.model.camera.get`.
 Start with Scooter at rest. Select the authored 51-second streaming route with
-`scope.model.camera.select --camera=2` and let it run continuously. Watch the shaded
+`scope.model.camera.select camera: 2` and let it run continuously. Watch the shaded
 paving as the camera advances at 9.5–12.35 seconds, the pause at 16–17.4 seconds
 and the rapid turn at 18–20.8 seconds. Stepping the camera with individual commands
 can leave several still frames between poses and hide instability. For each segment

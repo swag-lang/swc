@@ -2,10 +2,12 @@
 
 using Core, Gui, Pixel
 
+struct PinFolderArguments { path: String }
+
 struct PinFolderCall
 {
     name, target: String
-    arguments:    Array!{String}
+    arguments:    PinFolderArguments
 }
 
 // Opening a different place must expose its loading state before the listing task can publish.
@@ -37,7 +39,7 @@ struct PinFolderCall
         Swag.require(explorer.list.isLocallyVisible() or explorer.scroll.isLocallyVisible())
         window.sendCommandEvent(ViewerCommands.Places)
         Swag.require(explorer.showingPlaces())
-        Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("--path=%", destination)]))
+        Swag.require(window.runWindowCommand(ViewerCommands.OpenPlace, [Format.toString("path: %", destination)]))
         explorer.load.task.wait()
         Swag.require(explorer.load.started and Path.equals(explorer.listing.path, first))
         Swag.require(explorer.isLocallyVisible() and not window.home.isLocallyVisible())
@@ -319,9 +321,9 @@ struct PinFolderCall
     places.placeTargets[focused].setFocus()
 
     let commands = expect window.lens.listMcpCommands(#raw """{"query":"scope.explore.pinFolder","target":"scope.explorer"}""")
-    Swag.require(Utf8.contains(commands, ViewerCommands.PinFolder) and Utf8.contains(commands, "--path"))
+    Swag.require(Utf8.contains(commands, ViewerCommands.PinFolder) and Utf8.contains(commands, "path"))
     var call = PinFolderCall{name: String.from(ViewerCommands.PinFolder), target: String.from("scope.explorer")}
-    call.arguments.add(Format.toString("--path=%", window.systemPlaces[0]))
+    call.arguments.path = window.systemPlaces[0]
     let request = expect Mcp.encode(call)
     let reply   = expect window.lens.runMcpCommand(request)
     Swag.require(reply == "{}" and window.isFolderPinned(window.systemPlaces[0]))

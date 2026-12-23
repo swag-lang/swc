@@ -261,7 +261,7 @@ impl KeyFileField
             else
             {
                 var options: VaultPathOptions
-                discard catch CommandLine.parse(ref options, arguments) { return true; }
+                discard catch Commands.parse(ref options, arguments) { return true; }
                 if options.path.count
                 {
                     var paths: Array!{String}

@@ -27,24 +27,26 @@ public struct ExportOptions
 // selects. Encode once per clip to keep all the clips of a scene. The default prim `/Scene` holds one `Xform` per node, except for the joints of a skin
 // that carry nothing else: they are in its `Skeleton`. Names become USD identifiers, and the
 // original stays in `displayName`. Geometry that several nodes place is stored once. The instances
-// of a node become a `PointInstancer`, or for a skinned mesh prims that share one `SkelRoot`,
-// which are read back as separate nodes.
+// of a node become a `PointInstancer`.
 //
 // The clip animates nodes, lights, cameras and materials, in both networks of a material that has
 // two. An attribute that is not in proportion to its property, such as a focal length, is sampled
 // at every time code. Encoding fails with [[Core.Errors.UnsupportedFormatError]], and names the
-// property, when the clip changes the range of a light or the coordinates of an opacity texture,
-// which have no USD attribute. Export such a scene with another clip or [[Prism.NoAnimation]].
+// property, when the clip changes the range of a light, which has no USD attribute. Export such a scene with another clip or [[Prism.NoAnimation]].
 //
 // Materials become `UsdPreviewSurface` networks. That surface has no sheen, iridescence,
 // anisotropy, volume, dispersion, diffuse transmission, specular tint, clearcoat normal or
-// transmission texture, and shows vertex colors only when the base color is plain white. A
+// transmission texture, cannot multiply an opacity texture by the alpha of the base color texture,
+// and shows vertex colors only when the base color is plain white. A
 // material that uses one of these, at any time of the clip, also gets an OpenPBR network of MaterialX nodes, which
 // [[Prism.Usd.Importer]] and the renderers that know MaterialX prefer. For the others, a
 // transmitting surface becomes a transparent one, whose opacity is what it does not transmit.
 // OpenPBR has its own models of sheen and of volumes, so another renderer shows these close to
 // Prism, not equal; `prism:` attributes on the material keep what it has no input for. Unlit
-// materials become emissive ones.
+// materials become emissive ones. An opacity texture that multiplies the alpha of the base color
+// texture of one is baked with it into a new image, as large as the larger of the two. Encoding fails
+// with [[Core.Errors.UnsupportedFormatError]], and names the material, when the two textures have
+// different coordinate sets, transforms or wrap modes, or when the clip moves their coordinates.
 //
 // Material variants become the variants of a set named `materials` on the default prim, which
 // selects its variant `default`: the scene without a variant.

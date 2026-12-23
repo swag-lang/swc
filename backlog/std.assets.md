@@ -86,13 +86,13 @@ acting on an entry that proposes a boundary change.
   - Shaders (built, std.prism.streaming.001 Stage 4b): `Prism.ShaderCache` is a `Prism.Cook` cache. A stage is an
     asset of the `shader` cooker: its key hashes the text, the dialect, the stage, the defines of
     the permutation, the target environment (`vulkan1.3 spirv1.6`), the compiler name and version
-    (shaderc and its library version) and the device features that change the prelude
+    and the device features that change the prelude
     (`Source.features`). Each `#include` is an asset of the `shader-include` cooker (its file,
     its include directories), discovered at cook time, so includes nest, a changed header recooks
     exactly the stages under it (the reverse index lists them first), and a warm lookup reads the
-    manifests without parsing the text. A build without a compiler has no compiler identity to
+    manifests without parsing the text. A device that does not compile has no compiler identity to
     key with: each local tier lists in `shader-toolchains.txt` the compilers whose cooks it holds,
-    and lookups try the machine's own compiler, then those. Need now, cook later: the device finds
+    and lookups try the compiler of the program, then those. Need now, cook later: the device finds
     a pipeline's stages without cooking; when a tier holds the stages of the declared fallback it
     builds the pipeline from them at once, cooks the real stages and builds their pipeline on its
     cook thread, and swaps it in at a later submission under the same handle. A shader is never

@@ -9,6 +9,7 @@ const CpuMaxLocations = 16_u32
 // state of its description.
 struct CpuPipeline
 {
+    name:       String     // Name of the shaders in errors.
     live:       bool
     generation: u32
     slot:       u32
@@ -58,19 +59,28 @@ struct CpuPipeline
     mayDiscard:        bool
     earlyTests:        bool
     sampleShading:     bool
+
+    // The task and mesh stages of a mesh pipeline, which has no vertex stage, see mesh.swg.
+    meshed:       bool
+    tasked:       bool     // The pipeline has a task stage.
+    task:         SoftGpu.Spirv.Module
+    taskEntry:    u32
+    mesh:         SoftGpu.Spirv.Module
+    meshEntry:    u32
+    primitiveIds: Array!{u32}     // `gl_PrimitiveID` of the primitives that the mesh draw in progress hands to the rasterizer.
 }
 
 // What a stage does besides computing its outputs, read from its SPIR-V.
 struct CpuStageTraits
 {
-    stores:  bool     // Writes a buffer or an image, or something the scan cannot place.
+    stores:  bool     // Writes a buffer or an image, by an atomic too, or something the scan cannot place.
     atomics: bool     // Executes an atomic, whose result depends on the order of the invocations.
 }
 
 // Where the CPU device turns GLSL into the modules SoftGpu runs.
 //
 // The stages are the Prism GLSL of the Vulkan device, with the same version line and prelude, and
-// the same SPIR-V: compiled by shaderc, or found in a cook tier. The set and binding numbers
+// the same SPIR-V: compiled from the GLSL, or found in a cook tier. The set and binding numbers
 // come from the SPIR-V, and are those of the prelude: set zero, binding zero for the texture
 // table, one for the samplers, two for the storage buffers, three for the storage images. This
 // file and `bindings.swg` are the only ones that know it.
@@ -110,12 +120,12 @@ impl CpuDevice
     }
 
     // Parses the words of a stage into a module and finds its entry point.
-    func parseStage(words: [..] const u32, module: *SoftGpu.Spirv.Module, entry: *u32, counters: *CpuDeviceStats) fail
+    func parseStage(words: [..] const u32, module: *SoftGpu.Spirv.Module, entry: *u32, counters: *CpuDeviceStats, checked: bool) fail
     {
         var clock: Time.Stopwatch
         clock.start()
         defer counters.parseMicros += clock.elapsedMicroseconds()
-        deref module = try SoftGpu.Spirv.Module.parse(words)
+        deref module = try SoftGpu.Spirv.Module.parse(words, checked)
         for point, index in module.entryPoints
         {
             if point.name == "main"
@@ -128,10 +138,63 @@ impl CpuDevice
         fail Errors.BadParameterError{"a shader stage has no entry point named main"}
     }
 
+    // Fails when a shader did something undefined since the last call, with every fault it met.
+    mtd failOnFaults() fail
+    {
+        var text: String
+        for pipeline in .pipelines.live()
+        {
+            takeStageFaults(ref text, pipeline.name, ref pipeline.vertex, pipeline.vertexCopies.toSlice())
+            takeStageFaults(ref text, pipeline.name, ref pipeline.fragment, pipeline.fragmentCopies.toSlice())
+            takeStageFaults(ref text, pipeline.name, ref pipeline.compiled, pipeline.compiledCopies.toSlice())
+            takeStageFaults(ref text, pipeline.name, ref pipeline.task, [])
+            takeStageFaults(ref text, pipeline.name, ref pipeline.mesh, [])
+        }
+
+        if not text.isEmpty()
+        {
+            fail ShaderFaultError{Errors.mkString(text)}
+        }
+    }
+
+    // Appends the faults of a stage to `text`: those of its module, then of the copies that share its work.
+    func takeStageFaults(text: *String, name: string, module: *SoftGpu.Spirv.Module, copies: [..] SoftGpu.Spirv.Module)
+    {
+        takeFaults(text, name, module)
+        for ref copy in copies
+        {
+            takeFaults(text, name, copy)
+        }
+    }
+
+    // Appends the faults of `module` to `text`, one per line, and forgets them. The modules that share
+    // the work of a stage often meet the same one: a line that `text` holds is not repeated.
+    func takeFaults(text: *String, name: string, module: *SoftGpu.Spirv.Module)
+    {
+        for ref fault in module.faults()
+        {
+            let line = Format.toString("shader '%' (%): %", name, fault.stage, fault.message())
+            if text.contains(line.toString())
+            {
+                continue
+            }
+
+            if not text.isEmpty()
+            {
+                text.append("\n")
+            }
+
+            text.append(line.toString())
+        }
+
+        module.clearFaults()
+    }
+
     // Reads what a stage does besides computing its outputs: whether it writes shared memory or
     // executes an atomic, so that its invocations can or cannot run in any order, or at the same time.
     func scanStage(words: [..] const u32)->CpuStageTraits
     {
+        using SoftGpu.Spirv
         var result: CpuStageTraits
         if words.count < 5 or words[3] == 0 or words[3] > 4_000_000
         {
@@ -153,7 +216,7 @@ impl CpuDevice
         {
             let head   = words[at]
             let count  = head >> 16
-            let opcode = head & 0xFFFF
+            let opcode = cast(SpvOp, head & 0xFFFF)
             if count == 0 or at + count > words.count
             {
                 result.stores  = true
@@ -162,12 +225,13 @@ impl CpuDevice
             }
 
             // Extended instructions, the atomics and the image pointers they use: nothing a stage may
-            // rely on running once, or in a given order.
-            if opcode >= 4000 or
-               (opcode >= 227 and opcode <= 242) or
-               opcode == 318 or
-               opcode == 319 or
-               opcode == 60
+            // rely on running once, or in a given order. A ray query only changes its own variable.
+            let ray = SoftGpu.Spirv.isRayOp(opcode) or
+                      opcode == SpvOp.TypeRayQueryKHR or
+                      opcode == SpvOp.TypeAccelerationStructureKHR
+            if (cast(u32, opcode) >= 4000 and not ray) or
+               (opcode >= SpvOp.AtomicLoad and opcode <= SpvOp.AtomicXor) or
+               opcode == SpvOp.ImageTexelPointer
             {
                 result.atomics = true
                 result.stores  = true
@@ -175,43 +239,29 @@ impl CpuDevice
 
             switch opcode
             {
-            case 32:
-
-                // OpTypePointer: result id, storage class.
+            case SpvOp.TypePointer:
                 if words[at + 1] < typeClass.count
                 {
-                    typeClass[words[at + 1]] = cast(u8, words[at + 2])
+                    typeClass[words[at + 1]] = cast(u8, Math.min(words[at + 2], 254))
                 }
 
-            case 59, 65, 66, 67, 70, 55, 83, 169, 245:
-
-                // Variable, access chains, parameter, copy, select, phi: result type, result id.
+            // What gives a pointer: its type, then its id.
+            case SpvOp.Variable, SpvOp.AccessChain, SpvOp.InBoundsAccessChain,
+                 SpvOp.PtrAccessChain, SpvOp.InBoundsPtrAccessChain,
+                 SpvOp.FunctionParameter, SpvOp.CopyObject, SpvOp.Select, SpvOp.Phi:
                 if count >= 3 and words[at + 1] < typeClass.count and words[at + 2] < valueClass.count
                 {
                     valueClass[words[at + 2]] = typeClass[words[at + 1]]
                 }
 
-            case 99:
-
-                // OpImageWrite.
+            case SpvOp.ImageWrite:
                 result.stores = true
 
-            case 62, 63, 64:
-
-                // OpStore, OpCopyMemory, OpCopyMemorySized: only to outputs, private and function memory.
+            case SpvOp.Store, SpvOp.CopyMemory, SpvOp.CopyMemorySized:
                 let target = words[at + 1]
-                if target >= valueClass.count
-                {
-                    result.stores = true
-                }
-                else
-                {
-                    let storage = valueClass[target]
-                    if storage != 3 and storage != 6 and storage != 7
-                    {
-                        result.stores = true
-                    }
-                }
+                result.stores = result.stores or
+                                target >= valueClass.count or
+                                not SoftGpu.Spirv.isLocalStorage(cast(SoftGpu.Spirv.SpvStorage, valueClass[target]))
 
             default:
                 break
@@ -231,7 +281,7 @@ impl CpuDevice
         pipeline.flatMask          = 0
         pipeline.noPerspectiveMask = 0
         pipeline.centroidMask      = 0
-        pipeline.sampleShading     = false
+        pipeline.sampleShading     = entry.readsSampleId
         for input in entry.inputs
         {
             if input.location >= SoftGpu.Raster.MaxVaryings
@@ -256,19 +306,46 @@ impl CpuDevice
                 pipeline.centroidMask |= bit
             }
 
-            if input.perSample
-            {
-                pipeline.sampleShading = true
-            }
+            pipeline.sampleShading = pipeline.sampleShading or input.perSample
         }
 
         pipeline.writesDepth = entry.writesDepth
         pipeline.mayDiscard  = entry.discards or entry.usesSampleMask
         pipeline.earlyTests  = entry.earlyFragmentTests
-        if entry.readsSampleId
+    }
+
+    // Checks the size of the push constants of a pipeline.
+    func checkPushConstants(bytes: u32) fail
+    {
+        if bytes > MaxPushConstantBytes
         {
-            pipeline.sampleShading = true
+            fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
         }
+    }
+
+    // Returns the SPIR-V of the fragment stage of `desc`, whose inputs take the locations of the outputs
+    // of the same name of `previous`, the stage before it.
+    mtd loadFragment(desc: PipelineDesc, previous: *const Vulkan.Shader.Reflection)->Array!{u32} fail
+    {
+        let text  = try .stageText(desc.shaders.glslFragment)
+        var words = try .loadStage(.stageSource(text, .Fragment, "fragment"), desc.shaders.name)
+        var locations: Array!{Vulkan.Shader.LocationAssignment}
+        for output in previous.outputs
+        {
+            locations.add(Vulkan.Shader.LocationAssignment{output.name, output.location})
+        }
+
+        try Vulkan.Shader.Remap{inputs: locations.toSlice()}.apply(words.toSlice())
+        return #move words
+    }
+
+    // Gives a pipeline its fragment stage.
+    mtd setFragment(pipeline: *CpuPipeline, words: [..] const u32) fail
+    {
+        try parseStage(words, ref pipeline.fragment, ref pipeline.fragmentEntry, ref .counters, .checkShaders)
+        pipeline.fragmentPure = not scanStage(words).stores
+        pipeline.fragmentWords.add(words)
+        readFragmentTraits(pipeline)
     }
 
     // Creates the record of a pipeline with the fixed-function state of `desc`.
@@ -277,6 +354,7 @@ impl CpuDevice
         let result = .pipelines.take()
         with result
         {
+            .name            = desc.shaders.name
             .cullMode        = desc.cullMode
             .frontFace       = desc.frontFace
             .depthTest       = desc.depthTest
@@ -298,13 +376,15 @@ impl CpuDevice
     mtd createGraphics(desc: PipelineDesc)->PipelineHandle fail
     {
         try desc.shaders.checkName()
-        if desc.pushConstantBytes > MaxPushConstantBytes
-        {
-            fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
-        }
+        try checkPushConstants(desc.pushConstantBytes)
 
         if desc.shaders.glslMesh.count
         {
+            if .caps.meshShaders
+            {
+                return try .createMesh(desc)
+            }
+
             fail Errors.BadParameterError{"the CPU device has no mesh shaders"}
         }
 
@@ -321,36 +401,21 @@ impl CpuDevice
             }
         }
 
-        let vertexText   = try .stageText(desc.shaders.glslVertex)
-        let fragmentText = try .stageText(desc.shaders.glslFragment)
-        var vertex       = try .loadStage(.stageSource(vertexText, .Vertex, "vertex"), desc.shaders.name)
-        var fragment     = try .loadStage(.stageSource(fragmentText, .Fragment, "fragment"), desc.shaders.name)
-        let vertexWords  = vertex.toSlice()
-
-        // Fragment inputs take the locations of the vertex outputs of the same name.
-        let vertexStage = try Vulkan.Shader.Reflection.parse(vertexWords)
-        var locations: Array!{Vulkan.Shader.LocationAssignment}
-        for output in vertexStage.outputs
-        {
-            locations.add(Vulkan.Shader.LocationAssignment{output.name, output.location})
-        }
-
-        try Vulkan.Shader.Remap{inputs: locations.toSlice()}.apply(fragment.toSlice())
+        let text          = try .stageText(desc.shaders.glslVertex)
+        let vertex        = try .loadStage(.stageSource(text, .Vertex, "vertex"), desc.shaders.name)
+        let vertexWords   = vertex.toSlice()
+        let vertexStage   = try Vulkan.Shader.Reflection.parse(vertexWords)
+        let fragment      = try .loadFragment(desc, ref vertexStage)
         let fragmentWords = fragment.toSlice()
         let stages: [2] Vulkan.Shader.Reflection = [vertexStage, try Vulkan.Shader.Reflection.parse(fragmentWords)]
         try VulkanDevice.checkBindings(stages)
 
         let result = try .makePipeline(desc)
         defer #fail .pipelines.release(result)
-        try parseStage(vertexWords, ref result.vertex, ref result.vertexEntry, ref .counters)
-        let vertexTraits = scanStage(vertexWords)
-        result.vertexPure = not vertexTraits.stores and not vertexTraits.atomics
+        try parseStage(vertexWords, ref result.vertex, ref result.vertexEntry, ref .counters, .checkShaders)
+        result.vertexPure = not scanStage(vertexWords).stores
         result.vertexWords.add(vertexWords)
-        try parseStage(fragmentWords, ref result.fragment, ref result.fragmentEntry, ref .counters)
-        let traits = scanStage(fragmentWords)
-        result.fragmentPure = not traits.stores and not traits.atomics
-        result.fragmentWords.add(fragmentWords)
-        readFragmentTraits(result)
+        try .setFragment(result, fragmentWords)
         return {.pipelines.idOf(result)}
     }
 
@@ -358,23 +423,26 @@ impl CpuDevice
     mtd createCompute(desc: ComputePipelineDesc)->PipelineHandle fail
     {
         try desc.shaders.checkName()
-        if desc.pushConstantBytes > MaxPushConstantBytes
-        {
-            fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
-        }
+        try checkPushConstants(desc.pushConstantBytes)
 
-        let text       = try .stageText(desc.shaders.glslCompute)
-        let words      = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
-        let stageWords = words.toSlice()
-        let stage      = try Vulkan.Shader.Reflection.parse(stageWords)
+        let text  = try .stageText(desc.shaders.glslCompute)
+        let words = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
+        return try .createComputeOf(desc, words.toSlice())
+    }
+
+    // Creates a compute pipeline that runs the SPIR-V `stageWords`.
+    mtd createComputeOf(desc: ComputePipelineDesc, stageWords: [..] const u32)->PipelineHandle fail
+    {
+        let stage = try Vulkan.Shader.Reflection.parse(stageWords)
         let stages: [1] Vulkan.Shader.Reflection = [stage]
         try VulkanDevice.checkBindings(stages)
 
         let result = .pipelines.take()
         defer #fail .pipelines.release(result)
+        result.name      = desc.shaders.name
         result.compute   = true
         result.pushBytes = desc.pushConstantBytes
-        try parseStage(stageWords, ref result.compiled, ref result.compiledEntry, ref .counters)
+        try parseStage(stageWords, ref result.compiled, ref result.compiledEntry, ref .counters, .checkShaders)
         result.compiledSplits = not scanStage(stageWords).atomics
         result.compiledWords.add(stageWords)
         return {.pipelines.idOf(result)}

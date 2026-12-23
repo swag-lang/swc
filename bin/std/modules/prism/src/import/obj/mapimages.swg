@@ -3,7 +3,7 @@
 using Core, Core.Math
 
 // Phong exponent a white texel of `map_Ns` stands for when the material gives none.
-private const DefaultMaxShininess = 1000_f32
+const DefaultMaxShininess = 1000_f32
 
 // Returns the perceptual roughness whose highlight is as wide as that of the Phong exponent
 // `shininess`: the microfacet roughness is `sqrt(2 / (shininess + 2))`, the square of the perceptual one.

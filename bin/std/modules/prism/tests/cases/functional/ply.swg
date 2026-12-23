@@ -611,3 +611,18 @@ const SquareCorners = "end_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n"
     Swag.require(didStart, "the cancellation worker did not start")
     Swag.require(expect task.take())
 }
+
+// A text row can end before an unused last list, which a tool declared and never wrote.
+#test
+{
+    const Listed = #stringof("element vertex 3\n", Xyz, "property list uchar uint vertex_indices\n")
+    let missing = expect decodeText(join(Listed, "end_header\n0.5 0 0\n1.5 0 0 \r\n0 1.5 0"))
+    Swag.require(missing.meshes[0].primitives[0].positions.count == 12)
+
+    // Rows that do hold the list, and a list that is used, are read as before.
+    const Faces = "element face 1\nproperty list uchar int vertex_indices\nend_header\n"
+    let mixed = expect decodeText(join(Listed, Faces, "0 0 0 2 7 8\n1 0 0\n0 1 0 0\n3 0 1 2\n"))
+    Swag.require(mixed.triangleCount() == 1 and mixed.meshes[0].primitives[0].positions[1].x == 1)
+    requireFailure!{Errors.InvalidFormatError}(join("element vertex 3\n", Xyz, Faces, "0 0 0\n1 0 0\n0 1 0\n\n"), "ends before every value")
+    requireFailure!{Errors.InvalidFormatError}("element vertex 99999999999\nproperty list uchar uint near\nend_header\n\n", "need x, y and z")
+}

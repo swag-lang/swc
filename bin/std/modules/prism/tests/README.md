@@ -57,8 +57,7 @@ level against the error it reports. `functional/renderer.levelfade.swg` drives t
 and crossfades through a simulated camera and loader (`LodRig`): smooth and brusque paths, a step
 back and return, a tight memory budget. `golden/cpu.lod.swg` zooms the CPU renderer onto three
 turned pieces and compares each step with the finest level, so a popping or too coarse level moves
-the numbers and the `goldens/cpu/lod` images. The CPU goldens compile their shaders with shaderc:
-on Linux install `libshaderc1`.
+the numbers and the `goldens/cpu/lod` images.
 
 ## CPU image references by host
 
@@ -67,9 +66,6 @@ have separate Windows references. In the native Release results, those six captu
 between Windows and Linux by one channel value in one to ten pixels per image. Keep the
 `.windows.png` variants for exact comparison on Windows and use the unsuffixed files on
 Linux. The first temporal frame uses the same reference on both hosts.
-
-All 59 Linux golden tests passed on Ubuntu 26.04 with the distribution's `libshaderc1`
-2026.1 and glibc 2.43. Leave `VULKAN_SDK` unset for this CPU pass to select the system Shaderc.
 
 ## Render graph goldens
 
@@ -110,8 +106,10 @@ names; every one was written for this repository and uses its license.
 
   ```sh
   cd bin/std/modules/prism/tests/fixtures
-  glslangValidator -V --target-env vulkan1.3 -o spv/fill.spv comp/fill.comp
-  glslangValidator -V --target-env vulkan1.3 -o spv/resources.spv frag/resources.frag
+  swc run -f <repository>/tools/std/prism/shaders/compile-shader.swgs -bc release \
+      --run-arg comp/fill.comp --run-arg spv/fill.spv
+  swc run -f <repository>/tools/std/prism/shaders/compile-shader.swgs -bc release \
+      --run-arg frag/resources.frag --run-arg spv/resources.spv
   ```
 
 `cases/functional/vulkan/layout.swg` is generated with the bindings by `tools/std/vulkan/generate-bindings.py`: it
@@ -125,13 +123,13 @@ python3 tools/tool.py linux-tests std --compiler <swc> --build-cfg release --mod
 ```
 
 They need a Vulkan 1.3 loader and driver, the Khronos validation layer
-(`vulkan-validationlayers`), whose errors fail the test, and shaderc (`libshaderc1`) for the
-triangle compiled at run time. `tools/linux-tests.py` selects the Mesa CPU driver, lavapipe,
+(`vulkan-validationlayers`), whose errors fail the test. `tools/linux-tests.py` selects the Mesa CPU driver, lavapipe,
 through `VK_DRIVER_FILES` when the caller sets neither `VK_DRIVER_FILES` nor
 `VK_ICD_FILENAMES`.
 
-The `integration.shader.compiler` cases in `cases/integration/shader.compiler.swg` need
-shaderc and can run without a Vulkan driver or validation layer.
+The GLSL compiler needs neither a driver nor an external tool: `cases/functional/glsl.*.swg` check
+its output through reflection and SoftGpu, and `cases/functional/shadercache.compiler.swg` checks
+the cache above it.
 
 ## SoftGpu fixtures
 

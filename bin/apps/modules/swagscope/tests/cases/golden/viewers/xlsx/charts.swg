@@ -22,7 +22,7 @@ using Core, Gui, Viewers
 {
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("xlsx/chart-combos.xlsx"), true, 1300, 900)
-    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["--percent=150"])
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["percent: 150"])
     host.finishAnimations()
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "viewer.xlsx.chartzoom.paper")

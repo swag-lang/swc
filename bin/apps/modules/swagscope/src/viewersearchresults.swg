@@ -394,7 +394,7 @@ impl ViewerSearchResults
                 .glyph     = me.theme().icon(.Information, themeRowIconSize(me.themeMetrics()))
                 .checked   = me.isContextExpanded() and me.contextRadius == radius
                 .checkable = true
-                .arguments.add(Format.toString("--radius=%", radius))
+                .arguments.add(Format.toString("radius: %", radius))
             }
         }
     }
@@ -411,11 +411,11 @@ impl ViewerSearchResults
         menu.onPrepareItem = func(_, item) { item.icon = {} }
         menu.addItem(.contextIndex == .list.focusIndex ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext,
                      ContextCommand,
-                     rightName: "Ctrl Enter")
+                     shortcut: "Ctrl Enter")
         menu.addSeparator()
         for radius in ContextRadiusChoices
         {
-            let option = Format.toString("--radius=%", radius)
+            let option = Format.toString("radius: %", radius)
             let item   = menu.addRadioItem(Format.toString(texts.ui_SearchResultContextRadius, radius), ContextCommand, checked: radius == .contextRadius)
             item.setArguments([option.toString()])
         }
@@ -498,8 +498,7 @@ impl ViewerSearchResults
     {
         if .isLocallyVisible() and index < .list.lineCount()
         {
-            let option = Format.toString("--match=%", cast(u64, index) + 1)
-            .window.sendCommandEvent(ViewerCommands.SearchMatch, [option.toString()])
+            .window.sendCommand!{SearchMatchOptions}(ViewerCommands.SearchMatch, {match: cast(u64, index) + 1})
         }
     }
 

@@ -656,6 +656,9 @@ impl LinePathList
         .refreshBounds()
     }
 
+    private func returnsToStart(points: *const Array!{Math.Vector2})->bool =>
+        points.count < 3 or points.front().distanceSquaredTo(points.back()) < 0.5 * 0.5
+
     // Reports whether the fill cache still describes the current contours.
     private mtd const fillCacheMatches(rule: Clipper.PolyFillType, byDirection: bool)->bool
     {
@@ -749,7 +752,10 @@ impl LinePathList
         }
         else
         {
-            direct = .paths.count < 2 and (.paths.isEmpty() or .paths[0].polygon.isSimple)
+            // The antialiased edge follows the points, so an open contour needs its closing segment.
+            direct = .paths.count < 2 and
+                     (.paths.isEmpty() or
+                      (.paths[0].polygon.isSimple and returnsToStart(ref .paths[0].polygon.points)))
         }
 
         if not direct

@@ -459,3 +459,21 @@ acting on an entry that proposes a boundary change.
   their observable behavior, and append, growth and teardown timings show no
   regression across trivial and managed element types.
 - Related: compiler.optimization.119
+
+### std.core.072 — Compute sin, exp, log and pow on several values at once
+
+- Evidence: the scalar functions of `bin/runtime/math*.swg` are as fast as the C library, so only packed ones
+  can go further. A polynomial prototype, not kept, was 6 to 9 times faster than the scalar functions on
+  arrays of `F32x8` (`sin`, `cos`, `exp2`, `log2`: about 1 ULP; `pow`: up to 12 ULP).
+- Software GPU, measured on Linux with an AVX2 processor: not worth it. The interpreter runs at most the four
+  pixels of a quad together, and each keeps its own memory. Gathering, computing and scattering four values
+  is 2 to 4 times faster than four scalar calls, but program counter samples of
+  `tests/cases/integration/cpuexplore.swg` in Prism put the math functions at 1 to 3.5% of the processor
+  time. The frame would gain 1 to 2.5% at best, and lose the bits its goldens record.
+- Other callers found: the gamma of 16-bit, grayscale and ICC images in Pixel (`filter/gamma.swg`, `icc.swg`,
+  `decode/jxl/output.swg`), three to six `pow` for each pixel; and the overdrive of the MIDI synthesizer, one
+  `tanh` for each sample. The codecs fill tables once and would gain nothing.
+- Next: measure the share of `pow` in a 16-bit gamma of Pixel, the only caller left that works on long runs.
+- Open decision: whether a packed result must have the bits of the scalar one. That needs `f64` lanes, so half as
+  many values at once.
+- Done when: a measured consumer uses a packed function, or the measure shows that none is worth it.

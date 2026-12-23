@@ -139,8 +139,9 @@ using Swag, Core
     const External = "<svg width='4' height='4'><image width='4' height='4' href='basi2c08.png'/></svg>"
     requireError(try Svg.Drawing.parse(External))
 
+    let fixturePath = getTestFixturePath("basi2c08.png")
     var options: Svg.ParseOptions
-    options.externalResourceRoot = unwrap Path.directoryName(getTestFixturePath("basi2c08.png").toString())
+    options.externalResourceRoot = unwrap Path.directoryName(fixturePath.toString())
     const Escape = "<svg width='4' height='4'><image width='4' height='4' href='../basi2c08.png'/></svg>"
     requireError(try Svg.Drawing.parse(Escape, options))
 }

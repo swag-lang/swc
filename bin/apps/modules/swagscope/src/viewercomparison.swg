@@ -196,7 +196,7 @@ impl SceneComparison
 
             let close = .closeButtons[side]
             placeViewCloseButton(close, {room.x + inset, body.bottom() - FooterHeight, Math.max(0, room.width - 2 * inset), FooterHeight})
-            close.toolTip = viewCloseHint(label, appStrings().scene_CloseView, shortcut)
+            setViewCloseHint(close, label, appStrings().scene_CloseView, shortcut)
             close.show(shown)
         }
 
@@ -311,7 +311,7 @@ impl SceneComparison
         {
             .lead = Format.toString("%", number)
             .id   = ViewerCommands.GoToLine
-            .arguments.add(Format.toString("--position=%", argument))
+            .arguments.add(Format.toString("position: %", argument))
         }
     }
 

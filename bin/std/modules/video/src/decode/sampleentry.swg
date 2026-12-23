@@ -5,8 +5,10 @@
 //
 #global internal
 
+using Core, Core.Errors, Pixel
+
 // A stored picture that the container needs for decoding but excludes from display.
-const NoDisplaySampleTime = Swag.S64.Min
+const NoDisplaySampleTime = Audio.Mp4.NoDisplayTime
 
 // One stored access unit of a coded video track in decode order.
 //
@@ -24,12 +26,23 @@ struct SampleEntry
     undisplayedBefore:    u32      // VP8 reference packets preceding a displayed picture.
     fieldOffset:          u64      // Where the second field of the frame lives when it is stored apart.
     fieldSize:            u64      // Its size in bytes, or zero when the unit is stored whole.
+    parameterSets:        u32      // Entry of the stream's `sampleSets` that goes before the unit, from one, or zero.
+    leftOutBefore:        u32      // H.264 leading reference pictures before the unit that the index leaves out.
+    isDeflated:           bool     // The container compressed the unit with zlib.
 }
 
 impl SampleEntry
 {
     #[Swag.Inline]
     mtd const startsDecodableGroup()->bool => .isSync or .undisplayedKeyBefore
+}
+
+// Restores a frame that a container compressed with zlib.
+func inflateFrame(stored: [..] const u8)->Array!{u8} fail
+{
+    let options = DecodeOptions{}
+    var codec: Compress.ZLib
+    return try codec.decompress(stored, maxOutputSize: options.maxInputBytes)
 }
 
 // Reads one stored frame, putting back whatever the container took off its front.
@@ -39,6 +52,20 @@ impl SampleEntry
 // both fields of one that the container stores as two samples.
 func readStoredFrame(source: *ByteSource, entry: SampleEntry, prefix: [..] const u8, payload: *Array!{u8}) fail
 {
+    if entry.isDeflated
+    {
+        payload.clear()
+        for field in 2_u64 where not field or entry.fieldSize
+        {
+            try source.seek(field ? entry.fieldOffset : entry.offset)
+            let size   = field ? entry.fieldSize : entry.size
+            let stored = try source.peek(size)
+            payload.add((try inflateFrame(stored[until size])).toSlice())
+        }
+
+        return
+    }
+
     let count      = prefix.count
     let firstCount = entry.size + count
     let totalCount = firstCount + (entry.fieldSize ? entry.fieldSize + count : 0)

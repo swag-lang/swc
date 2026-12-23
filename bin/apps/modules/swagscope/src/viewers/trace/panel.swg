@@ -16,7 +16,7 @@ struct Panel
     searchNames:         Array!{u8}
     navigation:          maybe *Navigation
     late zoomLabel:      *IconButton
-    late navigationHint: *Label
+    late navigationHint: *HintLabel
     overview:            maybe *Overview
     body:                maybe *Wnd
     trackFinder:         maybe *Wnd
@@ -43,10 +43,9 @@ impl Panel
         }
 
         result.navigation = Navigation.create(result, host.fileName())
-        with result.navigationHint = Label.create(result, "", id: "scope.trace.navigationHint", flags: .SecondaryText | .Ellipsis)
+        with result.navigationHint = HintLabel.create(result, id: "scope.trace.navigationHint")
         {
             .dockStyle = .Bottom
-            .setTextAlignment(.Left, .OpticalCenter)
             .hide()
         }
 
@@ -245,8 +244,10 @@ impl Panel
         with .navigationHint
         {
             .resize(.position.width, size.hintLine_Height, computeLayout: false)
-            .style.setFont(.theme().createDefaultFont(size.hintLine_FontSize), .Regular)
-            .setText(Format.toString(texts().ui_NavigationHint, Gui.strings().key_Space))
+            .clearHints()
+            .addHint(Input.formatKeyShortcut(.None, .Space), texts().hint_Hold)
+            .addHint("", texts().hint_Zoom)
+            .addHint("", texts().hint_Pan)
         }
     }
 

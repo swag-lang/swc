@@ -50,9 +50,10 @@ using Swag, Core, Pixel
     let options = EditDlgOptions{title: "Description", editorHeight: 150}
     let dlg     = EditDlg.createMultiLine(ref host.surface, options)
 
-    Swag.require(dlg.label.name.text == strings().dlg_MultiLineHint)
-    Swag.require(dlg.label.position.y >= dlg.richEdit!.position.bottom())
-    let contentHeight = dlg.richEdit.position.height + dlg.label.position.height + dlg.label.margin.y
+    let hint = unwrap dlg.hint
+    Swag.require(hint.hints[0].text == strings().dlg_MultiLineHint)
+    Swag.require(hint.position.y >= dlg.richEdit!.position.bottom())
+    let contentHeight = dlg.richEdit.position.height + hint.position.height + hint.margin.y
     let outerHeight   = contentHeight + dlg.chromeHeight()
     Swag.require(Math.abs(dlg.richEdit.position.height - cast(f32, options.editorHeight)) < 0.5)
     Swag.require(Math.abs(dlg.surface!.position.height - Math.ceil(outerHeight) * dlg.surface.dpiScale) < 1.5)

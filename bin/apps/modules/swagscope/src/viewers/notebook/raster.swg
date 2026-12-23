@@ -8,6 +8,7 @@ private const RasterEncodedLimit = ((RasterInputBytes + 2) / 3) * 4 + 16 * 1024
 
 struct SavedRasterBudget
 {
+    images: maybe *Array!{String}     // Receives accepted images, which the markup then names by index.
     private inputBytes:   u64 = 8 * 1024 * 1024
     private decodedBytes: u64 = 64 * 1024 * 1024
     private attempts:     u32 = 128
@@ -90,7 +91,14 @@ impl SavedRasterBudget
         .decodedBytes        -= retained
         options.decodePixels = true
         discard catch codec.decode(bytes.toSlice(), options) { return {} }
-        return Format.toString("![%](data:%;base64,%)", alt, mediaType, Base64.encode(bytes.toSlice()))
+        let uri = Format.toString("data:%;base64,%", mediaType, Base64.encode(bytes.toSlice()))
+        if let images = .images
+        {
+            images.add(uri)
+            return Format.toString("![%](data:%)", alt, images.count - 1)
+        }
+
+        return Format.toString("![%](%)", alt, uri)
     }
 
     // Attachment bundles use the same decoder and limits as saved cell outputs.

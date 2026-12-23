@@ -15,6 +15,10 @@ func document(properties: string)->String => Format.toString(#raw """{"asset": {
     Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0", "minVersion": "2.1"}}""") == "glTF minimum version 2.1 is not supported")
     Swag.require(Utf8.startsWith(decodeFailure(#raw """{"asset": {"version": "2.0"}, "nodes": [}"""), "glTF JSON is malformed: "))
 
+    // glTF 1.0 names its objects, which the types of 2.0 do not hold.
+    Swag.require(decodeFailure(#raw """{"asset": {"version": "1.0"}, "nodes": {"root": {"children": []}}}""") == "glTF version 1.0 is not supported")
+    Swag.require(decodeFailure(#raw """{"nodes": {"root": {}}, "asset": {"generator": "x", "profile": {"api": "WebGL"}, "version": "1.0"}}""") == "glTF version 1.0 is not supported")
+
     let scene = expect Scene.decode(#raw """{"asset": {"version": "2.1", "minVersion": "2.0"}, "extensionsUsed": ["KHR_lights_punctual"]}""", "")
     Swag.require(scene.nodes.isEmpty())
 }

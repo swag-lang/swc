@@ -148,7 +148,7 @@ using Core, Core.Math
 }
 
 // Panning from the authored camera into the arcade keeps the far wall lit.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()
@@ -243,7 +243,7 @@ using Core, Core.Math
 }
 
 // The rough floor is lit at the same pose during a pan and after settling.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

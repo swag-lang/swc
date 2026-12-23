@@ -635,6 +635,17 @@ private impl Ac3Codec
         // Bytes after the logical packet remain zero even when sync sizes change.
         let buffer = cast([*] u8, ref .packetCopy[0])
         Memory.copy(buffer, packet.buffer, packet.count)
+
+        // A frame taken from PCM16 samples comes in little-endian words.
+        if packet.count % 2 == 0 and buffer[0] == 0x77 and buffer[1] == 0x0B
+        {
+            let words = Swag.makeSlice(cast([*] u16, buffer), packet.count / 2)
+            for ref word in words
+            {
+                deref word = Math.byteSwap(deref word)
+            }
+        }
+
         if .packetCopyBytes > packet.count
         {
             Memory.set(buffer + packet.count, 0, .packetCopyBytes - packet.count)
@@ -978,6 +989,9 @@ internal struct FrameInfo
     speakerMask: u32
     frames:      u32     // Sample frames the frame decodes to.
 }
+
+// Returns whether a frame is one of E-AC-3. Its version is at the same place in both formats, and `header` needs six bytes.
+internal func isEnhancedFrame(header: [..] const u8)->bool => header[5] >> 3 > 10
 
 // The channels each `acmod` names, before the low frequency effects channel is counted.
 internal const AcmodChannels: [8] u32 = [2, 1, 2, 3, 3, 4, 4, 5]

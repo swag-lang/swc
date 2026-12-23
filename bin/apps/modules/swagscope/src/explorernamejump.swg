@@ -104,13 +104,13 @@ func explorerJumpCommand(explorer: *Explorer)->Commands.Binding
 {
     return {spec: {name: ViewerCommands.JumpToName, title: appStrings().explore_JumpToName,
                    description: appStrings().help_JumpToName,
-                   argumentHelp: "Use --name with the start of a file or folder name.",
+                   argumentHelp: "Use name: with the start of a file or folder name.",
                    argumentType: JumpToNameOptions},
             disabled: not explorer.listingMatchesRequest or explorer.treeMode or explorer.showingPlaces(),
             invoke: func|explorer|(_, arguments, _) fail
             {
                 var options: JumpToNameOptions
-                discard try CommandLine.parse(ref options, arguments)
+                discard try Commands.parse(ref options, arguments)
                 if options.name.isEmpty()
                 {
                     fail Errors.BadParameterError{"Jumping needs the start of a name"}

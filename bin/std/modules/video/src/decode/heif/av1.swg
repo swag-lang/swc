@@ -66,6 +66,7 @@ impl Av1StillDecoder
         geometry.subWidthC          = 1_u32 << picture.shiftX
         geometry.subHeightC         = 1_u32 << picture.shiftY
         geometry.bitDepthLuma       = picture.bitDepth
+        geometry.bitDepthChroma     = picture.bitDepth
         geometry.fullRange          = picture.fullRange
         geometry.matrixCoefficients = cast(u8, picture.matrix)
         .frame.prepare(ref geometry, monochrome)
@@ -135,10 +136,7 @@ private func checkSequence(bytes: [..] const u8, configuration: *const Av1.Confi
             continue
         }
 
-        if sequence.transfer == 16 or sequence.transfer == 18
-        {
-            fail UnsupportedFormatError{"HEIF image uses an HDR transfer function"}
-        }
+        try layout.checkCodedTransfer(sequence.transfer)
 
         switch sequence.matrix
         {

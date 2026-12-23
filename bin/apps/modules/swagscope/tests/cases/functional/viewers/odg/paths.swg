@@ -47,10 +47,25 @@ using Core, Gui, Pixel, Viewers
     Swag.require(Utf8.contains(fitted, Prefix) and not Utf8.contains(fitted, "background-color:#6AAED6"))
 }
 
-// A curved or incomplete path remains a local omission with no data image.
+// Curves, relative commands and open contours are drawn as well.
 #test
 {
-    for commands in ["M0 0 C2 3 6 8 10 10 Z", "M0 0 L10", "m0 0 l10 5 z"]
+    const Styles = "<office:document-styles><office:automatic-styles><style:style style:name='Pen' style:family='graphic'><style:graphic-properties draw:fill='solid' draw:fill-color='#6AAED6' draw:stroke='solid' svg:stroke-color='#1A4F7A'/></style:style></office:automatic-styles></office:document-styles>"
+    for commands in ["M0 0 C2 3 6 8 10 10 Z", "M0 0 L10 5", "m0 0 l10 5 -4 3 z", "M0 5 q5 -10 10 0 t-5 5 z", "M0 0 a5 5 0 0 1 10 10 z"]
+    {
+        let source   = Format.toString("""<draw:path draw:style-name="Pen" svg:width="10cm" svg:height="5cm" svg:viewBox="0 0 10 10" svg:d="%"/>""", commands)
+        let fileName = odgTestPackage(source, Styles)
+        defer discard catch File.delete(fileName)
+        let drawing = expect Odg.load(fileName)
+        let shape   = ref drawing.slides[0].shapes[0]
+        Swag.require(shape.picture and shape.positioned and not shape.unsupported)
+    }
+}
+
+// An incomplete path remains a local omission with no data image.
+#test
+{
+    for commands in ["M0 0 C2 3 6 8 10 Z", "M0 0 L10", "L10 5 z", "M0 0 R1 2"]
     {
         let source   = Format.toString("""<draw:path svg:width="10cm" svg:height="5cm" svg:viewBox="0 0 10 10" svg:d="%"/>""", commands)
         let fileName = odgTestPackage(source)

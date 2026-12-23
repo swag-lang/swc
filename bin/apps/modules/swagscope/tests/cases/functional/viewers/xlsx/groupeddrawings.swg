@@ -9,7 +9,9 @@ private func drawingWorkbook(drawing: string)->String
         {part: "xl/_rels/workbook.xml.rels",         source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/sheet.xml'/></Relationships>"},
         {part: "xl/worksheets/sheet.xml",            source: "<worksheet><sheetViews><sheetView showGridLines='0'/></sheetViews><sheetData><row r='20'><c r='H20'><v>1</v></c></row></sheetData><drawing id='d'/></worksheet>"},
         {part: "xl/worksheets/_rels/sheet.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
-        {part: "xl/drawings/drawing.xml",            source: drawing}]
+        {part: "xl/drawings/drawing.xml",            source: drawing},
+        {part: "xl/drawings/_rels/drawing.xml.rels", source: "<Relationships><Relationship Id='vector' Type='local/image' Target='../media/vector.emf'/></Relationships>"},
+        {part: "xl/media/vector.emf",                source: "a metafile that no decoder claims"}]
     var entries: Array!{ZipFixtureEntry}
     for member in parts
     {
@@ -125,4 +127,88 @@ private func drawingWorkbook(drawing: string)->String
     Swag.require(sheet.pictures.count == 1 and sheet.pictures[0].shape.fill == 0xFF2040C0)
     Swag.require(sheet.omittedDrawings == 2)
     Swag.require(Utf8.contains(sheet.details(), "2 drawings not shown"))
+}
+
+// Excel anchors a drawing at a quarter turn by its turned box. Its upright frame shares the center of that box.
+#test
+{
+    const Drawing = """
+        <xdr:wsDr>
+          <xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>952500</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>190500</xdr:rowOff></xdr:from>
+            <xdr:ext cx="381000" cy="762000"/>
+            <xdr:sp><xdr:spPr><a:xfrm rot="16200000"><a:off x="762000" y="381000"/><a:ext cx="762000" cy="381000"/></a:xfrm>
+              <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="2040C0"/></a:solidFill></xdr:spPr></xdr:sp><xdr:clientData/>
+          </xdr:oneCellAnchor>
+        </xdr:wsDr>"""
+    let path = drawingWorkbook(Drawing)
+    defer discard catch File.delete(path)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true, 760, 520)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let sheet  = unwrap grid.sheet
+    let bounds = sheet.pictures[0].bounds(grid)
+    Swag.require(bounds.width == 80 and bounds.height == 40, Format.toString("%", bounds))
+    let data  = grid.dataRect()
+    let frame = host.render(window)
+    let left  = bounds.horzCenter()
+    let top   = bounds.vertCenter()
+    for mark in [{x: 0.0_f32, y: 35.0_f32, painted: true}, {x: 0.0_f32, y: -35.0_f32, painted: true}, {x: 30.0_f32, y: 0.0_f32, painted: false}]
+    {
+        let point = grid.localToSurface(Math.Point{data.x + left + mark.x, data.y + top + mark.y})
+        let ink   = frame.pixelColor(cast(s32, point.x), cast(s32, point.y)).argb
+        Swag.require((ink == 0xFF2040C0) == mark.painted, Format.toString("% %", mark.x, mark.y))
+    }
+}
+
+// A look that is left out is named in the sheet's details while the shape keeps its fill and its text.
+#test
+{
+    const Pattern = """
+        <xdr:wsDr><xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
+          <xdr:sp><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/>
+            <a:solidFill><a:srgbClr val="2040C0"/></a:solidFill>%</xdr:spPr>
+            <xdr:txBody><a:bodyPr %/><a:p>%</a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:absoluteAnchor></xdr:wsDr>"""
+    const Plain   = "<a:r><a:rPr sz='1100'/><a:t>Label</a:t></a:r>"
+    let looks = [
+        {look: "",                                                                                                   body: "",                   text: Plain,                                                                                   simplified: false},
+        {look: "<a:effectLst/>",                                                                                     body: "vert='vert270'",     text: Plain,                                                                                   simplified: false},
+        {look: "<a:ln w='9525'><a:solidFill><a:srgbClr val='101010'/></a:solidFill><a:prstDash val='dash'/></a:ln>", body: "",                   text: Plain,                                                                                   simplified: false},
+        {look: "<a:effectLst><a:outerShdw blurRad='50800'><a:srgbClr val='000000'/></a:outerShdw></a:effectLst>",    body: "",                   text: Plain,                                                                                   simplified: true},
+        {look: "<a:ln w='38100' cmpd='dbl'><a:solidFill><a:srgbClr val='101010'/></a:solidFill></a:ln>",             body: "",                   text: Plain,                                                                                   simplified: true},
+        {look: "",                                                                                                   body: "vert='wordArtVert'", text: Plain,                                                                                   simplified: true},
+        {look: "",                                                                                                   body: "",                   text: "<a:r><a:rPr sz='1100'/><a:t>La</a:t></a:r><a:r><a:rPr sz='2000'/><a:t>bel</a:t></a:r>", simplified: true}]
+    for item, index in looks
+    {
+        let path = drawingWorkbook(Format.toString(Pattern, item.look, item.body, item.text))
+        defer discard catch File.delete(path)
+        let workbook = expect Xlsx.Workbook.load(path)
+        let sheet    = ref workbook.sheets[0]
+        Swag.require(sheet.pictures.count == 1 and sheet.pictures[0].shape.fill == 0xFF2040C0, Format.toString("%", index))
+        Swag.require(sheet.pictures[0].shape.text.text == "Label", Format.toString("%", index))
+        Swag.require(sheet.simplifiedDrawings == item.simplified, Format.toString("%", index))
+    }
+}
+
+// A picture in a format without a decoder is counted instead of shown. A shape that it fills keeps its outline.
+#test
+{
+    const Drawing = """
+        <xdr:wsDr>
+          <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
+            <xdr:pic><xdr:blipFill><a:blip r:embed="vector"/></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"/></xdr:spPr></xdr:pic><xdr:clientData/>
+          </xdr:absoluteAnchor>
+          <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
+            <xdr:sp><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/>
+              <a:blipFill><a:blip r:embed="vector"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>
+              <a:ln><a:solidFill><a:srgbClr val="2040C0"/></a:solidFill></a:ln></xdr:spPr></xdr:sp><xdr:clientData/>
+          </xdr:absoluteAnchor>
+        </xdr:wsDr>"""
+    let path = drawingWorkbook(Drawing)
+    defer discard catch File.delete(path)
+    let workbook = expect Xlsx.Workbook.load(path)
+    let sheet    = ref workbook.sheets[0]
+    Swag.require(sheet.omittedDrawings == 1 and sheet.simplifiedDrawings)
+    Swag.require(sheet.pictures.count == 1 and sheet.pictures[0].shape.line == 0xFF2040C0)
 }

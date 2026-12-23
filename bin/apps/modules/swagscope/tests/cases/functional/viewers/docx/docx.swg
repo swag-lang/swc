@@ -156,7 +156,7 @@ using Core, Gui, Gui.Testing, Viewers
         <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
                     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>
           <w:p><w:r><mc:AlternateContent>
-            <mc:Choice Requires="wpc"><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:docPr id="1" name="Shape" descr="Shape with names"/></wp:inline></w:drawing></mc:Choice>
+            <mc:Choice Requires="aink"><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:docPr id="1" name="Shape" descr="Shape with names"/></wp:inline></w:drawing></mc:Choice>
             <mc:Fallback><w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml"/></w:pict></mc:Fallback>
           </mc:AlternateContent></w:r></w:p>
           <w:p><w:r><mc:AlternateContent>
@@ -164,11 +164,11 @@ using Core, Gui, Gui.Testing, Viewers
             <mc:Fallback><w:t>Fallback text</w:t></mc:Fallback>
           </mc:AlternateContent></w:r></w:p>
           <w:p><w:r><mc:AlternateContent>
-            <mc:Choice Requires="wpc"><w:t>Unread choice</w:t></mc:Choice>
+            <mc:Choice Requires="aink"><w:t>Unread choice</w:t></mc:Choice>
             <mc:Fallback><w:t>Read fallback</w:t></mc:Fallback>
           </mc:AlternateContent></w:r></w:p>
           <w:p><w:r><mc:AlternateContent>
-            <mc:Choice Requires="w14 wpc"><w:t>Needs both</w:t></mc:Choice>
+            <mc:Choice Requires="w14 aink"><w:t>Needs both</w:t></mc:Choice>
             <mc:Choice Requires="w15"><w:t>Second choice</w:t></mc:Choice>
             <mc:Fallback><w:t>Never read</w:t></mc:Fallback>
           </mc:AlternateContent><w:t> after</w:t></w:r></w:p>

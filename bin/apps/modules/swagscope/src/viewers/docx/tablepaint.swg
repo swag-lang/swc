@@ -108,6 +108,7 @@ struct TableRowShape
 // the document before any table is read.
 struct TableShape
 {
+    at:   u64     // Where the name of its start tag lies in the source.
     rows: Array!{TableRowShape}
 }
 
@@ -165,6 +166,28 @@ impl TableShape
     }
 }
 
+// The position of the table whose start tag is named at `at`, or `Swag.U64.Max`. The scan meets the tables in order, those
+// of text boxes and unread alternates included.
+func tableShapeAt(shapes: [..] const TableShape, at: u64)->u64
+{
+    var low  = 0_u64
+    var high = shapes.count
+    while low < high
+    {
+        let middle = (low + high) / 2
+        if shapes[middle].at < at
+        {
+            low = middle + 1
+        }
+        else
+        {
+            high = middle
+        }
+    }
+
+    return low < shapes.count and shapes[low].at == at ? low : Swag.U64.Max
+}
+
 // The shapes of every table of a document body, in the order their `w:tbl` elements open.
 func scanTableShapes(source: string)->Array!{TableShape}
 {
@@ -182,7 +205,7 @@ func scanTableShapes(source: string)->Array!{TableShape}
                 open.add(result.count)
             }
 
-            var shape: TableShape
+            var shape = TableShape{at: token.nameStart}
             result.add(#move shape)
         }
         else if token.kind == .Start and open.count and token.isElement("tr")

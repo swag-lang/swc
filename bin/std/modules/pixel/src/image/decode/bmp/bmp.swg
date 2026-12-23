@@ -19,6 +19,9 @@ public const BI_BITFIELDS = 3     // Direct-color data described by channel mask
 
 const BMP_SIGNATURE = 0x4D42_u16
 
+// The shortest OS/2 2.x header ends after the bits per pixel.
+const ShortHeaderSize = 16_u32
+
 // Represents the Windows `BITMAPINFOHEADER` binary layout.
 //
 // Fields retain the names and units defined by the BMP file format. The structure
@@ -86,7 +89,7 @@ internal func hasBitmapHeader(bytes: [..] const u8)->bool
         return header.bcWidth != 0 and header.bcHeight != 0 and header.bcPlanes == 1
     }
 
-    if size < #sizeof(Header) or bytes.count < FileHeaderSize + #sizeof(Header)
+    if size < ShortHeaderSize or bytes.count < FileHeaderSize + ShortHeaderSize
     {
         return false
     }
@@ -114,6 +117,13 @@ struct Masks
 internal struct Decoder {}
 
 func rowStride(width: s32, bitCount: u16)->u64 => ((cast(u64, width) * cast(u64, bitCount) + 31) / 32) * 4
+
+// Bytes that a packed picture needs. Some files omit the padding of their last row.
+func packedBytes(width: s32, bitCount: u16, height: s32)->u64
+{
+    let lastRow = (cast(u64, width) * bitCount + 7) / 8
+    return rowStride(width, bitCount) * (cast(u64, height) - 1) + lastRow
+}
 
 func defaultPaletteCount(bitCount: u16)->u32
 {
@@ -227,16 +237,8 @@ func readLayout(buffer: [..] const u8)->Layout fail
             hasFileHeader = true
             dataof        += #sizeof(FileHeader)
             bfOffBits     = fh.bfOffBits
-            if fh.bfSize and fh.bfSize > countof
-            {
-                fail InvalidFormatError{"invalid source buffer"}
-            }
 
-            if fh.bfSize and fh.bfSize < bfOffBits
-            {
-                fail InvalidFormatError{"invalid source buffer"}
-            }
-
+            // Many OS/2 files store the size of the headers in bfSize, so nothing depends on it.
             if bfOffBits > countof
             {
                 fail InvalidFormatError{"invalid source buffer"}
@@ -271,14 +273,14 @@ func readLayout(buffer: [..] const u8)->Layout fail
     }
     else
     {
-        if size < #sizeof(Header)
+        if size < ShortHeaderSize
         {
             fail UnsupportedFormatError{"unsupported BMP header"}
         }
 
+        // An OS/2 header can end after any field, and the missing ones are zero.
         try checkBuffer(dataof, last, size)
-
-        Memory.copy(ref bh, dataof, #sizeof(Header))
+        Memory.copy(ref bh, dataof, Math.min(cast(u64, size), #sizeof(Header)))
         dataof = headerStart + size
     }
 
@@ -292,8 +294,7 @@ func readLayout(buffer: [..] const u8)->Layout fail
         fail InvalidFormatError{"invalid dimensions"}
     }
 
-    let topDown = bh.biHeight < 0
-    let height  = Math.abs(bh.biHeight)
+    let height = Math.abs(bh.biHeight)
 
     var masks = makeDefaultMasks(bh.biBitCount, bh.biCompression)
     if bh.biCompression == BI_BITFIELDS and (bh.biBitCount == 16 or bh.biBitCount == 32)
@@ -378,26 +379,30 @@ func readLayout(buffer: [..] const u8)->Layout fail
         fail UnsupportedFormatError{"unsupported compression"}
     }
 
-    if topDown and (bh.biCompression == BI_RLE8 or bh.biCompression == BI_RLE4)
-    {
-        fail UnsupportedFormatError{"unsupported compression"}
-    }
-
-    let paletteCount = bh.biClrUsed ? bh.biClrUsed : defaultPaletteCount(bh.biBitCount)
+    var paletteCount = bh.biClrUsed ? bh.biClrUsed : defaultPaletteCount(bh.biBitCount)
     let palette      = dataof
-    if paletteCount
+    var pixelData: maybe [*] const u8
+    if hasFileHeader and bfOffBits
     {
-        try checkBuffer(palette, last, cast(u64, paletteCount) * paletteEntrySize)
-        dataof += cast(u64, paletteCount) * paletteEntrySize
+        let declared = buffer.buffer + bfOffBits
+        if declared < palette
+        {
+            fail InvalidFormatError{"invalid source buffer"}
+        }
+
+        // The pixels start after the colors, which can be fewer than the header declares. An offset
+        // that leaves no room for the colors of an indexed picture is the offset of these colors.
+        if declared != palette or bh.biBitCount > 8
+        {
+            pixelData    = declared
+            paletteCount = cast(u32, Math.min(cast(u64, paletteCount), cast(u64, declared - palette) / paletteEntrySize))
+        }
     }
 
-    let pixelData = hasFileHeader and bfOffBits ? buffer.buffer + bfOffBits : dataof
-    if pixelData < dataof
-    {
-        fail InvalidFormatError{"invalid source buffer"}
-    }
+    try checkBuffer(palette, last, cast(u64, paletteCount) * paletteEntrySize)
+    dataof += cast(u64, paletteCount) * paletteEntrySize
 
-    return {bh, height, format, masks, palette, paletteEntrySize, paletteCount, pixelData, last}
+    return {bh, height, format, masks, palette, paletteEntrySize, paletteCount, pixelData orelse dataof, last}
 }
 
 // Forgets the alpha of a 32-bit `BI_RGB` picture that never sets it.
@@ -457,11 +462,19 @@ internal impl IImageDecoder for Decoder
         {
             result.clear()
             try decodeRle8(ref result, dataof, last, palette, paletteEntrySize, paletteCount)
+            if topDown
+            {
+                result.flip()
+            }
         }
         else if bh.biCompression == BI_RLE4
         {
             result.clear()
             try decodeRle4(ref result, dataof, last, palette, paletteEntrySize, paletteCount)
+            if topDown
+            {
+                result.flip()
+            }
         }
         else
         {
@@ -510,7 +523,7 @@ internal impl IImageRegionDecoder for Decoder
         var layout = try readLayout(buffer)
         try dropUnusedAlpha(ref layout)
         let stride = rowStride(layout.header.biWidth, layout.header.biBitCount)
-        try checkBuffer(layout.data, layout.last, stride * cast(u64, layout.height))
+        try checkBuffer(layout.data, layout.last, packedBytes(layout.header.biWidth, layout.header.biBitCount, layout.height))
 
         let width  = region.sampleWidth()
         let height = region.sampleHeight()

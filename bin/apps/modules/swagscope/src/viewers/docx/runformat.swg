@@ -10,6 +10,15 @@ enum FormatSwitch
     On
 }
 
+// Where `w:vertAlign` puts the text of a run.
+enum RunScript
+{
+    Inherit
+    Baseline
+    Superscript
+    Subscript
+}
+
 // Explicit states distinguish an inherited value from a direct-format reset.
 struct RunFormat
 {
@@ -27,6 +36,12 @@ struct RunFormat
     family:         String
     color:          String
     highlight:      String
+    shade:          String           // `w:shd`: the fill behind the text, which a highlight covers.
+    caps:           FormatSwitch     // `w:caps`
+    smallCaps:      FormatSwitch     // `w:smallCaps`
+    script:         RunScript        // `w:vertAlign`
+    raise:          s32              // `w:position`, in half-points above the baseline.
+    raiseSet:       bool
     csFamily:       String           // The complex-script face (`w:cs`, `w:csTheme`), for runs of Arabic, Hebrew and the like.
     csTheme:        String           // `major` or `minor` while the theme has not given the face yet.
     csSize:         u32              // `w:szCs`, in half-points.
@@ -86,6 +101,48 @@ func safeFontName(name: string)->bool
     return true
 }
 
+// Writes escaped content with its lowercase letters as smaller capitals. Markup and character references are kept.
+private func appendSmallCaps(output: *String, content: string)
+{
+    const Open = "<span style=\"font-size:0.8em;text-transform:uppercase;\">"
+    var small = false
+    var at    = 0_u64
+    while at < content.count
+    {
+        let byte = content[at]
+        var eat  = 1_u64
+        var low  = byte >= 'a'_u8 and byte <= 'z'_u8
+        if byte == '<'_u8 or byte == '&'_u8
+        {
+            let close = byte == '<'_u8 ? '>'_u8 : ';'_u8
+            while at + eat < content.count and content[at + eat - 1] != close
+            {
+                eat += 1
+            }
+        }
+        else if byte >= 128
+        {
+            let {c, eat: length} = Utf8.decodeRune(content[at to])
+            eat = Math.max(length, 1)
+            low = Unicode.isLower(c)
+        }
+
+        if low != small
+        {
+            deref output += low ? Open : "</span>"
+            small        = low
+        }
+
+        deref output += content[at until at + eat]
+        at += eat
+    }
+
+    if small
+    {
+        deref output += "</span>"
+    }
+}
+
 impl RunFormat
 {
     mtd overlay(other: *const RunFormat)
@@ -108,6 +165,16 @@ impl RunFormat
         if other.hidden != .Inherit
         {
             .hidden = other.hidden
+        }
+
+        if other.caps != .Inherit
+        {
+            .caps = other.caps
+        }
+
+        if other.smallCaps != .Inherit
+        {
+            .smallCaps = other.smallCaps
         }
 
         if other.csBold != .Inherit
@@ -154,6 +221,16 @@ impl RunFormat
         if other.hidden == .On
         {
             .hidden = .hidden == .On ? .Off : .On
+        }
+
+        if other.caps == .On
+        {
+            .caps = .caps == .On ? .Off : .On
+        }
+
+        if other.smallCaps == .On
+        {
+            .smallCaps = .smallCaps == .On ? .Off : .On
         }
 
         if other.csBold == .On
@@ -219,6 +296,22 @@ impl RunFormat
             .highlight = other.highlight
         }
 
+        if not other.shade.isEmpty()
+        {
+            .shade = other.shade
+        }
+
+        if other.script != .Inherit
+        {
+            .script = other.script
+        }
+
+        if other.raiseSet
+        {
+            .raise    = other.raise
+            .raiseSet = true
+        }
+
         if other.csSize
         {
             .csSize = other.csSize
@@ -258,6 +351,51 @@ impl RunFormat
         else if token.isElement("strike")
         {
             .strike = enabled ? .On : .Off
+        }
+        else if token.isElement("dstrike")
+        {
+            // Two lines are drawn as one.
+            .strike  = enabled ? .On : .Off
+            .limited = .limited or enabled
+        }
+        else if token.isElement("caps")
+        {
+            .caps = enabled ? .On : .Off
+        }
+        else if token.isElement("smallCaps")
+        {
+            .smallCaps = enabled ? .On : .Off
+        }
+        else if token.isElement("vertAlign")
+        {
+            switch value
+            {
+            case "superscript": .script = .Superscript
+            case "subscript":   .script = .Subscript
+            default: .script = .Baseline
+            }
+        }
+        else if token.isElement("position")
+        {
+            let raise = catch StrConv.toS32(value) orelse Swag.S32.Max
+            if raise >= -3168 and raise <= 3168
+            {
+                .raise    = raise
+                .raiseSet = true
+
+                // One distance above or below the baseline stands for all.
+                .limited = .limited or raise != 0
+            }
+            else
+            {
+                .limited = true
+            }
+        }
+        else if token.isElement("shd")
+        {
+            let {color, limited} = readTableFill(token)
+            .shade   = color.isEmpty() ? String.from("none") : color
+            .limited = .limited or limited
         }
         else if token.isElement("vanish")
         {
@@ -563,11 +701,12 @@ impl RunFormat
             result += Format.toString("letter-spacing:%pt;", numbers.format(cast(f64, letterSpacing) / 20, 2))
         }
 
-        // Automatic text takes a readable color over an authored highlight, as Word and Writer do.
+        // Automatic text takes a readable color over an authored highlight or shading, as Word and Writer do.
         var color = .color
-        if not .highlight.isEmpty() and .highlight != "none" and (color.isEmpty() or color == "auto")
+        let shown = .shownFill()
+        if not shown.isEmpty() and shown != "none" and (color.isEmpty() or color == "auto")
         {
-            let value = catch StrConv.toU32(Format.toString("0x%", .highlight)) orelse 0xFFFFFF_u32
+            let value = catch StrConv.toU32(Format.toString("0x%", shown)) orelse 0xFFFFFF_u32
             let luma  = ((value >> 16) & 255) * 299 + ((value >> 8) & 255) * 587 + (value & 255) * 114
             color = luma < 128000 ? "FFFFFF" : "000000"
         }
@@ -577,9 +716,14 @@ impl RunFormat
             result += color == "auto" ? String.from("color:inherit;") : Format.toString("color:#%;", color)
         }
 
-        if not .highlight.isEmpty()
+        if not shown.isEmpty()
         {
-            result += .highlight == "none" ? String.from("background-color:transparent;") : Format.toString("background-color:#%;", .highlight)
+            result += shown == "none" ? String.from("background-color:transparent;") : Format.toString("background-color:#%;", shown)
+        }
+
+        if .caps == .On
+        {
+            result += "text-transform:uppercase;"
         }
 
         if .bold == .Off
@@ -727,6 +871,9 @@ impl RunFormat
         }
     }
 
+    // The color behind the text: the highlight, or the shading when there is none.
+    private mtd const shownFill()->String => (.highlight.isEmpty() or .highlight == "none") and not .shade.isEmpty() ? .shade : .highlight
+
     private mtd const appendRun(output: *String, content: string)
     {
         let css = .css()
@@ -757,7 +904,44 @@ impl RunFormat
             deref output += "<s>"
         }
 
-        deref output += content
+        // Raised text keeps its size, and the canvas knows one distance above or below the baseline.
+        // The canvas paints a background only behind the text its own element holds.
+        let shown  = .shownFill()
+        let marked = not shown.isEmpty() and
+                     shown != "none" and
+                     (.bold == .On or .italic == .On or .underline == .On or .strike == .On)
+        if marked
+        {
+            deref output += Format.toString("<span style=\"background-color:#%;\">", shown)
+        }
+
+        let raised = .script == .Superscript or .script != .Subscript and .raise > 3
+        let sunk   = .script == .Subscript or .script != .Superscript and .raise < -3
+        let sized  = .script == .Superscript or .script == .Subscript
+        if raised or sunk
+        {
+            deref output += sized ? (raised ? "<sup style=\"font-size:0.65em;\">" : "<sub style=\"font-size:0.65em;\">") : (raised ? "<span style=\"vertical-align:super;\">" : "<span style=\"vertical-align:sub;\">")
+        }
+
+        if .smallCaps == .On and .caps != .On
+        {
+            appendSmallCaps(output, content)
+        }
+        else
+        {
+            deref output += content
+        }
+
+        if raised or sunk
+        {
+            deref output += sized ? (raised ? "</sup>" : "</sub>") : "</span>"
+        }
+
+        if marked
+        {
+            deref output += "</span>"
+        }
+
         if .strike == .On
         {
             deref output += "</s>"

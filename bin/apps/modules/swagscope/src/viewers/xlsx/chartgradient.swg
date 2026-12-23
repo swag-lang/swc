@@ -5,8 +5,10 @@ using Core, Pixel
 
 struct ChartGradient
 {
-    angle: f32
-    stops: Array!{GradientStop}
+    angle:  f32
+    round:  bool     // The colors spread from `center` to the farthest corner.
+    center: Math.Vector2 = {0.5, 0.5}     // In fractions of the painted box.
+    stops:  Array!{GradientStop}
 }
 
 func readChartGradient(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->ChartGradient
@@ -34,6 +36,17 @@ func readChartGradient(scan: *Package.Scanner, theme: *const Package.OfficeTheme
                 result.stops.add({cast(f32, Math.min(position, 100000)) / 100000, Color.fromArgb(color)})
             }
         }
+        else if token.isElement("path")
+        {
+            result.round = true
+        }
+        else if token.isElement("fillToRect")
+        {
+            func side(value: maybe string)->f32 => cast(f32, catch StrConv.toS32(value orelse "") orelse 0) / 100_000
+
+            result.center = {(side(token.attribute("l")) + 1 - side(token.attribute("r"))) / 2,
+                             (side(token.attribute("t")) + 1 - side(token.attribute("b"))) / 2}
+        }
         else if token.isElement("lin")
         {
             let angle = catch StrConv.toU32(token.attribute("ang") orelse "") orelse 0
@@ -52,6 +65,21 @@ impl ChartGradient
         if .stops.count == 1
         {
             return Brush.createSolid(Color.darker(.stops[0].color, shade))
+        }
+
+        if .round
+        {
+            let center = Math.Vector2{rect.x + .center.x * rect.width, rect.y + .center.y * rect.height}
+            let reachX = Math.max(Math.abs(center.x - rect.x), Math.abs(rect.right() - center.x))
+            let reachY = Math.max(Math.abs(center.y - rect.y), Math.abs(rect.bottom() - center.y))
+            var disk   = Brush{type: .RadialGradient, gradientStart: center, gradientEnd: center,
+                               gradientRadius1: Math.sqrt(reachX * reachX + reachY * reachY)}
+            for stop in .stops
+            {
+                disk.addGradientStop(stop.offset, Color.darker(stop.color, shade))
+            }
+
+            return disk
         }
 
         let radians = Math.Angle.fromDegrees(.angle).radians

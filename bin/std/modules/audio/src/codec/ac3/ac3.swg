@@ -417,7 +417,21 @@ private impl Ac3Codec
                     block.couplingCoordMant[channel, band] = reader.read(4)
                 }
             }
+        }
 
+        if bsi.acmod == 2 and
+           block.phaseFlagsInUse and
+           (block.couplingCoordNew[0] or block.couplingCoordNew[1])
+        {
+            for band in block.couplingBands
+            {
+                block.couplingPhase[band] = reader.readBit() != 0
+            }
+        }
+
+        // The phase flags above belong to the coordinates of the same block.
+        for channel in bsi.nfchans where block.channelCoupled[channel]
+        {
             var coordinate: f64
             var coordBand = 0_u32
             for subband in block.couplingSubbands
@@ -437,16 +451,6 @@ private impl Ac3Codec
                 }
 
                 block.couplingCoord[channel, subband] = coordinate
-            }
-        }
-
-        if bsi.acmod == 2 and
-           block.phaseFlagsInUse and
-           (block.couplingCoordNew[0] or block.couplingCoordNew[1])
-        {
-            for band in block.couplingBands
-            {
-                block.couplingPhase[band] = reader.readBit() != 0
             }
         }
     }
@@ -607,17 +611,17 @@ private impl Ac3Codec
         for channel in bsi.nfchans where refreshAll or block.channelExpStrategy[channel]
         {
             let delta = ref block.channelDelta[channel]
-            try bitAllocation(rateIndex, 0, block.channelEnd[channel], ref block.channelExponents[channel, 0], FAST_GAIN[block.channelFastGain[channel]], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.channelFineSnr[channel])) * 4, 0, 0, delta, ref block.channelBap[channel, 0], ref .mantissaGains.channel[channel, 0])
+            try bitAllocation!{false}(rateIndex, 0, block.channelEnd[channel], ref block.channelExponents[channel, 0], FAST_GAIN[block.channelFastGain[channel]], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.channelFineSnr[channel])) * 4, 0, 0, delta, ref block.channelBap[channel, 0], ref .mantissaGains.channel[channel, 0])
         }
 
         if block.coupling and (refreshAll or refreshCoupling or block.couplingExpStrategy)
         {
-            try bitAllocation(rateIndex, block.couplingStart, block.couplingEndMantissa, ref block.couplingExponents, FAST_GAIN[block.couplingFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.couplingFineSnr)) * 4, cast(s32, (block.couplingFastLeak << 8)) + 768, cast(s32, (block.couplingSlowLeak << 8)) + 768, ref block.couplingDelta, ref block.couplingBap, ref .mantissaGains.coupling)
+            try bitAllocation!{false}(rateIndex, block.couplingStart, block.couplingEndMantissa, ref block.couplingExponents, FAST_GAIN[block.couplingFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.couplingFineSnr)) * 4, cast(s32, (block.couplingFastLeak << 8)) + 768, cast(s32, (block.couplingSlowLeak << 8)) + 768, ref block.couplingDelta, ref block.couplingBap, ref .mantissaGains.coupling)
         }
 
         if bsi.lfeon and (refreshAll or block.lfeExpStrategy)
         {
-            try bitAllocation(rateIndex, 0, 7, ref block.lfeExponents, FAST_GAIN[block.lfeFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.lfeFineSnr)) * 4, 0, 0, null, ref block.lfeBap, ref .mantissaGains.lfe)
+            try bitAllocation!{false}(rateIndex, 0, 7, ref block.lfeExponents, FAST_GAIN[block.lfeFastGain], slowGain, fastDecay, slowDecay, dbKnee, floor, ((cast(s32, block.coarseSnr) - 15) * 16 + cast(s32, block.lfeFineSnr)) * 4, 0, 0, null, ref block.lfeBap, ref .mantissaGains.lfe)
         }
     }
 
@@ -656,24 +660,9 @@ private impl Ac3Codec
             readPreparedMantissas!{true, true}(reader, block, bsi.nfchans, bsi.lfeon, coefficients, ref .mantissaGains, ref .dither)
         }
 
-        for band in block.rematrixCount where block.rematrix[band]
+        if bsi.acmod == 2
         {
-            let begin = REMATRIX_BANDS[band]
-            var end   = REMATRIX_BANDS[band + 1]
-            if block.coupling
-            {
-                end = Math.min(end, 36 + cast(s32, block.couplingBegin) * 12)
-            }
-
-            var bin = begin
-            while bin < end
-            {
-                let left  = coefficients[bin]
-                let right = coefficients[SamplesPerBlock + bin]
-                coefficients[bin] = left + right
-                coefficients[SamplesPerBlock + bin] = left - right
-                bin += 1
-            }
+            applyRematrix(block, coefficients)
         }
     }
 

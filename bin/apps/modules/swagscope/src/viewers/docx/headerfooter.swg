@@ -23,6 +23,7 @@ struct HeaderFooterReader
     styles:                *const StyleCatalog
     inParagraph:           bool
     inParagraphProperties: bool
+    inMarkProperties:      bool     // Inside the character properties of the paragraph mark.
     inRun:                 bool
     inRunProperties:       bool
     inText:                bool
@@ -31,9 +32,6 @@ struct HeaderFooterReader
     fieldResult:           bool
     fieldInstruction:      String
     fieldText:             String
-    flattenTables:         bool     // Reads the paragraphs of table cells in order, as a text box needs, instead of flagging a table.
-    tableIndent:           s32      // Twips of the `w:tblInd` of the table being flattened.
-    cellsInRow:            u32
     defaultTabStop:        s32 = 709     // The distance between the default tab stops past the ruler, in twips.
     limited:               bool
     equation:              EquationReader
@@ -152,11 +150,6 @@ impl HeaderFooterReader
             return
         }
 
-        if .tableIndent > 0
-        {
-            .html += Format.toString("<div style=\"margin-left:%{f2}px;\">", cast(f64, .tableIndent) / 15)
-        }
-
         .html += "<p"
         let hasMarginTabs = .marginCenter != Swag.U64.Max or .marginRight != Swag.U64.Max
         let hasTabs       = .paragraphFormat.tabCount and Utf8.contains(.paragraph, HeaderTabMarker)
@@ -201,11 +194,6 @@ impl HeaderFooterReader
         }
 
         .html += "</p>"
-        if .tableIndent > 0
-        {
-            .html += "</div>"
-        }
-
         .paragraph.clear()
         .inParagraph  = false
         .marginCenter = Swag.U64.Max
@@ -219,14 +207,13 @@ impl HeaderFooterReader
         return try .parseWithStyles(source, ref styles)
     }
 
-    func parseWithStyles(source: string, styles: *const StyleCatalog, flattenTables = false)->HeaderFooterContent fail
+    func parseWithStyles(source: string, styles: *const StyleCatalog, defaultTabStop = 709_s32)->HeaderFooterContent fail
     {
         var scan   = Package.Scanner.create(source)
         var token: Package.Token
-        var reader = HeaderFooterReader{styles}
-        reader.flattenTables = flattenTables
-        var theme = Package.OfficeTheme.defaults()
-        var roots = 0
+        var reader = HeaderFooterReader{styles: styles, defaultTabStop: defaultTabStop}
+        var theme  = Package.OfficeTheme.defaults()
+        var roots  = 0
         while scan.next(ref token)
         {
             if reader.equation.active()
@@ -286,6 +273,10 @@ impl HeaderFooterReader
                 else if reader.inRunProperties
                 {
                     reader.runFormat.read(ref token, ref theme)
+                }
+                else if reader.inParagraphProperties and (reader.inMarkProperties or token.isElement("rPr"))
+                {
+                    reader.inMarkProperties = reader.inMarkProperties or not token.empty
                 }
                 else if reader.inParagraphProperties
                 {
@@ -361,22 +352,7 @@ impl HeaderFooterReader
                 {
                     reader.paragraph += "<br>"
                 }
-                else if reader.flattenTables and token.isElement("tblInd")
-                {
-                    let width = catch StrConv.toS32(token.attribute("w") orelse "") orelse 0
-                    reader.tableIndent = (token.attribute("type") orelse "dxa") == "dxa" ? width : 0
-                }
-                else if reader.flattenTables and token.isElement("tr")
-                {
-                    reader.cellsInRow = 0
-                }
-                else if reader.flattenTables and token.isElement("tc")
-                {
-                    // Cells of one row are read one below the other.
-                    reader.cellsInRow += 1
-                    reader.limited    = reader.limited or reader.cellsInRow > 1
-                }
-                else if (token.isElement("tbl") and not reader.flattenTables) or
+                else if token.isElement("tbl") or
                         token.isElement("drawing") or
                         token.isElement("pict")
                 {
@@ -421,7 +397,8 @@ impl HeaderFooterReader
                 }
                 else if token.isElement("rPr")
                 {
-                    reader.inRunProperties = false
+                    reader.inRunProperties  = false
+                    reader.inMarkProperties = false
                 }
                 else if token.isElement("r")
                 {
@@ -434,10 +411,6 @@ impl HeaderFooterReader
                 else if token.isElement("p")
                 {
                     reader.finishParagraph()
-                }
-                else if token.isElement("tbl")
-                {
-                    reader.tableIndent = 0
                 }
             }
         }

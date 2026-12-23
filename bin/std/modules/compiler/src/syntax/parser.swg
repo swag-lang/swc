@@ -282,9 +282,31 @@ private impl SyntaxParser
         }
 
         .emit(id, token, start, length, details, expected, value)
+        switch id
+        {
+        case .ParserErrCstyleLogicalOp:
+            .diagnostics.edit(length, .kindAt(token) == .SymBang ? "not " : value)
+
+        case .ParserErrInterfaceMethodMustUseMtd:
+            .diagnostics.edit(length, "mtd")
+
+        case .ParserErrVarStruct, .ParserErrDuplicatedModifier where not .kindAt(token).isModifier():
+            let next = .items[token + 1].start
+            var last = start + length
+            while last < next and (.source.text()[last] == ' ' or .source.text()[last] == '\t')
+            {
+                last += 1
+            }
+
+            .diagnostics.edit(last - start, "")
+
+        default:
+            break
+        }
+
         if id == .ParserErrUnexpectedToken and expected != .Invalid
         {
-            .note(.ParserNoteNoMatchingOpening, token, {expected: expected})
+            .place(.ParserNoteNoMatchingOpening, token, {expected: expected})
         }
     }
 
@@ -294,6 +316,16 @@ private impl SyntaxParser
         if not .silenced
         {
             .emit(id, token, .items[token].start, .tokens.lengthOf(token), details, details.expected, details.value)
+        }
+    }
+
+    // Marks a place of the error just reported, which the reader sees next to it.
+    mtd place(id: DiagnosticId, token: TokenId, details: Details = {})
+    {
+        if not .silenced
+        {
+            .note(id, token, details)
+            .diagnostics.foldLast()
         }
     }
 
@@ -375,7 +407,7 @@ private impl SyntaxParser
     mtd errorRepeated(id: DiagnosticId, token, previous: TokenId)
     {
         .error(id, token)
-        .note(.ParserNoteOtherDef, previous)
+        .place(.ParserNoteOtherDef, previous)
     }
 
     mtd errorCount(id: DiagnosticId, callee, token: TokenId, node: NodeId, needed, actual: u32, atLeast = false)
@@ -440,17 +472,17 @@ private impl SyntaxParser
         {
             if .kind == .KwdUnnamed
             {
-                .note(.ParserNoteUnnamedNotAName, .index)
+                .place(.ParserNoteUnnamedNotAName, .index)
                 .note(.ParserHelpUnnamedNotAName, .index)
             }
             else if .kind == .SymQuestion
             {
-                .note(.ParserNoteQuestionNotABinding, .index)
+                .place(.ParserNoteQuestionNotABinding, .index)
                 .note(.ParserHelpQuestionNotABinding, .index)
             }
             else if .kind.isKeyword() or .kind.isCompiler() or .kind.isType() or .kind.isModifier()
             {
-                .note(.ParserNoteReservedIdentifier, .index)
+                .place(.ParserNoteReservedIdentifier, .index)
             }
         }
 
@@ -469,8 +501,8 @@ private impl SyntaxParser
         if open <= .last and matchingDelimiter(.kindAt(open)) == kind
         {
             .error(.ParserErrExpectedClosingBefore, .index, {expected: kind})
-            .note(.ParserNoteInsertMissingClosing, .index, {expected: kind})
-            .note(.ParserNoteOpening, open, {expected: kind})
+            .place(.ParserNoteInsertMissingClosing, .index, {expected: kind})
+            .place(.ParserNoteOpening, open, {expected: kind})
         }
 
         discard .skipTo(true, stop, otherStop, kind)
@@ -505,7 +537,12 @@ private impl SyntaxParser
         default:
             let previous = .index - 1
             .errorAt(.ParserErrExpectedSepStmt, previous, .items[previous].start + .tokens.lengthOf(previous) - 1, 1, {})
-            .note(.ParserNoteNextStatement, .index)
+            if not .silenced
+            {
+                .diagnostics.label(.items[previous].start + .tokens.lengthOf(previous), 1, "")
+            }
+
+            .place(.ParserNoteNextStatement, .index)
         }
 
         discard .skipTo(true, .SymRightCurly, .SymRightParen, .SymRightBracket, .SymSemiColon)
@@ -766,7 +803,7 @@ private impl SyntaxParser
         if not .accept(close)
         {
             .error(.ParserErrExpectedClosing, openToken, {expected: close})
-            .note(.ParserNoteOpening, openToken, {expected: close})
+            .place(.ParserNoteOpening, openToken, {expected: close})
             if close == .SymRightCurly and .kind == .EndOfFile and not .silenced
             {
                 let inner = .findMisalignedBlock(openToken)
@@ -3923,7 +3960,7 @@ private impl SyntaxParser
         }
 
         .error(.ParserErrExpectedControlBlock, .index - 1)
-        .note(.ParserNoteControlledStatement, .index)
+        .place(.ParserNoteControlledStatement, .index)
     }
 
     mtd parseAssignment()->NodeId
@@ -4281,7 +4318,7 @@ private impl SyntaxParser
     mtd errorOutsideCase(open: TokenId)
     {
         .error(.ParserErrSwitchExpectedCase, .index)
-        .note(.ParserNoteSwitchBodyStartsHere, open)
+        .place(.ParserNoteSwitchBodyStartsHere, open)
     }
 
     mtd errorEmptySwitch(open: TokenId)
@@ -4289,17 +4326,16 @@ private impl SyntaxParser
         .error(.ParserErrSwitchMissingCase, open)
         if .kind == .SymRightCurly
         {
-            .note(.ParserNoteSwitchBodyEndsHere, .index)
+            .place(.ParserNoteSwitchBodyEndsHere, .index)
         }
     }
 
-    mtd errorEmptyCase(first, last: TokenId)
+    mtd errorEmptyCase(first: TokenId)
     {
-        let start = .items[first].start
-        .errorAt(.ParserErrEmptyCase, first, start, .items[last].start + .tokens.lengthOf(last) - start, {})
+        .error(.ParserErrEmptyCase, first)
         if .kind != .EndOfFile
         {
-            .note(.kind == .SymRightCurly ? DiagnosticId.ParserNoteSwitchSectionEndsHere : DiagnosticId.ParserNoteNextSwitchSectionStartsHere, .index)
+            .place(.kind == .SymRightCurly ? DiagnosticId.ParserNoteSwitchSectionEndsHere : DiagnosticId.ParserNoteNextSwitchSectionStartsHere, .index)
         }
     }
 
@@ -4345,7 +4381,6 @@ private impl SyntaxParser
             constraint = .parseExpression()
         }
 
-        let labelEnd = .index - 1
         discard .expectToken(.SymColon, .ParserErrExpectedTokenBefore)
         .lastStatement = 0
         while .kind != .KwdCase and .kind != .KwdDefault and .kind != .SymRightCurly and not .atEnd()
@@ -4360,7 +4395,7 @@ private impl SyntaxParser
 
         if .scratch.count == mark
         {
-            .errorEmptyCase(token, labelEnd)
+            .errorEmptyCase(token)
         }
 
         let body = .add(.SwitchCaseBody, token, .takeList(mark))
@@ -4667,7 +4702,7 @@ private impl SyntaxParser
         let list = .parseListUntil(kind, .SymRightCurly, true)
         if list == 0
         {
-            .errorEmptyCase(token, token)
+            .errorEmptyCase(token)
         }
 
         var bodyKind: AstKind
@@ -4800,7 +4835,7 @@ private impl SyntaxParser
                 if previous != NoToken
                 {
                     .error(.ParserErrInjectInstructionDone, word, {name: kind.spelling()})
-                    .note(.ParserNoteOtherDef, previous)
+                    .place(.ParserNoteOtherDef, previous)
                     discard .skipTo(false, .SymRightParen, .SymLeftParen)
                     continue
                 }
@@ -4916,28 +4951,20 @@ private func articleOf(kind: TokenKind)->string
 // Cuts a token to what a message can show of it.
 private func shorten(text: string)->String
 {
-    const MaxLength = 40_u64
-    var length = text.count
-    for i in Math.min(text.count, MaxLength + 1)
+    const MaxLength = 40_u32
+    var length = 0_u64
+    var count  = 0_u32
+    while length < text.count and count < MaxLength and text[length] != '\n' and text[length] != '\r'
     {
-        if text[i] == '\n' or text[i] == '\r'
+        // Never cut inside a character.
+        length += 1
+        while length < text.count and (text[length] & 0xC0) == 0x80
         {
-            length = i
-            break
+            length += 1
         }
+
+        count += 1
     }
 
-    if length == text.count and length <= MaxLength
-    {
-        return String.from(text)
-    }
-
-    // Never cut inside a character.
-    length = Math.min(length, MaxLength - 4)
-    while length > 0 and (text[length] & 0xC0) == 0x80
-    {
-        length -= 1
-    }
-
-    return Format.toString("% ...", text[0 until length])
+    return length == text.count ? String.from(text) : Format.toString("% ...", text[0 until length])
 }

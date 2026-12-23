@@ -38,6 +38,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux, never built for Windows |
 | Native | `src/backend/native/` | ELF object, executable or shared library, from an `IrModule` | Exists for Linux on x86-64 |
+| Driver | `src/driver/` | The commands of `swc` as a library: options in, records out | Exists for sources and simple modules |
 | Formatter | `src/format/` | The formatted text of a source | Exists |
 | Runtime | `src/runtime/` | What a program needs without a host: printing and the report of a trap | Exists for Linux |
 
@@ -216,6 +217,16 @@ trusting the previous one: the corpus is `bin/`, and the C++ compiler is the ora
 
 Stage 7 needs a published compiler to start from. `bin/published/` holds one for each host, and keeps
 that role after the C++ sources are gone.
+
+## Trying it
+
+`tools/compiler/swcs` is the program over the driver. It takes the commands of `swc` for sources that
+the semantic pass accepts:
+
+```text
+bin/swc build --module tools/compiler/swcs -bc release -od <output>
+<output>/swcs run -f hello.swg
+```
 
 ## Validation
 

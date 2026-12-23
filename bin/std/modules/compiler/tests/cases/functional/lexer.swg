@@ -117,4 +117,12 @@ using Core
     let allowed = lexText("__x", {allowReserved: true})
     Swag.require(allowed.unit.diagnostics.items.isEmpty())
     Swag.require(allowed.unit.tokens.items[0].kind == .Identifier)
+
+    // The option reaches the parser, for a declaration and for its uses.
+    let runtime = SourceFile.fromText("math.swg", "namespace __Math\n{\n    func half(x: f64)->f64 => x * 0.5\n}\n\nfunc use()->f64 => __Math.half(3)\n")
+    var unit: SyntaxUnit
+    unit.parse(ref runtime, {allowReserved: true})
+    Swag.require(unit.diagnostics.items.isEmpty())
+    unit.parse(ref runtime)
+    Swag.require(unit.diagnostics.errorCount == 2)
 }

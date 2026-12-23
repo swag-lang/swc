@@ -15,11 +15,37 @@ enum DiagnosticSeverity: u8
 // Notes and helps directly follow the error they belong to.
 struct Diagnostic
 {
-    public id:       DiagnosticId           // Which message this is
-    public severity: DiagnosticSeverity     // How much it matters
-    public start:    u32                    // Byte offset of the range
-    public length:   u32                    // Byte length of the range
-    public message:  String                 // Complete English text, with its suggestion after `; [help] `
+    public id:       DiagnosticId                // Which message this is
+    public severity: DiagnosticSeverity          // How much it matters
+    public start:    u32                         // Byte offset of the range
+    public length:   u32                         // Byte length of the range
+    public message:  String                      // Complete English text, with its suggestion after `; [help] `
+    public labels:   Array!{DiagnosticLabel}     // Other places that explain the message, in the order to show them
+    public edits:    Array!{DiagnosticEdit}      // Changes of the source that correct the message
+    private breaks:  Array!{u32}                 // Offset in `message` of each `;` that ends a part of it
+}
+
+// Explains another place of the source of a [[Compiler.Diagnostic]].
+struct DiagnosticLabel
+{
+    public start:  u32        // Byte offset of the range
+    public length: u32        // Byte length of the range
+    public text:   String     // What the range is
+}
+
+// Holds a change of the source that corrects a [[Compiler.Diagnostic]].
+struct DiagnosticEdit
+{
+    public start:  u32        // Byte offset of the text to replace
+    public length: u32        // Byte length of the text to replace
+    public text:   string     // What replaces it, a constant
+}
+
+// Holds one sentence of a [[Compiler.Diagnostic]], as a tool shows it on its own line.
+struct DiagnosticPart
+{
+    public severity: DiagnosticSeverity     // What the sentence is
+    public text:     string     // The sentence, without the mark of its severity
 }
 
 // Fills one placeholder of a message template.
@@ -34,6 +60,82 @@ struct DiagnosticList
 {
     public items:      Array!{Diagnostic}     // Every diagnostic
     public errorCount: u32     // Number of errors in `items`
+}
+
+impl Diagnostic
+{
+    // Returns the number of sentences of the message, at least one.
+    mtd const partCount()->u64 => .breaks.count + 1
+
+    // Returns one sentence of the message.
+    //
+    // The first one has the severity of the diagnostic. The next ones are helps, or notes.
+    mtd const part(index: u64)->DiagnosticPart
+    {
+        let first = index ? cast(u64, .breaks[index - 1]) + 1 : 0
+        let last  = index < .breaks.count ? cast(u64, .breaks[index]) : .message.count
+        let text  = Latin1.trim(.message[first until last])
+        let bytes = cast([..] const u8, text)
+        const Help = "[help]"
+        const Note = "[note]"
+        if Utf8.startsWith(bytes, Help)
+        {
+            return {.Help, Latin1.trim(text[Help.count until text.count])}
+        }
+
+        if Utf8.startsWith(bytes, Note)
+        {
+            return {.Note, Latin1.trim(text[Note.count until text.count])}
+        }
+
+        return {index ? DiagnosticSeverity.Note : .severity, text}
+    }
+
+    // Writes the message from its template.
+    private mtd format(template: string, args: [..] const DiagnosticArgument)
+    {
+        var from = 0_u64
+        var isQuoted:    bool
+        var first, last: u64
+        while findPlaceholder(template, from, ref first, ref last)
+        {
+            .appendTemplate(template, from, first, ref isQuoted)
+            let value = findArgument(template[first + 1 until last], args)
+            .message.append(value orelse template[first to last])
+            from = last + 1
+        }
+
+        .appendTemplate(template, from, template.count, ref isQuoted)
+    }
+
+    // Appends a piece of a template, and records the sentences that end in it.
+    //
+    // Only the text of the template can end one: a quoted `;`, or one of an argument, is plain text.
+    private mtd appendTemplate(template: string, from, last: u64, isQuoted: *bool)
+    {
+        let base = .message.count
+        var i    = from
+        while i < last
+        {
+            let c = template[i]
+            if c == '\\' and deref isQuoted
+            {
+                i += 1
+            }
+            else if c == '\''
+            {
+                deref isQuoted = not deref isQuoted and not isSuffixQuote(template, i)
+            }
+            else if c == ';' and not deref isQuoted
+            {
+                .breaks.add(cast(u32, base + i - from))
+            }
+
+            i += 1
+        }
+
+        .message.append(template[from until last])
+    }
 }
 
 impl DiagnosticList
@@ -55,7 +157,8 @@ impl DiagnosticList
     mtd report(id: DiagnosticId, start, length: u32, args: [..] const DiagnosticArgument)
     {
         let template = findTemplate(id, args)
-        var item     = Diagnostic{id, template.severity, start, length, formatTemplate(template.text, args)}
+        var item     = Diagnostic{id: id, severity: template.severity, start: start, length: length}
+        item.format(template.text, args)
         if item.severity == .Error
         {
             .errorCount += 1
@@ -69,6 +172,26 @@ impl DiagnosticList
     {
         let none: [1] DiagnosticArgument = [{"", ""}]
         .report(id, start, length, none)
+    }
+
+    // Adds a place to the last message.
+    mtd label(start, length: u32, text: string)
+    {
+        .items.backPtr().labels.add(DiagnosticLabel{start, length, text})
+    }
+
+    // Adds a change that corrects the last message: `text` replaces `length` bytes from its start.
+    mtd edit(length: u32, text: string)
+    {
+        let item = .items.backPtr()
+        item.edits.add(DiagnosticEdit{item.start, length, text})
+    }
+
+    // Turns the last message, a note, into a place of the message before it.
+    mtd foldLast()
+    {
+        let note = .items.popBack()
+        .label(note.start, note.length, note.message)
     }
 }
 
@@ -155,19 +278,20 @@ private func findTemplate(id: DiagnosticId, args: [..] const DiagnosticArgument)
     return unwrap fallback
 }
 
-private func formatTemplate(text: string, args: [..] const DiagnosticArgument)->String
+// Returns whether the quote at `index` starts the suffix of a literal, as in `10'u32`.
+private func isSuffixQuote(text: string, index: u64)->bool
 {
-    var result:      String
-    var from = 0_u64
-    var first, last: u64
-    while findPlaceholder(text, from, ref first, ref last)
+    if index == 0 or index + 1 >= text.count
     {
-        result.append(text[from until first])
-        let value = findArgument(text[first + 1 until last], args)
-        result.append(value orelse text[first to last])
-        from = last + 1
+        return false
     }
 
-    result.append(text[from until text.count])
-    return result
+    let before = text[index - 1]
+    let after  = text[index + 1]
+    if not Latin1.isLetter(after) and after != '_'
+    {
+        return false
+    }
+
+    return Latin1.isLetterOrDigit(before) or Slice.contains(cast([..] const u8, "_'\")]}"), before)
 }

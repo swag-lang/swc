@@ -1,0 +1,440 @@
+#global public
+#global namespace Driver
+
+using Core
+
+// Names what the driver does with the sources.
+enum Command: u8
+{
+    Syntax     // Lex and parse
+    Sema       // Check, and stop before any code runs
+    Run        // Run `#main`
+    Test       // Run the `#test` functions, or compare the messages with the expected ones
+    Build      // Write a file
+    Format     // Compare the layout of the sources with the canonical one
+    Suite      // Compile and run each source alone, and tell what became of it
+}
+
+// Selects what executes a program.
+enum Engine: u8
+{
+    Jit             // Machine code in the memory of the driver
+    Interpreter     // The interpreter
+    Native          // An executable file, started as another process
+}
+
+// Selects the layer after which `test` and `suite` stop.
+enum Stage: u8
+{
+    Lex        // After the tokens
+    Syntax     // After the tree
+    Sema       // After the checks
+    All        // After the program ran
+}
+
+// Selects the file that `build` writes.
+enum Artifact: u8
+{
+    Executable        // A program that runs `#main`
+    SharedLibrary     // A library that programs load
+    Object            // A relocatable object, for a linker
+    Test              // A program that runs the `#test` functions
+    Default           // What the module asks for, or a program that runs `#main`
+}
+
+// Names a set of choices about the generated code.
+enum BuildConfiguration: u8
+{
+    DevMode         // Checks, a quick optimization and debug information
+    ReleaseSafe     // Checks and every optimization
+    Release         // Every optimization, without checks
+}
+
+// Configures [[Compiler.Driver.run]].
+//
+// Paths are relative to `directory`, never to the current directory of the process.
+struct Options
+{
+    public
+    {
+        command:         Command            // What to do
+        files:           Array!{String}     // Sources
+        directories:     Array!{String}     // Directories whose sources are all taken, with those of the directories inside
+        fileFilters:     Array!{String}     // Keep the sources of `directories` and of a module whose path holds all these texts
+        module:          String             // Directory of a module, or nothing
+        workspace:       String             // Directory of a workspace, or nothing
+        workspaceModule: String             // Module of the workspace, with those that it imports from it; all of them when empty
+        directory:       String             // Absolute directory that the other paths start from, also left out of the shown ones
+
+        artifact:        Artifact = .Default     // File that `build` writes
+        artifactName:    String                  // Name of the file without its extension, or nothing for the name of the source or of the module
+        outputDirectory: String                  // Directory of the file, or nothing for `.output`
+        configuration:   BuildConfiguration      // Choices about the generated code
+        engines:         Array!{Engine}          // What executes the program, one after the other; the JIT when empty
+        stage:           Stage    = .All         // Last layer of `test` and `suite`
+        workers:         u32                     // Largest number of threads, or zero for one per processor
+        isSilent:        bool                    // Leave out the lines of the stages
+        hasDurations:    bool     = true         // End these lines with a duration
+    }
+}
+
+private struct OptionSpec
+{
+    long:     string
+    short:    string
+    kind:     OptionKind
+    choices:  string     // Accepted values of a choice, in the order of the enum
+    commands: string     // Commands that accept it, or nothing for all of them
+    help:     string
+}
+
+private enum OptionKind: u8
+{
+    File
+    Directory
+    FileFilter
+    Module
+    Workspace
+    WorkspaceModule
+    ArtifactKind
+    ArtifactName
+    BuildCfg
+    OutDir
+    NumCores
+    Engine
+    Silent
+    LexOnly
+    SyntaxOnly
+    SemaOnly
+}
+
+private const CommandNames = ["syntax", "sema", "run", "test", "build", "format", "suite"]
+
+private const Commands: [7] Command = [.Syntax, .Sema, .Run, .Test, .Build, .Format, .Suite]
+
+private const CommandHelps = [
+    "Check source syntax without checking its meaning",
+    "Check the meaning of the sources without running them",
+    "Run the '#main' function of the sources",
+    "Run the '#test' functions of the sources, or check their expected diagnostics",
+    "Write an executable, a shared library, an object or a test executable",
+    "List the sources whose layout differs from the canonical one, without changing them",
+    "Compile and run each source alone, and report it as passed, refused, rejected or wrong"]
+
+private const Specs: [16] OptionSpec = [
+    {"--directory",        "-d",  .Directory,       "",                                         "",                        "Take every source of a directory and of the directories inside; repeat the option to add more"},
+    {"--file",             "-f",  .File,            "",                                         "",                        "Take one source; repeat the option to add more"},
+    {"--file-filter",      "-ff", .FileFilter,      "",                                         "",                        "Keep the sources of the directories whose path contains this text"},
+    {"--module",           "-mf", .Module,          "",                                         "",                        "Take the sources of this module directory: module.swg, src, and tests for the test command"},
+    {"--workspace",        "-w",  .Workspace,       "",                                         "",                        "Take the modules of this workspace directory, each one after those it imports"},
+    {"--workspace-module", "-m",  .WorkspaceModule, "",                                         "",                        "With --workspace, take this module and those that it imports from the workspace"},
+    {"--artifact-kind",    "-ak", .ArtifactKind,    "executable, shared-library, object, test", "build",                   "Set the kind of file to write"},
+    {"--artifact-name",    "-n",  .ArtifactName,    "",                                         "build",                   "Set the name of the file, without its extension"},
+    {"--build-cfg",        "-bc", .BuildCfg,        "devmode, release-safe, release",           "",                        "Set the checks and the optimizations of the generated code"},
+    {"--out-dir",          "-od", .OutDir,          "",                                         "build, run, test, suite", "Set the directory of the written files"},
+    {"--num-cores",        "-j",  .NumCores,        "",                                         "",                        "Set the largest number of threads; use 0 for one per processor"},
+    {"--engine",           "-e",  .Engine,          "jit, interpreter, native",                 "run, test, suite",        "Execute the program with this engine; repeat the option to use several"},
+    {"--silent",           "-s",  .Silent,          "",                                         "",                        "Leave out the lines of the stages"},
+    {"--lex-only",         "",    .LexOnly,         "",                                         "test, suite",             "Stop after the lexer"},
+    {"--syntax-only",      "",    .SyntaxOnly,      "",                                         "test, suite",             "Stop after the parser"},
+    {"--sema-only",        "",    .SemaOnly,        "",                                         "test, suite",             "Stop after the semantic checks"}]
+
+// Reads the arguments of a command line, without the name of the program.
+//
+// The first one is the command, and the options are those of `swc` where both have them. It returns false
+// when it has reported an error, or shown the help that the arguments ask for: there is then nothing to run.
+func parseArguments(arguments: [..] const string, options: *Options, writer: *RecordWriter)->bool
+{
+    let isHelp = arguments.count == 0 or arguments[0] == "help"
+    if isHelp and arguments.count < 2
+    {
+        writeHelp(writer)
+        return false
+    }
+
+    let name    = arguments[isHelp ? 1_u64 : 0]
+    let command = Slice.findLinear(cast([..] const string, CommandNames), name)
+    if command == Swag.U64.Max
+    {
+        writer.error("cmd_err_invalid_command", Format.toString("unknown command '%'", name), Format.toString("available commands are '%'", commandList()))
+        return false
+    }
+
+    options.command = Commands[command]
+    if isHelp
+    {
+        writeCommandHelp(writer, command)
+        return false
+    }
+
+    var reader = ArgumentReader{arguments, 1, options, writer, name}
+    while reader.next < arguments.count
+    {
+        if not reader.read()
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+private func commandList()->String
+{
+    var result: #returntype
+    for name, i in CommandNames
+    {
+        result.append(i ? "|" : "")
+        result.append(name)
+    }
+
+    return result
+}
+
+private struct ArgumentReader
+{
+    arguments: [..] const string
+    next:      u64     // Index of the argument to read
+    options:   *Options
+    writer:    *RecordWriter
+    command:   string
+}
+
+private impl ArgumentReader
+{
+    // Reads one option with its value.
+    mtd read()->bool
+    {
+        var argument = .arguments[.next]
+        var value: maybe string
+        .next += 1
+
+        let equal = Utf8.indexOf(cast([..] const u8, argument), '=')
+        if Utf8.startsWith(cast([..] const u8, argument), "--") and equal != Swag.U64.Max
+        {
+            value    = argument[equal + 1 until argument.count]
+            argument = argument[until equal]
+        }
+
+        let found = findOption(argument)
+        if not found
+        {
+            return .refuse("cmd_err_invalid_arg", "unknown command-line argument '%'", argument, "run 'help <command>' to list the options for the command")
+        }
+
+        let spec = found
+        if not acceptsCommand(spec, .command)
+        {
+            .writer.error("cmd_err_invalid_cmd_arg", Format.toString("command '%' does not accept argument '%'", .command, argument), "", Format.toString("run 'help %' for options that apply to this command", .command))
+            return false
+        }
+
+        switch spec.kind
+        {
+        case .Silent, .LexOnly, .SyntaxOnly, .SemaOnly:
+            if value
+            {
+                return .refuse("cmd_err_unexpected_value", "argument '%' does not accept a value", argument)
+            }
+
+            .setFlag(spec.kind)
+            return true
+
+        default:
+            if not value and
+               .next < .arguments.count and
+               not Utf8.startsWith(cast([..] const u8, .arguments[.next]), "-")
+            {
+                value = .arguments[.next]
+                .next += 1
+            }
+
+            if not value or not (value orelse "").count
+            {
+                return .refuse("cmd_err_missing_arg_val", "argument '%' is missing its value", argument, "supply its value after the option")
+            }
+
+            return .setValue(spec, argument, value orelse "")
+        }
+    }
+
+    mtd setFlag(kind: OptionKind)
+    {
+        switch kind
+        {
+        case .Silent:     .options.isSilent = true
+        case .LexOnly:    .options.stage = .Lex
+        case .SyntaxOnly: .options.stage = .Syntax
+        case .SemaOnly:   .options.stage = .Sema
+        default:          unreachable
+        }
+    }
+
+    mtd setValue(spec: *const OptionSpec, argument, value: string)->bool
+    {
+        let options = .options
+        switch spec.kind
+        {
+        case .File:
+            options.files.add(value)
+
+        case .Directory:
+            options.directories.add(value)
+
+        case .FileFilter:
+            options.fileFilters.add(value)
+
+        case .Module:
+            options.module = value
+
+        case .Workspace:
+            options.workspace = value
+
+        case .WorkspaceModule:
+            options.workspaceModule = value
+
+        case .ArtifactName:
+            options.artifactName = value
+
+        case .OutDir:
+            options.outputDirectory = value
+
+        case .NumCores:
+            var count = 0_u64
+            for c in value
+            {
+                if c < '0' or c > '9' or count > 1000
+                {
+                    .writer.error("cmd_err_invalid_int", Format.toString("argument '%' needs an integer value, found '%'", argument, value))
+                    return false
+                }
+
+                count = count * 10 + (c - '0')
+            }
+
+            options.workers = cast(u32, count)
+
+        case .ArtifactKind, .BuildCfg, .Engine:
+            let choices = Tokenize.split(spec.choices, ','_u8)
+            var index   = choices.count
+            for choice, i in choices where Latin1.trim(choice) == value
+            {
+                index = i
+            }
+
+            if index == choices.count
+            {
+                var values = String.from(spec.choices)
+                values.replace(", ", "|")
+                .writer.error("cmd_err_invalid_enum", Format.toString("argument '%' does not accept value '%'", argument, value), Format.toString("'%' accepts one of '%'", spec.long, values))
+                return false
+            }
+
+            const Artifacts:      [4] Artifact = [.Executable, .SharedLibrary, .Object, .Test]
+            const Configurations: [3] BuildConfiguration = [.DevMode, .ReleaseSafe, .Release]
+            const Engines:        [3] Engine   = [.Jit, .Interpreter, .Native]
+            switch spec.kind
+            {
+            case .ArtifactKind: options.artifact = Artifacts[index]
+            case .BuildCfg:     options.configuration = Configurations[index]
+            default:            options.engines.add(Engines[index])
+            }
+
+        default:
+            unreachable
+        }
+
+        return true
+    }
+
+    // Reports an error about one argument, named by the `%` of the message.
+    mtd refuse(id, message, argument: string, help = "")->bool
+    {
+        .writer.error(id, Format.toString(message, argument), "", help)
+        return false
+    }
+}
+
+private func findOption(argument: string)->maybe *const OptionSpec
+{
+    for ref spec in Specs where spec.long == argument or spec.short.count and spec.short == argument
+    {
+        return spec
+    }
+
+    return null
+}
+
+private func acceptsCommand(spec: *const OptionSpec, command: string)->bool
+{
+    if not spec.commands.count
+    {
+        return true
+    }
+
+    for name in Tokenize.split(spec.commands, ','_u8) where Latin1.trim(name) == command
+    {
+        return true
+    }
+
+    return false
+}
+
+private func writeHelp(writer: *RecordWriter)
+{
+    var text: String
+    text.append("Compile Swag sources with the compiler written in Swag\n")
+    text.append("Output is one plain ASCII record per line, as the output of swc\n")
+    text.append("Usage:\n  <command> [options]\n  help <command>\nCommands:\n")
+    for name, i in CommandNames
+    {
+        text.appendFormat("  %: %\n", name, CommandHelps[i])
+    }
+
+    writer.write(text)
+}
+
+private func writeCommandHelp(writer: *RecordWriter, command: u64)
+{
+    let name = CommandNames[command]
+    var text: String
+    text.appendFormat("Command:\n  %: %\nUsage:\n  %: [options]\nOptions:\n", name, CommandHelps[command], name)
+    for ref spec in Specs where acceptsCommand(spec, name)
+    {
+        text.appendFormat("  %", spec.long)
+        if spec.short.count
+        {
+            text.appendFormat(", %", spec.short)
+        }
+
+        text.appendFormat(": %\n", spec.help)
+        if spec.choices.count
+        {
+            text.appendFormat("    choices: %\n", spec.choices)
+        }
+    }
+
+    writer.write(text)
+}
+
+// Returns the name of a command, as the command line spells it.
+internal func commandName(command: Command)->string
+{
+    for value, i in Commands where value == command
+    {
+        return CommandNames[i]
+    }
+
+    return ""
+}
+
+// Returns the name of a configuration, as the command line spells it.
+internal func configurationName(configuration: BuildConfiguration)->string
+{
+    switch configuration
+    {
+    case .DevMode:     return "devmode"
+    case .ReleaseSafe: return "release-safe"
+    case .Release:     return "release"
+    }
+}

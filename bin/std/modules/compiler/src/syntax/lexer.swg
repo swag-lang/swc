@@ -538,7 +538,12 @@ private impl Lexer
                 at += 1
 
             default:
-                .report(.LexErrStringEol, at, 1)
+                if not .tokenError
+                {
+                    .report(.LexErrStringEol, at, 1)
+                    .diagnostics.label(cast(u32, from - .first), 1, "unterminated string starts here")
+                }
+
                 return at
             }
         }

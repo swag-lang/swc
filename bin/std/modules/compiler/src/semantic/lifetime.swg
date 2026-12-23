@@ -483,7 +483,7 @@ func endTemporary(body: *Body, item: *const Deferred)
 func takeTemporaries(body: *Body, count: u64)->Array!{Deferred}
 {
     var result: Array!{Deferred}
-    var place  = count
+    var place = count
     for i in count until body.defers.count
     {
         let item = body.defers[i]
@@ -822,7 +822,7 @@ func evaluateWith(body: *Body, node: NodeId, expected: TypeId, modifiers: u16)->
         return evaluateGiven(body, node, expected)
     }
 
-    var result = evaluateMove(body, node, expected)
+    var result = evaluateMove(body, node, expected, true)
     result.flags |= modifiers & NodeModifier.Relocate != 0 and result.flags & .Moved ? .Relocated : .Zero
     return result
 }
@@ -837,7 +837,9 @@ func isMoveWord(body: *Body, node: NodeId)->bool
 }
 
 // Evaluates what follows `#move`, and marks it for its next use to take.
-private func evaluateMove(body: *Body, node: NodeId, expected: TypeId)->Operand
+//
+// A value that was just computed can only be moved where a variable starts or changes, as the whole of it.
+private func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole = false)->Operand
 {
     var value = evaluateGiven(body, node, expected)
     if value.isError() or value.flags & .Owned
@@ -845,7 +847,7 @@ private func evaluateMove(body: *Body, node: NodeId, expected: TypeId)->Operand
         return value
     }
 
-    if value.flags & .Temporary and value.kind == .Place and value.local == 0
+    if not isWhole and value.flags & .Temporary and value.kind == .Place and value.local == 0
     {
         return body.reject(.SemaErrTakeAddressNotLvalue, node)
     }

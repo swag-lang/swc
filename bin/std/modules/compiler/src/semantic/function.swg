@@ -312,8 +312,11 @@ func lowerFunction(program: *Program, index: u32)
         writeThreadWord(ref body.builder.target)
     }
 
-    deref ref program.module.functions[target] = #move body.builder.target
-    program.function(index).bodyState = program.errors == hadErrors ? .Done : .Failed
+    program.module.functions[target] = #move body.builder.target
+
+    // One that only uses what was refused elsewhere has no code and no error of its own.
+    let isWhole = program.errors == hadErrors and not program.module.functions[target].code.isEmpty()
+    program.function(index).bodyState = isWhole ? .Done : .Failed
 }
 
 // Writes the code of a function, which can be done again with other variables in memory.

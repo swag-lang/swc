@@ -918,7 +918,7 @@ private func ownedStruct(body: *Body, place: Operand)->Operand
 }
 
 // Returns the literal of an expression whose suffix names no type, which only a struct can receive.
-private func ownSuffixOf(body: *Body, node: NodeId)->NodeId
+func ownSuffixOf(body: *Body, node: NodeId)->NodeId
 {
     let tree = body.tree()
     var item = node

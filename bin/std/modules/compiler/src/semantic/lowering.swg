@@ -19,15 +19,16 @@ struct SafetyOptions
 // Configures [[Compiler.lowerSources]].
 struct LoweringOptions
 {
-    public safety:     SafetyOptions           // Mistakes the code detects
-    public system:     Swag.TargetOs = #os     // Value of `#os`
-    public hasTests:   bool = true             // Check the `#test` functions; they are left out without it
-    public needsStart: bool                    // Without `#test` nor `#main`, leave out `#init` and `#drop`
-    public modules:    [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
-    public isDevmode:  bool                    // The allocator of the program looks for its mistakes
-    public isFile:     bool                    // The program has a process of its own, or shares one that expects it
-    public isRuntime:  bool                    // The sources are those of the runtime, which declare all that others find in it
-    public context:    u64                     // First argument given to the host functions behind `Swag.print`
+    public safety:        SafetyOptions                      // Mistakes the code detects
+    public system:        Swag.TargetOs = #os                // Value of `#os`
+    public hasTests:      bool          = true               // Check the `#test` functions; they are left out without it
+    public needsStart:    bool                               // Without `#test` nor `#main`, leave out `#init` and `#drop`
+    public modules:       [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
+    public isDevmode:     bool                               // The allocator of the program looks for its mistakes
+    public configuration: string        = "devmode"          // Value of `#cfg`
+    public isFile:        bool                               // The program has a process of its own, or shares one that expects it
+    public isRuntime:     bool                               // The sources are those of the runtime, which declare all that others find in it
+    public context:       u64                                // First argument given to the host functions behind `Swag.print`
 }
 
 // Gives one parsed source to [[Compiler.lowerSources]].
@@ -309,13 +310,14 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     var program: Semantic.Program
     var result:  LoweredProgram
     program.clear()
-    program.checks     = Semantic.checksOf(options.safety)
-    program.context    = options.context
-    program.system     = options.system
-    program.hasTests   = options.hasTests
-    program.isFile     = options.isFile
-    program.hasRuntime = options.isRuntime
-    program.isDevmode  = options.isDevmode
+    program.checks        = Semantic.checksOf(options.safety)
+    program.context       = options.context
+    program.system        = options.system
+    program.hasTests      = options.hasTests
+    program.isFile        = options.isFile
+    program.hasRuntime    = options.isRuntime
+    program.isDevmode     = options.isDevmode
+    program.configuration = options.configuration
 
     // The limits come first, so that declaring them again is an error in the source that does it.
     var base = 0_u32
@@ -332,6 +334,11 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     program.units[0].base = base
     Semantic.addModules(ref program, options.modules)
     Semantic.lowerProgram(ref program)
+
+    if program.library.contextUnit != 0
+    {
+        Semantic.linkTraps(ref program, sources)
+    }
 
     // What the compiler declares is not seen by the caller, but must not fail in silence.
     for ref unit in program.units where unit.isOwn and
@@ -353,10 +360,22 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     {
         switch info.kind
         {
-        case .Test: result.entries.add(LoweredEntry{.Test, info.target, Semantic.positionOf(program, info.unit, info.node)})
-        case .Main: result.entries.add(LoweredEntry{.Main, info.target})
-        case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
-        case .Init: result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
+        case .Test where Semantic.isIntegration(program, info.attributes.uses):
+
+            // Its code is checked, but it needs something that only a chosen run gives, such as a display.
+            break
+
+        case .Test:
+            result.entries.add(LoweredEntry{.Test, info.target, Semantic.positionOf(program, info.unit, info.node)})
+
+        case .Main:
+            result.entries.add(LoweredEntry{.Main, info.target})
+
+        case .Run:
+            result.entries.add(LoweredEntry{.Run, info.target})
+
+        case .Init:
+            result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
         case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset,
              .View, .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:

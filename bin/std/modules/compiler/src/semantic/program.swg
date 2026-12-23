@@ -14,6 +14,7 @@ struct SourceUnit
     isLazy: bool                      // Only what something uses is checked and written
     module: u32      = NoModule       // Module it is a part of
     place:  SymbolId = RootSymbol     // Scope that holds its declarations
+    usings: u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
 }
 
 // Fills one placeholder of a message.
@@ -41,7 +42,7 @@ struct Using
     unit:      u32          // Source that has the declaration
     from:      SymbolId     // Namespace, struct or enum that has them
     isPrivate: bool         // Only this source can use them there
-    next:      u32          // Next one of the same scope plus one, or zero
+    next:      u32          // Next one of the same source plus one, or zero
 }
 
 // Holds a `using` declaration whose targets are not known yet.
@@ -62,6 +63,13 @@ struct Traits
     isLazy:     bool           // The functions are only written when something calls them
 }
 
+// A function, and the next one of the same name in any scope.
+struct NamedFunction
+{
+    symbol: SymbolId     // Its declaration
+    next:   u32          // Place in the list plus one, or zero
+}
+
 // Holds what is known about the whole program while it is analyzed and lowered.
 struct Program
 {
@@ -73,12 +81,16 @@ struct Program
     params:          Array!{Parameter}                  // Parameters of every function
     pending:         Array!{u32}                        // Functions whose body must be lowered
     postponed:       Array!{Postponed}                  // Declarations that need the others to be known
+    named:           Array!{NamedFunction}              // Functions, linked by name
+    receivers:       HashTable!{u32, bool}              // Whether each function read for it writes its receiver
     usings:          Array!{Using}                      // Scopes whose names can be used from another one
+    sharedUsings:    Array!{u32}                        // Those that the other sources of their module can use too, once each
     waitingUsings:   Array!{WaitingUsing}               // `using` declarations whose targets are not known yet
     modules:         Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
     library:         Library                            // Sources of the runtime that something needed
     isFile:          bool                               // The program does not run inside the compiler
     hasTests:        bool                               // `#test` functions are checked and written
+    configuration:   String                             // Value of `#cfg`
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
@@ -86,6 +98,7 @@ struct Program
     context:         u64                                // First argument of the printing functions
     checks:          SafetyChecks                       // Checks to generate, unless a source changes them
     module:          IrModule                           // Result
+    messages:        Array!{TrapMessage}                // Texts of the assertions
     dataMap:         DataMap                            // Where the values and the addresses of its data are
     owners:          Array!{u32}                        // Record of each function of the module
     steps:           s64                                // Instructions that compile-time evaluations can still run
@@ -143,6 +156,7 @@ struct Program
         tokenNames:  Array!{Array!{NameId}}        // For each source, the name that each token spells once it was asked for, or zero
         nameScopes:  Array!{u64}                   // For each name, one bit for the scopes that declare it, by the end of their number
         lookup:      HashTable!{u64, SymbolId}     // First declaration of a scope and a name
+        nameHeads:   HashTable!{NameId, u32}       // Last function of each name, in `named` plus one
         relocated:   HashTable!{u64, u32}          // Relocation of each patched data offset, plus one
         literals:    NameTable                     // Texts of the string constants
         literalData: Array!{u64}                   // Data offset of each text, plus one
@@ -152,8 +166,9 @@ struct Program
 // The most the expressions and the declarations under way can weigh, which bounds the native stack.
 //
 // The parser bounds what nests inside delimiters, but neither a long sum nor a chain of
-// declarations that need each other.
-const DepthLimit = 4096_u32
+// declarations that need each other. A thread has 8 MB: written by the `devmode` compiler, the worst
+// sum needs 7.6 MB for a limit of 4096, and this one leaves a quarter of the stack free.
+const DepthLimit = 3072_u32
 
 // What a declaration weighs beside an expression.
 const DeclarationWeight = 8_u32
@@ -179,10 +194,15 @@ impl Program
         .pending.clear()
         .postponed.clear()
         .usings.clear()
+        .sharedUsings.clear()
         .waitingUsings.clear()
         .tokenNames.clear()
         .nameScopes.clear()
+        .messages.clear()
         .lookup.clear()
+        .nameHeads.clear()
+        .named.clear()
+        .receivers.clear()
         .relocated.clear()
         .equalities.clear()
         .identities.clear()
@@ -566,9 +586,25 @@ impl Program
         let id  = cast(u32, .symbols.count)
         let key = (cast(u64, symbol.parent) << 32) | symbol.name
         .symbols.add(symbol)
+
+        // The other modules see a namespace once it has something for them.
+        var space = symbol.isPublic and symbol.name != 0 ? symbol.parent : 0_u32
+        while space != 0 and .symbols[space].kind == .Namespace and not .symbols[space].isPublic
+        {
+            .symbols[space].isPublic = true
+            space = .symbols[space].parent
+        }
+
         if symbol.name == 0
         {
             return id
+        }
+
+        if symbol.kind == .Function
+        {
+            let head = .nameHeads.tryFind(symbol.name)
+            .named.add({id, head ? head.value : 0_u32})
+            .nameHeads[symbol.name] = cast(u32, .named.count)
         }
 
         let entry = .lookup.tryFind(key)
@@ -602,6 +638,13 @@ impl Program
 
         let entry = .lookup.tryFind((cast(u64, parent) << 32) | name)
         return entry == null ? 0 : entry.value
+    }
+
+    // Returns the place in `named` plus one of the last function `name`, or zero.
+    mtd const firstNamed(name: NameId)->u32
+    {
+        let entry = .nameHeads.tryFind(name)
+        return entry ? entry.value : 0_u32
     }
 
     // Returns a function record.

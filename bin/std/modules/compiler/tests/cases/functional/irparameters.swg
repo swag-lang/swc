@@ -264,3 +264,100 @@ func buildCycles(seed: u64)->IrModule
         Swag.require(wanted.isFinished() and found.isFinished() and wanted.value == found.value, Format.toString("seed %", seed).toString())
     }
 }
+
+// The constants of a call in a loop make a longer function worth a copy, when they shorten it enough.
+#test
+{
+    for isConstant in [false, true]
+    {
+        for isLarge in [false, true]
+        {
+            var module: IrModule
+            var b    = IrWriter.start(ref module, "work", .I64, [.I64, .I64])
+            var size = 1_u32
+            while size < 20
+            {
+                size = b.op(.Add, .I64, b.op(.Xor, .I64, size, 1), b.integer(.I64, size + 3))
+            }
+
+            var value = 0_u32
+            while b.function().code.count < (isLarge ? 110 : 64)
+            {
+                value = b.op(b.function().code.count % 2 ? .DivS : .Xor, .I64, value, 0)
+            }
+
+            b.ret(b.op(.Add, .I64, value, size))
+            var main = IrWriter.start(ref module, "main", .I64, [.I64, .I64])
+            let loop = main.addBlock()
+            let end  = main.addBlock()
+            let sum  = main.value(.I64)
+            main.copy(sum, 0)
+            main.jump(loop)
+            main.begin(loop)
+            for i in 2_u64
+            {
+                main.copy(sum, main.call(.Call, .I64, 0, [sum, isConstant ? main.integer(.I64, i + 5) : 1_u32]))
+            }
+
+            main.copy(0, main.op(.ShrU, .I64, 0, main.integer(.I64, 1)))
+            main.branch(main.op(.Ne, .I64, 0, main.integer(.I64, 0)), loop, end)
+            main.begin(end)
+            main.ret(sum)
+            optimizeModule(ref module)
+            Swag.require((countOf(ref module, 1, .Call) == 0) == (isConstant and not isLarge))
+        }
+    }
+}
+
+// The address of a stack variable does the same: the loads and the stores of the function go away with the
+// call. One that works in the module data, or through another address, stays.
+#test
+{
+    enum Given { Slot, Data, Passed }
+
+    for given in Given
+    {
+        // Two accesses of the state, and work that is too long to be copied for itself.
+        var module: IrModule
+        module.data.resize(64)
+        var w     = IrWriter.start(ref module, "work", .Void, [.I64, .I64])
+        let first = w.op(.Load, .I64, 0)
+        let next  = w.op(.Add, .I64, 0, w.op(.And, .I64, 1, w.integer(.I64, 8)))
+        let other = w.op(.Load, .I64, given == .Passed ? next : 0, 0, given == .Passed ? 0_u64 : 8)
+        var value = w.op(.Add, .I64, first, 1)
+        while w.function().code.count < 51
+        {
+            value = w.op(w.function().code.count % 2 ? .Xor : .Mul, .I64, value, other)
+        }
+
+        w.store(.I64, 0, value)
+        w.emit({op: .Store, type: .I64, dst: NoValue, a: given == .Passed ? next : 0, b: first, imm: given == .Passed ? 0_u64 : 8})
+        w.retVoid()
+        var b     = IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64])
+        let state = given == .Data ? b.op(.GlobalAddress, .I64) : b.op(.SlotAddress, .I64, b.slot(16))
+        let index = b.value(.I64)
+        b.copy(index, b.integer(.I64, 0))
+        b.store(.I64, state, 0)
+        b.emit({op: .Store, type: .I64, dst: NoValue, a: state, b: 1, imm: 8})
+        let loop = b.addBlock()
+        let end  = b.addBlock()
+        b.jump(loop)
+        b.begin(loop)
+        for 2
+        {
+            discard b.call(.Call, .Void, 0, [state, index])
+        }
+
+        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, index, b.integer(.I64, 9)), loop, end)
+        b.begin(end)
+        b.ret(b.op(.Xor, .I64, b.op(.Load, .I64, state), b.op(.Load, .I64, state, 0, 8)))
+        if given != .Data
+        {
+            Swag.require(checkModule(ref module))
+        }
+
+        optimizeModule(ref module)
+        Swag.require((countOf(ref module, 1, .Call) == 0) == (given == .Slot), Format.toString("%", given).toString())
+    }
+}

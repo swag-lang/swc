@@ -517,7 +517,7 @@ private impl Interpreter
     }
 
     // Tells whether the host lets the program access `size` bytes at `address`.
-    mtd const isAllowed(address, size: u64)->bool
+    internal mtd const isAllowed(address, size: u64)->bool
     {
         if .options.trustsAddresses
         {

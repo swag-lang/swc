@@ -43,13 +43,13 @@ private const MaxGiven    = 6_u64      // Values given in registers
 
 impl FunctionSplitter
 {
-    // Splits function `index`, and tells whether it did. The long part becomes the last function of
+    // Splits function `index`, and tells whether it did. The long part becomes function `place` of
     // `module`. `graph` must be built. The short part can keep blocks that nothing reaches, and both can
     // keep values without a use.
-    mtd run(module: *IrModule, index: u32, graph: *const FlowGraph)->bool
+    mtd run(module: *IrModule, index, place: u32, graph: *const FlowGraph)->bool
     {
         let function = ref module.functions[index]
-        if function.isKept or function.isInlined or function.isOpening or function.code.count <= MaxCalleeSize or function.blocks.count < 3
+        if not canSplit(function) or function.code.count <= MaxCalleeSize or function.blocks.count < 3
         {
             return false
         }
@@ -75,9 +75,9 @@ impl FunctionSplitter
         let position = function.code[function.blocks[head].first].position
         let result   = function.returnType == .Void ? NoValue : function.addValue(function.returnType)
         function.blocks[head] = {cast(u32, function.code.count), 2}
-        function.code.add(IrInst{op: .Call, type: function.returnType, dst: result, a: cast(u32, module.functions.count), b: first, position: position, imm: .given.count})
+        function.code.add(IrInst{op: .Call, type: function.returnType, dst: result, a: place, b: first, position: position, imm: .given.count})
         function.code.add(IrInst{op: .Return, type: function.returnType, dst: NoValue, a: result, b: NoValue, position: position})
-        module.functions.add(#move part)
+        module.functions[place] = #move part
         return true
     }
 }
@@ -442,3 +442,6 @@ private func isTail(function: *IrFunction, block: u32)->bool
 {
     return block != 0 and function.blocks[block].count <= MaxTailSize and function.terminatorOf(block).op == .Return
 }
+
+// Tells whether a part of `function` can become another one.
+func canSplit(function: *const IrFunction)->bool => not function.isKept and not function.isInlined and not function.isOpening

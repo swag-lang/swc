@@ -217,8 +217,34 @@ func lowerFor(body: *Body, node: NodeId)
         return
     }
 
-    let count = settle(body, value, what, true)
+    // A literal counts without sign, but a constant with a name has the type that a variable would have.
+    let count = settle(body, value, what, not hasName(body, what))
     lowerCounter(body, node, names, Operand.constant(count.type, 0), count, false)
+}
+
+// Tells whether an expression uses the name of something else than a number of elements.
+private func hasName(body: *Body, node: NodeId)->bool
+{
+    let tree = body.tree()
+    let kind = tree.kindOf(node)
+    if kind == .Identifier
+    {
+        return true
+    }
+
+    if kind == .MemberAccessExpr
+    {
+        return body.program.names.get(body.nameOf(tree.slot(node, 1))) != "count"
+    }
+
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children where child != 0 and hasName(body, child)
+    {
+        return true
+    }
+
+    return false
 }
 
 private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range: NodeId)
@@ -258,7 +284,14 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
         return
     }
 
-    let type = promote(program, low.type, high.type)
+    var type = promote(program, low.type, high.type)
+    if type == Native.Invalid
+    {
+        // Only the widest type without a sign has none in common with the others, whose value can fit it.
+        let other = low.type == Native.U64 ? high : low
+        type = accepts(program, other, Native.U64, {}) ? Native.U64 : type
+    }
+
     if type == Native.Invalid
     {
         discard rejectOperands(body, left, right, range, lowNode, highNode)
@@ -293,11 +326,11 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
     let name     = isNamed ? body.program.nameOf(body.unit, names[0]) : 0_u32
 
     // Stopping before the next number is simpler, when there is one and the counter cannot jump over it.
-    let highest     = maskOf(type) >> (isSigned ? 1 : 0)
-    let hasNext     = includesHigh and
-                      high.kind == .Constant and
-                      (high.bits & maskOf(type)) != highest and
-                      not (isNamed and changesCounter(body, inner, name))
+    let highest = maskOf(type) >> (isSigned ? 1 : 0)
+    let hasNext = includesHigh and
+                  high.kind == .Constant and
+                  (high.bits & maskOf(type)) != highest and
+                  not (isNamed and changesCounter(body, inner, name))
     let isInclusive = includesHigh and not hasNext
     let last        = hasNext
                       ? builder.constant(type, (high.bits + #wrap 1) & maskOf(type))

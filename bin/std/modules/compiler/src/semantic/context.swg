@@ -464,9 +464,12 @@ func loadContext(program: *Program)->bool
     addRuntime(program)
     discard addLibrary(program, "context.link", LinkText, RootSymbol)
     discard addLibrary(program, "context.text", ContextText, RootSymbol)
+    discard addLibrary(program, "context.trap", TrapText, RootSymbol)
     finishLibrary(program, first)
     noteInterpreted(program)
-    for name in [program.isFile ? "__startProgram" : "__startHosted", program.isFile ? "__stopProgram" : "__stopHosted"]
+    let start = program.isFile ? "__startProgram" : "__startHosted"
+    let stop  = program.isFile ? "__stopProgram" : "__stopHosted"
+    for name in [start, stop, "__trapped"]
     {
         let index = program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index
         resolveSignature(program, index)
@@ -506,7 +509,8 @@ func isMissingContext(program: *Program, place: SymbolId, name: NameId)->bool
 
 // Returns whether a field of `Swag.Context` holds what this compiler keeps elsewhere, or nowhere.
 //
-// The errors of a program are on its stack, and what would read these fields would find nothing.
+// The errors of a program are on its stack: these fields would be empty. The numbers of errors under way and
+// `errorCaptures` are right as they are, since the runtime keeps none.
 func isForgotten(program: *const Program, layout: StructLayout, name: string)->bool
 {
     let unit = program.library.processUnit
@@ -517,8 +521,8 @@ func isForgotten(program: *const Program, layout: StructLayout, name: string)->b
 
     switch name
     {
-    case "traces", "errorLevels", "errorBlocks", "exceptionLoc", "exceptionParams", "curError",
-         "errorIndex", "traceIndex", "hasError", "errorCaptures", "panicStack", "panicStackCount":
+    case "traces", "errorLevels", "errorBlocks", "exceptionLoc",
+         "exceptionParams", "panicStack", "panicStackCount":
         return true
 
     default: return false

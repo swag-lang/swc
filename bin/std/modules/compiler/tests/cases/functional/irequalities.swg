@@ -25,7 +25,7 @@ func buildComparison(size: u64, isInside: bool)->IrModule
     var module: IrModule
     for i in TextBytes
     {
-        module.data.add(cast(u8, i * 7 + 1))
+        module.data.add(cast(u8, i * 5 + 1))
     }
 
     var b     = IrWriter.start(ref module, "f", .I64, [.I64, .I64])
@@ -43,7 +43,7 @@ func buildComparison(size: u64, isInside: bool)->IrModule
     }
     else
     {
-        b.store(.I8, 0, b.integer(.I8, 22))
+        b.store(.I8, 0, b.integer(.I8, 16))
         b.jump(other)
         b.begin(other)
         b.ret(b.op(.ExtendU, .I64, b.op(.MemEqual, .I8, 0, text, 1)))
@@ -72,7 +72,7 @@ func buildComparison(size: u64, isInside: bool)->IrModule
                 var bytes: [64] u8
                 for i in 36_u64
                 {
-                    bytes[i] = cast(u8, (i + 3) * 7 + 1)
+                    bytes[i] = cast(u8, (i + 3) * 5 + 1)
                 }
 
                 bytes[changed] ^= 0x10

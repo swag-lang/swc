@@ -224,6 +224,7 @@ impl SourceProgram
             needsStart: .options.command == .Test,
             modules: .modules.toSlice(),
             isDevmode: .options.configuration != .Release,
+            configuration: configurationName(.options.configuration),
             isRuntime: .isRuntime,
             isFile: isBuild,
             context: isBuild ? 0 : context}
@@ -342,7 +343,7 @@ impl SourceProgram
             entry.function = moved[entry.function]
         }
 
-        optimizeModule(ref .lowered.module, levelOf(.options.configuration))
+        optimizeModule(ref .lowered.module, levelOf(.options.configuration), .options.workers)
         var runner: ProgramRunner
         let reason = runner.load(ref .lowered.module, engine, ref .printed)
         if reason.length
@@ -537,6 +538,7 @@ impl SourceProgram
             exports: exports.toSlice(),
             hasDebugInfo: .options.configuration == .DevMode,
             isTest: artifact == .Test,
+            workers: .options.workers,
             native: native}
 
         // The tests can have run already with another engine, which changes the program.

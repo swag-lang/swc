@@ -286,3 +286,85 @@
             Swag.print(deref cast(*s32, assume cast (A, boxed))) }"""
     expectOutput(source, "4")
 }
+
+#test
+{
+    let source =
+        """#[Swag.ConstExpr] func ok(t: typeinfo)->bool => t.kind != .Lambda
+           #[Swag.ExportType(.Methods)] struct B!{T} { v: s32 }
+           impl B
+           {
+               mtd a()->s32 => 1
+               mtd c(l, r: T)->s32 where ok(T) { return l <=> r }
+           }
+           #main { let i = cast(*const Swag.TypeInfoStruct, #typeof(B!{func||()->s32}))
+            for ref m in i.methods { Swag.print(m.name, m.value == null, " ") } }"""
+    expectOutput(source, "afalse ctrue ")
+}
+
+// An evaluation at compile time reads what is far behind a type as well as what is near.
+#test
+{
+    let source =
+        """struct Leaf
+           {
+               deep: s32
+           }
+           struct Branch
+           {
+               leaf: *Leaf
+           }
+           struct Tree
+           {
+               left: *Branch
+           }
+           #[Swag.ConstExpr]
+           {
+               func fieldType(type: typeinfo)->typeinfo
+               {
+                   let info  = cast(*const Swag.TypeInfoStruct, cast(*const void, type))
+                   let field = unwrap info.fields![0].pointedType()
+                   return cast(*const Swag.TypeInfoPointer, cast(*const void, field)).pointedType
+               }
+               func leafType(type: typeinfo)->typeinfo => fieldType(fieldType(type))
+               func leafName(type: typeinfo)->string => leafType(type).name orelse ""
+               func leafSize(type: typeinfo)->u32 => leafType(type).sizeof
+           }
+           #main
+           {
+               const Name = leafName(#typeof(Tree))
+               const Size = leafSize(#typeof(Tree))
+               let leaf: #decltype(leafType(#typeof(Tree))) = Leaf{7}
+               Swag.print(Name, Size, leaf.deep, "\\n")
+           }"""
+    expectOutput(source, "Leaf47\n")
+}
+
+// A function that uses what was refused elsewhere does not prevent the types that hold it from being read.
+#test
+{
+    let source =
+        """var g_Bad: Swag.Missing
+           struct Owner
+           {
+               n: s32
+           }
+           impl Owner
+           {
+               mtd run() { g_Bad.start() }
+               mtd other() { .run() }
+           }
+           #[Swag.ConstExpr]
+           func isWide(type: typeinfo)->bool => type.sizeof > 2
+           #[Swag.ConstExpr]
+           func fieldOf(type: typeinfo)->typeinfo => unwrap cast(*const Swag.TypeInfoStruct, cast(*const void, type)).fields![0].pointedType()
+           #main
+           {
+               let value: #decltype(fieldOf(#typeof(Owner))) = 5_s32
+               #assert(isWide(#typeof(Owner)))
+               Swag.print(value)
+           }"""
+    let expected =
+        """1:17 sema_err_unknown_symbol: namespace 'Swag' has no member 'Missing'"""
+    expectMessages(source, expected)
+}

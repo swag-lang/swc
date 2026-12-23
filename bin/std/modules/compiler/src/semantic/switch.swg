@@ -318,6 +318,7 @@ private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, 
 
         builder.jump(next)
         restoreFacts(body, ref facts)
+        forgetChanged(body, constraint)
         applyFacts(body, constraint, true)
         return
     }

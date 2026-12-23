@@ -399,3 +399,64 @@
         """3:26 sema_err_compiler_error: compile-time error: cannot read file 'no/such/file'"""
     expectMessages(source, expected)
 }
+
+// What an evaluation allocates for its result is copied to the program, with what it refers to.
+#test
+{
+    let source =
+        """struct Named
+           {
+               n: s32
+               text: string
+           }
+           func reserve(count: u64)->[*] void
+           {
+               var request = Swag.AllocatorRequest{size: count}
+               let allocator = unwrap Swag.getContext().allocator
+               allocator.alloc(ref request)
+               return cast([*] void, unwrap request.address)
+           }
+           func next(source: [..] const u8)->string
+           {
+               let text = cast([*] u8, reserve(source.count))
+               for i in source.count
+               {
+                   text[i] = source[i] + 1
+               }
+
+               return Swag.makeString(text, source.count)
+           }
+           func many(count: u64)->[..] const Named
+           {
+               let items = cast([*] Named, reserve(count * #sizeof(Named)))
+               for i in count
+               {
+                   items[i] = {cast(s32, i), next("x")}
+               }
+
+               return Swag.makeSlice(items, count)
+           }
+           const Text = #run next("abc")
+           const Items = #run many(3)
+           #main { Swag.print(Text, Items.count, Items[2].n, Items[1].text, "\\n") }"""
+    expectOutput(source, "bcd32y\n")
+}
+
+// An evaluation can have variables of several megabytes.
+#test
+{
+    let source =
+        """struct Large
+           {
+               bytes: [3000000] u8
+           }
+           func last(value: u8)->u8
+           {
+               var large: Large
+               large.bytes[2999999] = value
+               return large.bytes[2999999] + large.bytes[5]
+           }
+           const Known = #run last(7)
+           #main { Swag.print(Known, "\\n") }"""
+    expectOutput(source, "7\n")
+}

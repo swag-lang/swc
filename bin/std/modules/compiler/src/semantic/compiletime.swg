@@ -9,6 +9,9 @@ private const StepLimit = 500_000_000_s64
 // Instructions that it runs before the optimizer works on its code.
 private const ShortSteps = 400_000_s64
 
+// Bytes for the variables of an evaluation that needs more than the usual.
+private const LongStack = 64_u64 * 1024 * 1024
+
 // Instructions that all of those of a program can run.
 const TotalSteps = 4_000_000_000_s64
 
@@ -185,13 +188,16 @@ func evaluateConstant(outer: *Body, node: NodeId, type: TypeId, name: NameId)->O
 {
     if type == Native.Invalid and isLiteral(outer.tree().kindOf(node))
     {
-        // It needs neither code nor names.
-        return evaluate(outer, node)
+        // It needs neither code nor names. A name gives it the type that a variable would have.
+        let value = evaluate(outer, node)
+        return name != 0 ? settle(outer, value, node) : value
     }
 
-    var body   = openConstant(outer)
-    let value  = evaluateInitial(ref body, node, type, name)
-    let result = requireKnown(ref body, value, node)
+    var body  = openConstant(outer)
+    let value = evaluateInitial(ref body, node, type, name)
+
+    // A name gives a literal the type that a variable would have.
+    let result = requireKnown(ref body, name != 0 ? settle(ref body, value, node) : value, node)
     closeConstant(outer, ref body)
     return result
 }
@@ -300,7 +306,12 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     image.module.functions.add(#move body.builder.target)
     body.builder.start("", .Void)
     let kind = program.types.storageKind(value.type)
-    image.isPlain = TypeTable.isNumeric(kind) or kind == .Bool or kind == .Rune or kind == .String or kind == .Enum
+    image.isPlain = TypeTable.isNumeric(kind) or
+                    kind == .Bool or
+                    kind == .Rune or
+                    kind == .String or
+                    kind == .Enum or
+                    isInfoPointer(program, value.type)
     if not gather(body, ref image, node)
     {
         return Operand.error()
@@ -340,10 +351,23 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     interpreter.budget = Math.min(limit, ShortSteps)
     var result = interpreter.call(0, [])
     var used   = Math.min(limit, ShortSteps) - interpreter.budget
+    var options: InterpreterOptions
+    if result.status == .StackOverflow
+    {
+        // A variable can be larger than what most evaluations need.
+        options.stackSize = LongStack
+        discard interpreter.loadWith(ref image.module, image.size, fill, {stackSize: LongStack, runsLong: false})
+        memory.release()
+        interpreter.forbidMemory()
+        bindHosts(program, ref image, ref interpreter, ref memory)
+        interpreter.budget = Math.min(limit, ShortSteps)
+        result = interpreter.call(0, [])
+        used   += Math.min(limit, ShortSteps) - interpreter.budget
+    }
+
     if result.status == .OutOfBudget and limit > ShortSteps
     {
         // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again.
-        var options: InterpreterOptions
         for ref function, i in image.module.functions where function.name == "Swag.multiplyWide"
         {
             function.isKept      = true
@@ -991,11 +1015,15 @@ impl ResultReader
             var place  = 0_u64
             if count != 0
             {
+                if size == 0 or count > .room / size
+                {
+                    return false
+                }
+
+                // The memory that the evaluation allocated goes away with it: what it holds is copied too.
                 let limit = .image.size
-                if size == 0 or
-                   offset > limit or
-                   count > (limit - offset) / size or
-                   count * size > .room
+                let isOwn = offset <= limit and count * size <= limit - offset
+                if not isOwn and not .run.isAllowed(address, count * size)
                 {
                     return false
                 }

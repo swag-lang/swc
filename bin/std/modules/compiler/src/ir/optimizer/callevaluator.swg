@@ -10,18 +10,22 @@ using Core
 // not a stack variable of its own. The call then stays.
 //
 // The result of each inner call is remembered, so a recursion computes each case once. A budget
-// bounds the instructions that run for one call, and for all the calls of a module.
+// bounds the instructions that run for the calls of one function. Nothing that is known goes from one of
+// these functions to the next, so that the result does not depend on their order.
 struct CallEvaluator
 {
     private
     {
-        budget:     s64 = ModuleBudget     // Instructions that can still run
+        budget:     s64                    // Instructions that can still run
+        kept:       maybe *const KeptFunctions
+        links:      maybe *const CallOrder
+        function:   u32                    // Function whose calls are evaluated, or `NoValue`
+        cycle:      u32                    // Its cycle in `links`
         definition: Array!{u32}            // Definition of each value of the caller, or `NoValue`
         given:      Array!{u64}
         contracts:  Array!{Answer}         // Tells which functions a processor can round in another way
 
-        simple:     Array!{IrFunction}     // Functions as they were before their recursion was unfolded
-        simpleOf:   Array!{u32}            // Index there of each function, or `NoValue`
+        answered:   Array!{u32}            // Functions with an answer there
 
         frames:    Array!{EvaluatedCall}
         registers: Array!{EvaluatedValue}
@@ -31,6 +35,43 @@ struct CallEvaluator
         arguments: Array!{u64}
         buckets:   Array!{u32}
     }
+}
+
+// Holds the functions of a module as they were before their recursion was unfolded.
+//
+// Levels of a recursion put in one call repeat what separate calls would have remembered.
+struct KeptFunctions
+{
+    functions: Array!{maybe *IrFunction}
+}
+
+impl KeptFunctions
+{
+    mtd start(module: *const IrModule)
+    {
+        .clear()
+        .functions.resize(module.functions.count)
+    }
+
+    // Keeps the code of function `index` as it is now, to run it whatever it becomes.
+    mtd keep(function: *const IrFunction, index: u32)
+    {
+        let copy = Memory.new!{IrFunction}()
+        deref copy = deref function
+        .functions[index] = copy
+    }
+
+    mtd clear()
+    {
+        for function in .functions
+        {
+            Memory.delete(function)
+        }
+
+        .functions.clear()
+    }
+
+    mtd opDrop() { .clear() }
 }
 
 private struct EvaluatedValue
@@ -73,7 +114,7 @@ private enum Answer: u8
 }
 
 private const Rewritten     = NoValue - 1     // Definition of a value that has several ones
-private const ModuleBudget  = 4_000_000_s64
+private const FunctionBudget = 4_000_000_s64
 private const CallBudget    = 1_000_000_s64
 private const MaxMemory     = 1_u64 << 20
 private const MaxRegisters  = 1_u64 << 20
@@ -83,32 +124,38 @@ private const BucketCount   = 4096_u64
 
 impl CallEvaluator
 {
-    // Forgets the functions of the previous module.
-    mtd start(module: *const IrModule)
+    // Forgets the functions of the previous module. `kept` holds the ones of this module that were kept, and
+    // `links` the functions that each one can reach.
+    mtd start(module: *const IrModule, kept: *const KeptFunctions, links: *const CallOrder)
     {
-        .budget = ModuleBudget
-        .results.clear()
-        .arguments.clear()
-        .simple.clear()
-        reset(ref .simpleOf, module.functions.count, NoValue)
+        .kept  = kept
+        .links = links
+        .answered.clear()
         reset(ref .buckets, BucketCount, NoValue)
         reset(ref .contracts, module.functions.count, Answer.Unknown)
+        .results.clear()
+        .startFunction(NoValue)
     }
 
-    // Knows of one more function at the end of the module.
-    mtd addFunction()
+    // Forgets what the calls of the previous function gave, before those of function `index`, if any.
+    mtd startFunction(index: u32)
     {
-        .simpleOf.add(NoValue)
-        .contracts.add(.Unknown)
-    }
+        .function = index
+        .cycle    = index == NoValue ? NoValue : .links!.cycleOf[index]
+        .budget = FunctionBudget
+        .arguments.clear()
+        if .results.count != 0
+        {
+            .results.clear()
+            .buckets.fill(NoValue)
+        }
 
-    // Keeps the code of function `index` as it is now, to run it whatever it becomes.
-    //
-    // Levels of a recursion put in one call repeat what separate calls would have remembered.
-    mtd keep(function: *const IrFunction, index: u32)
-    {
-        .simpleOf[index] = cast(u32, .simple.count)
-        .simple.add(deref function)
+        for index in .answered
+        {
+            .contracts[index] = .Unknown
+        }
+
+        .answered.clear()
     }
 
     // Replaces calls of `function` by their result, and tells whether there was one.
@@ -224,12 +271,19 @@ private impl CallEvaluator
 
     mtd codeOf(module: *const IrModule, index: u32)->*const IrFunction
     {
-        return .simpleOf[index] == NoValue ? ref module.functions[index] : ref .simple[.simpleOf[index]]
+        let known = .kept!.functions[index]
+        return known ? known : ref module.functions[index]
     }
 
     // Starts a call, or takes its result when it is known. Returns false when it cannot be computed.
     mtd enter(module: *const IrModule, index: u32, arguments: [..] const EvaluatedValue, result: u32)->bool
     {
+        // Another thread can be changing the functions that reach the caller.
+        if index != .function and .links!.cycleOf[index] == .cycle
+        {
+            return false
+        }
+
         let function = .codeOf(module, index)
         var known    = NoValue
         if .canRemember(function, arguments)
@@ -283,6 +337,7 @@ private impl CallEvaluator
     {
         if .contracts[index] == .Unknown
         {
+            .answered.add(index)
             var multiplies = false
             var adds       = false
             for ref inst in function.code

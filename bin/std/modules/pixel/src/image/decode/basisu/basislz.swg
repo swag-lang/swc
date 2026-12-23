@@ -241,7 +241,7 @@ func decodeKtx2(file: [..] const u8,
         fail InvalidFormatError{"KTX2 level points outside the file"}
     }
 
-    let basis     = try BasisLz.parse(file, levels * imagesPerLevel, hasAlpha)
+    var basis     = try BasisLz.parse(file, levels * imagesPerLevel, hasAlpha)
     let level     = levelData.count ? levelData : file[levelOffset until levelOffset + levelLength]
     let descIndex = levelIndex * imagesPerLevel + imageIndex
     if compressedTarget

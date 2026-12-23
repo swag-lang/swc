@@ -36,11 +36,11 @@ impl DataMap
     }
 
     // Returns the first multiple of 8 from `offset` on where an address or a distance can start in the 8 bytes,
-    // or `U64.Max`.
-    mtd const nextWord(offset: u64)->u64
+    // or `U64.Max` without one before `end`: large tables without any can follow.
+    mtd const nextWord(offset, end: u64)->u64
     {
         var word = offset / 8
-        while word / 64 < .addresses.count
+        while word * 8 < end and word / 64 < .addresses.count
         {
             let rest = .addresses[word / 64] >> cast(u32, word % 64)
             if rest != 0
@@ -91,7 +91,7 @@ impl Program
     // Returns where the first address of the module data starts from `offset` on, or `end` without one before it.
     mtd const nextAddress(offset, end: u64)->u64
     {
-        var word = .dataMap.nextWord(offset)
+        var word = .dataMap.nextWord(offset, end)
         while word < end
         {
             for place in Math.max(word, offset) until Math.min(word + 8, end) where .relocationAt(place) != null
@@ -99,7 +99,7 @@ impl Program
                 return place
             }
 
-            word = .dataMap.nextWord(word + 8)
+            word = .dataMap.nextWord(word + 8, end)
         }
 
         return end
@@ -161,7 +161,7 @@ private func reach(program: *Program, waiting: *Array!{u32}, offset: u64)
 private func readAddresses(program: *Program, reached: *Array!{IrRelocation}, waiting: *Array!{u32}, start, end: u64)
 {
     let map  = ref program.dataMap
-    var word = map.nextWord(start)
+    var word = map.nextWord(start, end)
     while word < end
     {
         for offset in Math.max(word, start) until Math.min(word + 8, end)
@@ -188,6 +188,6 @@ private func readAddresses(program: *Program, reached: *Array!{IrRelocation}, wa
             }
         }
 
-        word = map.nextWord(word + 8)
+        word = map.nextWord(word + 8, end)
     }
 }

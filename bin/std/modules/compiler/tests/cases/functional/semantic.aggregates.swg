@@ -1174,3 +1174,73 @@
            #main { Swag.print(Table[0][2], Table[1][0], Table[1, 2]) }"""
     expectOutput(source, "346")
 }
+
+// The members of an unnamed struct can have a default value.
+#test
+{
+    let source =
+        """func parse(isWhole: bool)->{ count: s32, weight: f32 = -1, isDone: bool }
+           {
+               if isWhole
+               {
+                   return {1, 4, true}
+               }
+
+               var result: #returntype
+               result.count = 2
+               return result
+           }
+           #main
+           {
+               let whole = parse(true)
+               let part = parse(false)
+               Swag.print(whole.count, whole.weight, whole.isDone, part.count, part.weight, part.isDone, "\\n")
+           }"""
+    expectOutput(source, "14.0true2-1.0false\n")
+}
+
+// A value known not to be null gives a field that never is.
+#test
+{
+    let source =
+        """struct Node
+           {
+               n: s32
+           }
+           func show(node: *Node)
+           {
+               let state = {node: node, n: 1}
+               Swag.print(state.node.n)
+           }
+           func visit(node: maybe *Node)
+           {
+               if not node
+               {
+                   return
+               }
+
+               let state = (node, 2)
+               let named = {item: node, n: 3}
+               show(named.item)
+               Swag.print(#stringof(#typeof(named.item)), state.item0.n, "\\n")
+           }
+           #main
+           {
+               var node = Node{5}
+               visit(ref node)
+           }"""
+    expectOutput(source, "5*Node5\n")
+}
+
+#test
+{
+    let source =
+        """struct T { #static switch #sizeof(u16) { case 1: a: s32
+             case 2: b: u8 = 7
+             default: c: string }
+            #assert(#sizeof(u8) == 1)
+            d: u8 }
+           #main { let t: T = {}
+            Swag.print(t.b, #sizeof(T)) }"""
+    expectOutput(source, "72")
+}

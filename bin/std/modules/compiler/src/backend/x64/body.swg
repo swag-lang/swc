@@ -903,6 +903,11 @@ private impl Body
             return false
         }
 
+        if isVector(def.type)
+        {
+            return def.imm != 0
+        }
+
         if not isFloat(def.type)
         {
             return not fits32(signExtend(def.type, def.imm))

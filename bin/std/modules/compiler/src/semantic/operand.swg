@@ -45,6 +45,10 @@ enum OperandFlags: u16
     // Address that its type does not tell to be null, although it can be. It shares the bit of `Kept`, which
     // only marks the place of a struct: another bit would make every operand larger.
     Unproven = Kept
+
+    // Part of a value that a dot without a name before it gives, which is only read here. It shares the bit of
+    // `Loose`, which only marks what a call writes.
+    Dotted = Loose
 }
 
 // Holds the result of an expression.

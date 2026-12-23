@@ -959,3 +959,37 @@
            }"""
     expectOutput(source, "=1 ~1 =10 ~10 =30 ~31 ~30 ~41 ~40 n40 c50 ~50 =2 ~2 =11 ~11 ~10 =32 ~32 ~31 ~30 ~40 n7 =51 ~51 c52 ~52 ")
 }
+
+// What a call that can fail gives can be moved into a variable.
+#test
+{
+    let source =
+        """struct Part
+           {
+               n: s32
+           }
+           impl Part
+           {
+               mtd opDrop()
+               {
+                   Swag.print("drop", .n, " ")
+               }
+           }
+           struct Refused {}
+           func make(n: s32)->Part fail
+           {
+               if n > 5
+               {
+                   fail Refused{}
+               }
+
+               return Part{n}
+           }
+           #main
+           {
+               var part = #move expect make(3)
+               part = #move expect make(4)
+               Swag.print(part.n, "\\n")
+           }"""
+    expectOutput(source, "drop3 4\ndrop4 ")
+}

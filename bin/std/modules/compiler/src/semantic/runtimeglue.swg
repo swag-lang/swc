@@ -66,6 +66,40 @@ namespace Swag
 
     func __errorOfRecord(record: *ErrorRecord)->any => unwrap record.value
 
+    // Copies an error, whose texts are beside it on the stack. They go first where the runtime keeps those of
+    // the messages: the record holds them as long as it needs.
+    func __recordOfError(error: any)->*ErrorRecord
+    {
+        let words = cast([*] const u64, ref error)
+        let texts = textsOf(words[1])
+        let size  = cast([*] const u32, words[1])[8]
+        if texts == 0 or size > 240 { return __copyErrRecord(error) }
+
+        let context = Swag.getContext()
+        if context.errorAllocator.capacity == 0
+        {
+            context.errorAllocator.setCapacity(cast(u64, __buildCfg.errorAllocatorCapacity), unwrap context.defaultAllocator)
+        }
+
+        let allocator = Swag.makeInterface(ref context.errorAllocator, ScratchAllocator, IAllocator)
+        var fields: [30] u64
+        Swag.memcpy(ref fields[0], cast(*const void, words[0]), size)
+        for i in 30
+        {
+            let count = (texts >> cast(u32, i)) & 1 != 0 ? fields[i + 1] : 0
+            if count == 0 { continue }
+            var request: AllocatorRequest
+            request.size = count
+            allocator.alloc(ref request)
+            Swag.memcpy(request.address, cast(*const void, fields[i]), count)
+            fields[i] = cast(u64, request.address)
+        }
+
+        var copied = error
+        cast([*] u64, ref copied)[0] = cast(u64, ref fields[0])
+        return __copyErrRecord(copied)
+    }
+
     func __modulesOf()->maybe [..] const Module => null
     func __globalsOf()->maybe [..] const GlobalToDrop => null
 }

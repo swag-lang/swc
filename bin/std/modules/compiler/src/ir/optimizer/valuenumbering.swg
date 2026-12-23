@@ -16,6 +16,7 @@ struct ValueNumbering
     {
         function:    maybe *IrFunction
         module:      maybe *const IrModule
+        signatures:  maybe *const Signatures
         definitions: maybe *const Definitions
         variables:   [..] const bool = []     // Tells which values are written more than once, as [[Compiler.Definitions]]
         placer:      MergePlacer
@@ -28,12 +29,39 @@ struct ValueNumbering
         memory:      u32     // Number that stands for the content of the memory
         recentLoads: [RecentLoadCount] u32     // Last loads and stores of the block, by number
         recentCount: u32
+        unread:      [RecentStoreCount] UnreadStore     // Stores of the block that nothing read yet
+        unreadCount: u32
 
         code:     Array!{IrInst}     // New code, in the order of the walk
         blocks:   Array!{IrBlock}
         sorted:   Array!{IrInst}
         position: u32
     }
+}
+
+// Holds the types of the parameters of the functions, which another thread can be changing.
+struct Signatures
+{
+    first: Array!{u32}
+    types: Array!{IrType}
+}
+
+impl Signatures
+{
+    mtd start(module: *const IrModule)
+    {
+        .first.clear()
+        .types.clear()
+        for ref function in module.functions
+        {
+            .first.add(cast(u32, .types.count))
+            .types.add(rangeOf(ref function.values, 0, function.paramCount))
+        }
+
+        .first.add(cast(u32, .types.count))
+    }
+
+    mtd const paramsOf(function: u32)->[..] const IrType => .types.toSlice()[.first[function] until .first[function + 1]]
 }
 
 // Describes one number: the operation that computes it, on other numbers.
@@ -72,14 +100,25 @@ private struct Undo
     old:   u32
 }
 
-private const RecentLoadCount = 8
+// Holds a store that nothing could read since: the next one at the same place makes it useless.
+private struct UnreadStore
+{
+    at:     u32     // Its instruction in the new code
+    base:   u32     // Number of the address, without `offset`
+    offset: u64
+    size:   u32
+}
+
+private const RecentLoadCount  = 16
+private const RecentStoreCount = 16
 
 impl ValueNumbering
 {
     // Rewrites `function`, a function of `module`. `graph` and `definitions` must be built.
-    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions)
+    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions, signatures: *const Signatures)
     {
         .module      = module
+        .signatures  = signatures
         .function    = function
         .variables   = definitions.isVariable.toSlice()
         .definitions = definitions
@@ -363,6 +402,7 @@ private impl ValueNumbering
     mtd enterBlock(graph: *const FlowGraph, block: u32)
     {
         .recentCount = 0
+        .unreadCount = 0
         var merge = .placer.head[block]
         while merge != NoValue
         {
@@ -515,6 +555,7 @@ private impl ValueNumbering
             {
                 .emit(deref inst)
                 .forgetMemory()
+                .unreadCount = 0
             }
 
         case .MemEqual:
@@ -573,6 +614,7 @@ private impl ValueNumbering
         }
 
         .emit(deref inst)
+        .unreadCount = 0
         .defineUnknown(inst.dst)
     }
 
@@ -601,6 +643,7 @@ private impl ValueNumbering
     {
         .emit(deref inst)
         .forgetMemory()
+        .unreadCount = 0
         if inst.dst != NoValue
         {
             .defineUnknown(inst.dst)
@@ -617,7 +660,7 @@ private impl ValueNumbering
         {
             // It can be called with more than it takes, whether it needs an error or not.
             let callee = ref module.functions[address.a]
-            let params = rangeOf(ref callee.values, 0, callee.paramCount)
+            let params = .signatures!.paramsOf(address.a)
             let extra  = arguments.count > params.count ? arguments.count - params.count : 0
             if .matches(inst, arguments[0 until arguments.count - extra], callee.returnType, params)
             {
@@ -714,6 +757,12 @@ private impl ValueNumbering
         {
             .define(inst.dst, found)
             return
+        }
+
+        // A division can stop the program, and what it wrote before must be there.
+        if traitsOf(inst.op) & .Divides and not .constantOf(.numberOf(inst.b)).isKnown
+        {
+            .unreadCount = 0
         }
 
         .emit(deref inst)
@@ -860,6 +909,43 @@ private impl ValueNumbering
         .setCurrent(inst.dst, known)
         .offerHolder(known, inst.dst)
         .remember(number)
+
+        // The stores that this load can read must stay.
+        let size = sizeOf(inst.type)
+        var kept = 0_u32
+        for i in .unreadCount
+        {
+            let store = .unread[i]
+            if .areDisjoint(store.base, store.offset, store.size, address.base, address.offset, size)
+            {
+                .unread[kept] = store
+                kept          += 1
+            }
+        }
+
+        .unreadCount = kept
+    }
+
+    // Removes the store that the last one writes over, and waits for the next one there.
+    mtd replaceStore(base: u32, offset: u64, size: u32)
+    {
+        let store = UnreadStore{cast(u32, .code.count - 1), base, offset, size}
+        for i in .unreadCount
+        {
+            let old = .unread[i]
+            if old.base == base and old.offset == offset and old.size <= size
+            {
+                .code[old.at] = IrInst{op: .Nop, dst: NoValue}
+                .unread[i]    = store
+                return
+            }
+        }
+
+        if .unreadCount < RecentStoreCount
+        {
+            .unread[.unreadCount] = store
+            .unreadCount          += 1
+        }
     }
 
     // The data of a module that runs in the compiler can be elsewhere.
@@ -905,6 +991,7 @@ private impl ValueNumbering
         let written = .numberInMemory(inst.type, address.base, address.offset)
         .facts[written].stored = value
         .remember(written)
+        .replaceStore(address.base, address.offset, sizeOf(inst.type))
     }
 
     // Tells whether two accesses are known not to share a byte.
@@ -1366,7 +1453,8 @@ private impl ValueNumbering
             if from.isKnown and
                from.bits != 0 and
                (from.bits & bits) == 0 and
-               isPowerOfTwo(bits + #wrap 1)
+               isPowerOfTwo(bits + #wrap 1) and
+               .canMaterialize(fact.b)
             {
                 inst.a = .materialize(.compute(.Sub, type, .numberOfConstant(type, 0), fact.b))
                 return NoValue

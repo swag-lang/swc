@@ -174,3 +174,18 @@ using Core
         24:1 sema_err_not_supported: the call of a foreign function that does not follow the C convention is not supported yet by this compiler
         """)
 }
+
+// A pointer to a pointer goes to a C function whatever Swag knows of what it points to: C has no such rules.
+#test
+{
+    let source =
+        """#[Swag.Foreign(module: "libc.so.6", callconv: .C)]
+           func strtol(text: *const u8, last: maybe **const u8, base: s32)->s64;
+           #main
+           {
+               let text = "42x"
+               var last: maybe [*] const u8 = text.buffer
+               Swag.print(strtol(text.buffer, ref last, 10), last![0], "\\n")
+           }"""
+    expectOutput(source, "42120\n")
+}

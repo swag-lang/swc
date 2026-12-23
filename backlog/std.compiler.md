@@ -215,20 +215,6 @@ in the `compiler.*` files.
   one, and `src/` is removed with its tools and its rules in `.agents/skills/`.
 - Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019
 
-### std.compiler.021 — Optimize and generate the functions of a module in parallel
-
-- Evidence: `optimizeModule` handles the functions of a module one after the other, in the order of their
-  calls, so that the inliner reads bodies that are already optimized. The generation of machine code runs
-  on the same thread. Only the reading, the parsing, the formatter, the documentation and the test suite use
-  the tasks of the runtime.
-- Decision: this comes after every feature of the language is supported.
-- Next: run the generation of machine code by function first, as it only reads the module, and join the
-  code and the relocations in the order of the functions. Then group the functions by depth in the call
-  graph and optimize each group in parallel, with one `Optimizer` for each worker.
-- Done when: builds with 1 and 8 workers give identical files, and the time of both stages for `core` falls
-  with the number of workers on a quiet machine.
-- Related: std.compiler.012, std.compiler.013
-
 ### std.compiler.022 — Report the errors that need the values of a program
 
 - Evidence: the C++ compiler has 22 `sanity_err_*` messages, for example a collection that changes while a
@@ -260,7 +246,7 @@ in the `compiler.*` files.
   stays for the short evaluations, and for the targets without a JIT.
 - Done when: an endless `#run` and an access out of the program are still reported at their place, and the
   semantic pass of `core` spends less than 20 ms in its evaluations.
-- Related: std.compiler.012, std.compiler.021
+- Related: std.compiler.012
 
 ### std.compiler.025 — Keep the semantic pass linear on large bodies and large overload sets
 
@@ -271,3 +257,15 @@ in the `compiler.*` files.
   accepts. Then store the proven facts as a list that branches share, with the place where each one starts.
 - Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
 - Related: std.compiler.022
+
+### std.compiler.026 — Export the public API of a module from its shared library
+
+- Evidence: `swcs build -mf bin/std/modules/core -ak shared-library -bc release` writes a library that
+  exports 2 symbols and has 550 KB of code. The one that swc writes exports 8499 symbols and has 2.4 MB
+  of code. Only `#[Swag.Exported]` functions leave the library of swcs, so no program can link with it.
+  A program that swcs builds takes in the sources of the modules it imports, and does not need this.
+- Next: decide whether a module still needs a library of its own, now that a program with all of core is
+  built in two to four seconds. If it does, export the public functions, and the descriptions that an
+  importer reads in place of the sources.
+- Done when: a program built against the shared library of core, without its sources, runs its tests.
+- Related: std.compiler.021.

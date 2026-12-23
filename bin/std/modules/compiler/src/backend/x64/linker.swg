@@ -50,6 +50,20 @@ func link(emitter: *Emitter, layout: Layout)
 
 private func targetOf(emitter: *const Emitter, layout: Layout, fixup: *const Fixup)->u32
 {
+    let outer = emitter.outer
+    if outer != null
+    {
+        // The addresses count from this part, which comes after the other one.
+        switch fixup.kind
+        {
+        case .Stub where outer.entryOf(fixup.target) != NoValue: return outer.entryOf(fixup.target) - #wrap outer.start
+        case .Label where fixup.target == CodeStart: return 0 - #wrap outer.start
+        case .Context: return outer.data - #wrap outer.start
+        case .Data:    return outer.data + cast(u32, #sizeof(Context)) - #wrap outer.start
+        default:       break
+        }
+    }
+
     switch fixup.kind
     {
     case .Function: return emitter.functions[fixup.target]

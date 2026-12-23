@@ -142,6 +142,73 @@ impl ProgramRunner
         return {}
     }
 
+    // Loads the code of a module, whose host functions it chooses, and returns why it cannot.
+    mtd loadCode(image: *const JitImage, module: *IrModule, printed: *Printed)->String
+    {
+        .printed    = printed
+        .isCompiled = true
+        printed.releaseMemory()
+        var addresses: Array!{maybe *const void}
+        let why = .findHosts(module, ref addresses)
+        if why.length
+        {
+            return why
+        }
+
+        var compiled = catch JitProgram.load(image, addresses.toSlice())
+        {
+            return "the system does not give the memory of the program"
+        }
+
+        .compiled = #move compiled
+        return {}
+    }
+
+    // Adds the second part of the program, which must stay alive as long as it, and returns why it cannot.
+    mtd extend(image: *JitImage, module: *IrModule, changes: *const JitChanges)->String
+    {
+        var addresses: Array!{maybe *const void}
+        let why = .findHosts(module, ref addresses)
+        if why.length
+        {
+            return why
+        }
+
+        catch .compiled.extend(image, addresses.toSlice(), module.data.toSlice(), changes)
+        {
+            return "the rest of the program is too large"
+        }
+
+        return {}
+    }
+
+    // Returns the compiled code.
+    mtd program()->*JitProgram => ref .compiled
+
+    // Stops the program from a host function that it calls.
+    mtd stop(reason: string)
+    {
+        let printed = unwrap .printed
+        printed.panic = {message: reason}
+        .compiled.stop(.Unreachable)
+    }
+
+    private mtd findHosts(module: *IrModule, addresses: *Array!{maybe *const void})->String
+    {
+        for ref host in module.hosts
+        {
+            let why = host.isIndirect or host.isWindows ? String{} : .findHost(host)
+            if why.length
+            {
+                return why
+            }
+
+            addresses.add(host.address)
+        }
+
+        return {}
+    }
+
     // Loads a module, whose host functions it chooses, and returns why it cannot.
     //
     // `printed` is the context of the program. It must not move, and is of no use to two programs at once.

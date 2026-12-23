@@ -42,6 +42,12 @@ impl FaultGuard
         return true
     }
 
+    // Watches the code of the program up to `end`.
+    func extend(end: u64)
+    {
+        g_Guard.end = end
+    }
+
     // Stops watching the program that [[enter]] accepted.
     func leave()
     {

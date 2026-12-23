@@ -86,6 +86,7 @@ struct Options
         styleSheet:      String                          // Path of the style sheet there, or nothing for the choice of each module
         hasPages:        bool             = true         // Write the documentation, and not only check that it can be made
         isDryRun:        bool                            // Do everything but write the sources, for `format`
+        earlyStartSize:  u64              = 4000         // Functions from which a script runs before all of them are compiled
         isSilent:        bool                            // Leave out the lines of the stages
         hasDurations:    bool             = true         // End these lines with a duration
     }

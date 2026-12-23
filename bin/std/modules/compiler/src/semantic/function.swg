@@ -28,36 +28,41 @@ func lowerProgram(program: *Program)
     resolveAll(program)
     discard checkAttributes(program)
 
+    lowerNeeded(program)
+    checkEntryPoints(program)
+}
+
+// Writes the functions that the code written so far needs, except those that can wait.
+//
+// It can be called again when something new is needed.
+func lowerNeeded(program: *Program)
+{
     // A body can declare other functions, which are added at the end, and use other variables.
-    var i, next = 0_u64
-    while i < program.functions.count or
+    while program.lowered < program.functions.count or
           completeWaiting(program) or
           checkAttributes(program) or
           dropGlobals(program)
     {
-        if i < program.functions.count
+        if program.lowered < program.functions.count
         {
-            if program.functions[i].target != NoValue and program.functions[i].kind != .View
+            let index = cast(u32, program.lowered)
+            program.lowered += 1
+            if program.function(index).target != NoValue
             {
-                lowerFunction(program, cast(u32, i))
+                lowerUnlessLater(program, index)
             }
-
-            i += 1
         }
 
-        if i < program.functions.count
+        if program.lowered < program.functions.count
         {
             continue
         }
 
         // Those before it can have been called since.
-        while next < program.needed.count
+        while program.loweredNeeded < program.needed.count
         {
-            next += 1
-            if program.function(program.needed[next - 1]).kind != .View
-            {
-                lowerFunction(program, program.needed[next - 1])
-            }
+            program.loweredNeeded += 1
+            lowerUnlessLater(program, program.needed[program.loweredNeeded - 1])
         }
     }
 
@@ -74,8 +79,14 @@ func lowerProgram(program: *Program)
     {
         lowerTexts(program, program.texts - 1)
     }
+}
 
-    checkEntryPoints(program)
+private func lowerUnlessLater(program: *Program, index: u32)
+{
+    if program.function(index).kind != .View and not leaveForLater(program, index)
+    {
+        lowerFunction(program, index)
+    }
 }
 
 private func checkEntryPoints(program: *Program)
@@ -302,7 +313,7 @@ func lowerFunction(program: *Program, index: u32)
         let written   = body.written
         let lendsLets = body.lendsLets
         body.locals.clear()
-        body = start
+        body           = start
         body.lendsLets = lendsLets
         body.written   = written
         for name in names
@@ -380,7 +391,7 @@ private func isNeverCalled(program: *Program, info: FunctionInfo)->bool
 }
 
 // Starts the machine function and declares its parameters, which `content` uses.
-private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
+func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
 {
     let program  = body.program
     let result   = body.returnType
@@ -458,11 +469,11 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
             local.value = place
         }
         else if isLent and
-           content != 0 and
-           info.attributes.flags & .Inline and
-           local.name != 0 and
-           lifetimeOf(program, local.value.type) == .Zero and
-           actsBetween(body, firstNode(body.tree(), content) - 1, content)
+                content != 0 and
+                info.attributes.flags & .Inline and
+                local.name != 0 and
+                lifetimeOf(program, local.value.type) == .Zero and
+                actsBetween(body, firstNode(body.tree(), content) - 1, content)
         {
             // An inline function holds the value itself, whatever it or the caller then writes.
             var place = body.addStorage(local.value.type)

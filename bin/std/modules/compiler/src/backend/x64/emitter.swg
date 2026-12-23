@@ -45,6 +45,7 @@ enum Routine: u8
     Trap       // Stops with trap `eax`
     Unwind     // Goes back to the innermost call from the host
     Raise      // Tells the program about a trap, whose number, position and site are the arguments, then stops
+    Await      // Waits for the function of slot `r11`, and keeps the arguments
 }
 
 // The entry of a function for a caller of unknown origin takes this many bytes before its body.
@@ -128,9 +129,11 @@ struct Emitter
     isPart:         bool            // The constants are only listed in `requests`, for whoever joins the parts
     requests:       Array!{PoolRequest}
     sites:          Array!{TrapSite}
-    functions:      Array!{u32}     // Offset of the body of each function
-    sizes:          Array!{u32}     // Bytes of the body of each function
-    routines:       [4] u32         // Offset of each [[Routine]]
+    functions:      Array!{u32}                       // Offset of the body of each function
+    sizes:          Array!{u32}                       // Bytes of the body of each function
+    split:          maybe *const JitSplit  = null     // How the program finds the functions that come later
+    outer:          maybe *const JitPlaces = null     // Where the first part of the program is, for the second one
+    routines:       [5] u32                           // Offset of each [[Routine]]
     checkStack:     bool
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
     isNative:       bool
@@ -237,12 +240,20 @@ impl Emitter
     {
         .emitStub()
 
+        let entry = .asm.size()
+        .functions[.function] = entry
+        if .split != null and .emitLead()
+        {
+            .sizes[.function] = .asm.size() - entry
+            .map.endFunction(.asm.size())
+            return
+        }
+
         let start  = .asm.size()
         let fixups = .asm.fixups.count
         let sites  = .sites.count
         let frames = .map.frames.count
         let lines  = .map.lines.count
-        .functions[.function] = start
         .longJumps = false
         .farJumps.clear()
         .guessSizes()
@@ -259,7 +270,7 @@ impl Emitter
             .emitBody()
         }
 
-        .sizes[.function] = .asm.size() - start
+        .sizes[.function] = .asm.size() - entry
         .map.endFunction(.asm.size())
     }
 
@@ -429,6 +440,11 @@ private impl Emitter
         asm.clearFloat(Xmm0)
         asm.byte(0xE9)
         asm.dword(leave - #wrap (asm.size() + 4))
+        if .split != null
+        {
+            .emitAwait()
+        }
+
         if not .isOpen
         {
             return

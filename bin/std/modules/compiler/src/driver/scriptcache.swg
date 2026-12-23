@@ -52,6 +52,10 @@ struct ScriptCache
         key:     String            // What else the code depends on: the compiler and its options
         start:   Time.DateTime     // Time before the first source was read
         watched: Array!{WatchedPlace}
+        modules: u64        // Hash of the modules that the script imports, or zero without any
+        places:  u64        // Hash of their directories
+        common:  String     // Part of `key` that does not depend on the script
+        parent:  String     // Directory of the cache
     }
 }
 
@@ -72,9 +76,12 @@ impl ScriptCache
         }
 
         let name = Format.toString("%\n%\n%", script, configurationName(options.configuration), options.root)
-        .start = Time.DateTime.utcNow()
-        .key   = Format.toString("%\n%\n%\n%\n%", CacheVersion, name, options.compiler, stamp, options.asksSandbox())
-        .path  = Path.combine(options.cacheDirectory, Format.toString("%.jit", Hash.xxHash64(cast([..] const u8, name.toString()))))
+        .places = Hash.xxHash64(cast([..] const u8, Format.toString("%\n%", configurationName(options.configuration), options.asksSandbox()).toString()))
+        .start  = Time.DateTime.utcNow()
+        .key    = Format.toString("%\n%\n%\n%\n%", CacheVersion, name, options.compiler, stamp, options.asksSandbox())
+        .common = Format.toString("%\n%\n%\n%\n%", CacheVersion, configurationName(options.configuration), options.compiler, stamp, options.asksSandbox())
+        .parent = options.cacheDirectory
+        .path   = Path.combine(options.cacheDirectory, Format.toString("%.jit", Hash.xxHash64(cast([..] const u8, name.toString()))))
     }
 
     // Returns whether the code of the script can be kept.
@@ -90,8 +97,12 @@ impl ScriptCache
             .watched.add(WatchedPlace{file, .Text, stamp})
             if not setup.isScript
             {
-                let source = Path.combine(setup.directory, "src")
-                .watched.add(WatchedPlace{source, .Directory, stampOfDirectory(source)})
+                let source  = Path.combine(setup.directory, "src")
+                let sources = stampOfDirectory(source)
+                .watched.add(WatchedPlace{source, .Directory, sources})
+                let state = Format.toString("%\n%\n%\n%", .modules, source, stamp, sources)
+                .places  = Hash.xxHash64(cast([..] const u8, source.toString()), .places)
+                .modules = Hash.xxHash64(cast([..] const u8, state.toString()))
             }
         }
 
@@ -99,6 +110,15 @@ impl ScriptCache
         {
             .watched.add(WatchedPlace{path, .Missing})
         }
+    }
+
+    // Returns the state of the modules that the script imports and of what compiles them.
+    mtd const modulesKey()->String => Format.toString("%\n%", .common, .modules)
+
+    // Returns the file that tells how scripts use these modules, or nothing without any.
+    mtd const modulesPath()->String
+    {
+        return .modules == 0 ? String{} : Path.combine(.parent, "modules", Format.toString("%.use", .places))
     }
 
     // Returns the state of a directory that a module of the script has, or zero when it is not known.

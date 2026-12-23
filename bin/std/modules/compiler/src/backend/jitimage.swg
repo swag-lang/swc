@@ -21,6 +21,36 @@ struct JitImage
     stackSize:    u64
     guardsMemory: bool
     isOpen:       bool     // It calls foreign functions, which can start other threads
+    second:       u32      // Place of the second part of a program that starts without it, or zero
+}
+
+// Asks for a program that starts before all of its functions are compiled.
+struct JitSplit
+{
+    slots:    [..] const u32      // Slot of each function plus one, or zero for one that never changes
+    isAbsent: [..] const bool     // Its code comes later
+    slotData: u64                 // Offset in the data of the addresses of the functions, by slot
+    dataRoom: u64                 // Bytes to keep for the data that comes later
+    codeRoom: u64                 // The same for the code
+
+    // Function of the host that waits for the one of a slot: `func(context, slot: u64)`, with the C convention.
+    await:   *const void
+    context: u64
+}
+
+// Tells the second part of a program where the first one is.
+struct JitPlaces
+{
+    start:   u32     // Offset of the second part in the memory of the program
+    size:    u32     // Bytes of the whole program
+    data:    u32     // Offset of the [[X64.Context]] and of the data
+    entries: [..] const u32     // Entry in the first part of each function that has one, or `NoValue`
+    sites:   *const Array!{X64.TrapSite}
+}
+
+impl JitPlaces
+{
+    mtd const entryOf(function: u32)->u32 => function < .entries.count ? .entries[function] : NoValue
 }
 
 // Tells where some bytes of the data go.
@@ -40,20 +70,39 @@ struct JitLink
 impl JitImage
 {
     // Compiles every function of `module`. The addresses of its host functions are not used.
-    func make(module: *const IrModule, options: JitOptions, abi: X64.Abi = X64.abiOf(#os == Swag.TargetOs.Windows ? .Windows : .SystemV))->JitImage fail
+    //
+    // With `split`, some functions can come later. With `outer`, the result is what comes, for [[JitProgram.extend]].
+    func make(module: *const IrModule, options: JitOptions, abi: X64.Abi = X64.abiOf(#os == Swag.TargetOs.Windows ? .Windows : .SystemV), split: maybe *const JitSplit = null, outer: maybe *const JitPlaces = null)->JitImage fail
     {
-        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, contractFloats: options.contractFloats, hasPlaces: options.guardsMemory}
+        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, contractFloats: options.contractFloats, hasPlaces: options.guardsMemory, split: split, outer: outer}
         for ref host in module.hosts
         {
             emitter.isOpen = emitter.isOpen or host.library.length != 0 or host.isIndirect or host.isWindows
         }
 
         emitter.begin()
+        if outer != null
+        {
+            // The numbers of the sites follow those of the first part.
+            emitter.sites = deref outer.sites
+        }
+
         X64.emitFunctions(ref emitter, options.workers)
 
         emitter.asm.finish()
         var result: #returntype
         result.layout = try X64.layOut(ref emitter, ExecutableMemory.pageSize())
+        if split != null
+        {
+            result.second      = cast(u32, ExecutableMemory.toPages(result.layout.size + split.dataRoom))
+            result.layout.size = result.second + split.codeRoom
+            result.layout.code = cast(u32, result.layout.size)
+        }
+        else if outer != null
+        {
+            result.layout.code = outer.size
+        }
+
         X64.link(ref emitter, result.layout)
         result.stackSize = options.stackSize
         result.isOpen    = emitter.isOpen
@@ -63,12 +112,19 @@ impl JitImage
             result.entries.add(emitter.stubOf(cast(u32, i)))
         }
 
-        let start = result.layout.data + cast(u32, #sizeof(X64.Context))
+        let start = (outer != null ? outer.data - #wrap outer.start : result.layout.data) + #wrap cast(u32, #sizeof(X64.Context))
         result.links.reserve(module.relocations.count)
         for ref relocation in module.relocations
         {
             let target = cast(u32, relocation.target)
-            result.links.add({cast(u32, relocation.offset), relocation.isFunction ? emitter.stubOf(target) : start + target})
+            var place  = start + #wrap target
+            if relocation.isFunction
+            {
+                let known = outer != null ? outer.entryOf(target) : NoValue
+                place = known != NoValue ? known - #wrap outer!.start : emitter.stubOf(target)
+            }
+
+            result.links.add({cast(u32, relocation.offset), place})
         }
 
         result.addData(module.data.toSlice())

@@ -224,7 +224,7 @@ func emitFunctions(emitter: *Emitter, workers: u32)
     Driver.forEachIndex(threads, threads, func|ref parts, ref bounds, ref next, emitter|(_: u64)
     {
         var writer = Emitter{module: emitter.module, abi: emitter.abi, isNative: emitter.isNative, hasPlaces: emitter.hasPlaces, isPart: true, isOpen: emitter.isOpen,
-                             checkStack: emitter.checkStack, trap: emitter.trap, contractFloats: emitter.contractFloats}
+                             checkStack: emitter.checkStack, trap: emitter.trap, contractFloats: emitter.contractFloats, split: emitter.split}
         writer.functions.resize(emitter.module.functions.count)
         writer.sizes.resize(emitter.module.functions.count)
         for

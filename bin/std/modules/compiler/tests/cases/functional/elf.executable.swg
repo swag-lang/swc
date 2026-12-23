@@ -160,3 +160,29 @@ func buildSample()->IrModule
         Swag.require(first == second)
     }
 }
+
+// The loader gives the oldest set of these functions to a program that names no version, which does not know every
+// clock.
+#test
+{
+    var module: IrModule
+    addHost(ref module, "getpid", null, .I32, [])
+    addHost(ref module, "pthread_cond_init", null, .I32, [IrType.I64, IrType.I64])
+    let b    = IrWriter.start(ref module, "main", .I32)
+    let zero = b.op(.Const, .I64)
+    let name = b.call(.CallHost, .I32, 0)
+    b.ret(b.op(.Add, .I32, name, b.call(.CallHost, .I32, 1, [zero, zero])))
+    const Library = NativeImport{library: "libc.so.6"}
+    let bytes    = expect buildNative(ref module, {output: .Executable, format: .Elf, entry: 0, imports: [Library, Library]})
+    let elf      = ElfReader.open(bytes.toSlice(), 2)
+    let names    = elf.symbols(".dynsym")
+    let versions = elf.section(".gnu.version")
+    Swag.require(versions.size == names.count * 2)
+    for ref name, i in names where i != 0
+    {
+        Swag.require(elf.read!{u16}(versions.offset + i * 2) == (name.name == "pthread_cond_init" ? 2_u16 : 1_u16))
+    }
+
+    // The hash of "GLIBC_2.3.2".
+    Swag.require(elf.read!{u32}(elf.section(".gnu.version_r").offset + 16) == 0x0969_1972)
+}

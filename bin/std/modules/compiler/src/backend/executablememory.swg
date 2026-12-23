@@ -56,6 +56,9 @@ impl ExecutableMemory
         }
     }
 
+    // Returns the size of the whole pages that hold `size` bytes.
+    func toPages(size: u64)->u64 => (size + pageSize() - 1) & ~(pageSize() - 1)
+
     // Reserves `size` zero bytes that can be written.
     func reserve(size: u64)->ExecutableMemory fail
     {
@@ -89,10 +92,10 @@ impl ExecutableMemory
         return result
     }
 
-    // Makes the first `size` bytes executable, and no longer writable.
-    mtd protect(size: u64) fail
+    // Makes `size` bytes executable from the page at `first`, and no longer writable.
+    mtd protect(size: u64, first = 0_u64) fail
     {
-        let pages = unwrap .pages
+        let pages = unwrap .pages + first
         #static if #os == Swag.TargetOs.Windows
         {
             const ExecuteRead = 0x20_u32

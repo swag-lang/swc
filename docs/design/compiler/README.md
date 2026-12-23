@@ -221,6 +221,18 @@ it, so discuss the contract before the code.
 - The first run of another script, or of one that changed, does not parse the modules again: their tokens and
   their trees are kept in `modules`, beside the code, in one file for each module. It takes 32 ms with `core`,
   where a run without any cache takes 45 ms. The files of the modules of `bin/std` have 90 MB.
+- A large script runs before all of it is compiled. `modules` also remembers which functions of the modules the
+  scripts used at their start, in `FunctionUse`. When a script changes, `EarlyStart` first compiles its own code, the
+  functions that were used and those that nothing knows yet, and runs it. The other ones had no error in another
+  program: another thread compiles them meanwhile, then writes the cache. The window of `chess.swgs` is drawn 0.8 s
+  after a change instead of 2 s, and 0.3 s without one.
+- `Lowering` checks the program in two steps, `start` and `finish`, and `split` copies what is between them. The
+  indexes of the functions and the places of the data stay the same. An absent function reads the address of its body
+  in a slot of the data; while the slot is null, it waits for the other thread. What depends on the whole program,
+  such as the search of a type, reads a slot too, and goes on with its first code while it is null.
+- `JitProgram.extend` puts the second part after the first one, in the same memory. Both have the same data and the
+  same addresses of functions: the second part takes the entries of the first one when there is one.
+- A function tells that it runs only while nothing knows yet whether scripts use it, so that the others lose no time.
 - What `core` prepares when a program starts is compiled with every program. A table is therefore filled when
   something uses it, and `Swag.NoSandboxArgument` tells `core` that no argument asks for its sandbox.
 - The text of the messages is not kept. A script with a warning is compiled at each run. One that stops reads

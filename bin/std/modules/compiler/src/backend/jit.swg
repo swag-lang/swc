@@ -83,6 +83,8 @@ struct JitProgram
         lines:     Array!{Native.LineRow}
         isOpen:    bool     // It calls foreign functions, which can start other threads
         isGuarded: bool     // The [[FaultGuard]] watches it
+        second:    u32      // Place of the second part, or zero
+        later:     maybe *JitImage     // Second part, once it is there
     }
 }
 
@@ -160,7 +162,8 @@ impl JitProgram
             return .placeOfFault(context.fault)
         }
 
-        let site = .sites[pending - 1]
+        let later = .later
+        let site  = pending <= .sites.count or later == null ? .sites[pending - 1] : later.sites[pending - 1]
         return JitTrap{site.reason == .StackOverflow ? .StackOverflow : .Trap, TrapCodes[site.code], site.function, site.position}
     }
 
@@ -176,6 +179,15 @@ impl JitProgram
         for ref line in .lines where line.at <= offset
         {
             result.position = line.position
+        }
+
+        let later = .later
+        if later != null and offset >= .second
+        {
+            for ref line in later.lines where line.at <= offset - .second
+            {
+                result.position = line.position
+            }
         }
 
         return result
@@ -251,6 +263,7 @@ impl JitProgram
         result.entries  = image.entries
         result.sites    = image.sites
         result.lines    = image.lines
+        result.second   = image.second
         if image.guardsMemory
         {
             let start = cast(u64, pages)
@@ -259,4 +272,135 @@ impl JitProgram
 
         return result
     }
+
+    // Tells the second part of the program where the first one is. `entries` holds the entry of each function in the
+    // second module, from [[entryOf]].
+    internal mtd const places(entries: [..] const u32)->JitPlaces
+    {
+        let start = cast(u64, unwrap .memory.pages)
+        return {.second, cast(u32, .memory.size), cast(u32, cast(u64, unwrap .context) - start), entries, ref .sites}
+    }
+
+    // Returns the place of the entry of a function in the memory of the program.
+    internal mtd const entryOf(function: u32)->u32 => .entries[function]
+
+    // Adds the second part of a program that runs, which must stay alive as long as it. Nothing leads to its functions
+    // yet.
+    //
+    // `changes` lists the words of the first data that are not the same any more. The program can have written in the
+    // others.
+    internal mtd extend(image: *JitImage, hosts: [..] const maybe *const void, data: [..] const u8, changes: *const JitChanges) fail
+    {
+        let layout = image.layout
+        let size   = layout.pool + image.pool.count * 8
+        let room   = .second - (cast(u64, unwrap .context) - cast(u64, unwrap .memory.pages)) - #sizeof(X64.Context)
+        if size > .memory.size - .second or data.count > room
+        {
+            fail Swag.SystemError{"the rest of the program is too large"}
+        }
+
+        let pages = .memory.pages + .second
+        Memory.copy(pages, image.code.storage(), image.code.count)
+        Memory.copy(pages + layout.pool, image.pool.storage(), image.pool.count * 8)
+        for address, i in hosts
+        {
+            deref cast(*u64, pages + layout.pool + (X64.FirstHost + i) * 8) = cast(u64, address)
+        }
+
+        let start = cast([*] u8, .context) + #sizeof(X64.Context)
+        Memory.copy(start + .dataSize, data.buffer + .dataSize, data.count - .dataSize)
+        for word in changes.words
+        {
+            Memory.copy(start + word, data.buffer + word, 8)
+        }
+
+        for link in image.links where link.at >= .dataSize or changes.links.contains(link.at)
+        {
+            Swag.atomicStore(cast(*u64, start + link.at), cast(u64, pages) + #wrap cast #wrap (u64, cast(s64, cast #bit (s32, link.target))))
+        }
+
+        try .memory.protect(ExecutableMemory.toPages(size), .second)
+        .dataSize = data.count
+        .codeSize += size
+        .later    = image
+        .isOpen   = .isOpen or image.isOpen
+        if .isGuarded
+        {
+            FaultGuard.extend(cast(u64, pages) + image.code.count)
+        }
+    }
+
+    // Makes the program call function `index` of the second part instead of the one of a slot.
+    internal mtd fill(slot: u64, index: u32)
+    {
+        let image = unwrap .later
+        let body  = unwrap .memory.pages + .second + image.entries[index] + X64.StubSize
+        Swag.atomicStore(cast(*u64, .dataAddress(slot)), cast(u64, body))
+    }
+}
+
+// Lists what a program changes in the data that it had when it started.
+struct JitChanges
+{
+    words: Array!{u64}       // Offsets of the words with other bytes
+    links: HashSet!{u32}     // Offsets of the addresses that lead elsewhere
+}
+
+impl JitChanges
+{
+    // Compares the module of a program that started with the same one later.
+    func between(before, after: *const IrModule)->JitChanges
+    {
+        const BlockSize = 4096_u64
+        var result: #returntype
+        var at = 0_u64
+        while at < before.data.count
+        {
+            let size = Math.min(BlockSize, before.data.count - at)
+            if Memory.compare(before.data.storage() + at, after.data.storage() + at, size) != 0
+            {
+                for i in size / 8 where Memory.compare(before.data.storage() + at + i * 8, after.data.storage() + at + i * 8, 8) != 0
+                {
+                    result.words.add(at + i * 8)
+                }
+            }
+
+            at += size
+        }
+
+        // A list of addresses only grows, except when a plain value replaces one.
+        var others: HashTable!{u64, u64}
+        for i in before.relocations.count
+        {
+            if i >= after.relocations.count or not isSame(before.relocations[i], after.relocations[i])
+            {
+                others.add(before.relocations[i].offset, i)
+            }
+        }
+
+        for ref item, i in after.relocations where item.offset < before.data.count
+        {
+            if Memory.compare(before.data.storage() + item.offset, after.data.storage() + item.offset, 8) != 0
+            {
+                // Copying the word loses the address.
+                result.links.add(cast(u32, item.offset))
+                continue
+            }
+
+            if i < before.relocations.count and isSame(before.relocations[i], item)
+            {
+                continue
+            }
+
+            let known = others.tryFind(item.offset)
+            if known == null or not isSame(before.relocations[known.value], item)
+            {
+                result.links.add(cast(u32, item.offset))
+            }
+        }
+
+        return result
+    }
+
+    private func isSame(a, b: IrRelocation)->bool => a.offset == b.offset and a.target == b.target and a.isFunction == b.isFunction
 }

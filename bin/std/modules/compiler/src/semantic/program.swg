@@ -145,6 +145,9 @@ struct Program
     openLifetimes:   u32                                    // Number of times the lifetime of a type could not be known yet
     unions:          HashTable!{u64, u32}                   // Last symbol made for each tagged union without a name
     implementers:    HashTable!{u64, bool}                  // Sources that implement each type
+    lowered:         u64                                    // Functions already looked at by [[Compiler.Semantic.lowerNeeded]]
+    loweredNeeded:   u64                                    // The same in `needed`
+    later:           LaterFunctions                         // Functions left for later
     needed:          Array!{u32}                            // Functions that are only written because something calls them
     attributeUses:   Array!{AttributeUse}                   // Attributes, in the order they were met
     attributeValues: Array!{AttributeValue}                 // Values they give to their parameters
@@ -226,6 +229,9 @@ impl Program
         .pending.clear()
         .postponed.clear()
         .usings.clear()
+        .lowered       = 0
+        .loweredNeeded = 0
+        .later         = {}
         .sharedUsings.clear()
         .waitingUsings.clear()
         .tokenNames.clear()

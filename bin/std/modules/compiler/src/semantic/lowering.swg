@@ -309,163 +309,288 @@ private func hasStart(entries: [..] const LoweredEntry)->bool
 // being followed by one more byte. With a single source, it is an offset in its text.
 func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions = {})->LoweredProgram
 {
-    var own = options.isRuntime ? Semantic.glueText() : String.from(LimitsText)
-    if not options.isRuntime
+    var lowering = Lowering{}
+    lowering.start(sources, options)
+    return lowering.finish()
+}
+
+// Checks sources together in two steps, so that the program can start after the first one.
+#[Swag.NoCopy]
+internal struct Lowering
+{
+    program: Semantic.Program
+
+    private
     {
-        own.append(FailureText)
+        limits:  SourceFile     // What the compiler declares
+        syntax:  SyntaxUnit
+        sources: [..] const LoweringSource = []
+        options: LoweringOptions
     }
+}
 
-    let limits = SourceFile.fromText("swag", own.toString())
-    var syntax: SyntaxUnit
-    syntax.parse(limits, {allowReserved: true})
+// Tells how a program without all of its functions finds the others when they come.
+//
+// The data of the program has one address for each of them, which is null until then.
+internal struct ProgramSplit
+{
+    slots:    Array!{u32}      // Slot of each function plus one, or zero for one that never changes
+    isAbsent: Array!{bool}     // Its code is not there; the other ones with a slot only change
+    count:    u32              // Number of slots
+    slotData: u64              // Offset of their addresses in the data
+    calls:    u64              // Offset of a byte for each function, which it can set when it runs
+    keys:     Array!{u64}      // [[Semantic.functionKey]] of each function
+}
 
-    var program: Semantic.Program
-    var result:  LoweredProgram
-    program.clear()
-    program.checks   = Semantic.checksOf(options.safety)
-    program.context  = options.context
-    program.system   = options.system
-    program.hasTests = options.hasTests
-    program.testTags.add(options.testTags)
-    program.isFile        = options.isFile
-    program.hasRuntime    = options.isRuntime
-    program.hasNoSandbox  = options.hasNoSandbox
-    program.isDevmode     = options.isDevmode
-    program.configuration = options.configuration
-
-    // The limits come first, so that declaring them again is an error in the source that does it.
-    var base = 0_u32
-    program.units.reserve(sources.count + 1 + Semantic.LibrarySources)
-    program.units.add({ref limits, ref syntax, 0, true, true, true})
-    for ref source in sources
+internal impl Lowering
+{
+    // Checks everything, and writes the functions that are not in `later`. The arguments must stay alive.
+    mtd start(sources: [..] const LoweringSource, options: LoweringOptions, later: maybe *const HashSet!{u64} = null)
     {
-        let hasModule = source.module < options.modules.count
-        let isLazy    = hasModule and options.modules[source.module].isImported
-        program.units.add({source.file, source.syntax, base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule})
-        base += cast(u32, source.file.count()) + 1
-    }
-
-    program.units[0].base = base
-    if options.workers != 1 and options.modules.count > 1
-    {
-        // The modules that others need are large enough to use the whole runtime.
-        program.library.runtime.start(program)
-    }
-
-    Semantic.addModules(ref program, options.modules)
-    Semantic.lowerProgram(ref program)
-    if not options.skipsValues
-    {
-        Semantic.reportValues(ref program, options.workers)
-    }
-
-    if program.library.contextUnit != 0
-    {
-        Semantic.linkTraps(ref program, sources)
-    }
-
-    // What the compiler declares is not seen by the caller, but must not fail in silence.
-    for ref unit in program.units where unit.isOwn and
-                                        unit.syntax.diagnostics.hasErrors() and
-                                        sources.count != 0 and
-                                        not options.isRuntime
-    {
-        let what  = ref unit.syntax.diagnostics.items[0]
-        let place = (cast #unconst (*SourceFile, unit.source)).locationOf(what.start)
-        let text  = Format.toString("%:%:%: %", unit.source.path, place.line, place.column, what.message)
-        if options.tellsAdded and result.addedError.isEmpty()
+        .sources = sources
+        .options = options
+        var own = options.isRuntime ? Semantic.glueText() : String.from(LimitsText)
+        if not options.isRuntime
         {
-            result.addedError = text
+            own.append(FailureText)
         }
-        else if not options.tellsAdded
+
+        .limits = SourceFile.fromText("swag", own.toString())
+        .syntax.parse(ref .limits, {allowReserved: true})
+
+        let program = ref .program
+        program.clear()
+        program.later.keys = later
+        program.checks     = Semantic.checksOf(options.safety)
+        program.context    = options.context
+        program.system     = options.system
+        program.hasTests   = options.hasTests
+        program.testTags.add(options.testTags)
+        program.isFile        = options.isFile
+        program.hasRuntime    = options.isRuntime
+        program.hasNoSandbox  = options.hasNoSandbox
+        program.isDevmode     = options.isDevmode
+        program.configuration = options.configuration
+
+        // The limits come first, so that declaring them again is an error in the source that does it.
+        var base = 0_u32
+        program.units.reserve(sources.count + 1 + Semantic.LibrarySources)
+        program.units.add({ref .limits, ref .syntax, 0, true, true, true})
+        for ref source in sources
         {
-            program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", text})
+            let hasModule = source.module < options.modules.count
+            let isLazy    = hasModule and options.modules[source.module].isImported
+            program.units.add({source.file, source.syntax, base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule})
+            base += cast(u32, source.file.count()) + 1
         }
-    }
 
-    if program.library.contextUnit != 0
-    {
-        result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(ref program, program.isFile ? "__startProgram" : "__startHosted")})
-    }
-
-    for ref info in program.functions
-    {
-        switch info.kind
+        program.units[0].base = base
+        if options.workers != 1 and options.modules.count > 1
         {
-        case .Test where not Semantic.isSelected(program, info.attributes.uses):
-
-            // Its code is checked all the same.
-            break
-
-        case .Test:
-            result.entries.add(LoweredEntry{.Test, info.target, Semantic.positionOf(program, info.unit, info.node)})
-
-        case .Main:
-            result.entries.add(LoweredEntry{.Main, info.target})
-
-        case .Run:
-            result.entries.add(LoweredEntry{.Run, info.target})
-
-        case .Init:
-            result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
-
-        case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset,
-             .View, .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:
-            break
+            // The modules that others need are large enough to use the whole runtime.
+            program.library.runtime.start(program)
         }
+
+        Semantic.addModules(program, options.modules)
+        Semantic.lowerProgram(program)
     }
 
-    // Those of every module come after all their `#init`, and before the rest.
-    for ref info in program.functions where info.kind == .PreMain
+    // Writes what [[start]] left, and returns the whole program. `keys` receives [[Semantic.functionKey]] for each
+    // function.
+    mtd finish(keys: maybe *Array!{u64} = null)->LoweredProgram
     {
-        result.entries.add(LoweredEntry{.Init, info.target})
-    }
-
-    // What starts first ends last, and the variables of the program after it.
-    for i in reversed(program.functions.count) where program.functions[i].kind == .Drop
-    {
-        result.entries.add(LoweredEntry{.Drop, program.functions[i].target})
-    }
-
-    for ref info in program.functions where info.kind == .Globals
-    {
-        result.entries.add(LoweredEntry{.Drop, info.target})
-    }
-
-    if options.needsStart and not hasStart(result.entries.toSlice())
-    {
-        // Nothing starts or ends in a module without test: only what runs at compile time does.
-        let entries = #move result.entries
-        for entry in entries where entry.kind == .Run or entry.kind == .Need
+        if not .program.later.items.isEmpty()
         {
-            result.entries.add(entry)
+            Semantic.lowerLater(ref .program)
         }
-    }
 
-    if program.library.contextUnit != 0
-    {
-        result.entries.add(LoweredEntry{.Stop, Semantic.runtimeEntry(ref program, program.isFile ? "__stopProgram" : "__stopHosted")})
-    }
-
-    result.errorCount = result.addedError.isEmpty() ? 0 : 1
-    for ref source in sources
-    {
-        result.errorCount += source.syntax.diagnostics.errorCount
-    }
-
-    for _, id in program.withheld
-    {
-        if id == .SemaErrUnknownSymbol
+        var result = .conclude()
+        if keys != null
         {
-            result.withheldNames += 1
+            deref keys = .keys()
         }
-        else
-        {
-            result.withheldOthers += 1
-        }
+
+        result.included = #move .program.included
+        result.module   = #move .program.module
+        return result
     }
 
-    result.included = #move program.included
-    result.module   = #move program.module
-    return result
+    // Copies the program as it is after [[start]]. What [[finish]] adds to it has no effect on the indexes of its
+    // functions and on the places of its data.
+    mtd split(split: *ProgramSplit)->LoweredProgram
+    {
+        let program = ref .program
+        var result  = .conclude()
+        let count   = program.module.functions.count
+        split.slots.resize(count)
+        split.isAbsent.resize(count)
+        split.keys.resize(count)
+        split.keys = .keys()
+        for index in program.later.items where program.function(index).bodyState == .Waiting
+        {
+            let target = program.function(index).target
+            if split.slots[target] == 0
+            {
+                split.count            += 1
+                split.slots[target]    = split.count
+                split.isAbsent[target] = true
+            }
+        }
+
+        // These depend on all the functions of the program.
+        for ref info, i in program.functions where split.count != 0 and
+                                                   info.target != NoValue and
+                                                   (info.kind == .Globals or Semantic.looksForTypes(program, cast(u32, i)))
+        {
+            split.count += 1
+            split.slots[info.target] = split.count
+            program.module.functions[info.target].isKept = true
+        }
+
+        split.slotData  = program.addData(cast(u64, split.count) * 8, 8)
+        split.calls     = program.addData(count, 1)
+        result.module   = program.module
+        result.included = program.included
+        return result
+    }
+
+    // Returns whether [[start]] left functions for later.
+    mtd const isSplit()->bool => not .program.later.items.isEmpty()
+
+    // Returns the number of functions of the program.
+    mtd const count()->u64 => .program.owners.count
+
+    // The arguments of a generic function can be in the data of the module, which must still be there.
+    private mtd keys()->Array!{u64}
+    {
+        var result: #returntype
+        result.reserve(.program.owners.count)
+        for owner in .program.owners
+        {
+            result.add(Semantic.functionKey(ref .program, owner))
+        }
+
+        return result
+    }
+
+    // Looks for the last mistakes and lists what the program runs, in a result without its code.
+    private mtd conclude()->LoweredProgram
+    {
+        let program = ref .program
+        let sources = .sources
+        let options = ref .options
+        var result: LoweredProgram
+        if not options.skipsValues
+        {
+            Semantic.reportValues(program, options.workers)
+        }
+
+        if program.library.contextUnit != 0
+        {
+            Semantic.linkTraps(program, sources)
+        }
+
+        // What the compiler declares is not seen by the caller, but must not fail in silence.
+        for ref unit in program.units where unit.isOwn and
+                                            unit.syntax.diagnostics.hasErrors() and
+                                            sources.count != 0 and
+                                            not options.isRuntime
+        {
+            let what  = ref unit.syntax.diagnostics.items[0]
+            let place = (cast #unconst (*SourceFile, unit.source)).locationOf(what.start)
+            let text  = Format.toString("%:%:%: %", unit.source.path, place.line, place.column, what.message)
+            if options.tellsAdded and result.addedError.isEmpty()
+            {
+                result.addedError = text
+            }
+            else if not options.tellsAdded
+            {
+                program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", text})
+            }
+        }
+
+        if program.library.contextUnit != 0
+        {
+            result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(program, program.isFile ? "__startProgram" : "__startHosted")})
+        }
+
+        for ref info in program.functions
+        {
+            switch info.kind
+            {
+            case .Test where not Semantic.isSelected(program, info.attributes.uses):
+
+                // Its code is checked all the same.
+                break
+
+            case .Test:
+                result.entries.add(LoweredEntry{.Test, info.target, Semantic.positionOf(program, info.unit, info.node)})
+
+            case .Main:
+                result.entries.add(LoweredEntry{.Main, info.target})
+
+            case .Run:
+                result.entries.add(LoweredEntry{.Run, info.target})
+
+            case .Init:
+                result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
+
+            case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset,
+                 .View, .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:
+                break
+            }
+        }
+
+        // Those of every module come after all their `#init`, and before the rest.
+        for ref info in program.functions where info.kind == .PreMain
+        {
+            result.entries.add(LoweredEntry{.Init, info.target})
+        }
+
+        // What starts first ends last, and the variables of the program after it.
+        for i in reversed(program.functions.count) where program.functions[i].kind == .Drop
+        {
+            result.entries.add(LoweredEntry{.Drop, program.functions[i].target})
+        }
+
+        for ref info in program.functions where info.kind == .Globals
+        {
+            result.entries.add(LoweredEntry{.Drop, info.target})
+        }
+
+        if options.needsStart and not hasStart(result.entries.toSlice())
+        {
+            // Nothing starts or ends in a module without test: only what runs at compile time does.
+            let entries = #move result.entries
+            for entry in entries where entry.kind == .Run or entry.kind == .Need
+            {
+                result.entries.add(entry)
+            }
+        }
+
+        if program.library.contextUnit != 0
+        {
+            result.entries.add(LoweredEntry{.Stop, Semantic.runtimeEntry(program, program.isFile ? "__stopProgram" : "__stopHosted")})
+        }
+
+        result.errorCount = result.addedError.isEmpty() ? 0 : 1
+        for ref source in sources
+        {
+            result.errorCount += source.syntax.diagnostics.errorCount
+        }
+
+        for _, id in program.withheld
+        {
+            if id == .SemaErrUnknownSymbol
+            {
+                result.withheldNames += 1
+            }
+            else
+            {
+                result.withheldOthers += 1
+            }
+        }
+
+        return result
+    }
 }

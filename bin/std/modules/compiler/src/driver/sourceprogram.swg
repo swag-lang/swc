@@ -40,11 +40,14 @@ struct SourceProgram
         lowered:   LoweredProgram
         paths:     Array!{String}     // Sources of a script that an earlier command compiled
         printed:   Printed
+        early:     maybe *EarlyStart     // Set when the program runs before all of it is compiled
     }
 }
 
 impl SourceProgram
 {
+    mtd opDrop() { Memory.delete(.early) }
+
     // Does everything that the command asks for, and reports it. The writer counts the errors.
     mtd compile(paths: [..] const String)
     {
@@ -219,7 +222,25 @@ impl SourceProgram
         }
 
         .prepareContext(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
-        .lowered = lowerSources(.sources.toSlice(), .loweringOptions(cast(u64, ref .printed)))
+        let options = .loweringOptions(cast(u64, ref .printed))
+        if .cache == null or .options.workers == 1 or .imports.isEmpty()
+        {
+            .lowered = lowerSources(.sources.toSlice(), options)
+            return
+        }
+
+        let early = Memory.new!{EarlyStart}()
+        early.owner = me
+        var isSplit: bool
+        .lowered = early.lower(.sources.toSlice(), options, ref isSplit)
+        if isSplit
+        {
+            .early = early
+        }
+        else
+        {
+            Memory.delete(early)
+        }
     }
 
     private mtd prepareContext(path: string)
@@ -418,15 +439,51 @@ impl SourceProgram
         }
     }
 
+    // Runs what starts, makes and ends a program, until something stops it.
+    mtd runEntries(runner: *ProgramRunner, entries: *const Array!{LoweredEntry})
+    {
+        for kind in entryOrder(false)
+        {
+            for entry in deref entries where entry.kind == kind
+            {
+                if not .finishes(runner.call(entry.function))
+                {
+                    return
+                }
+            }
+        }
+    }
+
     // Compiles the code of the script for this command and the next ones, and runs it.
     private mtd runAndKeep()
     {
-        let module = ref .lowered.module
         var image: ScriptImage
-        image.code = catch JitImage.make(module, engineOptions(.options.workers))
+        if not .makeImage(ref image, ref .lowered, .options.workers)
         {
             .writer.error("cmd_err_program_not_loaded", "the program is too large")
             return
+        }
+
+        .saveImage(ref image, ref .lowered)
+        .runImage(ref image, .set.files[0].path)
+    }
+
+    // Compiles the code of the script for the next commands. Another thread can run it meanwhile.
+    mtd keepImage(program: *const LoweredProgram, workers: u32)
+    {
+        var image: ScriptImage
+        if .makeImage(ref image, program, workers)
+        {
+            .saveImage(ref image, program)
+        }
+    }
+
+    private mtd const makeImage(image: *ScriptImage, program: *const LoweredProgram, workers: u32)->bool
+    {
+        let module = ref program.module
+        image.code = catch JitImage.make(module, engineOptions(workers))
+        {
+            return false
         }
 
         for ref host in module.hosts
@@ -436,7 +493,7 @@ impl SourceProgram
 
         for kind in entryOrder(false)
         {
-            for entry in .lowered.entries where entry.kind == kind
+            for entry in program.entries where entry.kind == kind
             {
                 image.entries.add(entry.function)
             }
@@ -447,15 +504,18 @@ impl SourceProgram
             image.sources.add(source.file.path)
         }
 
-        // The next command would not repeat what the compiler says about the script.
+        return true
+    }
+
+    // Keeps the code, unless the next command would not repeat what the compiler says about the script.
+    private mtd saveImage(image: *const ScriptImage, program: *const LoweredProgram)
+    {
         let cache = unwrap .cache
         if .set.units[0].diagnostics.items.isEmpty()
         {
-            cache.watchIncluded(.lowered.included.toSlice())
-            cache.save(ref image)
+            cache.watchIncluded(program.included.toSlice())
+            cache.save(image)
         }
-
-        .runImage(ref image, .set.files[0].path)
     }
 
     // Reads the sources of a program that was compiled earlier, to find a place in them.
@@ -489,6 +549,12 @@ impl SourceProgram
         if not isTest and not .hasEntry(.Main)
         {
             .reportNoMain()
+            return
+        }
+
+        if let early = .early
+        {
+            early.run(ref .lowered, ref .printed)
             return
         }
 

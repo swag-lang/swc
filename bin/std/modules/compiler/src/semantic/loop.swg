@@ -146,7 +146,8 @@ func lowerFor(body: *Body, node: NodeId)
             return
         }
 
-        lowerElements(body, node, names, enumValues(body, value.type))
+        // The values have the type of the enum, whatever the alias that names it.
+        lowerElements(body, node, names, enumValues(body, body.program.types.plainOf(value.type)))
         return
     }
 
@@ -195,7 +196,8 @@ func lowerFor(body: *Body, node: NodeId)
 
     if kind == .Struct or kind == .Record
     {
-        body.report(.SemaErrTypeNotVisitable, what, {"type", body.program.typeName(value.type)})
+        let isTuple = body.typeOf(value.type).flags & .Tuple
+        body.report(isTuple ? .SemaErrTypeNotIndexable : .SemaErrTypeNotVisitable, what, {"type", body.program.typeName(value.type)})
         return
     }
 
@@ -254,8 +256,8 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
     let lowNode     = tree.child(range, Slot.RangeExpr.Low)
     let highNode    = tree.child(range, Slot.RangeExpr.High)
     let isInclusive = tree.node(range).flags & NodeFlag.RangeInclusive != 0
-    let left        = body.detach(evaluateValue(body, lowNode))
-    let right       = body.detach(evaluateValue(body, highNode))
+    var left        = body.detach(evaluateValue(body, lowNode))
+    var right       = body.detach(evaluateValue(body, highNode))
     if left.isError() or right.isError()
     {
         return
@@ -277,9 +279,13 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
         return
     }
 
-    // A number without a type has the one of the other bound, however small.
     let first  = adaptBound(body, left, right, lowNode)
-    let second = adaptBound(body, right, left, highNode)
+    let second = adaptBound(body, right, first, highNode)
+    if first.isError() or second.isError()
+    {
+        return
+    }
+
     var low    = settle(body, settleBeside(body, first, second, lowNode), lowNode)
     var high   = settle(body, settleBeside(body, second, low.isError() ? first : low, highNode), highNode)
     if low.isError() or high.isError()
@@ -287,14 +293,7 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
         return
     }
 
-    var type = promote(program, low.type, high.type)
-    if type == Native.Invalid
-    {
-        // Only the widest type without a sign has none in common with the others, whose value can fit it.
-        let other = low.type == Native.U64 ? high : low
-        type = accepts(program, other, Native.U64, {}) ? Native.U64 : type
-    }
-
+    let type = promote(program, low.type, high.type)
     if type == Native.Invalid
     {
         discard rejectOperands(body, left, right, range, lowNode, highNode)
@@ -316,13 +315,25 @@ private func lowerRange(body: *Body, node: NodeId, names: [..] const u32, range:
     lowerCounter(body, node, names, low, high, isInclusive)
 }
 
-// Gives a bound known without a suffix the type of the other one, when that holds it.
+// Gives a constant bound without a suffix, the first one before the other, the type of its peer when that holds it.
 private func adaptBound(body: *Body, value, peer: Operand, node: NodeId)->Operand
 {
-    let isBare   = value.kind == .Constant and not (value.flags & .Suffixed)
-    let isMeant  = peer.kind != .Constant or cast(bool, peer.flags & .Suffixed)
-    let isNumber = TypeTable.isInteger(body.kindOf(peer.type)) and body.kindOf(value.type) != .Rune
-    return isBare and isMeant and isNumber and accepts(body.program, value, peer.type, {}) ? convert(body, value, peer.type, node) : value
+    let isBare  = value.kind == .Constant and not (value.flags & .Suffixed) and body.kindOf(value.type) != .Rune
+    let isTyped = TypeTable.isInteger(body.kindOf(peer.type)) and body.kindOf(peer.type) != .IntegerLiteral
+    if not isBare or not isTyped
+    {
+        return value
+    }
+
+    // A number without a type has no other one to take, so one that does not fit is an error.
+    if body.kindOf(value.type) == .IntegerLiteral
+    {
+        return convert(body, value, peer.type, node)
+    }
+
+    // Between types of the same sign, the widest one holds both.
+    let isOther = TypeTable.isSigned(body.kindOf(value.type)) != TypeTable.isSigned(body.kindOf(peer.type))
+    return isOther and accepts(body.program, value, peer.type, {}) ? convert(body, value, peer.type, node) : value
 }
 
 // Lowers a loop over the numbers from `low` to `high`, which have the same type.

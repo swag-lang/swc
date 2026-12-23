@@ -272,7 +272,9 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
     let program = body.program
     let tree    = body.tree()
     let isShort = tree.kindOf(node) == .CompilerCallOne
-    let target  = evaluate(body, tree.slot(node, 0))
+    let what    = tree.slot(node, 0)
+    let model   = Parameter{type: program.types.codeOf(Native.Void)}
+    let target  = tree.kindOf(what) == .CompilerCodeBlock ? captureCode(body, what, ref model) : evaluate(body, what)
     if target.isError()
     {
         return target
@@ -563,7 +565,10 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
     if not isMixin
     {
         // One declared in a function sees the names of the function.
-        let isInside = program.symbols[info.container].kind == .Block
+        // The block of its generic arguments is not one of a function.
+        let own      = ref program.symbols[info.container]
+        let owner    = own.kind == .Block and own.index != 0 ? own.parent : info.container
+        let isInside = program.symbols[owner].kind == .Block
         openView(body, isInside ? first : 0_u64, isInside ? body.view : 0_u32)
     }
 
@@ -577,9 +582,18 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
     body.parent         = isMixin ? site.parent : info.container
     body.before         = info.before
     findAddressed(body, info.before, content)
+    var given: Array!{Operand}
     for i in info.paramCount
     {
-        bindParam(body, deref ref program.params[info.firstParam + i], values[i], isMixin)
+        // The code that a parameter has when the call gives none sees what the macro sees.
+        let param     = deref ref program.params[info.firstParam + i]
+        let isMissing = values[i].kind == .Nothing and body.kindOf(param.type) == .Code
+        given.add(isMissing ? captureCode(body, param.init, ref param) : values[i])
+    }
+
+    for i in info.paramCount
+    {
+        bindParam(body, deref ref program.params[info.firstParam + i], given[i], isMixin)
     }
 
     body.scopeStart = isMixin ? mark.scopeStart : first
@@ -1167,7 +1181,7 @@ func rejectOuter(body: *Body, index: u32, node: NodeId)->Operand
     let isMacro = id == .SemaErrLocalFunctionExpansionParameter
     let info    = deref body.program.function(body.function)
     let token   = local.token
-    body.report(info.canCapture and not isMacro ? .SemaErrClosureCaptureMissing : id, node, {"sym", name})
+    body.report((info.canCapture or local.isCapture) and not isMacro ? .SemaErrClosureCaptureMissing : id, node, {"sym", name})
     if not isMacro and token != NoToken
     {
         if not info.canCapture

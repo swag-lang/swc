@@ -2,17 +2,8 @@
 
 using Core, Core.Math
 
-private const MaxInfluenceSets = 4_u32     // Sets of four joints the renderer blends.
-private const MaxInfluences    = 64 * 1024 * 1024_u64
-private const MaxFullWeights   = 16 * 1024 * 1024_u64
-
-// One joint moving one control point.
-private struct Influence
-{
-    point:  u32
-    joint:  u32
-    weight: f32
-}
+private const MaxInfluences  = 64 * 1024 * 1024_u64
+private const MaxFullWeights = 16 * 1024 * 1024_u64
 
 // One bone of a skin.
 struct Cluster
@@ -24,10 +15,8 @@ struct Cluster
 // The joints that move each control point of a geometry, strongest first.
 struct PointWeights
 {
-    clusters:   Array!{Cluster}
-    starts:     Array!{u32}     // Influences of point `i`: `starts[i] until starts[i + 1]`.
-    influences: Array!{Influence}
-    sets:       u32     // Sets of four needed by the most influenced point.
+    clusters: Array!{Cluster}
+    points:   JointInfluences
 }
 
 // One morph target of a geometry. A channel with shapes in between gives one target per shape: its
@@ -51,7 +40,7 @@ impl PointWeights
     {
         let document = graph.document
         var result:     #returntype
-        var influences: Array!{Influence}
+        var influences: Array!{JointInfluence}
         for skin in graph.childrenOf(object) where graph.objects[skin.object].kind == .Deformer and graph.classOf(skin.object) == "Skin"
         {
             for cluster in graph.childrenOf(skin.object) where graph.classOf(cluster.object) == "Cluster"
@@ -103,46 +92,7 @@ impl PointWeights
             return result
         }
 
-        // Keep the strongest influences of each point, scaled to add up to one.
-        influences.sort(func(x, y: Influence)->s32
-        {
-            if x.point != y.point
-            {
-                return x.point <=> y.point
-            }
-
-            return x.weight != y.weight ? y.weight <=> x.weight : x.joint <=> y.joint
-        })
-
-        result.starts.reserve(pointCount + 1)
-        result.influences.reserve(influences.count)
-        result.sets = 1
-        var next = 0_u64
-        for point in cast(u32, pointCount)
-        {
-            let start = cast(u32, result.influences.count)
-            result.starts.add(start)
-            var total: f32
-            while next < influences.count and influences[next].point == point
-            {
-                if result.influences.count - start < MaxInfluenceSets * 4
-                {
-                    result.influences.add(influences[next])
-                    total += influences[next].weight
-                }
-
-                next += 1
-            }
-
-            let count = cast(u32, result.influences.count) - start
-            result.sets = Math.max(result.sets, (count + 3) / 4)
-            for index in count
-            {
-                result.influences[start + index].weight /= total
-            }
-        }
-
-        result.starts.add(cast(u32, result.influences.count))
+        result.points = JointInfluences.create(ref influences, pointCount)
         return result
     }
 
@@ -175,43 +125,7 @@ impl PointWeights
     // Gives the vertices of `part` their joints. A vertex no bone moves follows the joint after the
     // clusters, which stands for the model placing the mesh. Reports whether one does.
     mtd const apply(part: *MeshPart)->bool
-    {
-        var result = false
-        part.primitive.influences.resize(.sets)
-        for ref set in part.primitive.influences
-        {
-            set.joints.resize(part.origins.count * 4)
-            set.weights.resize(part.origins.count)
-        }
-
-        for point, vertex in part.origins
-        {
-            let start = .starts[point]
-            let count = .starts[point + 1] - start
-            if not count
-            {
-                result = true
-                part.primitive.influences[0].joints[vertex * 4] = cast(u16, .clusters.count)
-                part.primitive.influences[0].weights[vertex]    = {1, 0, 0, 0}
-                continue
-            }
-
-            for ref set, index in part.primitive.influences
-            {
-                var weights: [4] f32
-                for slot in 4 where index * 4 + slot < count
-                {
-                    let influence = ref .influences[start + index * 4 + slot]
-                    set.joints[vertex * 4 + slot] = cast(u16, influence.joint)
-                    weights[slot] = influence.weight
-                }
-
-                set.weights[vertex] = {weights[0], weights[1], weights[2], weights[3]}
-            }
-        }
-
-        return result
-    }
+        => .points.apply(ref part.primitive, part.origins.toSlice(), cast(u32, .clusters.count))
 }
 
 impl ShapeTarget

@@ -4,7 +4,7 @@
 using Core
 
 // Bytes that a kept error has for its value. A larger one is refused.
-private const ErrorCapacity = 240_u64
+private const ErrorCapacity = 496_u64
 
 // Offset of the value in `Swag.Error`, after the word that tells its type.
 private const ErrorContent = 16_u64
@@ -16,6 +16,7 @@ private const ErrorOrigin = 8_u64
 struct ErrorTarget
 {
     state:     IrValue     // Address of the `Swag.Error` that receives the error
+    keeper:    IrValue = NoValue     // Address of the one that `into` names, which takes it then
     onFail:    u32         // Block that handles it
     defers:    u64         // Number of `defer` statements active outside
     isAssumed: bool        // The failure is impossible, and never tested
@@ -180,6 +181,22 @@ private func leaveFailed(body: *Body, state: IrValue)
     builder.leave(type == .Void ? NoValue : builder.constant(type, 0))
 }
 
+// Stops the program for the error at the address `state`, that `node` does not expect.
+private func stopWithError(body: *Body, state: IrValue, node: NodeId)
+{
+    let program = body.program
+    body.locate(node)
+    if not program.hasRuntime
+    {
+        discard loadProcess(program)
+        let host  = Operand.constant(Native.U64, program.context)
+        let error = Operand.value(program.types.pointerTo(errorType(program)), state)
+        discard callLibrary(body, "__stopWithError", [host, error, expressionLocation(body, node)], node)
+    }
+
+    body.builder.trap(.Uncaught)
+}
+
 // ------------------------------------------------------------------------------------------------
 // Raising
 
@@ -188,7 +205,7 @@ func lowerFail(body: *Body, node: NodeId)
 {
     let program   = body.program
     let valueNode = body.tree().child(node, Slot.FailExpr.Value)
-    let value     = settle(body, evaluateValue(body, valueNode), valueNode)
+    let value     = settle(body, evaluateGiven(body, valueNode), valueNode)
     if value.isError()
     {
         body.failures       += 1
@@ -205,11 +222,18 @@ func lowerFail(body: *Body, node: NodeId)
 
     body.failures += 1
     body.locate(node)
-    if lifetimeOf(program, value.type) != .Zero
+    let lifetime = lifetimeOf(program, value.type)
+    if lifetime != .Zero
     {
-        discard body.unsupported(valueNode, "an error value with a lifetime function")
-        body.builder.isDead = true
-        return
+        if body.kindOf(value.type) != .Struct
+        {
+            discard body.unsupported(valueNode, "an array or a tuple with a lifetime function as an error value")
+            body.builder.isDead = true
+            return
+        }
+
+        // What ends the error finds the functions of its type in its description.
+        discard loadReflection(program)
     }
 
     let state = outerState(body)
@@ -236,10 +260,23 @@ func lowerFail(body: *Body, node: NodeId)
         }
 
         // The texts are copied with the value. A slice and an `any` stay views of what they were made from.
-        let word = body.builder.compute(.GlobalAddress, .I64, imm: describe(program, value.type))
-        if value.isKnown() or textsOf(program, value.type, 0) == 0
+        //
+        // A value without name leaves with the error, unless a copy must do more than keep its bytes.
+        let word   = body.builder.compute(.GlobalAddress, .I64, imm: describe(program, value.type))
+        let isLeft = value.flags & .Moved or value.flags & .Owned and not (lifetime & .PostCopy)
+        if isLeft or value.isKnown() or textsOf(program, value.type, 0) == 0
         {
-            body.store(Operand.place(value.type, state, ErrorContent), value)
+            let target = Operand.place(value.type, state, ErrorContent)
+            if isLeft and lifetime != .Zero
+            {
+                discard give(body, target, value, valueNode)
+            }
+            else
+            {
+                body.store(target, value)
+                emitHook(body, .PostCopy, target)
+            }
+
             body.builder.store(.I64, state, 0, word)
             body.builder.store(.I64, state, ErrorOrigin, body.builder.constant(.I64, 0))
         }
@@ -418,6 +455,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     body.acceptsFailure = accepted
     body.isAssuming     = assumed
+    let target = body.errors.back()
     body.errors.removeBack()
     let hasFailure = body.failures != failures
     body.failures = failures
@@ -461,6 +499,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     let built      = setAside(body, started)
     let successEnd = isFallback ? builder.addBlock() : after
+    discard keepCaught(body, target, false)
     builder.jump(successEnd)
     let passed = saveFacts(body)
     restoreFacts(body, ref facts)
@@ -468,8 +507,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     builder.begin(onFail)
     if guard.word != .KwdCatch
     {
-        body.locate(node)
-        builder.trap(.Uncaught)
+        stopWithError(body, state, node)
         restoreFacts(body, ref passed)
         builder.begin(after)
         body.defers.add(built.toSlice())
@@ -478,7 +516,8 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     var onFailure: Array!{Deferred}
     let mark = openScope(body)
-    bindError(body, guard.name, state)
+    let held = keepCaught(body, target, true)
+    bindError(body, guard.name, held, held == state)
     if isFallback
     {
         if value.kind == .Nothing and not isWrong
@@ -508,7 +547,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
     else if guard.handler != 0
     {
-        lowerHandler(body, guard.handler, state)
+        lowerHandler(body, guard.handler, held)
         if value.isValue() and not builder.isDead and not isDiscarded and not isWrong
         {
             body.report(.SemaErrCatchHandlerNeedsExit, guard.handler)
@@ -649,6 +688,7 @@ func lowerGuarded(body: *Body, node: NodeId)
         return
     }
 
+    let target = body.errors.back()
     body.errors.removeBack()
     if body.failures == failures and program.errors == hadErrors
     {
@@ -657,6 +697,7 @@ func lowerGuarded(body: *Body, node: NodeId)
 
     body.failures = failures
     let isDead = builder.isDead
+    discard keepCaught(body, target, false)
     builder.jump(after)
     let passed = saveFacts(body)
     restoreFacts(body, ref facts)
@@ -664,16 +705,16 @@ func lowerGuarded(body: *Body, node: NodeId)
     builder.begin(onFail)
     if guard.word != .KwdCatch
     {
-        body.locate(node)
-        builder.trap(.Uncaught)
+        stopWithError(body, state, node)
         restoreFacts(body, ref passed)
         beginAfter(builder, after)
         return
     }
 
     let mark = openScope(body)
-    bindError(body, guard.name, state)
-    lowerHandler(body, guard.handler, state)
+    let held = keepCaught(body, target, true)
+    bindError(body, guard.name, held, held == state)
+    lowerHandler(body, guard.handler, held)
     closeScope(body, mark)
     if isDead
     {
@@ -712,7 +753,7 @@ private func joinPaths(body: *Body, after: u32, passed: Array!{u32})
 private func enterGuard(body: *Body, guard: Guard, onFail: u32)->IrValue
 {
     let program = body.program
-    var state   = NoValue
+    var keeper  = NoValue
     if guard.name != NoToken
     {
         checkNewName(body, guard.name)
@@ -725,8 +766,7 @@ private func enterGuard(body: *Body, guard: Guard, onFail: u32)->IrValue
            owner.flags & .Mutable and
            program.types.plainOf(owner.type) == errorType(program)
         {
-            state = body.addressOf(owner)
-            body.builder.store(.I64, state, 0, body.builder.constant(.I64, 0))
+            keeper = body.addressOf(owner)
         }
         else if not owner.isError()
         {
@@ -734,13 +774,34 @@ private func enterGuard(body: *Body, guard: Guard, onFail: u32)->IrValue
         }
     }
 
-    state = state == NoValue ? newErrorState(body) : state
+    let state = newErrorState(body)
     body.errors.add({
         state: state,
+        keeper: keeper,
         onFail: onFail,
         defers: body.defers.count,
         isAssumed: guard.word == .KwdAssume and not body.has(.Assume)})
     return state
+}
+
+// Gives the variable that `into` names the error of a guard that just ended, or none without a failure.
+private func keepCaught(body: *Body, target: ErrorTarget, isFailed: bool)->IrValue
+{
+    if target.keeper == NoValue
+    {
+        return target.state
+    }
+
+    if not body.builder.isDead
+    {
+        let type  = body.program.types.pointerTo(errorType(body.program))
+        let owner = Operand.value(type, target.keeper)
+        discard isFailed
+                ? callLibrary(body, "replaceError", [owner, Operand.value(type, target.state)], 0)
+                : callLibrary(body, "dropError", [owner], 0)
+    }
+
+    return target.keeper
 }
 
 // Reports `as name` when `name` is a variable, which was probably meant to keep the error.
@@ -765,8 +826,15 @@ private func checkNewName(body: *Body, token: TokenId)
 }
 
 // Declares the name a handler gives to its error.
-private func bindError(body: *Body, token: TokenId, state: IrValue)
+private func bindError(body: *Body, token: TokenId, state: IrValue, isOwn: bool)
 {
+    if isOwn
+    {
+        // The error ends with what handles it.
+        body.declareLocal(0, NoToken, Operand.place(errorType(body.program), state)).isUsed = true
+        ownLocal(body)
+    }
+
     if token == NoToken
     {
         return
@@ -833,6 +901,46 @@ private func isPlainInterface(types: *const TypeTable, type: TypeId)->bool
 {
     let record = types.get(type)
     return record.kind == .Interface and record.strict == 0
+}
+
+// Views a dynamic value as the strict name of an address or of an interface: it holds a value of this type, or
+// one that the type behind the name can show.
+private func castStrict(body: *Body, value: Operand, type: TypeId, node: NodeId)->Operand
+{
+    let builder   = ref body.builder
+    let types     = ref body.program.types
+    let isWritten = not (types.get(type).flags & .Const)
+    let result    = body.addStorage(type)
+    let zero      = builder.constant(.I64, 0)
+    let own       = builder.addBlock()
+    let other     = builder.addBlock()
+    let after     = builder.addBlock()
+    let isMet     = builder.newValue(.I8)
+    builder.copyTo(isMet, builder.constant(.I8, 1))
+    let exact = viewOf(body, value, type, isWritten)
+    builder.branch(builder.compare(.Ne, .I64, exact, zero), own, other)
+    builder.begin(own)
+    body.store(result, Operand.place(type, exact))
+    builder.jump(after)
+    builder.begin(other)
+    var seen: Operand
+    if types.kindOf(type) == .Interface
+    {
+        seen = viewInterface(body, value, types.plainOf(type), isWritten)
+        builder.copyTo(isMet, builder.compare(.Ne, .I64, body.pair(seen).second, zero))
+    }
+    else
+    {
+        seen = Operand.value(type, viewOf(body, value, types.get(type).element, isWritten))
+        builder.copyTo(isMet, builder.compare(.Ne, .I64, body.scalar(seen), zero))
+    }
+
+    seen.type = type
+    body.store(result, seen)
+    builder.jump(after)
+    builder.begin(after)
+    failCast(body, isMet, node)
+    return body.detach(result)
 }
 
 // Finds the interface that a dynamic value implements, which is null when it does not.
@@ -1189,8 +1297,20 @@ func testDynamic(body: *Body, value: Operand, type: TypeId, isBound: bool)->Oper
         return viewInterface(body, value, type, isConst == .Zero)
     }
 
-    let result = body.program.types.pointerTo(type, .Maybe | isConst)
-    return Operand.value(result, viewOf(body, value, type, isBound and isConst == .Zero))
+    let types   = ref body.program.types
+    let result  = types.pointerTo(type, .Maybe | isConst)
+    let address = viewOf(body, value, type, isBound and isConst == .Zero)
+    if types.kindOf(type) != .Interface or isBound
+    {
+        return Operand.value(result, address)
+    }
+
+    // The strict name of an interface is also met by what implements the interface.
+    let builder = ref body.builder
+    let zero    = builder.constant(.I64, 0)
+    let seen    = viewInterface(body, value, types.plainOf(type), isConst == .Zero)
+    let isOwn   = builder.compare(.Ne, .I64, address, zero)
+    return Operand.value(Native.Bool, builder.compute(.Or, .I8, isOwn, builder.compare(.Ne, .I64, body.pair(seen).second, zero)))
 }
 
 // Converts a dynamic value to the type it is expected to have.
@@ -1244,10 +1364,15 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
     let source    = deref body.typeOf(held.type)
     let isView    = record.kind == .Pointer and record.strict == 0
     let isShape   = isPlainInterface(ref body.program.types, type)
-    let isWritten = (isView or isShape) and not (record.flags & .Const)
+    let isWritten = (isView or isShape or record.kind == .BlockPointer or record.kind == .Slice or record.kind == .CString) and not (record.flags & .Const)
     if isWritten and source.flags & .Const
     {
         return body.reject(.SemaErrCannotCastConst, node, {"type", body.program.typeName(value.type)}, {"requested-type", body.program.typeName(type)})
+    }
+
+    if kind == .Any and record.strict != 0 and (record.kind == .Pointer or record.kind == .Interface)
+    {
+        return castStrict(body, held, type, node)
     }
 
     if isShape
@@ -1387,7 +1512,7 @@ private func holdsNull(body: *Body, value: Operand, type: TypeId, first: IrValue
 }
 
 // Fails, or stops the program under `assume`, when a dynamic cast found nothing.
-private func failCast(body: *Body, isFound: IrValue, node: NodeId)
+func failCast(body: *Body, isFound: IrValue, node: NodeId)
 {
     let program = body.program
     let builder = ref body.builder

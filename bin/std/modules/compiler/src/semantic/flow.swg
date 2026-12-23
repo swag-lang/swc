@@ -815,6 +815,8 @@ func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
         return false
     }
 
+    // Its other uses would only say the same.
+    body.locals[index - 1].isUnset = false
     body.report(.SemaErrDefiniteInitUse, node, {"sym", text})
     return false
 }

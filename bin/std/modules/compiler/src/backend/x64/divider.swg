@@ -8,19 +8,19 @@ using Core
 // The quotient is the high part of a product with the scaled inverse of the divisor.
 enum DivideForm: u8
 {
-    Short         // The product fits 64 bits
-    Wide          // The product has 128 bits
-    WideAdd       // The same, with a factor of 65 bits
+    Short       // The product fits 64 bits
+    Wide        // The product has 128 bits
+    WideAdd     // The same, with a factor of 65 bits
     ShortSigned
     WideSigned
-    WideSignedAdd // The factor, less than `2^64`, does not fit a signed integer
+    WideSignedAdd     // The factor, less than `2^64`, does not fit a signed integer
 }
 
 struct DividePlan
 {
     form:     DivideForm
-    preShift: u8      // Shift of the dividend, before the product
-    shift:    u8      // Shift of the product, or of its high half when it is wide
+    preShift: u8     // Shift of the dividend, before the product
+    shift:    u8     // Shift of the product, or of its high half when it is wide
     factor:   u64
 }
 
@@ -70,7 +70,7 @@ private func planShort(divisor: u64, bits: u32, plan: *DividePlan)->bool
 // Finds how to divide unsigned integers of `bits` bits by `divisor`.
 private func planUnsigned(divisor: u64, dividendBits: u32)->DividePlan
 {
-    let bits = Math.max(dividendBits, 1_u32)
+    let bits  = Math.max(dividendBits, 1_u32)
     var plan: DividePlan
     let zeros = cast(u32, Math.trailingZeros(divisor))
     if bits <= 32
@@ -82,7 +82,7 @@ private func planUnsigned(divisor: u64, dividendBits: u32)->DividePlan
 
         // Without its low bits, the dividend leaves room for a longer factor.
         plan.preShift = cast(u8, zeros)
-        if zeros and planShort(divisor >> zeros, bits - zeros, ref plan)
+        if zeros and zeros < bits and planShort(divisor >> zeros, bits - zeros, ref plan)
         {
             return plan
         }
@@ -222,7 +222,7 @@ impl Emitter
         let size       = isSigned ? magnitudeOf(inst) : zeroExtend(inst.type, inst.imm)
         let dst        = .regOf(inst.dst)
         var dividend: Reg
-        var quotient = R11
+        var quotient   = R11
         switch plan.form
         {
         case .Short:

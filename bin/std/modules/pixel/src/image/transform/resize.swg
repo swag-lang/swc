@@ -65,7 +65,7 @@ public impl Image
         }
 
         using ResizeTools
-        var result: #returntype = create(nw, nh, .pixelFormat, alphaMode: me.alphaMode)
+        var result: #returntype = .createSimilar(nw, nh)
         ResizeTools.doResize(ref result, me, mode)
         result.metadata = .metadata
         return result
@@ -90,9 +90,10 @@ public impl Image
         if target.width != nw or
            target.height != nh or
            target.pixelFormat != .pixelFormat or
-           target.alphaMode != .alphaMode
+           target.alphaMode != .alphaMode or
+           target.colorEncoding != .colorEncoding
         {
-            deref target = create(nw, nh, .pixelFormat, alphaMode: me.alphaMode)
+            deref target = .createSimilar(nw, nh)
         }
 
         target.metadata = .metadata
@@ -821,8 +822,8 @@ namespace ResizeTools
             var premultipliedSource = srcImage.convertedTo(.RGBAF32)
             premultipliedSource.convertAlphaTo(.Premultiplied)
 
-            var tmp      = Image.create(dstImage.width, srcImage.height, .RGBAF32, alphaMode: .Premultiplied)
-            var filtered = Image.create(dstImage.width, dstImage.height, .RGBAF32, alphaMode: .Premultiplied)
+            var tmp      = premultipliedSource.createSimilar(dstImage.width, srcImage.height)
+            var filtered = premultipliedSource.createSimilar(dstImage.width, dstImage.height)
             scaleRow(ref tmp, ref premultipliedSource, mode)
             scaleCol(ref filtered, ref tmp, mode)
             filtered.convertAlphaTo(.Straight)
@@ -830,7 +831,7 @@ namespace ResizeTools
             return
         }
 
-        var tmp = Image.create(dstImage.width, srcImage.height, srcImage.pixelFormat, alphaMode: srcImage.alphaMode)
+        var tmp = srcImage.createSimilar(dstImage.width, srcImage.height)
         scaleRow(ref tmp, srcImage, mode)
         scaleCol(dstImage, ref tmp, mode)
     }

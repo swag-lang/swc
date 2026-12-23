@@ -152,7 +152,7 @@ private impl StoreCarrier
             }
 
             offset += #wrap load.imm
-            if growth and offset + #wrap growth == target
+            if offset + #wrap growth == target
             {
                 .carriers.add(Carrier{loop, store, at, firstTerm, endTerm, offset, function.addValue(inst.type)})
                 return

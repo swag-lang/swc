@@ -754,7 +754,24 @@ func implementedBy(program: *const Program, symbol: SymbolId)->Array!{TypeId}
 // ------------------------------------------------------------------------------------------------
 // Conversions
 
-// Decides how a value becomes an interface.
+// Returns whether no method of an interface can write its receiver.
+private func onlyReads(program: *const Program, goal: TypeId)->bool
+{
+    let layout = program.types.interfaceOf(goal)
+    for i in layout.firstMethod until layout.firstMethod + layout.methodCount
+    {
+        let info = ref program.functions[i]
+        if program.treeOf(info.unit).node(info.node).flags & NodeFlag.FuncConst == 0
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+// Decides how a value becomes an interface. A field of a receiver that is only read becomes one whose methods all
+// promise to read it.
 func planToInterface(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     let types  = ref program.types
@@ -804,7 +821,9 @@ func planToInterface(program: *const Program, value: Operand, target: TypeId, co
 
     const Writable = OperandFlags.Mutable | .Let | .Parameter | .Temporary
     let isHidden = isPointer ? source.flags & .Const != .Zero : value.flags & Writable == .Zero
-    let isKept   = result.flags & .Const != .Zero or context.unconst
+    let isKept   = result.flags & .Const != .Zero or
+                   context.unconst or
+                   value.kind == .Place and value.flags & .Dotted and onlyReads(program, goal)
     return isHidden and not isKept ? {.Fail, .SemaErrCannotCastConst} : {.ToInterface, .SemaErrCannotCast}
 }
 

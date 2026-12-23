@@ -28,6 +28,7 @@ private struct SwitchState
     path:     u32                 // Its path, or zero
     labels:   Array!{u32}         // Cases that lead to the current section, by place in the tag
     isLoose:  bool                // Something else leads there too
+    isBroken: bool                // One of the values was refused
 }
 
 func lowerSwitch(body: *Body, node: NodeId)
@@ -522,7 +523,8 @@ private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuard
        body.kindOf(value.type) == .Enum and
        enumValue(body.program, value.type, body.nameOf(label)).kind != .Nothing
     {
-        state.isLoose = true
+        state.isLoose  = true
+        state.isBroken = true
         return body.reject(.SemaErrSwitchCaseEnumValueRequiresDot, label, {"sym", body.program.names.get(body.nameOf(label))})
     }
 
@@ -531,6 +533,7 @@ private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuard
         let constant = labelValue(body, value, label)
         if constant.isError()
         {
+            state.isBroken = true
             return constant
         }
 
@@ -658,6 +661,12 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
         return isAsked and state.value.isValue()
     }
 
+    if state.isBroken
+    {
+        // Nothing tells which values the refused ones stand for.
+        return true
+    }
+
     let layout = deref program.types.enumOf(state.value.type)
     if (layout.isFlags or layout.isOpen) and not isAsked
     {
@@ -676,7 +685,10 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
         hasZero = hasZero or member.bits == 0
         for ref known in state.known
         {
-            isFound = isFound or known.bits == member.bits and not isNaN(body, known)
+            // Two zeros of different signs are the same number.
+            let isNumber = TypeTable.isFloat(program.types.storageKind(known.type))
+            let isSame   = isNumber ? known.toFloat() == cast #bit (f64, member.bits) : known.bits == member.bits
+            isFound = isFound or isSame
         }
 
         if isFound or isInRange(body, state, memberValue(state.value.type, ref member))

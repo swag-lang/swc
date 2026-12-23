@@ -73,10 +73,11 @@ private func isVectorized(module: *const IrModule, contractFloats = false)->bool
     Swag.require(loops == 2)
 }
 
-// Fused operations, in one direction and the other, with a rounding less only when the options allow it.
+// Fused operations, in one direction and the other, with a rounding less only when the options allow it and
+// neither the product nor the sum is marked.
 #test
 {
-    func write(b: *IrWriter, offset: u32, op: IrOp, isFirst: bool)
+    func write(b: *IrWriter, offset: u32, op: IrOp, isFirst: bool, marks = 0_u64)
     {
         let x       = b.op(.Load, .F32, b.op(.Add, .I64, 1, offset))
         let y       = b.op(.Load, .F32, b.op(.Add, .I64, 2, offset))
@@ -88,8 +89,8 @@ private func isVectorized(module: *const IrModule, contractFloats = false)->bool
             return
         }
 
-        let product = b.op(.MulF, .F32, x, y)
-        b.store(.F32, address, b.op(op, .F32, isFirst ? product : z, isFirst ? z : product))
+        let product = b.op(.MulF, .F32, x, y, marks & 1 ? RoundedFloat : 0)
+        b.store(.F32, address, b.op(op, .F32, isFirst ? product : z, isFirst ? z : product, marks & 2 ? RoundedFloat : 0))
     }
 
     // `x * x` is `1 + 2^-11 + 2^-24`, whose last bit a rounding loses.
@@ -97,7 +98,7 @@ private func isVectorized(module: *const IrModule, contractFloats = false)->bool
     let x    = 1.0_f32 + 1.0 / 4096.0
     let y    = 1.0_f32 + 1.0 / 2048.0
     let rest = 1.0_f32 / 16777216.0
-    for k in 4_u32
+    for k in 6_u32
     {
         var module: IrModule
         switch k
@@ -105,7 +106,9 @@ private func isVectorized(module: *const IrModule, contractFloats = false)->bool
         case 0:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .MulAddF, true) })
         case 1:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .AddF, false) })
         case 2:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .SubF, true) })
-        default: buildLoop(ref module, 4, func(b, offset) { write(b, offset, .SubF, false) })
+        case 3:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .SubF, false) })
+        case 4:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .AddF, true, 1) })
+        default: buildLoop(ref module, 4, func(b, offset) { write(b, offset, .AddF, false, 2) })
         }
 
         for contractFloats in [false, true]
@@ -115,13 +118,13 @@ private func isVectorized(module: *const IrModule, contractFloats = false)->bool
             var out, a, b: [Count] f32
             for i in Count
             {
-                out[i] = k < 2 ? -y : y
+                out[i] = k < 2 or k > 3 ? -y : y
                 a[i]   = x
                 b[i]   = x
             }
 
             cast(Loop, program.address(0))(ref out, ref a, ref b, Count)
-            let isFused = k == 0 or contractFloats
+            let isFused = k == 0 or (contractFloats and k < 4)
             for value in out
             {
                 Swag.require(value == (not isFused ? 0.0 : k == 3 ? -rest : rest))

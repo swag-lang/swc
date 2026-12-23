@@ -148,3 +148,39 @@ truetrue
            4:6 sema_err_foreign_simd_type: a foreign function with a C calling convention does not accept the simd type '#simd [4] f32'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'"""
     expectMessages(source, expected)
 }
+
+// A variable has its own copy of the vector that it starts with, a constant or another variable.
+#test
+{
+    let source =
+        """#[Swag.NoInline]
+           func divide()->s16
+           {
+               var v = Swag.vecSplat(-511_s16)
+               v /= -255_s16
+               return cast([8] s16, v)[7]
+           }
+           #[Swag.NoInline]
+           func set()->s16
+           {
+               var v = Swag.vecSplat(-511_s16)
+               let old = cast([8] s16, v)[7]
+               v = Swag.vecSplat(5_s16)
+               return old + cast([8] s16, v)[7]
+           }
+           #[Swag.NoInline]
+           func share(a: #simd [4] s32)->s32
+           {
+               var v = a << 0
+               v += 1
+               var w = v >> 0
+               w /= 3
+               return cast([4] s32, a)[1] * 100 + cast([4] s32, v)[1] * 10 + cast([4] s32, w)[1]
+           }
+           #main
+           {
+               Swag.print(divide(), " ", divide(), " ", divide(), " ")
+               Swag.print(set(), " ", set(), " ", share(Swag.vecSplat(8_s32)))
+           }"""
+    expectOutput(source, "2 2 2 -506 -506 893")
+}

@@ -89,6 +89,14 @@ impl ReceiverReader
             return false
         }
 
+        // The code of a type that was refused proves nothing.
+        let element = .program.types.get(param.type).element
+        completeType(.program, element)
+        if .program.types.kindOf(element) == .Struct and .program.types.structOf(element).state == .Failed
+        {
+            return false
+        }
+
         .states.add(key, .Reading)
         let unit   = .unit
         let type   = .type

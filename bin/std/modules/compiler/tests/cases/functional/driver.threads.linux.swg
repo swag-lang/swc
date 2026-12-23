@@ -8,6 +8,15 @@ using Core
 // One program after another also shows that the runtime of the first one leaves nothing in the process.
 private func expectEverywhere(source, expected: string)
 {
+    // The programs inherit this limit, which would change what they print.
+    const Limit = "SWAG_RUNTIME_THREADS"
+    let limit = Env.variable(Limit)
+    expect Env.removeVariable(Limit)
+    defer if not limit.isEmpty()
+    {
+        expect Env.setVariable(Limit, limit)
+    }
+
     var work: DriverWorkspace
     work.add("a.swg", source)
     for configuration in ["devmode", "release"]

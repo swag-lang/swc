@@ -34,6 +34,13 @@ namespace Swag
     func __processInfo()->*ProcessInfo => ref __process
     func __jit()->bool => __isCompiler != 0
 
+    // Returns whether a file of tests is started as the compiler starts it, which isolates it.
+    func __isTestRun()->bool
+    {
+        for argument in __args(0) { if argument == "swag.test" { return true } }
+        return false
+    }
+
     // Splits the arguments, once. The list follows the texts in the same block.
     func __args(host: u64)->[..] const string
     {
@@ -88,6 +95,42 @@ namespace Swag
         if loc.fileName != null { file = loc.fileName }
         __StopWithPanic(host, cast(u64, text.buffer), text.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart)
         unreachable
+    }
+
+    // Stops for an error that nothing handles, with its type and its text, each cut to 128 bytes as in the runtime.
+    #[Swag.NoReturn, Swag.NoInline]
+    func __stopWithError(host: u64, failure: *Error, loc: SourceCodeLocation)
+    {
+        var buffer: [512] u8
+        var count:  u64
+        func add(buffer: [*] u8, count: *u64, text: string)
+        {
+            var size = Swag.min(text.count, 128)
+            while size < text.count and size != 0 and text[size] & 0xC0 == 0x80 { size -= 1 }
+            for i in size { buffer[(deref count) + i] = text[i] }
+            deref count += size
+        }
+
+        add(ref buffer[0], ref count, "uncaught runtime error [[")
+        if let error = failure.value()
+        {
+            add(ref buffer[0], ref count, Swag.kindOf(error).fullname orelse "")
+            add(ref buffer[0], ref count, "]]")
+            if error is BaseError as base
+            {
+                if let text = base.message
+                {
+                    if text.count != 0
+                    {
+                        add(ref buffer[0], ref count, " $ ")
+                        add(ref buffer[0], ref count, text)
+                    }
+                }
+            }
+        }
+
+        failure.kind = 0
+        __panic(host, Swag.makeString(ref buffer[0], count), loc)
     }
 }
 """
@@ -435,6 +478,15 @@ func loadProcess(program: *Program)->bool
     discard addLibrary(program, "process", ProcessText, RootSymbol)
     finishLibrary(program, first)
     return true
+}
+
+// Adds the function that tells whether a file of tests runs them, and returns its place in the module.
+func addTestGuard(program: *Program)->u32
+{
+    discard loadProcess(program)
+    let index = program.symbols[program.find(runtimeScope(program), program.names.intern("__isTestRun"))].index
+    resolveSignature(program, index)
+    return targetOf(program, index)
 }
 
 // Reads the runtime, unless it is already known. Returns whether it did.

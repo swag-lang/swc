@@ -127,7 +127,8 @@ struct Emitter
     checkStack:     bool
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
     isNative:       bool
-    isOpen:         bool     // Code for this process that foreign functions can call on other threads
+    hasLines:       bool               // Fill the lines of `map` for this process too
+    isOpen:         bool               // Code for this process that foreign functions can call on other threads
     trap:           u32 = NoValue      // Function that native code calls to stop, if any
     map:            Native.CodeMap     // Describes native code to a debugger
 
@@ -232,7 +233,7 @@ impl Emitter
         let frames = .map.frames.count
         let lines  = .map.lines.count
         .functions[.function] = start
-        .longJumps        = false
+        .longJumps = false
         .farJumps.clear()
         .guessSizes()
         .emitBody()
@@ -929,7 +930,7 @@ private impl Emitter
     // the front end added, which goes with the instructions before it.
     mtd noteLine(position: u32)
     {
-        if .isNative and position
+        if (.isNative or .hasLines) and position
         {
             .map.addLine(Native.LineRow{.asm.size(), position, .atBody})
             .atBody = false
@@ -1816,6 +1817,11 @@ private impl Emitter
 
         case .Packed:
             .emitPackedValue(inst)
+
+        case .LoadThread:
+            let target = .intTarget(inst.dst)
+            .asm.loadThread(target, .registerOf(inst.a, R11))
+            .storePlace(inst.dst, target)
 
         case .Prefetch:
             .asm.rm(0, 0x118, 0, 1, Mem{base: .registerOf(inst.a, R11)})
@@ -3383,6 +3389,7 @@ private impl Emitter
         case .MemCopy:                                                 return inst.imm > MaxInlineBytes ? 24 : 6 + cast(u32, inst.imm)
         case .MemZero:                                                 return inst.imm > MaxInlineBytes ? 24 : 8 + cast(u32, inst.imm / 2)
         case .MemEqual:                                                return 20
+        case .LoadThread:                                              return 5
         case .DivS, .DivU, .RemS, .RemU:                               return 16
         case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:        return 20
         case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU, .EqF, .NeF, .LtF, .LeF: return (inst.flags & .Fused) ? 0 : 10

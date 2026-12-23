@@ -99,7 +99,7 @@
            #main { Swag.print(expect f(3))
             Swag.print(assume f(4))
             Swag.print(expect f(-3)) }"""
-    expectTrap(source, .Uncaught, 5, 13)
+    expectUncaught(source, "[[s32]]", 5, 13)
 }
 
 #test
@@ -422,4 +422,36 @@
     let expected =
         """1:22 sema_err_unknown_symbol: unknown name 'H'"""
     expectMessages(source, expected)
+}
+
+// An error that nothing handles stops the program with its type and its text, which can be long.
+#test
+{
+    let source =
+        """struct Mine { code: s32 }
+           func work(k: s32)->s32 fail
+           {
+               if k == 1 { fail Mine{5} }
+               if k == 2 { fail Swag.SystemError{"cannot open"} }
+               if k == 3 { fail Swag.BaseError{"0123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789"} }
+               return k
+           }
+           #main
+           {
+               let first = Swag.catchPanic(func||() { discard expect work(1) })
+               Swag.print(first.message(), "|")
+               let second = Swag.catchPanic(func||()
+               {
+                   expect
+                   {
+                       discard try work(2)
+                   }
+               })
+               Swag.print(second.message(), " ", second.loc.lineStart, "|")
+               let third = Swag.catchPanic(func||() { discard expect work(3) })
+               Swag.print(third.message(), "|", expect work(4))
+           }"""
+    const Expected = "uncaught runtime error [[Mine]]|uncaught runtime error [[Swag.SystemError]] $ cannot open 15|"
+    const Longest  = "uncaught runtime error [[Swag.BaseError]] $ 01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567|4"
+    expectCompiledOutput(source, String.join("", Expected, Longest).toString())
 }

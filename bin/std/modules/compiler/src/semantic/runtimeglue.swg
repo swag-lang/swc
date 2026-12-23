@@ -23,7 +23,25 @@ namespace Swag
         return known
     }
 
+    // The compiler writes the code: it reads the memory of the thread.
+    #[Swag.Inline]
+    func __threadWord(offset: u64)->u64 => offset
+
+    // Where the system tells the place of the slot, reading it needs no call.
     func __contextOf()->*Context
+    {
+        let offset = __contextOffset
+        if offset > 1
+        {
+            let known = __threadWord(offset)
+            if known != 0 { return cast(*Context, known) }
+        }
+
+        return __findContext()
+    }
+
+    #[Swag.NoInline]
+    func __findContext()->*Context
     {
         let known = Swag.atomicLoad(ref __contextSlot)
         let slot  = known != 0 ? known : __openContextSlot()
@@ -62,7 +80,7 @@ namespace Swag
         let words = cast([*] const u64, ref error)
         let texts = textsOf(words[1])
         let size  = cast([*] const u32, words[1])[8]
-        if texts == 0 or size > 240 { return __copyErrRecord(error) }
+        if texts == 0 or size > 496 { return __copyErrRecord(error) }
 
         let context = Swag.getContext()
         if context.errorAllocator.capacity == 0
@@ -71,9 +89,9 @@ namespace Swag
         }
 
         let allocator = Swag.makeInterface(ref context.errorAllocator, ScratchAllocator, IAllocator)
-        var fields: [30] u64
+        var fields: [62] u64
         Swag.memcpy(ref fields[0], cast(*const void, words[0]), size)
-        for i in 30
+        for i in 62
         {
             let count = (texts >> cast(u32, i)) & 1 != 0 ? fields[i + 1] : 0
             if count == 0 { continue }
@@ -123,6 +141,19 @@ func glueText()->String
     result.append(LinkText)
     result.append(SelfText)
     return result
+}
+
+// Writes the code of `Swag.__threadWord`, which no source can spell.
+func writeThreadWord(function: *IrFunction)
+{
+    var code = IrFunction{name: #copy function.name, returnType: .I64, paramCount: 1, isInlined: true}
+    discard code.addValue(.I64)
+    let word  = code.addValue(.I64)
+    let block = code.addBlock()
+    code.beginBlock(block)
+    code.emit(block, {op: .LoadThread, type: .I64, dst: word, a: 0, b: NoValue})
+    code.emit(block, {op: .Return, type: .I64, dst: NoValue, a: word, b: NoValue})
+    deref function = #move code
 }
 
 // Returns the first function of the runtime that does what an intrinsic asks for, or zero when the compiler

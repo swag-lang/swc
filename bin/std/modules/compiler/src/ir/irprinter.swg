@@ -199,6 +199,11 @@ private func appendInstruction(buffer: *ConcatBuffer, module: *const IrModule, f
         {
             Format.append(buffer, ", v%", inst.b)
         }
+
+        if isRounded(inst)
+        {
+            buffer.addBytes(", rounded")
+        }
     }
 }
 
@@ -207,10 +212,10 @@ private func appendConstant(buffer: *ConcatBuffer, inst: *const IrInst)
 {
     switch inst.type
     {
-    case .F32: Format.append(buffer, " %", cast #bit (f32, cast(u32, inst.imm & 0xFFFF_FFFF)))
-    case .F64: Format.append(buffer, " %", cast #bit (f64, inst.imm))
+    case .F32:         Format.append(buffer, " %", cast #bit (f32, cast(u32, inst.imm & 0xFFFF_FFFF)))
+    case .F64:         Format.append(buffer, " %", cast #bit (f64, inst.imm))
     case .V128, .V256: Format.append(buffer, " %{x16}", inst.imm)
-    default:   Format.append(buffer, " %", isInteger(inst.type) ? signedOf(inst.imm, inst.type) : 0)
+    default:           Format.append(buffer, " %", isInteger(inst.type) ? signedOf(inst.imm, inst.type) : 0)
     }
 }
 

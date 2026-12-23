@@ -250,6 +250,10 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   (`006_002_impl.swg`) says that `mtd const` has a read-only receiver.
 - Evidence: `native/specops/operator_cast.swg` counts its calls in a field from a `const` method, so it
   depends on the defect.
+- Evidence: the compiler written in Swag follows the reference, and rejects these other sources for that reason, on
+  2026-12-23: `jit/compiler/generic_specialization_drop_isolation.swg:165`, and under `native/`
+  `compiler/generic_specialization_drop_isolation.swg:165`, `operators/self_pointer_literal.swg:33` and
+  `specops/operator_slice_extra.swg:137`. Each one takes the address of a field, or a slice of it, that can be written.
 - Next: treat the receiver of a `const` method as read-only storage for assignments, `ref` and calls of
   methods that are not `const`, then correct the sources that this rejects.
 - Done when: the method above is an error at the assignment, and `core` and the unit tests compile.
@@ -344,3 +348,18 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: give a literal the same rule in both cases. The proposal is to refuse both, as the compiler written in
   Swag does: the receiver must then be a variable, which shows that it changes.
 - Done when: both functions get the same answer, and a test covers a literal and the result of a function.
+
+### compiler.frontend.041 — Assigning a moved String copies its bytes
+
+- Evidence: `target = #move source` between two `String` values keeps the buffer of `source` when it
+  declares `target`, but calls `String.opSet(value: maybe string)` through the implicit `opCast` when
+  `target` already exists, for locals and fields alike. The bytes are copied and `source` keeps its text.
+  A `String` field of an aggregate literal copies too. `Array`, which no `opSet` accepts, moves.
+  The ODT reader copied its whole projection twice for each note that way, and spent most of the load
+  of a long text there. It now exchanges the strings with `Core.swap`.
+- Next: resolve an assignment marked `#move` whose value has the exact type of its target as a move, as the
+  storage modifiers `#nodrop` and `#relocate` already do (`bin/unittests/native/operators/lifecycle_move.swg`).
+  Then search `bin/` for `= #move` on strings.
+- Done when: the four forms (local or field on each side) and the aggregate literal keep the buffer and empty the
+  source, in JIT and native execution.
+- Related: language.design.057, language.design.058.

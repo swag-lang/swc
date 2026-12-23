@@ -37,8 +37,8 @@ public impl Image
         let legacy = (.pixelFormat == .BGRA8 or .pixelFormat == .RGBA8) and .alphaMode == .Straight
         if not legacy
         {
-            let groundValue     = colorPixelValue(ground)
-            let foregroundValue = colorPixelValue(foreground)
+            let groundValue     = .sampleValue(ground)
+            let foregroundValue = .sampleValue(foreground)
             var context         = {
                 ground: groundValue,
                 foreground: foregroundValue,

@@ -272,7 +272,7 @@
                    "2:20 sema_err_compiler_panic: compiler panic: bad")
     expectMessages("func stop(loc = #callerlocation) { Swag.panic(\"bad\", loc) }\n#run { let k = #run g()\n Swag.print(k) }\nfunc g()->s32 {\n stop()\n return 1 }",
                    "5:2 sema_err_compiler_panic: compiler panic: bad")
-    expectMessages("#main { Swag.print(Swag.getContext().errorIndex) }",
+    expectMessages("#main { Swag.print(Swag.getContext().panicStackCount) }",
                    "1:38 sema_err_not_supported: this field of the context is not supported yet by this compiler")
     expectMessages("#[Swag.Foreign(\"libc.so.6\"), Swag.CallingConvention(.C)]\nfunc pthread_create(a: *u64, b: maybe *void, c: *void, d: maybe *void)->s32;\n#main { var t: u64\n discard pthread_create(ref t, null, ref t, null)\n Swag.print(Swag.getContext().user0) }",
                    "4:10 sema_err_not_supported: the call of a foreign function that does not follow the C convention is not supported yet by this compiler")
@@ -424,4 +424,24 @@
             Swag.compilerError("not reported", #curlocation)
             Swag.print(same("ab", "ab"), same("ab", "ac"), same(null, ""), same(null, "a"))
         }""", "truefalsetruefalse")
+}
+
+// Nothing is under way outside of a handler, which finds its error in the context.
+#test
+{
+    let source =
+        """func f(x: s32) fail { if x > 0 { fail x } }
+           #main {
+               let context = Swag.getContext()
+               Swag.print(context.errorIndex, context.hasError, context.curError == null, context.errorCaptures == null)
+               catch f(7)
+               {
+                   if context.curError is s32 as value { Swag.print(" ", deref value) }
+                   catch f(8) { if context.curError is s32 as inner { Swag.print(" ", deref inner) } }
+                   if context.curError is s32 as again { Swag.print(" ", deref again) }
+               }
+
+               Swag.print(" ", context.curError == null)
+           }"""
+    expectOutput(source, "00truetrue 7 8 7 true")
 }

@@ -40,6 +40,7 @@ enum Routine: u8
     Enter      // Calls the function at `rax` for the host, with `r11` stack arguments
     Trap       // Stops with trap `eax`
     Unwind     // Goes back to the innermost call from the host
+    Raise      // Tells the program about a trap, whose number, position and site are the arguments, then stops
 }
 
 // The entry of a function for a caller of unknown origin takes this many bytes before its body.
@@ -109,7 +110,7 @@ struct Emitter
     pool:           Array!{u64}     // Constants, 16-byte aligned
     sites:          Array!{TrapSite}
     functions:      Array!{u32}     // Offset of the body of each function
-    routines:       [3] u32         // Offset of each [[Routine]]
+    routines:       [4] u32         // Offset of each [[Routine]]
     checkStack:     bool
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
     isNative:       bool
@@ -292,6 +293,22 @@ private impl Emitter
             .emitThreadExit(savedFloats, vectorBytes)
         }
 
+        if .module.trapped != NoValue
+        {
+            // The function that stops does not go on: its registers are free.
+            asm.need(64)
+            .routines[cast(u8, Routine.Raise)] = asm.size()
+            asm.mov(true, Rbx, .abi.intArgs[2])
+            asm.aluImm(.And, true, regOperand(Rsp), -16)
+            if .abi.shadow
+            {
+                asm.aluImm(.Sub, true, regOperand(Rsp), cast(s32, .abi.shadow))
+            }
+
+            asm.callTo(.Function, .module.trapped)
+            asm.mov(true, Rax, Rbx)
+        }
+
         // The first trap is the one to report.
         .routines[cast(u8, Routine.Trap)] = asm.size()
         asm.compareImm(2, memOperand(contextMem(PendingAt)), 0)
@@ -417,6 +434,18 @@ private impl Emitter
         if .abi.shadow
         {
             asm.aluImm(.Sub, true, regOperand(Rsp), cast(s32, .abi.shadow))
+        }
+
+        if .module.trapped != NoValue
+        {
+            // This one can go elsewhere, and what comes next never returns.
+            asm.mov(true, Rbx, .abi.intArgs[0])
+            asm.mov(true, R12, .abi.intArgs[1])
+            asm.mov(true, R13, .abi.intArgs[2])
+            asm.callTo(.Function, .module.trapped)
+            asm.mov(true, .abi.intArgs[0], Rbx)
+            asm.mov(true, .abi.intArgs[1], R12)
+            asm.mov(true, .abi.intArgs[2], R13)
         }
 
         asm.callTo(.Function, .trap)
@@ -965,18 +994,22 @@ private impl Emitter
     // Stops the program at trap site `site`, counted from one.
     mtd emitStop(site: u32)
     {
-        if not .isNative
+        let from = ref .sites[site - 1]
+        if not .isNative and (.module.trapped == NoValue or from.reason == .StackOverflow)
         {
             .asm.movImm(Rax, site)
             .asm.jumpTo(.Label, cast(u8, Routine.Trap))
             return
         }
 
-        let from = ref .sites[site - 1]
         .asm.movImm(.abi.intArgs[0], from.code)
         .asm.movImm(.abi.intArgs[1], from.position)
-        .asm.movImm(.abi.intArgs[2], from.function)
-        if .trap == NoValue
+        .asm.movImm(.abi.intArgs[2], .isNative ? from.function : site)
+        if not .isNative
+        {
+            .asm.jumpTo(.Label, cast(u8, Routine.Raise))
+        }
+        else if .trap == NoValue
         {
             .asm.undefined()
         }

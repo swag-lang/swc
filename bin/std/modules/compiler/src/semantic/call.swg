@@ -493,6 +493,17 @@ private func lacksName(program: *const Program, argument: *const CallArgument, p
            nodeOfUse(program, param.uses, "Named") != 0
 }
 
+// Returns whether the runtime copies an error here, which the errors of this compiler need help for.
+private func isCopyOfError(body: *Body, function: SymbolId, site: *CallSite)->bool
+{
+    let program = body.program
+    return not program.hasRuntime and
+           site.arguments.count == 1 and
+           program.units[program.symbols[function].unit].isOwn and
+           program.names.get(program.symbols[function].name) == "__copyErrRecord" and
+           program.symbols[program.find(runtimeScope(program), program.names.intern("__recordOfError"))].unit != body.unit
+}
+
 func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
 {
     let program = body.program
@@ -502,6 +513,11 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
        program.names.get(program.symbols[first].name) == "__setOwnedErrRecord"
     {
         return failWithRecord(body, site.arguments[0].node, site.node)
+    }
+
+    if isCopyOfError(body, first, site)
+    {
+        return callLibrary(body, "__recordOfError", [evaluateValue(body, site.arguments[0].node)], site.node)
     }
 
     if program.function(program.symbols[first].index).slot != 0 and not site.hasReceiver
@@ -1530,6 +1546,25 @@ func isHeldByLet(value: Operand)->bool
     return value.kind == .Place and value.local != 0 and cast(bool, value.flags & .Let)
 }
 
+// Returns whether what comes before the name of a method is the result of another one, or a field of it.
+private func isFromMethod(body: *Body, callee: NodeId)->bool
+{
+    let tree = body.tree()
+    var node = callee
+    while tree.kindOf(node) == .MemberAccessExpr
+    {
+        node = insideParens(tree, tree.child(node, Slot.MemberAccessExpr.Left))
+    }
+
+    if tree.kindOf(node) != .CallExpr
+    {
+        return false
+    }
+
+    let made = tree.kindOf(tree.child(node, Slot.CallExpr.Callee))
+    return made == .MemberAccessExpr or made == .AutoMemberAccessExpr
+}
+
 // Converts the value written before the dot to the first parameter of a function, taking its address
 // if needed.
 private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: NodeId, function: u32)->Operand
@@ -1547,16 +1582,17 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
         return convert(body, value, type, node, {role: .Argument, name: program.names.intern("me"), callee: callee, index: 1})
     }
 
-    // What a method does to a temporary value would be lost, unless the value has an end of its own. One in a
-    // `let` does not change, though `swc` lets a method write it.
+    // What a method does to a temporary value would be lost, unless the value has an end of its own.
     let isLost = value.flags & .Temporary and value.kind != .Data
 
     // A function that is no method names what it writes.
     let isKept = isLost and (lifetimeOf(program, value.type) != .Zero or not program.function(function).isMethod)
-    if not (record.flags & .Const) and
-       not (value.flags & .Mutable) and
-       not isKept and
-       (not isLost and not (value.flags & .Let) or writesReceiver(program, function))
+
+    // As in `swc`, a `let` takes any method, and so does a part of the receiver around the call when a dot comes
+    // first, as in `.part.act()`, and the result of another method. One that is proven to change the value is refused.
+    let isKnown = isLost ? isFromMethod(body, node) : cast(bool, value.flags & (OperandFlags.Let | .Dotted))
+    let isHeld  = isKnown and not writesReceiver(program, function)
+    if not (record.flags & .Const) and not (value.flags & .Mutable) and not isKept and not isHeld
     {
         let source = program.typeName(isLost ? value.type : program.types.pointerTo(value.type, .Const))
         let name   = program.names.get(callee)

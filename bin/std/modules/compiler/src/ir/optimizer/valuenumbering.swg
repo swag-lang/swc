@@ -1180,7 +1180,8 @@ private impl ValueNumbering
             if from.isKnown and
                from.bits != 0 and
                (from.bits & bits) == 0 and
-               isPowerOfTwo(bits + #wrap 1)
+               isPowerOfTwo(bits + #wrap 1) and
+               .canMaterialize(fact.b)
             {
                 inst.a = .materialize(.compute(.Sub, type, .numberOfConstant(type, 0), fact.b))
                 return NoValue

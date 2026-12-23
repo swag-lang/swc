@@ -63,6 +63,13 @@ struct Traits
     isLazy:     bool           // The functions are only written when something calls them
 }
 
+// A function, and the next one of the same name in any scope.
+struct NamedFunction
+{
+    symbol: SymbolId     // Its declaration
+    next:   u32          // Place in the list plus one, or zero
+}
+
 // Holds what is known about the whole program while it is analyzed and lowered.
 struct Program
 {
@@ -74,6 +81,8 @@ struct Program
     params:          Array!{Parameter}                  // Parameters of every function
     pending:         Array!{u32}                        // Functions whose body must be lowered
     postponed:       Array!{Postponed}                  // Declarations that need the others to be known
+    named:           Array!{NamedFunction}              // Functions, linked by name
+    receivers:       HashTable!{u32, bool}              // Whether each function read for it writes its receiver
     usings:          Array!{Using}                      // Scopes whose names can be used from another one
     sharedUsings:    Array!{u32}                        // Those that the other sources of their module can use too, once each
     waitingUsings:   Array!{WaitingUsing}               // `using` declarations whose targets are not known yet
@@ -89,6 +98,7 @@ struct Program
     context:         u64                                // First argument of the printing functions
     checks:          SafetyChecks                       // Checks to generate, unless a source changes them
     module:          IrModule                           // Result
+    messages:        Array!{TrapMessage}                // Texts of the assertions
     dataMap:         DataMap                            // Where the values and the addresses of its data are
     owners:          Array!{u32}                        // Record of each function of the module
     steps:           s64                                // Instructions that compile-time evaluations can still run
@@ -146,6 +156,7 @@ struct Program
         tokenNames:  Array!{Array!{NameId}}        // For each source, the name that each token spells once it was asked for, or zero
         nameScopes:  Array!{u64}                   // For each name, one bit for the scopes that declare it, by the end of their number
         lookup:      HashTable!{u64, SymbolId}     // First declaration of a scope and a name
+        nameHeads:   HashTable!{NameId, u32}       // Last function of each name, in `named` plus one
         relocated:   HashTable!{u64, u32}          // Relocation of each patched data offset, plus one
         literals:    NameTable                     // Texts of the string constants
         literalData: Array!{u64}                   // Data offset of each text, plus one
@@ -187,7 +198,11 @@ impl Program
         .waitingUsings.clear()
         .tokenNames.clear()
         .nameScopes.clear()
+        .messages.clear()
         .lookup.clear()
+        .nameHeads.clear()
+        .named.clear()
+        .receivers.clear()
         .relocated.clear()
         .equalities.clear()
         .identities.clear()
@@ -585,6 +600,13 @@ impl Program
             return id
         }
 
+        if symbol.kind == .Function
+        {
+            let head = .nameHeads.tryFind(symbol.name)
+            .named.add({id, head ? head.value : 0_u32})
+            .nameHeads[symbol.name] = cast(u32, .named.count)
+        }
+
         let entry = .lookup.tryFind(key)
         if entry == null
         {
@@ -616,6 +638,13 @@ impl Program
 
         let entry = .lookup.tryFind((cast(u64, parent) << 32) | name)
         return entry == null ? 0 : entry.value
+    }
+
+    // Returns the place in `named` plus one of the last function `name`, or zero.
+    mtd const firstNamed(name: NameId)->u32
+    {
+        let entry = .nameHeads.tryFind(name)
+        return entry ? entry.value : 0_u32
     }
 
     // Returns a function record.

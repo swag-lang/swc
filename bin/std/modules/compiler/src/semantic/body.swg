@@ -122,6 +122,7 @@ struct Body
     resultAddress:  IrValue        = NoValue     // Where to write a result that lives in memory
     errorAddress:   IrValue        = NoValue     // Where to write the error of a function that can fail
     errors:         Array!{ErrorTarget}          // What handles errors around the current position, the innermost one last
+    caught:         IrValue        = NoValue     // Address of the error that the handler around the code received
     errorStart:     u64                          // First of them the current code can reach
     failures:       u64                          // Number of operations that can fail met so far
     acceptsFailure: bool                         // A word around the expression tells that it can fail
@@ -201,8 +202,12 @@ impl Body
         // Returns the family of a type.
         mtd const kindOf(type: TypeId)->TypeKind => .program.types.kindOf(type)
 
-        // Returns the size of a type in bytes.
-        mtd const sizeOf(type: TypeId)->u64 => .program.types.sizeOf(type)
+        // Returns the size of a type in bytes. A type of a source read on demand gets its layout when code needs it.
+        mtd const sizeOf(type: TypeId)->u64
+        {
+            completeType(.program, type)
+            return .program.types.sizeOf(type)
+        }
     }
 
     // Returns whether a type is written `T...`.

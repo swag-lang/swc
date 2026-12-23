@@ -1438,3 +1438,21 @@
            #main { Swag.print(sweep(3), "\\n") }"""
     expectOutput(source, "6.0\n")
 }
+
+// The result of a method is a receiver for a method that is not proven to write it, and the one of a function is not.
+#test
+{
+    const Types = """struct C { hits: s32 }
+           struct D { part: C }
+           impl C { mtd look()->s32 => .hits; mtd bump()->s32 { .hits += 1; return .hits; } }
+           impl D { mtd copy()->C => {.part.hits} }
+           func make()->C => {4}
+"""
+    let accepted = Format.toString("%#main { var d = D{{6}}; Swag.print(d.copy().look(), (d.copy()).look()) }", Types)
+    expectOutput(accepted.toString(), "66")
+    const Refused = "6:36 sema_err_cannot_cast_const: '%' needs a receiver of type '*C', but it is called on 'C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"
+    let written  = Format.toString("%#main { var d = D{{6}};    discard d.copy().bump() }", Types)
+    let function = Format.toString("%#main {                    discard make().look() }", Types)
+    expectMessages(written.toString(), Format.toString(Refused, "bump").toString())
+    expectMessages(function.toString(), Format.toString(Refused, "look").toString())
+}
